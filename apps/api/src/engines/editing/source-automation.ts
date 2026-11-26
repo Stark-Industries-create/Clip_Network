@@ -479,6 +479,12 @@ export function readySources(prisma: PrismaClient, workspaceId: string, take = 8
  * Claim and analyze one recording, then create its clip jobs. Returns false when another worker holds it.
  * Analysis is bounded by the workspace plan: longest recording and recorded hours per billing period.
  */
+/** Seconds of recording analysed per second of wall time, one decimal (null when nothing was timed). */
+export function realtimeFactor(recordingSec: number, wallMs: number) {
+  if (!(recordingSec > 0) || !(wallMs > 0)) return null;
+  return Math.round((recordingSec / (wallMs / 1000)) * 10) / 10;
+}
+
 export async function analyzeSource(prisma: PrismaClient, sourceId: string, storage: S3StorageConfig, analyzer?: RecordingAnalyzer) {
   const source = await prisma.channelVideo.findUnique({
     where: { id: sourceId },
@@ -568,7 +574,13 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       // the hours are charged only if they still fit (another recording may have used them meanwhile).
       const charge = await prisma.$transaction(async (tx) => {
         const held = await tx.channelVideo.updateMany({
-          where: current, data: { analysisCostJson: JSON.stringify({ ...outcome.cost, cacheHit: outcome.cacheHit }) },
+          where: current, data: {
+            analysisCostJson: JSON.stringify({ ...outcome.cost, cacheHit: outcome.cacheHit }),
+            analysisFinishedAt: new Date(),
+            analysisMs: typeof outcome.cost['wallSec'] === 'number' ? Math.round(outcome.cost['wallSec'] * 1000) : null,
+            realtimeFactor: typeof outcome.cost['wallSec'] === 'number'
+              ? realtimeFactor(outcome.manifest.durationSec, outcome.cost['wallSec'] * 1000) : null,
+          },
         });
         if (!held.count) return 'LEASE_LOST' as const;
         if (alreadyCharged || chargeSec <= 0) return 'CHARGED' as const;

@@ -7,7 +7,7 @@ import { groupWordsIntoCues, SENTENCE_END, timedWords, type TimedSpeechCue, type
 import { transcribeWithApi, type HostedTranscriptionConfig } from '../../integrations/hosted-transcription.js';
 import { rankWithLlm, type HighlightLlmConfig, type LlmPick } from '../../integrations/llm-highlights.js';
 import { createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
-import { classifySegment, padToPauses, selectHighlight, selectHighlights, type SelectedHighlight } from './source-automation.js';
+import { classifySegment, padToPauses, realtimeFactor, selectHighlight, selectHighlights, type SelectedHighlight } from './source-automation.js';
 import { diarizeCues, readSilences, snapWordsToPauses, transcribeSpeech } from './speech-timing.js';
 import { readRecordingSignals } from './youtube-source.js';
 
@@ -41,6 +41,24 @@ export interface AnalysisCost {
   llmOutputTokens: number;
   captionWords: number;
   candidatesRefined: number;
+  /** Wall time per step in milliseconds (meta, captions, audio, signals, transcribe, diarize, rank, refine, write). */
+  stepsMs?: Record<string, number>;
+  /** Wall time of each transcribed window in milliseconds; windows reloaded from saved progress are left out. */
+  windowMs?: number[];
+}
+
+/** Collects wall time per named step: each call charges the time since the previous call to `name`. */
+export function stepTimer(start = Date.now()) {
+  const steps: Record<string, number> = {};
+  let mark = start;
+  return {
+    steps,
+    step(name: string) {
+      const now = Date.now();
+      steps[name] = (steps[name] ?? 0) + (now - mark);
+      mark = now;
+    },
+  };
 }
 
 export interface AnalysisRequest {
@@ -59,6 +77,8 @@ export interface AnalysisRequest {
    * workspace can pick its own best moments under its own rules.
    */
   candidatePool?: number;
+  /** Benchmarks only: ignore platform captions so the whole recording goes through transcription. */
+  skipCaptions?: boolean;
 }
 
 export type AnalysisOutcome =
@@ -222,6 +242,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
 
   return async (request: AnalysisRequest, storage: S3StorageConfig, prefix: string): Promise<AnalysisOutcome> => {
     const started = Date.now();
+    const timer = stepTimer(started);
+    const windowMs: number[] = [];
     const args = ytDlpArgs(request.platform);
     const { stdout } = await run(python, [...args, '--skip-download', '--print', '%(duration)j', '--print', '%(live_status)j',
       '--print', '%(heatmap)j', request.videoUrl], { timeout: 60_000, maxBuffer: 1024 * 1024 });
@@ -231,6 +253,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     if (['is_live', 'is_upcoming', 'post_live'].includes(String(status))) return { status: 'NOT_READY', reason: 'The broadcast is still live or processing.' };
     if (!Number.isFinite(durationSec) || durationSec < 12) return { status: 'NOT_READY', reason: 'The recording is not available yet.' };
     if (durationSec > request.maxRecordingSec) return { status: 'TOO_LONG', durationSec };
+    timer.step('meta');
 
     // Generous but bounded: about real time for locally transcribed recordings, minutes otherwise.
     const signal = AbortSignal.timeout(Math.min(6 * 3600, 600 + durationSec * 1.5) * 1000);
@@ -256,6 +279,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     const cost: AnalysisCost = {
       transcriptSource: 'CAPTIONS', rankedBy: 'RULES', recordingSec: durationSec, wallSec: 0, audioBytes: 0, whisperAudioSec: 0,
       hostedAsrSec: 0, captionWords: 0, candidatesRefined: 0, llmInputTokens: 0, llmOutputTokens: 0,
+      stepsMs: timer.steps, windowMs,
     };
     /** Transcribe a local audio file with the hosted API when configured, else (or on failure) local whisper. */
     // Windows are scanned quickly; candidate moments are then re-transcribed precisely ('refine').
@@ -281,7 +305,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     try {
       // 1. Platform captions (YouTube). Free, and seconds instead of CPU-hours.
       let words: TimedWord[] = [];
-      if (request.platform === 'YOUTUBE') {
+      if (request.platform === 'YOUTUBE' && !request.skipCaptions) {
         await run(python, [...args, '--skip-download', '--write-subs', '--write-auto-subs', '--sub-format', 'json3',
           '--sub-langs', captionLanguages(request.spokenLanguage), '-o', 'captions.%(ext)s', request.videoUrl],
         { cwd: directory, timeout: 120_000, maxBuffer: 1024 * 1024, signal }).catch(() => undefined);
@@ -292,7 +316,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         cost.captionWords = words.length;
       }
       const captioned = words.length >= Math.max(20, durationSec / 30);
-      if (request.platform === 'YOUTUBE' && !captioned) {
+      if (request.platform === 'YOUTUBE' && !captioned && !request.skipCaptions) {
         // YouTube adds automatic captions some minutes after a recording appears. Waiting is free;
         // transcribing the whole recording is not. Twitch and Kick never get captions, so they never wait.
         const wait = await getJson<{ since: number }>('caption-wait.json');
@@ -302,6 +326,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           return { status: 'NOT_READY', reason: 'Waiting for YouTube captions (up to 45 minutes after the recording appears).' };
         }
       }
+      timer.step('captions');
 
       // 2. Audio only. A 3-hour stream is about 150-200 MB, against several GB of video.
       await run(python, [...args, '--no-progress', '-f', 'ba[ext=m4a]/ba/b', '-x', '--audio-format', 'm4a',
@@ -309,6 +334,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       const audio = (await readdir(directory)).find(name => name.startsWith('audio.'));
       if (!audio) throw new Error('Audio download produced no file');
       cost.audioBytes = (await stat(join(directory, audio))).size;
+      timer.step('audio');
 
       // 3a. Audio signals and real pauses, one window at a time (bounded memory on long streams).
       const beats = [...replayPeaks];
@@ -327,6 +353,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         peaks.push(...signals.peaks);
         silences.push(...readSilences(stderr, end - start).map(s => ({ startSec: s.startSec + start, endSec: s.endSec + start })));
       }
+      timer.step('signals');
 
       let cues: TimedSpeechCue[];
       if (captioned) {
@@ -347,14 +374,17 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
             const saved = await getJson<{ cues: TimedSpeechCue[] }>(`windows/${index}.json`);
             if (saved) { cues.push(...saved.cues); continue; }
           }
+          const windowStarted = Date.now();
           await extract(start, length, 'window.m4a', audio);
           const windowCues = (await transcribe('window.m4a', length, false))
             .map(({ words: _words, ...cue }) => ({ ...cue, startSec: cue.startSec + start, endSec: cue.endSec + start }));
           cues.push(...windowCues);
           await put(`windows/${index}.json`, JSON.stringify({ cues: windowCues }));
           await put('progress.json', JSON.stringify({ durationSec, nextWindow: index + 1, windowSec }));
+          windowMs.push(Date.now() - windowStarted);
         }
       }
+      timer.step('transcribe');
 
       // 3b. Speaker labels per window, on the final lines.
       const labelled: TimedSpeechCue[] = [];
@@ -367,6 +397,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         const diarized = await diarizeCues(directory, 'span.m4a', relative, `w${start / SIGNAL_WINDOW_SEC}`, signal);
         labelled.push(...diarized.map((cue, i) => ({ ...spanCues[i]!, ...(cue.speaker ? { speaker: cue.speaker } : {}) })));
       }
+      timer.step('diarize');
 
       // 4. Pick moments: the LLM when configured; the rules otherwise, or if the LLM fails or finds nothing.
       // Measured pauses travel with the manifest so every clip edge lands in real silence (padToPauses).
@@ -390,6 +421,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         }
       }
       if (!candidates.length) candidates = selectHighlights(manifest, request.score, poolLimit);
+      timer.step('rank');
 
       // 5. Exact sentence edges from a short, precise transcript around each moment.
       const highlights: SelectedHighlight[] = [];
@@ -429,10 +461,17 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           .some(other => refined!.startSec < other.endSec && other.startSec < refined!.endSec);
         highlights.push(refined && !collides && request.score(refined.transcript) ? refined : coarse);
       }
+      timer.step('refine');
 
       cost.wallSec = Math.round((Date.now() - started) / 1000);
       await put('transcript.json', JSON.stringify({
         ...manifest, source: cost.transcriptSource, mediaUrl: request.videoUrl, highlights, cost,
+      }));
+      timer.step('write');
+      console.info(JSON.stringify({
+        level: 'info', event: 'ANALYSIS_STEPS', platform: request.platform, durationSec, source: cost.transcriptSource,
+        rankedBy: cost.rankedBy, realtimeFactor: realtimeFactor(durationSec, Date.now() - started), ms: timer.steps,
+        windows: windowMs.length, slowestWindowMs: windowMs.length ? Math.max(...windowMs) : null,
       }));
       return { status: 'READY', cost };
     } finally {

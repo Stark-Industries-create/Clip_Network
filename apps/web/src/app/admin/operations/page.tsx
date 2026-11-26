@@ -27,8 +27,26 @@ interface Job {
   canRetry: boolean;
   canCancel: boolean;
   note: string | null;
+  speed: JobSpeed | null;
+}
+interface JobSpeed {
+  realtimeFactor: number | null;
+  analysisMinutes: number | null;
+  firstClipMinutes: number | null;
+  allClipsMinutes: number | null;
 }
 interface JobsPayload { jobs: Job[]; counts: Record<State, number> }
+
+/** "Scanned 12.4x faster than real time in 4.8 min · first clip after 9 min · all clips after 15 min" */
+function speedText(speed: JobSpeed) {
+  const parts: string[] = [];
+  if (speed.realtimeFactor !== null) {
+    parts.push(`Scanned ${speed.realtimeFactor}x faster than real time${speed.analysisMinutes !== null ? ` in ${speed.analysisMinutes} min` : ''}`);
+  }
+  if (speed.firstClipMinutes !== null) parts.push(`first clip ${speed.firstClipMinutes} min after it was found`);
+  if (speed.allClipsMinutes !== null) parts.push(`all clips after ${speed.allClipsMinutes} min`);
+  return parts.join(' · ');
+}
 
 const KIND_LABEL: Record<Kind, string> = {
   ANALYSIS: 'Recording check', RENDER: 'Clip render', VERSION: 'New version', POST: 'Post',
@@ -164,6 +182,7 @@ export default function AdminOperationsPage() {
                               ? ` · ${job.attempts} of ${job.maxAttempts} tries used` : ''}</div>
                             {job.error && <div className="mt-1 text-[11px] text-destructive">{job.error}</div>}
                             {job.note && <div className="mt-1 text-[11px] text-muted-foreground">{job.note}</div>}
+                            {job.speed && speedText(job.speed) && <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">{speedText(job.speed)}</div>}
                           </td>
                           <td className="p-3.5 whitespace-nowrap text-muted-foreground" title={job.updatedAt}>{ago(job.updatedAt)}</td>
                           <td className="p-3.5">

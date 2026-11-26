@@ -82,6 +82,7 @@ export async function refreshSourceStatus(tx: Prisma.TransactionClient, clip: Cl
   const jobs = await tx.clipJob.findMany({ where: { sourceVideoId: clip.sourceVideoId }, select: { executionStatus: true } });
   const pending = jobs.some(job => ['QUEUED', 'RUNNING', 'PENDING'].includes(job.executionStatus));
   if (pending) return;
+  await tx.channelVideo.updateMany({ where: { id: clip.sourceVideoId, allClipsReadyAt: null }, data: { allClipsReadyAt: new Date() } });
   const failed = jobs.some(job => job.executionStatus !== 'COMPLETED');
   await tx.channelVideo.update({ where: { id: clip.sourceVideoId }, data: { detectionStatus: failed ? 'NEEDS_REVIEW' : 'CLIPPED' } });
 }
@@ -619,6 +620,9 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
       if (completed.count) {
         // The campaign engine decides whether the clip meets its campaigns before anything posts it.
         await emitEngineEvent(tx, { workspaceId: clip.workspaceId, type: 'clip.ready', subjectId: clip.id });
+        if (clip.sourceVideoId) {
+          await tx.channelVideo.updateMany({ where: { id: clip.sourceVideoId, firstClipReadyAt: null }, data: { firstClipReadyAt: new Date() } });
+        }
         await refreshSourceStatus(tx, clip, 'CLIPPED');
         // A retried render of an edited clip refreshes that version's media too.
         await tx.clipVersion.updateMany({

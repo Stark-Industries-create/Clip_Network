@@ -411,6 +411,11 @@ model ChannelVideo {
   planHold                String? // set when a plan limit held this recording back: CLIP_QUOTA, ANALYSIS_HOURS or RECORDING_LENGTH
   analysisStartedAt       DateTime? // set while a worker analyzes this recording
   analysisCostJson        String    @default("{}") // measured cost: transcript source, wall time, whisper seconds
+  analysisFinishedAt      DateTime? // when the analysis that produced this recording's clips finished
+  analysisMs              Int? // wall time of that analysis
+  realtimeFactor          Float? // seconds of recording analysed per second of wall time
+  firstClipReadyAt        DateTime? // first automatic clip rendered; time to first clip = this minus detectedAt
+  allClipsReadyAt         DateTime? // every automatic clip of the recording finished rendering
   nextAutomationAttemptAt DateTime?
   publishedAt             DateTime  @default(now())
   detectedAt              DateTime  @default(now())

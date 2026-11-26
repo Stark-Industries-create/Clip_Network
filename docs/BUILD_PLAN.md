@@ -91,6 +91,11 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-26.
+- **M8 plan agreed (2026-11-26, latest):** local transcription only (no paid speech service); "roles" means
+  speaker roles (camera switching) and clip formats; order speed, then clip quality, then editing, then the
+  front end. M1-M6 committed on branch `feat/m8-fast-pipeline` (`a34b22f`). Phase 1 (measurement) done, see
+  M8. 231 API tests; one render test in `editing-v3.test.ts` timed out under full-suite load and passes
+  alone (the known saturation issue). Next: record a baseline with the bench script, then Phase 2.
 - **End-to-end on a real channel + workflow and UI pass (2026-11-26, latest):** Twitch channel "lacy" added to
   the local stack's throwaway workspace "Gap Walk Studio" (plan set to PRO there for the test; three test-mode
   accounts TikTok, YouTube Shorts and Instagram routed to the creator, posting is simulated). Its two newest
@@ -713,11 +718,18 @@ the restart. Render steps logged as `RENDER_STEPS`: download 61 s, framing 10-29
 
 Work, in order of expected gain:
 
-- [ ] **Measure first.** Add `ANALYSIS_STEPS` timings (download, captions, each whisper window, signals,
-      ranking, refine) next to `RENDER_STEPS`; record time-to-first-clip and real-time factor per
-      recording on `ChannelVideo`; show them in Admin > Jobs. A repeatable benchmark script
-      (`scripts/bench-pipeline`) over three fixed public-domain recordings (talk, gameplay, podcast), run
-      before and after every change below.
+- [x] **Measure first** (2026-11-26). The analyzer logs `ANALYSIS_STEPS` (meta, captions, audio, signals,
+      transcribe, diarize, rank, refine, write; number of windows and the slowest one; real-time factor) and
+      keeps `stepsMs`/`windowMs` in the analysis cost (`stepTimer` in `recording-analysis.ts`). Migration
+      `20261207000000_pipeline_timings` (additive) adds `ChannelVideo.analysisFinishedAt`, `analysisMs`,
+      `realtimeFactor`, `firstClipReadyAt` (set by the first completed automatic render) and
+      `allClipsReadyAt` (set when none of the recording's clips is still being made). Admin > Jobs shows
+      "Scanned 12.4x faster than real time in 4.8 min · first clip 9 min after it was found · all clips
+      after 15 min" on recording checks (`jobSpeed`). Benchmark: `node dist/bench-pipeline.js <url> ...`
+      (`src/bench-pipeline.ts`) in the worker container analyses recordings with the worker's analyzer,
+      platform captions ignored unless `--captions`, and writes `bench/<time>.json`; it measures analysis
+      only (renders already log `RENDER_STEPS`). The three fixed public-domain recordings still have to be
+      chosen and a first baseline recorded. Test: `pipeline-timings.test.ts` (3).
 - [ ] **Transcribe windows in parallel.** Windows are independent: run up to `cores / threads` whisper
       processes at once instead of one after another; keep per-window progress. Expected about 2-4x.
 - [ ] **Transcribe less.** Run the cheap signals (audio energy, chat rate, heatmap, scene cuts) over the whole

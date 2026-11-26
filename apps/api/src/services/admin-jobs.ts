@@ -32,6 +32,30 @@ export interface AdminJob {
   canCancel: boolean;
   /** Why retry or cancel is not offered, when the state alone does not say. */
   note: string | null;
+  /** Recording checks only: how fast it went, once measured. */
+  speed: JobSpeed | null;
+}
+
+export interface JobSpeed {
+  /** Seconds of recording analysed per second of wall time. */
+  realtimeFactor: number | null;
+  analysisMinutes: number | null;
+  /** From detection to the first rendered clip, and to the last one. */
+  firstClipMinutes: number | null;
+  allClipsMinutes: number | null;
+}
+
+const minutesBetween = (from: Date, to: Date | null) => (to ? Math.max(0, Math.round((to.getTime() - from.getTime()) / 6_000) / 10) : null);
+
+export function jobSpeed(v: { detectedAt: Date; analysisMs: number | null; realtimeFactor: number | null;
+  firstClipReadyAt: Date | null; allClipsReadyAt: Date | null }): JobSpeed | null {
+  if (v.analysisMs == null && !v.firstClipReadyAt) return null;
+  return {
+    realtimeFactor: v.realtimeFactor,
+    analysisMinutes: v.analysisMs == null ? null : Math.round(v.analysisMs / 6_000) / 10,
+    firstClipMinutes: minutesBetween(v.detectedAt, v.firstClipReadyAt),
+    allClipsMinutes: minutesBetween(v.detectedAt, v.allClipsReadyAt),
+  };
 }
 
 const PER_KIND = 100;
@@ -47,6 +71,7 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
       select: {
         id: true, workspaceId: true, title: true, detectionStatus: true, planHold: true, automationError: true,
         analysisStartedAt: true, nextAutomationAttemptAt: true, detectedAt: true, workspace: { select: { name: true } },
+        analysisMs: true, realtimeFactor: true, firstClipReadyAt: true, allClipsReadyAt: true,
       },
     }) : [],
     want('RENDER') ? prisma.clipJob.findMany({
@@ -103,6 +128,7 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
       error: v.automationError, attempts: null, maxAttempts: null, updatedAt: (v.analysisStartedAt ?? v.detectedAt).toISOString(),
       canRetry: state === 'FAILED' || state === 'RETRYING', canCancel: state === 'WAITING' || state === 'RETRYING',
       note: state === 'HELD' ? 'Upgrade the plan or raise its limits to continue.' : null,
+      speed: jobSpeed(v),
     });
   }
   for (const c of clips) {
@@ -120,6 +146,7 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
       error: c.errorMessage, attempts: c.renderAttempts, maxAttempts: MAX_RENDER_ATTEMPTS, updatedAt: c.updatedAt.toISOString(),
       canRetry: automatic && (state === 'FAILED' || state === 'CANCELLED'), canCancel: state === 'WAITING',
       note: !automatic && (state === 'FAILED' || state === 'CANCELLED') ? 'A clip made by hand is retried from its clip page.' : null,
+      speed: null,
     });
   }
   for (const v of versions) {
@@ -134,7 +161,7 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
         : state === 'RETRYING' ? 'Stopped responding; another try starts shortly'
           : state === 'WAITING' ? 'Waiting for a free job slot' : state === 'DONE' ? 'Rendered' : state === 'CANCELLED' ? 'Cancelled' : 'Gave up',
       error: v.errorMessage, attempts: v.renderAttempts, maxAttempts: MAX_RENDER_ATTEMPTS, updatedAt: v.updatedAt.toISOString(),
-      canRetry: state === 'FAILED' || state === 'CANCELLED', canCancel: state === 'WAITING', note: null,
+      canRetry: state === 'FAILED' || state === 'CANCELLED', canCancel: state === 'WAITING', note: null, speed: null,
     });
   }
   for (const p of posts) {
@@ -151,7 +178,7 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
           : state === 'DONE' ? (status === 'PUBLISHED_LIVE' ? 'Posted' : 'Posted (test account)')
             : state === 'CANCELLED' ? (status === 'BLOCKED' ? 'Blocked' : 'Cancelled') : 'Did not go out',
       error: p.errorMessage, attempts: p.publishAttempts, maxAttempts: null, updatedAt: p.updatedAt.toISOString(),
-      canRetry: state === 'FAILED', canCancel: (status === 'SCHEDULED' || status === 'FAILED') && !p.externalPostId, note: null,
+      canRetry: state === 'FAILED', canCancel: (status === 'SCHEDULED' || status === 'FAILED') && !p.externalPostId, note: null, speed: null,
     });
   }
 
