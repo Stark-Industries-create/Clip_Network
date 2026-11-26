@@ -91,7 +91,11 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-26.
-- **M8 Phase 2 (2026-11-26, latest):** recording scan 9.3x to 16.7x real time on the local stack (details
+- **M8 Phase 3 (2026-11-26, latest):** render speed, see "Render faster" under M8: a 30 s clip 76 s to 49 s,
+  a new version with the same cut 16 s. 243 API tests pass. Worker image not rebuilt (measured with the new
+  build copied into the running worker). Open: hardware encoding, cache cleanup, first-render captions
+  (12-17 s) could reuse the analysis words.
+- **M8 Phase 2 (2026-11-26):** recording scan 9.3x to 16.7x real time on the local stack (details
   under M8). The API test config now allows 60 s for each file's database setup (`apps/api/vitest.config.ts`):
   the full suite passes, 240 tests, where setup used to time out when every file started at once. Not
   rebuilt yet: the worker image (the numbers come from the new build copied into the running worker). Open
@@ -768,12 +772,20 @@ Work, in order of expected gain:
 - [ ] **Clips while the stream is live.** Scan the live HLS stream in 10-minute chunks as it is broadcast so
       most analysis is done when it ends; render the best moments right away. Needs the live recorder to
       keep segments (Twitch and Kick allow it; check YouTube).
-- [ ] **Render faster.** Download each recording's needed sections once and cache them per recording
-      (today every clip and every version downloads its section again, about 60 s each, with
-      `--force-keyframes-at-cuts` re-encoding); run speaker framing once per recording and slice it per clip;
-      reuse the refined word timings from analysis instead of re-transcribing each clip when the cut is
-      unchanged; render clips of one recording in parallel up to the core budget; use hardware encoding
-      (NVENC/QSV/VAAPI) when the host has it.
+- [x] **Render faster** (2026-11-26, mostly). Sections are fetched by stream copy without
+      `--force-keyframes-at-cuts` (that option re-encoded the whole section: 34 s section 28.6 s to 5.0 s on
+      Twitch, 95 s to 22.5 s on YouTube; picture and sound checked against the re-encoded section, within one
+      frame on Twitch and exact on YouTube). Sections, speaker framing and clip captions are cached by recording
+      and cut under `shared/sections/<recording hash>/` (`fetchSection`, `cachedResult` in `render-clip.ts`), so
+      versions, retries and later clips cut from the same part reuse them; a cache failure only means the work
+      is done again. Clip captions keep whisper's default beams but split their speech pieces over parallel
+      whisper processes, and the voice-detector pass stops after 1 ms of decoding (`-d 1`: 0.2 s instead of
+      2.2 s). `bench-pipeline.js --render <clip ids>` renders existing clips without changing them. **Measured**
+      on three Lacy clips (local stack, 8 cores): before 76.1 s / 64.3 s / 66.9 s (30.5 s, 25.6 s, 22.9 s
+      clips); first render now 48.9 s / 36.4 s / 45.6 s; a new version with the same cut 15.7 s / 13.1 s / 16.6 s
+      (download, framing and captions from the cache; the encode itself is 12-16 s). Not done: hardware encoding
+      (no GPU here to test it), parallel renders of one recording beyond the worker's slots, and clearing old
+      cached sections (they are kept, like shared analyses; size grows with clips made).
 - [ ] **Scale out.** Sizing done (2026-11-26): `WORKER_CPUS` defaults to 8 and `WORKER_MEM_LIMIT` to 6g in
       `docker-compose.prod.yml`, documented in `PRODUCTION_DEPLOYMENT_GUIDE.md` and `.env.example`. Still open:
       queue-depth based scaling guidance.

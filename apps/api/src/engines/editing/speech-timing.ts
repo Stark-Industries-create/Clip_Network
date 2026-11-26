@@ -203,6 +203,21 @@ export function whisperProcessPlan(budget = scanThreadBudget()) {
   return { processes, threads: Math.max(1, Math.floor(budget / processes)) };
 }
 
+/** `items` in `count` consecutive groups whose sizes differ by at most one. */
+export function splitEvenly<T>(items: readonly T[], count: number): T[][] {
+  const groups = Math.max(1, Math.min(count, items.length));
+  const size = Math.floor(items.length / groups);
+  const extra = items.length % groups;
+  const out: T[][] = [];
+  let at = 0;
+  for (let i = 0; i < groups; i++) {
+    const take = size + (i < extra ? 1 : 0);
+    out.push(items.slice(at, at + take));
+    at += take;
+  }
+  return out.filter((group) => group.length);
+}
+
 /**
  * The spoken language of an audio file as whisper detects it (`en`, `de`, ...), or null when it cannot tell.
  * Detecting once per recording and passing the code to every window is faster and steadier than `-l auto`
@@ -269,22 +284,29 @@ export async function transcribeSpeech(directory: string, filename: string, mode
           return [{ ...timing, start, end }];
         });
     }
-    const { stderr } = precise ? await run(cli, [...args, '-f', 'speech.wav', '--vad', '-vm', resolve(vad)], options) : { stderr: '' };
+    // Only the voice detector's intervals are wanted here: `-d 1` stops whisper after 1 ms of decoding
+    // (the detector still reads the whole file), 0.2 s instead of 2.2 s on a 34 s clip.
+    const { stderr } = precise ? await run(cli, [...args, '-d', '1', '-f', 'speech.wav', '--vad', '-vm', resolve(vad)], options) : { stderr: '' };
     const intervals = precise ? readSpeechIntervals(stderr) : [];
     const inputs: string[] = [];
-    for (const [index, interval] of intervals.entries()) {
+    // Each speech interval as its own file (several cut at once).
+    inputs.push(...await runPool(intervals, 4, async (interval, index) => {
       const input = `speech-${index}.wav`;
       await run('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(interval.start), '-i', 'speech.wav',
         '-af', `atrim=duration=${interval.end - interval.start},apad=pad_dur=1`, '-c:a', 'pcm_s16le', input], options);
-      inputs.push(input);
-    }
+      return input;
+    }));
     if (precise) timings = [];
     if (precise && inputs.length) {
       // Decode each original audio interval independently. A phrase can never borrow words across a pause.
       // One word per segment (`-ml 1 -sow`) gives a time for every word; lines are rebuilt below.
-      // whisper runs a full 30 s encoder pass per file, so time grows with the number of speech intervals.
-      await run(cli, [...args, '-ml', '1', '-sow', '-oj', '-np', ...inputs],
-        { ...options, timeout: Math.max(options.timeout, Math.min(30 * 60_000, 60_000 + inputs.length * 20_000)) });
+      // whisper runs a full 30 s encoder pass per file, so time grows with the number of speech intervals:
+      // the files are shared between several small whisper processes that run at once.
+      const plan = whisperProcessPlan(extra.threads ?? scanThreadBudget());
+      const groups = splitEvenly(inputs, Math.min(plan.processes, inputs.length));
+      const groupArgs = ['-m', resolve(model), '-t', String(plan.threads), '-ng', '-l', language];
+      await runPool(groups, groups.length, (group) => run(cli, [...groupArgs, '-ml', '1', '-sow', '-oj', '-np', ...group],
+        { ...options, timeout: Math.max(options.timeout, Math.min(30 * 60_000, 60_000 + group.length * 20_000)) }));
       for (const [index, input] of inputs.entries()) {
         const result = JSON.parse(await readFile(join(directory, input + '.json'), 'utf8')) as {
           transcription: VadPhrase[];

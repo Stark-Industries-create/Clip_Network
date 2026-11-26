@@ -1,9 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +23,7 @@ import type { SeenLogo } from '../../integrations/logo-vision.js';
 import { styleForClip } from './editing-styles.js';
 import { emitEngineEvent } from '../events.js';
 import { refundClipQuota } from '../../billing-period.js';
-import { buildTenantClipObjectKey, createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
+import { buildTenantClipObjectKey, createPresignedS3Url, listObjectKeys, type S3StorageConfig } from '../../integrations/storage.js';
 import { transcribeSpeech } from './speech-timing.js';
 
 export const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
@@ -176,7 +176,9 @@ async function downloadSection(url: string, fromSec: number, toSec: number, dire
   await promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
     '-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--retries', '2', '--no-warnings',
     '--no-progress', ...(youtube ? ['--js-runtimes', 'node'] : []),
-    '--download-sections', `*${fromSec.toFixed(2)}-${toSec.toFixed(2)}`, '--force-keyframes-at-cuts',
+    // No --force-keyframes-at-cuts: it re-encodes the whole section (29 s of 34 s on Twitch, 95 s on YouTube).
+    // A stream copy starts on the same timeline within one frame, and the render re-encodes anyway.
+    '--download-sections', `*${fromSec.toFixed(2)}-${toSec.toFixed(2)}`,
     '-f', 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b',
     '--merge-output-format', 'mp4', '-o', 'section.%(ext)s', url,
   ], { cwd: directory, timeout: 300_000, maxBuffer: 1024 * 1024 });
@@ -185,6 +187,101 @@ async function downloadSection(url: string, fromSec: number, toSec: number, dire
     '-c:v', 'copy', '-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', 'source.mp4'],
   { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
   if ((await stat(join(directory, 'source.mp4'))).size > MAX_SOURCE_BYTES) throw new Error('Recording section is too large');
+}
+
+/**
+ * Sections of public recordings, shared by every clip, version and retry cut from the same part of a
+ * recording: `shared/sections/<recording hash>/<from ms>-<to ms>.mp4`. Made from public videos like the
+ * shared analyses, so not part of any workspace's folder.
+ */
+const SECTION_CACHE_PREFIX = 'shared/sections';
+
+export function sectionCacheFolder(url: string) {
+  return `${SECTION_CACHE_PREFIX}/${createHash('sha256').update(url).digest('hex').slice(0, 32)}/`;
+}
+
+export function sectionCacheKey(url: string, fromSec: number, toSec: number) {
+  return `${sectionCacheFolder(url)}${Math.round(fromSec * 1000)}-${Math.round(toSec * 1000)}.mp4`;
+}
+
+/** The shortest cached section that holds all of [fromSec, toSec], with the time it starts at. */
+export function pickCachedSection(keys: readonly string[], fromSec: number, toSec: number) {
+  let best: { key: string; fromSec: number; toSec: number } | null = null;
+  for (const key of keys) {
+    const match = /\/(\d+)-(\d+)\.mp4$/.exec(key);
+    if (!match) continue;
+    const from = Number(match[1]) / 1000;
+    const to = Number(match[2]) / 1000;
+    // Starting at most a minute early keeps the extra download small.
+    if (from <= fromSec + 0.001 && to >= toSec - 0.001 && fromSec - from <= 60 && (!best || to - from < best.toSec - best.fromSec)) {
+      best = { key, fromSec: from, toSec: to };
+    }
+  }
+  return best;
+}
+
+/**
+ * `source.mp4` for [fromSec, toSec] of a platform recording: from the section cache when an earlier clip,
+ * version or retry already fetched it, otherwise downloaded and then cached. Returns where the file starts
+ * in the recording and whether the cache was used. A cache failure never fails the render.
+ */
+async function fetchSection(storage: S3StorageConfig, url: string, fromSec: number, toSec: number, directory: string) {
+  try {
+    const cached = pickCachedSection(await listObjectKeys(storage, sectionCacheFolder(url)), fromSec, toSec);
+    if (cached) {
+      await downloadSource(storage, cached.key, join(directory, 'source.mp4'), MAX_SOURCE_BYTES);
+      return { startSec: cached.fromSec, cached: true };
+    }
+  } catch (error) {
+    warnOnce('Section cache read', error);
+  }
+  await downloadSection(url, fromSec, toSec, directory);
+  try {
+    await putFile(storage, sectionCacheKey(url, fromSec, toSec), join(directory, 'source.mp4'), 'video/mp4');
+  } catch (error) {
+    warnOnce('Section cache write', error);
+  }
+  return { startSec: fromSec, cached: false };
+}
+
+/**
+ * A result stored as JSON under `key`: read when it is there, otherwise computed and stored. Without a key
+ * it is always computed. Cache trouble never fails the work, it only means doing it again.
+ */
+async function cachedResult<T>(storage: S3StorageConfig, key: string | null, compute: () => Promise<T>) {
+  if (key) {
+    try {
+      const response = await fetch(createPresignedS3Url({ config: storage, method: 'GET', objectKey: key }), {
+        redirect: 'error', signal: AbortSignal.timeout(15_000),
+      });
+      if (response.ok) return { value: await response.json() as T, cached: true };
+    } catch (error) {
+      warnOnce('Render cache read', error);
+    }
+  }
+  const value = await compute();
+  if (key) {
+    try {
+      const response = await fetch(createPresignedS3Url({ config: storage, method: 'PUT', objectKey: key }), {
+        method: 'PUT', body: JSON.stringify(value), headers: { 'Content-Type': 'application/json' }, redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) throw new Error(`Storage upload failed with HTTP ${response.status}`);
+    } catch (error) {
+      warnOnce('Render cache write', error);
+    }
+  }
+  return { value, cached: false };
+}
+
+/** Streamed from disk with an explicit length (S3 presigned PUTs need one), so a file never sits in memory. */
+async function putFile(storage: S3StorageConfig, objectKey: string, path: string, contentType: string) {
+  const bytes = (await stat(path)).size;
+  const response = await fetch(createPresignedS3Url({ config: storage, method: 'PUT', objectKey }), {
+    method: 'PUT', body: Readable.toWeb(createReadStream(path)) as ReadableStream<Uint8Array>, duplex: 'half', redirect: 'error',
+    headers: { 'Content-Type': contentType, 'Content-Length': String(bytes) }, signal: AbortSignal.timeout(5 * 60_000),
+  } as RequestInit & { duplex: 'half' });
+  if (!response.ok) throw new Error(`Storage upload failed with HTTP ${response.status}`);
 }
 
 /** Keys for the consecutive analysis chunks a clip spans. Non-chunked sources always use one key. */
@@ -318,9 +415,16 @@ export async function produceClipMedia(
   const output = join(directory, 'output.mp4');
   const sourceKey = clip.automationSourceKey ?? buildTenantClipObjectKey(clip.workspaceId, clip.id, 'source.mp4');
   const sourceKeys = clip.sourceSectionUrl ? [] : sourceChunkKeys(sourceKey, clip.sourceChunkCount);
+  // Work taken from the section cache instead of being done again (logged with the step times).
+  const reused: string[] = [];
+  // Where source.mp4 starts in the recording: a cached section may start earlier than this clip's own.
+  let offset = clip.sourceOffsetSec;
+  let sectionCache: 'HIT' | 'MISS' | null = null;
   if (clip.sourceSectionUrl) {
     stage.message = 'Could not download this section of the recording. Check that it is still available.';
-    await downloadSection(clip.sourceSectionUrl, clip.sourceOffsetSec, clip.endSec + 1, directory);
+    const section = await fetchSection(storage, clip.sourceSectionUrl, clip.sourceOffsetSec, clip.endSec + 1, directory);
+    offset = section.startSec;
+    sectionCache = section.cached ? 'HIT' : 'MISS';
     stage.message = 'Could not render the supplied MP4. Check its format and selected timestamps.';
   }
   let downloaded = 0;
@@ -357,7 +461,7 @@ export async function produceClipMedia(
   const inferFacecam = facecamLayout && !wide &&
     (!clip.automationSourceKey || clip.contentType === 'GAMEPLAY');
   const facecamCrop = cropBox ? undefined : configuredCrop ?? (inferFacecam
-    ? await detectFacecam(source, clip.startSec - clip.sourceOffsetSec, clip.endSec - clip.sourceOffsetSec)
+    ? await detectFacecam(source, clip.startSec - offset, clip.endSec - offset)
     : undefined);
   const speakerShots: FramingShot[] = [];
   let speakerFaces: number[] = [];
@@ -365,12 +469,20 @@ export async function produceClipMedia(
   if ((clip.automationSourceKey || twoSpeaker) && !wide && !cropBox && clip.contentType !== 'GAMEPLAY' && !facecamCrop && process.env.FACECAM_YUNET_MODEL) {
     const script = fileURLToPath(new URL('../../../scripts/speaker-framing.py', import.meta.url));
     try {
-      const { stdout } = await promisify(execFile)(process.env.YOUTUBE_SOURCE_PYTHON || 'python3', [
-        script, process.env.FACECAM_YUNET_MODEL, source, String(clip.startSec - clip.sourceOffsetSec),
-        String(clip.endSec - clip.sourceOffsetSec),
-        // Diarized turns let the script match each voice to one face across the whole clip.
-        ...(clip.speakerTurnsJson !== '[]' ? [await writeTurns(directory, clip.speakerTurnsJson)] : []),
-      ], { timeout: 40_000 });
+      // The same cut of the same recording with the same voices always frames the same way.
+      const framingKey = clip.sourceSectionUrl ? `${sectionCacheFolder(clip.sourceSectionUrl)}framing/v1-${Math.round(clip.startSec * 1000)}-${
+        Math.round(clip.endSec * 1000)}-${createHash('sha256').update(clip.speakerTurnsJson).digest('hex').slice(0, 16)}.json` : null;
+      const model = process.env.FACECAM_YUNET_MODEL;
+      const { value: { stdout }, cached } = await cachedResult(storage, framingKey, async () => {
+        const { stdout: printed } = await promisify(execFile)(process.env.YOUTUBE_SOURCE_PYTHON || 'python3', [
+          script, model, source, String(clip.startSec - offset),
+          String(clip.endSec - offset),
+          // Diarized turns let the script match each voice to one face across the whole clip.
+          ...(clip.speakerTurnsJson !== '[]' ? [await writeTurns(directory, clip.speakerTurnsJson)] : []),
+        ], { timeout: 40_000 });
+        return { stdout: printed };
+      });
+      if (cached) reused.push('framing');
       const framing = parseSpeakerFraming(stdout);
       speakerFaces = framing.faces;
       // The split shows both faces all the time, so it never cuts to one of them.
@@ -396,7 +508,7 @@ export async function produceClipMedia(
     ? { assScript: place(captionsFor(overrides.userCaptions)), transcript: overrides.userCaptions.map(({ text }) => text).join(' ') }
     : undefined;
   let timedCues: TimedSpeechCue[] | undefined;
-  const segment = { startSec: clip.startSec - clip.sourceOffsetSec, endSec: clip.endSec - clip.sourceOffsetSec };
+  const segment = { startSec: clip.startSec - offset, endSec: clip.endSec - offset };
   if (captionModel) {
     // Captions are timed from the clip's own audio before the video is made, so the clip is encoded once.
     // The audio goes through the same resample and trim as the render, so the clocks match.
@@ -405,7 +517,12 @@ export async function produceClipMedia(
       '-vn', '-af', `aresample=async=1:first_pts=0,atrim=start=${segment.startSec}:end=${segment.endSec},asetpts=PTS-STARTPTS`,
       '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', 'clip-audio.wav'],
     { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
-    const cues = await transcribeSpeech(directory, 'clip-audio.wav', captionModel, clip.durationSec, undefined, creator?.spokenLanguage);
+    // The same cut of the same recording gives the same words: a version that changes only the look reuses them.
+    const captionKey = clip.sourceSectionUrl ? `${sectionCacheFolder(clip.sourceSectionUrl)}captions/v1-${Math.round(clip.startSec * 1000)}-${
+      Math.round(clip.endSec * 1000)}-${basename(captionModel)}-${creator?.spokenLanguage ?? 'auto'}.json` : null;
+    const { value: cues, cached } = await cachedResult(storage, captionKey, () =>
+      transcribeSpeech(directory, 'clip-audio.wav', captionModel, clip.durationSec, undefined, creator?.spokenLanguage));
+    if (cached) reused.push('captions');
     if (!cues.length && clip.contentType !== 'GAMEPLAY') throw new Error('No timed speech in the clip');
     timedCues = cues;
     qualityIssue = reviewCaptionTiming(cues, clip.durationSec) ??
@@ -512,15 +629,12 @@ export async function produceClipMedia(
   const outputBytes = (await stat(output)).size;
   if (outputBytes > MAX_SOURCE_BYTES) throw new Error('Rendered video is too large');
   const objectKey = buildTenantClipObjectKey(clip.workspaceId, clip.id, `${randomUUID()}.mp4`);
-  // Streamed from disk with an explicit length (S3 presigned PUTs need one), so a render never sits in memory.
-  const upload = await fetch(createPresignedS3Url({ config: storage, method: 'PUT', objectKey }), {
-    method: 'PUT', body: Readable.toWeb(createReadStream(output)) as ReadableStream<Uint8Array>, duplex: 'half', redirect: 'error',
-    headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(outputBytes) }, signal: AbortSignal.timeout(5 * 60_000),
-  } as RequestInit & { duplex: 'half' });
-  if (!upload.ok) throw new Error('Could not store rendered clip');
+  await putFile(storage, objectKey, output, 'video/mp4');
   const thumbnailKey = await storeThumbnail(clip, storage, directory, outputDuration);
   step('upload');
-  console.info(JSON.stringify({ level: 'info', event: 'RENDER_STEPS', clipId: clip.id, durationSec: clip.durationSec, ms: timings }));
+  console.info(JSON.stringify({
+    level: 'info', event: 'RENDER_STEPS', clipId: clip.id, durationSec: clip.durationSec, ms: timings, sectionCache, reused,
+  }));
   let footageLogos: SeenLogo[] | null = null;
   try {
     footageLogos = await checkFootageLogos(prisma, clip.workspaceId, directory, output, finalDuration);

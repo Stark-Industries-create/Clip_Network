@@ -33,6 +33,42 @@ interface BenchResult {
 }
 
 const argv = process.argv.slice(2);
+
+// Render mode: `--render <clip id> [<clip id> ...]` renders existing clips the way the worker would and
+// prints each RENDER_STEPS line. The clip rows are not changed; each run stores one more MP4 and thumbnail
+// in the clip's workspace folder, so use it on test workspaces only.
+if (argv[0] === '--render') {
+  const { PrismaClient } = await import('@prisma/client');
+  const { produceClipMedia } = await import('./engines/editing/render-clip.js');
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const renderStorage = getS3StorageConfig();
+  if (!renderStorage) {
+    console.error('S3 storage is not configured.');
+    process.exit(2);
+  }
+  const prisma = new PrismaClient();
+  let failed = false;
+  for (const id of argv.slice(1)) {
+    const clip = await prisma.clipJob.findUnique({ where: { id } });
+    if (!clip) { console.error(`No clip ${id}`); failed = true; continue; }
+    const directory = await mkdtemp(join(tmpdir(), 'bench-render-'));
+    const started = Date.now();
+    const stage = { message: '' };
+    try {
+      const media = await produceClipMedia(prisma, clip, renderStorage, directory, stage);
+      console.log(`Rendered ${id}: ${Math.round((Date.now() - started) / 100) / 10} s for a ${media.durationSec} s clip`);
+    } catch (error) {
+      failed = true;
+      console.error(`Render of ${id} failed (${stage.message}):`, error instanceof Error ? error.message : error);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+  await prisma.$disconnect();
+  process.exit(failed ? 1 : 0);
+}
+
 const captions = argv.includes('--captions');
 const platformFlag = argv.indexOf('--platform');
 const platform = platformFlag >= 0 ? (argv[platformFlag + 1] ?? 'YOUTUBE').toUpperCase() : 'YOUTUBE';
