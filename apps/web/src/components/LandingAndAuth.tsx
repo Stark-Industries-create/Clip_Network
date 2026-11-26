@@ -88,7 +88,7 @@ export function LandingAndAuth({
     });
     setBusy(false);
     if (!res.ok || !res.json.data) {
-      setErrorMsg(typeof res.json.error === 'string' ? res.json.error : 'Registration failed. Check all fields.');
+      setErrorMsg(typeof res.json.error === 'string' ? res.json.error : 'We couldn’t create your account. Check each field and try again.');
       return;
     }
     onAuthenticated(res.json.data);
@@ -124,12 +124,14 @@ export function LandingAndAuth({
     );
     setBusy(false);
     if (res.ok && res.json.data) {
-      setInfoMsg(res.json.data.message);
+      setInfoMsg('If that email has an account, we’ve sent a reset link. Check your inbox.');
       if (res.json.data.devResetToken) {
         setResetToken(res.json.data.devResetToken);
         setMode('RESET');
       }
+      return;
     }
+    setErrorMsg('We couldn’t send the reset email. Check your connection and try again.');
   }
 
   async function handleReset(e: React.FormEvent) {
@@ -142,7 +144,7 @@ export function LandingAndAuth({
     });
     setBusy(false);
     if (!res.ok) {
-      setErrorMsg(typeof res.json.error === 'string' ? res.json.error : 'Reset failed.');
+      setErrorMsg('That code is wrong or expired. Request a new reset link and try again.');
       return;
     }
     setInfoMsg('Password updated. Sign in with your new password.');
@@ -182,11 +184,11 @@ export function LandingAndAuth({
                   Clip Network
                 </span>
                 <span className="rounded-full border border-border bg-secondary/70 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                  SaaS v2.0
+                  Beta
                 </span>
               </div>
               <p className="hidden text-[11px] text-muted-foreground sm:block">
-                Multi-Tenant Creator Clipping &amp; Distribution Platform
+                Turn streams into clips and post them everywhere
               </p>
             </div>
           </button>
@@ -216,19 +218,19 @@ export function LandingAndAuth({
           <section className="mx-auto max-w-4xl text-center space-y-6">
             <div className="inline-flex items-center gap-2 rounded-full border border-border/80 bg-card/80 px-3.5 py-1.5 text-xs text-muted-foreground backdrop-blur">
               <Sparkles className="h-3.5 w-3.5 text-primary" />
-              <span>Voice-Synced Captions • Procedural SFX • Multi-Tenant RBAC • Human Approval Gate</span>
+              <span>Synced captions • Sound effects • Team workspaces • You approve every post</span>
             </div>
             <h1 className="font-display text-4xl font-semibold tracking-tight sm:text-6xl leading-[1.06]">
               Turn live streams into{' '}
               <span className="bg-gradient-to-r from-primary via-emerald-400 to-cyan-400 dark:from-[#D4FF00] dark:via-[#a3e635] dark:to-[#34d399] bg-clip-text text-transparent">
-                compliant viral clips
+                brand-safe viral clips
               </span>{' '}
-              at agency scale.
+              for every account you run.
             </h1>
             <p className="mx-auto max-w-2xl text-base text-muted-foreground sm:text-lg">
-              Tag creators, enforce campaign compliance rules automatically, align word-level subtitles
-              to real speech, synthesize punchy SFX, and route approved shorts to Instagram Reels,
-              TikTok, YouTube Shorts, and X.
+              Add your creators, set campaign rules once, and get clips with captions that follow the
+              speech and punchy sound effects. Approved clips post to Instagram Reels, TikTok,
+              YouTube Shorts, and X.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <Button size="lg" className="h-11 px-7 font-semibold" onClick={() => setMode('REGISTER')}>
@@ -245,18 +247,18 @@ export function LandingAndAuth({
             {[
               {
                 icon: Video,
-                title: 'Voice-Aligned Clip Engine',
-                desc: 'FFmpeg silence-aware subtitle windows, 4 creator caption presets, and split-facecam 9:16 framing.',
+                title: 'Clips with synced captions',
+                desc: 'Captions timed to the speech, 4 caption styles, and vertical 9:16 framing with a facecam split.',
               },
               {
                 icon: Volume2,
-                title: 'Procedural SFX & Compliance Gate',
-                desc: 'Zero-dependency procedural whoosh/pop/boom synthesis plus automated topic & disqualifier scoring.',
+                title: 'Sound effects & brand-safety checks',
+                desc: 'Whoosh, pop, and boom sounds on every cut, plus automatic checks for required topics and banned words.',
               },
               {
                 icon: ShieldCheck,
-                title: 'Multi-Tenant SaaS & Encrypted Vault',
-                desc: 'Strict workspace isolation, AES-256-GCM OAuth token encryption, API keys, and HMAC-verified billing.',
+                title: 'Private workspaces & secure connections',
+                desc: 'Each client gets its own workspace, social accounts connect securely without sharing passwords, and billing is handled safely.',
               },
             ].map((item) => (
               <Card key={item.title} className="border-border/70 bg-card/80 backdrop-blur">
@@ -274,12 +276,12 @@ export function LandingAndAuth({
           {/* Live 4-Tier Commercial Pricing */}
           <section id="pricing" className="space-y-8">
             <div className="text-center space-y-2">
-              <Badge variant="outline" className="px-3 py-1">Transparent SaaS Pricing</Badge>
+              <Badge variant="outline" className="px-3 py-1">Simple pricing</Badge>
               <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
                 Built for solo clippers and full media networks
               </h2>
               <p className="text-sm text-muted-foreground">
-                Start free with 10 clips/month. Upgrade anytime with server-verified billing.
+                Start free with 10 clips a month. Upgrade anytime.
               </p>
             </div>
             <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
@@ -346,10 +348,10 @@ export function LandingAndAuth({
                 {mode === 'RESET' && 'Set a new password'}
               </CardTitle>
               <CardDescription>
-                {mode === 'REGISTER' && 'Provision an isolated multi-tenant workspace in seconds.'}
-                {mode === 'LOGIN' && 'Enter your account credentials to access your studio.'}
-                {mode === 'FORGOT' && 'We will issue a secure expiring password reset token.'}
-                {mode === 'RESET' && 'Enter your reset token and choose a strong new password.'}
+                {mode === 'REGISTER' && 'Set up your own workspace in seconds.'}
+                {mode === 'LOGIN' && 'Enter your email and password to get to your studio.'}
+                {mode === 'FORGOT' && 'Enter your email and we’ll email you a reset link.'}
+                {mode === 'RESET' && 'Enter your reset code and choose a strong new password.'}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -423,6 +425,11 @@ export function LandingAndAuth({
                     <Button type="submit" className="w-full" disabled={busy || !termsAccepted}>
                       {busy ? 'Creating workspace...' : 'Create Account'}
                     </Button>
+                    {!termsAccepted && (
+                      <p className="text-center text-xs text-muted-foreground">
+                        Accept the terms to continue.
+                      </p>
+                    )}
                     <p className="text-center text-xs text-muted-foreground">
                       Already have an account?{' '}
                       <button
@@ -510,7 +517,7 @@ export function LandingAndAuth({
                     />
                   </div>
                   <Button type="submit" className="w-full" disabled={busy}>
-                    {busy ? 'Requesting token...' : 'Send Reset Token'}
+                    {busy ? 'Sending…' : 'Email me a reset link'}
                   </Button>
                   <Button type="button" variant="ghost" className="w-full" onClick={() => setMode('LOGIN')}>
                     Back to Sign In
@@ -521,7 +528,8 @@ export function LandingAndAuth({
               {mode === 'RESET' && (
                 <form onSubmit={handleReset} className="space-y-3">
                   <div className="space-y-1">
-                    <Label htmlFor="reset-tok">Reset Token</Label>
+                    <Label htmlFor="reset-tok">Reset code</Label>
+
                     <Input
                       id="reset-tok"
                       required

@@ -1,0 +1,1008 @@
+import { autoApproveClips, logSafeError } from '../distribution/pipeline.js';
+import { createHash } from 'node:crypto';
+import { Prisma, type PrismaClient } from '@prisma/client';
+import { buildWordSyncedAss, SENTENCE_END, type TimedSpeechCue } from '@clip-network/clip-engine';
+
+/** Letters, combining marks (Devanagari vowel signs are \p{M}) and digits form one word. */
+const WORD = /[\p{L}\p{M}\p{N}]+/gu;
+/**
+ * Payoff cues. `\b` does not work around Devanagari, so Hindi and Nepali terms are matched as plain
+ * substrings: because (क्योंकि, किनभने, किनकि), finally (आखिरकार, अन्ततः, अन्त्यमा), realised (एहसास, थाहा पायो).
+ */
+const PAYOFF = /\b(because|finally|turns out|instead|realized|won|discovered|solved)\b|क्योंकि|किनभने|किनकि|आखिरकार|अन्ततः|अन्त्यमा|एहसास|थाहा पायो/i;
+import {
+  AUTO_CLIP_LENGTHS, clipLengthsFor, DEFAULT_SCORE_WEIGHTS, durationFitScore, evaluateClipCompliance, HIGHLIGHT_CATEGORIES, SAAS_PLANS,
+  weightedScore, type CaptionStyleId, type ClipLengths, type PlanTier, type ScoreDimension, type ScoreWeights,
+} from '@clip-network/shared';
+import { ensureCurrentBillingPeriod } from '../../billing-period.js';
+import { isCreatorPlatformUrl } from '../../integrations/source-connector.js';
+import { buildSourceBundlePrefix, createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
+import type { AnalysisOutcome, AnalysisRequest } from './recording-analysis.js';
+import { autoPublishAllowed, publishClipPost } from '../distribution/publish-clip.js';
+import { allowedPlatforms } from '../distribution/campaign-limits.js';
+import { MAX_RENDER_ATTEMPTS, MAX_SOURCE_BYTES, RENDER_LEASE_MS, renderStoredClip } from './render-clip.js';
+
+interface SourceTranscript {
+  durationSec: number;
+  chunkSeconds?: number;
+  beats?: number[];
+  /** Loud audio moments (crowd, reactions, impacts) in recording seconds. */
+  peaks?: number[];
+  /** Hard scene changes in recording seconds, used to snap action cuts. */
+  scenes?: number[];
+  cues: TimedSpeechCue[];
+  highlight?: { startSec: number; endSec: number };
+  /** Platform recording URL. When set, clips render from sections of it instead of stored media. */
+  mediaUrl?: string;
+  /** Candidates already selected and refined during analysis. */
+  highlights?: SelectedHighlight[];
+  /** Silences measured on the audio, so clip edges land in real pauses (padToPauses). */
+  pauses?: AudioPause[];
+}
+
+function parseTranscript(raw: unknown): SourceTranscript {
+  const { durationSec, cues, highlight, chunkSeconds, beats, peaks, scenes, mediaUrl, highlights, pauses } = (raw ?? {}) as Partial<SourceTranscript>;
+  if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec <= 0 ||
+    !Array.isArray(cues) || cues.length > 100000) {
+    throw new Error('Invalid source transcript');
+  }
+  if (pauses !== undefined && (!Array.isArray(pauses) || pauses.length > 200000 || pauses.some(p =>
+    !p || !Number.isFinite(p.startSec) || !Number.isFinite(p.endSec) || p.startSec < 0 || p.endSec < p.startSec || p.endSec > durationSec + 1))) {
+    throw new Error('Invalid recording pauses');
+  }
+
+  let previousEnd = 0;
+  for (const cue of cues) {
+    if (!cue || !Number.isFinite(cue.startSec) || !Number.isFinite(cue.endSec) ||
+      cue.startSec < previousEnd || cue.endSec <= cue.startSec || cue.endSec > durationSec ||
+      typeof cue.text !== 'string' || !cue.text.trim() || cue.text.length > 1000 ||
+      (cue.speaker !== undefined && (typeof cue.speaker !== 'string' || cue.speaker.length > 32))) {
+      throw new Error('Invalid timed speech cue');
+    }
+    previousEnd = cue.endSec;
+  }
+  if (highlight !== undefined && (!highlight || !Number.isFinite(highlight.startSec) ||
+    !Number.isFinite(highlight.endSec) || highlight.startSec < 0 || highlight.endSec > durationSec ||
+    highlight.endSec - highlight.startSec < 12 || highlight.endSec - highlight.startSec > 60 ||
+    !cues.some((cue) => cue.startSec >= highlight.startSec && cue.endSec <= highlight.endSec) ||
+    cues.some((cue) => (cue.startSec < highlight.startSec && cue.endSec > highlight.startSec) ||
+      (cue.startSec < highlight.endSec && cue.endSec > highlight.endSec)))) {
+    throw new Error('Invalid highlight range or a cut intersects speech');
+  }
+  if (chunkSeconds !== undefined && chunkSeconds !== 120) throw new Error("Invalid recording chunk size");
+  const times = (value: unknown) => value === undefined || (Array.isArray(value) && value.length <= 200000 &&
+    value.every(t => typeof t === 'number' && Number.isFinite(t) && t >= 0 && t <= durationSec));
+  if (!times(beats) || !times(peaks) || !times(scenes)) throw new Error("Invalid recording beats");
+  if (mediaUrl !== undefined && (typeof mediaUrl !== 'string' || !/^https:\/\//.test(mediaUrl) || mediaUrl.length > 500)) {
+    throw new Error('Invalid recording URL');
+  }
+  if (highlights !== undefined && (!Array.isArray(highlights) || highlights.length > 500 || highlights.some(h =>
+    !h || !Number.isFinite(h.startSec) || !Number.isFinite(h.endSec) || h.startSec < 0 || h.endSec > durationSec ||
+    h.endSec - h.startSec < 5 || h.endSec - h.startSec > 60 || typeof h.transcript !== 'string' || !Array.isArray(h.cues) ||
+    !['CONVERSATION', 'GAMEPLAY', 'COMMENTARY'].includes(h.contentType) ||
+    h.cues.some(c => !c || typeof c.text !== 'string' || !Number.isFinite(c.startSec) || !Number.isFinite(c.endSec))))) {
+    throw new Error('Invalid selected highlights');
+  }
+  return {
+    durationSec, cues, ...(beats ? { beats } : {}), ...(peaks ? { peaks } : {}), ...(scenes ? { scenes } : {}),
+    ...(chunkSeconds ? { chunkSeconds } : {}), ...(highlight ? { highlight } : {}),
+    ...(mediaUrl ? { mediaUrl } : {}), ...(highlights ? { highlights } : {}), ...(pauses ? { pauses } : {}),
+  };
+}
+
+export interface SpeakerTurn { start: number; end: number; speaker: string }
+
+/** Merge consecutive cues from the same diarized voice into turns. Unlabelled cues are skipped. */
+export function speakerTurns(cues: readonly TimedSpeechCue[], originSec = 0): SpeakerTurn[] {
+  const turns: SpeakerTurn[] = [];
+  for (const cue of cues) {
+    if (!cue.speaker) continue;
+    const last = turns.at(-1);
+    const ms = (sec: number) => Math.round((sec - originSec) * 1000) / 1000;
+    if (last && last.speaker === cue.speaker) last.end = ms(cue.endSec);
+    else turns.push({ start: ms(cue.startSec), end: ms(cue.endSec), speaker: cue.speaker });
+  }
+  return turns;
+}
+
+/**
+ * Show furniture, not moments: greetings, guest introductions, thank-yous, sign-offs and calls to
+ * subscribe. They read as tidy self-contained exchanges, so without a penalty they win on structure.
+ */
+const BOILERPLATE = /\b(thanks? (so much |again |you )?(for (joining|watching|having|coming)|everyone)|welcome (back|to)|joining (me|us) (today|now)|pleasure to be here|subscribe|that'?s all (for|we)|see you (next|soon)|until next time|stay tuned|like and share)\b/i;
+
+export function selectHighlight(cues: readonly TimedSpeechCue[], score: (transcript: string) => number, beats: readonly number[] = [],
+  durationSec?: number, lengths: ClipLengths = AUTO_CLIP_LENGTHS) {
+  // Longer clips need room for more transcript lines.
+  const maxCues = Math.max(40, Math.ceil(lengths.questionMaxSec * 1.2));
+  let best: { startSec: number; endSec: number; transcript: string; cues: TimedSpeechCue[]; rank: number } | undefined;
+  const hasCapitalization = cues.some(part => /^[A-Z]/.test(part.text.trim()));
+  for (const [index, first] of cues.entries()) {
+    const window: TimedSpeechCue[] = [];
+    // End time of the last question asked in this window. Transcribers split speech into short
+    // lines, so a question is rarely a single line that also opens the window.
+    let questionEndSec: number | undefined;
+    let target = lengths.targetSec;
+    for (let i = index; i < cues.length; i++) {
+      const cue = cues[i]!;
+      const duration = cue.endSec - first.startSec;
+      const previous = window.at(-1);
+      // An answer that depends on an early question may run longer than a standalone remark.
+      const earlyQuestion = questionEndSec !== undefined && questionEndSec - first.startSec <= 15;
+      const cap = earlyQuestion ? lengths.questionMaxSec : lengths.maxSec;
+      target = earlyQuestion ? lengths.questionTargetSec : lengths.targetSec;
+      if (duration > cap || window.length === maxCues || (previous && cue.startSec - previous.endSec > 4)) break;
+      window.push(cue);
+      if (/\?["')\]]?$/.test(cue.text.trim())) questionEndSec = cue.endSec;
+      if (duration < lengths.minSec) continue;
+
+      const transcript = window.map((part) => part.text.trim()).join(' ');
+      const words = transcript.match(WORD) ?? [];
+      const distinctWords = new Set(words.map((word) => word.toLowerCase())).size;
+      if (distinctWords < 12 || distinctWords / words.length < 0.45) continue;
+      const quality = score(transcript);
+      if (!quality) continue;
+      const closesThought = SENTENCE_END.test(cue.text.trim());
+      const opensThought = index === 0 || SENTENCE_END.test(cues[index - 1]!.text.trim());
+      if (/^[a-z]/.test(first.text.trim()) && hasCapitalization) continue;
+      if (!closesThought && cues[i+1] && cues[i+1]!.startSec - cue.endSec < 0.6) continue;
+      const previousText = cues[index - 1]?.text.trim() ?? '';
+      const startsWithAnswer = /[?]$/.test(previousText) && first.startSec - cues[index - 1]!.endSec < 2;
+      if (startsWithAnswer || /[?]$/.test(cue.text.trim())) continue;
+      const questionAnswer = questionEndSec !== undefined;
+      // A real back-and-forth between voices reads as a self-contained exchange.
+      const exchange = speakerTurns(window).length > 1;
+      const next = cues[i + 1];
+      const continuesAtOnce = !!next && next.startSec - cue.endSec < 1;
+      // Ending right after a short answer while speech carries on usually cuts off the real answer.
+      const answerCutShort = questionEndSec !== undefined && continuesAtOnce && cue.endSec - questionEndSec < 20;
+      // Ending while the same voice keeps talking cuts the speaker off mid-turn.
+      const midTurn = continuesAtOnce && !!cue.speaker && next!.speaker === cue.speaker;
+      const payoff = PAYOFF.test(transcript);
+      const beat = beats.some(t => t >= first.startSec && t <= cue.endSec);
+      const boilerplate = BOILERPLATE.test(transcript);
+      // Openings and closings of a recording are mostly intros and sign-offs.
+      const atEdge = durationSec !== undefined && (first.startSec < durationSec * 0.05 || cue.endSec > durationSec * 0.95);
+      const rank = (opensThought ? 6 : -8) + (closesThought ? 8 : -12) +
+        (questionAnswer ? 5 : 0) + (exchange ? 4 : 0) - (answerCutShort ? 12 : 0) - (midTurn ? 10 : 0) + (payoff ? 5 : 0) + (beat ? 5 : 0) +
+        quality + Math.min(24, distinctWords) - Math.abs(duration - target) - (boilerplate ? 20 : 0) - (atEdge ? 8 : 0);
+      if (best && best.rank >= rank) continue;
+      best = {
+        startSec: first.startSec, endSec: cue.endSec, transcript, rank,
+        cues: window.map((part) => ({
+          ...part, startSec: part.startSec - first.startSec, endSec: part.endSec - first.startSec,
+        })),
+      };
+    }
+  }
+  return best;
+}
+
+export type SegmentContentType = 'CONVERSATION' | 'GAMEPLAY' | 'COMMENTARY';
+
+export interface SelectedHighlight {
+  startSec: number;
+  endSec: number;
+  transcript: string;
+  cues: TimedSpeechCue[];
+  rank: number;
+  contentType: SegmentContentType;
+  /** Model scores per quality (0-100), when a model ranked the moment. */
+  scores?: Partial<Record<ScoreDimension, number>>;
+  /** Kind of moment, when a model ranked it. */
+  category?: string;
+  /** The model's short reason for picking it. */
+  reason?: string;
+}
+
+function speechSeconds(cues: readonly TimedSpeechCue[], startSec: number, endSec: number) {
+  return cues.reduce((sum, cue) => sum + Math.max(0, Math.min(endSec, cue.endSec) - Math.max(startSec, cue.startSec)), 0);
+}
+
+/** Label one stretch of a recording so streams can move between talk, play and narration. */
+export function classifySegment(cues: readonly TimedSpeechCue[], startSec: number, endSec: number,
+  peaks: readonly number[] = []): SegmentContentType {
+  const length = Math.max(0.001, endSec - startSec);
+  const inside = cues.filter(cue => cue.endSec > startSec && cue.startSec < endSec);
+  const speechRatio = speechSeconds(inside, startSec, endSec) / length;
+  const peakCount = peaks.filter(t => t >= startSec && t <= endSec).length;
+  if (speechRatio < 0.4 && peakCount > 0) return 'GAMEPLAY';
+  if (speechRatio < 0.25) return 'GAMEPLAY';
+  const questions = inside.filter(cue => /\?["')\]]?$/.test(cue.text.trim())).length;
+  const voices = new Set(inside.flatMap(cue => (cue.speaker ? [cue.speaker] : []))).size;
+  return questions > 0 || voices > 1 ? 'CONVERSATION' : 'COMMENTARY';
+}
+
+function relativeCues(cues: readonly TimedSpeechCue[], startSec: number, endSec: number) {
+  return cues.filter(cue => cue.startSec >= startSec && cue.endSec <= endSec)
+    .map(cue => ({ ...cue, startSec: cue.startSec - startSec, endSec: cue.endSec - startSec }));
+}
+
+/**
+ * Build setup-action-reaction windows around loud moments where speech is sparse.
+ * Cuts never land inside a spoken phrase, and prefer a nearby scene change.
+ */
+export function selectActionMoments(manifest: Pick<SourceTranscript, 'durationSec' | 'cues' | 'peaks' | 'scenes'>,
+  score: (text: string) => number, lengths: ClipLengths = AUTO_CLIP_LENGTHS): SelectedHighlight[] {
+  // Setup before the loud moment and reaction after it; longer clips keep more of both.
+  const lead = lengths.targetSec <= AUTO_CLIP_LENGTHS.targetSec ? 10 : lengths.targetSec * 0.55;
+  const tail = lengths.targetSec <= AUTO_CLIP_LENGTHS.targetSec ? 8 : lengths.targetSec * 0.45;
+  const { cues, durationSec } = manifest;
+  const peaks = [...(manifest.peaks ?? [])].sort((a, b) => a - b);
+  const scenes = manifest.scenes ?? [];
+  const moments: SelectedHighlight[] = [];
+  const straddling = (t: number) => cues.find(cue => cue.startSec < t && cue.endSec > t);
+  for (const peak of peaks) {
+    let startSec = Math.max(0, peak - lead);
+    let endSec = Math.min(durationSec, peak + tail);
+    const scene = scenes.filter(t => t <= startSec && t >= startSec - 3).at(-1);
+    if (scene !== undefined && !straddling(scene)) startSec = scene;
+    const openCue = straddling(startSec);
+    if (openCue) startSec = openCue.startSec;
+    const closeCue = straddling(endSec);
+    if (closeCue) endSec = closeCue.endSec - peak <= 20 ? closeCue.endSec : closeCue.startSec;
+    endSec = Math.min(durationSec, endSec);
+    if (endSec - startSec < lengths.actionMinSec || endSec - startSec > lengths.actionMaxSec) continue;
+    if (classifySegment(cues, startSec, endSec, peaks) !== 'GAMEPLAY') continue;
+    const windowCues = relativeCues(cues, startSec, endSec);
+    const transcript = windowCues.map(cue => cue.text.trim()).join(' ');
+    const quality = score(transcript);
+    if (!quality) continue;
+    const density = peaks.filter(t => t >= startSec && t <= endSec).length;
+    const reaction = cues.some(cue => cue.startSec >= peak && cue.startSec <= endSec);
+    moments.push({
+      startSec, endSec, transcript, cues: windowCues, contentType: 'GAMEPLAY',
+      rank: 10 + Math.min(5, density) * 3 + (reaction ? 6 : 0) + Math.min(10, quality / 10) - Math.abs(endSec - startSec - lengths.targetSec) / 2,
+    });
+  }
+  return moments;
+}
+
+/** Silence kept before the first word. Much less and a clip seems to start mid-motion ("fast-forwarded"). */
+export const CLIP_LEAD_IN_SEC = 0.5;
+/** Silence kept after the last word, so the line lands before the cut. */
+export const CLIP_TAIL_SEC = 0.5;
+/** Distance kept from the neighbouring phrase, whose caption times can run into the pause. */
+const NEIGHBOUR_GUARD_SEC = 0.08;
+/** How far a clip edge may sit from a measured pause and still belong to it (caption times drift). */
+const PAUSE_MATCH_SEC = 0.2;
+
+/** A stretch of silence measured on the audio (silencedetect), in recording seconds. */
+export interface AudioPause { startSec: number; endSec: number }
+
+/**
+ * Leave a natural pause on either side without reaching into the neighbouring phrase: up to
+ * CLIP_LEAD_IN_SEC before the first word and CLIP_TAIL_SEC after the last one.
+ *
+ * Measured `pauses` decide where speech really is. Caption and cue times are estimates that can run
+ * into the pause, so a clip cut by them alone may open on the tail of the previous sentence or the
+ * first syllable of its own, which plays as a jump. With pauses, the cut always lands inside real
+ * silence: the opening pause (or as much of it as there is) and the closing one. A speaker who did
+ * not pause at all gets a cut right at the word. Without pauses, the cue gaps are used.
+ */
+export function padToPauses(candidate: SelectedHighlight, cues: readonly TimedSpeechCue[], durationSec: number,
+  pauses: readonly AudioPause[] = [], maxSec = AUTO_CLIP_LENGTHS.padMaxSec): SelectedHighlight {
+  let startSec: number;
+  let endSec: number;
+  if (pauses.length) {
+    const near = (t: number) => pauses.find(p => p.startSec <= t + PAUSE_MATCH_SEC && p.endSec >= t - PAUSE_MATCH_SEC);
+    const opening = near(candidate.startSec);
+    const closing = near(candidate.endSec);
+    // Speech starts where the opening pause ends (the cue may say a little earlier or later).
+    const firstWord = opening ? opening.endSec : candidate.startSec;
+    const lastWord = closing ? closing.startSec : candidate.endSec;
+    startSec = opening ? Math.max(opening.startSec + Math.min(NEIGHBOUR_GUARD_SEC, (opening.endSec - opening.startSec) / 2),
+      firstWord - CLIP_LEAD_IN_SEC) : candidate.startSec;
+    endSec = closing ? Math.min(closing.endSec - Math.min(NEIGHBOUR_GUARD_SEC, (closing.endSec - closing.startSec) / 2),
+      lastWord + CLIP_TAIL_SEC) : candidate.endSec;
+    startSec = Math.max(0, startSec);
+    endSec = Math.min(durationSec, Math.max(endSec, startSec + 1), startSec + maxSec);
+  } else {
+    const before = cues.filter(cue => cue.endSec <= candidate.startSec).at(-1)?.endSec ?? 0;
+    const after = cues.find(cue => cue.startSec >= candidate.endSec)?.startSec ?? durationSec;
+    startSec = Math.max(0, candidate.startSec - CLIP_LEAD_IN_SEC,
+      Math.min(candidate.startSec, before + NEIGHBOUR_GUARD_SEC));
+    endSec = Math.min(durationSec, candidate.endSec + CLIP_TAIL_SEC,
+      Math.max(candidate.endSec, after - NEIGHBOUR_GUARD_SEC), startSec + maxSec);
+  }
+  return {
+    ...candidate, startSec, endSec,
+    cues: candidate.cues.map(cue => ({
+      ...cue, startSec: cue.startSec + candidate.startSec - startSec, endSec: cue.endSec + candidate.startSec - startSec,
+    })),
+  };
+}
+
+/**
+ * A sound effect must mark a specific beat and never sit on top of dialogue. Conversations get none
+ * unless an audio peak lands in a pause.
+ */
+export function pickSfxBeat(manifest: Pick<SourceTranscript, 'beats' | 'peaks' | 'cues'>,
+  highlight: { startSec: number; endSec: number }) {
+  const moments = manifest.peaks ?? manifest.beats ?? [];
+  return moments.find(t => t > highlight.startSec + 0.5 && t < highlight.endSec - 0.5 &&
+    !manifest.cues.some(cue => cue.startSec - 0.3 < t && cue.endSec + 0.3 > t));
+}
+
+function wordsOf(text: string) {
+  return new Set(text.toLowerCase().match(WORD) ?? []);
+}
+
+/**
+ * Pick self-contained moments across the whole recording. One slot per ten minutes (rounded up) is a
+ * ceiling, never a quota: weak, overlapping and repeated moments are dropped.
+ */
+export function selectHighlights(manifest: SourceTranscript, score: (text: string) => number,
+  limit = Math.ceil(manifest.durationSec / 600), lengths: ClipLengths = AUTO_CLIP_LENGTHS): SelectedHighlight[] {
+  const peaks = manifest.peaks ?? [];
+  const label = (candidate: NonNullable<ReturnType<typeof selectHighlight>>): SelectedHighlight => ({
+    ...candidate, contentType: classifySegment(manifest.cues, candidate.startSec, candidate.endSec, peaks),
+  });
+  // Search the full timeline. After each pick, search the remaining spans on either side of it.
+  const regions: TimedSpeechCue[][] = manifest.cues.length ? [[...manifest.cues]] : [];
+  const candidates: SelectedHighlight[] = selectActionMoments(manifest, score, lengths);
+  const speechPicks = new Set<SelectedHighlight>();
+  const addSpeech = (pick: ReturnType<typeof selectHighlight>) => {
+    if (!pick) return;
+    const labelled = label(pick);
+    speechPicks.add(labelled);
+    candidates.push(labelled);
+  };
+  if (regions[0]) addSpeech(selectHighlight(regions[0], score, manifest.beats, manifest.durationSec, lengths));
+
+  const selected: SelectedHighlight[] = [];
+  while (candidates.length && selected.length < limit) {
+    candidates.sort((a, b) => b.rank - a.rank || a.startSec - b.startSec);
+    const candidate = candidates.shift()!;
+    const words = wordsOf(candidate.transcript);
+    const overlapsTime = selected.some(other => candidate.startSec < other.endSec && other.startSec < candidate.endSec);
+    const repeats = words.size > 0 && selected.some(other => {
+      const unique = wordsOf(other.transcript);
+      const shared = [...unique].filter(word => words.has(word)).length;
+      return shared / Math.max(words.size, unique.size) > 0.75;
+    });
+    if (!overlapsTime && !repeats) selected.push(candidate);
+    // Action windows come from audio peaks, not from a speech region, so they never split one.
+    if (!speechPicks.has(candidate)) continue;
+
+    const region = regions.find(part => part[0]!.startSec <= candidate.startSec && part.at(-1)!.endSec >= candidate.startSec);
+    if (!region) continue;
+    regions.splice(regions.indexOf(region), 1);
+    for (const rest of [region.filter(cue => cue.endSec <= candidate.startSec), region.filter(cue => cue.startSec >= candidate.endSec)]) {
+      if (!rest.length) continue;
+      regions.push(rest);
+      addSpeech(selectHighlight(rest, score, manifest.beats, manifest.durationSec, lengths));
+    }
+  }
+  return selected.sort((a, b) => a.startSec - b.startSec)
+    .map(pick => padToPauses(pick, manifest.cues, manifest.durationSec, manifest.pauses, lengths.padMaxSec));
+}
+
+export async function readTranscript(storage: S3StorageConfig, key: string) {
+  const response = await fetch(createPresignedS3Url({ config: storage, method: 'GET', objectKey: key }), {
+    redirect: 'error', signal: AbortSignal.timeout(15_000),
+  });
+  if (response.status === 404) return null;
+  if (!response.ok || !response.body) throw new Error('Source transcript unavailable');
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  for await (const chunk of response.body) {
+    bytes += chunk.byteLength;
+    if (bytes > 16 * 1024 * 1024) throw new Error('Source transcript exceeds 16 MiB');
+    chunks.push(chunk);
+  }
+  return parseTranscript(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+}
+
+/** Analyzes one recording: reads platform captions or audio, and writes transcript.json. */
+export type RecordingAnalyzer = (request: AnalysisRequest, storage: S3StorageConfig, prefix: string) => Promise<AnalysisOutcome>;
+
+/** Stable clip id from the source and the selected range, so a restart cannot create a second clip or charge. */
+function stableClipId(sourceId: string, startSec: number, endSec: number) {
+  const digest = createHash('sha256').update(JSON.stringify([sourceId, startSec, endSec])).digest();
+  digest[6] = (digest[6]! & 15) | 0x80;
+  digest[8] = (digest[8]! & 63) | 0x80;
+  const hex = digest.toString('hex');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join('-');
+}
+
+const LEADING_FILLER = /^(?:(?:so|and|but|um+|uh+|like|okay|ok|well|yeah|you know|i mean|right|anyway)[,.!]?\s+)+/i;
+
+/**
+ * A title for one clip, from what is said in it: the punchiest complete sentence (questions and
+ * exclamations first, then sentences of a readable length), without leading filler, capped at 70
+ * characters on a word boundary. Falls back to the recording's title when the clip has no usable speech.
+ */
+export function clipTitle(transcript: string, sourceTitle: string) {
+  const sentences = transcript
+    // Caption tracks mark speaker changes with ">>" and sounds with [brackets]; neither belongs in a title.
+    .replace(/>>+/g, ' ').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim()
+    .split(/(?<=[.!?])\s+/)
+    .map((sentence) => sentence.replace(/^[^\p{L}\p{N}]+/u, '').replace(LEADING_FILLER, '').replace(/^[^\p{L}\p{N}]+/u, '').trim())
+    .filter((sentence) => sentence.replace(/[^\p{L}\p{N}]/gu, '').length >= 12);
+  if (!sentences.length) return sourceTitle.slice(0, 100);
+  // Prefer a full, specific line; a question or exclamation only wins when it says something.
+  const score = (sentence: string, index: number) => (/[!?]$/.test(sentence) && sentence.length >= 25 ? 2 : 0)
+    + (sentence.length >= 30 && sentence.length <= 80 ? 2 : sentence.length >= 20 ? 1 : 0)
+    + (/\d/.test(sentence) ? 1 : 0)
+    - index * 0.1;
+  const best = sentences.map((sentence, index) => ({ sentence, value: score(sentence, index) }))
+    .sort((a, b) => b.value - a.value)[0]!.sentence;
+  let title = best.charAt(0).toUpperCase() + best.slice(1);
+  if (title.length > 70) title = `${title.slice(0, 70).replace(/\s+\S*$/, '').replace(/[,;:\s]+$/, '')}…`;
+  return title.replace(/\.$/, '');
+}
+
+/** A user-facing reason for a failed analysis, from the underlying tool's error. */
+export function describeAnalysisError(error: unknown) {
+  const text = error instanceof Error ? error.message : String(error);
+  // A configuration problem will not fix itself on retry. The detail (model, language) is in the
+  // "Source automation deferred" log line; the user only needs to know captions can't be made yet.
+  if (text.includes('English-only whisper model')) return 'We can\'t make captions in this language yet. Contact support.';
+  if (/Sign in to confirm|not a bot/i.test(text)) {
+    return 'YouTube asked us for a sign-in check, so the video could not be downloaded. We\'ll try again automatically.';
+  }
+  if (/Private video|members-only|This video is private|Video unavailable|has been removed/i.test(text)) {
+    return 'This video is private, members-only or removed, so it cannot be clipped.';
+  }
+  if (/HTTP Error 429|Too Many Requests/i.test(text)) return 'The platform is limiting downloads right now. We\'ll try again automatically.';
+  if (/timed out|ETIMEDOUT|ECONNRESET|ENOTFOUND/i.test(text)) return 'The download timed out. We\'ll try again automatically.';
+  return 'We could not finish checking this recording. We\'ll try again automatically.';
+}
+
+/** The plan's analysis hours ran out between the check and the charge (rolls the charge transaction back). */
+class AnalysisHoursExhausted extends Error {}
+
+/**
+ * Lease for a running analysis. A heartbeat extends it every ANALYSIS_HEARTBEAT_MS, so a crashed or stopped
+ * worker's job is retried, and its workspace job slot freed, within this time.
+ */
+const ANALYSIS_LEASE_MS = 3 * 60_000;
+const ANALYSIS_HEARTBEAT_MS = 30_000;
+
+/** Recordings waiting for analysis in one workspace, oldest first. */
+export function readySources(prisma: PrismaClient, workspaceId: string, take = 8) {
+  const now = new Date();
+  return prisma.channelVideo.findMany({
+    where: {
+      workspaceId, clipJobId: null, detectionStatus: 'DETECTED',
+      creator: { autoMonitorEnabled: true },
+      OR: [{ nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: now } }],
+    },
+    orderBy: [{ nextAutomationAttemptAt: { sort: 'asc', nulls: 'first' } }, { detectedAt: 'asc' }],
+    take,
+    select: { id: true },
+  });
+}
+
+/**
+ * Claim and analyze one recording, then create its clip jobs. Returns false when another worker holds it.
+ * Analysis is bounded by the workspace plan: longest recording and recorded hours per billing period.
+ */
+export async function analyzeSource(prisma: PrismaClient, sourceId: string, storage: S3StorageConfig, analyzer?: RecordingAnalyzer) {
+  const source = await prisma.channelVideo.findUnique({
+    where: { id: sourceId },
+    include: { creator: { include: { routes: { where: { enabled: true }, include: { socialAccount: true } } } } },
+  });
+  if (!source || source.clipJobId || source.detectionStatus !== 'DETECTED' || !source.creator.autoMonitorEnabled) return false;
+  const workspaceId = source.workspaceId;
+  const claimedAt = new Date();
+  const where = { id: source.id, clipJobId: null, detectionStatus: 'DETECTED', nextAutomationAttemptAt: source.nextAutomationAttemptAt };
+  const claimed = await prisma.channelVideo.updateMany({
+    where: { ...where, OR: [{ nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: claimedAt } }] },
+    data: { nextAutomationAttemptAt: new Date(claimedAt.getTime() + ANALYSIS_LEASE_MS), analysisStartedAt: claimedAt },
+  });
+  if (!claimed.count) return false;
+  const current = { id: source.id, clipJobId: null, detectionStatus: 'DETECTED', analysisStartedAt: claimedAt };
+  const heartbeat = setInterval(() => {
+    void prisma.channelVideo.updateMany({ where: current, data: { nextAutomationAttemptAt: new Date(Date.now() + ANALYSIS_LEASE_MS) } })
+      .catch(() => undefined);
+  }, ANALYSIS_HEARTBEAT_MS);
+  const release = (data: Record<string, unknown>) => prisma.channelVideo.updateMany({
+    where: current, data: { analysisStartedAt: null, ...data },
+  });
+  const prefix = buildSourceBundlePrefix(workspaceId, source.creatorId, source.id);
+
+  try {
+    const creator = source.creator;
+    const requiredTopics = JSON.parse(creator.requiredTopicsJson) as string[];
+    const bannedKeywords = JSON.parse(creator.bannedKeywordsJson) as string[];
+    const evaluate = (transcript: string, caption = '') => evaluateClipCompliance({
+      transcript, caption, requiredTopics, bannedKeywords, disallowLogos: creator.disallowLogos, hasAddedLogos: false,
+    });
+    const score = (text: string) => {
+      const compliance = evaluate(text);
+      return compliance.passed ? compliance.score + 5 * compliance.matchedTopics.length : 0;
+    };
+
+    const transcriptKey = `${prefix}/transcript.json`;
+    let manifest = await readTranscript(storage, transcriptKey);
+    let manifestKey = transcriptKey;
+    let shared = false;
+    const choice = await loadChoiceProfile(prisma, workspaceId, creator.id);
+    if (!manifest && analyzer && isCreatorPlatformUrl(creator.platform, source.videoUrl)) {
+      const workspace = await ensureCurrentBillingPeriod(prisma, workspaceId);
+      const plan = SAAS_PLANS[(workspace?.planTier ?? 'FREE') as PlanTier] ?? SAAS_PLANS.FREE;
+      const remainingSec = plan.monthlyAnalysisHours * 3600 - (workspace?.analysisSecondsUsed ?? 0);
+      // Held recordings resume by themselves once an upgrade or the monthly reset makes room (pipeline.ts).
+      if (workspace && workspace.clipsUsedThisPeriod >= workspace.monthlyClipLimit) {
+        await release({ detectionStatus: 'SKIPPED', planHold: 'CLIP_QUOTA',
+          automationError: `This month's ${workspace.monthlyClipLimit} clips are used up. Upgrade the plan to clip it now; it continues automatically.` });
+        return true;
+      }
+      if (remainingSec <= 0) {
+        await release({ detectionStatus: 'SKIPPED', planHold: 'ANALYSIS_HOURS',
+          automationError: `This plan's ${plan.monthlyAnalysisHours} hours of recording analysis are used up for this month. Upgrade to continue.` });
+        return true;
+      }
+      const maxRecordingSec = Math.min(plan.maxRecordingHours * 3600, remainingSec);
+      const outcome = await sharedAnalysis(prisma, storage, analyzer, {
+        platform: creator.platform, externalVideoId: source.externalVideoId, spokenLanguage: creator.spokenLanguage,
+        videoUrl: source.videoUrl, title: source.title, maxRecordingSec,
+      });
+      if (outcome.status === 'BUSY') {
+        await release({ nextAutomationAttemptAt: new Date(Date.now() + 2 * 60_000), automationError: 'Analysis in progress. We\'ll check again shortly.' });
+        return true;
+      }
+      if (outcome.status === 'NOT_READY') {
+        await release({ nextAutomationAttemptAt: new Date(Date.now() + 10 * 60_000), automationError: outcome.reason });
+        return true;
+      }
+      if (outcome.status === 'TOO_LONG') {
+        const hours = (outcome.durationSec / 3600).toFixed(1);
+        await release({
+          detectionStatus: 'SKIPPED', durationSec: outcome.durationSec,
+          planHold: outcome.durationSec > plan.maxRecordingHours * 3600 ? 'RECORDING_LENGTH' : 'ANALYSIS_HOURS',
+          automationError: outcome.durationSec > plan.maxRecordingHours * 3600
+            ? `This ${hours}-hour recording is longer than the plan allows (${plan.maxRecordingHours} hours). Upgrade to clip it.`
+            : `This ${hours}-hour recording exceeds the analysis hours left this month. Upgrade to clip it.`,
+        });
+        return true;
+      }
+      // Every workspace is charged the recorded time it uses, even when the analysis was shared, but
+      // only once per recording: a retry after a rule change reuses the analysis it already paid for.
+      const alreadyCharged = source.analysisCostJson !== '{}';
+      const chargeSec = outcome.manifest.durationSec;
+      const limitSec = plan.monthlyAnalysisHours * 3600;
+      // One transaction: the cost is recorded only while this worker still holds the analysis lease, and
+      // the hours are charged only if they still fit (another recording may have used them meanwhile).
+      const charge = await prisma.$transaction(async (tx) => {
+        const held = await tx.channelVideo.updateMany({
+          where: current, data: { analysisCostJson: JSON.stringify({ ...outcome.cost, cacheHit: outcome.cacheHit }) },
+        });
+        if (!held.count) return 'LEASE_LOST' as const;
+        if (alreadyCharged || chargeSec <= 0) return 'CHARGED' as const;
+        const charged = await tx.workspace.updateMany({
+          where: { id: workspaceId, analysisSecondsUsed: { lte: limitSec - chargeSec } },
+          data: { analysisSecondsUsed: { increment: chargeSec } },
+        });
+        if (!charged.count) throw new AnalysisHoursExhausted();
+        return 'CHARGED' as const;
+      }).catch((error: unknown) => {
+        if (error instanceof AnalysisHoursExhausted) return 'NO_HOURS' as const;
+        throw error;
+      });
+      // Another worker took the recording over (this lease expired); it owns every further write.
+      if (charge === 'LEASE_LOST') return true;
+      if (charge === 'NO_HOURS') {
+        const hours = (chargeSec / 3600).toFixed(1);
+        await release({ detectionStatus: 'SKIPPED', durationSec: chargeSec, planHold: 'ANALYSIS_HOURS',
+          automationError: `This ${hours}-hour recording exceeds the analysis hours left this month. Upgrade to clip it.` });
+        return true;
+      }
+      manifest = outcome.manifest;
+      manifestKey = `${sharedRecordingPrefix(creator.platform, source.externalVideoId, creator.spokenLanguage)}/transcript.json`;
+      shared = true;
+    }
+    if (!manifest) {
+      await release({ nextAutomationAttemptAt: new Date(Date.now() + 10 * 60_000),
+        automationError: 'Waiting for the recording to become available. We\'ll check again automatically.' });
+      return true;
+    }
+    // Uploaded or chunked media lives in storage; caption-first analysis renders straight from the platform.
+    const sectionUrl = manifest.mediaUrl && isCreatorPlatformUrl(creator.platform, manifest.mediaUrl) ? manifest.mediaUrl : null;
+    const sourceKey = manifest.chunkSeconds ? `${prefix}/chunks/0.mp4` : `${prefix}/source.mp4`;
+    if (!sectionUrl) {
+      const media = await fetch(createPresignedS3Url({ config: storage, method: 'HEAD', objectKey: sourceKey }), {
+        method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(15_000),
+      });
+      if (media.status === 404) throw new Error('Recording upload is missing');
+      if (!media.ok) throw new Error('Source video unavailable');
+      const size = Number(media.headers.get('content-length'));
+      if (size <= 0 || size > MAX_SOURCE_BYTES) throw new Error('Invalid source video size');
+    }
+
+    const candidate = manifest.highlight;
+    const selected: SelectedHighlight[] = candidate ? [{
+      ...candidate, rank: 0,
+      contentType: classifySegment(manifest.cues, candidate.startSec, candidate.endSec, manifest.peaks),
+      transcript: manifest.cues.filter((cue) => cue.startSec >= candidate.startSec && cue.endSec <= candidate.endSec)
+        .map((cue) => cue.text).join(' '),
+      cues: manifest.cues.filter((cue) => cue.startSec >= candidate.startSec && cue.endSec <= candidate.endSec)
+        .map((cue) => ({ ...cue, startSec: cue.startSec - candidate.startSec, endSec: cue.endSec - candidate.startSec })),
+    }] : shared ? chooseForWorkspace(manifest, evaluate, choice, requiredTopics.length)
+      : pickForRecording(manifest, score, choice.lengths);
+    const highlights = selected.filter(highlight => evaluate(highlight.transcript).passed);
+    if (!highlights.length) {
+      // Say why nothing reached the Approval Queue, so the user knows what to change.
+      const reason = requiredTopics.length
+        ? `No moment in this video mentions the creator's required topics (${requiredTopics.join(', ')}). Edit the creator's rules to clip videos like this.`
+        : bannedKeywords.length
+          ? 'Every strong moment used one of the creator’s banned words, so nothing was clipped.'
+          : 'No moment strong enough to clip was found in this video.';
+      await release({ detectionStatus: 'SKIPPED', durationSec: manifest.durationSec, automationError: reason });
+      return true;
+    }
+
+    await ensureCurrentBillingPeriod(prisma, workspaceId);
+    // Which transcript the recording was analyzed with (the cues stay in object storage).
+    const extra = manifest as SourceTranscript & { source?: string; cost?: { rankedBy?: string } };
+    await prisma.transcript.upsert({
+      where: { channelVideoId: source.id },
+      create: {
+        workspaceId, channelVideoId: source.id, objectKey: manifestKey,
+        source: extra.source === 'CAPTIONS' || extra.source === 'WHISPER' ? extra.source : 'UPLOAD',
+        language: creator.spokenLanguage, cueCount: manifest.cues.length, durationSec: manifest.durationSec,
+      },
+      update: { objectKey: manifestKey, cueCount: manifest.cues.length, durationSec: manifest.durationSec },
+    });
+    const rankedBy = extra.cost?.rankedBy === 'LLM' ? 'LLM' : 'RULES';
+    try {
+      await prisma.$transaction(async (tx) => {
+        const linked = await tx.channelVideo.updateMany({
+          where: current, data: { detectionStatus: 'PROCESSING', durationSec: manifest.durationSec, automationError: null, analysisStartedAt: null },
+        });
+        if (!linked.count) return;
+        let firstClipId: string | null = null;
+        const usedTitles = new Map<string, number>();
+        // Campaigns that name target platforms keep the clips off the others.
+        const campaignPlatforms = await allowedPlatforms(tx, workspaceId, creator.id);
+        // Clip IDs are stable per moment. A moment listed twice, or a clip an earlier run of this recording
+        // already made, is linked instead of created again: a duplicate insert would fail the whole
+        // transaction (P2002) and retry the recording forever.
+        const stableIds = highlights.map((highlight) => stableClipId(source.id, highlight.startSec, highlight.endSec));
+        const existing = await tx.clipJob.findMany({ where: { id: { in: stableIds } }, select: { id: true, sourceVideoId: true } });
+        const madeIds = new Set(existing.map((clip) => clip.id));
+        for (const clip of existing) if (clip.sourceVideoId === source.id) firstClipId ??= clip.id;
+        for (const [index, highlight] of highlights.entries()) {
+          const clipId = stableIds[index]!;
+          if (madeIds.has(clipId)) continue;
+          madeIds.add(clipId);
+          const chunk = manifest.chunkSeconds ? Math.floor(highlight.startSec / manifest.chunkSeconds) : 0;
+          // A moment that crosses a chunk boundary renders from the adjacent chunks joined together.
+          const lastChunk = manifest.chunkSeconds ? Math.floor((highlight.endSec - 0.001) / manifest.chunkSeconds) : 0;
+          // Section downloads start a second early so the first frame is never cut short.
+          const offset = sectionUrl ? Math.max(0, Math.floor(highlight.startSec) - 1) : chunk * (manifest.chunkSeconds ?? 0);
+          const compliance = evaluate(highlight.transcript);
+          const captionStyle = creator.defaultCaptionStyle as CaptionStyleId;
+          const tags = JSON.parse(creator.tagsJson) as string[];
+          const beat = pickSfxBeat(manifest, highlight);
+          const sfxCues = creator.enableSfx && beat !== undefined
+            ? [{ preset: 'POP', atSec: beat - highlight.startSec, gainDb: -22 }] : [];
+          // Each clip is titled from what is said in it; two clips with the same line get a part number.
+          const baseTitle = clipTitle(highlight.transcript, source.title);
+          const seen = (usedTitles.get(baseTitle) ?? 0) + 1;
+          usedTitles.set(baseTitle, seen);
+          const title = seen > 1 ? `${baseTitle} (part ${seen})` : baseTitle;
+          const posts = creator.routes.flatMap((route) => {
+            const hashtags = [...tags, ...(JSON.parse(route.hashtagsJson) as string[])].map((tag) =>
+              tag.startsWith('#') ? tag : `#${tag.replace(/\s+/g, '')}`);
+            const captionText = route.captionTemplate.replace('{hook}', title).replace('{tags}', hashtags.join(' ')).trim();
+            const report = evaluate(highlight.transcript, captionText);
+            if (!report.passed || report.score < route.minComplianceScore) return [];
+            if (campaignPlatforms && !campaignPlatforms.has(route.socialAccount.platform)) return [];
+            return [{
+              workspaceId, socialAccountId: route.socialAccountId, platform: route.socialAccount.platform,
+              idempotencyKey: `clip-${clipId}-acct-${route.socialAccountId}`,
+              captionText, status: 'AWAITING_APPROVAL', executionMode: route.socialAccount.integrationMode,
+            }];
+          });
+
+          const reserved = await tx.workspace.updateMany({
+            where: { id: workspaceId, clipsUsedThisPeriod: { lt: tx.workspace.fields.monthlyClipLimit } },
+            data: { clipsUsedThisPeriod: { increment: 1 } },
+          });
+          if (!reserved.count) break;
+          firstClipId ??= clipId;
+          await tx.clipJob.create({
+            data: {
+              id: clipId, workspaceId, creatorId: creator.id, sourceUrl: source.videoUrl, quotaChargedAt: new Date(),
+              title, startSec: highlight.startSec, endSec: highlight.endSec,
+              durationSec: highlight.endSec - highlight.startSec, transcript: highlight.transcript,
+              layout: creator.defaultLayout, captionStyle, enableSfx: creator.enableSfx, sfxCuesJson: JSON.stringify(sfxCues),
+              assScript: buildWordSyncedAss(highlight.cues, captionStyle), sourceVideoId: source.id, sourceOffsetSec: offset,
+              sourceChunkCount: sectionUrl ? 1 : lastChunk - chunk + 1, contentType: highlight.contentType,
+              speakerTurnsJson: JSON.stringify(speakerTurns(highlight.cues)),
+              // Marks an automatic clip; for section renders the media comes from sourceSectionUrl instead.
+              automationSourceKey: sectionUrl ? `${prefix}/section` : manifest.chunkSeconds ? `${prefix}/chunks/${chunk}.mp4` : sourceKey,
+              sourceSectionUrl: sectionUrl,
+              executionStatus: 'QUEUED', compliancePassed: true, complianceScore: compliance.score,
+              complianceReportJson: JSON.stringify(compliance),
+              publishPosts: { create: posts },
+            },
+          });
+          const scored = scoreHighlight(highlight, compliance, requiredTopics.length, choice);
+          await tx.highlight.create({
+            data: {
+              workspaceId, channelVideoId: source.id, clipId, startSec: highlight.startSec, endSec: highlight.endSec,
+              category: highlightCategory(highlight), scoresJson: JSON.stringify(scored.scores), totalScore: scored.total,
+              rankedBy: highlight.scores ? rankedBy : 'RULES', reason: highlight.reason ?? null,
+            },
+          });
+        }
+        await tx.channelVideo.update({
+          where: { id: source.id },
+          data: firstClipId
+            ? { clipJobId: firstClipId, detectionStatus: 'PROCESSING', planHold: null }
+            // The monthly clip limit ran out before any clip was made: hold it until the plan allows more.
+            : { detectionStatus: 'SKIPPED', planHold: 'CLIP_QUOTA', analysisStartedAt: null,
+                automationError: 'The monthly clip limit is used up. Upgrade the plan to clip it now; it continues automatically.' },
+        });
+      });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
+      // Another worker created the same clips at the same moment. Link this recording to them, or stop
+      // retrying with a clear reason when there is nothing to link (a retry would collide again).
+      const made = await prisma.clipJob.findFirst({ where: { sourceVideoId: source.id }, orderBy: { startSec: 'asc' }, select: { id: true } });
+      await prisma.channelVideo.updateMany({
+        where: { id: source.id, clipJobId: null },
+        data: made
+          ? { clipJobId: made.id, detectionStatus: 'PROCESSING', planHold: null, automationError: null, analysisStartedAt: null }
+          : { detectionStatus: 'SKIPPED', analysisStartedAt: null,
+              automationError: 'Clips for this recording could not be created because they already exist. Review its clips or contact support.' },
+      });
+      console.error('Clip creation collided with existing clips', source.id, made ? 'linked existing clips' : 'gave up');
+    }
+    return true;
+  } catch (error) {
+    const message = describeAnalysisError(error);
+    await release({ nextAutomationAttemptAt: new Date(Date.now() + 10 * 60_000), automationError: message });
+    // Log the cause (tool output, never credentials) so operators can see why analysis failed.
+    // logSafeError strips query strings (presigned S3 signatures) and tokens that tool output may echo.
+    console.error('Source automation deferred', source.id, logSafeError(error));
+    return true;
+  } finally {
+    clearInterval(heartbeat);
+  }
+}
+
+/** Generic quality for shared analyses: no workspace's rules may shape what every workspace can see. */
+const SHARED_SCORE = () => 50;
+/** Shared analyses keep this many candidates per clip slot so each workspace can choose under its own rules. */
+const SHARED_CANDIDATE_POOL = 3;
+
+export type SharedAnalysisResult =
+  | { status: 'READY'; manifest: SourceTranscript; cost: Record<string, unknown>; cacheHit: boolean }
+  | { status: 'BUSY' }
+  | { status: 'NOT_READY'; reason: string }
+  | { status: 'TOO_LONG'; durationSec: number };
+
+/** Storage prefix for one public recording's shared analysis. IDs are platform video IDs (letters, digits, - _). */
+export function sharedRecordingPrefix(platform: string, externalVideoId: string, spokenLanguage: string) {
+  const safe = (value: string) => value.replace(/[^\w-]/g, '_').slice(0, 80);
+  return `shared/recordings/${safe(platform.toLowerCase())}/${safe(externalVideoId)}/${safe(spokenLanguage)}`;
+}
+
+/**
+ * Analyze a public recording once for every workspace that tracks it. A finished analysis is reused;
+ * one in progress elsewhere returns BUSY; otherwise this worker claims the row (a lease kept alive by a
+ * heartbeat) and runs the analyzer without any workspace's rules.
+ */
+export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageConfig, analyzer: RecordingAnalyzer, request: {
+  platform: string; externalVideoId: string; spokenLanguage: string; videoUrl: string; title: string; maxRecordingSec: number;
+}): Promise<SharedAnalysisResult> {
+  const key = { platform: request.platform, externalVideoId: request.externalVideoId, spokenLanguage: request.spokenLanguage };
+  const prefix = sharedRecordingPrefix(request.platform, request.externalVideoId, request.spokenLanguage);
+  const manifestKey = `${prefix}/transcript.json`;
+  const existing = await prisma.recordingAnalysis.findUnique({ where: { platform_externalVideoId_spokenLanguage: key } });
+  if (existing?.status === 'READY') {
+    if (existing.durationSec > request.maxRecordingSec) return { status: 'TOO_LONG', durationSec: existing.durationSec };
+    const manifest = await readTranscript(storage, existing.manifestKey ?? manifestKey);
+    if (manifest) return { status: 'READY', manifest, cost: JSON.parse(existing.costJson) as Record<string, unknown>, cacheHit: true };
+    // The stored analysis is gone (for example a lifecycle rule removed it): analyze again.
+  }
+
+  const leaseUntil = () => new Date(Date.now() + ANALYSIS_LEASE_MS);
+  let rowId: string;
+  if (!existing) {
+    try {
+      rowId = (await prisma.recordingAnalysis.create({ data: { ...key, status: 'RUNNING', leaseUntil: leaseUntil() } })).id;
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return { status: 'BUSY' };
+      throw error;
+    }
+  } else {
+    const claimed = await prisma.recordingAnalysis.updateMany({
+      where: { id: existing.id, OR: [{ status: { not: 'RUNNING' } }, { leaseUntil: null }, { leaseUntil: { lt: new Date() } }] },
+      data: { status: 'RUNNING', leaseUntil: leaseUntil() },
+    });
+    if (!claimed.count) return { status: 'BUSY' };
+    rowId = existing.id;
+  }
+
+  const heartbeat = setInterval(() => {
+    void prisma.recordingAnalysis.updateMany({ where: { id: rowId, status: 'RUNNING' }, data: { leaseUntil: leaseUntil() } }).catch(() => undefined);
+  }, ANALYSIS_HEARTBEAT_MS);
+  const settle = (data: Prisma.RecordingAnalysisUpdateManyMutationInput) =>
+    prisma.recordingAnalysis.updateMany({ where: { id: rowId }, data: { leaseUntil: null, ...data } });
+  try {
+    const outcome = await analyzer({
+      platform: request.platform, videoUrl: request.videoUrl, title: request.title, spokenLanguage: request.spokenLanguage,
+      score: SHARED_SCORE, requiredTopics: [], bannedKeywords: [], maxRecordingSec: request.maxRecordingSec,
+      candidatePool: SHARED_CANDIDATE_POOL,
+    }, storage, prefix);
+    if (outcome.status === 'NOT_READY') {
+      await settle({ status: 'PENDING' });
+      return outcome;
+    }
+    if (outcome.status === 'TOO_LONG') {
+      // Too long for this workspace's plan; another workspace with a larger plan may still claim it.
+      await settle({ status: 'PENDING', durationSec: outcome.durationSec });
+      return outcome;
+    }
+    const manifest = await readTranscript(storage, manifestKey);
+    if (!manifest) throw new Error('Shared analysis output is missing');
+    await settle({ status: 'READY', manifestKey, durationSec: outcome.cost.recordingSec, costJson: JSON.stringify(outcome.cost) });
+    return { status: 'READY', manifest, cost: { ...outcome.cost }, cacheHit: false };
+  } catch (error) {
+    await settle({ status: 'FAILED' }).catch(() => undefined);
+    throw error;
+  } finally {
+    clearInterval(heartbeat);
+  }
+}
+
+/** How one workspace wants clips chosen: lengths, and quality weights when it set its own. */
+export interface ChoiceProfile {
+  lengths: ClipLengths;
+  /** Null keeps the original ranking (model hook score plus compliance boosts). */
+  weights: ScoreWeights | null;
+  /** Words active campaigns ask for; mentioning one scores the campaign quality. */
+  campaignTerms?: readonly string[];
+}
+
+export const DEFAULT_CHOICE: ChoiceProfile = { lengths: AUTO_CLIP_LENGTHS, weights: null };
+
+/** Whether a candidate's length fits the workspace's range (padding adds up to a second). */
+export function fitsLengths(highlight: { startSec: number; endSec: number }, lengths: ClipLengths) {
+  const duration = highlight.endSec - highlight.startSec;
+  return duration >= lengths.pickMinSec - 1 && duration <= lengths.padMaxSec + 1;
+}
+
+/** Whole words of `text`, lower case, space separated with spaces at both ends, for phrase matching. */
+function phraseText(text: string) {
+  return ` ${(text.toLowerCase().match(WORD) ?? []).join(' ')} `;
+}
+
+/** The qualities computed here (topic, campaign, length) added to whatever the model scored. */
+export function scoreHighlight(highlight: SelectedHighlight, report: { matchedTopics: readonly string[] }, requiredTopicCount: number,
+  choice: ChoiceProfile) {
+  const text = phraseText(highlight.transcript);
+  const terms = (choice.campaignTerms ?? []).map(phraseText).filter((term) => term.trim());
+  const scores: Partial<Record<ScoreDimension, number>> = {
+    ...highlight.scores,
+    duration: durationFitScore(highlight.endSec - highlight.startSec, choice.lengths),
+    ...(requiredTopicCount ? { topic: Math.round((Math.min(requiredTopicCount, report.matchedTopics.length) / requiredTopicCount) * 100) } : {}),
+    ...(terms.length ? { campaign: terms.some((term) => text.includes(term)) ? 100 : 0 } : {}),
+  };
+  return { scores, total: weightedScore(scores, choice.weights ?? DEFAULT_SCORE_WEIGHTS) };
+}
+
+/**
+ * Choose one workspace's clips from a shared analysis, in memory: shared candidates that pass this
+ * workspace's compliance rules and fit its clip length, ranked by its quality weights when it set them
+ * (otherwise by the model's hook score, boosted by its campaign topics); then, if slots remain, the
+ * rule-based scan of the shared transcript with this workspace's own scoring and lengths. At most one clip
+ * per ten minutes.
+ */
+export function chooseForWorkspace(manifest: SourceTranscript,
+  evaluate: (transcript: string) => { passed: boolean; score: number; matchedTopics: readonly string[] },
+  choice: ChoiceProfile = DEFAULT_CHOICE, requiredTopicCount = 0) {
+  const limit = Math.ceil(manifest.durationSec / 600);
+  const score = (text: string) => {
+    const report = evaluate(text);
+    return report.passed ? report.score + 5 * report.matchedTopics.length : 0;
+  };
+  const pool = (manifest.highlights ?? []).flatMap(highlight => {
+    if (!fitsLengths(highlight, choice.lengths)) return [];
+    const report = evaluate(highlight.transcript);
+    if (!report.passed) return [];
+    const rank = choice.weights && highlight.scores
+      ? scoreHighlight(highlight, report, requiredTopicCount, choice).total
+      : highlight.rank + 5 * report.matchedTopics.length + report.score / 10;
+    return [{ ...highlight, rank }];
+  }).sort((a, b) => b.rank - a.rank);
+  const fallback = pool.length >= limit ? [] : selectHighlights(manifest, score, undefined, choice.lengths);
+  const kept: SelectedHighlight[] = [];
+  for (const candidate of [...pool, ...fallback]) {
+    if (kept.length >= limit) break;
+    if (kept.some(other => candidate.startSec < other.endSec && other.startSec < candidate.endSec)) continue;
+    kept.push(candidate);
+  }
+  return kept.sort((a, b) => a.startSec - b.startSec);
+}
+
+/** Picks made for this recording alone, when they fit the workspace's length; otherwise the rule-based scan. */
+export function pickForRecording(manifest: SourceTranscript, score: (text: string) => number, lengths: ClipLengths) {
+  const fitting = (manifest.highlights ?? []).filter((highlight) => fitsLengths(highlight, lengths));
+  return fitting.length ? fitting : selectHighlights(manifest, score, undefined, lengths);
+}
+
+/** A workspace's choice profile and the words its active campaigns ask a creator's clips to mention. */
+export async function loadChoiceProfile(prisma: PrismaClient, workspaceId: string, creatorId: string): Promise<ChoiceProfile> {
+  const [profile, rules] = await Promise.all([
+    prisma.scoringProfile.findUnique({ where: { workspaceId } }),
+    prisma.campaignRule.findMany({
+      where: {
+        enabled: true, type: { in: ['REQUIRED_TOPIC', 'REQUIRED_KEYWORD', 'BRAND_MENTION'] },
+        campaign: { workspaceId, status: 'ACTIVE', defaultForCreatorId: null, creators: { some: { creatorId } } },
+      },
+      select: { configJson: true },
+    }),
+  ]);
+  const campaignTerms = [...new Set(rules.flatMap((rule) => (JSON.parse(rule.configJson) as { terms?: string[] }).terms ?? []))];
+  return {
+    lengths: clipLengthsFor(profile),
+    weights: profile?.weightsJson ? { ...DEFAULT_SCORE_WEIGHTS, ...(JSON.parse(profile.weightsJson) as Partial<ScoreWeights>) } : null,
+    campaignTerms,
+  };
+}
+
+/** A model category if it is one we know, else OTHER (gameplay windows are GAMEPLAY). */
+export function highlightCategory(highlight: SelectedHighlight) {
+  if (highlight.category && (HIGHLIGHT_CATEGORIES as readonly string[]).includes(highlight.category)) return highlight.category;
+  return highlight.contentType === 'GAMEPLAY' ? 'GAMEPLAY' : 'OTHER';
+}
+
+/** Automatic clips waiting to render (or whose render lease expired) in one workspace. */
+export function readyClips(prisma: PrismaClient, workspaceId: string, take = 4) {
+  return prisma.clipJob.findMany({
+    where: {
+      workspaceId, automationSourceKey: { not: null }, creator: { autoMonitorEnabled: true },
+      OR: [{ executionStatus: 'QUEUED' }, {
+        executionStatus: 'RUNNING', updatedAt: { lt: new Date(Date.now() - RENDER_LEASE_MS) }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS },
+      }],
+    },
+    orderBy: { createdAt: 'asc' }, take,
+  });
+}
+
+/** Rendered automatic clips whose destinations accept automatic posting, oldest first. */
+export async function readyPosts(prisma: PrismaClient, workspaceId: string, take = 10) {
+  if (!await autoPublishAllowed(prisma, workspaceId)) return [];
+  return prisma.publishPost.findMany({
+    where: {
+      workspaceId, status: 'AWAITING_APPROVAL', socialAccount: { autoPublishApproved: true },
+      clipJob: {
+        automationSourceKey: { not: null }, executionStatus: 'COMPLETED', compliancePassed: true,
+        // Only approved clips post: by a person, or by Autopilot once its review window has passed.
+        approvalStatus: 'APPROVED', creator: { autoMonitorEnabled: true },
+      },
+    },
+    orderBy: { createdAt: 'asc' }, take,
+    select: { id: true },
+  });
+}
+
+/**
+ * Run every kind of automatic work for one workspace in sequence. The worker pool calls the task
+ * functions above directly; this remains for single-process use and tests.
+ */
+export async function processWorkspaceSources(
+  prisma: PrismaClient,
+  workspaceId: string,
+  storage: S3StorageConfig,
+  analyzer?: RecordingAnalyzer,
+) {
+  let analyzed = false;
+  for (const { id } of await readySources(prisma, workspaceId)) {
+    // Analysis is the expensive step: one recording per pass, so other workspaces get their turn.
+    const source = await prisma.channelVideo.findUnique({ where: { id }, select: { videoUrl: true, creator: { select: { platform: true } } } });
+    const needsAnalyzer = !!analyzer && !!source && isCreatorPlatformUrl(source.creator.platform, source.videoUrl);
+    if (needsAnalyzer && analyzed) continue;
+    if (await analyzeSource(prisma, id, storage, analyzer) && needsAnalyzer) analyzed = true;
+  }
+  for (const clip of await readyClips(prisma, workspaceId)) await renderStoredClip(prisma, clip, storage);
+  await autoApproveClips(prisma, workspaceId);
+  for (const post of await readyPosts(prisma, workspaceId)) await publishClipPost(prisma, post.id, workspaceId);
+}

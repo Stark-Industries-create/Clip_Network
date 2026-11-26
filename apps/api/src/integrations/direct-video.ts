@@ -1,4 +1,4 @@
-import { bearer, form, META_VERSION, providerRequest, type DirectCredential } from './direct-social.js';
+import { bearer, form, isTikTokDirectPostEnabled, META_VERSION, providerRequest, type DirectCredential } from './direct-social.js';
 
 const ig = `https://graph.instagram.com/${META_VERSION}`;
 const fb = `https://graph.facebook.com/${META_VERSION}`;
@@ -6,6 +6,8 @@ const tt = 'https://open.tiktokapis.com/v2/post/publish';
 const yt = 'https://www.googleapis.com/youtube/v3';
 const xApi = 'https://api.x.com/2';
 const X_CHUNK = 4 * 1024 * 1024;
+/** Whole-transfer budget for a YouTube upload; must stay below PUBLISHING_STALE_MS (publish-clip.ts). */
+const YOUTUBE_TRANSFER_MS = 15 * 60_000;
 
 /** Uploads the clip to X in chunks, waits for processing, then posts it. Returns the post ID. */
 async function publishToX(accessToken: string, mediaUrl: string, caption: string): Promise<string> {
@@ -40,6 +42,29 @@ async function publishToX(accessToken: string, mediaUrl: string, caption: string
   return requiredId(post.data?.id);
 }
 
+/**
+ * TikTok Direct Post (`video.publish`, audited apps only). TikTok requires asking which audiences the
+ * creator allows right before posting; the account's visibility picks one of them, and the post is
+ * refused (never posted more widely) when that audience is not offered.
+ */
+const TIKTOK_PRIVACY: Record<Visibility, string[]> = {
+  public: ['PUBLIC_TO_EVERYONE'],
+  unlisted: ['MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY'],
+  private: ['SELF_ONLY'],
+};
+
+async function publishToTikTok(accessToken: string, mediaUrl: string, caption: string, visibility: Visibility): Promise<string> {
+  const info = await providerRequest<{ data?: { privacy_level_options?: string[] } }>(`${tt}/creator_info/query/`, json(accessToken, {}));
+  const offered = info.data?.privacy_level_options ?? [];
+  const privacy = TIKTOK_PRIVACY[visibility].find((level) => offered.includes(level));
+  if (!privacy) throw new Error('TikTok does not offer this account audience for new posts');
+  const result = await providerRequest<{ data: { publish_id: string } }>(`${tt}/video/init/`, json(accessToken, {
+    post_info: { title: caption.slice(0, 2200), privacy_level: privacy, disable_comment: false, disable_duet: false, disable_stitch: false },
+    source_info: { source: 'PULL_FROM_URL', video_url: mediaUrl },
+  }));
+  return requiredId(result.data.publish_id);
+}
+
 function json(token: string, body: unknown) {
   return { method: 'POST', headers: { ...bearer(token), 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
@@ -55,7 +80,14 @@ function requiredId(id: unknown): string {
   throw new Error('Provider returned no usable media identifier');
 }
 
-export async function submitDirectVideo(credential: DirectCredential, mediaUrl: string, caption: string): Promise<string> {
+export type Visibility = 'public' | 'unlisted' | 'private';
+export const VISIBILITIES: readonly Visibility[] = ['public', 'unlisted', 'private'];
+
+export async function submitDirectVideo(
+  credential: DirectCredential, mediaUrl: string, caption: string, visibility: Visibility = 'public',
+  /** YouTube and Facebook: upload now and let the platform publish it at this time. */
+  options: { publishAt?: Date } = {},
+): Promise<string> {
   const { provider, id, accessToken } = credential;
   switch (provider) {
     case 'instagram': {
@@ -73,14 +105,20 @@ export async function submitDirectVideo(credential: DirectCredential, mediaUrl: 
         method: 'POST', headers: { Authorization: `OAuth ${accessToken}`, file_url: mediaUrl },
       });
       if (!uploaded.success) throw new Error('Facebook rejected the upload');
+      // With a time, Facebook keeps the Reel unpublished and publishes it itself at that time.
       const finished = await providerRequest<{ success?: boolean }>(`${fb}/${id}/video_reels`, form({
-        upload_phase: 'finish', video_id: videoId, video_state: 'PUBLISHED', description: caption,
+        upload_phase: 'finish', video_id: videoId, description: caption,
+        ...(options.publishAt
+          ? { video_state: 'SCHEDULED', scheduled_publish_time: String(Math.floor(options.publishAt.getTime() / 1000)) }
+          : { video_state: 'PUBLISHED' }),
       }, accessToken));
       if (!finished.success) throw new Error('Facebook did not accept the Reel');
       return videoId;
     }
     case 'youtube': {
-      const source = await fetch(mediaUrl, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
+      // The source body streams straight into the YouTube upload, so both requests live for the whole
+      // transfer: up to 250 MB on a slow link.
+      const source = await fetch(mediaUrl, { redirect: 'error', signal: AbortSignal.timeout(YOUTUBE_TRANSFER_MS) });
       const length = Number(source.headers.get('content-length'));
       if (!source.ok || !source.body || !Number.isSafeInteger(length) || length <= 0 || length > 250 * 1024 * 1024) {
         await source.body?.cancel();
@@ -88,7 +126,7 @@ export async function submitDirectVideo(credential: DirectCredential, mediaUrl: 
       }
       const started = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?part=snippet,status&uploadType=resumable', {
         ...json(accessToken, { snippet: { title: caption.slice(0, 100).trim() || 'Clip Network short', description: caption },
-          status: { privacyStatus: 'unlisted', selfDeclaredMadeForKids: process.env['YOUTUBE_MADE_FOR_KIDS'] === 'yes' } }),
+          status: youtubeStatus(options.publishAt ? 'private' : visibility, options.publishAt ?? null) }),
         headers: { ...bearer(accessToken), 'Content-Type': 'application/json', 'X-Upload-Content-Type': 'video/mp4', 'X-Upload-Content-Length': String(length) },
         redirect: 'error', signal: AbortSignal.timeout(30_000),
       });
@@ -100,12 +138,13 @@ export async function submitDirectVideo(credential: DirectCredential, mediaUrl: 
       const upload = await fetch(safeUploadEndpoint(location, 'www.googleapis.com'), {
         method: 'PUT', body: source.body, duplex: 'half',
         headers: { ...bearer(accessToken), 'Content-Type': 'video/mp4', 'Content-Length': String(length) },
-        redirect: 'error', signal: AbortSignal.timeout(60_000),
+        redirect: 'error', signal: AbortSignal.timeout(YOUTUBE_TRANSFER_MS),
       } as RequestInit);
       if (!upload.ok) throw new Error('YouTube upload failed');
       return requiredId((await upload.json() as { id: string }).id);
     }
     case 'tiktok': {
+      if (isTikTokDirectPostEnabled()) return publishToTikTok(accessToken, mediaUrl, caption, visibility);
       const result = await providerRequest<{ data: { publish_id: string } }>(`${tt}/inbox/video/init/`, json(accessToken, {
         source_info: { source: 'PULL_FROM_URL', video_url: mediaUrl },
       }));
@@ -134,10 +173,15 @@ export async function getDirectVideoStatus(credential: DirectCredential, remoteI
       return data.status?.video_status === 'error' || publishing?.status === 'error' ? 'failed' : 'pending';
     }
     case 'youtube': {
-      const data = await providerRequest<{ items?: { status?: { uploadStatus?: string } }[] }>(`${yt}/videos?part=status&id=${id}`, { headers });
-      const status = data.items?.[0]?.status?.uploadStatus;
-      if (status === 'processed') return 'published';
-      return status && ['deleted', 'failed', 'rejected'].includes(status) ? 'failed' : 'pending';
+      const data = await providerRequest<{ items?: { status?: { uploadStatus?: string; privacyStatus?: string; publishAt?: string } }[] }>(
+        `${yt}/videos?part=status&id=${id}`, { headers });
+      const status = data.items?.[0]?.status;
+      if (!status) return 'pending';
+      if (status.uploadStatus && ['deleted', 'failed', 'rejected'].includes(status.uploadStatus)) return 'failed';
+      // A video YouTube will publish later is processed long before it goes live: it is out only once it
+      // is no longer private waiting for its time.
+      if (status.publishAt && status.privacyStatus === 'private') return 'pending';
+      return status.uploadStatus === 'processed' ? 'published' : 'pending';
     }
     case 'tiktok': {
       const data = await providerRequest<{ data: { status: string } }>(`${tt}/status/fetch/`, json(credential.accessToken, { publish_id: id }));
@@ -156,4 +200,61 @@ export async function finishInstagramVideo(credential: DirectCredential, contain
     creation_id: requiredId(containerId),
   }, credential.accessToken));
   return requiredId(data.id);
+}
+
+/** The status YouTube needs on every upload or change: audience, privacy and (optionally) a publish time. */
+function youtubeStatus(privacyStatus: Visibility, publishAt: Date | null) {
+  return {
+    privacyStatus, selfDeclaredMadeForKids: process.env['YOUTUBE_MADE_FOR_KIDS'] === 'yes',
+    ...(publishAt ? { publishAt: publishAt.toISOString() } : {}),
+  };
+}
+
+/**
+ * Moves the time YouTube publishes an uploaded video at, or (null) takes the time off so it stays private
+ * and never goes live. Every status field is sent: YouTube resets fields left out of an update.
+ */
+export async function updateYouTubeSchedule(credential: DirectCredential, videoId: string, publishAt: Date | null) {
+  await providerRequest(`${yt}/videos?part=status`, {
+    method: 'PUT', headers: { ...bearer(credential.accessToken), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: requiredId(videoId), status: youtubeStatus('private', publishAt) }),
+  });
+}
+
+/**
+ * Sets the clip's still frame as the video's thumbnail. YouTube allows custom thumbnails only on channels
+ * that verified a phone number, so a refusal is reported, not thrown: the video itself is fine.
+ */
+export async function setYouTubeThumbnail(credential: DirectCredential, videoId: string, imageUrl: string): Promise<'SET' | 'REFUSED' | 'FAILED'> {
+  try {
+    const image = await fetch(imageUrl, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
+    if (!image.ok) return 'FAILED';
+    const bytes = Buffer.from(await image.arrayBuffer());
+    if (!bytes.length || bytes.length > 2 * 1024 * 1024) return 'FAILED';
+    const res = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(requiredId(videoId))}&uploadType=media`, {
+      method: 'POST', headers: { ...bearer(credential.accessToken), 'Content-Type': 'image/jpeg', 'Content-Length': String(bytes.length) },
+      body: bytes, redirect: 'error', signal: AbortSignal.timeout(30_000),
+    });
+    if (res.ok) return 'SET';
+    return res.status === 403 ? 'REFUSED' : 'FAILED';
+  } catch {
+    return 'FAILED';
+  }
+}
+
+/**
+ * Moves the time Facebook publishes a scheduled Reel at, or (null) deletes the unpublished Reel so it never
+ * goes live. Only works while the Reel has not been published.
+ */
+export async function updateFacebookSchedule(credential: DirectCredential, videoId: string, publishAt: Date | null) {
+  const id = requiredId(videoId);
+  if (publishAt) {
+    const result = await providerRequest<{ success?: boolean }>(`${fb}/${id}`, form({
+      scheduled_publish_time: String(Math.floor(publishAt.getTime() / 1000)),
+    }, credential.accessToken));
+    if (result.success === false) throw new Error('Facebook did not accept the new time');
+    return;
+  }
+  const result = await providerRequest<{ success?: boolean }>(`${fb}/${id}`, { method: 'DELETE', headers: bearer(credential.accessToken) });
+  if (result.success === false) throw new Error('Facebook did not remove the Reel');
 }

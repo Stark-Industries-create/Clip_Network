@@ -1,0 +1,215 @@
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { PrismaClient } from '@prisma/client';
+import { getS3StorageConfig } from '../integrations/storage.js';
+import { produceClipMedia } from '../engines/editing/render-clip.js';
+import {
+  buildTemplateAss, chooseBrollMoments, editedDuration, keywordsOf, mapTime, parseSilences, planJumpCuts, remapCues, remapShots,
+  renderVerticalShortWithSfx, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
+} from '@clip-network/clip-engine';
+import { applyStylePatch, ClipEditsSchema, DEFAULT_EDITING_STYLE_SPEC, evaluateCampaignRules as evaluateCampaign } from '@clip-network/shared';
+
+const hasFfmpeg = (() => {
+  try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; }
+})();
+
+describe('Editing engine v3: jump cuts, transitions, media, templates, crop', () => {
+  it('finds pauses and plans the parts to keep', () => {
+    const stderr = [
+      '[silencedetect @ 0x1] silence_start: 0', '[silencedetect @ 0x1] silence_end: 0.8 | silence_duration: 0.8',
+      '[silencedetect @ 0x1] silence_start: 4.0', '[silencedetect @ 0x1] silence_end: 5.5 | silence_duration: 1.5',
+      '[silencedetect @ 0x1] silence_start: 7.0', '[silencedetect @ 0x1] silence_end: 7.3 | silence_duration: 0.3',
+      '[silencedetect @ 0x1] silence_start: 9.4',
+    ].join('\n');
+    const silences = parseSilences(stderr, 10);
+    expect(silences).toEqual([{ startSec: 0, endSec: 0.8 }, { startSec: 4, endSec: 5.5 }, { startSec: 7, endSec: 7.3 }, { startSec: 9.4, endSec: 10 }]);
+    // Lead-in trimmed, the 1.5 s pause cut (with padding), the short pause kept, the tail trimmed.
+    const parts = planJumpCuts(silences, 10);
+    expect(parts).toEqual([{ startSec: 0.68, endSec: 4.12 }, { startSec: 5.38, endSec: 9.52 }]);
+    expect(editedDuration(parts)).toBeCloseTo(7.58);
+    // Nothing worth cutting: the whole clip.
+    expect(planJumpCuts([{ startSec: 3, endSec: 3.4 }], 10)).toEqual([{ startSec: 0, endSec: 10 }]);
+  });
+
+  it('moves captions, close-ups and effects onto the cut timeline, with transition overlap', () => {
+    const parts = [{ startSec: 0, endSec: 4 }, { startSec: 6, endSec: 10 }];
+    expect(mapTime(2, parts)).toBe(2);
+    expect(mapTime(7, parts)).toBe(5);
+    expect(mapTime(5, parts)).toBeNull();
+    expect(mapTime(5, parts, 0, 'next')).toBe(4);
+    expect(mapTime(5, parts, 0, 'previous')).toBe(4);
+    // A 0.3 s cross-fade pulls the second part 0.3 s earlier.
+    expect(mapTime(7, parts, 0.3)).toBeCloseTo(4.7);
+    expect(editedDuration(parts, 0.3)).toBeCloseTo(7.7);
+    const cues = remapCues([
+      { startSec: 1, endSec: 3, text: 'first' }, { startSec: 4.5, endSec: 5.5, text: 'inside the pause' }, { startSec: 6.5, endSec: 8, text: 'second' },
+    ], parts);
+    expect(cues.map((cue) => [cue.text, cue.startSec, cue.endSec])).toEqual([['first', 1, 3], ['second', 4.5, 6]]);
+    const shots = remapShots([{ start: 0, end: 10, center: 0.4, path: [[1, 0.4], [5, 0.5], [8, 0.6]] as [number, number][] }], parts);
+    expect(shots).toEqual([{ start: 0, end: 8, center: 0.4, path: [[1, 0.4], [6, 0.6]] }]);
+  });
+
+  it('picks cutaway moments and builds safe template graphics', () => {
+    expect(keywordsOf("The rocket's engines roared, and we really launched!")).toEqual(["rocket's", 'engines', 'roared', 'launched']);
+    const cues = [
+      { startSec: 0.5, endSec: 3, text: 'Welcome back everyone' },
+      { startSec: 4, endSec: 7, text: 'The rocket engines fired over the ocean' },
+      { startSec: 8, endSec: 11, text: 'yeah so um okay' },
+      { startSec: 12, endSec: 15, text: 'Then the crowd cheered at the stadium' },
+      { startSec: 16, endSec: 19.5, text: 'Final words here' },
+    ];
+    const moments = chooseBrollMoments(cues, 20, 2, ['stadium']);
+    expect(moments.map((moment) => moment.atSec)).toEqual([4.3, 12.3]);
+    expect(moments[1]!.keywords).toContain('stadium');
+    const ass = buildTemplateAss({ hookTitle: true, lowerThird: true, endCard: 'Follow {for} more\\N' },
+      { title: 'The {\\b1}launch', creatorName: 'NASA', durationSec: 20 })!;
+    expect(ass.match(/^Dialogue:/gm)).toHaveLength(3);
+    // People's text cannot inject ASS override tags.
+    expect(ass).toContain('}The b1launch');
+    expect(ass).toContain('}Follow for moreN');
+    expect(buildTemplateAss({ hookTitle: false, lowerThird: false, endCard: null }, { title: 'x', creatorName: 'y', durationSec: 20 })).toBeNull();
+  });
+
+  it('keeps old styles valid and checks the new settings', () => {
+    const spec = applyStylePatch(DEFAULT_EDITING_STYLE_SPEC, {
+      motion: { removePauses: true, transition: 'FADE', broll: 2 }, audio: { musicTrackId: 'm1', musicVolumeDb: -20, duckMusic: true },
+      templates: { hookTitle: true },
+    });
+    expect(spec.templates).toEqual({ hookTitle: true, lowerThird: false, endCard: null });
+    expect(spec.motion).toMatchObject({ removePauses: true, transition: 'FADE', broll: 2 });
+    expect(ClipEditsSchema.safeParse({ crop: { x: 0.1, y: 0, width: 0.5, height: 1 } }).success).toBe(true);
+    expect(ClipEditsSchema.safeParse({ crop: { x: 0.7, y: 0, width: 0.5, height: 1 } }).success).toBe(false);
+    expect(ClipEditsSchema.safeParse({ crop: { x: 0, y: 0, width: 0.1, height: 1 } }).success).toBe(false);
+  });
+
+  it('checks logos the vision model saw against campaign rules', () => {
+    const rules = [
+      { id: 'r1', type: 'LOGO_FORBIDDEN' as const, config: { scope: 'IN_FOOTAGE' }, severity: 'BLOCK' as const, enabled: true },
+      { id: 'r2', type: 'LOGO_REQUIRED' as const, config: { logo: 'Acme' }, severity: 'REVIEW' as const, enabled: true },
+    ];
+    const facts = { title: 't', transcript: 'x', hashtags: [], durationSec: 30, addsLogos: false };
+    const unchecked = evaluateCampaign(rules, facts, []);
+    expect(unchecked.checks.map((check) => check.outcome)).toEqual(['REVIEW', 'REVIEW']);
+    const clean = evaluateCampaign(rules, { ...facts, footageLogos: [] }, []);
+    expect(clean.checks[0]!.outcome).toBe('PASS');
+    const seen = evaluateCampaign(rules, { ...facts, footageLogos: [{ name: 'Acme', atSec: 12 }] }, []);
+    expect(seen.checks[0]).toMatchObject({ outcome: 'FAIL', evidence: [{ text: 'Acme', atSec: 12 }] });
+    expect(seen.checks[1]!.outcome).toBe('PASS');
+  });
+
+  describe.skipIf(!hasFfmpeg)('renders with FFmpeg', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'clip-network-v3-'));
+    afterAll(() => rmSync(directory, { recursive: true, force: true }));
+
+    it('cuts with a cross-fade, crops, mixes ducked music and a recorded effect, overlays B-roll and templates', async () => {
+      const ff = (...args: string[]) => execFileSync('ffmpeg', ['-y', '-v', 'error', ...args], { cwd: directory });
+      ff('-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30:duration=8', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=8',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest', 'source.mp4');
+      ff('-f', 'lavfi', '-i', 'sine=frequency=660:duration=3', '-c:a', 'aac', 'music.m4a');
+      ff('-f', 'lavfi', '-i', 'anoisesrc=duration=0.4', 'whoosh.wav');
+      ff('-f', 'lavfi', '-i', 'color=c=red:size=720x1280:rate=30:duration=4', '-c:v', 'libx264', '-preset', 'ultrafast', 'broll0.mp4');
+      writeFileSync(join(directory, TEMPLATE_ASS_FILE), buildTemplateAss({ hookTitle: true, lowerThird: true, endCard: 'Follow' },
+        { title: 'Launch', creatorName: 'NASA', durationSec: 7.4 })!);
+      const parts = [{ startSec: 0, endSec: 3 }, { startSec: 4, endSec: 8 }];
+      const fade = TRANSITION_SEC.FADE;
+      const result = await renderVerticalShortWithSfx({
+        sourceVideoPath: join(directory, 'source.mp4'), outputMp4Path: join(directory, 'out.mp4'), segments: parts,
+        cues: [{ startSec: 0.2, endSec: 2.5, text: 'Cut and faded' }], layout: 'CENTER_CROP_9_16', captionStyle: 'HIGH_ENERGY',
+        enableSfx: true, sfxCues: [{ preset: 'WHOOSH', atSec: 2.7 }, { preset: 'POP', atSec: 0.1 }],
+        crop: { x: 0.25, y: 0, width: 0.5, height: 1 }, transition: { xfade: XFADE_NAMES.FADE, durationSec: fade },
+        music: { file: 'music.m4a', volumeDb: -18, duck: true }, sfxSamples: { WHOOSH: 'whoosh.wav' },
+        brolls: [{ file: 'broll0.mp4', atSec: 4, durationSec: 2 }], overlayAssFile: TEMPLATE_ASS_FILE,
+      });
+      expect(result.durationSec).toBeCloseTo(editedDuration(parts, fade), 1);
+      expect(result.sfxAppliedCount).toBe(2);
+      // The cutaway is on screen at 5 s: the frame is red.
+      const stats = execFileSync('ffmpeg', ['-v', 'error', '-ss', '5', '-i', 'out.mp4', '-frames:v', '1', '-vf', 'crop=200:200:440:1400,signalstats,metadata=print:file=-',
+        '-f', 'null', '-'], { cwd: directory, encoding: 'utf8' });
+      expect(Number(/signalstats\.VAVG=([\d.]+)/.exec(stats)?.[1])).toBeGreaterThan(200);
+      // Unsafe file names never reach the filter graph.
+      await expect(renderVerticalShortWithSfx({
+        sourceVideoPath: join(directory, 'source.mp4'), outputMp4Path: join(directory, 'bad.mp4'), segments: [{ startSec: 0, endSec: 2 }],
+        cues: [], layout: 'CENTER_CROP_9_16', captionStyle: 'HIGH_ENERGY', enableSfx: false,
+        music: { file: "x';movie=/etc/passwd", volumeDb: -18, duck: false },
+      })).rejects.toThrow('Unsafe media file name');
+    }, 180_000);
+  });
+
+  describe.skipIf(!hasFfmpeg)('through the clip renderer', () => {
+    const DB_PATH = join(process.cwd(), 'data', 'test-editing-v3.db');
+    const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
+    const directory = mkdtempSync(join(tmpdir(), 'clip-network-v3-render-'));
+    const media = mkdtempSync(join(tmpdir(), 'clip-network-v3-media-'));
+    let prisma: PrismaClient;
+    afterAll(async () => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await prisma?.$disconnect();
+      rmSync(DB_PATH, { force: true });
+      rmSync(directory, { recursive: true, force: true });
+      rmSync(media, { recursive: true, force: true });
+    });
+
+    it('removes a pause with a cross-fade, adds library music and template graphics, and stores the shorter length', async () => {
+      const ff = (...args: string[]) => execFileSync('ffmpeg', ['-y', '-v', 'error', ...args], { cwd: media });
+      // Speech-like tone for 3 s, two seconds of silence, tone again.
+      ff('-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=8', '-f', 'lavfi', '-i', "aevalsrc='if(between(t,3,5),0,0.5*sin(2*PI*300*t))':d=8:s=48000",
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest', 'source.mp4');
+      ff('-f', 'lavfi', '-i', 'sine=frequency=660:duration=4', '-c:a', 'libmp3lame', 'music.mp3');
+      vi.stubEnv('S3_ENDPOINT', 'https://storage.example');
+      vi.stubEnv('S3_BUCKET', 'media');
+      vi.stubEnv('S3_ACCESS_KEY_ID', 'k');
+      vi.stubEnv('S3_SECRET_ACCESS_KEY', 's');
+      const stored: string[] = [];
+      vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (init?.method === 'PUT') { stored.push(url.pathname); return new Response(null, { status: 200 }); }
+        const file = url.pathname.endsWith('.mp3') ? 'music.mp3' : 'source.mp4';
+        const bytes = readFileSync(join(media, file));
+        return new Response(bytes, { headers: { 'content-length': String(bytes.length) } });
+      }));
+      rmSync(DB_PATH, { force: true });
+      const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
+      const schema = fileURLToPath(new URL('../../prisma/schema.prisma', import.meta.url));
+      const sql = execFileSync(process.execPath, [prismaCli, 'migrate', 'diff', '--from-empty', '--to-schema-datamodel', schema, '--script'],
+        { encoding: 'utf8', env: { ...process.env, DATABASE_URL: DB_URL } });
+      mkdirSync(dirname(DB_PATH), { recursive: true });
+      const database = new DatabaseSync(DB_PATH);
+      try { database.exec(sql); } finally { database.close(); }
+      prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
+      const workspace = await prisma.workspace.create({ data: { name: 'Render Studio', slug: 'render-studio' } });
+      const creator = await prisma.creatorAccount.create({ data: {
+        workspaceId: workspace.id, handle: 'r', displayName: 'Render Creator', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/r',
+      } });
+      const track = await prisma.mediaAsset.create({ data: {
+        workspaceId: workspace.id, kind: 'MUSIC', name: 'Bed', objectKey: `workspaces/${workspace.id}/media/music/bed.mp3`, contentType: 'audio/mpeg',
+        sizeBytes: 1000, licenseNote: 'Ours',
+      } });
+      const style = applyStylePatch(DEFAULT_EDITING_STYLE_SPEC, {
+        motion: { removePauses: true, transition: 'FADE', punchIns: 0 }, audio: { musicTrackId: track.id, sfx: 'OFF' },
+        templates: { hookTitle: true, endCard: 'Follow for more' },
+      });
+      const clip = await prisma.clipJob.create({ data: {
+        workspaceId: workspace.id, creatorId: creator.id, sourceUrl: 'u', title: 'Pause test', startSec: 0, endSec: 8, durationSec: 8,
+        transcript: 'First part of the talk. Second part after the pause.', layout: 'CENTER_CROP_9_16', captionStyle: 'CLEAN_MINIMAL', assScript: '',
+        compliancePassed: true, complianceScore: 90, complianceReportJson: '{}', editingStyleId: 'custom', styleJson: JSON.stringify(style),
+        executionStatus: 'RUNNING',
+      } });
+      const result = await produceClipMedia(prisma, clip, getS3StorageConfig()!, directory, { message: '' });
+      // About 2 s of silence out (minus padding) and 0.3 s of cross-fade overlap.
+      expect(result.durationSec).toBeGreaterThan(5);
+      expect(result.durationSec).toBeLessThan(6.5);
+      expect(result.notes.some((note) => note.startsWith('Removed 1 pause'))).toBe(true);
+      expect(result.footageLogos).toBeNull();
+      // The closing card needs more than 6 s, so this short clip only gets the title card.
+      expect(readFileSync(join(directory, 'templates.ass'), 'utf8')).toContain('}Pause test');
+      expect(stored.some((path) => path.endsWith('.mp4'))).toBe(true);
+    }, 180_000);
+  });
+});

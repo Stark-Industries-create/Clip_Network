@@ -1,0 +1,247 @@
+import type { AudioLook, CaptionLook, ColorLook, MotionLook } from '@clip-network/shared';
+import { LUT_FILE_NAME } from './luts.js';
+import { containsDevanagari, DEVANAGARI_CAPTION_FONT, SENTENCE_END, timedWords, type TimedSpeechCue } from './caption-engine.js';
+
+/**
+ * The editing-style renderer: captions in a chosen look and animation, and the FFmpeg filters for
+ * sound, colour and zoom punch-ins. Clips without a style keep `buildWordSyncedAss` and the plain mix.
+ */
+
+/** '#RRGGBB' plus opacity (0-100) as an ASS colour, which is &HAABBGGRR with 00 meaning opaque. */
+export function assColour(hex: string, opacityPct = 100) {
+  const value = hex.replace('#', '');
+  const alpha = Math.round((1 - Math.min(100, Math.max(0, opacityPct)) / 100) * 255);
+  return `&H${alpha.toString(16).padStart(2, '0')}${value.slice(4, 6)}${value.slice(2, 4)}${value.slice(0, 2)}`.toUpperCase();
+}
+
+/** Override-tag colour (no alpha byte): &HBBGGRR&. */
+function tagColour(hex: string) {
+  const value = hex.replace('#', '');
+  return `&H${value.slice(4, 6)}${value.slice(2, 4)}${value.slice(0, 2)}&`.toUpperCase();
+}
+
+function fmtTime(sec: number) {
+  const total = Math.round(Math.max(0, sec) * 100);
+  const h = Math.floor(total / 360000);
+  const m = Math.floor((total % 360000) / 6000);
+  const s = Math.floor((total % 6000) / 100);
+  return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(total % 100).padStart(2, '0')}`;
+}
+
+const STOP_WORDS = new Set(('the a an and or but so to of in on at for with from by is are was were be been it its this that these those ' +
+  'i you he she we they me him her us them my your our their what which who when where why how not no yes just really very ' +
+  'about into over then than there here have has had do does did can could would should will shall may might must going ' +
+  'gonna like yeah okay well also because some any all more most other such only own same too everything something anything').split(' '));
+
+/**
+ * Symbols after certain words. Only glyphs the caption fonts draw: the subtitle renderer cannot show
+ * colour emoji, so these are the black-and-white symbols DejaVu has.
+ */
+const SYMBOLS: readonly [RegExp, string][] = [
+  [/^(fire|hot|lit|insane|crazy|amazing|incredible)$/, '★'], [/^(money|cash|dollars?|rich|paid|price)$/, '$'],
+  [/^(love|loved|heart)$/, '♥'], [/^(win|won|winner|victory|champion)$/, '★'],
+  [/^(fast|quick|speed|power|energy|electric)$/, '⚡'], [/^(sun|sunny|summer|morning)$/, '☀'],
+  [/^(music|song|sing|beat)$/, '♪'], [/^(happy|funny|laugh|lol|haha)$/, '☺'], [/^(yes|correct|right|done|exactly)$/, '✔'],
+  [/^(warning|careful|danger|dangerous)$/, '⚠'], [/^(flight|plane|fly|travel)$/, '✈'],
+];
+
+function bare(word: string) {
+  return word.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
+}
+
+/** Words worth highlighting: numbers, named topics, and long words that are not filler. */
+export function isKeyword(word: string, keywords: readonly string[] = []) {
+  const plain = bare(word);
+  if (!plain) return false;
+  if (/\d/.test(plain)) return true;
+  if (keywords.some((keyword) => keyword.toLowerCase().split(/\s+/).includes(plain))) return true;
+  return plain.length >= 7 && !STOP_WORDS.has(plain);
+}
+
+export function symbolFor(word: string) {
+  const plain = bare(word);
+  return SYMBOLS.find(([pattern]) => pattern.test(plain))?.[1] ?? null;
+}
+
+const POSITION = {
+  BOTTOM: { alignment: 2, marginV: 300 },
+  MIDDLE: { alignment: 5, marginV: 0 },
+  TOP: { alignment: 8, marginV: 220 },
+} as const;
+
+/**
+ * Captions in a style's look. Words are grouped into pages of `wordsPerLine * lines`; each animation is
+ * built from ASS override tags (\kf fills, \t transforms, \alpha reveals) so libass renders it directly.
+ */
+export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLook, options: { keywords?: readonly string[] } = {}) {
+  const position = POSITION[look.position];
+  const box = look.background;
+  // BorderStyle 3 draws an opaque box in the outline colour; the outline width becomes the box padding.
+  const outlineColour = box ? assColour(look.backgroundColor, look.backgroundOpacity) : assColour(look.outlineColor);
+  const outline = box ? Math.max(8, Math.round(look.sizePx / 5)) : look.outlinePx;
+  const primary = look.animation === 'KARAOKE' ? assColour(look.highlightColor) : assColour(look.textColor);
+  const secondary = assColour(look.textColor);
+  const styleLine = (name: string, font: string) => `Style: ${[
+    name, font, look.sizePx, primary, secondary, outlineColour, assColour('#000000', 60), look.bold ? -1 : 0, 0, 0, 0,
+    100, 100, 0, 0, box ? 3 : 1, outline, box ? 0 : look.shadowPx, position.alignment, 64, 64, position.marginV, 1,
+  ].join(',')}`;
+  const lines = [
+    '[Script Info]', 'ScriptType: v4.00+', 'PlayResX: 1080', 'PlayResY: 1920', 'ScaledBorderAndShadow: yes', '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    styleLine('ClipCaption', look.font),
+    styleLine('ClipCaptionDeva', DEVANAGARI_CAPTION_FONT),
+    '', '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+  ];
+  if (!look.enabled) return `${lines.join('\n')}\n`;
+
+  const highlight = tagColour(look.highlightColor);
+  const text = tagColour(look.textColor);
+  for (const cue of cues) {
+    if (cue.endSec <= cue.startSec || !cue.text.trim()) continue;
+    const devanagari = containsDevanagari(cue.text);
+    const style = devanagari ? 'ClipCaptionDeva' : 'ClipCaption';
+    const words = timedWords(cue).map((word) => ({
+      ...word,
+      key: look.keywordHighlight && isKeyword(word.text, options.keywords),
+      symbol: look.emoji ? symbolFor(word.text) : null,
+      text: (look.uppercase && !devanagari ? word.text.toUpperCase() : word.text).replace(/[{}\\]/g, ''),
+    }));
+    const pageSize = look.wordsPerLine * look.lines;
+    for (let offset = 0; offset < words.length; offset += pageSize) {
+      const page = words.slice(offset, offset + pageSize);
+      const pageStart = page[0]!.startSec;
+      const pageEnd = Math.max(pageStart + 0.1, page.at(-1)!.endSec);
+      const separator = (index: number) => (index === 0 ? '' : index % look.wordsPerLine === 0 ? '\\N' : ' ');
+      const label = (word: (typeof page)[number]) => word.text + (word.symbol ? ` ${word.symbol}` : '');
+      const dialogue = (start: number, end: number, body: string) =>
+        lines.push(`Dialogue: 0,${fmtTime(start)},${fmtTime(end)},${style},,0,0,0,,${body}`);
+
+      if (look.animation === 'KARAOKE') {
+        let cursorCs = Math.round(pageStart * 100);
+        const body = page.map((word, index) => {
+          const startCs = Math.max(cursorCs, Math.round(word.startSec * 100));
+          const endCs = Math.max(startCs + 4, Math.round(word.endSec * 100));
+          const pause = startCs > cursorCs ? `{\\k${startCs - cursorCs}}` : '';
+          cursorCs = endCs;
+          // A keyword fills in like the rest but stays a little larger.
+          const emphasis = word.key ? '{\\fscx112\\fscy112}' : '';
+          const reset = word.key ? '{\\fscx100\\fscy100}' : '';
+          return `${separator(index)}${pause}{\\kf${endCs - startCs}}${emphasis}${label(word)}${reset}`;
+        }).join('');
+        dialogue(pageStart, pageEnd, body);
+        continue;
+      }
+      if (look.animation === 'NONE' || look.animation === 'SCALE' || look.animation === 'BOUNCE') {
+        const entrance = look.animation === 'SCALE'
+          ? '{\\fscx70\\fscy70\\t(0,140,\\fscx100\\fscy100)}'
+          : look.animation === 'BOUNCE' ? '{\\fscx80\\fscy80\\t(0,90,\\fscx112\\fscy112)\\t(90,200,\\fscx100\\fscy100)}' : '';
+        const body = page.map((word, index) => `${separator(index)}{\\c${word.key ? highlight : text}}${label(word)}`).join('');
+        dialogue(pageStart, pageEnd, entrance + body);
+        continue;
+      }
+      // POP and WORD_BY_WORD: one event per spoken word, so the current word can change.
+      page.forEach((current, at) => {
+        const start = at === 0 ? pageStart : current.startSec;
+        const end = at === page.length - 1 ? pageEnd : Math.max(start + 0.04, page[at + 1]!.startSec);
+        const body = page.map((word, index) => {
+          if (look.animation === 'WORD_BY_WORD' && index > at) return `${separator(index)}{\\alpha&HFF&}${label(word)}`;
+          const colour = index === at || word.key ? highlight : text;
+          const pop = look.animation === 'POP' && index === at ? '\\fscx125\\fscy125\\t(0,120,\\fscx100\\fscy100)' : '';
+          return `${separator(index)}{\\alpha&H00&\\c${colour}${pop}}${label(word)}${pop ? '{\\fscx100\\fscy100}' : ''}`;
+        }).join('');
+        dialogue(start, end, body);
+      });
+    }
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+const scale = (neutral: number, target: number, intensity: number) =>
+  Number((neutral + (target - neutral) * (intensity / 100)).toFixed(3));
+
+/**
+ * FFmpeg video filters for a colour look and its grade, or null for none. Applied before captions are
+ * drawn. The grade reads `LUT_FILE_NAME` from the render folder (FFmpeg runs there); the renderer writes it
+ * with `buildLutCube` whenever `color.lut` is set.
+ */
+export function colorFilter(color: ColorLook): string | null {
+  const look = profileFilter(color);
+  const grade = color.lut && (color.lutStrength ?? 100) > 0 ? `lut3d=file=${LUT_FILE_NAME}:interp=tetrahedral` : null;
+  return [look, grade].filter(Boolean).join(',') || null;
+}
+
+function profileFilter(color: ColorLook): string | null {
+  const k = color.intensity;
+  if (color.profile === 'NONE' || k === 0) return null;
+  switch (color.profile) {
+    case 'NATURAL':
+      // Stretch the levels toward full range (automatic exposure), then a little contrast and colour.
+      return `normalize=blackpt=black:whitept=white:smoothing=30:independence=0:strength=${scale(0, 0.6, k)},` +
+        `eq=contrast=${scale(1, 1.08, k)}:saturation=${scale(1, 1.12, k)}`;
+    case 'VIVID':
+      return `eq=contrast=${scale(1, 1.15, k)}:saturation=${scale(1, 1.5, k)}:brightness=${scale(0, 0.02, k)}`;
+    case 'WARM':
+      return `colorbalance=rs=${scale(0, 0.1, k)}:bs=${scale(0, -0.1, k)}:rm=${scale(0, 0.08, k)}:bm=${scale(0, -0.08, k)},` +
+        `eq=saturation=${scale(1, 1.1, k)}`;
+    case 'COOL':
+      return `colorbalance=rs=${scale(0, -0.08, k)}:bs=${scale(0, 0.1, k)}:rm=${scale(0, -0.05, k)}:bm=${scale(0, 0.08, k)}`;
+    case 'MONO':
+      return `hue=s=${scale(1, 0, k)},eq=contrast=${scale(1, 1.12, k)}`;
+    case 'FILM':
+      return `eq=contrast=${scale(1, 1.1, k)}:saturation=${scale(1, 0.85, k)}:gamma=${scale(1, 0.95, k)},` +
+        `colorbalance=rs=${scale(0, 0.04, k)}:bs=${scale(0, -0.05, k)}:rh=${scale(0, 0.05, k)}:bh=${scale(0, -0.04, k)},` +
+        `vignette=angle=${scale(0, 0.45, k)}`;
+    default:
+      return null;
+  }
+}
+
+/**
+ * FFmpeg audio filters for the dialogue track, or null for none. They run before sound effects are mixed
+ * in and before loudness normalisation, so speech stays on top.
+ */
+export function voiceFilter(audio: AudioLook): string | null {
+  const parts = [
+    audio.denoise ? 'afftdn=nr=12:nf=-30:tn=1' : null,
+    audio.voiceEq ? 'highpass=f=80,equalizer=f=250:t=q:w=1:g=-2,equalizer=f=3200:t=q:w=1.2:g=3' : null,
+    audio.compress ? 'acompressor=threshold=0.125:ratio=3:attack=10:release=200:makeup=2' : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(',') : null;
+}
+
+export interface PunchIn { startSec: number; endSec: number }
+
+/**
+ * Where to zoom in: at the start of emphatic sentences (exclamations, questions, numbers, key words), at
+ * least four seconds apart, never in the first second or the last 1.5 seconds, at most `motion.punchIns`.
+ */
+export function choosePunchIns(cues: readonly TimedSpeechCue[], durationSec: number, motion: MotionLook, keywords: readonly string[] = []): PunchIn[] {
+  if (motion.punchIns === 0) return [];
+  const candidates = cues
+    .filter((cue) => cue.startSec >= 1 && cue.startSec < durationSec - 1.5)
+    .map((cue) => {
+      const trimmed = cue.text.trim();
+      const score = (/[!?]["')\]]?$/.test(trimmed) ? 3 : 0) + (SENTENCE_END.test(trimmed) ? 1 : 0) +
+        trimmed.split(/\s+/).filter((word) => isKeyword(word, keywords)).length;
+      return { cue, score };
+    })
+    .sort((a, b) => b.score - a.score || a.cue.startSec - b.cue.startSec);
+  const chosen: PunchIn[] = [];
+  for (const { cue } of candidates) {
+    if (chosen.length >= motion.punchIns) break;
+    if (chosen.some((punch) => Math.abs(punch.startSec - cue.startSec) < 4)) continue;
+    const endSec = Math.min(cue.endSec, cue.startSec + 2.5, durationSec - 0.5);
+    if (endSec - cue.startSec < 0.8) continue;
+    chosen.push({ startSec: Number(cue.startSec.toFixed(2)), endSec: Number(endSec.toFixed(2)) });
+  }
+  return chosen.sort((a, b) => a.startSec - b.startSec);
+}
+
+/** A centred zoom during the punch-in windows on a 1080x1920 30 fps picture. */
+export function punchInFilter(punchIns: readonly PunchIn[], zoomPct: number): string | null {
+  if (!punchIns.length) return null;
+  const zoom = (zoomPct / 100).toFixed(3);
+  const active = punchIns.map((punch) => `between(it,${punch.startSec},${punch.endSec})`).join('+');
+  return `zoompan=z='if(${active},${zoom},1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30`;
+}

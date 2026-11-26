@@ -19,6 +19,16 @@ const DESTINATIONS = [
   { id: 'x', platform: 'X', label: 'X' },
 ] as const;
 
+const SOURCE_PLATFORMS = [
+  { id: 'TWITCH', label: 'Twitch' },
+  { id: 'YOUTUBE', label: 'YouTube' },
+  { id: 'KICK', label: 'Kick' },
+] as const;
+
+// Same rule the server enforces for creator handles.
+const HANDLE_PATTERN = /^@?[A-Za-z0-9_.-]{2,60}$/;
+const HANDLE_HINT = 'Use the channel name from its URL, letters, numbers, _ . - only.';
+
 export default function OnboardingPage() {
   const router = useRouter();
   const { booting, token, user, workspace, devVerificationToken, refreshSession, notify } = useAuth();
@@ -41,13 +51,29 @@ export default function OnboardingPage() {
 
   const [runInitialScan, setRunInitialScan] = useState(true);
   const [busy, setBusy] = useState(false);
+  // Which posting platforms the site owner has switched on; null while loading.
+  const [providerReady, setProviderReady] = useState<Record<string, boolean> | null>(null);
 
   useEffect(() => {
     if (!booting && !user) router.replace('/login');
     if (workspace && !wsName) setWsName(workspace.name);
   }, [booting, user, workspace, wsName, router]);
 
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    void apiRequest<{ id: string; ready: boolean }[]>('/api/v1/social-accounts/providers', { token }).then((res) => {
+      if (cancelled) return;
+      setProviderReady(res.ok && res.json.data ? Object.fromEntries(res.json.data.map((p) => [p.id, p.ready])) : {});
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
   if (booting || !user || !workspace || !token) return null;
+
+  const handleInvalid = creatorHandle.trim().length > 0 && !HANDLE_PATTERN.test(creatorHandle.trim());
 
   async function handleAddFirstCreator() {
     // Going Back and Continue again must not create the creator a second time.
@@ -57,7 +83,11 @@ export default function OnboardingPage() {
     }
     const handle = creatorHandle.trim().replace(/^@/, '');
     if (!handle || !creatorName.trim()) {
-      notify('Enter a channel handle and display name, or choose Skip.', 'error');
+      notify('Enter a channel name and display name, or choose Skip.', 'error');
+      return;
+    }
+    if (!HANDLE_PATTERN.test(creatorHandle.trim())) {
+      notify(HANDLE_HINT, 'error');
       return;
     }
     setBusy(true);
@@ -72,8 +102,8 @@ export default function OnboardingPage() {
           primaryPlatform === 'YOUTUBE'
             ? `https://www.youtube.com/@${encodeURIComponent(handle)}`
             : primaryPlatform === 'KICK'
-              ? `https://kick.com/${creatorHandle.trim()}`
-              : `https://www.twitch.tv/${creatorHandle.trim()}`,
+              ? `https://kick.com/${handle}`
+              : `https://www.twitch.tv/${handle}`,
         tags: [handle],
         requiredTopics: creatorTopics.split(',').map((s) => s.trim()).filter(Boolean),
         bannedKeywords: [],
@@ -85,21 +115,27 @@ export default function OnboardingPage() {
     setBusy(false);
     if (res.status === 409 && res.json.data) {
       setCreatedCreatorId(res.json.data.id);
-      notify(`${creatorName} is already tagged in this workspace.`, 'info');
+      notify(`${creatorName} is already in this workspace.`, 'info');
       setStep(4);
     } else if (res.ok && res.json.data) {
       setCreatedCreatorId(res.json.data.id);
-      notify(`Creator ${creatorName} added with auto-upload monitoring enabled.`, 'success');
+      notify(`${creatorName} added. We'll watch the channel for new videos and clip them for you.`, 'success');
       setStep(4);
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not add the creator. Retry.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'We couldn’t add this creator. Check the channel name and try again.', 'error');
     }
   }
 
   async function handleChooseDestination() {
     // Automatic posting needs the workspace opt-in too; the switch here means both.
     if (autoPublish) {
-      await apiRequest('/api/v1/workspace/automation', { method: 'PATCH', token, body: { autoPublishEnabled: true } });
+      setBusy(true);
+      const res = await apiRequest('/api/v1/workspace/automation', { method: 'PATCH', token, body: { autoPublishEnabled: true } });
+      setBusy(false);
+      if (!res.ok) {
+        setAutoPublish(false);
+        notify('We couldn’t turn on automatic posting. Clips will wait for your approval; you can turn it on later in Settings.', 'error');
+      }
     }
     setStep(5);
   }
@@ -108,7 +144,8 @@ export default function OnboardingPage() {
   async function startConnect(provider: string) {
     const res = await apiRequest<{ url: string }>(`/api/v1/social-accounts/direct/${provider}/connect`, { method: 'POST', token });
     if (!res.ok || !res.json.data?.url) {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not start sign-in. Connect it later in Social Accounts.', 'error');
+      const label = DESTINATIONS.find((d) => d.id === provider)?.label ?? 'This platform';
+      notify(`${label} isn't available yet. You can connect it later in Social Accounts.`, 'error');
       return false;
     }
     if (createdCreatorId) {
@@ -122,10 +159,13 @@ export default function OnboardingPage() {
   async function handleComplete() {
     setBusy(true);
     if (!user?.emailVerified && devVerificationToken) {
-      await apiRequest('/api/v1/auth/verify-email', {
+      const verify = await apiRequest('/api/v1/auth/verify-email', {
         method: 'POST',
         body: { token: devVerificationToken },
       });
+      if (!verify.ok) {
+        notify('We couldn’t confirm your email yet. Use the link in your inbox to verify it.', 'error');
+      }
     }
     const res = await apiRequest('/api/v1/onboarding/complete', {
       method: 'POST',
@@ -139,7 +179,7 @@ export default function OnboardingPage() {
 
     if (res.ok) {
       await refreshSession();
-      notify('Workspace ready.', 'success');
+      notify('Your workspace is ready.', 'success');
       if (runInitialScan && createdCreatorId) {
         const scan = await apiRequest<ChannelScanResult>('/api/v1/monitor/scan', {
           method: 'POST',
@@ -147,7 +187,7 @@ export default function OnboardingPage() {
           body: { creatorId: createdCreatorId },
         });
         if (!scan.ok || !scan.json.data) {
-          notify('Channel scan failed. Retry from the dashboard.', 'error');
+          notify('We couldn’t check the channel for new videos. Try again from the dashboard.', 'error');
         } else {
           notify(describeChannelScan(scan.json.data), scan.json.data.creatorsScanned ? 'success' : 'error');
         }
@@ -155,7 +195,7 @@ export default function OnboardingPage() {
       if (connectProvider && await startConnect(connectProvider)) return;
       router.push('/dashboard');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not complete onboarding.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'We couldn’t finish setting up your workspace. Check your connection and try again.', 'error');
     }
     setBusy(false);
   }
@@ -170,7 +210,7 @@ export default function OnboardingPage() {
             <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
               <Clapperboard className="h-3.5 w-3.5" />
             </div>
-            <span className="font-display text-sm font-semibold">Clip Network Onboarding</span>
+            <span className="font-display text-sm font-semibold">Clip Network setup</span>
           </div>
           <span className="font-mono text-xs text-muted-foreground">Step {visibleStep} / 4</span>
         </div>
@@ -187,7 +227,7 @@ export default function OnboardingPage() {
             <div>
               <h1 className="font-display text-xl font-semibold">Welcome, {user.name}</h1>
               <p className="text-xs text-muted-foreground mt-1">
-                Name your workspace and choose the primary creator platform you monitor.
+                Name your workspace and choose where the creator you clip streams most.
               </p>
             </div>
             <div className="space-y-1.5">
@@ -195,17 +235,17 @@ export default function OnboardingPage() {
               <Input value={wsName} onChange={(e) => setWsName(e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label>Primary Source Platform</Label>
+              <Label>Main streaming platform</Label>
               <div className="grid grid-cols-3 gap-2">
-                {(['TWITCH', 'YOUTUBE', 'KICK'] as const).map((p) => (
+                {SOURCE_PLATFORMS.map(({ id, label }) => (
                   <Button
-                    key={p}
+                    key={id}
                     type="button"
                     size="sm"
-                    variant={primaryPlatform === p ? 'default' : 'outline'}
-                    onClick={() => setPrimaryPlatform(p)}
+                    variant={primaryPlatform === id ? 'default' : 'outline'}
+                    onClick={() => setPrimaryPlatform(id)}
                   >
-                    {p}
+                    {label}
                   </Button>
                 ))}
               </div>
@@ -221,19 +261,29 @@ export default function OnboardingPage() {
         {step === 3 && (
           <div className="space-y-4">
             <div>
-              <h2 className="font-display text-xl font-semibold">Add a creator channel to monitor</h2>
+              <h2 className="font-display text-xl font-semibold">Add a creator channel to clip</h2>
               <p className="text-xs text-muted-foreground mt-1">
-                Clip Network watches this channel for latest &amp; newly uploaded videos and starts clipping automatically.
+                Clip Network watches this channel for new videos and starts clipping them automatically.
               </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <Label>Creator Handle</Label>
-                <Input placeholder="lacy" value={creatorHandle} onChange={(e) => setCreatorHandle(e.target.value)} />
+                <Label htmlFor="ob-handle">Channel name</Label>
+                <Input
+                  id="ob-handle"
+                  placeholder="yourchannel"
+                  value={creatorHandle}
+                  onChange={(e) => setCreatorHandle(e.target.value)}
+                  aria-invalid={handleInvalid}
+                  aria-describedby="ob-handle-hint"
+                />
+                <p id="ob-handle-hint" className={`text-[11px] ${handleInvalid ? 'text-destructive' : 'text-muted-foreground'}`}>
+                  {HANDLE_HINT}
+                </p>
               </div>
               <div className="space-y-1">
-                <Label>Display Name</Label>
-                <Input placeholder="Lacy" value={creatorName} onChange={(e) => setCreatorName(e.target.value)} />
+                <Label htmlFor="ob-name">Display Name</Label>
+                <Input id="ob-name" placeholder="Your Creator" value={creatorName} onChange={(e) => setCreatorName(e.target.value)} />
               </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -259,7 +309,7 @@ export default function OnboardingPage() {
               <Button variant="ghost" onClick={() => setStep(1)}>Back</Button>
               <div className="flex gap-2">
                 <Button variant="outline" onClick={() => setStep(4)}>Skip</Button>
-                <Button onClick={handleAddFirstCreator} disabled={busy}>
+                <Button onClick={handleAddFirstCreator} disabled={busy || handleInvalid}>
                   {busy ? 'Adding...' : createdCreatorId ? 'Continue' : 'Add Channel & Continue'}
                 </Button>
               </div>
@@ -277,20 +327,26 @@ export default function OnboardingPage() {
               </p>
             </div>
             <div role="radiogroup" aria-label="Destination platform" className="grid gap-2 sm:grid-cols-3">
-              {DESTINATIONS.map(({ id, platform, label }) => (
-                <button key={id} type="button" role="radio" aria-checked={connectProvider === id}
-                  onClick={() => setConnectProvider(connectProvider === id ? null : id)}
-                  className={`flex items-center justify-center gap-2 rounded-md border px-3 py-2.5 text-xs font-medium transition-colors ${
-                    connectProvider === id ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-background hover:border-primary/50'}`}>
-                  <PlatformIcon platform={platform} className="h-4 w-4" /> {label}
-                </button>
-              ))}
+              {DESTINATIONS.map(({ id, platform, label }) => {
+                const unavailable = providerReady !== null && !providerReady[id];
+                return (
+                  <button key={id} type="button" role="radio" aria-checked={connectProvider === id}
+                    disabled={providerReady === null || unavailable}
+                    onClick={() => setConnectProvider(connectProvider === id ? null : id)}
+                    className={`flex flex-col items-center justify-center gap-0.5 rounded-md border px-3 py-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed ${
+                      unavailable ? 'opacity-60' : ''} ${
+                      connectProvider === id ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-background hover:border-primary/50'}`}>
+                    <span className="flex items-center gap-2"><PlatformIcon platform={platform} className="h-4 w-4" /> {label}</span>
+                    {unavailable && <span className="text-[10px] font-normal text-muted-foreground">Coming soon</span>}
+                  </button>
+                );
+              })}
             </div>
             <label className="flex items-center justify-between rounded-md border border-border bg-background p-3 text-xs">
               <div>
-                <div className="font-medium">Publish compliant clips automatically</div>
+                <div className="font-medium">Post clips that pass your checks automatically</div>
                 <div className="text-[11px] text-muted-foreground">
-                  Off: every clip waits in the Approval Queue. You can change this later in Settings.
+                  Off: every clip waits in your approval queue. You can change this later in Settings.
                 </div>
               </div>
               <Switch checked={autoPublish} onCheckedChange={setAutoPublish} />
@@ -310,7 +366,7 @@ export default function OnboardingPage() {
             <div className="flex items-start gap-3 rounded-md border border-border bg-background p-4">
               <CheckCircle2 className="h-5 w-5 text-primary shrink-0 mt-0.5" />
               <div className="space-y-1 text-xs">
-                <div className="font-semibold text-foreground">Automated pipeline ready</div>
+                <div className="font-semibold text-foreground">You&apos;re all set</div>
                 <p className="text-muted-foreground">
                   {connectProvider
                     ? `Workspace "${wsName}" is ready. Next you sign in to ${DESTINATIONS.find((d) => d.id === connectProvider)?.label} to connect the account clips are posted to.`
@@ -333,7 +389,8 @@ export default function OnboardingPage() {
               <Button variant="ghost" onClick={() => setStep(4)}>Back</Button>
               <Button onClick={handleComplete} disabled={busy}>
                 <Rocket className="mr-1.5 h-4 w-4" />
-                {busy ? 'Setting up…' : connectProvider ? 'Finish and connect account' : 'Launch Dashboard'}
+                {busy ? 'Setting up…' : connectProvider ? 'Finish and connect account' : 'Go to dashboard'}
+
               </Button>
             </div>
           </div>

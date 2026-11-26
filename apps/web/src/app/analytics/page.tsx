@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Radio, RefreshCw } from 'lucide-react';
+import { Download, Radio, RefreshCw } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -16,71 +16,99 @@ import {
 } from 'recharts';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { apiRequest, describeChannelScan, type ChannelScanResult } from '@/lib/saas-types';
+import { API_BASE, apiRequest, describeChannelScan, type ChannelScanResult } from '@/lib/saas-types';
+import { humanize } from '@/lib/humanize';
+
+function describeScope(scope: string): string {
+  if (scope === 'LIVE_PLATFORM_METRICS') return 'Live platform data';
+  if (scope === 'MIXED_TELEMETRY') return 'Live data, test posts left out';
+  if (scope === 'SANDBOX_SIMULATED_TELEMETRY') return 'No platform data yet';
+  return humanize(scope);
+}
+
+type Option = { id: string; name: string };
+type Source = 'PLATFORM' | 'SAMPLE' | 'WAITING';
 
 interface AnalyticsPayload {
   scope: string;
   disclaimer: string;
+  filterOptions: { creators: Option[]; accounts: Option[]; campaigns: Option[]; platforms: Option[] };
   totals: {
-    detectedVideosCount: number;
     totalClips: number;
     compliancePassRate: number;
-    approvalRate: number;
     publishedCount: number;
-    publishSuccessRate: number;
-    totalViews: number;
-    totalLikes: number;
-    totalComments: number;
-    totalShares: number;
-    avgCompletionRatePct: number;
-    avgDurationMs: number;
+    postsWithPlatformNumbers: number;
+    samplePostsCount: number;
+    waitingForNumbersCount: number;
+    totalViews: number | null;
+    totalLikes: number | null;
+    totalComments: number | null;
+    totalShares: number | null;
+    avgWatchTimeSec: number | null;
   };
-  timeSeries: Array<{
-    label: string;
-    views: number;
-    likes: number;
-    shares: number;
-    completionRatePct: number;
-  }>;
-  platformBreakdown: Array<{
-    platform: string;
-    posts: number;
-    views: number;
-    likes: number;
-    shares: number;
-    engagementRatePct: number;
-  }>;
+  timeSeries: Array<{ label: string; posts: number; views: number; likes: number }>;
+  platformBreakdown: Array<{ platform: string; posts: number; views: number; likes: number | null; shares: number | null }>;
   topPosts: Array<{
     postId: string;
     title: string;
-    creatorName: string;
     platform: string;
     accountHandle: string;
-    views: number;
-    likes: number;
-    comments: number;
-    shares: number;
-    watchTimeAvgSec: number;
-    completionRatePct: number;
-    sourceMode: string;
+    publishedAt: string | null;
+    views: number | null;
+    likes: number | null;
+    comments: number | null;
+    shares: number | null;
+    source: Source;
     metricsError?: string | null;
   }>;
   insights: Array<{ title: string; detail: string; category: string }>;
 }
 
+interface Filters { from: string; to: string; platform: string; campaignId: string; creatorId: string; accountId: string }
+const NO_FILTERS: Filters = { from: '', to: '', platform: '', campaignId: '', creatorId: '', accountId: '' };
+
+function queryString(filters: Filters) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
+  const text = params.toString();
+  return text ? `?${text}` : '';
+}
+
+/** A number, or a dash when the platform does not report it. */
+const show = (value: number | null | undefined, suffix = '') => (value === null || value === undefined ? '—' : `${value.toLocaleString()}${suffix}`);
+
+const SOURCE_LABEL: Record<Source, string> = {
+  PLATFORM: 'Platform data',
+  WAITING: 'Waiting for platform data',
+  SAMPLE: 'Test post: sample numbers, not counted',
+};
+
 export default function AnalyticsPage() {
   const { token, notify } = useAuth();
   const [data, setData] = useState<AnalyticsPayload | null>(null);
   const [busy, setBusy] = useState(false);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [draft, setDraft] = useState<Filters>(NO_FILTERS);
+  const [applied, setApplied] = useState<Filters>(NO_FILTERS);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (filters: Filters) => {
     if (!token) return;
-    const res = await apiRequest<AnalyticsPayload>('/api/v1/analytics', { token });
-    if (res.ok && res.json.data) setData(res.json.data);
-    setLoadFailed(!res.ok || !res.json.data);
+    setLoading(true);
+    const res = await apiRequest<AnalyticsPayload>(`/api/v1/analytics${queryString(filters)}`, { token });
+    setLoading(false);
+    if (res.ok && res.json.data) {
+      setData(res.json.data);
+      setApplied(filters);
+      setLoadError('');
+    } else {
+      setLoadError(typeof res.json.error === 'string' ? res.json.error : 'Could not load analytics.');
+    }
   }, [token]);
 
   // Opening the page shows stored numbers at once, then refreshes posts not checked in the last six
@@ -88,8 +116,8 @@ export default function AnalyticsPage() {
   useEffect(() => {
     if (!token) return;
     let active = true;
-    void load().then(() => apiRequest('/api/v1/analytics/sync-metrics', { method: 'POST', token }))
-      .then((res) => { if (active && res.ok) return load(); })
+    void load(NO_FILTERS).then(() => apiRequest('/api/v1/analytics/sync-metrics', { method: 'POST', token }))
+      .then((res) => { if (active && res.ok) return load(NO_FILTERS); })
       .catch(() => {});
     return () => { active = false; };
   }, [load, token]);
@@ -97,78 +125,156 @@ export default function AnalyticsPage() {
   async function syncMetrics() {
     if (!token) return;
     setBusy(true);
-    const res = await apiRequest<{ syncedCount: number }>('/api/v1/analytics/sync-metrics', {
-      method: 'POST',
-      token,
-    });
+    const res = await apiRequest<{ syncedCount: number }>('/api/v1/analytics/sync-metrics', { method: 'POST', token });
     setBusy(false);
     if (res.ok && res.json.data) {
-      await load();
-      notify(`Synced metrics for ${res.json.data.syncedCount} published post(s).`, 'success');
+      await load(applied);
+      notify(`Checked the numbers for ${res.json.data.syncedCount} posted ${res.json.data.syncedCount === 1 ? 'clip' : 'clips'}.`, 'success');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not sync metrics. Retry.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not update the numbers. Try again.', 'error');
     }
   }
 
   async function scanChannels() {
     if (!token) return;
     setBusy(true);
-    const res = await apiRequest<ChannelScanResult>('/api/v1/monitor/scan', {
-      method: 'POST',
-      token,
-      body: {},
-    });
+    const res = await apiRequest<ChannelScanResult>('/api/v1/monitor/scan', { method: 'POST', token, body: {} });
     setBusy(false);
     if (res.ok && res.json.data) {
-      await load();
+      await load(applied);
       notify(describeChannelScan(res.json.data), res.json.data.creatorsScanned ? 'success' : 'error');
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not scan channels. Retry.', 'error');
     }
   }
 
+  async function downloadCsv() {
+    if (!token || downloading) return;
+    setDownloading(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/analytics/export${queryString(applied)}`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: unknown };
+        throw new Error(typeof json.error === 'string' ? json.error : 'Could not download the numbers. Try again.');
+      }
+      const blob = await res.blob();
+      const filename = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'clip-network-analytics.csv';
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      notify(error instanceof Error && error.message && !/fetch/i.test(error.message)
+        ? error.message : 'Could not download the numbers. Check your connection and try again.', 'error');
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  const set = (key: keyof Filters) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setDraft((current) => ({ ...current, [key]: event.target.value }));
+  const filtered = Object.values(applied).some(Boolean);
+  const drafted = Object.values(draft).some(Boolean);
+  const selectClass = 'h-9 w-full rounded-md border border-border bg-background px-2 text-sm';
+
   return (
     <AppShell
       title="Analytics & Post Insights"
-      subtitle="Recharts performance telemetry from posted clips, channel monitoring, and compliance rates."
-      breadcrumb="OBSERVABILITY / ANALYTICS"
+      subtitle="How your posted clips are performing."
+      breadcrumb="INSIGHTS / ANALYTICS"
       actions={
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" onClick={scanChannels} disabled={busy}>
             <Radio className="mr-1.5 h-3.5 w-3.5 text-primary" /> Scan Channels
           </Button>
           <Button size="sm" onClick={syncMetrics} disabled={busy}>
-            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} /> Sync Post Metrics
+            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} /> Update numbers
           </Button>
         </div>
       }
     >
-      {loadFailed && (
+      {loadError && (
         <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
-          <span>Could not load analytics.</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+          <span>{loadError}</span>
+          <Button size="sm" variant="outline" onClick={() => void load(data ? applied : NO_FILTERS)}>Retry</Button>
         </div>
       )}
-      {!data ? !loadFailed && (
+      {!data ? !loadError && (
         <p role="status" className="text-xs text-muted-foreground">Loading analytics…</p>
       ) : (
         <div className="space-y-6">
+          <form
+            onSubmit={(event) => { event.preventDefault(); void load(draft); }}
+            className="grid gap-3 rounded-lg border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
+            aria-label="Filter analytics"
+          >
+            <div className="space-y-1">
+              <Label htmlFor="analytics-from">Posted from</Label>
+              <Input id="analytics-from" type="date" value={draft.from} max={draft.to || undefined} onChange={set('from')} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="analytics-to">to</Label>
+              <Input id="analytics-to" type="date" value={draft.to} min={draft.from || undefined} onChange={set('to')} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="analytics-platform">Platform</Label>
+              <select id="analytics-platform" className={selectClass} value={draft.platform} onChange={set('platform')}>
+                <option value="">All platforms</option>
+                {data.filterOptions.platforms.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="analytics-account">Account</Label>
+              <select id="analytics-account" className={selectClass} value={draft.accountId} onChange={set('accountId')}>
+                <option value="">All accounts</option>
+                {data.filterOptions.accounts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="analytics-creator">Creator</Label>
+              <select id="analytics-creator" className={selectClass} value={draft.creatorId} onChange={set('creatorId')}>
+                <option value="">All creators</option>
+                {data.filterOptions.creators.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="analytics-campaign">Campaign</Label>
+              <select id="analytics-campaign" className={selectClass} value={draft.campaignId} onChange={set('campaignId')}>
+                <option value="">All campaigns</option>
+                {data.filterOptions.campaigns.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            </div>
+            <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3 xl:col-span-6">
+              <Button type="submit" size="sm" disabled={loading}>{loading ? 'Loading…' : 'Apply filters'}</Button>
+              <Button type="button" size="sm" variant="ghost" disabled={loading || (!filtered && !drafted)}
+                onClick={() => { setDraft(NO_FILTERS); void load(NO_FILTERS); }}>
+                Clear
+              </Button>
+              <Button type="button" size="sm" variant="outline" disabled={downloading} onClick={() => void downloadCsv()}>
+                <Download className="mr-1 h-3.5 w-3.5" /> {downloading ? 'Downloading…' : 'Download CSV'}
+              </Button>
+            </div>
+          </form>
+
           <div className="rounded-md border border-border bg-card px-4 py-3 text-xs text-muted-foreground flex flex-wrap items-center justify-between gap-2">
             <span>
-              <strong className="text-foreground">Telemetry Mode:</strong> {data.disclaimer}
+              <strong className="text-foreground">Where these numbers come from:</strong> {data.disclaimer}
             </span>
-            <Badge variant="outline" className="font-mono text-[10px]">{data.scope}</Badge>
+            <Badge variant="outline" className="text-[10px]">{describeScope(data.scope)}</Badge>
           </div>
 
-          {/* KPI Strip */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
             {[
-              { label: 'Total Views', value: data.totals.totalViews.toLocaleString() },
-              { label: 'Total Likes', value: data.totals.totalLikes.toLocaleString() },
-              { label: 'Total Shares', value: data.totals.totalShares.toLocaleString() },
-              { label: 'Avg Completion', value: `${data.totals.avgCompletionRatePct}%` },
-              { label: 'Published Posts', value: data.totals.publishedCount },
-              { label: 'Compliance Pass', value: `${data.totals.compliancePassRate}%` },
+              { label: 'Views', value: show(data.totals.totalViews) },
+              { label: 'Likes', value: show(data.totals.totalLikes) },
+              { label: 'Comments', value: show(data.totals.totalComments) },
+              { label: 'Shares', value: show(data.totals.totalShares) },
+              { label: 'Average watch time', value: show(data.totals.avgWatchTimeSec, ' s') },
+              { label: 'Brand check pass', value: `${data.totals.compliancePassRate}%` },
             ].map((m) => (
               <div key={m.label} className="rounded-lg border border-border bg-card p-4 space-y-1">
                 <div className="text-[11px] text-muted-foreground">{m.label}</div>
@@ -176,73 +282,56 @@ export default function AnalyticsPage() {
               </div>
             ))}
           </div>
+          <p className="-mt-3 text-[11px] text-muted-foreground">
+            {data.totals.publishedCount} posted · {data.totals.postsWithPlatformNumbers} with platform numbers
+            {data.totals.waitingForNumbersCount ? ` · ${data.totals.waitingForNumbersCount} waiting for numbers` : ''}
+            {data.totals.samplePostsCount ? ` · ${data.totals.samplePostsCount} test ${data.totals.samplePostsCount === 1 ? 'post' : 'posts'} not counted` : ''}
+          </p>
 
-          {/* Charts Row: AreaChart (Views & Likes) + BarChart (Platform Breakdown) */}
           <div className="grid gap-6 lg:grid-cols-12">
             <div className="lg:col-span-7 rounded-lg border border-border bg-card p-5 space-y-3">
-              <div className="text-sm font-display font-semibold">Views &amp; Likes Trajectory</div>
+              <div className="text-sm font-display font-semibold">Views and likes by day posted</div>
               <div className="h-72 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={data.timeSeries}>
-                    <defs>
-                      <linearGradient id="viewsArea" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#D4FF00" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#D4FF00" stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
-                    <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: 'hsl(var(--card))',
-                        borderColor: 'hsl(var(--border))',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    <Area
-                      type="monotone"
-                      dataKey="views"
-                      name="Views"
-                      stroke="#D4FF00"
-                      strokeWidth={2}
-                      fill="url(#viewsArea)"
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="likes"
-                      name="Likes"
-                      stroke="#38BDF8"
-                      strokeWidth={2}
-                      fillOpacity={0.08}
-                      fill="#38BDF8"
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
+                {data.timeSeries.length === 0 ? (
+                  <div className="h-full flex items-center justify-center rounded border border-dashed border-border px-4 text-center text-xs text-muted-foreground">
+                    {filtered ? 'No posts with platform numbers match these filters.' : 'Views appear here once posts on connected accounts have platform numbers.'}
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={data.timeSeries}>
+                      <defs>
+                        <linearGradient id="viewsArea" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#D4FF00" stopOpacity={0.35} />
+                          <stop offset="95%" stopColor="#D4FF00" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
+                      <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
+                      <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', fontSize: '12px' }} />
+                      <Legend wrapperStyle={{ fontSize: '11px' }} />
+                      <Area type="monotone" dataKey="views" name="Views" stroke="#D4FF00" strokeWidth={2} fill="url(#viewsArea)" />
+                      <Area type="monotone" dataKey="likes" name="Likes" stroke="#38BDF8" strokeWidth={2} fillOpacity={0.08} fill="#38BDF8" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                )}
               </div>
             </div>
 
             <div className="lg:col-span-5 rounded-lg border border-border bg-card p-5 space-y-3">
-              <div className="text-sm font-display font-semibold">Views by Publishing Platform</div>
+              <div className="text-sm font-display font-semibold">Views by platform</div>
               <div className="h-72 w-full">
                 {data.platformBreakdown.length === 0 ? (
-                  <div className="h-full flex items-center justify-center text-xs text-muted-foreground border border-dashed border-border rounded">
-                    Publish a clip to compare Instagram, TikTok, YouTube Shorts &amp; X performance.
+                  <div className="h-full flex items-center justify-center rounded border border-dashed border-border px-4 text-center text-xs text-muted-foreground">
+                    {filtered ? 'No posts with platform numbers match these filters.' : 'Post a clip to a connected account to compare platforms.'}
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.platformBreakdown}>
+                    <BarChart data={data.platformBreakdown.map((row) => ({ ...row, platform: humanize(row.platform) }))}>
                       <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                       <XAxis dataKey="platform" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
                       <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: 'hsl(var(--card))',
-                          borderColor: 'hsl(var(--border))',
-                          fontSize: '12px',
-                        }}
-                      />
+                      <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', fontSize: '12px' }} />
                       <Bar dataKey="views" name="Views" fill="#D4FF00" radius={[4, 4, 0, 0]} />
                       <Bar dataKey="likes" name="Likes" fill="#38BDF8" radius={[4, 4, 0, 0]} />
                     </BarChart>
@@ -252,57 +341,51 @@ export default function AnalyticsPage() {
             </div>
           </div>
 
-          {/* Actionable Insights */}
           <div className="grid gap-4 md:grid-cols-3">
             {data.insights.map((ins) => (
               <div key={ins.title} className="rounded-lg border border-border bg-card p-5 space-y-1.5">
-                <div className="font-mono text-[10px] text-primary">{ins.category}</div>
+                <div className="font-mono text-[10px] text-primary">{humanize(ins.category)}</div>
                 <div className="font-display text-sm font-semibold">{ins.title}</div>
                 <p className="text-xs leading-relaxed text-muted-foreground">{ins.detail}</p>
               </div>
             ))}
           </div>
 
-          {/* Top Published Posts Table */}
           <div className="rounded-lg border border-border bg-card overflow-hidden">
             <div className="border-b border-border px-5 py-3.5 text-sm font-display font-semibold">
-              Published Video Performance ({data.topPosts.length})
+              Posted clips ({data.topPosts.length})
             </div>
             {data.topPosts.length === 0 ? (
               <div className="p-8 text-center text-xs text-muted-foreground">
-                No published videos with telemetry yet.
+                {filtered ? 'No posted clips match these filters.' : 'No posted clips yet.'}
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-border font-mono text-muted-foreground">
                     <tr>
-                      <th className="p-3.5">Clip Title</th>
+                      <th className="p-3.5">Clip</th>
                       <th className="p-3.5">Account</th>
+                      <th className="p-3.5">Posted</th>
                       <th className="p-3.5">Views</th>
                       <th className="p-3.5">Likes</th>
+                      <th className="p-3.5">Comments</th>
                       <th className="p-3.5">Shares</th>
-                      <th className="p-3.5">Completion</th>
-                      <th className="p-3.5">Source</th>
+                      <th className="p-3.5">Numbers</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border tabular-nums">
                     {data.topPosts.map((p) => (
-                      <tr key={p.postId}>
+                      <tr key={p.postId} className={p.source === 'SAMPLE' ? 'text-muted-foreground' : undefined}>
                         <td className="p-3.5 font-medium">{p.title}</td>
-                        <td className="p-3.5 font-mono text-muted-foreground">
-                          {p.accountHandle} ({p.platform})
-                        </td>
-                        <td className="p-3.5 font-mono font-semibold">{p.views.toLocaleString()}</td>
-                        <td className="p-3.5 font-mono">{p.likes.toLocaleString()}</td>
-                        <td className="p-3.5 font-mono">{p.shares.toLocaleString()}</td>
-                        <td className="p-3.5 font-mono">{p.completionRatePct}%</td>
+                        <td className="p-3.5 font-mono text-muted-foreground">{p.accountHandle} ({humanize(p.platform)})</td>
+                        <td className="p-3.5 font-mono text-muted-foreground">{p.publishedAt ? p.publishedAt.slice(0, 10) : '—'}</td>
+                        <td className="p-3.5 font-mono font-semibold">{show(p.views)}</td>
+                        <td className="p-3.5 font-mono">{show(p.likes)}</td>
+                        <td className="p-3.5 font-mono">{show(p.comments)}</td>
+                        <td className="p-3.5 font-mono">{show(p.shares)}</td>
                         <td className="p-3.5">
-                          <Badge variant="outline" className="font-mono text-[10px]" title={p.metricsError ?? undefined}>
-                            {p.sourceMode === 'LIVE_PLATFORM_API' ? 'Platform data'
-                              : p.sourceMode === 'SANDBOX_SIMULATED' ? 'Simulated (sandbox)'
-                                : 'Awaiting platform data'}
-                          </Badge>
+                          <Badge variant="outline" className="font-mono text-[10px]" title={p.metricsError ?? undefined}>{SOURCE_LABEL[p.source]}</Badge>
                           {p.metricsError && <span className="mt-1 block text-[11px] text-muted-foreground">{p.metricsError}</span>}
                         </td>
                       </tr>

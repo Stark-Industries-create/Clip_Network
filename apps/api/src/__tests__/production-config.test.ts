@@ -45,7 +45,7 @@ describe('Production startup configuration', () => {
 
   it('names invalid settings without exposing values', () => {
     const invalid = { ...configured, DATABASE_URL: 'file:private-path', ENCRYPTION_MASTER_KEY: 'sensitive-placeholder', YOUTUBE_CLIENT_ID: 'fixture' };
-    expect(() => assertProductionConfig('api', invalid)).toThrow(/DATABASE_URL, ENCRYPTION_MASTER_KEY, YOUTUBE_CLIENT_SECRET, YOUTUBE_MADE_FOR_KIDS/);
+    expect(() => assertProductionConfig('api', invalid)).toThrow(/DATABASE_URL, ENCRYPTION_MASTER_KEY, YOUTUBE_CLIENT_SECRET/);
     expect(() => assertProductionConfig('api', invalid)).not.toThrow(/private-path|sensitive-placeholder/);
   });
 

@@ -40,6 +40,68 @@ jobs:
       - name: Test
         run: pnpm run test
 
+  migrations:
+    name: Prisma migrations match the schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16.16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: clipnetwork
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d clipnetwork"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/clipnetwork
+      SHADOW_DATABASE_URL: postgresql://ci:ci@localhost:5432/clipnetwork_shadow
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        working-directory: .
+        run: pnpm install --frozen-lockfile
+      - name: SQLite and Postgres schemas differ only in the datasource provider
+        run: |
+          set -euo pipefail
+          # Normalise the one line allowed to differ (the datasource provider), then require identical files.
+          sed -E 's/^([[:space:]]*provider[[:space:]]*=[[:space:]]*)"sqlite"/\1"__DB__"/' prisma/schema.prisma > /tmp/sqlite.prisma
+          sed -E 's/^([[:space:]]*provider[[:space:]]*=[[:space:]]*)"postgresql"/\1"__DB__"/' prisma/schema.postgresql.prisma > /tmp/postgres.prisma
+          test "$(grep -c '"__DB__"' /tmp/sqlite.prisma)" = 1 || { echo '::error::schema.prisma must declare provider = "sqlite" exactly once.'; exit 1; }
+          test "$(grep -c '"__DB__"' /tmp/postgres.prisma)" = 1 || { echo '::error::schema.postgresql.prisma must declare provider = "postgresql" exactly once.'; exit 1; }
+          if ! diff -u /tmp/sqlite.prisma /tmp/postgres.prisma; then
+            echo "::error::prisma/schema.prisma and prisma/schema.postgresql.prisma must be identical apart from the datasource provider."
+            exit 1
+          fi
+      - name: Create the shadow database
+        run: psql "postgresql://ci:ci@localhost:5432/clipnetwork" -c 'CREATE DATABASE clipnetwork_shadow'
+      - name: Apply every migration to an empty Postgres
+        run: pnpm exec prisma migrate deploy --schema=prisma/schema.postgresql.prisma
+      - name: Fail if the schema has changes without a migration
+        run: |
+          # --exit-code: 0 = no difference, 2 = the schema has changes that no migration covers.
+          pnpm exec prisma migrate diff \
+            --from-migrations prisma/migrations \
+            --to-schema-datamodel prisma/schema.postgresql.prisma \
+            --shadow-database-url "$SHADOW_DATABASE_URL" \
+            --exit-code \
+            || { echo "::error::prisma/schema.postgresql.prisma has changes with no migration. Run prisma migrate dev against Postgres and commit the new migration."; exit 1; }
+
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest

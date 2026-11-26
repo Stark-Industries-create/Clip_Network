@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { humanize } from '@/lib/humanize';
 
 interface MemberRow {
   id: string;
@@ -29,10 +30,12 @@ export default function TeamSettingsPage() {
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [invites, setInvites] = useState<InviteRow[]>([]);
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<'ADMIN' | 'MEMBER' | 'VIEWER'>('MEMBER');
+  const [inviteRole, setInviteRole] = useState<'ADMIN' | 'MEMBER' | 'OPERATOR' | 'EDITOR' | 'VIEWER'>('MEMBER');
   const [acceptToken, setAcceptToken] = useState('');
   const [lastDevToken, setLastDevToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [memberBusy, setMemberBusy] = useState<string | null>(null);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
 
   const canManage = workspaceRole === 'OWNER' || workspaceRole === 'ADMIN';
 
@@ -40,6 +43,7 @@ export default function TeamSettingsPage() {
     if (!token) return;
     const mRes = await apiRequest<MemberRow[]>('/api/v1/workspace/members', { token });
     if (mRes.ok && mRes.json.data) setMembers(mRes.json.data);
+    setLoadState(mRes.ok && mRes.json.data ? 'ready' : 'error');
     if (canManage) {
       const iRes = await apiRequest<InviteRow[]>('/api/v1/workspace/invites', { token });
       if (iRes.ok && iRes.json.data) setInvites(iRes.json.data);
@@ -64,7 +68,7 @@ export default function TeamSettingsPage() {
       setInviteEmail('');
       if (res.json.data?.devInviteToken) setLastDevToken(res.json.data.devInviteToken);
       await load();
-      notify('Workspace invitation created.', 'success');
+      notify('Invitation sent.', 'success');
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Invite failed.', 'error');
     }
@@ -90,7 +94,8 @@ export default function TeamSettingsPage() {
   }
 
   async function updateRole(memberId: string, role: string) {
-    if (!token) return;
+    if (!token || memberBusy) return;
+    setMemberBusy(memberId);
     const res = await apiRequest(`/api/v1/workspace/members/${memberId}/role`, {
       method: 'PATCH',
       token,
@@ -99,11 +104,15 @@ export default function TeamSettingsPage() {
     if (res.ok) {
       await load();
       notify('Member role updated.', 'success');
+    } else {
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change the role. Try again.', 'error');
     }
+    setMemberBusy(null);
   }
 
   async function removeMember(memberId: string) {
-    if (!token) return;
+    if (!token || memberBusy) return;
+    setMemberBusy(memberId);
     const res = await apiRequest(`/api/v1/workspace/members/${memberId}`, {
       method: 'DELETE',
       token,
@@ -111,17 +120,29 @@ export default function TeamSettingsPage() {
     if (res.ok) {
       await load();
       notify('Member removed from workspace.', 'info');
+    } else {
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not remove this member. Try again.', 'error');
     }
+    setMemberBusy(null);
   }
 
   return (
     <AppShell
-      title="Team & RBAC"
-      subtitle="Invite team members, assign roles, and enforce server-side workspace permissions."
+      title="Team"
+      subtitle="Invite teammates and choose what each person can do."
       breadcrumb="SETTINGS / TEAM"
     >
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7 space-y-6">
+          {loadState === 'error' && (
+            <div role="alert" className="flex items-center gap-3 text-sm">
+              <span>Could not load your team.</span>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+            </div>
+          )}
+          {loadState === 'loading' && members.length === 0 && (
+            <p role="status" className="text-sm text-muted-foreground">Loading your team…</p>
+          )}
           <div className="rounded-lg border border-border bg-card overflow-hidden">
             <div className="border-b border-border px-5 py-3.5 text-sm font-display font-semibold">
               Workspace Members ({members.length})
@@ -136,19 +157,30 @@ export default function TeamSettingsPage() {
                   <div className="flex items-center gap-2">
                     {workspaceRole === 'OWNER' && m.role !== 'OWNER' ? (
                       <select
-                        className="h-8 rounded border border-input bg-background px-2 font-mono text-[11px]"
+                        className="h-8 rounded border border-input bg-background px-2 text-[11px]"
+                        aria-label={`Role for ${m.user.name}`}
                         value={m.role}
+                        disabled={memberBusy !== null}
                         onChange={(e) => updateRole(m.id, e.target.value)}
                       >
-                        <option value="ADMIN">ADMIN</option>
-                        <option value="MEMBER">MEMBER</option>
-                        <option value="VIEWER">VIEWER</option>
+                        <option value="ADMIN">Admin</option>
+                        <option value="MEMBER">Member</option>
+                        <option value="OPERATOR">Reviewer</option>
+                        <option value="EDITOR">Editor</option>
+                        <option value="VIEWER">Viewer</option>
                       </select>
                     ) : (
-                      <Badge variant="outline" className="font-mono">{m.role}</Badge>
+                      <Badge variant="outline">{humanize(m.role)}</Badge>
                     )}
                     {canManage && m.role !== 'OWNER' && (
-                      <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => removeMember(m.id)}>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8"
+                        aria-label={`Remove ${m.user.name}`}
+                        disabled={memberBusy !== null}
+                        onClick={() => removeMember(m.id)}
+                      >
                         <Trash2 className="h-3.5 w-3.5 text-destructive" />
                       </Button>
                     )}
@@ -167,7 +199,7 @@ export default function TeamSettingsPage() {
                 {invites.map((inv) => (
                   <div key={inv.id} className="flex items-center justify-between px-5 py-3 text-xs">
                     <span>{inv.email}</span>
-                    <Badge variant="secondary" className="font-mono">{inv.role}</Badge>
+                    <Badge variant="secondary">{humanize(inv.role)}</Badge>
                   </div>
                 ))}
               </div>
@@ -195,21 +227,27 @@ export default function TeamSettingsPage() {
               <div className="space-y-1">
                 <Label>Assigned Role</Label>
                 <select
-                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs font-mono"
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs"
                   value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value as 'ADMIN' | 'MEMBER' | 'VIEWER')}
+                  onChange={(e) => setInviteRole(e.target.value as 'ADMIN' | 'MEMBER' | 'OPERATOR' | 'EDITOR' | 'VIEWER')}
                 >
-                  <option value="ADMIN">ADMIN</option>
-                  <option value="MEMBER">MEMBER</option>
-                  <option value="VIEWER">VIEWER</option>
+                  <option value="ADMIN">Admin</option>
+                  <option value="MEMBER">Member</option>
+                  <option value="OPERATOR">Reviewer</option>
+                  <option value="EDITOR">Editor</option>
+                  <option value="VIEWER">Viewer</option>
                 </select>
+                <p className="text-[11px] text-muted-foreground">
+                  Reviewers approve, reject and ask for changes. Editors fix clips and send them back for review.
+                  Members do both and manage creators and posting. Viewers can only look.
+                </p>
               </div>
               <Button type="submit" size="sm" className="w-full" disabled={busy}>
-                {busy ? 'Sending Invite...' : 'Send Workspace Invitation'}
+                {busy ? 'Sending invite…' : 'Send invitation'}
               </Button>
               {lastDevToken && (
                 <div className="rounded border border-primary/40 bg-primary/5 p-2.5 text-[11px] font-mono break-all">
-                  Dev invite token: {lastDevToken}
+                  Test mode: invite link code: {lastDevToken}
                 </div>
               )}
             </form>
@@ -218,7 +256,8 @@ export default function TeamSettingsPage() {
           <form onSubmit={acceptInvite} className="rounded-lg border border-border bg-card p-5 space-y-3">
             <h2 className="font-display text-sm font-semibold">Accept an Invitation</h2>
             <Input
-              placeholder="Paste invite token"
+              placeholder="Paste your invite code"
+              aria-label="Invite code"
               value={acceptToken}
               onChange={(e) => setAcceptToken(e.target.value)}
             />
@@ -228,12 +267,12 @@ export default function TeamSettingsPage() {
           </form>
 
           <div className="rounded-lg border border-border bg-card p-5 space-y-2.5 text-xs">
-            <h2 className="font-display text-sm font-semibold">Role Permission Matrix</h2>
+            <h2 className="font-display text-sm font-semibold">What each role can do</h2>
             <div className="space-y-1.5 text-muted-foreground">
-              <div><strong className="text-foreground font-mono">OWNER</strong> — Full billing, roles, API keys, creators &amp; approvals.</div>
-              <div><strong className="text-foreground font-mono">ADMIN</strong> — Billing checkout, invites, API keys &amp; creator management.</div>
-              <div><strong className="text-foreground font-mono">MEMBER</strong> — Tag creators, connect accounts, ingest clips, approve/publish.</div>
-              <div><strong className="text-foreground font-mono">VIEWER</strong> — Read-only access to dashboard, clips, analytics &amp; audit logs.</div>
+              <div><strong className="text-foreground">Owner</strong> — Everything: billing, roles, developer settings, creators &amp; approvals.</div>
+              <div><strong className="text-foreground">Admin</strong> — Change plans, invite teammates, developer settings &amp; manage creators.</div>
+              <div><strong className="text-foreground">Member</strong> — Add creators, connect accounts, create clips, approve &amp; post.</div>
+              <div><strong className="text-foreground">Viewer</strong> — Can see the dashboard, clips, results &amp; activity history, but not change anything.</div>
             </div>
           </div>
         </div>

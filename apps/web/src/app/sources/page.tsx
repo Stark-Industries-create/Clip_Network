@@ -67,29 +67,36 @@ export default function SourcesPage() {
           body: { creatorId: fields.get('creatorId'), title: fields.get('title'), videoUrl, externalVideoId,
             publishedAt: new Date(String(fields.get('publishedAt'))).toISOString() },
         });
-        if (!registered.ok || !registered.json.data) throw new Error('Could not register the replay for this creator.');
+        if (!registered.ok || !registered.json.data) throw new Error(typeof registered.json.error === 'string' ? registered.json.error : 'Could not add this replay for the creator.');
         id = registered.json.data.id;
       }
       const sourcePath = `/api/v1/monitor/videos/${id}`;
-      const upload = await apiRequest<{ videoUploadUrl: string; transcriptUploadUrl: string }>(
-        `${sourcePath}/source-upload`, { method: 'POST', token },
-      );
-      if (!upload.ok || !upload.json.data) throw new Error('Source upload is unavailable. Check storage or open the existing clip.');
       const media = fields.get('video');
       const transcript = fields.get('transcript');
       if (!(media instanceof File) || !media.size || media.size > 250 * 1024 * 1024 ||
         !(transcript instanceof File) || !transcript.size || transcript.size > 1024 * 1024) {
-        throw new Error('Choose an MP4 up to 250 MiB and a timed transcript up to 1 MiB.');
+        throw new Error('Choose an MP4 video up to 250 MB and a transcript file up to 1 MB.');
       }
-      const videoPut = await fetch(upload.json.data.videoUploadUrl, { method: 'PUT', body: media });
-      if (!videoPut.ok) throw new Error('Video upload failed.');
-      const transcriptPut = await fetch(upload.json.data.transcriptUploadUrl, { method: 'PUT', body: transcript });
-      if (!transcriptPut.ok) throw new Error('Transcript upload failed.');
+      const upload = await apiRequest<{ videoUploadUrl: string; transcriptUploadUrl: string }>(
+        `${sourcePath}/source-upload`, { method: 'POST', token, body: { videoBytes: media.size, transcriptBytes: transcript.size } },
+      );
+      if (!upload.ok || !upload.json.data) throw new Error(typeof upload.json.error === 'string' ? upload.json.error : 'Uploads are not available right now. Try again later.');
+      const uploadFailed = 'Upload failed. Check your connection and try again.';
+      const put = async (url: string, body: File) => {
+        try {
+          return (await fetch(url, { method: 'PUT', body })).ok;
+        } catch {
+          return false;
+        }
+      };
+      if (!(await put(upload.json.data.videoUploadUrl, media))) throw new Error(uploadFailed);
+      if (!(await put(upload.json.data.transcriptUploadUrl, transcript))) throw new Error(uploadFailed);
       const queued = await apiRequest(`${sourcePath}/queue`, { method: 'POST', token });
       if (!queued.ok) throw new Error(typeof queued.json.error === 'string' ? queued.json.error : 'Could not queue the clip.');
-      setNotice('Source queued. Open the clip below when review is ready.');
+      setNotice("Uploaded. We're making your clip; open it below when it's ready to review.");
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Could not queue the clip.');
+      setNotice(error instanceof TypeError ? 'Enter a valid YouTube replay URL.'
+        : error instanceof Error && error.message ? error.message : 'Could not start the clip. Try again.');
     } finally {
       setBusy(false);
     }
@@ -97,7 +104,7 @@ export default function SourcesPage() {
 
   const [detected, setDetected] = useState('');
   return (
-    <AppShell title="Generate from Replay" subtitle="Upload source footage and its timed transcript for Clip Network to render." breadcrumb="OPERATIONS / REPLAYS">
+    <AppShell title="Generate from Replay" subtitle="Upload a stream replay and its transcript, and we'll make clips from it." breadcrumb="OPERATIONS / REPLAYS">
       <form onSubmit={generate} className="grid max-w-2xl gap-4 rounded-lg border bg-card p-5">
         <label>Detected replay
           <select name="sourceId" value={detected} onChange={(event) => setDetected(event.target.value)} className="block w-full rounded border bg-background p-2">
@@ -116,13 +123,13 @@ export default function SourcesPage() {
           <label>Replay title<Input required name="title" /></label>
           <label>Replay date<Input required name="publishedAt" type="date" /></label>
         </>}
-        <label>Source video<Input required name="video" type="file" accept="video/mp4,.mp4" /></label>
-        <label>Timed transcript JSON<Input required name="transcript" type="file" accept="application/json,.json" /></label>
-        <p className="text-sm text-muted-foreground">Cue times use the uploaded video clock. Include a highlight range to use specific cuts.</p>
+        <label>Video file (MP4, up to 250 MB)<Input required name="video" type="file" accept="video/mp4,.mp4" /></label>
+        <label>Transcript file (.json, up to 1 MB)<Input required name="transcript" type="file" accept="application/json,.json" /></label>
+        <p className="text-sm text-muted-foreground">The transcript tells us what&apos;s said and when, so captions line up with your video. Times should match the video you upload. To pick exact moments, add a highlight start and end time to the file.</p>
         <Button disabled={busy} type="submit">{busy ? 'Uploading…' : 'Generate Clip'}</Button>
         <p role="status" className="text-sm">{notice}</p>
       </form>
-      <h2 className="mb-2 mt-6 font-semibold">Replay jobs</h2>
+      <h2 className="mb-2 mt-6 font-semibold">Your replays</h2>
       <ul className="grid gap-2">
         {videos.map((video) => <li key={video.id} className="flex items-center gap-3 rounded-md border border-border bg-card p-2 text-sm">
           <Thumbnail src={video.thumbnailUrl} className="h-12 w-20" />

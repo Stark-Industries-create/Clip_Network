@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -13,13 +14,26 @@ export default function ActivityPage() {
   const { token } = useAuth();
   const [clips, setClips] = useState<ClipJob[]>([]);
   const [q, setQ] = useState('');
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await apiRequest<ClipJob[]>('/api/v1/clips', { token });
+      if (res.ok && res.json.data) {
+        setClips(res.json.data);
+        setLoadState('ready');
+      } else {
+        setLoadState('error');
+      }
+    } catch {
+      setLoadState('error');
+    }
+  }, [token]);
 
   useEffect(() => {
-    if (!token) return;
-    void apiRequest<ClipJob[]>('/api/v1/clips', { token }).then((res) => {
-      if (res.ok && res.json.data) setClips(res.json.data);
-    });
-  }, [token]);
+    void load();
+  }, [load]);
 
   const filtered = clips.filter(
     (c) =>
@@ -30,22 +44,30 @@ export default function ActivityPage() {
 
   return (
     <AppShell
-      title="Execution History"
-      subtitle="Inspect every clip engine execution, processing duration, and compliance outcome."
-      breadcrumb="OBSERVABILITY / EXECUTIONS"
+      title="Clip history"
+      subtitle="Every clip we've made, with its status and brand-check score."
+      breadcrumb="INSIGHTS / CLIP HISTORY"
     >
       <div className="space-y-4">
         <Input
-          placeholder="Filter by execution ID or clip title..."
+          placeholder="Search clips…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           className="max-w-sm h-9 text-xs"
         />
 
+        {loadState === 'error' && (
+          <div role="alert" className="flex items-center gap-3 text-sm">
+            <span>Could not load your clips.</span>
+            <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+          </div>
+        )}
         <div className="overflow-x-auto rounded-lg border border-border bg-card">
-          {filtered.length === 0 ? (
+          {loadState === 'loading' && clips.length === 0 ? (
+            <p role="status" className="p-8 text-center text-xs text-muted-foreground">Loading clips…</p>
+          ) : filtered.length === 0 ? (
             <div className="p-8 text-center text-xs text-muted-foreground">
-              No engine executions recorded yet.
+              {loadState === 'error' ? 'Clips could not be shown.' : clips.length === 0 ? 'No clips yet.' : 'No clips match your search.'}
             </div>
           ) : (
             <table className="w-full text-left text-xs">
@@ -55,7 +77,7 @@ export default function ActivityPage() {
                   <th className="p-3.5">Creator</th>
                   <th className="p-3.5">Length</th>
                   <th className="p-3.5">Status</th>
-                  <th className="p-3.5">Compliance</th>
+                  <th className="p-3.5">Brand check</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">

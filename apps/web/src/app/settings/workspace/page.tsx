@@ -8,6 +8,8 @@ import { Label } from '@/components/ui/label';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { humanize } from '@/lib/humanize';
+import { WorkspaceDeletion } from '@/components/settings/DangerZone';
 
 export default function WorkspaceSettingsPage() {
   const { token, workspace, workspaceRole, refreshSession, notify } = useAuth();
@@ -34,7 +36,7 @@ export default function WorkspaceSettingsPage() {
       setAutomation(res.json.data);
       notify(enabled ? 'Automatic publishing is on for approved destinations.' : 'Automatic publishing is off.', 'success');
     } else {
-      notify('Only workspace owners and admins can change automatic publishing.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Only workspace owners and admins can change automatic publishing.', 'error');
     }
   }
 
@@ -51,6 +53,8 @@ export default function WorkspaceSettingsPage() {
     if (res.ok) {
       await refreshSession();
       notify('Workspace name updated.', 'success');
+    } else {
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save the workspace name. Try again.', 'error');
     }
   }
 
@@ -64,7 +68,7 @@ export default function WorkspaceSettingsPage() {
         <div className="flex flex-wrap gap-2 border-b border-border pb-4 text-xs">
           {[
             ['/settings/workspace', 'Workspace'],
-            ['/settings/team', 'Team & RBAC'],
+            ['/settings/team', 'Team'],
             ['/settings/profile', 'Profile'],
             ['/settings/notifications', 'Notifications'],
             ['/settings/api-keys', 'API Keys'],
@@ -82,9 +86,9 @@ export default function WorkspaceSettingsPage() {
             <Label>Workspace Name</Label>
             <Input value={wsName} onChange={(e) => setWsName(e.target.value)} />
           </div>
-          <div className="grid grid-cols-2 gap-4 text-xs font-mono text-muted-foreground">
-            <div>Slug: <span className="text-foreground">{workspace?.slug}</span></div>
-            <div>Your Role: <span className="text-foreground">{workspaceRole}</span></div>
+          <div className="grid grid-cols-2 gap-4 text-xs text-muted-foreground">
+            <div>Short name: <span className="font-mono text-foreground">{workspace?.slug}</span></div>
+            <div>Your role: <span className="text-foreground">{humanize(workspaceRole)}</span></div>
           </div>
           <Button type="submit" size="sm" disabled={busy}>
             {busy ? 'Saving...' : 'Save Workspace'}
@@ -106,7 +110,7 @@ export default function WorkspaceSettingsPage() {
                 Publish finished clips automatically
                 <span className="block text-xs text-muted-foreground">
                   Only to destinations that also allow automatic posting. Everything else waits for review.
-                  {automation.autoPublishGloballyDisabled && ' Automatic posting is paused for all workspaces by the operator.'}
+                  {automation.autoPublishGloballyDisabled && ' Automatic posting is paused for everyone right now.'}
                 </span>
               </span>
             </label>
@@ -117,6 +121,8 @@ export default function WorkspaceSettingsPage() {
             </p>
           </section>
         )}
+
+        <WorkspaceDeletion />
       </div>
     </AppShell>
   );

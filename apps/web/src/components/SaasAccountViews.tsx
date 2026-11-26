@@ -8,7 +8,6 @@ import {
   KeyRound,
   LifeBuoy,
   ShieldAlert,
-  Terminal,
   Trash2,
   UserCog,
 } from 'lucide-react';
@@ -18,7 +17,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import {
-  API_BASE,
   apiRequest,
   type ApiKeyItem,
   type InvoiceItem,
@@ -48,6 +46,7 @@ export function BillingView({
 }: BillingViewProps) {
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
   const [busy, setBusy] = useState(false);
+  const [portalHint, setPortalHint] = useState<string | null>(null);
 
   const loadBilling = useCallback(async () => {
     const res = await apiRequest<{ invoices: InvoiceItem[] }>('/api/v1/billing/subscription', {
@@ -61,6 +60,13 @@ export function BillingView({
   useEffect(() => {
     void loadBilling();
   }, [loadBilling]);
+
+  // The plan can change elsewhere (admin override, Stripe webhook), so reload it when Billing opens.
+  useEffect(() => {
+    void onWorkspaceUpdated();
+    // Only on mount: the parent passes a new callback on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Stripe Checkout returns here with ?checkout=success or ?checkout=cancelled.
   useEffect(() => {
@@ -91,9 +97,18 @@ export function BillingView({
         window.location.href = res.json.data.checkoutUrl;
         return;
       }
+      if (res.status === 409 || res.json.errorCode === 'SUBSCRIPTION_EXISTS') {
+        const msg = typeof res.json.error === 'string'
+          ? res.json.error
+          : 'You already have a subscription. Change plans from the billing portal.';
+        setPortalHint(msg);
+        onError(msg);
+        setBusy(false);
+        return;
+      }
       onError(typeof res.json.error === 'string' && res.ok === false
         ? res.json.error
-        : 'Payments are not set up yet. The platform admin adds Stripe in Control Center, Integrations.');
+        : 'Plan changes are not available yet. Contact support and we will help you upgrade.');
     } catch {
       onError('Could not reach billing. Try again.');
     }
@@ -121,7 +136,7 @@ export function BillingView({
     setBusy(false);
     if (res.ok) {
       await onWorkspaceUpdated();
-      onNotify('Subscription cancelled. Workspace reverted to Free tier.');
+      onNotify("Subscription cancelled. You're now on the Free plan.");
     } else {
       onError(typeof res.json.error === 'string' ? res.json.error : 'Could not cancel the subscription.');
     }
@@ -170,6 +185,15 @@ export function BillingView({
           </div>
         </CardContent>
       </Card>
+
+      {portalHint && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm">
+          <span>{portalHint}</span>
+          <Button size="sm" variant="outline" onClick={openBillingPortal} disabled={busy}>
+            Manage billing
+          </Button>
+        </div>
+      )}
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {plans.map((p) => {
@@ -272,6 +296,7 @@ export function SettingsAndKeysView({
   const [keys, setKeys] = useState<ApiKeyItem[]>([]);
   const [keyName, setKeyName] = useState('');
   const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<'profile' | 'password' | 'key' | null>(null);
 
   const loadKeys = useCallback(async () => {
     const res = await apiRequest<ApiKeyItem[]>('/api/v1/api-keys', { token });
@@ -284,6 +309,8 @@ export function SettingsAndKeysView({
 
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
+    if (busyAction) return;
+    setBusyAction('profile');
     const res = await apiRequest('/api/v1/account/profile', {
       method: 'PATCH',
       token,
@@ -292,11 +319,16 @@ export function SettingsAndKeysView({
     if (res.ok) {
       await onUpdated();
       onNotify('Profile and workspace updated.');
+    } else {
+      onNotify(typeof res.json.error === 'string' ? res.json.error : 'Could not save your changes. Try again.');
     }
+    setBusyAction(null);
   }
 
   async function changePassword(e: React.FormEvent) {
     e.preventDefault();
+    if (busyAction) return;
+    setBusyAction('password');
     const res = await apiRequest('/api/v1/auth/change-password', {
       method: 'POST',
       token,
@@ -309,11 +341,13 @@ export function SettingsAndKeysView({
     } else {
       onNotify(typeof res.json.error === 'string' ? res.json.error : 'Password change failed.');
     }
+    setBusyAction(null);
   }
 
   async function createKey(e: React.FormEvent) {
     e.preventDefault();
-    if (!keyName.trim()) return;
+    if (!keyName.trim() || busyAction) return;
+    setBusyAction('key');
     const res = await apiRequest<{ rawKey: string }>('/api/v1/api-keys', {
       method: 'POST',
       token,
@@ -327,6 +361,7 @@ export function SettingsAndKeysView({
     } else {
       onNotify(typeof res.json.error === 'string' ? res.json.error : 'Could not create API key.');
     }
+    setBusyAction(null);
   }
 
   async function revokeKey(id: string) {
@@ -334,6 +369,8 @@ export function SettingsAndKeysView({
     if (res.ok) {
       await loadKeys();
       onNotify('API key revoked.');
+    } else {
+      onNotify(typeof res.json.error === 'string' ? res.json.error : 'Could not revoke the key. Try again.');
     }
   }
 
@@ -355,7 +392,9 @@ export function SettingsAndKeysView({
               <Label>Workspace Name</Label>
               <Input value={wsName} onChange={(e) => setWsName(e.target.value)} />
             </div>
-            <Button type="submit" size="sm">Save Changes</Button>
+            <Button type="submit" size="sm" disabled={busyAction !== null}>
+              {busyAction === 'profile' ? 'Saving…' : 'Save Changes'}
+            </Button>
           </form>
 
           <hr className="my-5 border-border/60" />
@@ -374,7 +413,9 @@ export function SettingsAndKeysView({
               value={newPw}
               onChange={(e) => setNewPw(e.target.value)}
             />
-            <Button type="submit" variant="outline" size="sm">Update Password</Button>
+            <Button type="submit" variant="outline" size="sm" disabled={busyAction !== null}>
+              {busyAction === 'password' ? 'Updating…' : 'Update Password'}
+            </Button>
           </form>
         </CardContent>
       </Card>
@@ -385,17 +426,19 @@ export function SettingsAndKeysView({
             <KeyRound className="h-4 w-4 text-primary" /> Workspace API Keys
           </CardTitle>
           <CardDescription>
-            Authenticate automated clip ingest jobs via <code className="font-mono">X-Api-Key</code> header.
+            Use API keys to connect your own tools.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <form onSubmit={createKey} className="flex gap-2">
             <Input
-              placeholder="e.g. Twitch Webhook Bot"
+              placeholder="e.g. My clip tool"
               value={keyName}
               onChange={(e) => setKeyName(e.target.value)}
             />
-            <Button type="submit" size="sm">Generate</Button>
+            <Button type="submit" size="sm" disabled={busyAction !== null}>
+              {busyAction === 'key' ? 'Generating…' : 'Generate'}
+            </Button>
           </form>
 
           {newlyCreatedKey && (
@@ -445,21 +488,28 @@ export function SettingsAndKeysView({
   );
 }
 
+const PRIORITY_LABELS = { LOW: 'Low', NORMAL: 'Normal', HIGH: 'Urgent' } as const;
+
 export function SupportAndDocsView({
   token,
   onNotify,
+  onError,
 }: {
   token: string;
   onNotify: (msg: string) => void;
+  onError: (msg: string) => void;
 }) {
   const [tickets, setTickets] = useState<SupportTicketItem[]>([]);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [priority, setPriority] = useState<'LOW' | 'NORMAL' | 'HIGH'>('NORMAL');
+  const [sending, setSending] = useState(false);
 
   const loadTickets = useCallback(async () => {
     const res = await apiRequest<SupportTicketItem[]>('/api/v1/support/tickets', { token });
     if (res.ok && res.json.data) setTickets(res.json.data);
+    setLoadState(res.ok && res.json.data ? 'ready' : 'error');
   }, [token]);
 
   useEffect(() => {
@@ -468,6 +518,8 @@ export function SupportAndDocsView({
 
   async function submitTicket(e: React.FormEvent) {
     e.preventDefault();
+    if (sending) return;
+    setSending(true);
     const res = await apiRequest('/api/v1/support/tickets', {
       method: 'POST',
       token,
@@ -477,12 +529,15 @@ export function SupportAndDocsView({
       setSubject('');
       setMessage('');
       await loadTickets();
-      onNotify('Support ticket submitted.');
+      onNotify('Message sent. Our team will get back to you soon.');
+    } else {
+      onError(typeof res.json.error === 'string' ? res.json.error : 'Could not send your message. Try again.');
     }
+    setSending(false);
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="max-w-2xl">
       <Card className="border-border/70 bg-card/80">
         <CardHeader>
           <CardTitle className="font-display text-base flex items-center gap-2">
@@ -516,48 +571,36 @@ export function SupportAndDocsView({
                     variant={priority === p ? 'default' : 'outline'}
                     onClick={() => setPriority(p)}
                   >
-                    {p}
+                    {PRIORITY_LABELS[p]}
                   </Button>
                 ))}
               </div>
-              <Button type="submit" size="sm">Submit Ticket</Button>
+              <Button type="submit" size="sm" disabled={sending}>
+                {sending ? 'Sending…' : 'Send message'}
+              </Button>
             </div>
           </form>
 
+          {loadState === 'error' && (
+            <div role="alert" className="flex items-center gap-3 text-sm">
+              <span>Could not load your past messages.</span>
+              <Button size="sm" variant="outline" onClick={() => void loadTickets()}>Retry</Button>
+            </div>
+          )}
+          {loadState === 'loading' && (
+            <p role="status" className="text-xs text-muted-foreground">Loading your messages…</p>
+          )}
           <div className="space-y-2 pt-2">
             {tickets.map((t) => (
               <div key={t.id} className="rounded-lg border border-border/60 p-3 text-xs space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold">{t.subject}</span>
-                  <Badge variant="outline">{t.status}</Badge>
+                  <Badge variant="outline">{humanize(t.status)}</Badge>
                 </div>
                 <p className="text-muted-foreground">{t.message}</p>
               </div>
             ))}
           </div>
-        </CardContent>
-      </Card>
-
-      <Card className="border-border/70 bg-card/80">
-        <CardHeader>
-          <CardTitle className="font-display text-base flex items-center gap-2">
-            <Terminal className="h-4 w-4 text-primary" /> Engine API Quickstart
-          </CardTitle>
-          <CardDescription>Trigger automated stream clipping from any webhook or worker.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3 text-xs">
-          <pre className="overflow-x-auto rounded-lg border border-border/60 bg-background/80 p-3 font-mono text-[11px] leading-relaxed">
-{`curl -X POST ${API_BASE}/api/v1/clips/ingest \\
-  -H "Content-Type: application/json" \\
-  -H "X-Api-Key: cn_live_YOUR_KEY" \\
-  -d '{
-    "creatorId": "CREATOR_UUID",
-    "sourceUrl": "https://www.twitch.tv/videos/2933767012",
-    "title": "Viral GTA 6 Marathon Moment",
-    "startSec": 120,
-    "endSec": 145
-  }'`}
-          </pre>
         </CardContent>
       </Card>
     </div>
@@ -600,7 +643,7 @@ export function SuperAdminView({
   }
 
   if (!data) {
-    return <p className="text-sm text-muted-foreground">Loading platform admin telemetry...</p>;
+    return <p className="text-sm text-muted-foreground">Loading platform overview...</p>;
   }
 
   return (

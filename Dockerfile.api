@@ -19,7 +19,37 @@ COPY apps/api ./apps/api
 RUN pnpm --filter @clip-network/shared build \
  && pnpm --filter @clip-network/clip-engine build \
  && pnpm --filter @clip-network/api exec prisma generate --schema=${PRISMA_SCHEMA} \
- && pnpm --filter @clip-network/api exec tsc -p tsconfig.json
+ && pnpm --filter @clip-network/api exec tsc -p tsconfig.json \
+ && mkdir -p /out \
+ && tar --exclude=node_modules --exclude=src --exclude=__tests__ --exclude=tsconfig.json --exclude='*.tsbuildinfo' \
+      -cf - packages apps/api | tar -xf - -C /out
+
+# Production dependencies only (no TypeScript, tsx, vitest or the web app's packages), plus the built
+# output, the Prisma schemas and migrations and the Python helper scripts from the builder.
+FROM base AS prod-deps
+ARG PRISMA_SCHEMA=prisma/schema.prisma
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY packages/shared/package.json packages/shared/
+COPY packages/clip-engine/package.json packages/clip-engine/
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+RUN pnpm install --prod --frozen-lockfile --filter "@clip-network/api..."
+COPY --from=builder /out/ ./
+# The Prisma CLI is a devDependency of the API but the container runs `prisma migrate deploy` on start.
+# pnpm still installs it next to @prisma/client (its optional peer), so link it where the start command
+# expects it, falling back to a pinned install of the same version. Then generate the client for the
+# chosen schema (Postgres in production) into this production tree.
+RUN set -eu; cd apps/api; \
+    client_dir="$(readlink -f node_modules/@prisma/client)"; \
+    prisma_dir="$(dirname "$(dirname "$client_dir")")/prisma"; \
+    if [ ! -f "$prisma_dir/build/index.js" ]; then \
+      version="$(node -p "require('./node_modules/@prisma/client/package.json').version")"; \
+      npm install --prefix /app/.prisma-cli --no-audit --no-fund --omit=dev "prisma@$version"; \
+      prisma_dir=/app/.prisma-cli/node_modules/prisma; \
+    fi; \
+    ln -sfn "$prisma_dir" node_modules/prisma; \
+    node node_modules/prisma/build/index.js generate --schema="${PRISMA_SCHEMA}"; \
+    rm -rf /root/.cache /root/.npm
 
 FROM node:22-bookworm-slim AS runner
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg openssl fonts-dejavu-core fonts-noto-core wget \
@@ -28,7 +58,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=4100
-COPY --chown=app:app --from=builder /app ./
+COPY --chown=app:app --from=prod-deps /app ./
 RUN mkdir -p /app/apps/api/data && chown app:app /app/apps/api/data
 USER app
 EXPOSE 4100

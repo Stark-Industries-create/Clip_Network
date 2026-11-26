@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { selectHighlights } from '../services/source-automation.js';
+import { selectHighlights } from '../engines/editing/source-automation.js';
 
 describe('recording-wide highlight selection', () => {
   it('selects distinct moments across a long recording and rejects a repeated passage', () => {
@@ -19,14 +19,45 @@ describe('recording-wide highlight selection', () => {
       { startSec: 10, endSec: 27, text: 'Because the power cable came loose when the second camera moved across the floor.' },
     ];
     const [clip] = selectHighlights({ durationSec: 60, cues }, () => 100);
-    expect(clip?.startSec).toBe(2.75); // keeps a short natural pause
-    expect(clip?.endSec).toBeCloseTo(27.35);
+    expect(clip?.startSec).toBe(2.5); // half a second of lead-in, so the clip never starts mid-motion
+    expect(clip?.endSec).toBeCloseTo(27.5);
+  });
+
+  it('never reaches into the previous phrase when the speaker barely paused', async () => {
+    const { padToPauses } = await import('../engines/editing/source-automation.js');
+    const cues = [
+      { startSec: 0, endSec: 9.9, text: 'and that changes the vision' },
+      { startSec: 10, endSec: 30, text: 'So how does nutrition come into the mix?' },
+      { startSec: 30.1, endSec: 40, text: 'Well that is a great question.' },
+    ];
+    const padded = padToPauses({ startSec: 10, endSec: 30, transcript: '', rank: 1, contentType: 'CONVERSATION', cues: [] }, cues, 60);
+    // The pauses are only 0.1 s: start just after the previous word, end just before the next one.
+    expect(padded.startSec).toBeCloseTo(9.98);
+    expect(padded.endSec).toBeCloseTo(30.02);
+  });
+
+  it('cuts inside the measured pause, not where caption times say speech stops', async () => {
+    const { padToPauses } = await import('../engines/editing/source-automation.js');
+    // Captions claim the previous sentence ended at 189.5, but the audio has speech until 190.11.
+    const cues = [
+      { startSec: 180, endSec: 189.5, text: 'we looked at the genetics' },
+      { startSec: 190.45, endSec: 214, text: 'And we started looking at the genetics.' },
+    ];
+    const pauses = [{ startSec: 190.11, endSec: 190.45 }, { startSec: 214.02, endSec: 215.3 }];
+    const candidate = { startSec: 190.45, endSec: 214, transcript: '', rank: 1, contentType: 'CONVERSATION' as const,
+      cues: [{ startSec: 0, endSec: 23.55, text: 'And we started looking at the genetics.' }] };
+    const padded = padToPauses(candidate, cues, 400, pauses);
+    expect(padded.startSec).toBeCloseTo(190.19); // inside the pause, clear of the previous word
+    expect(padded.endSec).toBeCloseTo(214.52); // half a second of tail, inside the closing pause
+    expect(padded.cues[0]!.startSec).toBeCloseTo(0.26); // captions shift with the new start
+    // No pause at all (the speaker ran straight on): cut right at the word, never earlier.
+    expect(padToPauses(candidate, cues, 400, [{ startSec: 100, endSec: 101 }]).startSec).toBe(190.45);
   });
 });
 
-import { classifySegment, pickSfxBeat, selectActionMoments } from '../services/source-automation.js';
-import { reviewCaptionTiming, sourceChunkKeys } from '../services/render-clip.js';
-import { readRecordingSignals } from '../services/youtube-source.js';
+import { classifySegment, pickSfxBeat, selectActionMoments } from '../engines/editing/source-automation.js';
+import { reviewCaptionTiming, sourceChunkKeys } from '../engines/editing/render-clip.js';
+import { readRecordingSignals } from '../engines/editing/youtube-source.js';
 
 const filler = (startSec: number, i: number) => ({
   startSec, endSec: startSec + 4, text: `Okay okay okay ${i}.`,
@@ -121,7 +152,7 @@ describe('autonomous clipping across content types', () => {
   });
 });
 
-import { speakerTurns } from '../services/source-automation.js';
+import { speakerTurns } from '../engines/editing/source-automation.js';
 
 describe('diarized speaker turns', () => {
   const exchange = [
@@ -159,7 +190,7 @@ describe('diarized speaker turns', () => {
   });
 });
 
-import { placeCaptionsOutsideScene } from '../services/render-clip.js';
+import { placeCaptionsOutsideScene } from '../engines/editing/render-clip.js';
 
 describe('dry-run regressions (NASA studio interview)', () => {
   it('keeps the full answer when the question is split across short transcriber lines', () => {
@@ -195,7 +226,7 @@ describe('dry-run regressions (NASA studio interview)', () => {
 });
 
 import { buildWordSyncedAss, containsDevanagari } from '@clip-network/clip-engine';
-import { resolveWhisperLanguage } from '../services/speech-timing.js';
+import { resolveWhisperLanguage } from '../engines/editing/speech-timing.js';
 
 describe('Devanagari (Nepali and Hindi) support', () => {
   it('captions Devanagari lines in Noto Sans Devanagari without touching Latin lines', () => {
@@ -271,7 +302,7 @@ describe('word-level caption timing', () => {
   });
 });
 
-import { readSilences, snapWordsToPauses } from '../services/speech-timing.js';
+import { readSilences, snapWordsToPauses } from '../engines/editing/speech-timing.js';
 
 describe('snapping whisper word times to real pauses', () => {
   it('reads silence intervals, closing one still open at the end', () => {

@@ -9,6 +9,11 @@ wide two-shot, and a voice with no matching face (offscreen narration) keeps the
 
 Without turns, or when no voice can be matched, the script falls back to per-second correlation of
 loudness and mouth motion.
+
+Prints {"shots": [{"start", "end", "center", "path"?}], "faces": [left, right] or []} ("path" is a smoothed
+[[time, centre], ...] follow of a face that moves during the shot); "faces" are the two people
+who speak longest (when voices are matched to faces), else the only two faces seen for most of the clip.
+The two-speaker split layout uses them.
 """
 import json
 import subprocess
@@ -23,6 +28,15 @@ MIN_SHOT = 1.5
 # Detect at 1280 px wide: in a seated two-shot each face is only ~3.5% of the frame width.
 DETECT_WIDTH = 1280
 MIN_FACE = 0.025  # of frame width
+# A face counts for the two-speaker split when it is seen in this share of samples.
+STEADY_FACE = 0.4
+MIN_FACE_GAP = 0.15  # of frame width between the two split faces
+# Following a face that moves during a close-up: the most a face may move between two samples and still
+# count as the same person, how much it must travel over the shot before the frame follows at all (small
+# drift is better held still), and how many follow points per second are kept.
+FOLLOW_STEP = 0.06
+FOLLOW_MIN_TRAVEL = 0.04
+FOLLOW_POINTS_PER_SEC = 2
 
 
 def observe(model, source, start, end):
@@ -37,10 +51,19 @@ def observe(model, source, start, end):
     detector = cv2.FaceDetectorYN.create(model, "", (DETECT_WIDTH, DETECT_WIDTH*9//16), 0.7)
     previous = {}
     observations = []
+    # Seek once, then read forward and keep the frame at or after each sample time. Seeking for every
+    # sample decoded back from the previous keyframe each time and was the slowest part of a render.
+    capture.set(cv2.CAP_PROP_POS_MSEC, start*1000)
+    frame_time = None
     for frame_index in range(int((end-start)*RATE)):
         t = frame_index/RATE
-        capture.set(cv2.CAP_PROP_POS_MSEC, (start+t)*1000)
-        ok, image = capture.read()
+        ok = True
+        while ok and (frame_time is None or frame_time < start+t - 1e-3):
+            ok = capture.grab()
+            frame_time = capture.get(cv2.CAP_PROP_POS_MSEC)/1000
+        if not ok:
+            break
+        ok, image = capture.retrieve()
         if not ok:
             break
         height, width = image.shape[:2]
@@ -200,13 +223,79 @@ def turn_shots(turns, mapping, duration):
     return shots
 
 
+def steady_faces(observations):
+    """The two faces on screen for most of the clip, left to right, for the two-speaker split."""
+    slots = face_slots(observations)
+    if len(slots) < 2 or not observations:
+        return []
+    seen = np.zeros(len(slots))
+    for _, _, centers in observations:
+        for slot in {int(np.argmin([abs(c-s) for s in slots])) for c in centers.values()}:
+            seen[slot] += 1
+    steady = [slot for slot in range(len(slots)) if seen[slot] >= STEADY_FACE*len(observations)]
+    # With more than two people on screen there is no telling which two to show without voices.
+    if len(steady) != 2 or abs(slots[steady[0]]-slots[steady[1]]) < MIN_FACE_GAP:
+        return []
+    return sorted(round(slots[slot], 2) for slot in steady)
+
+
+def speaking_faces(turns, mapping):
+    """The two matched faces that speak longest, left to right, when they are far enough apart."""
+    talk = {}
+    for turn in turns:
+        centre = mapping.get(turn["speaker"])
+        if centre is not None:
+            talk[centre] = talk.get(centre, 0) + turn["end"]-turn["start"]
+    # One person can carry several voice labels across chunks; centres within the slot tolerance are one face.
+    merged = []
+    for centre, seconds in sorted(talk.items(), key=lambda item: -item[1]):
+        if all(abs(centre-other) > SLOT_TOLERANCE for other, _ in merged):
+            merged.append((centre, seconds))
+    if len(merged) < 2 or abs(merged[0][0]-merged[1][0]) < MIN_FACE_GAP:
+        return []
+    return sorted([merged[0][0], merged[1][0]])
+
+
+def follow_paths(observations, shots):
+    """Adds a smoothed "path" ([time, centre] points) to close-ups whose face moves during the shot.
+
+    The face is followed sample by sample from the shot's centre, accepting only small steps so the
+    frame never jumps to another person; a one-second moving average removes detector jitter.
+    """
+    for shot in shots:
+        first = int(round(shot["start"]*RATE))
+        last = min(len(observations), int(round(shot["end"]*RATE)))
+        centre = shot["center"]
+        track = []
+        for index in range(first, last):
+            centers = observations[index][2]
+            if centers:
+                near = min(centers.values(), key=lambda value: abs(value-centre))
+                if abs(near-centre) <= FOLLOW_STEP:
+                    centre = near
+            track.append(centre)
+        if len(track) < RATE:
+            continue
+        half = RATE//2
+        smooth = [float(np.mean(track[max(0, j-half):j+half+1])) for j in range(len(track))]
+        if max(smooth)-min(smooth) < FOLLOW_MIN_TRAVEL:
+            continue
+        step = max(1, RATE//FOLLOW_POINTS_PER_SEC)
+        picks = list(range(0, len(smooth), step))
+        if picks[-1] != len(smooth)-1:
+            picks.append(len(smooth)-1)
+        shot["path"] = [[round((first+j)/RATE, 2), round(smooth[j], 3)] for j in picks]
+    return shots
+
+
 def analyze(model, source, start, end, turns=None):
     observations = observe(model, source, start, end)
     if turns:
         mapping = match_voices(observations, turns)
         if mapping:
-            return turn_shots(turns, mapping, end-start)
-    return motion_intervals(observations)
+            faces = speaking_faces(turns, mapping) or steady_faces(observations)
+            return {"shots": follow_paths(observations, turn_shots(turns, mapping, end-start)), "faces": faces}
+    return {"shots": follow_paths(observations, motion_intervals(observations)), "faces": steady_faces(observations)}
 
 
 if __name__ == "__main__":

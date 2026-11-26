@@ -29,7 +29,7 @@ export default function PricingPage() {
     });
     setBusyPlan(null);
     if (res.ok) {
-      notify(`Checkout initialized for ${plan.name}. Complete verification in Billing.`, 'success');
+      notify(`Checkout started for ${plan.name}. Finish paying in Billing.`, 'success');
       router.push('/settings/billing');
     } else {
       notify('Unable to start checkout. Please try again in Billing.', 'error');
@@ -42,14 +42,14 @@ export default function PricingPage() {
       <main className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6 space-y-16">
         <div className="max-w-2xl space-y-3">
           <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-            Commercial Plans
+            Plans
           </div>
           <h1 className="font-display text-4xl sm:text-5xl font-semibold tracking-tight">
-            Transparent pricing backed by server-side entitlements.
+            Simple monthly pricing. Start free, upgrade when you grow.
           </h1>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Every workspace starts on Free with 10 clips/month. Quotas and plan upgrades are
-            enforced on the server and activated only through signature-verified billing webhooks.
+            Every workspace starts on Free with 10 clips a month. Upgrade any time for more clips,
+            creators and social accounts, and cancel whenever you like.
           </p>
         </div>
 
@@ -126,14 +126,14 @@ export default function PricingPage() {
           })}
         </div>
 
-        {/* Quota Comparison Table */}
+        {/* Plan Comparison Table */}
         <section className="space-y-4">
-          <h2 className="font-display text-2xl font-semibold">Quota &amp; Capability Comparison</h2>
+          <h2 className="font-display text-2xl font-semibold">Compare plans</h2>
           <div className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-border bg-card font-mono text-muted-foreground">
                 <tr>
-                  <th className="p-3.5">Capability</th>
+                  <th className="p-3.5">What you get</th>
                   {plans.map((p) => (
                     <th key={p.id} className="p-3.5">{p.name}</th>
                   ))}
@@ -141,23 +141,23 @@ export default function PricingPage() {
               </thead>
               <tbody className="divide-y divide-border tabular-nums">
                 <tr>
-                  <td className="p-3.5 font-medium">Monthly Clip Quota</td>
+                  <td className="p-3.5 font-medium">Clips per month</td>
                   {plans.map((p) => <td key={p.id} className="p-3.5 font-mono">{p.monthlyClipLimit.toLocaleString()}</td>)}
                 </tr>
                 <tr>
-                  <td className="p-3.5 font-medium">Tagged Creator Channels</td>
+                  <td className="p-3.5 font-medium">Creator channels</td>
                   {plans.map((p) => <td key={p.id} className="p-3.5 font-mono">{p.maxCreators}</td>)}
                 </tr>
                 <tr>
-                  <td className="p-3.5 font-medium">Linked Social Accounts</td>
+                  <td className="p-3.5 font-medium">Connected social accounts</td>
                   {plans.map((p) => <td key={p.id} className="p-3.5 font-mono">{p.maxSocialAccounts}</td>)}
                 </tr>
                 <tr>
-                  <td className="p-3.5 font-medium">Active Workspace API Keys</td>
+                  <td className="p-3.5 font-medium">API keys (for developers)</td>
                   {plans.map((p) => <td key={p.id} className="p-3.5 font-mono">{p.apiKeysAllowed}</td>)}
                 </tr>
                 <tr>
-                  <td className="p-3.5 font-medium">Human Approval Gate &amp; Compliance</td>
+                  <td className="p-3.5 font-medium">Approval before posting &amp; brand rules</td>
                   {plans.map((p) => <td key={p.id} className="p-3.5">Included</td>)}
                 </tr>
               </tbody>

@@ -7,11 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import type { S3StorageConfig } from '../integrations/storage.js';
-import type { AnalysisOutcome } from '../services/recording-analysis.js';
-import { analyzeSource } from '../services/source-automation.js';
-import { nextTask } from '../services/worker-pool.js';
+import type { AnalysisOutcome } from '../engines/editing/recording-analysis.js';
+import { analyzeSource } from '../engines/editing/source-automation.js';
+import { nextTask, parseWorkerQueues, releaseTask, startWorkerPool, WORKER_QUEUES } from '../services/worker-pool.js';
+import { SAAS_PLANS } from '@clip-network/shared';
 import { encodeDirectCredential } from '../integrations/direct-social.js';
-import { dueMetricPosts, refreshPostMetrics, refreshStaleMetrics } from '../services/post-metrics.js';
+import { dueMetricPosts, refreshPostMetrics, refreshStaleMetrics } from '../engines/distribution/post-metrics.js';
 
 const DB_PATH = join(process.cwd(), 'data', 'test-worker-pool.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
@@ -70,6 +71,41 @@ describe('Worker pool, plan limits and caption-first clips', () => {
 
     await prisma.clipJob.updateMany({ where: { workspaceId: { in: [busy.workspace.id, waiting.workspace.id] } }, data: { executionStatus: 'COMPLETED' } });
     expect(await nextTask({ prisma, storage })).toBeNull();
+    releaseTask(first!);
+    releaseTask(second!);
+  });
+
+  it('posts a scheduled post on time even while the plan job limit is used by a render', async () => {
+    const { workspace, creator, clip } = await workspaceWithClip('ontime', 'FREE', null);
+    // The one job FREE allows is busy rendering.
+    await prisma.clipJob.update({ where: { id: clip.id }, data: { executionStatus: 'RUNNING' } });
+    const done = await prisma.clipJob.create({ data: { workspaceId: workspace.id, creatorId: creator.id, sourceUrl: 'u', title: 'ready',
+      startSec: 0, endSec: 20, durationSec: 20, transcript: 'x', executionStatus: 'COMPLETED', approvalStatus: 'APPROVED', ...clipFields } });
+    const account = await prisma.socialAccount.create({ data: { workspaceId: workspace.id, platform: 'X', accountName: 'On time', accountHandle: '@ontime' } });
+    const post = await prisma.publishPost.create({ data: { workspaceId: workspace.id, clipJobId: done.id, socialAccountId: account.id,
+      platform: 'X', idempotencyKey: `ontime-${done.id}`, captionText: 'On time', status: 'SCHEDULED', scheduledFor: new Date(Date.now() - 1000) } });
+    const task = await nextTask({ prisma, storage });
+    expect(task).toMatchObject({ workspaceId: workspace.id, kind: 'PUBLISH', subjectId: post.id });
+    releaseTask(task!);
+    await prisma.publishPost.update({ where: { id: post.id }, data: { status: 'CANCELLED' } });
+    await prisma.clipJob.update({ where: { id: clip.id }, data: { executionStatus: 'COMPLETED' } });
+  });
+
+  it('never lets slots of one process exceed the plan cap or pick the same subject', async () => {
+    const { workspace, creator } = await workspaceWithClip('racer', 'FREE', null);
+    await prisma.clipJob.create({ data: { workspaceId: workspace.id, creatorId: creator.id, sourceUrl: 'u', title: 't2',
+      startSec: 30, endSec: 50, durationSec: 20, transcript: 'x', automationSourceKey: 'k', executionStatus: 'QUEUED', ...clipFields } });
+    // Three slots ask at once; FREE runs one job at a time, so at most one task for this workspace.
+    const tasks = (await Promise.all([nextTask({ prisma, storage }), nextTask({ prisma, storage }), nextTask({ prisma, storage })]))
+      .filter((task) => task !== null);
+    try {
+      const mine = tasks.filter((task) => task.workspaceId === workspace.id);
+      expect(mine).toHaveLength(1);
+      expect(new Set(tasks.map((task) => task.subjectId)).size).toBe(tasks.length);
+    } finally {
+      for (const task of tasks) releaseTask(task);
+      await prisma.clipJob.updateMany({ where: { workspaceId: workspace.id }, data: { executionStatus: 'COMPLETED' } });
+    }
   });
 
   async function youtubeSource(planTier = 'PRO') {
@@ -83,6 +119,30 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     });
     return { workspace, creator, source };
   }
+
+  it('runs as many jobs at once as the plan allows, counting each running job once', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+    const { workspace, creator } = await youtubeSource('PRO');
+    // youtubeSource already queued one recording; add a second in the same workspace.
+    await prisma.channelVideo.create({ data: { workspaceId: workspace.id, creatorId: creator.id, externalVideoId: 'secondVideo',
+      title: 'Second', videoUrl: 'https://www.youtube.com/watch?v=secondVideo', durationSec: 0, detectionStatus: 'DETECTED' } });
+    let started = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const analyzer = vi.fn(async (): Promise<AnalysisOutcome> => {
+      started++;
+      await gate;
+      return { status: 'NOT_READY', reason: 'test' };
+    });
+    const stop = startWorkerPool({ prisma, storage, analyzer, concurrency: 2, idleMs: 20 });
+    try {
+      // Pro allows two jobs at once; both recordings must be analyzing together.
+      await vi.waitFor(() => expect(started).toBe(2), { timeout: 5000, interval: 25 });
+    } finally {
+      release();
+      await stop();
+    }
+  });
 
   it('creates section-rendered clips from caption-first analysis, charging recorded time and storing cost', async () => {
     const { workspace, source } = await youtubeSource();
@@ -107,10 +167,67 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     expect(after).toMatchObject({ detectionStatus: 'PROCESSING', analysisStartedAt: null });
     expect(JSON.parse(after.analysisCostJson)).toMatchObject({ transcriptSource: 'CAPTIONS', whisperAudioSec: 62 });
     expect((await prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } })).analysisSecondsUsed).toBe(426);
+    // The transcript it used and why the moment was picked are kept.
+    expect(await prisma.transcript.findUniqueOrThrow({ where: { channelVideoId: source.id } }))
+      .toMatchObject({ workspaceId: workspace.id, cueCount: 2, durationSec: 426, objectKey: expect.stringMatching(/^shared\/recordings\/youtube\/.+\/transcript\.json$/) });
+    const picked = await prisma.highlight.findUniqueOrThrow({ where: { clipId: clips[0]!.id } });
+    expect(picked).toMatchObject({ channelVideoId: source.id, startSec: 96.15, category: 'OTHER', rankedBy: 'RULES' });
+    expect(JSON.parse(picked.scoresJson)).toMatchObject({ duration: expect.any(Number) });
 
     // A second attempt cannot create another clip or charge again.
     expect(await analyzeSource(prisma, source.id, storage, analyzer)).toBe(false);
     expect(analyzer).toHaveBeenCalledTimes(1);
+  });
+
+  it('charges analysis hours only if they still fit and only while this worker holds the lease', async () => {
+    const cues = [{ startSec: 10, endSec: 30, text: 'Well, this matters because the whole result depends on it.' }];
+    const highlight = { startSec: 10, endSec: 30, transcript: cues[0]!.text, rank: 30, contentType: 'CONVERSATION',
+      cues: cues.map(c => ({ ...c, startSec: c.startSec - 10, endSec: c.endSec - 10 })) };
+    const cost = { transcriptSource: 'CAPTIONS', recordingSec: 426 };
+    const limitSec = SAAS_PLANS.PRO.monthlyAnalysisHours * 3600;
+
+    // Another recording used the hours while this one was analyzed: no charge, held for the plan.
+    const raced = await youtubeSource('PRO');
+    let stored = false;
+    const manifest = { durationSec: 426, cues, mediaUrl: raced.source.videoUrl, highlights: [highlight] };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => stored ? Response.json(manifest) : new Response(null, { status: 404 }));
+    await analyzeSource(prisma, raced.source.id, storage, vi.fn(async (): Promise<AnalysisOutcome> => {
+      await prisma.workspace.update({ where: { id: raced.workspace.id }, data: { analysisSecondsUsed: limitSec - 100 } });
+      stored = true;
+      return { status: 'READY', cost: cost as never };
+    }));
+    expect((await prisma.workspace.findUniqueOrThrow({ where: { id: raced.workspace.id } })).analysisSecondsUsed).toBe(limitSec - 100);
+    expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: raced.source.id } })).toMatchObject({ detectionStatus: 'SKIPPED', planHold: 'ANALYSIS_HOURS' });
+    expect(await prisma.clipJob.count({ where: { sourceVideoId: raced.source.id } })).toBe(0);
+
+    // The lease expired and another worker took the recording over: this worker charges and writes nothing.
+    const lost = await youtubeSource('PRO');
+    stored = false;
+    await analyzeSource(prisma, lost.source.id, storage, vi.fn(async (): Promise<AnalysisOutcome> => {
+      await prisma.channelVideo.update({ where: { id: lost.source.id }, data: { analysisStartedAt: new Date(Date.now() + 1000) } });
+      stored = true;
+      return { status: 'READY', cost: cost as never };
+    }));
+    expect((await prisma.workspace.findUniqueOrThrow({ where: { id: lost.workspace.id } })).analysisSecondsUsed).toBe(0);
+    expect(await prisma.clipJob.count({ where: { sourceVideoId: lost.source.id } })).toBe(0);
+  });
+
+  it('creates a moment listed twice once instead of failing the recording on a duplicate clip ID', async () => {
+    const { workspace, source } = await youtubeSource('PRO');
+    const cues = [{ startSec: 10, endSec: 30, text: 'Well, this matters because the whole result depends on it.' }];
+    const highlight = { startSec: 10, endSec: 30, transcript: cues[0]!.text, rank: 30, contentType: 'CONVERSATION',
+      cues: cues.map(c => ({ ...c, startSec: c.startSec - 10, endSec: c.endSec - 10 })) };
+    const manifest = { durationSec: 426, cues, mediaUrl: source.videoUrl, highlights: [highlight, highlight] };
+    let stored = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => stored ? Response.json(manifest) : new Response(null, { status: 404 }));
+    await analyzeSource(prisma, source.id, storage, vi.fn(async (): Promise<AnalysisOutcome> => {
+      stored = true;
+      return { status: 'READY', cost: { transcriptSource: 'CAPTIONS', recordingSec: 426 } as never };
+    }));
+    const clips = await prisma.clipJob.findMany({ where: { sourceVideoId: source.id } });
+    expect(clips).toHaveLength(1);
+    expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: source.id } })).toMatchObject({ detectionStatus: 'PROCESSING', clipJobId: clips[0]!.id });
+    expect((await prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } })).clipsUsedThisPeriod).toBe(1);
   });
 
   it('skips recordings longer than the plan allows and stops when monthly analysis hours run out', async () => {
@@ -119,7 +236,8 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     const tooLong = vi.fn(async (): Promise<AnalysisOutcome> => ({ status: 'TOO_LONG', durationSec: 3 * 3600 }));
     await analyzeSource(prisma, long.source.id, storage, tooLong);
     expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: long.source.id } })).toMatchObject({
-      detectionStatus: 'SKIPPED', automationError: 'This 3.0-hour recording is longer than the plan allows (2 hours).',
+      detectionStatus: 'SKIPPED', planHold: 'RECORDING_LENGTH',
+      automationError: 'This 3.0-hour recording is longer than the plan allows (2 hours). Upgrade to clip it.',
     });
 
     const spent = await youtubeSource('FREE');
@@ -127,8 +245,19 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     const never = vi.fn();
     await analyzeSource(prisma, spent.source.id, storage, never);
     expect(never).not.toHaveBeenCalled();
-    expect((await prisma.channelVideo.findUniqueOrThrow({ where: { id: spent.source.id } })).automationError)
-      .toBe("This plan's 5 hours of recording analysis are used up for this month.");
+    expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: spent.source.id } })).toMatchObject({
+      detectionStatus: 'SKIPPED', planHold: 'ANALYSIS_HOURS',
+      automationError: "This plan's 5 hours of recording analysis are used up for this month. Upgrade to continue.",
+    });
+
+    // With the month's clips used up, nothing is analyzed (and no analysis hours are charged) until there is room.
+    const full = await youtubeSource('FREE');
+    await prisma.workspace.update({ where: { id: full.workspace.id }, data: { clipsUsedThisPeriod: 10, monthlyClipLimit: 10 } });
+    const notCalled = vi.fn();
+    await analyzeSource(prisma, full.source.id, storage, notCalled);
+    expect(notCalled).not.toHaveBeenCalled();
+    expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: full.source.id } })).toMatchObject({ detectionStatus: 'SKIPPED', planHold: 'CLIP_QUOTA' });
+    expect((await prisma.workspace.findUniqueOrThrow({ where: { id: full.workspace.id } })).analysisSecondsUsed).toBe(0);
   });
 
   it('analyzes a recording once for all workspaces and lets each choose under its own rules, charging each', async () => {
@@ -200,7 +329,7 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     await analyzeSource(prisma, source.id, storage, analyzer);
     expect(analyzer).not.toHaveBeenCalled();
     expect((await prisma.channelVideo.findUniqueOrThrow({ where: { id: source.id } })).automationError)
-      .toBe('Analysis in progress. The worker will check again shortly.');
+      .toBe("Analysis in progress. We'll check again shortly.");
     await prisma.recordingAnalysis.deleteMany({ where: { externalVideoId: source.externalVideoId } });
   });
 
@@ -242,7 +371,7 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     expect(await refreshPostMetrics(prisma, postiz.post.id)).toBe('UNSUPPORTED');
     const none = await prisma.publishPost.findUniqueOrThrow({ where: { id: postiz.post.id }, include: { metricSnapshots: true } });
     expect(none.metricSnapshots).toEqual([]);
-    expect(none.metricsError).toMatch(/Postiz/);
+    expect(none.metricsError).toBe("Stats aren't available for this account yet.");
   });
 
   it('refreshes dashboards lazily: posts checked in the last six hours are not fetched again', async () => {
@@ -253,5 +382,42 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     expect(second.refreshed).toBe(0);
     await prisma.publishPost.update({ where: { id: fresh.post.id }, data: { metricsCheckedAt: new Date(Date.now() - 7 * 3600_000) } });
     expect((await refreshStaleMetrics(prisma, fresh.workspace.id)).refreshed).toBe(1);
+  });
+
+  it('takes only the work in its queues, so rendering can be scaled on its own', async () => {
+    expect([...parseWorkerQueues(undefined)]).toEqual([...WORKER_QUEUES]);
+    expect([...parseWorkerQueues(' Render , upkeep ')]).toEqual(['render', 'upkeep']);
+    expect(() => parseWorkerQueues('render,gpu')).toThrow('WORKER_QUEUES has unknown queue(s): gpu. Use any of: publish, render, analysis, metrics, upkeep.');
+
+    const { workspace, creator, clip } = await workspaceWithClip('split-queues', 'PRO', null);
+    await prisma.creatorAccount.update({ where: { id: creator.id }, data: { autoMonitorEnabled: true } });
+    await prisma.channelVideo.create({ data: {
+      workspaceId: workspace.id, creatorId: creator.id, externalVideoId: 'split-1', title: 'Split', videoUrl: 'https://www.twitch.tv/videos/split-1',
+    } });
+    const taken: { workspaceId: string; subjectId: string }[] = [];
+    try {
+      // An analysis-only worker never picks a render, even though one is waiting.
+      for (let i = 0; i < 50; i += 1) {
+        const task = await nextTask({ prisma, storage, queues: new Set(['analysis']) });
+        if (!task) break;
+        taken.push(task);
+        expect(task.kind).toBe('ANALYZE');
+      }
+      expect(taken.some((task) => task.workspaceId === workspace.id)).toBe(true);
+      for (const task of taken.splice(0)) releaseTask(task);
+      // A render-only worker picks the render and nothing else.
+      for (let i = 0; i < 50; i += 1) {
+        const task = await nextTask({ prisma, storage, queues: new Set(['render']) });
+        if (!task) break;
+        taken.push(task);
+        expect(task.kind).toBe('RENDER');
+      }
+      expect(taken.some((task) => task.subjectId === clip.id)).toBe(true);
+      for (const task of taken.splice(0)) releaseTask(task);
+      // Nothing to do for a worker that only keeps the timers running.
+      expect(await nextTask({ prisma, storage, queues: new Set(['upkeep']) })).toBeNull();
+    } finally {
+      for (const task of taken) releaseTask(task);
+    }
   });
 });

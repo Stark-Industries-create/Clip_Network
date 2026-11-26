@@ -72,10 +72,15 @@ export const SFX_PRESETS: Readonly<Record<SfxPresetId, SfxPresetSpec>> = {
   },
 };
 
+/** One sample format, rate and layout for the dialogue track before mixing and loudness normalisation. */
+const NORMALISED_AUDIO = 'aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo';
+
 export function buildSfxMixFilterGraph(params: {
   cues: readonly SfxCue[];
   baseAudioLabel?: string | undefined;
   outputLabel?: string | undefined;
+  /** Recorded effects (plain file names in the render folder) used instead of the synthesized ones. */
+  samples?: Partial<Record<SfxPresetId, string>> | undefined;
 }): { filterParts: string[]; outputLabel: string; appliedCueCount: number } {
   const baseLabel = params.baseAudioLabel ?? 'ac';
   const outLabel = params.outputLabel ?? 'aout';
@@ -85,7 +90,10 @@ export function buildSfxMixFilterGraph(params: {
 
   if (valid.length === 0) {
     return {
-      filterParts: [`[${baseLabel}]loudnorm=I=-14:TP=-1.5:LRA=11[${outLabel}]`],
+      // Fix the format before loudnorm: on FFmpeg 5.1 (Debian 12, the production image) a bare loudnorm
+      // after concat in a graph that also carries video stops the audio after ~6.6 s, leaving the rest
+      // of the clip silent. amix (the SFX branch below) happens to normalise the frames the same way.
+      filterParts: [`[${baseLabel}]${NORMALISED_AUDIO},loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[${outLabel}]`],
       outputLabel: outLabel,
       appliedCueCount: 0,
     };
@@ -99,14 +107,19 @@ export function buildSfxMixFilterGraph(params: {
     const delayMs = Math.max(0, Math.round(cue.atSec * 1000));
     const gainDb = cue.gainDb ?? spec.defaultGainDb;
     const label = `sfx_${idx}`;
+    // A recorded sample plays at most 4 s, from its start.
+    const sample = params.samples?.[cue.preset];
+    const source = sample ? `amovie=${sample},atrim=0:4,asetpts=PTS-STARTPTS,aresample=48000` : spec.lavfiExpr;
     filterParts.push(
-      `${spec.lavfiExpr},aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume=${gainDb}dB,adelay=${delayMs}|${delayMs}[${label}]`,
+      `${source},aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume=${gainDb}dB,adelay=${delayMs}|${delayMs}[${label}]`,
     );
     mixInputs.push(`[${label}]`);
   });
 
   filterParts.push(
-    `${mixInputs.join('')}amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[${outLabel}]`,
+    `[${baseLabel}]${NORMALISED_AUDIO}[sfx_base]`,
+    `${['[sfx_base]', ...mixInputs.slice(1)].join('')}amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0:normalize=0,` +
+      `loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[${outLabel}]`,
   );
 
   return { filterParts, outputLabel: outLabel, appliedCueCount: valid.length };

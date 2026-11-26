@@ -1,5 +1,7 @@
 'use client';
 
+import { SetupChecklist } from '@/components/SetupChecklist';
+import { QuickStart } from '@/components/QuickStart';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, CheckSquare, Plus, Radio, RefreshCw, Send, Users } from 'lucide-react';
@@ -19,6 +21,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { usePolling } from '@/lib/use-polling';
 import { apiRequest, describeChannelScan, type ChannelScanResult, type ClipJob, type PublishPost } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { PipelineList } from '@/components/PipelineStatus';
 
 interface DetectedVideo {
   id: string;
@@ -48,13 +51,13 @@ interface AnalyticsOverview {
     detectedVideosCount: number;
     totalClips: number;
     publishedCount: number;
-    totalViews: number;
-    totalLikes: number;
-    avgCompletionRatePct: number;
+    totalViews: number | null;
+    totalLikes: number | null;
+    avgCompletionRatePct: number | null;
     pendingCount: number;
     failedCount: number;
   };
-  timeSeries: Array<{ label: string; views: number; likes: number; shares: number }>;
+  timeSeries: Array<{ label: string; views: number; likes: number }>;
   insights: Array<{ title: string; detail: string; category: string }>;
 }
 
@@ -147,8 +150,8 @@ export default function DashboardPage() {
 
   return (
     <AppShell
-      title="Operations Dashboard"
-      subtitle={`Auto-monitor creator uploads, execute clipping, publish, and track insights for ${workspace?.name ?? ''}`}
+      title="Dashboard"
+      subtitle={`New uploads, clips and posts for ${workspace?.name ?? 'your workspace'}`}
       breadcrumb="WORKSPACE / DASHBOARD"
       actions={
         <div className="flex items-center gap-2">
@@ -162,13 +165,18 @@ export default function DashboardPage() {
           </Button>
           <Button size="sm" asChild>
             <Link href="/clips/new">
-              <Plus className="mr-1.5 h-3.5 w-3.5" /> Ingest Clip
+              <Plus className="mr-1.5 h-3.5 w-3.5" /> New clip
             </Link>
           </Button>
         </div>
       }
     >
       <div className="space-y-6">
+        <QuickStart onAdded={() => void load()} />
+        <SetupChecklist
+          clipsReady={clips.filter((c) => c.executionStatus === 'COMPLETED').length}
+          approved={clips.filter((c) => c.approvalStatus === 'APPROVED').length} />
+        <PipelineList />
         {loadFailed && (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3 text-sm">
             <span>Some dashboard data could not load.</span>
@@ -184,19 +192,20 @@ export default function DashboardPage() {
               sub: 'Monitored creator channels',
             },
             {
-              label: 'Clips Executed',
+              label: 'Clips made',
               value: analytics?.totals.totalClips ?? clips.length,
               sub: `${analytics?.totals.pendingCount ?? 0} awaiting approval`,
             },
             {
               label: 'Published Posts',
               value: analytics?.totals.publishedCount ?? 0,
-              sub: `${posts.length} total routed`,
+              sub: `${posts.length} scheduled posts`,
             },
             {
               label: 'Tracked Post Views',
-              value: (analytics?.totals.totalViews ?? 0).toLocaleString(),
-              sub: `${analytics?.totals.avgCompletionRatePct ?? 0}% avg completion`,
+              // Only numbers read from the platforms count; a dash until there are some.
+              value: analytics?.totals.totalViews == null ? '—' : analytics.totals.totalViews.toLocaleString(),
+              sub: analytics?.totals.totalViews == null ? 'Shown once posts have platform numbers' : 'From platform numbers',
             },
           ].map((k) => (
             <div key={k.label} className="rounded-lg border border-border bg-card p-5 space-y-1">
@@ -214,9 +223,9 @@ export default function DashboardPage() {
               <div>
                 <h2 className="font-display text-sm font-semibold">Posted Video Views &amp; Engagement</h2>
                 <p className="text-[11px] text-muted-foreground font-mono">
-                  {analytics?.scope === 'LIVE_PLATFORM_METRICS' ? 'Platform data'
-                    : analytics?.scope === 'MIXED_TELEMETRY' ? 'Platform data and sandbox simulation'
-                      : 'Sandbox simulation'}
+                  {analytics?.scope === 'LIVE_PLATFORM_METRICS' ? 'Live platform data'
+                    : analytics?.scope === 'MIXED_TELEMETRY' ? 'Live platform data (test posts left out)'
+                      : 'No platform data yet'}
                 </p>
               </div>
               <Link href="/analytics" className="text-xs text-primary hover:underline flex items-center gap-1">
@@ -226,7 +235,7 @@ export default function DashboardPage() {
             <div className="h-56 w-full">
               {(analytics?.timeSeries ?? []).length === 0 ? (
                 <div className="h-full flex items-center justify-center text-xs text-muted-foreground border border-dashed border-border rounded">
-                  Click &ldquo;Scan Channels&rdquo; to detect uploads, clip, publish, and chart post telemetry.
+                  Click &ldquo;Scan Channels&rdquo; to find new uploads, make clips, post them and see their stats here.
                 </div>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
@@ -262,11 +271,11 @@ export default function DashboardPage() {
           </div>
 
           <div className="lg:col-span-5 rounded-lg border border-border bg-card p-5 space-y-3">
-            <h2 className="font-display text-sm font-semibold">Automated Post Insights</h2>
+            <h2 className="font-display text-sm font-semibold">Post Insights</h2>
             <div className="space-y-2.5">
               {(analytics?.insights ?? []).map((ins) => (
                 <div key={ins.title} className="rounded-md border border-border bg-background/60 p-3 space-y-1">
-                  <div className="font-mono text-[10px] text-primary">{ins.category}</div>
+                  <div className="font-mono text-[10px] text-primary">{humanize(ins.category)}</div>
                   <div className="text-xs font-semibold">{ins.title}</div>
                   <p className="text-[11px] text-muted-foreground leading-relaxed">{ins.detail}</p>
                 </div>
@@ -280,7 +289,7 @@ export default function DashboardPage() {
           <div className="lg:col-span-8 rounded-lg border border-border bg-card overflow-hidden">
             <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
               <h2 className="font-display text-sm font-semibold">
-                Auto-Detected Channel Videos ({videos.length})
+                New Channel Videos ({videos.length})
               </h2>
               <Link href="/sources" className="text-xs text-primary hover:underline">Generate from Replay</Link>
               <button
@@ -305,7 +314,7 @@ export default function DashboardPage() {
               <div className="p-8 text-center space-y-2">
                 <p className="text-sm font-medium">No channel uploads scanned yet</p>
                 <p className="text-xs text-muted-foreground">
-                  Add a creator channel and click &ldquo;Scan Channels&rdquo; to detect latest videos and trigger automated clipping.
+                  Add a creator channel and click &ldquo;Scan Channels&rdquo; to find the latest videos and start making clips automatically.
                 </p>
               </div>
             ) : (
@@ -315,7 +324,7 @@ export default function DashboardPage() {
                     <div className="min-w-0">
                       <div className="font-medium truncate">{v.title}</div>
                       <div className="font-mono text-[11px] text-muted-foreground">
-                        {v.creator?.displayName} ({v.creator?.platform}) • Detected {new Date(v.detectedAt).toLocaleTimeString()}
+                        {v.creator?.displayName} ({humanize(v.creator?.platform)}) • Detected {new Date(v.detectedAt).toLocaleTimeString()}
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
@@ -335,14 +344,14 @@ export default function DashboardPage() {
                         <div key={clip.id} className="flex flex-wrap items-center gap-1">
                           <Button size="sm" variant="ghost" asChild>
                             <Link href={`/clips/${clip.id}`}>
-                              {Math.floor(clip.startSec)}s{clip.contentType ? ` · ${clip.contentType.toLowerCase()}` : ''} · {clip.approvalStatus === 'NEEDS_REVIEW' ? 'needs review' : clip.executionStatus}
+                              {Math.floor(clip.startSec)}s{clip.contentType ? ` · ${clip.contentType.toLowerCase()}` : ''} · {clip.approvalStatus === 'NEEDS_REVIEW' ? 'needs review' : humanize(clip.executionStatus).toLowerCase()}
                             </Link>
                           </Button>
                           {(clip.qualityIssue || clip.errorMessage) && <span className="text-muted-foreground">{clip.errorMessage ?? clip.qualityIssue}</span>}
                           {clip.publishPosts?.map(post => (
                             <Badge key={post.id} variant={post.status.startsWith('PUBLISHED') ? 'default' : post.status === 'FAILED' ? 'destructive' : 'outline'}
                               title={post.errorMessage ?? undefined}>
-                              {post.platform} {post.status.toLowerCase().replace(/_/g, ' ')}
+                              {humanize(post.platform)} {humanize(post.status).toLowerCase()}
                             </Badge>
                           ))}
                         </div>
@@ -363,7 +372,7 @@ export default function DashboardPage() {
             {[
               { href: '/creators', label: 'Creator Channels', desc: 'Manage monitored streams', icon: Users },
               { href: '/approvals', label: 'Approval Queue', desc: `${analytics?.totals.pendingCount ?? 0} pending review`, icon: CheckSquare },
-              { href: '/publishing', label: 'Publishing Queue', desc: `${posts.length} routed posts`, icon: Send },
+              { href: '/publishing', label: 'Publishing Queue', desc: `${posts.length} scheduled posts`, icon: Send },
             ].map((q) => (
               <Link
                 key={q.href}

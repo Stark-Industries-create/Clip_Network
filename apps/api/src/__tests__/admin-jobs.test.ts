@@ -1,0 +1,171 @@
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { mkdirSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PrismaClient } from '@prisma/client';
+import { buildServer } from '../server.js';
+
+const DB_PATH = join(process.cwd(), 'data', 'test-admin-jobs.db');
+const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
+
+type Job = { kind: string; id: string; state: string; progress: string; canRetry: boolean; canCancel: boolean; note: string | null };
+
+describe('Admin job dashboard', () => {
+  let prisma: PrismaClient;
+  let app: ReturnType<typeof buildServer>;
+  let admin: Record<string, string>;
+  let owner: Record<string, string>;
+  let workspaceId: string;
+  let creatorId: string;
+
+  const list = async (query = '') => {
+    const res = await app.inject({ method: 'GET', url: `/api/v1/admin/jobs${query}`, headers: admin });
+    expect(res.statusCode).toBe(200);
+    return res.json().data as { jobs: Job[]; counts: Record<string, number> };
+  };
+  const find = async (id: string) => (await list()).jobs.find((job) => job.id === id)!;
+  const act = (kind: string, id: string, action: string) =>
+    app.inject({ method: 'POST', url: `/api/v1/admin/jobs/${kind}/${id}/${action}`, headers: admin });
+
+  async function clip(title: string) {
+    const res = await app.inject({ method: 'POST', url: '/api/v1/clips/ingest', headers: owner, payload: {
+      creatorId, sourceUrl: 'https://www.twitch.tv/videos/9', title, startSec: 0, endSec: 30,
+      transcriptText: 'a clean clip about the launch window opening today.',
+    } });
+    expect(res.statusCode).toBe(201);
+    return res.json().data.clip.id as string;
+  }
+
+  beforeAll(async () => {
+    rmSync(DB_PATH, { force: true });
+    const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
+    const schema = fileURLToPath(new URL('../../prisma/schema.prisma', import.meta.url));
+    const sql = execFileSync(process.execPath, [prismaCli, 'migrate', 'diff', '--from-empty', '--to-schema-datamodel', schema, '--script'],
+      { encoding: 'utf8', env: { ...process.env, DATABASE_URL: DB_URL } });
+    mkdirSync(dirname(DB_PATH), { recursive: true });
+    const database = new DatabaseSync(DB_PATH);
+    try { database.exec(sql); } finally { database.close(); }
+    prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
+    await prisma.$connect();
+    app = buildServer(prisma);
+    await app.ready();
+    const reg = await app.inject({ method: 'POST', url: '/api/v1/auth/register', payload: {
+      name: 'Jobs Owner', email: 'owner@jobs.test', password: 'Password123', workspaceName: 'Jobs Studio', termsAccepted: true,
+    } });
+    workspaceId = reg.json().data.workspace.id;
+    owner = { authorization: `Bearer ${reg.json().data.token}`, 'x-workspace-id': workspaceId };
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { monthlyClipLimit: 1000, planTier: 'PRO' } });
+    const adminReg = await app.inject({ method: 'POST', url: '/api/v1/auth/register', payload: {
+      name: 'Support', email: 'support@jobs.test', password: 'Password123', workspaceName: 'Support', termsAccepted: true,
+    } });
+    await prisma.user.update({ where: { id: adminReg.json().data.user.id }, data: { systemRole: 'SUPER_ADMIN', emailVerifiedAt: new Date() } });
+    admin = { authorization: `Bearer ${adminReg.json().data.token}` };
+    const creator = await app.inject({ method: 'POST', url: '/api/v1/creators', headers: owner, payload: {
+      handle: 'jobber', displayName: 'Jobber', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/jobber',
+    } });
+    creatorId = creator.json().data.id;
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await prisma?.$disconnect();
+    rmSync(DB_PATH, { force: true });
+  });
+
+  it('is for support staff only and checks its filters', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/v1/admin/jobs', headers: owner })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'POST', url: '/api/v1/admin/jobs/RENDER/x/retry', headers: owner })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: '/api/v1/admin/jobs?state=SLEEPING', headers: admin })).statusCode).toBe(400);
+    expect((await act('RENDER', 'x', 'explode')).statusCode).toBe(404);
+    expect((await act('RENDER', 'missing', 'retry')).json().error).toBe('That job no longer exists.');
+  });
+
+  it('retries and cancels automatic renders and gives the monthly clip back on cancel', async () => {
+    const id = await clip('Queued render');
+    await prisma.clipJob.update({ where: { id }, data: {
+      automationSourceKey: 'sources/x', executionStatus: 'QUEUED', outputMp4Path: null, quotaChargedAt: new Date(),
+    } });
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { clipsUsedThisPeriod: 5 } });
+    expect(await find(id)).toMatchObject({ kind: 'RENDER', state: 'WAITING', canCancel: true, canRetry: false });
+
+    const cancel = await act('RENDER', id, 'cancel');
+    expect(cancel.statusCode).toBe(200);
+    expect(await prisma.clipJob.findUnique({ where: { id } })).toMatchObject({ executionStatus: 'CANCELLED', errorMessage: 'Cancelled by support.' });
+    expect((await prisma.workspace.findUnique({ where: { id: workspaceId } }))?.clipsUsedThisPeriod).toBe(4);
+    expect(await prisma.auditLog.findFirst({ where: { action: 'ADMIN_JOB_CANCELLED', entityId: id } })).not.toBeNull();
+    // Cancelling twice is refused, not repeated.
+    expect((await act('RENDER', id, 'cancel')).statusCode).toBe(409);
+
+    expect((await find(id)).canRetry).toBe(true);
+    expect((await act('RENDER', id, 'retry')).json().data.detail).toBe('Queued again');
+    expect(await prisma.clipJob.findUnique({ where: { id } })).toMatchObject({ executionStatus: 'QUEUED', renderAttempts: 0, errorMessage: null });
+    expect((await prisma.workspace.findUnique({ where: { id: workspaceId } }))?.clipsUsedThisPeriod).toBe(5);
+
+    // A render a worker holds right now cannot be cancelled.
+    await prisma.clipJob.update({ where: { id }, data: { executionStatus: 'RUNNING', renderAttempts: 1 } });
+    expect(await find(id)).toMatchObject({ state: 'RUNNING', progress: 'Rendering (try 1 of 3)', canCancel: false });
+    expect((await act('RENDER', id, 'cancel')).json().error).toBe('It is running now and cannot be stopped.');
+
+    // A clip made by hand is retried from its own page.
+    const manual = await clip('Hand made');
+    await prisma.clipJob.update({ where: { id: manual }, data: { executionStatus: 'FAILED', errorMessage: 'Bad source' } });
+    expect(await find(manual)).toMatchObject({ state: 'FAILED', canRetry: false, note: 'A clip made by hand is retried from its clip page.' });
+    expect((await act('RENDER', manual, 'retry')).statusCode).toBe(409);
+  });
+
+  it('retries failed recordings and stops waiting ones, never running ones', async () => {
+    const make = (externalVideoId: string, data: Record<string, unknown>) => prisma.channelVideo.create({ data: {
+      workspaceId, creatorId, externalVideoId, title: externalVideoId, videoUrl: `https://www.twitch.tv/videos/${externalVideoId}`, ...data,
+    } });
+    const failed = await make('failed', { detectionStatus: 'SKIPPED', automationError: 'Could not download.' });
+    const waiting = await make('waiting', {});
+    const running = await make('running', { analysisStartedAt: new Date(), nextAutomationAttemptAt: new Date(Date.now() + 60_000) });
+    const held = await make('held', { detectionStatus: 'SKIPPED', planHold: 'ANALYSIS_HOURS' });
+
+    expect(await find(failed.id)).toMatchObject({ kind: 'ANALYSIS', state: 'FAILED', canRetry: true });
+    expect(await find(waiting.id)).toMatchObject({ state: 'WAITING', canCancel: true });
+    expect(await find(running.id)).toMatchObject({ state: 'RUNNING', canCancel: false });
+    expect(await find(held.id)).toMatchObject({ state: 'HELD', canRetry: false, note: 'Upgrade the plan or raise its limits to continue.' });
+
+    expect((await act('ANALYSIS', failed.id, 'retry')).statusCode).toBe(200);
+    expect(await prisma.channelVideo.findUnique({ where: { id: failed.id } })).toMatchObject({ detectionStatus: 'DETECTED', automationError: null });
+    expect((await act('ANALYSIS', waiting.id, 'cancel')).statusCode).toBe(200);
+    expect(await prisma.channelVideo.findUnique({ where: { id: waiting.id } })).toMatchObject({ detectionStatus: 'SKIPPED', automationError: 'Stopped by support.' });
+    expect((await act('ANALYSIS', running.id, 'cancel')).statusCode).toBe(409);
+    expect((await act('ANALYSIS', held.id, 'retry')).statusCode).toBe(409);
+  });
+
+  it('handles new versions and posts, and filters by kind and state', async () => {
+    const id = await clip('Versioned');
+    const version = await prisma.clipVersion.create({ data: {
+      workspaceId, clipId: id, version: 2, editSpecJson: '{}', renderStatus: 'FAILED', renderAttempts: 3, errorMessage: 'Out of memory', durationSec: 30,
+    } });
+    expect(await find(version.id)).toMatchObject({ kind: 'VERSION', state: 'FAILED', canRetry: true });
+    expect((await act('VERSION', version.id, 'retry')).statusCode).toBe(200);
+    expect(await prisma.clipVersion.findUnique({ where: { id: version.id } })).toMatchObject({ renderStatus: 'QUEUED', renderAttempts: 0 });
+    expect((await act('VERSION', version.id, 'cancel')).statusCode).toBe(200);
+    expect((await prisma.clipVersion.findUnique({ where: { id: version.id } }))?.renderStatus).toBe('CANCELLED');
+
+    const account = await app.inject({ method: 'POST', url: '/api/v1/social-accounts', headers: owner, payload: {
+      platform: 'YOUTUBE_SHORTS', accountName: 'Jobs Shorts', accountHandle: '@jobs_shorts',
+    } });
+    const post = await prisma.publishPost.create({ data: {
+      workspaceId, clipJobId: id, socialAccountId: account.json().data.id, idempotencyKey: 'jobs-post-1', platform: 'YOUTUBE_SHORTS',
+      captionText: 'Launch', status: 'SCHEDULED', scheduledFor: new Date('2030-01-01T10:00:00.000Z'),
+    } });
+    expect(await find(post.id)).toMatchObject({ kind: 'POST', state: 'WAITING', progress: 'Posts at 2030-01-01 10:00 UTC', canCancel: true, canRetry: false });
+    expect((await act('POST', post.id, 'cancel')).statusCode).toBe(200);
+    expect((await prisma.publishPost.findUnique({ where: { id: post.id } }))?.status).toBe('CANCELLED');
+    expect((await act('POST', post.id, 'retry')).json().error).toBe('It changed in the meantime. Refresh and try again.');
+
+    const posts = await list('?kind=POST');
+    expect(posts.jobs.every((job) => job.kind === 'POST')).toBe(true);
+    const cancelled = await list('?state=CANCELLED');
+    expect(cancelled.jobs.length).toBeGreaterThanOrEqual(2);
+    expect(cancelled.jobs.every((job) => job.state === 'CANCELLED')).toBe(true);
+    expect(cancelled.counts.CANCELLED).toBe(cancelled.jobs.length);
+  });
+});

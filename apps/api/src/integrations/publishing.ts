@@ -15,6 +15,15 @@ export const PLATFORM_PUBLISHING_LIMITS: Record<string, PlatformLimits> = {
   X: { maxDurationSec: 140, maxCaptionLength: 280, requiresVertical: false },
 };
 
+/** Display names for the messages people see on failed posts. */
+export const SOCIAL_PLATFORM_NAMES: Record<string, string> = {
+  FACEBOOK_REELS: 'Facebook Reels',
+  INSTAGRAM_REELS: 'Instagram Reels',
+  TIKTOK: 'TikTok',
+  YOUTUBE_SHORTS: 'YouTube Shorts',
+  X: 'X',
+};
+
 export function validatePostForPlatform(params: {
   platform: string;
   durationSec: number;
@@ -22,18 +31,19 @@ export function validatePostForPlatform(params: {
 }): { valid: boolean; errors: string[] } {
   const limits = PLATFORM_PUBLISHING_LIMITS[params.platform];
   if (!limits) {
-    return { valid: false, errors: [`Unsupported social platform: ${params.platform}`] };
+    return { valid: false, errors: ['Posting to this platform isn\'t available yet.'] };
   }
   const errors: string[] = [];
+  const name = SOCIAL_PLATFORM_NAMES[params.platform] ?? params.platform;
   if (params.platform === 'FACEBOOK_REELS' && params.durationSec < 3) errors.push('Facebook Reels must be at least 3 seconds.');
   if (params.durationSec > limits.maxDurationSec) {
     errors.push(
-      `${params.platform} supports clips up to ${limits.maxDurationSec}s (got ${params.durationSec}s).`,
+      `${name} only accepts clips up to ${limits.maxDurationSec} seconds. This clip is ${Math.round(params.durationSec)} seconds.`,
     );
   }
   if (params.captionText.length > limits.maxCaptionLength) {
     errors.push(
-      `${params.platform} captions must be <= ${limits.maxCaptionLength} characters.`,
+      `${name} captions can be at most ${limits.maxCaptionLength} characters. Shorten the caption.`,
     );
   }
   return { valid: errors.length === 0, errors };
@@ -46,9 +56,16 @@ export interface PublishDispatchResult {
   externalPostId?: string;
   errorMessage?: string;
   needsReconciliation?: boolean;
+  /**
+   * The platform certainly did not create the post (nothing was submitted, or it refused for a moment),
+   * so trying again later is safe.
+   */
+  retryable?: boolean;
+  /** Short reason for the attempt log; never shown to users. */
+  errorCode?: string;
 }
 
-function postizSettings(platform: string, caption: string) {
+function postizSettings(platform: string, caption: string, visibility = 'public') {
   switch (platform) {
     case 'INSTAGRAM_REELS':
       return { __type: 'instagram', post_type: 'post' };
@@ -58,7 +75,7 @@ function postizSettings(platform: string, caption: string) {
       const audience = process.env['POSTIZ_YOUTUBE_MADE_FOR_KIDS'];
       if (audience !== 'yes' && audience !== 'no') return null;
       return {
-        __type: 'youtube', title: caption.trim().slice(0, 100).padEnd(2, '.'), type: 'unlisted',
+        __type: 'youtube', title: caption.trim().slice(0, 100).padEnd(2, '.'), type: ['public', 'unlisted', 'private'].includes(visibility) ? visibility : 'public',
         selfDeclaredMadeForKids: audience, tags: [],
       };
     }
@@ -75,6 +92,8 @@ export async function dispatchSocialPublish(params: {
   idempotencyKey: string;
   mediaUrl?: string | null;
   durationSec: number;
+  /** public, unlisted or private, for platforms that support it. */
+  visibility?: string;
 }): Promise<PublishDispatchResult> {
   const validation = validatePostForPlatform({
     platform: params.platform,
@@ -98,7 +117,7 @@ export async function dispatchSocialPublish(params: {
     try {
       const credential = decryptSecret(params.encryptedToken);
       const standalone = params.platform === 'INSTAGRAM_REELS' && credential.startsWith('instagram-standalone:');
-      const settings = standalone ? { __type: 'instagram-standalone', post_type: 'post' } : postizSettings(params.platform, params.captionText);
+      const settings = standalone ? { __type: 'instagram-standalone', post_type: 'post' } : postizSettings(params.platform, params.captionText, params.visibility);
       if (!settings) {
         return {
           success: false, status: 'FAILED', executionMode: 'LIVE_OAUTH',
@@ -107,7 +126,7 @@ export async function dispatchSocialPublish(params: {
       }
       const decryptedIntegrationId = standalone ? credential.slice('instagram-standalone:'.length) : credential;
       if (!params.mediaUrl) {
-        return { success: false, status: 'FAILED', executionMode: 'LIVE_OAUTH', errorMessage: 'Missing rendered media.' };
+        return { success: false, status: 'FAILED', executionMode: 'LIVE_OAUTH', errorMessage: 'This clip has no finished video yet.' };
       }
       const assetResponse = await fetch(`${postizBase}/upload-from-url`, {
         method: 'POST',
@@ -117,7 +136,11 @@ export async function dispatchSocialPublish(params: {
       });
       const asset = assetResponse.ok ? await assetResponse.json().catch(() => null) as { id?: string; path?: string } | null : null;
       if (!asset?.id || !asset.path) {
-        return { success: false, status: 'FAILED', executionMode: 'LIVE_OAUTH', errorMessage: 'Postiz media import failed.' };
+        // No post was created yet: the media upload is the first step.
+        return {
+          success: false, status: 'FAILED', executionMode: 'LIVE_OAUTH', errorMessage: 'The platform could not accept the video.',
+          retryable: true, errorCode: 'MEDIA_UPLOAD_FAILED',
+        };
       }
       const res = await fetch(`${postizBase}/posts`, {
         method: 'POST',
@@ -146,12 +169,18 @@ export async function dispatchSocialPublish(params: {
 
       if (!res.ok) {
         const errText = await res.text().catch(() => `HTTP ${res.status}`);
+        console.warn('Postiz publish rejected', res.status, errText.slice(0, 500));
         return {
           success: false,
           status: 'FAILED',
           executionMode: 'LIVE_OAUTH',
-          errorMessage: `Postiz publish rejected (${res.status}): ${errText.slice(0, 180)}`,
+          errorMessage: res.status === 429
+            ? 'The platform asked us to slow down. We\'ll try again shortly.'
+            : 'The platform rejected this post. Check the connected account and retry.',
           needsReconciliation: res.status >= 500,
+          // A rate limit is a refusal: nothing was posted.
+          retryable: res.status === 429,
+          errorCode: `HTTP_${res.status}`,
         };
       }
 
@@ -160,7 +189,7 @@ export async function dispatchSocialPublish(params: {
       if (!externalPostId) {
         return {
           success: false, status: 'FAILED', executionMode: 'LIVE_OAUTH', needsReconciliation: true,
-          errorMessage: 'Provider response did not identify the post. Verify its status before retrying.',
+          errorMessage: 'We could not confirm this post went out. Check the platform before retrying.',
         };
       }
       return {
@@ -170,11 +199,12 @@ export async function dispatchSocialPublish(params: {
         externalPostId,
       };
     } catch (err) {
+      console.warn('Postiz publish request failed', err instanceof Error ? err.message : String(err));
       return {
         success: false,
         status: 'FAILED',
         executionMode: 'LIVE_OAUTH',
-        errorMessage: err instanceof Error ? err.message : 'External publishing network error',
+        errorMessage: 'Could not reach the platform. We\'ll try again.',
         needsReconciliation: true,
       };
     }
@@ -183,7 +213,7 @@ export async function dispatchSocialPublish(params: {
   if (process.env['NODE_ENV'] === 'production') {
     return {
       success: false, status: 'FAILED', executionMode: 'LIVE_OAUTH',
-      errorMessage: 'Live publishing requires a configured provider and linked account.',
+      errorMessage: 'Posting isn\'t available yet. Contact support.',
     };
   }
 

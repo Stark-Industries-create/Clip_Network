@@ -23,6 +23,8 @@ interface AuthContextValue {
   user: SaasUser | null;
   workspace: SaasWorkspace | null;
   workspaceRole: string | null;
+  /** What the signed-in person's role allows beyond reading, e.g. 'clip.review', 'clip.edit'. */
+  permissions: string[];
   plans: PlanDef[];
   devVerificationToken: string | null;
   theme: 'dark' | 'light';
@@ -33,6 +35,8 @@ interface AuthContextValue {
     user: SaasUser;
     workspace: SaasWorkspace;
     devVerificationToken?: string;
+    accountDeletionCancelled?: boolean;
+    newWorkspaceCreated?: boolean;
   }) => Promise<void>;
   refreshSession: () => Promise<void>;
   logout: () => Promise<void>;
@@ -46,6 +50,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<SaasUser | null>(null);
   const [workspace, setWorkspace] = useState<SaasWorkspace | null>(null);
   const [workspaceRole, setWorkspaceRole] = useState<string | null>(null);
+  const [permissions, setPermissions] = useState<string[]>([]);
   const [plans, setPlans] = useState<PlanDef[]>([]);
   const [devVerificationToken, setDevVerificationToken] = useState<string | null>(null);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
@@ -80,23 +85,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
+  /** Loads the signed-in user. Returns false only when the server could not be reached or failed. */
   const hydrateMe = useCallback(async (authToken: string) => {
     const res = await apiRequest<{
       user: SaasUser;
       workspace: SaasWorkspace;
       workspaceRole: string;
+      permissions?: string[];
     }>('/api/v1/auth/me', { token: authToken });
     if (!res.ok || !res.json.data) {
+      // Only the server rejecting the session signs the user out. A network error or a restart during a
+      // deploy (status 0 or 5xx) keeps the session so the app can recover once the API is back.
+      if (res.status !== 401 && res.status !== 403) return false;
       if (typeof window !== 'undefined') localStorage.removeItem(TOKEN_STORAGE_KEY);
       setToken(null);
       setUser(null);
       setWorkspace(null);
       setWorkspaceRole(null);
-      return;
+      setPermissions([]);
+      return true;
     }
     setUser(res.json.data.user);
     setWorkspace(res.json.data.workspace);
     setWorkspaceRole(res.json.data.workspaceRole);
+    setPermissions(res.json.data.permissions ?? []);
+    return true;
   }, []);
 
   useEffect(() => {
@@ -110,7 +123,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         typeof window !== 'undefined' ? localStorage.getItem(TOKEN_STORAGE_KEY) : null;
       if (savedToken) {
         if (active) setToken(savedToken);
-        await hydrateMe(savedToken);
+        // While the API is unreachable, keep the loading screen and retry instead of signing out.
+        for (let delay = 2_000; active && !(await hydrateMe(savedToken)); delay = Math.min(delay * 2, 30_000)) {
+          await new Promise((resolve) => setTimeout(resolve, delay));
+        }
       }
       if (active) setBooting(false);
     }
@@ -126,6 +142,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user: SaasUser;
       workspace: SaasWorkspace;
       devVerificationToken?: string;
+      accountDeletionCancelled?: boolean;
+      newWorkspaceCreated?: boolean;
     }) => {
       if (typeof window !== 'undefined') {
         localStorage.setItem(TOKEN_STORAGE_KEY, payload.token);
@@ -137,8 +155,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setDevVerificationToken(payload.devVerificationToken);
       }
       await hydrateMe(payload.token);
+      if (payload.accountDeletionCancelled) notify('Welcome back. Signing in cancelled the deletion of your account.', 'success');
+      if (payload.newWorkspaceCreated) notify('You were not in any workspace any more, so we made you a new, empty one.', 'info');
     },
-    [hydrateMe],
+    [hydrateMe, notify],
   );
 
   const refreshSession = useCallback(async () => {
@@ -167,6 +187,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         workspace,
         workspaceRole,
+        permissions,
         plans,
         devVerificationToken,
         theme,

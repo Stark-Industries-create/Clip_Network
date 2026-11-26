@@ -3,12 +3,13 @@ import type { PrismaClient } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import { SAAS_PLANS } from '@clip-network/shared';
 import { generateOpaqueToken, hashPassword, sha256Hex } from '../auth.js';
+import { cancelAccountDeletion, ensureOwnWorkspace } from '../services/data-deletion.js';
 
 type Deps = {
   logAudit: (action: string, entityType: string, entityId: string, details: unknown, workspaceId?: string, userId?: string) => Promise<void>;
   trackConversion: (eventName: string, workspaceId?: string, metadata?: unknown) => Promise<void>;
   slugifyWorkspace: (name: string) => string;
-  allowRequest: (key: string) => boolean;
+  allowRequest: (key: string) => Promise<boolean>;
 };
 
 const PROVIDER = 'google-login';
@@ -55,7 +56,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
   app.get('/api/v1/auth/google/status', async () => ({ success: true, data: { enabled: Boolean(getGoogleLoginConfig()) } }));
 
   app.post('/api/v1/auth/google/start', async (request, reply) => {
-    if (!deps.allowRequest(`google-start:${request.ip}`)) return reply.code(429).send({ success: false, error: 'Too many attempts. Wait a minute.' });
+    if (!(await deps.allowRequest(`google-start:${request.ip}`))) return reply.code(429).send({ success: false, error: 'Too many attempts. Wait a minute.' });
     const config = getGoogleLoginConfig();
     if (!config) return reply.code(503).send({ success: false, error: 'Google sign-in is not set up yet.' });
     const state = generateOpaqueToken();
@@ -76,7 +77,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
   });
 
   app.post('/api/v1/auth/google/complete', async (request, reply) => {
-    if (!deps.allowRequest(`google-complete:${request.ip}`)) return reply.code(429).send({ success: false, error: 'Too many attempts. Wait a minute.' });
+    if (!(await deps.allowRequest(`google-complete:${request.ip}`))) return reply.code(429).send({ success: false, error: 'Too many attempts. Wait a minute.' });
     const config = getGoogleLoginConfig();
     if (!config) return reply.code(503).send({ success: false, error: 'Google sign-in is not set up yet.' });
     const { state, code } = (request.body ?? {}) as { state?: unknown; code?: unknown };
@@ -109,13 +110,24 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
     if (existing) {
       if (existing.status !== 'ACTIVE') return reply.code(403).send({ success: false, error: 'This account has been suspended. Contact support.' });
       // Google has verified this address, so an unverified password account becomes verified too.
-      const user = existing.emailVerifiedAt ? existing : await prisma.user.update({
-        where: { id: existing.id }, data: { emailVerifiedAt: new Date(), emailVerificationToken: null }, include: withWorkspaces,
-      });
+      // Whoever registered it unverified may not own the mailbox: discard their password and sessions
+      // so a pre-registered account cannot be used to watch the real owner's account.
+      const user = existing.emailVerifiedAt ? existing : (await prisma.$transaction([
+        prisma.session.deleteMany({ where: { userId: existing.id } }),
+        prisma.user.update({
+          where: { id: existing.id },
+          data: { emailVerifiedAt: new Date(), emailVerificationToken: null, passwordHash: hashPassword(generateOpaqueToken(32)) },
+          include: withWorkspaces,
+        }),
+      ]))[1];
       await prisma.session.create({ data: { userId: user.id, ...sessionData } });
-      const workspace = user.memberships[0]?.workspace ?? null;
+      // Signing in again during the grace period keeps an account that was going to be deleted.
+      const accountDeletionCancelled = await cancelAccountDeletion(prisma, user.id);
+      if (accountDeletionCancelled) await deps.logAudit('ACCOUNT_DELETION_CANCELLED', 'User', user.id, { by: 'sign-in' }, undefined, user.id);
+      const freshWorkspace = await ensureOwnWorkspace(prisma, user, deps.logAudit);
+      const workspace = freshWorkspace ?? user.memberships[0]?.workspace ?? null;
       await deps.logAudit('USER_LOGGED_IN', 'User', user.id, { method: 'GOOGLE' }, workspace?.id, user.id);
-      return { success: true, data: { token: sessionToken, created: false, user: {
+      return { success: true, data: { token: sessionToken, created: false, accountDeletionCancelled, newWorkspaceCreated: Boolean(freshWorkspace), user: {
         id: user.id, email: user.email, name: user.name, systemRole: user.systemRole, emailVerified: true,
         onboardingCompleted: user.onboardingCompleted, onboardingStep: user.onboardingStep,
       }, workspace } };

@@ -49,7 +49,9 @@ export function directAuthUrl(provider: DirectProvider, config: Config, state: s
   const url = new URL(provider === 'facebook' ? `https://www.facebook.com/${META_VERSION}/dialog/oauth` : entry.auth);
   url.search = new URLSearchParams({
     [provider === 'tiktok' ? 'client_key' : 'client_id']: config.clientId,
-    redirect_uri: config.redirectUri, response_type: 'code', state, scope: entry.scopes,
+    redirect_uri: config.redirectUri, response_type: 'code', state,
+    // Direct posting needs `video.publish`, which TikTok grants only to audited apps.
+    scope: provider === 'tiktok' && isTikTokDirectPostEnabled() ? `${entry.scopes},video.publish` : entry.scopes,
     ...(provider === 'youtube' ? { access_type: 'offline', prompt: 'consent' } : {}),
     ...(pkce(provider) ? { code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' } : {}),
     ...(provider === 'instagram' ? { enable_fb_login: '0', force_authentication: '1' } : {}),
@@ -159,6 +161,42 @@ export async function exchangeDirectCode(provider: DirectProvider, config: Confi
   }
 }
 
+/**
+ * The account's current name, handle and photo, read with its own (refreshed) credential. Used to keep
+ * connected accounts up to date without reconnecting.
+ */
+export async function fetchDirectProfile(credential: DirectCredential): Promise<{ name: string; handle: string; avatarUrl: string | null }> {
+  const headers = bearer(credential.accessToken);
+  switch (credential.provider) {
+    case 'instagram': {
+      const p = await providerRequest<{ username: string; name?: string; profile_picture_url?: string }>(`${instagramGraph}/${META_VERSION}/me?fields=username,name,profile_picture_url`, { headers });
+      return { name: p.name || p.username, handle: `@${p.username}`, avatarUrl: safeImageUrl(p.profile_picture_url) };
+    }
+    case 'facebook': {
+      // A Page credential reads the Page itself.
+      const p = await providerRequest<{ id: string; name: string; picture?: { data?: { url?: string } } }>(`${facebookGraph}/${META_VERSION}/me?fields=id,name,picture{url}`, { headers });
+      return { name: p.name, handle: p.id, avatarUrl: safeImageUrl(p.picture?.data?.url) };
+    }
+    case 'youtube': {
+      type Thumbs = { default?: { url?: string }; medium?: { url?: string } };
+      const r = await providerRequest<{ items?: { id: string; snippet: { title: string; customUrl?: string; thumbnails?: Thumbs } }[] }>('https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true', { headers });
+      const channel = r.items?.find((item) => item.id === credential.id) ?? r.items?.[0];
+      if (!channel) throw new Error('Channel not found');
+      return { name: channel.snippet.title, handle: channel.snippet.customUrl || channel.id,
+        avatarUrl: safeImageUrl(channel.snippet.thumbnails?.medium?.url || channel.snippet.thumbnails?.default?.url) };
+    }
+    case 'tiktok': {
+      const r = await providerRequest<{ data: { user: { open_id: string; display_name: string; avatar_url?: string } } }>('https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url', { headers });
+      const { open_id: id, display_name: name, avatar_url: avatar } = r.data.user;
+      return { name: name || id, handle: name || id, avatarUrl: safeImageUrl(avatar) };
+    }
+    case 'x': {
+      const r = await providerRequest<{ data: { name: string; username: string; profile_image_url?: string } }>('https://api.x.com/2/users/me?user.fields=profile_image_url', { headers });
+      return { name: r.data.name, handle: `@${r.data.username}`, avatarUrl: safeImageUrl(r.data.profile_image_url?.replace(/_normal(\.\w+)$/, '_200x200$1')) };
+    }
+  }
+}
+
 /** Accepts only an https image URL without credentials, for showing profile photos. */
 export function safeImageUrl(raw: string | null | undefined): string | null {
   if (!raw || raw.length > 2000) return null;
@@ -179,4 +217,9 @@ export function readDirectCredential(encrypted: string | null): DirectCredential
   if (!isDirectProvider(value.provider) || typeof value.accessToken !== 'string' || !value.accessToken ||
     !/^[\w.-]{1,200}$/.test(value.id)) throw new Error('Invalid direct social credential');
   return value;
+}
+
+/** True once the platform admin says TikTok approved the app's Content Posting audit (`TIKTOK_DIRECT_POST=yes`). */
+export function isTikTokDirectPostEnabled() {
+  return process.env['TIKTOK_DIRECT_POST']?.trim().toLowerCase() === 'yes';
 }

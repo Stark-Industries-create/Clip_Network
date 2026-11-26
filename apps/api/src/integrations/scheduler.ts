@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
+import { logSafeError } from '../engines/distribution/pipeline.js';
 
 export interface ParsedFeedVideo {
   externalVideoId: string;
@@ -7,6 +8,8 @@ export interface ParsedFeedVideo {
   publishedAt: Date;
   streamStatus?: 'LIVE' | 'FINALIZING' | 'REPLAY';
   thumbnailUrl?: string | null;
+  /** Length in seconds, when the platform listing reports it. */
+  durationSec?: number;
 }
 
 /** Parses usable entries from a public YouTube Atom feed in feed order. */
@@ -65,12 +68,15 @@ export async function tryFetchYouTubeChannelVideos(channelUrl: string): Promise<
 /**
  * Starts a safe, non-overlapping background channel monitor interval.
  * Disabled automatically when NODE_ENV === 'test' or CHANNEL_MONITOR_INTERVAL_MS === '0'.
+ * `onTickDone` (the worker heartbeat) runs after every tick, even when some workspaces failed: one
+ * broken tenant must not make the whole worker look stopped. The heartbeat itself writes to the
+ * database first, so a worker that cannot reach it still goes stale and is restarted.
  */
 export function startBackgroundMonitorScheduler(
   prisma: PrismaClient,
   onTickWorkspace: (workspaceId: string) => Promise<void>,
   syncConnector?: () => Promise<void>,
-  onSuccessfulTick?: () => Promise<void>,
+  onTickDone?: (summary: { failedWorkspaces: number }) => Promise<void>,
 ): () => Promise<void> {
   if (process.env['NODE_ENV'] === 'test') return async () => {};
   const intervalMs = Number(process.env['CHANNEL_MONITOR_INTERVAL_MS'] ?? 300_000);
@@ -79,18 +85,17 @@ export function startBackgroundMonitorScheduler(
   let activeTick: Promise<void> | undefined;
   let stopping = false;
   const tick = async () => {
-    let successful = true;
+    let failedWorkspaces = 0;
     try {
       if (syncConnector) {
         try {
           await syncConnector();
         } catch (error) {
-          successful = false;
-          console.error('Source connector sync failed', error instanceof Error ? error.name : 'UnknownError');
+          console.error('Source connector sync failed', logSafeError(error));
         }
       }
       const workspaces = await prisma.workspace.findMany({
-        where: { OR: [{ creators: { some: { autoMonitorEnabled: true } } }, { publishPosts: { some: { status: 'SUBMITTED' } } }] },
+        where: { deletionScheduledAt: null, OR: [{ creators: { some: { autoMonitorEnabled: true } } }, { publishPosts: { some: { status: 'SUBMITTED' } } }] },
         select: { id: true },
       });
       // Listing channels is network-bound, so a few workspaces are scanned at once.
@@ -101,15 +106,19 @@ export function startBackgroundMonitorScheduler(
           try {
             await onTickWorkspace(ws.id);
           } catch (error) {
-            successful = false;
-            console.error('Workspace monitor failed', ws.id, error instanceof Error ? error.name : 'UnknownError');
+            failedWorkspaces++;
+            console.error('Workspace monitor failed', ws.id, logSafeError(error));
           }
         }
       }));
-      if (stopping) return;
-      if (successful && !stopping) await onSuccessfulTick?.();
     } catch (error) {
-      console.error('Channel monitor tick failed', error instanceof Error ? error.name : 'UnknownError');
+      console.error('Channel monitor tick failed', logSafeError(error));
+    }
+    if (stopping) return;
+    try {
+      await onTickDone?.({ failedWorkspaces });
+    } catch (error) {
+      console.error('Worker heartbeat failed', logSafeError(error));
     }
   };
   const launch = () => {
@@ -118,7 +127,7 @@ export function startBackgroundMonitorScheduler(
     }
   };
   const timer = setInterval(launch, Math.max(30_000, intervalMs));
-  if (syncConnector || onSuccessfulTick) launch();
+  if (syncConnector || onTickDone) launch();
 
   return async () => {
     stopping = true;

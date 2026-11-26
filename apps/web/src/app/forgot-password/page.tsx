@@ -13,17 +13,28 @@ export default function ForgotPasswordPage() {
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [devToken, setDevToken] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    setError(null);
     const res = await apiRequest<{ message: string; devResetToken?: string }>(
       '/api/v1/auth/forgot-password',
       { method: 'POST', body: { email } },
     );
     setBusy(false);
+    if (!res.ok) {
+      setError(
+        res.status === 429
+          ? 'Too many tries. Wait a few minutes, then try again.'
+          : 'We couldn’t send the reset email. Check the address and your connection, then try again.',
+      );
+      return;
+    }
     setSubmitted(true);
-    if (res.ok && res.json.data?.devResetToken) {
+    // Only present when the server runs in development/test mode.
+    if (res.json.data?.devResetToken) {
       setDevToken(res.json.data.devResetToken);
     }
   }
@@ -36,23 +47,23 @@ export default function ForgotPasswordPage() {
           <div className="space-y-1">
             <h1 className="font-display text-xl font-semibold">Reset your password</h1>
             <p className="text-xs text-muted-foreground">
-              Enter your email address. If an account exists, a reset token will be issued.
+              Enter your email address and we&apos;ll email you a reset link.
             </p>
           </div>
 
           {submitted ? (
             <div className="space-y-4">
               <div className="rounded border border-border bg-background p-3 text-xs text-muted-foreground">
-                If an account matches <strong className="text-foreground">{email}</strong>, a
-                password reset link has been dispatched.
+                If an account matches <strong className="text-foreground">{email}</strong>, we&apos;ve
+                sent a reset link. Check your inbox and spam folder.
               </div>
               {devToken && (
                 <div className="rounded border border-primary/50 bg-primary/5 p-3 space-y-2 text-xs">
-                  <div className="font-mono text-[11px] text-primary">DEV RESET TOKEN</div>
+                  <div className="font-mono text-[11px] text-primary">Test mode: reset code</div>
                   <code className="block break-all font-mono text-[11px]">{devToken}</code>
                   <Button size="sm" className="w-full" asChild>
                     <Link href={`/reset-password?token=${encodeURIComponent(devToken)}`}>
-                      Proceed to Reset Password
+                      Continue to reset password
                     </Link>
                   </Button>
                 </div>
@@ -63,6 +74,11 @@ export default function ForgotPasswordPage() {
             </div>
           ) : (
             <form onSubmit={onSubmit} className="space-y-3">
+              {error && (
+                <div className="rounded border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                  {error}
+                </div>
+              )}
               <div className="space-y-1">
                 <Label htmlFor="fp-email">Email</Label>
                 <Input
@@ -74,7 +90,8 @@ export default function ForgotPasswordPage() {
                 />
               </div>
               <Button type="submit" className="w-full" disabled={busy}>
-                {busy ? 'Requesting...' : 'Send Reset Instructions'}
+                {busy ? 'Sending…' : 'Email me a reset link'}
+
               </Button>
             </form>
           )}

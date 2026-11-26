@@ -14,11 +14,15 @@ export default function ApiKeysPage() {
   const [keys, setKeys] = useState<ApiKeyItem[]>([]);
   const [name, setName] = useState('');
   const [createdKey, setCreatedKey] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [revoking, setRevoking] = useState<string | null>(null);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
 
   const load = useCallback(async () => {
     if (!token) return;
     const res = await apiRequest<ApiKeyItem[]>('/api/v1/api-keys', { token });
     if (res.ok && res.json.data) setKeys(res.json.data);
+    setLoadState(res.ok && res.json.data ? 'ready' : 'error');
   }, [token]);
 
   useEffect(() => {
@@ -27,7 +31,8 @@ export default function ApiKeysPage() {
 
   async function onCreate(e: React.FormEvent) {
     e.preventDefault();
-    if (!token || !name.trim()) return;
+    if (!token || !name.trim() || busy) return;
+    setBusy(true);
     const res = await apiRequest<{ rawKey: string }>('/api/v1/api-keys', {
       method: 'POST',
       token,
@@ -41,19 +46,26 @@ export default function ApiKeysPage() {
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not create API key.', 'error');
     }
+    setBusy(false);
   }
 
   async function revoke(id: string) {
-    if (!token) return;
-    await apiRequest(`/api/v1/api-keys/${id}/revoke`, { method: 'POST', token });
-    await load();
-    notify('API key revoked.', 'info');
+    if (!token || revoking) return;
+    setRevoking(id);
+    const res = await apiRequest(`/api/v1/api-keys/${id}/revoke`, { method: 'POST', token });
+    if (res.ok) {
+      await load();
+      notify('API key revoked.', 'info');
+    } else {
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not revoke the key. Try again.', 'error');
+    }
+    setRevoking(null);
   }
 
   return (
     <AppShell
       title="API Keys"
-      subtitle="Authenticate external clipping workers and webhooks via X-Api-Key."
+      subtitle="For developers: let your own tools and scripts use Clip Network with an X-Api-Key header."
       breadcrumb="SETTINGS / API KEYS"
     >
       <div className="grid gap-6 lg:grid-cols-12">
@@ -64,8 +76,8 @@ export default function ApiKeysPage() {
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
-            <Button type="submit">
-              <KeyRound className="mr-1.5 h-3.5 w-3.5" /> Generate Key
+            <Button type="submit" disabled={busy}>
+              <KeyRound className="mr-1.5 h-3.5 w-3.5" /> {busy ? 'Generating…' : 'Generate Key'}
             </Button>
           </form>
 
@@ -90,8 +102,16 @@ export default function ApiKeysPage() {
             </div>
           )}
 
+          {loadState === 'error' && (
+            <div role="alert" className="flex items-center gap-3 text-sm">
+              <span>Could not load your API keys.</span>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+            </div>
+          )}
           <div className="divide-y divide-border border-t border-border">
-            {keys.length === 0 ? (
+            {keys.length === 0 ? loadState === 'loading' ? (
+              <p role="status" className="py-6 text-xs text-muted-foreground">Loading API keys…</p>
+            ) : loadState === 'ready' && (
               <p className="py-6 text-xs text-muted-foreground">No API keys created yet.</p>
             ) : (
               keys.map((k) => (
@@ -103,7 +123,13 @@ export default function ApiKeysPage() {
                   {k.revokedAt ? (
                     <Badge variant="outline">Revoked</Badge>
                   ) : (
-                    <Button size="sm" variant="ghost" onClick={() => revoke(k.id)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Revoke ${k.name}`}
+                      disabled={revoking !== null}
+                      onClick={() => revoke(k.id)}
+                    >
                       <Trash2 className="h-3.5 w-3.5 text-destructive" />
                     </Button>
                   )}

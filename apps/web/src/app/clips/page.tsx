@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { Grid2x2, List, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,18 +12,36 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type ClipJob } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { RecordingClipGrid } from '@/components/clips/RecordingClipGrid';
 
+// useSearchParams needs a Suspense boundary for the static build.
 export default function ClipLibraryPage() {
+  return <Suspense fallback={null}><ClipLibrary /></Suspense>;
+}
+
+function ClipLibrary() {
   const { token } = useAuth();
   const [clips, setClips] = useState<ClipJob[]>([]);
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  // `?recording=<id>` (from the Livestreams page) shows only the clips made from that recording.
+  const recording = useSearchParams().get('recording');
 
   const load = useCallback(async () => {
     if (!token) return;
-    const res = await apiRequest<ClipJob[]>('/api/v1/clips', { token });
-    if (res.ok && res.json.data) setClips(res.json.data);
+    try {
+      const res = await apiRequest<ClipJob[]>('/api/v1/clips', { token });
+      if (res.ok && res.json.data) {
+        setClips(res.json.data);
+        setLoadState('ready');
+      } else {
+        setLoadState('error');
+      }
+    } catch {
+      setLoadState('error');
+    }
   }, [token]);
 
   useEffect(() => {
@@ -35,6 +54,10 @@ export default function ClipLibraryPage() {
       !q ||
       c.title.toLowerCase().includes(q) ||
       (c.creator?.displayName ?? '').toLowerCase().includes(q);
+    if (recording && c.sourceVideo?.id !== recording) return false;
+    // Archived clips only show under their own filter.
+    if (statusFilter === 'ARCHIVED') return matchSearch && Boolean(c.archivedAt);
+    if (c.archivedAt) return false;
     const matchStatus = statusFilter === 'ALL' || c.approvalStatus === statusFilter;
     return matchSearch && matchStatus;
   });
@@ -42,15 +65,21 @@ export default function ClipLibraryPage() {
   return (
     <AppShell
       title="Clip Library"
-      subtitle="Browse, filter, and open generated vertical shorts in the Review Studio."
+      subtitle="Browse your clips and open one to review it."
       breadcrumb="OPERATIONS / CLIP LIBRARY"
       actions={
         <Button size="sm" asChild>
-          <Link href="/clips/new"><Plus className="mr-1.5 h-3.5 w-3.5" /> Ingest Clip</Link>
+          <Link href="/clips/new"><Plus className="mr-1.5 h-3.5 w-3.5" /> New clip</Link>
         </Button>
       }
     >
       <div className="space-y-5">
+        {recording && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>Showing clips from one recording{filtered[0]?.sourceVideo ? `: ${filtered[0].sourceVideo.title}` : ''}.</span>
+            <Link href="/clips" className="underline">Show all clips</Link>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="relative w-full sm:w-72">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
@@ -64,7 +93,7 @@ export default function ClipLibraryPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {['ALL', 'AWAITING_APPROVAL', 'APPROVED', 'REJECTED', 'DISQUALIFIED'].map((st) => (
+            {['ALL', 'AWAITING_APPROVAL', 'DRAFT', 'APPROVED', 'REJECTED', 'DISQUALIFIED', 'ARCHIVED'].map((st) => (
               <Button
                 key={st}
                 size="sm"
@@ -72,7 +101,7 @@ export default function ClipLibraryPage() {
                 onClick={() => setStatusFilter(st)}
                 className="h-8 text-[11px]"
               >
-                {st.replace('_', ' ')}
+                {st === 'ALL' ? 'All' : humanize(st)}
               </Button>
             ))}
             <div className="flex rounded-md border border-border overflow-hidden">
@@ -96,12 +125,26 @@ export default function ClipLibraryPage() {
           </div>
         </div>
 
-        {filtered.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border p-12 text-center space-y-3">
-            <p className="text-sm font-medium">No clips found</p>
-            <p className="text-xs text-muted-foreground">Ingest a stream moment to populate your library.</p>
-            <Button size="sm" asChild><Link href="/clips/new">Ingest First Clip</Link></Button>
+        {loadState === 'error' && (
+          <div role="alert" className="flex items-center gap-3 text-sm">
+            <span>Could not load your clips.</span>
+            <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
           </div>
+        )}
+        {filtered.length === 0 ? loadState === 'loading' ? (
+          <p role="status" className="text-sm text-muted-foreground">Loading clips…</p>
+        ) : loadState === 'ready' && (clips.length > 0 ? (
+          <div className="rounded-lg border border-dashed border-border p-12 text-center">
+            <p className="text-sm font-medium">No clips match this filter</p>
+          </div>
+        ) : (
+          <div className="rounded-lg border border-dashed border-border p-12 text-center space-y-3">
+            <p className="text-sm font-medium">No clips yet</p>
+            <p className="text-xs text-muted-foreground">Make your first clip from a stream.</p>
+            <Button size="sm" asChild><Link href="/clips/new">Make a clip</Link></Button>
+          </div>
+        )) : recording ? (
+          <RecordingClipGrid clips={filtered} onChanged={load} />
         ) : view === 'grid' ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {filtered.map((c) => (
@@ -111,7 +154,7 @@ export default function ClipLibraryPage() {
                 className="group rounded-lg border border-border bg-card overflow-hidden hover:border-primary/60 transition-colors flex flex-col justify-between"
               >
                 <div className="relative aspect-video border-b border-border bg-muted">
-                  <Thumbnail src={c.sourceVideo?.thumbnailUrl} className="h-full w-full rounded-none" />
+                  <Thumbnail src={c.thumbnailUrl ?? c.sourceVideo?.thumbnailUrl} className="h-full w-full rounded-none" />
                   <span className="absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white">
                     {Math.round(c.durationSec)}s
                   </span>
@@ -129,7 +172,7 @@ export default function ClipLibraryPage() {
                       {c.complianceScore}/100
                     </Badge>
                     <Badge variant="outline" className="font-mono text-[10px]">
-                      {humanize(c.approvalStatus)}
+                      {c.archivedAt ? 'Archived' : humanize(c.approvalStatus)}
                     </Badge>
                   </div>
                 </div>
@@ -144,9 +187,9 @@ export default function ClipLibraryPage() {
                   <th className="p-3.5">Clip Title</th>
                   <th className="p-3.5">Creator</th>
                   <th className="p-3.5">Duration</th>
-                  <th className="p-3.5">Compliance</th>
+                  <th className="p-3.5">Brand check</th>
                   <th className="p-3.5">Approval</th>
-                  <th className="p-3.5">Execution</th>
+                  <th className="p-3.5">Progress</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -154,14 +197,14 @@ export default function ClipLibraryPage() {
                   <tr key={c.id} className="hover:bg-secondary/30">
                     <td className="p-3.5 font-medium">
                       <Link href={`/clips/${c.id}`} className="flex items-center gap-3 hover:text-primary hover:underline">
-                        <Thumbnail src={c.sourceVideo?.thumbnailUrl} className="h-9 w-16" />
+                        <Thumbnail src={c.thumbnailUrl ?? c.sourceVideo?.thumbnailUrl} className="h-9 w-16" />
                         <span className="line-clamp-2">{c.title}</span>
                       </Link>
                     </td>
                     <td className="p-3.5 text-muted-foreground">{c.creator?.displayName ?? '—'}</td>
-                    <td className="p-3.5 font-mono">{c.durationSec}s</td>
+                    <td className="p-3.5 font-mono">{c.durationSec.toFixed(1)}s</td>
                     <td className="p-3.5 font-mono">{c.complianceScore}/100</td>
-                    <td className="p-3.5"><Badge variant="outline">{humanize(c.approvalStatus)}</Badge></td>
+                    <td className="p-3.5"><Badge variant="outline">{c.archivedAt ? 'Archived' : humanize(c.approvalStatus)}</Badge></td>
                     <td className="p-3.5 font-mono text-muted-foreground">{humanize(c.executionStatus)}</td>
                   </tr>
                 ))}

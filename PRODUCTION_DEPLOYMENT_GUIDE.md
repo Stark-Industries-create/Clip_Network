@@ -1,27 +1,39 @@
 # Clip Network — Production Deployment Guide
 
-**Status**: `SANDBOX VERIFIED` (Production Docker Compose with PostgreSQL 16, Redis 7, MinIO S3, API, and Web ready; staging/prod cutover awaits operator secrets & domain)
+The production stack is PostgreSQL 16, the API, the worker, the web app and nginx, run with Docker
+Compose behind Caddy on one VPS. Media (uploaded sources and rendered clips) is stored in Cloudflare R2.
+See [STATUS.md](STATUS.md) for what is built and verified.
 
 ## Quick start on a single VPS (Ubuntu, 4 vCPU / 16 GB recommended)
 
-Everything runs on one domain: Caddy on the host terminates HTTPS and forwards `/clip-network-media/*`
-(stored clips) to MinIO and everything else to nginx, which serves the web app and the API under `/api`.
+The app runs on one domain: Caddy on the host terminates HTTPS and forwards everything to nginx, which
+serves the web app and the API under `/api`. Browsers upload and play media straight from R2 with
+presigned URLs; Caddy only proxies the media links handed to social platforms (see
+[File storage](#file-storage-cloudflare-r2)).
 
 1. **DNS.** Create an `A` record for your app domain (for example `app.example.com`) pointing at the
    VPS's IPv4 address. Wait until `dig +short app.example.com` returns that address.
+   **R2.** Create the bucket, its API token and its CORS rule as described in
+   [File storage](#file-storage-cloudflare-r2).
 2. **Code on the server.** Push this repository to GitHub, then on the VPS:
    ```sh
    git clone https://github.com/Stark-Industries-create/Clip_Network.git /opt/clip-network
    cd /opt/clip-network
    ```
 3. **Set up and start** (installs Docker, Caddy and the firewall, generates secrets into
-   `.env.production`, gets the HTTPS certificate, builds and starts the stack, schedules nightly
-   database backups):
+   `.env.production`, creates the non-root `deploy` user, gets the HTTPS certificate, builds and
+   starts the stack, schedules nightly backups). Pass the public half of the GitHub Actions deploy
+   key (see below) so the `deploy` user accepts it:
    ```sh
-   sudo bash deploy/setup-vps.sh app.example.com you@example.com
+   sudo DEPLOY_SSH_PUBKEY="$(cat clipnetwork_deploy.pub)" \
+     R2_ACCOUNT_ID=... R2_BUCKET=clip-network-media R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... \
+     bash deploy/setup-vps.sh app.example.com you@example.com
    ```
-   Back up `.env.production` somewhere safe. Losing `ENCRYPTION_MASTER_KEY` makes saved integration
-   keys and connected social accounts unreadable.
+   Without the `R2_*` values it writes `.env.production` with placeholders and stops before starting
+   the stack; fill in the `S3_*` lines and run it again.
+   Back up `.env.production` somewhere safe (a password manager, not the same disk). Losing
+   `ENCRYPTION_MASTER_KEY` makes saved integration keys and connected social accounts unreadable, and
+   the nightly backups deliberately do not include this file.
 4. **Admin account.** Register at `https://app.example.com/register`, then:
    ```sh
    docker compose -f docker-compose.prod.yml --env-file .env.production exec api node apps/api/dist/provision-admin.js you@example.com
@@ -29,24 +41,39 @@ Everything runs on one domain: Caddy on the host terminates HTTPS and forwards `
 5. **Integrations.** In the app, open Control Center > Integrations and add Stripe (then "Test key and
    create plan prices" and "Create webhook"), Resend, and each platform's OAuth keys. Register
    `https://app.example.com/social-accounts` and `https://app.example.com/auth/google` as redirect URIs.
-6. **Updates.** `sudo bash deploy/deploy.sh` backs up the database, pulls, rebuilds and restarts.
-   Migrations run when the API starts.
+6. **Updates.** As the deploy user, `bash deploy/deploy.sh` backs up the database, pulls, builds new
+   images, applies migrations and restarts. See [Deploys and rollback](#deploys-and-rollback).
+
+### Deploy user
+
+Deploys, rollbacks and backups run as `deploy` (override with `DEPLOY_USER=...` when running
+`setup-vps.sh`), never as root. `setup-vps.sh` creates it, adds it to the `docker` group, makes it the
+owner of the repository and `.env.production`, and installs the backup cron job for it. Membership of
+the `docker` group is root-equivalent on the host, so keep its SSH key for deploys only. Run commands
+as it with `sudo -iu deploy`, for example `sudo -iu deploy bash /opt/clip-network/deploy/deploy.sh`.
 
 ### Automatic deploys (GitHub Actions)
 
 Every push to `main` runs **CI** (`.github/workflows/ci.yml`): typecheck, tests, production builds, a
-gitleaks scan of the full history, and Docker builds of the api, worker and web images. When CI passes
-on `main`, **Deploy** (`.github/workflows/deploy.yml`) SSHes to the VPS, fast-forwards to exactly the
-tested commit and runs `deploy/deploy.sh` (database backup, rebuild, restart, health check).
+gitleaks scan of the full history, Docker builds of the api, worker and web images, and a migrations
+job that applies every Prisma migration to an empty PostgreSQL 16, fails if `schema.postgresql.prisma`
+has changes no migration covers, and fails if `schema.prisma` and `schema.postgresql.prisma` differ in
+anything but the datasource provider. When CI passes on `main`, **Deploy**
+(`.github/workflows/deploy.yml`) SSHes to the VPS as the deploy user, fast-forwards to exactly the
+tested commit and runs `deploy/deploy.sh` (database backup, build, migrate, restart, health check,
+automatic rollback on failure).
 
 One-time setup:
 1. On your computer, create a deploy key: `ssh-keygen -t ed25519 -f clipnetwork_deploy -N ""`.
-2. On the VPS, authorize it: append `clipnetwork_deploy.pub` to `/root/.ssh/authorized_keys`.
+2. On the VPS, authorize it for the deploy user: pass it as `DEPLOY_SSH_PUBKEY` to `setup-vps.sh`
+   (step 3 above), or append `clipnetwork_deploy.pub` to `/home/deploy/.ssh/authorized_keys`.
+   Do not authorize it for root.
 3. In GitHub, Settings > Secrets and variables > Actions, add secrets:
    - `VPS_HOST`: the server IP
    - `VPS_SSH_KEY`: the contents of the private key file `clipnetwork_deploy`
    - `VPS_KNOWN_HOSTS`: the output of `ssh-keyscan -t ed25519 <server IP>`
-   and the variable `APP_URL` (for example `https://app.example.com`) for the post-deploy check.
+   and the variables `VPS_USER` = `deploy` (required; the workflow refuses an empty value or `root`)
+   and `APP_URL` (for example `https://app.example.com`) for the post-deploy check.
 4. Optional: Settings > Environments > `production` > Required reviewers, to approve each deploy.
 
 Until the secrets exist, Deploy reports "not configured" and does nothing. Run it by hand from the
@@ -56,24 +83,153 @@ The API trusts exactly two proxies (`TRUST_PROXY_HOPS=2`: Caddy, then nginx) so 
 apply per visitor. Change it if you add or remove a proxy in front of the API.
 
 ## Production Stack (`docker-compose.prod.yml`)
-- **Database**: PostgreSQL 16 (`postgres:16-alpine`) with persistent named volume `postgres_data` and `pg_isready` healthcheck.
-- **Cache / Queue**: Redis 7 (`redis:7-alpine`) with AOF persistence and `redis-cli ping` healthcheck.
-- **Object Storage**: MinIO (`minio/minio`) or managed AWS S3 / Cloudflare R2 via `S3_*` env vars.
-- **API**: Multi-stage non-root `Dockerfile.api` on port `4100` with `/api/health` readiness probe.
-- **Web**: Multi-stage non-root `Dockerfile.web` on port `3100` depending on healthy API.
+
+Every third-party image is pinned to an exact release, so a redeploy never pulls a new version
+silently. Bump these deliberately and redeploy:
+
+| Service | Image | Notes |
+| --- | --- | --- |
+| postgres | `postgres:16.16-alpine` | Volume `postgres_data`, `pg_isready` healthcheck. |
+| nginx | `nginx:1.30.8-alpine` | Routes `/api` to the API and the rest to the web app. Its config is a template: the R2 origin is filled into the CSP at start. |
+| api, worker, web | built locally as `clip-network-{api,worker,web}:latest` | The previous build is kept as `:previous` for rollback. |
+
+There is no Redis: nothing uses it (work is queued in PostgreSQL rows that workers claim atomically).
+
+- **API image** (`Dockerfile.api`): production dependencies only, the Prisma client generated for
+  PostgreSQL, the Prisma CLI for `migrate deploy`, FFmpeg, OpenSSL and fonts; non-root user.
+- **Worker image** (`inference` target): the API image plus Python (yt-dlp, OpenCV), whisper.cpp and
+  checksum-verified models.
+- **Web image** (`Dockerfile.web`): Next.js standalone server (traced dependencies only), non-root,
+  with a healthcheck.
+
+### File storage (Cloudflare R2)
+
+Media lives in one private R2 bucket. R2 charges for storage and requests but not for egress, which
+matters here: browsers play clips, and Instagram, TikTok and Facebook download each one to publish it.
+
+1. **Bucket.** Cloudflare dashboard > R2 > Create bucket (for example `clip-network-media`). Keep
+   public access off; the app hands out presigned URLs that expire.
+2. **API token.** R2 > Manage API tokens > Create API token: permission "Object Read & Write",
+   limited to that bucket. Note the access key ID, the secret access key and your account ID.
+3. **CORS rule** (browsers upload sources and play clips straight from R2). Bucket > Settings >
+   CORS policy:
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://app.example.com"],
+       "AllowedMethods": ["GET", "HEAD", "PUT"],
+       "AllowedHeaders": ["content-type", "content-length"],
+       "ExposeHeaders": ["etag"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+4. **Settings** in `.env.production` (`setup-vps.sh` fills them from the `R2_*` values):
+   `S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com`, `S3_BUCKET`, `S3_REGION=auto`,
+   `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`.
+
+**Media links for platforms.** Presigned URLs only work on the R2 API host
+(`*.r2.cloudflarestorage.com`), and some platforms (TikTok's pull upload in particular) only accept
+media from a domain you verified with them. With `S3_PUBLIC_ENDPOINT` set to the app's own URL (the
+default), the links handed to platforms use your domain: Caddy proxies `/<bucket>/*` to R2 and sends
+the R2 host, so the signatures stay valid. Those downloads pass through the VPS; leave
+`S3_PUBLIC_ENDPOINT` empty to hand out direct R2 links instead. Browsers always use R2 directly.
+
+Upload URLs sign the declared file size, so a browser can upload exactly the file it announced and
+nothing larger. To rotate the token, create a new one, update the two `S3_*` key values and redeploy.
+
+### nginx limits and headers
+
+- `client_max_body_size 2m`: the API only takes JSON. Source uploads go from the browser straight to
+  R2 with presigned URLs, not through nginx.
+- Rate limits per visitor: 20 requests/s (burst 40) on `/api/`, and 10 POSTs/min (burst 10) on
+  `/api/v1/auth/` (login, registration, password reset). Excess requests get `429`.
+- Security headers: `Content-Security-Policy` (same-origin scripts and styles; API calls to the app
+  and uploads to the R2 endpoint; YouTube and Twitch embeds; no framing; `'unsafe-inline'` scripts
+  because Next.js inlines its bootstrap), `Permissions-Policy` (camera, microphone, geolocation,
+  payment, USB off), HSTS, `X-Frame-Options`, `X-Content-Type-Options` and `Referrer-Policy`.
+  `apps/web/next.config.ts` sets the same headers so they also apply without nginx. Both take the
+  storage origin from `S3_ENDPOINT` (nginx at container start, the web app at build time through
+  `NEXT_PUBLIC_CSP_CONNECT_SRC`), so changing storage needs a redeploy, which rebuilds the web image.
+
+### Upgrading an existing install (MinIO to R2)
+
+Servers set up before the move to R2 keep their media in the `minio_data` volume. `deploy.sh` refuses
+to deploy until `S3_ENDPOINT` points at R2, so the app never starts against an empty bucket.
+
+1. Create the R2 bucket, token and CORS rule ([File storage](#file-storage-cloudflare-r2)).
+2. As the deploy user, copy the media and switch `.env.production` to R2:
+   ```sh
+   R2_ACCOUNT_ID=... R2_BUCKET=clip-network-media R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... \
+     bash scripts/migrate-minio-to-r2.sh
+   ```
+   It starts a temporary MinIO on the old volume, copies every object with rclone (same keys, so the
+   database needs no change), checks that all of them arrived, saves a copy of `.env.production` and
+   rewrites its `S3_*` lines. It is safe to run again; only missing files are sent.
+3. `sudo bash deploy/setup-vps.sh <domain> <email>` once: it keeps your secrets and points Caddy's
+   media route at R2. It also creates the `deploy` user if this server predates it.
+4. Deploy as the deploy user (`bash deploy/deploy.sh`) and set the GitHub variable `VPS_USER=deploy`.
+   The old MinIO and Redis containers are removed (`--remove-orphans`); their volumes are not.
+5. Once clips play and publish from R2, delete the old volumes: `docker volume ls`, then
+   `docker volume rm <project>_minio_data` (and `<project>_redis_data` if present).
 
 ## Environment Cutover Steps
-1. Copy `.env.example` to `.env.production` on the deployment host and load production secrets there. Use a Stripe live secret key, the signing secret for the live webhook endpoint, and live price IDs for all paid plans. Configure Resend with a verified sender, S3 credentials, and at least one publishing provider. Use either `POSTIZ_API_KEY` with connected destinations or production OAuth credentials for a direct social provider.
-2. Point `S3_ENDPOINT` to an HTTPS origin reachable by the API, browsers, and the publishing provider. Create the private bucket and allow the application origin to perform signed PUT and GET requests. Configure the TLS edge on the host to forward web and API traffic to `127.0.0.1:8080`.
-   - A fresh PostgreSQL database gets the checked-in baseline automatically during API startup. For an existing database, back up and verify it matches the baseline before using `prisma migrate resolve --applied 20261123000000_baseline --schema=prisma/schema.postgresql.prisma`.
+1. `setup-vps.sh` writes `.env.production` from `deploy/env.production.example`. Add production secrets there or in Control Center > Integrations. Use a Stripe live secret key, the signing secret for the live webhook endpoint, and live price IDs for all paid plans. Configure Resend with a verified sender and at least one publishing provider: production OAuth credentials for a direct social provider, or `POSTIZ_API_KEY` with connected destinations.
+2. Storage is Cloudflare R2 ([File storage](#file-storage-cloudflare-r2)): a private bucket, a bucket-scoped token, and a CORS rule for `PUBLIC_APP_URL`. Caddy forwards web and API traffic to nginx on `127.0.0.1:8080`, and platform media links (`S3_PUBLIC_ENDPOINT`) to R2.
+   - A fresh PostgreSQL database gets every checked-in migration on the first deploy. For an existing database, back up and verify it matches the baseline before using `prisma migrate resolve --applied 20261123000000_baseline --schema=prisma/schema.postgresql.prisma`.
    - Review existing `SUPER_ADMIN` accounts and revoke roles and sessions for any account whose ownership you cannot establish.
-3. Launch stack: `docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build`.
-4. Place TLS-terminating reverse proxy (Nginx / Caddy / Cloudflare) in front of `:3100` (app) and `:4100` (API).
+3. Launch: `setup-vps.sh` starts the stack; later releases go through `deploy/deploy.sh`.
 
-## Rollback Strategy
-- Tag every production Docker image by Git SHA (`clip-network-api:<sha>`, `clip-network-web:<sha>`).
-- Use additive-only Prisma migrations; before applying schema changes, run `pg_dump` snapshot to object storage.
-- On regression, re-pin Compose image tags to the previous SHA and run `docker compose up -d`.
+## Deploys and rollback
+
+`deploy/deploy.sh` (run as the deploy user, or by the GitHub Actions deploy):
+
+1. Dumps the database to `backups/postgres/` (database only, no off-site copy, to keep deploys fast).
+2. Pulls (unless `--no-pull`), then tags the running images `clip-network-{api,worker,web}:latest`
+   as `:previous`.
+3. Builds the new images while the old containers keep serving. A failed build puts the previous
+   tags back and leaves everything running.
+4. Runs `prisma migrate deploy` in a one-off container of the new API image. If it fails, the
+   previous images are restored and the running containers are not touched; check
+   `prisma migrate status`, fix the migration (or `prisma migrate resolve`) and restore the
+   pre-deploy dump with `scripts/restore-postgres.sh` if the database was left half-migrated.
+5. Restarts on the new images and waits up to 5 minutes for `/api/readyz`. If the API does not become
+   ready, it restores the previous images and restarts on them.
+6. Removes only untagged images, so `:previous` survives for a manual rollback.
+
+To roll back by hand later: `bash deploy/rollback.sh`. It points `:latest` at `:previous`
+(keeping the bad build as `:rolled-back`), restarts and waits for readiness. Database migrations are
+not undone, so keep migrations additive (add columns and tables; drop them in a later release once no
+running version uses them). To undo a migration, restore the pre-deploy dump.
+
+## Backups
+
+`scripts/backup-postgres.sh` runs nightly at 03:30 as the deploy user (log:
+`/var/log/clip-network-backup.log`). Each run:
+
+- dumps PostgreSQL to `backups/postgres/clipnetwork_<UTC time>.sql.gz` and verifies it (valid gzip,
+  not empty, contains tables and pg_dump's completion marker) before keeping it; local dumps older
+  than `BACKUP_RETENTION_DAYS` (default 14) are deleted;
+- copies the dump off the server when configured in `.env.production`: `BACKUP_RCLONE_REMOTE` (an
+  `rclone` remote, configured with `rclone config` as the deploy user) and/or
+  `BACKUP_RESTIC_REPOSITORY` with `BACKUP_RESTIC_PASSWORD_FILE`. Cron starts the script with an
+  empty environment, so either use a restic repository that reuses the rclone configuration
+  (`rclone:<remote>:<path>`) or add the storage provider's credentials (for example
+  `AWS_ACCESS_KEY_ID=...`) to the job in `/etc/cron.d/clip-network-backup`. restic keeps 14
+  daily, 8 weekly and 6 monthly snapshots. Install `rclone` or `restic` first; the script fails if a
+  target is set but its tool is missing. Without an off-site target, backups live only on the VPS.
+- copies the R2 media bucket to `<BACKUP_RCLONE_REMOTE>/media/<bucket>/` when `BACKUP_RCLONE_REMOTE`
+  is set (`BACKUP_MEDIA=false` to skip). Only new and changed files are sent, and files deleted in
+  R2 stay in the copy. Media goes straight from R2 to the remote, never onto the VPS disk. R2 keeps a
+  single copy of each object and has no undelete, so this copy is your protection against deleting
+  media by mistake; use a different provider or account than the R2 one.
+
+Credentials are never printed: the R2 source for rclone is defined through environment variables for
+that one command. `.env.production` is not backed up by the script: keep your own copy in a password
+manager, since a restored database is useless without its `ENCRYPTION_MASTER_KEY`.
+
+Restore a database dump with `scripts/restore-postgres.sh backups/postgres/<file>.sql.gz`, and media
+with `rclone copy <remote>/media/<bucket>/ <r2-remote>:<bucket>`.
 
 
 ## Provision a platform admin
@@ -106,6 +262,14 @@ Post engagement is read from each destination platform 24 and 72 hours after pub
 Each recording's stored cost records which path ran (`transcriptSource`, `rankedBy`), local and hosted transcription seconds, and LLM tokens.
 
 The worker runs `WORKER_CONCURRENCY` task slots (default 2) and can be scaled out by running more worker processes against the same database; every task claims its row atomically. Workspaces take turns (least recently served first), and each plan sets how many jobs a workspace may run at once, its longest recording, and its recorded hours per month. Recordings over a limit are skipped with the reason shown beside them.
+
+**Splitting work across workers (`WORKER_QUEUES`).** Each worker takes the work in its queues, comma separated: `publish` (posting), `render` (clip and new-version renders), `analysis` (finding moments in recordings), `metrics` (views and likes snapshots) and `upkeep` (channel discovery, campaign checks, notifications, giving up stuck renders). Empty means all of them, which is what a single worker should use. To add render capacity, keep one main worker with `WORKER_QUEUES=publish,analysis,metrics,upkeep` (or leave it empty) and start render-only workers:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production --profile render-workers up -d --scale worker-render=2
+```
+
+`worker-render` uses the worker image with `WORKER_QUEUES=render` and `RENDER_WORKER_CONCURRENCY` slots (default 1; size `RENDER_WORKER_MEM_LIMIT` and `RENDER_WORKER_CPUS` to the host). Render workers can also run on another host with the same `DATABASE_URL` and storage settings. Exactly one running worker must include `upkeep`, and at least one must include each of the other queues, or that work waits. A worker started with an unknown queue name stops at once and says which names are valid.
 
 Split-screen uses a creator's saved crop when present. Otherwise the worker samples the clip and uses a facecam crop only when it finds a stable location. If detection is uncertain, the renderer preserves the full scene. The worker transcribes the rendered audio for final captions. Review Studio retries for automated clips queue on the same worker. A worker outside Compose can set `CLIP_FINAL_CAPTION_MODEL` and `FACECAM_YUNET_MODEL` to local models. Set both `YOUTUBE_WHISPER_CLI` and `YOUTUBE_WHISPER_VAD_MODEL` to use whisper-cli with voice activity detection, or use an FFmpeg build with the Whisper filter.
 
@@ -141,6 +305,12 @@ Create provider apps and register `PUBLIC_APP_URL/social-accounts` as the exact 
 Provider reviews and app permissions apply before public onboarding. Existing Postiz-linked destinations can continue to use their existing adapter. New Facebook, Instagram, YouTube, and TikTok connections from Social Accounts use direct OAuth.
 
 For a live test with the local Docker Compose file, supply S3 settings and set `LOCAL_RECONCILE_INTERVAL_MS=30000` so the API checks submitted posts. The production worker handles these checks in staging and production.
+
+### Error monitoring
+
+Set `ERROR_MONITOR_DSN` (or enter it in Admin > Integrations > Error monitoring) to a Sentry or GlitchTip DSN. The API reports unexpected server errors with their route, the worker reports failed background passes and crashes, and the web app's error pages report browser crashes through `POST /api/v1/client-errors` (no sign-in, 20 reports per 10 minutes per caller). Before anything is sent, email addresses, IP addresses, tokens, keys, passwords, URL query strings and long numbers are removed; people appear only as a salted hash of their user id, and request bodies, headers and cookies are never sent. The same error is sent at most once a minute per process, and at most 30 errors a minute. Set `APP_RELEASE` to the deployed commit to group errors by release. Without a DSN nothing is sent.
+
+- Facebook Reels scheduled more than 20 minutes ahead on a directly connected Page are uploaded up to 2 hours early with Facebook's own publish time, so they go live even if the worker is down then. Moving one on the calendar changes the time on Facebook; cancelling deletes the unpublished Reel.
 
 ### Startup and health checks
 

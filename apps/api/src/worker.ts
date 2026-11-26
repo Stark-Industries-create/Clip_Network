@@ -3,22 +3,31 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PrismaClient } from '@prisma/client';
 import { startBackgroundMonitorScheduler } from './integrations/scheduler.js';
-import { scanWorkspaceChannels } from './services/channel-monitor.js';
+import { scanWorkspaceChannels } from './engines/editing/channel-monitor.js';
 
 import { getSourceConnectorConfig, syncSourceConnectorSubscriptions } from './integrations/source-connector.js';
 import { getHostedTranscriptionConfig } from './integrations/hosted-transcription.js';
 import { getHighlightLlmConfig } from './integrations/llm-highlights.js';
 import { getS3StorageConfig } from './integrations/storage.js';
-import { reconcileSubmittedPosts } from './services/publish-clip.js';
-import { createRecordingAnalyzer } from './services/recording-analysis.js';
-import { discoverRecordings } from './services/recording-sources.js';
-import { startWorkerPool } from './services/worker-pool.js';
-import { checkYouTubeSourceTools } from './services/youtube-source.js';
+import { reconcileSubmittedPosts } from './engines/distribution/publish-clip.js';
+import { createRecordingAnalyzer } from './engines/editing/recording-analysis.js';
+import { failExhaustedRenders } from './engines/editing/render-clip.js';
+import { failExhaustedVersionRenders } from './engines/editing/clip-versions.js';
+import { discoverRecordings } from './engines/editing/recording-sources.js';
+import { parseWorkerQueues, SHUTDOWN_DEADLINE_MS, startWorkerPool, sweepStaleTempDirs } from './services/worker-pool.js';
+import { autoApproveClips, logSafeError, recordWorkerHeartbeat, resumePlanHolds } from './engines/distribution/pipeline.js';
+import { checkYouTubeSourceTools } from './engines/editing/youtube-source.js';
+import { ensureDefaultCampaigns, runCampaignEngine } from './engines/campaign/service.js';
+import { pruneEngineEvents } from './engines/events.js';
+import { runNotificationPass } from './services/notifications.js';
+import { runDeletionPass } from './services/data-deletion.js';
+import { installProcessErrorHandlers, reportError } from './services/error-monitor.js';
 
 import { assertProductionConfig } from './production-config.js';
 import { loadPlatformSettings, refreshPlatformSettings } from './platform-settings.js';
 
 assertProductionConfig('worker');
+installProcessErrorHandlers('worker');
 const prisma = new PrismaClient();
 // Integration credentials saved by a super admin (social logins, email) override the environment.
 await loadPlatformSettings(prisma);
@@ -33,6 +42,10 @@ const asr = getHostedTranscriptionConfig();
 // Optional LLM ranking of viral moments; the rule-based ranking is used without it.
 const llm = getHighlightLlmConfig();
 const concurrency = Math.min(32, Math.max(1, Number(process.env['WORKER_CONCURRENCY'] ?? 2) || 2));
+// Which work this process takes; empty means all (one worker does everything, as before).
+const queues = parseWorkerQueues(process.env['WORKER_QUEUES']);
+const upkeep = queues.has('upkeep');
+const takesTasks = ['publish', 'render', 'analysis', 'metrics'].some((queue) => queues.has(queue as never));
 if (automationEnabled && !storage) throw new Error('Source automation requires S3 storage');
 if (connector && !automationEnabled) throw new Error('Enable source automation before configuring a connector');
 if ((whisperModel || asr) && !automationEnabled) throw new Error('Recording analysis requires source automation');
@@ -42,11 +55,78 @@ const analyzer = whisperModel || asr ? createRecordingAnalyzer({ modelPath: whis
 
 const log = (event: Record<string, unknown>) =>
   console.log(JSON.stringify({ level: 'info', service: '@clip-network/worker', ...event }));
-log({ event: 'WORKER_STARTED', intervalMs: Number(process.env['CHANNEL_MONITOR_INTERVAL_MS'] ?? 300_000), concurrency, analyzer: !!analyzer,
+// Work directories left behind by a worker that was killed mid-render or mid-analysis.
+const swept = await sweepStaleTempDirs();
+if (swept) log({ event: 'STALE_TMP_SWEPT', removed: swept });
+
+log({ event: 'WORKER_STARTED', intervalMs: Number(process.env['CHANNEL_MONITOR_INTERVAL_MS'] ?? 300_000), concurrency, queues: [...queues], analyzer: !!analyzer,
   localWhisper: !!whisperModel, hostedTranscription: !!asr, llmRanking: !!llm });
 
-// Discovery is cheap (listings only), so it runs for every workspace on an interval.
-const stopDiscovery = startBackgroundMonitorScheduler(prisma, async (workspaceId) => {
+// Analysis, rendering and publishing run in a fair, plan-limited pool. Run more worker processes to scale out.
+const pool = automationEnabled && storage && takesTasks
+  ? startWorkerPool({ prisma, storage, analyzer, queues, concurrency, log, onHeartbeat: (activeTasks) => heartbeat(activeTasks) })
+  : undefined;
+
+/** Liveness for the container health check (file) and for users (database), with the real number of running tasks. */
+async function heartbeat(activeTasks?: number): Promise<void> {
+  const active = activeTasks ?? pool?.activeTasks() ?? 0;
+  // The database row comes first and the file only after it: a worker that cannot reach the database
+  // does no useful work, so its health check must go stale and let Docker restart it.
+  try {
+    // Lets the app tell users when clipping is stopped rather than just slow.
+    await recordWorkerHeartbeat(prisma, active);
+  } catch (error) {
+    console.error('Worker heartbeat could not be recorded', logSafeError(error));
+    return;
+  }
+  await writeFile(join(tmpdir(), 'clip-network-worker-heartbeat'), String(Date.now()));
+}
+
+// Campaign engine: checks every finished clip against its campaigns within seconds. It runs whether or
+// not source automation is on, because manually made clips need a verdict too. Upkeep workers only.
+if (upkeep) {
+  const createdDefaults = await ensureDefaultCampaigns(prisma);
+  if (createdDefaults) log({ event: 'DEFAULT_CAMPAIGNS_CREATED', count: createdDefaults });
+}
+let campaignPass: Promise<unknown> | undefined;
+const campaignTimer = setInterval(() => {
+  if (!upkeep || campaignPass || shuttingDown) return;
+  campaignPass = runCampaignEngine(prisma, log)
+    .then((evaluated) => { if (evaluated) log({ event: 'CLIPS_EVALUATED', count: evaluated }); })
+    .catch((error) => { console.error('Campaign engine pass failed', logSafeError(error)); void reportError(error, 'worker', { where: 'campaign-engine' }); })
+    .finally(() => { campaignPass = undefined; });
+}, 5_000);
+// Notifications: clips waiting for review, failed clips and posts, plans nearly used up. In the app for
+// everyone who can act on them; emailed per each person's preferences.
+let notificationPass: Promise<unknown> | undefined;
+const notificationTimer = setInterval(() => {
+  if (!upkeep || notificationPass || shuttingDown) return;
+  notificationPass = runNotificationPass(prisma)
+    .then(({ created, emailed }) => { if (created || emailed) log({ event: 'NOTIFICATIONS', created, emailed }); })
+    .catch((error) => { console.error('Notification pass failed', logSafeError(error)); void reportError(error, 'worker', { where: 'notifications' }); })
+    .finally(() => { notificationPass = undefined; });
+}, 30_000);
+// Deletions whose grace period is over: upkeep workers, every ten minutes.
+let deletionPass: Promise<unknown> | undefined;
+const deletionTimer = setInterval(() => {
+  if (!upkeep || deletionPass || shuttingDown) return;
+  deletionPass = runDeletionPass(prisma, { storage, logAudit: auditFromWorker })
+    .then((result) => { if (result.workspaces || result.accounts || result.failed) log({ event: 'DELETIONS', ...result }); })
+    .catch((error) => { console.error('Deletion pass failed', logSafeError(error)); void reportError(error, 'worker', { where: 'data-deletion' }); })
+    .finally(() => { deletionPass = undefined; });
+}, 10 * 60_000);
+async function auditFromWorker(action: string, entityType: string, entityId: string, details: unknown, workspaceId?: string, userId?: string) {
+  await prisma.auditLog.create({ data: {
+    action, entityType, entityId, details: JSON.stringify(details ?? {}), ...(workspaceId ? { workspaceId } : {}), ...(userId ? { userId } : {}),
+  } }).catch((error) => console.error('Audit entry could not be written', logSafeError(error)));
+}
+const pruneTimer = setInterval(() => { if (upkeep) void pruneEngineEvents(prisma).catch(() => undefined); }, 6 * 3_600_000);
+pruneTimer.unref();
+
+// Discovery is cheap (listings only), so it runs for every workspace on an interval. Upkeep workers only;
+// the others still report that they are alive.
+const aliveTimer = upkeep ? undefined : setInterval(() => void heartbeat(), 60_000);
+const stopDiscovery = !upkeep ? async () => { if (aliveTimer) clearInterval(aliveTimer); } : startBackgroundMonitorScheduler(prisma, async (workspaceId) => {
   const result = await scanWorkspaceChannels({
     prisma,
     workspaceId,
@@ -54,20 +134,44 @@ const stopDiscovery = startBackgroundMonitorScheduler(prisma, async (workspaceId
     ...(analyzer ? { discoverReplays: discoverRecordings } : {}),
   });
   await reconcileSubmittedPosts(prisma, workspaceId);
+  const exhausted = await failExhaustedRenders(prisma, workspaceId) + await failExhaustedVersionRenders(prisma, workspaceId);
+  if (exhausted) log({ event: 'RENDERS_GIVEN_UP', workspaceId, count: exhausted });
+  // An upgrade, Stripe payment or new month may have made room for recordings a plan limit held back.
+  const resumed = await resumePlanHolds(prisma, workspaceId);
+  if (resumed) log({ event: 'PLAN_HOLDS_RESUMED', workspaceId, resumed });
+  // Autopilot: approve clips nobody reviewed in time; the publishing step then posts them.
+  const autoApproved = await autoApproveClips(prisma, workspaceId);
+  if (autoApproved.length) log({ event: 'CLIPS_AUTO_APPROVED', workspaceId, count: autoApproved.length });
   if (result) log({ event: 'WORKSPACE_SCAN_TICK', workspaceId, creatorsScanned: result.creatorsScanned, detected: result.detectedVideos.length });
 }, connector ? () => syncSourceConnectorSubscriptions(prisma, connector) : undefined,
-() => writeFile(join(tmpdir(), 'clip-network-worker-heartbeat'), String(Date.now())));
+async ({ failedWorkspaces }) => {
+  if (failedWorkspaces) log({ event: 'DISCOVERY_TICK_PARTIAL', failedWorkspaces });
+  await heartbeat();
+});
 
-// Analysis, rendering and publishing run in a fair, plan-limited pool. Run more worker processes to scale out.
-const stopPool = automationEnabled && storage
-  ? startWorkerPool({ prisma, storage, analyzer, concurrency, log })
-  : async () => {};
-
+let shuttingDown = false;
 async function shutdown(signal: string) {
-  log({ event: 'SHUTDOWN', signal });
-  await Promise.all([stopDiscovery(), stopPool()]);
-  await prisma.$disconnect();
+  if (shuttingDown) {
+    // A second signal means "stop now": running tasks' leases expire and another worker retries them.
+    log({ event: 'SHUTDOWN_FORCED', signal });
+    process.exit(1);
+  }
+  shuttingDown = true;
+  clearInterval(campaignTimer);
+  clearInterval(notificationTimer);
+  clearInterval(deletionTimer);
+  await campaignPass;
+  log({ event: 'SHUTDOWN', signal, activeTasks: pool?.activeTasks() ?? 0 });
+  let timer: NodeJS.Timeout | undefined;
+  const finished = await Promise.race([
+    Promise.all([stopDiscovery(), pool ? pool(SHUTDOWN_DEADLINE_MS) : true]).then(([, drained]) => drained),
+    new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), SHUTDOWN_DEADLINE_MS + 5_000); }),
+  ]);
+  clearTimeout(timer);
+  if (!finished) log({ event: 'SHUTDOWN_DEADLINE', deadlineMs: SHUTDOWN_DEADLINE_MS, activeTasks: pool?.activeTasks() ?? 0 });
+  await prisma.$disconnect().catch(() => undefined);
+  process.exit(0);
 }
 
-process.once('SIGINT', () => void shutdown('SIGINT'));
-process.once('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));

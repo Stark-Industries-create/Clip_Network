@@ -10,10 +10,10 @@ export default function SupportPage() {
   return (
     <AppShell
       title="Support & Help"
-      subtitle="Open workspace support tickets and access live engine API examples."
+      subtitle="Send us a question or report a problem. We reply by email."
       breadcrumb="WORKSPACE / SUPPORT"
     >
-      {token && <SupportAndDocsView token={token} onNotify={(m) => notify(m, 'success')} />}
+      {token && <SupportAndDocsView token={token} onNotify={(m) => notify(m, 'success')} onError={(m) => notify(m, 'error')} />}
     </AppShell>
   );
 }

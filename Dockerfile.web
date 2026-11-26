@@ -15,6 +15,11 @@ ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:4100
 ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
 ARG NEXT_PUBLIC_LEGAL_EMAIL=
 ENV NEXT_PUBLIC_LEGAL_EMAIL=$NEXT_PUBLIC_LEGAL_EMAIL
+# Extra origins the browser may call (e.g. external S3/R2 for uploads), space-separated; see next.config.ts.
+ARG NEXT_PUBLIC_CSP_CONNECT_SRC=
+ENV NEXT_PUBLIC_CSP_CONNECT_SRC=$NEXT_PUBLIC_CSP_CONNECT_SRC
+ENV NEXT_OUTPUT=standalone
+ENV NEXT_TELEMETRY_DISABLED=1
 COPY packages/shared ./packages/shared
 COPY apps/web ./apps/web
 RUN pnpm --filter @clip-network/shared build \
@@ -25,9 +30,14 @@ RUN addgroup -S app && adduser -S app -G app
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3100
-COPY --chown=app:app --from=builder /app ./
+ENV HOSTNAME=0.0.0.0
+ENV NEXT_TELEMETRY_DISABLED=1
+# Standalone output (next.config.ts): a traced server with only the node_modules it needs, laid out
+# like the monorepo. Static assets are not part of it and are copied next to the app.
+COPY --chown=app:app --from=builder /app/apps/web/.next/standalone ./
+COPY --chown=app:app --from=builder /app/apps/web/.next/static ./apps/web/.next/static
 USER app
 EXPOSE 3100
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=3 \
-  CMD wget -qO- http://localhost:3100/ || exit 1
-CMD ["./apps/web/node_modules/.bin/next", "start", "apps/web", "-p", "3100"]
+  CMD wget -qO- http://127.0.0.1:3100/ || exit 1
+CMD ["node", "apps/web/server.js"]

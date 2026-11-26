@@ -1,0 +1,234 @@
+'use client';
+
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import Link from 'next/link';
+import { AlertTriangle, Loader2, Lock } from 'lucide-react';
+import { useAuth } from '@/components/providers/AuthProvider';
+import { ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
+import { apiRequest } from '@/lib/saas-types';
+import { cn } from '@/lib/utils';
+
+type Stage = 'WAITING_FOR_STREAM' | 'QUEUED' | 'FINDING_MOMENTS' | 'RETRYING' | 'RENDERING' | 'HELD_BY_PLAN' | 'PAUSED';
+export type PipelineItem = {
+  videoId: string; title: string; thumbnailUrl: string | null;
+  creator: { id: string; displayName: string; avatarUrl: string | null };
+  stage: Stage; detail: string | null; since: string; nextAttemptAt: string | null;
+  clipsTotal: number; clipsFinished: number;
+};
+type PipelineStatus = { items: PipelineItem[]; working: number; held: number; workerOnline: boolean; workerSeenAt: string | null };
+
+/*
+ * One poller shared by every component on the page: every 8 seconds while something is being worked
+ * on, every minute otherwise, and never while the tab is hidden.
+ */
+let snapshot: PipelineStatus | null = null;
+const listeners = new Set<() => void>();
+let timer: ReturnType<typeof setTimeout> | undefined;
+let currentToken: string | null = null;
+
+async function poll() {
+  clearTimeout(timer);
+  if (!currentToken || !listeners.size) return;
+  if (document.visibilityState === 'visible') {
+    const res = await apiRequest<PipelineStatus>('/api/v1/pipeline/status', { token: currentToken }).catch(() => null);
+    if (res?.ok && res.json.data) {
+      snapshot = res.json.data;
+      listeners.forEach((notify) => notify());
+    }
+  }
+  if (listeners.size) timer = setTimeout(() => void poll(), snapshot?.working ? 8_000 : 60_000);
+}
+
+function subscribe(token: string | null) {
+  return (notify: () => void) => {
+    listeners.add(notify);
+    if (token !== currentToken) { currentToken = token; snapshot = null; }
+    if (listeners.size === 1) void poll();
+    const onVisible = () => { if (document.visibilityState === 'visible') void poll(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      listeners.delete(notify);
+      document.removeEventListener('visibilitychange', onVisible);
+      if (!listeners.size) clearTimeout(timer);
+    };
+  };
+}
+
+export function usePipelineStatus() {
+  const { token } = useAuth();
+  const subscribeWithToken = React.useMemo(() => subscribe(token), [token]);
+  return useSyncExternalStore(subscribeWithToken, () => snapshot, () => null);
+}
+
+function minutesSince(iso: string) {
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  return minutes < 1 ? 'just started' : minutes === 1 ? '1 min' : minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
+}
+
+/** Plain-language description of where a recording is. */
+export function describeStage(item: PipelineItem, workerOnline: boolean) {
+  switch (item.stage) {
+    case 'WAITING_FOR_STREAM': return 'Live now. Clipping starts when the stream ends.';
+    case 'QUEUED': return workerOnline ? 'Queued. Starting shortly.' : 'Clipping is briefly paused. It resumes on its own.';
+    case 'FINDING_MOMENTS': return `Finding the best moments (${minutesSince(item.since)})`;
+    case 'RETRYING': return item.detail ?? 'Hit a problem. Retrying automatically.';
+    case 'RENDERING': return `Making clips: ${item.clipsFinished} of ${item.clipsTotal} done`;
+    case 'HELD_BY_PLAN': return item.detail ?? 'Over this plan’s limit. Upgrade to continue.';
+    case 'PAUSED': return 'Auto clipping is off for this creator.';
+  }
+}
+
+const STEPS = ['Found', 'Finding moments', 'Making clips', 'Ready for review'] as const;
+function stepIndex(stage: Stage) {
+  if (stage === 'RENDERING') return 2;
+  if (stage === 'FINDING_MOMENTS') return 1;
+  return 0;
+}
+
+/** Found, Finding moments, Making clips, Ready for review, with the current step highlighted. */
+function Steps({ stage }: { stage: Stage }) {
+  const current = stepIndex(stage);
+  return (
+    <ol className="mt-2 flex items-center gap-1" aria-label="Progress">
+      {STEPS.map((label, index) => (
+        <li key={label} className="flex flex-1 flex-col gap-1" aria-current={index === current ? 'step' : undefined}>
+          <span className={cn('h-1 rounded-full', index < current ? 'bg-primary' : index === current ? 'bg-primary animate-pulse' : 'bg-muted')} />
+          <span className={cn('text-[10px]', index === current ? 'text-foreground' : 'text-muted-foreground')}>{label}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function ItemRow({ item, workerOnline }: { item: PipelineItem; workerOnline: boolean }) {
+  return (
+    <li className="flex gap-3 p-3">
+      <Link href={`/clips/new/video/${item.videoId}`} className="shrink-0">
+        <Thumbnail src={item.thumbnailUrl} className="h-12 w-20" />
+      </Link>
+      <div className="min-w-0 flex-1">
+        <Link href={`/clips/new/video/${item.videoId}`} className="line-clamp-1 text-xs font-medium hover:text-primary">{item.title}</Link>
+        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <ProfilePhoto src={item.creator.avatarUrl} name={item.creator.displayName} size={14} />
+          <span className="truncate">{item.creator.displayName}</span>
+        </div>
+        <p className={cn('mt-1 text-[11px]', item.stage === 'HELD_BY_PLAN' ? 'text-warning' : item.stage === 'RETRYING' ? 'text-destructive' : 'text-muted-foreground')}>
+          {describeStage(item, workerOnline)}
+          {item.stage === 'HELD_BY_PLAN' && <> <Link href="/settings/billing" className="underline">Upgrade</Link></>}
+        </p>
+        {item.stage !== 'HELD_BY_PLAN' && item.stage !== 'PAUSED' && <Steps stage={item.stage} />}
+      </div>
+    </li>
+  );
+}
+
+/** Everything between "found on the channel" and "ready for review", for the Approval Queue and Dashboard. */
+export function PipelineList({ className }: { className?: string }) {
+  const status = usePipelineStatus();
+  if (!status) return null;
+  const working = status.items.filter((item) => item.stage !== 'HELD_BY_PLAN' && item.stage !== 'PAUSED');
+  const held = status.items.filter((item) => item.stage === 'HELD_BY_PLAN');
+  if (!working.length && !held.length) return null;
+  return (
+    <section className={cn('rounded-lg border border-border bg-card', className)} aria-live="polite">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
+          {working.length > 0 && <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />}
+          {working.length ? `Making clips from ${working.length} ${working.length === 1 ? 'video' : 'videos'}` : 'Waiting on your plan'}
+        </h2>
+        <span className="text-[11px] text-muted-foreground">Clips appear in the Approval Queue as soon as they are ready.</span>
+      </div>
+      {!status.workerOnline && working.length > 0 && (
+        <p className="flex items-center gap-2 border-b border-border bg-warning/10 px-4 py-2 text-xs text-warning">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> The clipping engine is offline, so these are waiting. They continue as soon as it is back.
+        </p>
+      )}
+      {working.length > 0 && (
+        <ul className="divide-y divide-border">
+          {working.map((item) => <ItemRow key={item.videoId} item={item} workerOnline={status.workerOnline} />)}
+        </ul>
+      )}
+      {held.length > 0 && (
+        <details className="border-t border-border first:border-t-0" open={!working.length}>
+          <summary className="cursor-pointer px-4 py-2.5 text-xs text-muted-foreground">
+            <Lock className="mr-1.5 inline h-3 w-3" aria-hidden="true" />
+            {held.length} {held.length === 1 ? 'video is' : 'videos are'} over this plan’s limits. They continue automatically after an upgrade.
+          </summary>
+          <ul className="divide-y divide-border">
+            {held.map((item) => <ItemRow key={item.videoId} item={item} workerOnline={status.workerOnline} />)}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+/** Header pill: shows the engine is working, and tells the user when new clips are ready. */
+export function PipelineIndicator() {
+  const status = usePipelineStatus();
+  const { notify, token } = useAuth();
+  const [open, setOpen] = useState(false);
+  const previous = useRef<Map<string, Stage> | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+
+  // A recording that left the list just finished. Ask what happened: clips may be ready for review, or
+  // none were made (for example no moment matched the creator's rules), and the user should know which.
+  useEffect(() => {
+    if (!status) return;
+    const now = new Map(status.items.map((item) => [item.videoId, item.stage]));
+    const finished = previous.current
+      ? [...previous.current].filter(([id, stage]) => !now.has(id) && (stage === 'RENDERING' || stage === 'FINDING_MOMENTS')).map(([id]) => id)
+      : [];
+    previous.current = now;
+    if (!finished.length || !token) return;
+    void apiRequest<{ videoId: string; title: string; clipsReady: number; outcome: string; reason: string | null }[]>(
+      `/api/v1/pipeline/outcomes?ids=${finished.map(encodeURIComponent).join(',')}`, { token },
+    ).then((res) => {
+      for (const result of res.ok && res.json.data ? res.json.data : []) {
+        const title = result.title.length > 60 ? `${result.title.slice(0, 57)}…` : result.title;
+        if (result.outcome === 'CLIPS_READY') {
+          notify(`${result.clipsReady} new ${result.clipsReady === 1 ? 'clip' : 'clips'} from "${title}" ${result.clipsReady === 1 ? 'is' : 'are'} ready in the Approval Queue.`, 'success');
+        } else if (result.outcome === 'NO_CLIPS' || result.outcome === 'HELD_BY_PLAN') {
+          notify(`No clips from "${title}". ${result.reason ?? 'Nothing in it passed the creator’s rules.'}`, 'info');
+        }
+      }
+    }).catch(() => undefined);
+  }, [notify, status, token]);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => { if (!panel.current?.contains(event.target as Node)) setOpen(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', escape); };
+  }, [open]);
+
+  if (!status || (!status.working && !status.held)) return null;
+  const working = status.working;
+  const label = working
+    ? (status.workerOnline ? `Making clips · ${working}` : `Clipping paused · ${working}`)
+    : `${status.held} held by plan`;
+
+  return (
+    <div ref={panel} className="relative">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog"
+        className={cn('inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium',
+          working && status.workerOnline ? 'border-primary/50 bg-primary/10 text-foreground' : 'border-warning/50 bg-warning/10 text-warning')}>
+        {working && status.workerOnline
+          ? <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" aria-hidden="true" />
+          : working ? <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> : <Lock className="h-3.5 w-3.5" aria-hidden="true" />}
+        {label}
+      </button>
+      {open && (
+        <div role="dialog" aria-label="Clipping progress"
+          className="absolute right-0 z-40 mt-2 w-[min(24rem,calc(100vw-2rem))] max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-card shadow-lg">
+          <PipelineList className="rounded-none border-0" />
+          <div className="border-t border-border px-4 py-2 text-right">
+            <Link href="/approvals" className="text-xs text-primary hover:underline" onClick={() => setOpen(false)}>Open Approval Queue</Link>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

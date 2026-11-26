@@ -1,9 +1,12 @@
 'use client';
 
 import Link from 'next/link';
+import { useEffect } from 'react';
+import { reportClientError } from '@/lib/report-error';
 
 /** Shown when a page crashes, instead of a blank screen. */
-export default function PageError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
+export default function PageError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useEffect(() => { reportClientError(error); }, [error]);
   return (
     <main className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
       <div role="alert" className="max-w-sm text-center space-y-3">

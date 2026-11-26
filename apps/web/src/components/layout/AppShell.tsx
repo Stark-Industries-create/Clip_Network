@@ -28,9 +28,17 @@ import {
   Sun,
   Users,
   X,
+  CalendarDays,
+  Radio,
+  SlidersHorizontal,
+  Palette,
+  Music,
+  ChevronDown,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { PipelineIndicator } from '@/components/PipelineStatus';
+import { NotificationBell } from '@/components/NotificationBell';
 import { useAuth } from '@/components/providers/AuthProvider';
 
 interface AppShellProps {
@@ -45,7 +53,7 @@ interface AppShellProps {
 export function AppShell({
   title,
   subtitle,
-  breadcrumb,
+  breadcrumb: _breadcrumb,
   actions,
   requireSuperAdmin = false,
   children,
@@ -54,6 +62,8 @@ export function AppShell({
   const router = useRouter();
   const { booting, user, workspace, workspaceRole, theme, toggleTheme, logout } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Collapsible sidebar groups the person opened or closed; unset groups follow the current page.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     document.title = `${title} · Clip Network`;
@@ -91,39 +101,54 @@ export function AppShell({
     Math.round((workspace.clipsUsedThisPeriod / Math.max(1, workspace.monthlyClipLimit)) * 100),
   );
 
-  const sections = [
+  const isActive = (href: string) =>
+    pathname === href ||
+    (href !== '/dashboard' && href !== '/admin' && pathname.startsWith(href) &&
+      // "/clips" owns clip pages, but not the hand-cut page that has its own entry.
+      !(href === '/clips' && pathname.startsWith('/clips/new/manual')));
+
+  // Few everyday items, grouped by the workflow (find clips, review and post, keep them on brand); the
+  // rest sits under a closed "More" group so new people are not overwhelmed. It opens on its own when the
+  // current page is in it.
+  const sections: { label: string; collapsible?: boolean; items: { href: string; label: string; icon: typeof Users }[] }[] = [
     {
-      label: 'Operations',
+      label: 'Create',
       items: [
-        { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-        { href: '/clips/new', label: 'Ingest', icon: Plus },
-        { href: '/clips', label: 'Clip Library', icon: Film },
-        { href: '/approvals', label: 'Approval Queue', icon: CheckSquare },
-        { href: '/publishing', label: 'Publishing', icon: Send },
-      ],
-    },
-    {
-      label: 'Distribution',
-      items: [
+        { href: '/dashboard', label: 'Home', icon: LayoutDashboard },
         { href: '/creators', label: 'Creators', icon: Users },
-        { href: '/campaigns', label: 'Compliance Rules', icon: ShieldCheck },
-        { href: '/social-accounts', label: 'Social Accounts', icon: Link2 },
-        { href: '/routes', label: 'Routing Rules', icon: GitBranch },
+        { href: '/livestreams', label: 'Livestreams', icon: Radio },
+        { href: '/clips', label: 'Clips', icon: Film },
       ],
     },
     {
-      label: 'Observability',
+      label: 'Post',
       items: [
+        { href: '/approvals', label: 'Approvals', icon: CheckSquare },
+        { href: '/calendar', label: 'Calendar', icon: CalendarDays },
+        { href: '/social-accounts', label: 'Social accounts', icon: Link2 },
         { href: '/analytics', label: 'Analytics', icon: BarChart3 },
-        { href: '/activity', label: 'Executions', icon: Activity },
       ],
     },
     {
-      label: 'Workspace & Billing',
+      label: 'Brand',
       items: [
-        { href: '/settings/billing', label: 'Billing & Plans', icon: CreditCard },
-        { href: '/settings/usage', label: 'Usage & Quotas', icon: Gauge },
-        { href: '/settings/api-keys', label: 'API Keys', icon: KeyRound },
+        { href: '/settings/styles', label: 'Editing styles', icon: Palette },
+        { href: '/settings/media', label: 'Media library', icon: Music },
+      ],
+    },
+    {
+      label: 'More',
+      collapsible: true,
+      items: [
+        { href: '/clips/new/manual', label: 'Cut a clip by hand', icon: Plus },
+        { href: '/publishing', label: 'Publishing queue', icon: Send },
+        { href: '/routes', label: 'Posting rules', icon: GitBranch },
+        { href: '/campaigns', label: 'Campaigns', icon: ShieldCheck },
+        { href: '/settings/clips', label: 'Clip choice', icon: SlidersHorizontal },
+        { href: '/activity', label: 'Clip history', icon: Activity },
+        { href: '/settings/billing', label: 'Billing & plans', icon: CreditCard },
+        { href: '/settings/usage', label: 'Usage', icon: Gauge },
+        { href: '/settings/api-keys', label: 'API keys', icon: KeyRound },
         { href: '/settings/workspace', label: 'Settings', icon: Settings },
         { href: '/support', label: 'Support', icon: LifeBuoy },
         { href: '/docs', label: 'Documentation', icon: BookOpen },
@@ -133,6 +158,7 @@ export function AppShell({
       ? [
           {
             label: 'Platform Admin',
+            collapsible: true,
             items: [
               { href: '/admin', label: 'Control Center', icon: ShieldAlert },
               { href: '/admin/users', label: 'Users', icon: Users },
@@ -185,37 +211,46 @@ export function AppShell({
         </div>
 
         <nav className="space-y-4">
-          {sections.map((section) => (
+          {sections.map((section) => {
+            const groupActive = section.items.some((item) => isActive(item.href));
+            const open = !section.collapsible || openGroups[section.label] === true || (openGroups[section.label] === undefined && groupActive);
+            return (
             <div key={section.label} className="space-y-1">
-              <div className="px-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                {section.label}
-              </div>
-              {section.items.map((item) => {
+              {section.collapsible ? (
+                <button type="button" aria-expanded={open} onClick={() => setOpenGroups((prev) => ({ ...prev, [section.label]: !open }))}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1 text-[11px] font-medium text-muted-foreground/80 hover:text-foreground">
+                  {section.label}
+                  <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
+                </button>
+              ) : (
+                <div className="px-2.5 pb-0.5 text-[11px] font-medium text-muted-foreground/80">
+                  {section.label}
+                </div>
+              )}
+              {open && section.items.map((item) => {
                 const Icon = item.icon;
-                const active =
-                  pathname === item.href ||
-                  (item.href !== '/dashboard' &&
-                    item.href !== '/clips' &&
-                    item.href !== '/admin' &&
-                    pathname.startsWith(item.href));
+                const active = isActive(item.href);
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
                     onClick={() => setDrawerOpen(false)}
-                    className={`flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] transition-colors ${
+                    aria-current={active ? 'page' : undefined}
+                    className={`relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors ${
                       active
-                        ? 'bg-primary text-primary-foreground font-medium'
-                        : 'text-muted-foreground hover:bg-secondary/70 hover:text-foreground'
+                        ? 'bg-secondary font-medium text-foreground'
+                        : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
                     }`}
                   >
-                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    {active && <span aria-hidden className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-primary" />}
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-primary' : ''}`} />
                     <span className="truncate">{item.label}</span>
                   </Link>
                 );
               })}
             </div>
-          ))}
+            );
+          })}
         </nav>
       </div>
 
@@ -282,10 +317,8 @@ export function AppShell({
                 {drawerOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
               </Button>
               <div className="min-w-0">
-                {breadcrumb && (
-                  <div className="text-[11px] font-mono text-muted-foreground">{breadcrumb}</div>
-                )}
-                <h1 className="font-display text-lg sm:text-xl font-semibold tracking-tight truncate">
+                {/* No breadcrumbs: the short sidebar already says where you are. */}
+                <h1 className="font-display text-xl sm:text-2xl font-semibold tracking-tight truncate">
                   {title}
                 </h1>
                 {subtitle && (
@@ -293,10 +326,24 @@ export function AppShell({
                 )}
               </div>
             </div>
-            {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+            <div className="flex flex-wrap items-center gap-2">
+              <PipelineIndicator />
+              <NotificationBell />
+              {actions}
+            </div>
           </div>
         </header>
 
+        {workspace?.deletionScheduledAt && (
+          <div role="status" className="border-b border-destructive/40 bg-destructive/10 px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span>
+              This workspace will be deleted on{' '}
+              <strong>{new Date(workspace.deletionScheduledAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}</strong>.
+              Nothing new is made or posted until then.
+            </span>
+            <Link href="/settings/workspace" className="font-medium text-destructive hover:underline">Keep it →</Link>
+          </div>
+        )}
         {!user.emailVerified && (
           <div className="border-b border-border bg-secondary/50 px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-muted-foreground">

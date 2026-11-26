@@ -36,7 +36,8 @@ export function assertProductionConfig(service: Service, env = process.env) {
     requireValue('POSTIZ_API_KEY');
     if (value('POSTIZ_API_BASE_URL')) checkUrl('POSTIZ_API_BASE_URL', ['https:']);
   }
-  if (value('YOUTUBE_CLIENT_ID') && !['yes', 'no'].includes(value('YOUTUBE_MADE_FOR_KIDS'))) {
+  // Optional: YouTube uploads are declared "not made for kids" unless this says yes.
+  if (value('YOUTUBE_MADE_FOR_KIDS') && !['yes', 'no'].includes(value('YOUTUBE_MADE_FOR_KIDS'))) {
     invalid.push('YOUTUBE_MADE_FOR_KIDS');
   }
   if (service === 'api') {

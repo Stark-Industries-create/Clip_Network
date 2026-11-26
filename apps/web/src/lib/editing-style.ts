@@ -1,0 +1,113 @@
+/**
+ * Copied from packages/shared/src/editing-style.ts (the web app does not import the shared package); keep
+ * the two in step. Built-in styles themselves come from GET /api/v1/editing-styles.
+ */
+export const CAPTION_FONTS = ['DejaVu Sans', 'DejaVu Serif', 'DejaVu Sans Mono', 'Noto Sans', 'Noto Serif'] as const;
+export const CAPTION_POSITIONS = ['TOP', 'MIDDLE', 'BOTTOM'] as const;
+export const CAPTION_ANIMATIONS = ['KARAOKE', 'POP', 'BOUNCE', 'WORD_BY_WORD', 'SCALE', 'NONE'] as const;
+export const COLOR_PROFILES = ['NONE', 'NATURAL', 'VIVID', 'WARM', 'COOL', 'MONO', 'FILM'] as const;
+export const SFX_PROFILES = ['OFF', 'SUBTLE', 'PUNCHY'] as const;
+export const LUT_IDS = ['TEAL_ORANGE', 'GOLDEN_HOUR', 'BLEACH_BYPASS', 'FADED_MATTE', 'CROSS_PROCESS', 'NOIR'] as const;
+export type LutId = (typeof LUT_IDS)[number];
+export const TRANSITIONS = ['CUT', 'FADE', 'FADE_BLACK', 'FLASH', 'SLIDE', 'ZOOM'] as const;
+export type Transition = (typeof TRANSITIONS)[number];
+export const TRANSITION_LABELS: Record<Transition, string> = {
+  CUT: 'Straight cut', FADE: 'Cross-fade', FADE_BLACK: 'Dip to black', FLASH: 'Flash', SLIDE: 'Slide', ZOOM: 'Zoom',
+};
+export interface TemplateLook { hookTitle: boolean; lowerThird: boolean; endCard: string | null }
+export const NO_TEMPLATES: TemplateLook = { hookTitle: false, lowerThird: false, endCard: null };
+export const LUT_LABELS: Record<LutId, string> = {
+  TEAL_ORANGE: 'Teal and orange',
+  GOLDEN_HOUR: 'Golden hour',
+  BLEACH_BYPASS: 'Bleach bypass',
+  FADED_MATTE: 'Faded matte',
+  CROSS_PROCESS: 'Cross process',
+  NOIR: 'Noir',
+};
+
+export const PLAIN_STYLE_ID = 'plain';
+
+export const CAPTION_ANIMATION_LABELS: Record<(typeof CAPTION_ANIMATIONS)[number], string> = {
+  KARAOKE: 'Fill each word as it is spoken',
+  POP: 'Spoken word pops',
+  BOUNCE: 'Captions bounce in',
+  WORD_BY_WORD: 'Words appear as spoken',
+  SCALE: 'Captions grow in',
+  NONE: 'No animation',
+};
+export const CAPTION_POSITION_LABELS: Record<(typeof CAPTION_POSITIONS)[number], string> = { TOP: 'Top', MIDDLE: 'Middle', BOTTOM: 'Bottom' };
+export const COLOR_PROFILE_LABELS: Record<(typeof COLOR_PROFILES)[number], string> = {
+  NONE: 'Leave as recorded',
+  NATURAL: 'Auto exposure and contrast',
+  VIVID: 'Vivid',
+  WARM: 'Warm',
+  COOL: 'Cool',
+  MONO: 'Black and white',
+  FILM: 'Film look',
+};
+export const SFX_PROFILE_LABELS: Record<(typeof SFX_PROFILES)[number], string> = {
+  OFF: 'No sound effects',
+  SUBTLE: 'Quiet sound effects',
+  PUNCHY: 'Sound effects',
+};
+
+export interface CaptionLook {
+  enabled: boolean;
+  font: (typeof CAPTION_FONTS)[number];
+  sizePx: number;
+  bold: boolean;
+  textColor: string;
+  highlightColor: string;
+  outlineColor: string;
+  outlinePx: number;
+  shadowPx: number;
+  background: boolean;
+  backgroundColor: string;
+  backgroundOpacity: number;
+  position: (typeof CAPTION_POSITIONS)[number];
+  uppercase: boolean;
+  wordsPerLine: number;
+  lines: number;
+  animation: (typeof CAPTION_ANIMATIONS)[number];
+  keywordHighlight: boolean;
+  emoji: boolean;
+}
+
+export interface EditingStyleSpec {
+  captions: CaptionLook;
+  audio: {
+    denoise: boolean; voiceEq: boolean; compress: boolean; sfx: (typeof SFX_PROFILES)[number];
+    musicTrackId?: string | null; musicVolumeDb?: number; duckMusic?: boolean;
+  };
+  color: { profile: (typeof COLOR_PROFILES)[number]; intensity: number; lut?: LutId | null; lutStrength?: number };
+  motion: { punchIns: number; punchInZoomPct: number; removePauses?: boolean; transition?: Transition; broll?: number };
+  templates?: TemplateLook;
+}
+
+export interface EditingStyle {
+  id: string;
+  name: string;
+  description: string | null;
+  instructions?: string | null;
+  spec: EditingStyleSpec;
+  builtIn: boolean;
+}
+
+export interface EditingStyleList {
+  builtIn: EditingStyle[];
+  custom: EditingStyle[];
+  defaultStyleId: string | null;
+}
+
+/** One line describing a style's settings, for lists and the clip page. */
+export function summarizeStyle(spec: EditingStyleSpec) {
+  const parts = [
+    spec.captions.enabled ? `captions: ${CAPTION_ANIMATION_LABELS[spec.captions.animation].toLowerCase()}` : 'no captions',
+    COLOR_PROFILE_LABELS[spec.color.profile].toLowerCase(),
+    ...(spec.color.lut ? [`${LUT_LABELS[spec.color.lut].toLowerCase()} grade`] : []),
+    SFX_PROFILE_LABELS[spec.audio.sfx].toLowerCase(),
+    spec.motion.punchIns ? `up to ${spec.motion.punchIns} ${spec.motion.punchIns === 1 ? 'zoom' : 'zooms'}` : 'no zooms',
+  ];
+  const text = parts.join(', ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

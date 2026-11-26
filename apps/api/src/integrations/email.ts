@@ -4,7 +4,8 @@ export type EmailTemplateKind =
   | 'WORKSPACE_INVITE'
   | 'SUBSCRIPTION_ACTIVATED'
   | 'PAYMENT_FAILED'
-  | 'SUBSCRIPTION_CANCELLED';
+  | 'SUBSCRIPTION_CANCELLED'
+  | 'ACTIVITY';
 
 export interface RenderedEmail {
   subject: string;
@@ -16,15 +17,41 @@ export function isLiveEmailConfigured(): boolean {
   return Boolean(process.env['RESEND_API_KEY']?.trim());
 }
 
-export function renderBrandedEmail(
-  kind: EmailTemplateKind,
-  params: {
-    recipientName?: string;
-    actionUrl?: string;
-    planName?: string;
-    workspaceName?: string;
-  },
-): RenderedEmail {
+type EmailParams = {
+  recipientName?: string;
+  actionUrl?: string;
+  planName?: string;
+  workspaceName?: string;
+  /** ACTIVITY: the subject and headline, the message, and the button label. */
+  headline?: string;
+  message?: string;
+  actionLabel?: string;
+};
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * Names and workspace names are user-supplied, so the HTML part is rendered from escaped values
+ * (otherwise a sign-up could inject links into mail sent from our domain). Subject and text keep
+ * the raw values because they are plain text.
+ */
+export function renderBrandedEmail(kind: EmailTemplateKind, params: EmailParams): RenderedEmail {
+  const plain = renderEmailParts(kind, params);
+  const escaped: EmailParams = {};
+  for (const [key, value] of Object.entries(params) as [keyof EmailParams, string | undefined][]) {
+    if (typeof value === 'string') escaped[key] = escapeHtml(value);
+  }
+  return { subject: plain.subject, text: plain.text, html: renderEmailParts(kind, escaped).html };
+}
+
+function renderEmailParts(kind: EmailTemplateKind, params: EmailParams): RenderedEmail {
   const name = params.recipientName ?? 'there';
   const wrapHtml = (headline: string, bodyHtml: string, ctaLabel?: string, ctaUrl?: string) => `
     <!doctype html>
@@ -42,7 +69,7 @@ export function renderBrandedEmail(
               : ''
           }
           <div style="margin-top:28px;padding-top:16px;border-top:1px solid #27272A;font-size:11px;color:#71717A;">
-            Clip Network — Creator-Content Distribution Operating System
+            Clip Network — Turn streams into clips and post them everywhere.
           </div>
         </div>
       </body>
@@ -55,7 +82,7 @@ export function renderBrandedEmail(
         subject: 'Verify your Clip Network email address',
         html: wrapHtml(
           'Verify your email',
-          `<p>Hi ${name},</p><p>Confirm your email address to activate production alerts and workspace governance for Clip Network.</p>`,
+          `<p>Hi ${name},</p><p>Confirm your email address to finish setting up your account.</p>`,
           'Verify Email',
           params.actionUrl,
         ),
@@ -114,6 +141,17 @@ export function renderBrandedEmail(
         ),
         text: `Your subscription for ${params.workspaceName ?? ''} has been cancelled and reverted to Free.\n`,
       };
+    case 'ACTIVITY':
+      return {
+        subject: params.headline ?? 'Something in Clip Network needs you',
+        html: wrapHtml(
+          params.headline ?? 'Something needs you',
+          `<p>Hi ${name},</p><p>${params.message ?? ''}</p>${params.workspaceName ? `<p>Workspace: <strong>${params.workspaceName}</strong></p>` : ''}`,
+          params.actionLabel ?? 'Open Clip Network',
+          params.actionUrl,
+        ),
+        text: `Hi ${name},\n\n${params.message ?? ''}\n\n${params.actionUrl ?? ''}\n`,
+      };
   }
 }
 
@@ -128,6 +166,9 @@ export async function sendTransactionalEmail(params: {
   actionUrl?: string;
   planName?: string;
   workspaceName?: string;
+  headline?: string;
+  message?: string;
+  actionLabel?: string;
 }): Promise<{ delivered: boolean; mode: 'RESEND_LIVE' | 'SANDBOX_LOG'; providerId?: string }> {
   const rendered = renderBrandedEmail(params.kind, params);
   const apiKey = process.env['RESEND_API_KEY']?.trim();

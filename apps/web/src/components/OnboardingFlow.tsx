@@ -35,6 +35,7 @@ export function OnboardingFlow({
   const [verifyTokenInput, setVerifyTokenInput] = useState(devVerificationToken ?? '');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [msgIsError, setMsgIsError] = useState(false);
 
   async function handleVerifyEmail() {
     if (!verifyTokenInput.trim()) return;
@@ -45,15 +46,18 @@ export function OnboardingFlow({
     });
     setBusy(false);
     if (res.ok) {
+      setMsgIsError(false);
       setMsg('Email verified!');
       onEmailVerified();
     } else {
-      setMsg('Invalid verification token.');
+      setMsgIsError(true);
+      setMsg('That code is wrong or expired. Use the newest email we sent.');
     }
   }
 
   async function handleFinish() {
     setBusy(true);
+    setMsg(null);
     const res = await apiRequest<{ workspace: SaasWorkspace }>('/api/v1/onboarding/complete', {
       method: 'POST',
       token,
@@ -62,7 +66,10 @@ export function OnboardingFlow({
     setBusy(false);
     if (res.ok && res.json.data) {
       onCompleted(res.json.data.workspace);
+      return;
     }
+    setMsgIsError(true);
+    setMsg('We couldn’t finish setting up your workspace. Check your connection and try again.');
   }
 
   return (
@@ -79,7 +86,7 @@ export function OnboardingFlow({
                 <CardDescription>Step {step} of 3 • Configure your clipping studio</CardDescription>
               </div>
             </div>
-            <Badge variant="outline">Resumable Onboarding</Badge>
+            <Badge variant="outline">You can finish this later</Badge>
           </div>
           <div className="mt-4 grid grid-cols-3 gap-2">
             {[1, 2, 3].map((s) => (
@@ -104,16 +111,16 @@ export function OnboardingFlow({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Primary Stream Source Platform</Label>
+                <Label>Main streaming platform</Label>
                 <div className="grid grid-cols-3 gap-2">
-                  {(['TWITCH', 'YOUTUBE', 'KICK'] as const).map((p) => (
+                  {([['TWITCH', 'Twitch'], ['YOUTUBE', 'YouTube'], ['KICK', 'Kick']] as const).map(([p, label]) => (
                     <Button
                       key={p}
                       type="button"
                       variant={primaryPlatform === p ? 'default' : 'outline'}
                       onClick={() => setPrimaryPlatform(p)}
                     >
-                      {p}
+                      {label}
                     </Button>
                   ))}
                 </div>
@@ -135,7 +142,7 @@ export function OnboardingFlow({
                     {user.emailVerified ? 'Email verified!' : `Verify ${user.email}`}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Verifying your email unlocks production alerts and team invitations.
+                    Verify your email to get alerts and invite your team.
                   </p>
                 </div>
               </div>
@@ -145,7 +152,7 @@ export function OnboardingFlow({
                   <Input
                     value={verifyTokenInput}
                     onChange={(e) => setVerifyTokenInput(e.target.value)}
-                    placeholder="Paste verification token"
+                    placeholder="Paste verification code"
                   />
                   <Button type="button" onClick={handleVerifyEmail} disabled={busy}>
                     Verify Now
@@ -153,9 +160,9 @@ export function OnboardingFlow({
                 </div>
               )}
 
-              {msg && (
-                <p className="text-xs text-emerald-500 flex items-center gap-1.5">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> {msg}
+              {msg && step === 2 && (
+                <p className={`text-xs flex items-center gap-1.5 ${msgIsError ? 'text-destructive' : 'text-emerald-500'}`}>
+                  {!msgIsError && <CheckCircle2 className="h-3.5 w-3.5" />} {msg}
                 </p>
               )}
 
@@ -193,13 +200,17 @@ export function OnboardingFlow({
                 ))}
               </div>
               <p className="text-[11px] text-muted-foreground">
-                You start on the Free plan immediately. Paid plans can be activated anytime in Billing via server-verified checkout.
+                You start on the Free plan right away. You can upgrade anytime in Billing.
               </p>
+              {msg && msgIsError && (
+                <p className="text-xs text-destructive">{msg}</p>
+              )}
               <div className="flex items-center justify-between pt-2">
                 <Button variant="ghost" onClick={() => setStep(2)}>Back</Button>
                 <Button onClick={handleFinish} disabled={busy}>
                   <Rocket className="mr-1.5 h-4 w-4" />
-                  {busy ? 'Launching Studio...' : 'Launch Clip Network Studio'}
+                  {busy ? 'Setting up…' : 'Go to my studio'}
+
                 </Button>
               </div>
             </div>

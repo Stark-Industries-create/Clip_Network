@@ -17,9 +17,16 @@ if [ ! -f "${BACKUP_FILE}" ]; then
   exit 1
 fi
 
-echo "[restore] Restoring ${BACKUP_FILE} into PostgreSQL..."
+# Stop writers first so the restore is not mixed with live writes.
+echo "[restore] Stopping api and worker..."
+docker compose -f docker-compose.prod.yml ${COMPOSE_ENV} stop api worker
+
+echo "[restore] Restoring ${BACKUP_FILE} into PostgreSQL (one transaction; any error rolls it all back)..."
 gunzip -c "${BACKUP_FILE}" | docker compose -f docker-compose.prod.yml ${COMPOSE_ENV} exec -T postgres \
-  psql -U "${POSTGRES_USER:-clipnetwork}" -d "${POSTGRES_DB:-clipnetwork}"
+  psql -v ON_ERROR_STOP=1 --single-transaction -U "${POSTGRES_USER:-clipnetwork}" -d "${POSTGRES_DB:-clipnetwork}"
+
+echo "[restore] Starting api and worker..."
+docker compose -f docker-compose.prod.yml ${COMPOSE_ENV} up -d api worker
 
 echo "[restore] Verification count check:"
 docker compose -f docker-compose.prod.yml ${COMPOSE_ENV} exec -T postgres \

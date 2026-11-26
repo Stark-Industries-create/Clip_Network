@@ -10,8 +10,9 @@ services:
       NODE_ENV: development
       PORT: 4100
       DATABASE_URL: file:/app/apps/api/data/clip-network.db
-      ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:-replace-with-32-byte-secret-in-production}
-      BILLING_WEBHOOK_SECRET: ${BILLING_WEBHOOK_SECRET:-replace-with-hmac-webhook-secret}
+      # No defaults: set both in .env (generate each with `openssl rand -hex 32`).
+      ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:?Set ENCRYPTION_MASTER_KEY in .env (openssl rand -hex 32)}
+      BILLING_WEBHOOK_SECRET: ${BILLING_WEBHOOK_SECRET:?Set BILLING_WEBHOOK_SECRET in .env (openssl rand -hex 32)}
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://127.0.0.1:${LOCAL_WEB_PORT:-3100}}
       INSTAGRAM_CLIENT_ID: ${INSTAGRAM_CLIENT_ID:-}
       INSTAGRAM_CLIENT_SECRET: ${INSTAGRAM_CLIENT_SECRET:-}

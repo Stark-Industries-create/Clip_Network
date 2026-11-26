@@ -2,12 +2,14 @@ import { PrismaClient } from '@prisma/client';
 import { buildServer } from './server.js';
 import { startBackgroundMonitorScheduler } from './integrations/scheduler.js';
 
-import { reconcileSubmittedPosts } from './services/publish-clip.js';
+import { reconcileSubmittedPosts } from './engines/distribution/publish-clip.js';
 
 import { assertProductionConfig } from './production-config.js';
 import { loadPlatformSettings } from './platform-settings.js';
+import { installProcessErrorHandlers } from './services/error-monitor.js';
 
 assertProductionConfig('api');
+installProcessErrorHandlers('api');
 const prisma = new PrismaClient();
 const app = buildServer(prisma);
 

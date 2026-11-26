@@ -80,4 +80,19 @@ describe('Direct social providers', () => {
     expect(JSON.parse(String(fetcher.mock.calls[4]?.[1]?.body))).toEqual({ text: 'Caption', media: { media_ids: ['1880'] } });
     expect(await getDirectVideoStatus(account, '1990')).toBe('published');
   });
+  it('uploads YouTube Shorts with the account visibility, public by default', async () => {
+    const upload = () => vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('asset', { headers: { 'content-length': '5' } }))
+      .mockResolvedValueOnce(new Response(null, { headers: { location: 'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=fixture' } }))
+      .mockResolvedValueOnce(Response.json({ id: 'video' }));
+    const account = { provider: 'youtube' as const, id: '123', accessToken: 'token' };
+    const privacy = (fetcher: ReturnType<typeof upload>) => JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body)).status.privacyStatus;
+    let fetcher = upload();
+    await submitDirectVideo(account, 'https://media.example/clip.mp4', 'Caption');
+    expect(privacy(fetcher)).toBe('public');
+    vi.restoreAllMocks();
+    fetcher = upload();
+    await submitDirectVideo(account, 'https://media.example/clip.mp4', 'Caption', 'private');
+    expect(privacy(fetcher)).toBe('private');
+  });
 });

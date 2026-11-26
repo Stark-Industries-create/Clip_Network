@@ -5,7 +5,9 @@ name: Deploy
 #   VPS_HOST         server IP or hostname
 #   VPS_SSH_KEY      private key of a deploy key pair whose public key is in the server's authorized_keys
 #   VPS_KNOWN_HOSTS  output of `ssh-keyscan -t ed25519 <VPS_HOST>`, so the server's identity is pinned
-# Optional repository variables: VPS_USER (default root), APP_DIR (default /opt/clip-network),
+# Required repository variable: VPS_USER, the non-root deploy user that deploy/setup-vps.sh creates
+# (normally "deploy"; root is refused).
+# Optional repository variables: APP_DIR (default /opt/clip-network),
 # APP_URL (for example https://app.example.com, checked after deploying).
 # Until the secrets exist the workflow reports that deployment is not configured and succeeds.
 
@@ -33,7 +35,7 @@ jobs:
     environment: production
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}
-      VPS_USER: ${{ vars.VPS_USER || 'root' }}
+      VPS_USER: ${{ vars.VPS_USER }}
       APP_DIR: ${{ vars.APP_DIR || '/opt/clip-network' }}
       APP_URL: ${{ vars.APP_URL }}
       DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -47,6 +49,9 @@ jobs:
           if [ -z "$VPS_HOST" ] || [ "$HAS_KEY" != "true" ] || [ "$HAS_HOSTS" != "true" ]; then
             echo "::notice::Deployment is not configured yet. Add VPS_HOST, VPS_SSH_KEY and VPS_KNOWN_HOSTS secrets."
             echo "ready=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$VPS_USER" ] || [ "$VPS_USER" = "root" ]; then
+            echo "::error::Set the repository variable VPS_USER to the non-root deploy user created by deploy/setup-vps.sh (normally 'deploy')."
+            exit 1
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi

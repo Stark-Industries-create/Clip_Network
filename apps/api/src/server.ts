@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import cors from '@fastify/cors';
 import { PrismaClient } from '@prisma/client';
 import {
@@ -8,48 +8,31 @@ import {
   BillingWebhookPayloadSchema,
   ChangePasswordRequestSchema,
   CheckoutPlanRequestSchema,
-  ClipDecisionRequestSchema,
   CompleteOnboardingRequestSchema,
   CreateApiKeyRequestSchema,
-  CreateCreatorRequestSchema,
-  SpokenLanguageSchema,
-  CreateRouteRuleRequestSchema,
-  CreateSocialAccountRequestSchema,
   CreateSupportTicketRequestSchema,
-  evaluateClipCompliance,
   ForgotPasswordRequestSchema,
-  IngestStreamRequestSchema,
   InviteMemberRequestSchema,
   LoginRequestSchema,
   NotificationPreferencesSchema,
   RegisterRequestSchema,
-  RegisterSourceVideoSchema,
   ResetPasswordRequestSchema,
   SAAS_PLANS,
-  ToggleAutoPublishRequestSchema,
   UpdateMemberRoleRequestSchema,
   UpdateProfileRequestSchema,
   VerifyEmailRequestSchema,
   type PlanTier,
 } from '@clip-network/shared';
-import { encryptSecret } from '@clip-network/shared/crypto';
+import { SFX_PRESETS } from '@clip-network/clip-engine';
 import {
-  alignTranscriptToSpeechWindows,
-  assToWebVtt,
-  buildAutoSfxCuesForCuts,
-  buildWordSyncedAss,
-  SFX_PRESETS,
-} from '@clip-network/clip-engine';
-import {
-  assertSafeExternalUrl,
   computeWebhookSignature,
   generateOpaqueToken,
   hashPassword,
   requireAuth,
   requireSuperAdmin,
   sha256Hex,
-  SlidingWindowRateLimiter,
-  verifyPassword,
+  hasBillingWebhookSecret,
+  verifyPasswordAsync,
   verifyWebhookSignature,
 } from './auth.js';
 import {
@@ -61,45 +44,30 @@ import {
   resolvePlanTierFromPriceId,
 } from './integrations/stripe.js';
 import { isLiveEmailConfigured, sendTransactionalEmail } from './integrations/email.js';
-import { renderStoredClip } from './services/render-clip.js';
-import { publishClipPost } from './services/publish-clip.js';
-import { refreshStaleMetrics } from './services/post-metrics.js';
-import {
-  buildSourceBundlePrefix,
-  buildTenantClipObjectKey,
-  createPresignedS3Url,
-  getS3StorageConfig,
-} from './integrations/storage.js';
+import { publishClipPost } from './engines/distribution/publish-clip.js';
+import { getS3StorageConfig } from './integrations/storage.js';
 import { ensureCurrentBillingPeriod, getUtcBillingMonthStart } from './billing-period.js';
-import { isCreatorPlatformUrl, resolveSourceConnectorWorkspace } from './integrations/source-connector.js';
+
 import { registerDirectSocialRoutes } from './integrations/direct-social-routes.js';
 import { registerInstagramRoutes } from './integrations/instagram-connect.js';
 import { registerGoogleAuthRoutes } from './integrations/google-auth.js';
-import { scanWorkspaceChannels } from './services/channel-monitor.js';
-import { readTranscript } from './services/source-automation.js';
+import { registerCampaignRoutes } from './engines/campaign/routes.js';
+import { permissionsFor } from './permissions.js';
+import { registerEditingRoutes } from './engines/editing/routes.js';
+import { registerNotificationRoutes } from './notification-routes.js';
+import { registerDeletionRoutes } from './deletion-routes.js';
+import { registerClientErrorRoutes } from './client-error-routes.js';
+import { reportError } from './services/error-monitor.js';
+import { cancelAccountDeletion, ensureOwnWorkspace } from './services/data-deletion.js';
+import { registerCostlyRouteLimits, SharedRateLimiter } from './services/rate-limit.js';
+import { registerEditingStyleRoutes } from './engines/editing/style-routes.js';
+import { registerMediaRoutes } from './engines/editing/media-routes.js';
+import { registerDistributionRoutes } from './engines/distribution/routes.js';
+import { runCampaignEngine } from './engines/campaign/service.js';
 import { registerSuperAdminControlCenterRoutes } from './admin-routes.js';
 import { refreshPlatformSettings } from './platform-settings.js';
 import { registerAdminIntegrationRoutes } from './admin-integrations.js';
-import { refreshCreatorProfile } from './services/channel-profile.js';
-import { embedFor, fetchSourceVideoStats } from './services/video-details.js';
-
-/** Social account fields safe to return to browsers: never the encrypted token. */
-const SAFE_SOCIAL_ACCOUNT = {
-  select: {
-    id: true, workspaceId: true, platform: true, accountName: true, accountHandle: true, avatarUrl: true,
-    integrationMode: true, autoPublishApproved: true, timezone: true, createdAt: true, updatedAt: true,
-  },
-} as const;
-
-/** Fetches the channel's profile photo, waiting at most a few seconds so saving stays responsive. */
-async function withChannelPhoto<T extends { id: string; platform: string; channelUrl: string; avatarUrl: string | null }>(prisma: PrismaClient, creator: T): Promise<T> {
-  if (process.env['NODE_ENV'] === 'test') return creator;
-  const profile = await Promise.race([
-    refreshCreatorProfile(prisma, creator),
-    new Promise<null>((resolve) => setTimeout(resolve, 6_000, null)),
-  ]);
-  return profile?.avatarUrl ? { ...creator, avatarUrl: profile.avatarUrl } : creator;
-}
+import { autoApproveClips } from './engines/distribution/pipeline.js';
 
 function slugifyWorkspace(name: string): string {
   const base = name
@@ -112,6 +80,15 @@ function slugifyWorkspace(name: string): string {
 
 export function buildServer(prisma: PrismaClient): FastifyInstance {
   const isProd = process.env['NODE_ENV'] === 'production';
+  // Raw invite/reset/verification tokens are returned in responses only for local development and
+  // tests. Any other NODE_ENV (unset, staging, typo) fails closed.
+  const exposeDevTokens = process.env['NODE_ENV'] === 'development' || process.env['NODE_ENV'] === 'test';
+  // Browsers may call the API only from the app's own origin (plus localhost while developing).
+  const allowedOrigins = new Set([
+    process.env['PUBLIC_APP_URL']?.trim(),
+    ...(process.env['CORS_ALLOWED_ORIGINS'] ?? '').split(','),
+    ...(isProd ? [] : ['http://localhost:3100', 'http://127.0.0.1:3100', 'http://localhost:3000']),
+  ].map(origin => origin?.trim().replace(/\/$/, '')).filter(Boolean));
   // Behind proxies (Caddy then nginx in production) every request would otherwise appear to come
   // from the proxy, so per-IP limits like sign-in throttling would be shared by all users.
   // TRUST_PROXY_HOPS is how many proxies sit in front of the API; client X-Forwarded-For beyond them is ignored.
@@ -135,7 +112,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
   });
 
   // Never leak stack traces, Prisma internals, or secrets in HTTP 500 responses
-  app.setErrorHandler((err, _request, reply) => {
+  app.setErrorHandler((err, request, reply) => {
     const statusCode =
       typeof (err as { statusCode?: number }).statusCode === 'number'
         ? (err as { statusCode: number }).statusCode
@@ -143,20 +120,31 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     const msg = err instanceof Error ? err.message : 'Unknown error';
     if (statusCode >= 500) {
       app.log.error({ err: msg }, 'Unhandled internal server error');
+      const workspace = request.headers['x-workspace-id'];
+      void reportError(err, 'api', {
+        where: `${request.method} ${request.routeOptions.url ?? 'unknown route'}`,
+        workspaceId: typeof workspace === 'string' ? workspace.slice(0, 64) : null,
+      });
       return reply.status(500).send({
         success: false,
         errorCode: 'INTERNAL_SERVER_ERROR',
         error: 'An unexpected internal error occurred. Please retry or contact support.',
       });
     }
+    // Non-500 errors that reach here come from Fastify itself (FST_ERR_* body, content-type, size
+    // and validation errors); route handlers reply with their own messages. Log the detail, show plain English.
+    app.log.warn({ err: msg, code: (err as { code?: string }).code, statusCode }, 'Request rejected');
     return reply.status(statusCode).send({
       success: false,
       errorCode: 'REQUEST_ERROR',
-      error: msg || 'Bad request.',
+      error: statusCode === 413
+        ? 'That file or request is too large.'
+        : 'Something in the request was invalid. Refresh the page and try again.',
     });
   });
   void app.register(cors, {
-    origin: true,
+    // Requests without an Origin (server-to-server, curl, webhooks) are not affected by CORS.
+    origin: (origin, callback) => callback(null, !origin || allowedOrigins.has(origin.replace(/\/$/, ''))),
     allowedHeaders: [
       'Content-Type',
       'Authorization',
@@ -182,12 +170,32 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       try {
         done(null, JSON.parse(body.toString('utf8')));
       } catch (err) {
+        // Malformed JSON is the client's mistake: answer 400, not 500.
+        (err as Error & { statusCode?: number }).statusCode = 400;
         done(err as Error, undefined);
       }
     },
   );
 
-  const authRateLimiter = new SlidingWindowRateLimiter(30, 60_000);
+  // Shared by every API process through the database, so limits hold behind a load balancer and across restarts.
+  const authRateLimiter = new SharedRateLimiter(prisma, 'auth', 30, 60_000);
+  // Per-account limits stop credential stuffing from rotating IPs and email-bombing one address.
+  const accountRateLimiter = new SharedRateLimiter(prisma, 'account', 20, 15 * 60_000);
+  const loginEmailCeiling = new SharedRateLimiter(prisma, 'login-email', 100, 15 * 60_000);
+  const emailSendLimiter = new SharedRateLimiter(prisma, 'email-send', 5, 15 * 60_000);
+  registerCostlyRouteLimits(app, prisma);
+
+  /** Sends 429 and returns true when any key is over its limit. */
+  async function rateLimited(reply: FastifyReply, checks: [SharedRateLimiter, string][]) {
+    for (const [limiter, key] of checks) {
+      const rate = await limiter.check(key);
+      if (!rate.allowed) {
+        void reply.status(429).send({ success: false, errorCode: 'RATE_LIMITED', error: `Too many requests. Retry in ${rate.retryAfterSec}s.` });
+        return true;
+      }
+    }
+    return false;
+  }
 
   async function trackConversion(eventName: string, workspaceId?: string, metadata: unknown = {}) {
     await prisma.conversionEvent
@@ -288,7 +296,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       await prisma.directSocialConnection.findFirst({ select: { stateHash: true } });
       return { success: true };
     } catch {
-      return reply.code(503).send({ success: false, error: 'Database or schema is unavailable.' });
+      return reply.code(503).send({ success: false, error: 'Clip Network is temporarily unavailable. Try again shortly.' });
     }
   });
 
@@ -317,7 +325,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
   // ============================================================================
 
   app.post('/api/v1/auth/register', async (request, reply) => {
-    const rate = authRateLimiter.check(`register:${request.ip}`);
+    const rate = await authRateLimiter.check(`register:${request.ip}`);
     if (!rate.allowed) {
       return reply.status(429).send({
         success: false,
@@ -431,12 +439,13 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
           onboardingStep: result.user.onboardingStep,
         },
         workspace: result.workspace,
-        ...(isProd ? {} : { devVerificationToken: verificationToken }),
+        ...(exposeDevTokens ? { devVerificationToken: verificationToken } : {}),
       },
     });
   });
 
   app.post('/api/v1/auth/verify-email', async (request, reply) => {
+    if (await rateLimited(reply, [[authRateLimiter, `verify:${request.ip}`]])) return;
     const parsed = VerifyEmailRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ success: false, error: parsed.error.flatten() });
@@ -449,7 +458,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       return reply.status(400).send({
         success: false,
         errorCode: 'INVALID_VERIFICATION_TOKEN',
-        error: 'Verification token is invalid or already used.',
+        error: 'This verification link is invalid or was already used.',
       });
     }
     await prisma.user.update({
@@ -463,7 +472,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
   });
 
   app.post('/api/v1/auth/login', async (request, reply) => {
-    const rate = authRateLimiter.check(`login:${request.ip}`);
+    const rate = await authRateLimiter.check(`login:${request.ip}`);
     if (!rate.allowed) {
       return reply.status(429).send({
         success: false,
@@ -478,6 +487,13 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     }
 
     const d = parsed.data;
+    // Keyed on email + IP so a third party cannot lock the owner out by spamming bad logins;
+    // the looser email-only ceiling still stops stuffing spread over many IPs.
+    const loginEmail = d.email.toLowerCase();
+    if (await rateLimited(reply, [
+      [accountRateLimiter, `login:${loginEmail}:${request.ip}`],
+      [loginEmailCeiling, `login:${loginEmail}`],
+    ])) return;
     const user = await prisma.user.findUnique({
       where: { email: d.email.toLowerCase() },
       include: {
@@ -488,7 +504,8 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       },
     });
 
-    if (!user || !verifyPassword(d.password, user.passwordHash)) {
+    // Always runs scrypt (off the event loop), so unknown emails take as long as known ones.
+    if (!await verifyPasswordAsync(d.password, user?.passwordHash) || !user) {
       return reply.status(401).send({
         success: false,
         errorCode: 'INVALID_CREDENTIALS',
@@ -504,6 +521,9 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       });
     }
 
+    // Signing in again during the grace period keeps an account that was going to be deleted.
+    const deletionCancelled = await cancelAccountDeletion(prisma, user.id);
+    if (deletionCancelled) await logAudit('ACCOUNT_DELETION_CANCELLED', 'User', user.id, { by: 'sign-in' }, undefined, user.id);
     const sessionToken = generateOpaqueToken(32);
     const ttlMs = (d.rememberMe ? 30 : 1) * 24 * 60 * 60 * 1000;
     await prisma.session.create({
@@ -516,7 +536,9 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       },
     });
 
-    const primaryWorkspace = user.memberships[0]?.workspace ?? null;
+    // Nobody is left without a workspace: one whose only workspace was deleted gets a fresh empty one.
+    const freshWorkspace = await ensureOwnWorkspace(prisma, user, logAudit);
+    const primaryWorkspace = freshWorkspace ?? user.memberships[0]?.workspace ?? null;
     await logAudit(
       'USER_LOGGED_IN',
       'User',
@@ -530,6 +552,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       success: true,
       data: {
         token: sessionToken,
+        accountDeletionCancelled: deletionCancelled,
         user: {
           id: user.id,
           email: user.email,
@@ -540,6 +563,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
           onboardingStep: user.onboardingStep,
         },
         workspace: primaryWorkspace,
+        newWorkspaceCreated: Boolean(freshWorkspace),
       },
     };
   });
@@ -562,7 +586,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     });
     const user = await prisma.user.findUnique({ where: { id: ctx.userId } });
     if (!workspace || !user) {
-      return reply.status(404).send({ success: false, error: 'Account not found' });
+      return reply.status(404).send({ success: false, error: 'This account no longer exists.' });
     }
     return {
       success: true,
@@ -579,16 +603,19 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
         },
         workspace,
         workspaceRole: ctx.workspaceRole,
+        permissions: permissionsFor(ctx.workspaceRole),
         plan: SAAS_PLANS[(workspace.planTier as PlanTier) ?? 'FREE'],
       },
     };
   });
 
   app.post('/api/v1/auth/forgot-password', async (request, reply) => {
+    if (await rateLimited(reply, [[authRateLimiter, `forgot:${request.ip}`]])) return;
     const parsed = ForgotPasswordRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ success: false, error: parsed.error.flatten() });
     }
+    if (await rateLimited(reply, [[emailSendLimiter, `forgot:${parsed.data.email.toLowerCase()}`]])) return;
     const user = await prisma.user.findUnique({
       where: { email: parsed.data.email.toLowerCase() },
     });
@@ -602,7 +629,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
           passwordResetExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
         },
       });
-      if (!isProd) devResetToken = rawToken;
+      if (exposeDevTokens) devResetToken = rawToken;
       const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
       void sendTransactionalEmail({
         to: user.email,
@@ -621,6 +648,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
   });
 
   app.post('/api/v1/auth/reset-password', async (request, reply) => {
+    if (await rateLimited(reply, [[authRateLimiter, `reset:${request.ip}`]])) return;
     const parsed = ResetPasswordRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ success: false, error: parsed.error.flatten() });
@@ -636,7 +664,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       return reply.status(400).send({
         success: false,
         errorCode: 'INVALID_RESET_TOKEN',
-        error: 'Reset token is invalid or expired.',
+        error: 'This reset link is invalid or has expired.',
       });
     }
     await prisma.$transaction([
@@ -650,6 +678,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       }),
       prisma.session.deleteMany({ where: { userId: user.id } }),
     ]);
+    await logAudit('PASSWORD_RESET', 'User', user.id, {}, undefined, user.id);
     return { success: true, data: { reset: true } };
   });
 
@@ -660,18 +689,25 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     if (!parsed.success) {
       return reply.status(400).send({ success: false, error: parsed.error.flatten() });
     }
+    if (await rateLimited(reply, [[accountRateLimiter, `change-password:${ctx.userId}`]])) return;
     const user = await prisma.user.findUnique({ where: { id: ctx.userId } });
-    if (!user || !verifyPassword(parsed.data.currentPassword, user.passwordHash)) {
+    if (!user || !await verifyPasswordAsync(parsed.data.currentPassword, user.passwordHash)) {
       return reply.status(400).send({
         success: false,
         errorCode: 'INVALID_CURRENT_PASSWORD',
         error: 'Current password is incorrect.',
       });
     }
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { passwordHash: hashPassword(parsed.data.newPassword) },
-    });
+    // Sign out every other session so a stolen token stops working once the password changes.
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: { passwordHash: hashPassword(parsed.data.newPassword) },
+      }),
+      prisma.session.deleteMany({
+        where: { userId: user.id, ...(ctx.sessionId ? { id: { not: ctx.sessionId } } : {}) },
+      }),
+    ]);
     await logAudit('PASSWORD_CHANGED', 'User', user.id, {}, ctx.workspaceId, user.id);
     return { success: true };
   });
@@ -763,7 +799,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       ]);
 
     if (!workspace) {
-      return reply.status(404).send({ success: false, error: 'Workspace not found' });
+      return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
     }
 
     const totalExecutions = clips.length;
@@ -797,671 +833,37 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
   });
 
   // ============================================================================
-  // 3. Tenant-Scoped Creator Accounts
-  // ============================================================================
-
-  app.get('/api/v1/creators', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
-    if (!ctx) return;
-    const creators = await prisma.creatorAccount.findMany({
-      where: { workspaceId: ctx.workspaceId },
-      include: { routes: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT } }, _count: { select: { clips: true, channelVideos: true } } },
-      orderBy: { createdAt: 'desc' },
-    });
-    return {
-      success: true,
-      data: creators.map((c) => ({
-        ...c,
-        tags: JSON.parse(c.tagsJson) as string[],
-        requiredTopics: JSON.parse(c.requiredTopicsJson) as string[],
-        bannedKeywords: JSON.parse(c.bannedKeywordsJson) as string[],
-      })),
-    };
-  });
-
-  app.post('/api/v1/creators', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const parsed = CreateCreatorRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.status(400).send({ success: false, error: parsed.error.flatten() });
-    }
-    const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
-    const plan = SAAS_PLANS[(workspace?.planTier as PlanTier) ?? 'FREE'];
-    const currentCount = await prisma.creatorAccount.count({ where: { workspaceId: ctx.workspaceId } });
-    if (currentCount >= plan.maxCreators) {
-      return reply.status(402).send({
-        success: false,
-        errorCode: 'PLAN_LIMIT_REACHED',
-        error: `Your ${plan.name} plan allows up to ${plan.maxCreators} tagged creators. Upgrade to add more.`,
-      });
-    }
-
-    const d = parsed.data;
-    const urlCheck = assertSafeExternalUrl(d.channelUrl);
-    if (!urlCheck.safe) {
-      return reply.status(400).send({
-        success: false,
-        errorCode: 'SSRF_BLOCKED',
-        error: urlCheck.reason,
-      });
-    }
-    if (!isCreatorPlatformUrl(d.platform, d.channelUrl)) {
-      return reply.status(400).send({ success: false, errorCode: 'CHANNEL_URL_PLATFORM', error: `Use a ${d.platform.toLowerCase()} channel URL for this creator.` });
-    }
-    const duplicate = await prisma.creatorAccount.findFirst({
-      where: { workspaceId: ctx.workspaceId, handle: d.handle.toLowerCase() }, select: { id: true },
-    });
-    if (duplicate) {
-      return reply.status(409).send({ success: false, errorCode: 'CREATOR_EXISTS', error: 'This creator is already tagged in your workspace.', data: duplicate });
-    }
-    const created = await withChannelPhoto(prisma, await prisma.creatorAccount.create({
-      data: {
-        workspaceId: ctx.workspaceId,
-        handle: d.handle.toLowerCase(),
-        displayName: d.displayName,
-        platform: d.platform,
-        channelUrl: d.channelUrl,
-        tagsJson: JSON.stringify(d.tags),
-        requiredTopicsJson: JSON.stringify(d.requiredTopics),
-        bannedKeywordsJson: JSON.stringify(d.bannedKeywords),
-        disallowLogos: d.disallowLogos,
-        defaultLayout: d.defaultLayout,
-        defaultCaptionStyle: d.defaultCaptionStyle,
-        enableSfx: d.enableSfx,
-        spokenLanguage: d.spokenLanguage,
-        facecamCropJson: d.facecamCrop ? JSON.stringify(d.facecamCrop) : null,
-      },
-    }));
-    await logAudit(
-      'CREATOR_TAGGED',
-      'CreatorAccount',
-      created.id,
-      { handle: created.handle, platform: created.platform, tags: d.tags },
-      ctx.workspaceId,
-      ctx.userId,
-    );
-    return reply.status(201).send({
-      success: true,
-      data: {
-        ...created,
-        tags: d.tags,
-        requiredTopics: d.requiredTopics,
-        bannedKeywords: d.bannedKeywords,
-      },
-    });
-  });
-
-  // ============================================================================
-  // 4. Tenant-Scoped Linked Social Accounts (AES-256-GCM Encrypted Vault)
+  // 3-7. Engine Routes (Editing, Campaign, Distribution) & Social/Google Sign-In Integrations
   // ============================================================================
 
   registerInstagramRoutes(app, prisma);
   registerDirectSocialRoutes(app, prisma);
+  // Campaign engine: the worker evaluates clips on its own loop; the API nudges it after a change so
+  // results show up within a second instead of at the next worker tick.
+  let engineKick: NodeJS.Timeout | undefined;
+  const kickCampaignEngine = () => {
+    if (engineKick || process.env['NODE_ENV'] === 'test') return;
+    engineKick = setTimeout(() => {
+      engineKick = undefined;
+      void runCampaignEngine(prisma).catch((error) => app.log.warn({ err: error instanceof Error ? error.message : String(error) }, 'Campaign engine pass failed'));
+    }, 250);
+    engineKick.unref();
+  };
+  registerCampaignRoutes(app, prisma, { logAudit, kickEngine: kickCampaignEngine });
   registerGoogleAuthRoutes(app, prisma, {
     logAudit, trackConversion, slugifyWorkspace,
-    allowRequest: (key) => authRateLimiter.check(key).allowed,
+    allowRequest: async (key) => (await authRateLimiter.check(key)).allowed,
   });
-
-  app.get('/api/v1/social-accounts', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
-    if (!ctx) return;
-    const accounts = await prisma.socialAccount.findMany({
-      where: { workspaceId: ctx.workspaceId },
-      include: { routes: { include: { creator: true } } },
-      orderBy: { createdAt: 'desc' },
-    });
-    return {
-      success: true,
-      data: accounts.map(({ encryptedToken, ...safe }) => ({
-        ...safe,
-        hasEncryptedToken: Boolean(encryptedToken),
-      })),
-    };
-  });
-
-  app.post('/api/v1/social-accounts', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const parsed = CreateSocialAccountRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.status(400).send({ success: false, error: parsed.error.flatten() });
-    }
-    const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
-    const plan = SAAS_PLANS[(workspace?.planTier as PlanTier) ?? 'FREE'];
-    const currentCount = await prisma.socialAccount.count({ where: { workspaceId: ctx.workspaceId } });
-    if (currentCount >= plan.maxSocialAccounts) {
-      return reply.status(402).send({
-        success: false,
-        errorCode: 'PLAN_LIMIT_REACHED',
-        error: `Your ${plan.name} plan allows up to ${plan.maxSocialAccounts} linked social accounts.`,
-      });
-    }
-
-    const d = parsed.data;
-    if (d.platform !== 'X' && d.accessToken) {
-      return reply.status(400).send({ success: false, error: 'Use direct authorization to connect this live destination.' });
-    }
-    const encryptedToken = d.accessToken ? encryptSecret(d.accessToken) : null;
-    const postizKey = process.env['POSTIZ_API_KEY']?.trim();
-    const integrationMode =
-      postizKey && postizKey.length > 8 && encryptedToken ? 'LIVE_OAUTH' : 'SANDBOX_SIMULATED';
-
-    const created = await prisma.socialAccount.create({
-      data: {
-        workspaceId: ctx.workspaceId,
-        platform: d.platform,
-        accountName: d.accountName,
-        accountHandle: d.accountHandle,
-        encryptedToken,
-        autoPublishApproved: d.autoPublishApproved,
-        timezone: d.timezone,
-        integrationMode,
-      },
-    });
-
-    await logAudit(
-      'SOCIAL_ACCOUNT_LINKED',
-      'SocialAccount',
-      created.id,
-      {
-        platform: created.platform,
-        accountHandle: created.accountHandle,
-        autoPublishApproved: created.autoPublishApproved,
-        integrationMode,
-      },
-      ctx.workspaceId,
-      ctx.userId,
-    );
-
-    const { encryptedToken: _omitted, ...safe } = created;
-    return reply.status(201).send({
-      success: true,
-      data: { ...safe, hasEncryptedToken: Boolean(_omitted) },
-    });
-  });
-
-  app.patch('/api/v1/social-accounts/:id/auto-publish', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const { id } = request.params as { id: string };
-    const parsed = ToggleAutoPublishRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.status(400).send({ success: false, error: parsed.error.flatten() });
-    }
-    const existing = await prisma.socialAccount.findFirst({
-      where: { id, workspaceId: ctx.workspaceId },
-    });
-    if (!existing) {
-      return reply.status(404).send({ success: false, error: 'Social account not found' });
-    }
-    const updated = await prisma.socialAccount.update({
-      where: { id: existing.id },
-      data: { autoPublishApproved: parsed.data.autoPublishApproved },
-    });
-    await logAudit(
-      'AUTO_PUBLISH_POLICY_UPDATED',
-      'SocialAccount',
-      updated.id,
-      { autoPublishApproved: updated.autoPublishApproved },
-      ctx.workspaceId,
-      ctx.userId,
-    );
-    const { encryptedToken: _omitted, ...safe } = updated;
-    return { success: true, data: safe };
-  });
-
-  // ============================================================================
-  // 5. Tenant-Scoped Creator -> Social Account Routing Rules
-  // ============================================================================
-
-  app.get('/api/v1/routes', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
-    if (!ctx) return;
-    const routes = await prisma.creatorRouteRule.findMany({
-      where: { workspaceId: ctx.workspaceId },
-      include: { creator: true, socialAccount: SAFE_SOCIAL_ACCOUNT },
-      orderBy: { createdAt: 'desc' },
-    });
-    return {
-      success: true,
-      data: routes.map((r) => ({
-        ...r,
-        hashtags: JSON.parse(r.hashtagsJson) as string[],
-      })),
-    };
-  });
-
-  app.post('/api/v1/routes', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const parsed = CreateRouteRuleRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.status(400).send({ success: false, error: parsed.error.flatten() });
-    }
-    const d = parsed.data;
-    const [creator, account] = await Promise.all([
-      prisma.creatorAccount.findFirst({ where: { id: d.creatorId, workspaceId: ctx.workspaceId } }),
-      prisma.socialAccount.findFirst({ where: { id: d.socialAccountId, workspaceId: ctx.workspaceId } }),
-    ]);
-    if (!creator || !account) {
-      return reply.status(404).send({
-        success: false,
-        error: 'Creator or social account not found in this workspace.',
-      });
-    }
-
-    const created = await prisma.creatorRouteRule.create({
-      data: {
-        workspaceId: ctx.workspaceId,
-        creatorId: d.creatorId,
-        socialAccountId: d.socialAccountId,
-        minComplianceScore: d.minComplianceScore,
-        captionTemplate: d.captionTemplate,
-        hashtagsJson: JSON.stringify(d.hashtags),
-        enabled: d.enabled,
-      },
-      include: { creator: true, socialAccount: SAFE_SOCIAL_ACCOUNT },
-    });
-    await logAudit(
-      'CREATOR_ROUTE_LINKED',
-      'CreatorRouteRule',
-      created.id,
-      { creatorId: d.creatorId, socialAccountId: d.socialAccountId },
-      ctx.workspaceId,
-      ctx.userId,
-    );
-    return reply.status(201).send({
-      success: true,
-      data: { ...created, hashtags: d.hashtags },
-    });
-  });
-
-  // ============================================================================
-  // 6. Core Engine Integration: Stream Ingest, Execution Lifecycle, Cancel, Retry & Quota
-  // ============================================================================
-
-  app.get('/api/v1/clips', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
-    if (!ctx) return;
-    const clips = await prisma.clipJob.findMany({
-      where: { workspaceId: ctx.workspaceId },
-      include: {
-        creator: true,
-        sourceVideo: { select: { id: true, title: true, videoUrl: true, thumbnailUrl: true } },
-        // Never send account tokens to the browser.
-        publishPosts: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT } },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    return {
-      success: true,
-      data: clips.map((c) => ({
-        ...c,
-        sfxCues: JSON.parse(c.sfxCuesJson),
-        complianceReport: JSON.parse(c.complianceReportJson),
-        executionLogs: JSON.parse(c.executionLogsJson) as string[],
-      })),
-    };
-  });
-
-  app.post('/api/v1/clips/ingest', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const parsed = IngestStreamRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.status(400).send({ success: false, error: parsed.error.flatten() });
-    }
-
-    // Server-side Subscription Quota Enforcement with UTC monthly rollover (402 Payment Required)
-    const workspace = await ensureCurrentBillingPeriod(prisma, ctx.workspaceId);
-    if (!workspace) {
-      return reply.status(404).send({ success: false, error: 'Workspace not found' });
-    }
-    if (workspace.clipsUsedThisPeriod >= workspace.monthlyClipLimit) {
-      return reply.status(402).send({
-        success: false,
-        errorCode: 'QUOTA_EXCEEDED',
-        error: `Monthly clip quota reached (${workspace.clipsUsedThisPeriod}/${workspace.monthlyClipLimit}). Upgrade your plan to continue running the engine.`,
-      });
-    }
-
-    const d = parsed.data;
-    const urlCheck = assertSafeExternalUrl(d.sourceUrl);
-    if (!urlCheck.safe) {
-      return reply.status(400).send({
-        success: false,
-        errorCode: 'SSRF_BLOCKED',
-        error: urlCheck.reason,
-      });
-    }
-    const creator = await prisma.creatorAccount.findFirst({
-      where: { id: d.creatorId, workspaceId: ctx.workspaceId },
-      include: { routes: { where: { enabled: true }, include: { socialAccount: true } } },
-    });
-    if (!creator) {
-      return reply.status(404).send({ success: false, error: 'Creator account not found' });
-    }
-
-    const requiresRender = process.env['NODE_ENV'] === 'production' || Boolean(getS3StorageConfig());
-    if (d.endSec <= d.startSec || (requiresRender && d.endSec - d.startSec > 180)) {
-      return reply.status(400).send({ success: false, error: 'Choose a positive clip duration of up to 180 seconds.' });
-    }
-    if (requiresRender && !d.transcriptText?.trim()) {
-      return reply.status(400).send({ success: false, error: 'Provide a transcript for compliance review.' });
-    }
-    const startedAt = Date.now();
-    const executionLogs: string[] = [
-      `[${new Date().toISOString()}] QUEUED: Stream ingest accepted for @${creator.handle}`,
-      `[${new Date().toISOString()}] RUNNING: Evaluating campaign compliance & disqualifier gates`,
-    ];
-
-    const durationSec = Math.max(1, Math.round((d.endSec - d.startSec) * 100) / 100);
-    const transcript =
-      d.transcriptText?.trim() ||
-      `${creator.displayName} highlight from ${d.sourceUrl} (${d.startSec}s-${d.endSec}s).`;
-    const title = d.title?.trim() || `${creator.displayName} — Viral Clip`;
-    const requiredTopics = JSON.parse(creator.requiredTopicsJson) as string[];
-    const bannedKeywords = JSON.parse(creator.bannedKeywordsJson) as string[];
-    const tags = JSON.parse(creator.tagsJson) as string[];
-
-    const compliance = evaluateClipCompliance({
-      transcript,
-      caption: title,
-      requiredTopics,
-      bannedKeywords,
-      disallowLogos: creator.disallowLogos,
-      hasAddedLogos: false,
-    });
-    executionLogs.push(
-      `[${new Date().toISOString()}] COMPLIANCE: score=${compliance.score}/100 passed=${String(compliance.passed)}`,
-    );
-
-    const layout = d.layout ?? (creator.defaultLayout as 'SPLIT_FACECAM_BOTTOM' | 'CENTER_CROP_9_16');
-    const captionStyle =
-      d.captionStyle ??
-      (creator.defaultCaptionStyle as
-        | 'HIGH_ENERGY'
-        | 'BOLD_CREATOR'
-        | 'CLEAN_MINIMAL'
-        | 'PODCAST_PREMIUM');
-    const enableSfx = d.enableSfx ?? creator.enableSfx;
-
-    const speechCues = alignTranscriptToSpeechWindows(transcript, [
-      { startSec: 0.1, endSec: Math.min(durationSec, durationSec * 0.45) },
-      { startSec: Math.min(durationSec, durationSec * 0.48), endSec: durationSec },
-    ]);
-    const assScript = buildWordSyncedAss(speechCues, captionStyle);
-    const sfxCues = enableSfx ? buildAutoSfxCuesForCuts([durationSec * 0.45, durationSec * 0.55]) : [];
-
-    executionLogs.push(
-      `[${new Date().toISOString()}] ENGINE: Generated ${speechCues.length} voice-aligned subtitle cues & ${sfxCues.length} procedural SFX cues`,
-    );
-
-    const durationMs = Math.max(1, Date.now() - startedAt);
-    executionLogs.push(requiresRender ? 'Waiting for source MP4 upload' : 'Sandbox metadata generated');
-
-    const clipJob = await prisma.$transaction(async (tx) => {
-      const reserved = await tx.workspace.updateMany({
-        where: { id: ctx.workspaceId, clipsUsedThisPeriod: { lt: tx.workspace.fields.monthlyClipLimit } },
-        data: { clipsUsedThisPeriod: { increment: 1 } },
-      });
-      if (!reserved.count) return null;
-      return tx.clipJob.create({
-        data: {
-          workspaceId: ctx.workspaceId,
-          creatorId: creator.id,
-          sourceUrl: d.sourceUrl,
-          title,
-          startSec: d.startSec,
-          endSec: d.endSec,
-          durationSec,
-          transcript,
-          layout,
-          captionStyle,
-          enableSfx,
-          sfxCuesJson: JSON.stringify(sfxCues),
-          assScript,
-          executionStatus: requiresRender ? 'PENDING' : 'COMPLETED',
-          executionLogsJson: JSON.stringify(executionLogs),
-          durationMs,
-          compliancePassed: compliance.passed,
-          complianceScore: compliance.score,
-          complianceReportJson: JSON.stringify(compliance),
-          approvalStatus: compliance.passed ? 'AWAITING_APPROVAL' : 'DISQUALIFIED',
-        },
-      });
-    });
-    if (!clipJob) {
-      return reply.status(402).send({ success: false, errorCode: 'QUOTA_EXCEEDED', error: 'Monthly clip quota reached.' });
-    }
-
-    const routedPosts = [];
-    if (compliance.passed) {
-      for (const route of creator.routes) {
-        if (compliance.score < route.minComplianceScore) continue;
-        const routeTags = JSON.parse(route.hashtagsJson) as string[];
-        const tagLine = [...tags, ...routeTags]
-          .map((t) => (t.startsWith('#') ? t : `#${t.replace(/\s+/g, '')}`))
-          .join(' ');
-        const captionText = route.captionTemplate
-          .replace('{hook}', title)
-          .replace('{tags}', tagLine)
-          .trim();
-
-        const post = await prisma.publishPost.create({
-          data: {
-            workspaceId: ctx.workspaceId,
-            clipJobId: clipJob.id,
-            socialAccountId: route.socialAccountId,
-            idempotencyKey: `clip-${clipJob.id}-acct-${route.socialAccountId}`,
-            platform: route.socialAccount.platform,
-            captionText,
-            status: 'AWAITING_APPROVAL',
-            executionMode: route.socialAccount.integrationMode,
-          },
-        });
-
-        if (!requiresRender && route.socialAccount.autoPublishApproved) {
-          const published = await executePublishPost(post.id, ctx.workspaceId, ctx.userId);
-          if (published) routedPosts.push(published);
-        } else {
-          routedPosts.push(post);
-        }
-      }
-    }
-
-    await logAudit(
-      'CLIP_INGESTED_AND_ROUTED',
-      'ClipJob',
-      clipJob.id,
-      {
-        creatorHandle: creator.handle,
-        compliancePassed: compliance.passed,
-        complianceScore: compliance.score,
-        routedCount: routedPosts.length,
-        durationMs,
-      },
-      ctx.workspaceId,
-      ctx.userId,
-    );
-
-    return reply.status(201).send({
-      success: true,
-      data: {
-        clip: {
-          ...clipJob,
-          sfxCues,
-          complianceReport: compliance,
-          executionLogs,
-        },
-        routedPosts,
-      },
-    });
-  });
-
-  app.post('/api/v1/clips/:clipId/cancel', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const { clipId } = request.params as { clipId: string };
-    const clip = await prisma.clipJob.findFirst({
-      where: { id: clipId, workspaceId: ctx.workspaceId },
-    });
-    if (!clip) {
-      return reply.status(404).send({ success: false, error: 'Clip not found' });
-    }
-    if (clip.executionStatus === 'RUNNING') {
-      return reply.status(409).send({ success: false, error: 'Wait for the current render to finish.' });
-    }
-    const logs = JSON.parse(clip.executionLogsJson) as string[];
-    logs.push(`[${new Date().toISOString()}] CANCELLED by user ${ctx.email}`);
-    const updated = await prisma.$transaction(async (tx) => {
-      const cancelled = await tx.clipJob.updateMany({
-        where: { id: clip.id, executionStatus: { not: 'RUNNING' } },
-        data: { executionStatus: 'CANCELLED', approvalStatus: 'REJECTED', executionLogsJson: JSON.stringify(logs) },
-      });
-      if (!cancelled.count) return null;
-      await tx.publishPost.updateMany({
-        where: { clipJobId: clip.id, workspaceId: ctx.workspaceId, status: { in: ['AWAITING_APPROVAL', 'FAILED'] } },
-        data: { status: 'BLOCKED', errorMessage: 'Execution cancelled by user.' },
-      });
-      return tx.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
-    });
-    if (!updated) return reply.status(409).send({ success: false, error: 'A render is in progress.' });
-    return { success: true, data: { ...updated, executionLogs: logs } };
-  });
-
-  app.post('/api/v1/clips/:clipId/retry', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const { clipId } = request.params as { clipId: string };
-    const clip = await prisma.clipJob.findFirst({
-      where: { id: clipId, workspaceId: ctx.workspaceId },
-    });
-    if (!clip) {
-      return reply.status(404).send({ success: false, error: 'Clip not found' });
-    }
-    const storage = getS3StorageConfig();
-    if (!storage) return reply.status(503).send({ success: false, error: 'Media storage is unavailable.' });
-    if (clip.automationSourceKey) {
-      const queued = await prisma.$transaction(async (tx) => {
-        const updated = await tx.clipJob.updateMany({
-          where: {
-            id: clip.id, workspaceId: ctx.workspaceId, creator: { autoMonitorEnabled: true },
-            OR: [
-              { executionStatus: { in: ['PENDING', 'QUEUED', 'FAILED', 'TIMED_OUT', 'CANCELLED'] } },
-              { executionStatus: 'COMPLETED', outputMp4Path: null },
-            ],
-          },
-          data: { executionStatus: 'QUEUED', errorMessage: null },
-        });
-        if (!updated.count) return null;
-        await tx.channelVideo.updateMany({
-          where: { workspaceId: ctx.workspaceId, ...(clip.sourceVideoId ? { id: clip.sourceVideoId } : { clipJobId: clip.id }) },
-          data: { detectionStatus: 'PROCESSING' },
-        });
-        return tx.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
-      });
-      if (!queued) return reply.status(409).send({ success: false, error: 'Clip cannot be queued in its current state.' });
-      return reply.status(202).send({ success: true, data: queued });
-    }
-    const updated = await renderStoredClip(prisma, clip, storage);
-    if (!updated) return reply.status(409).send({ success: false, error: 'Clip cannot be rendered in its current state.' });
-    if (updated.executionStatus !== 'COMPLETED') {
-      return reply.status(422).send({ success: false, error: updated.errorMessage ?? 'Render did not complete.' });
-    }
-    const automaticPosts = await prisma.publishPost.findMany({
-      where: { clipJobId: clip.id, status: 'AWAITING_APPROVAL', socialAccount: { autoPublishApproved: true } },
-    });
-    for (const post of automaticPosts) await executePublishPost(post.id, ctx.workspaceId, ctx.userId);
-    return { success: true, data: updated };
-  });
-
-  app.post('/api/v1/clips/:clipId/decision', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const { clipId } = request.params as { clipId: string };
-    const parsed = ClipDecisionRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.status(400).send({ success: false, error: parsed.error.flatten() });
-    }
-
-    const clip = await prisma.clipJob.findFirst({
-      where: { id: clipId, workspaceId: ctx.workspaceId },
-      include: { publishPosts: true },
-    });
-    if (!clip) {
-      return reply.status(404).send({ success: false, error: 'Clip not found' });
-    }
-    const requiresMedia = process.env['NODE_ENV'] === 'production' || Boolean(getS3StorageConfig());
-    if (parsed.data.decision === 'APPROVED' && (
-      clip.executionStatus !== 'COMPLETED' || !clip.compliancePassed || (requiresMedia && !clip.outputMp4Path)
-    )) {
-      return reply.status(400).send({
-        success: false,
-        error: 'Approval requires a completed, compliant clip with playable media.',
-      });
-    }
-
-    const decided = await prisma.clipJob.updateMany({
-      where: { id: clip.id, executionStatus: 'COMPLETED', approvalStatus: { in: ['AWAITING_APPROVAL', 'NEEDS_REVIEW'] } },
-      data: {
-        approvalStatus: parsed.data.decision,
-        approvedAt: parsed.data.decision === 'APPROVED' ? new Date() : null,
-      },
-    });
-
-    if (!decided.count) return reply.status(409).send({ success: false, error: 'Clip is no longer awaiting review.' });
-    const updatedClip = await prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
-
-    const publishedPosts = [];
-    if (parsed.data.decision === 'APPROVED') {
-      for (const post of clip.publishPosts) {
-        if (post.status === 'AWAITING_APPROVAL') {
-          const pub = await executePublishPost(post.id, ctx.workspaceId, ctx.userId);
-          if (pub) publishedPosts.push(pub);
-        }
-      }
-    } else {
-      await prisma.publishPost.updateMany({
-        where: { clipJobId: clip.id, workspaceId: ctx.workspaceId, status: 'AWAITING_APPROVAL' },
-        data: { status: 'BLOCKED', errorMessage: 'Clip rejected by human reviewer.' },
-      });
-    }
-
-    return {
-      success: true,
-      data: { clip: updatedClip, publishedPosts },
-    };
-  });
-
-  // ============================================================================
-  // 7. Tenant-Scoped Publish Queue
-  // ============================================================================
-
-  app.get('/api/v1/publish-queue', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
-    if (!ctx) return;
-    const posts = await prisma.publishPost.findMany({
-      where: { workspaceId: ctx.workspaceId },
-      include: { clipJob: { include: { creator: true } }, socialAccount: SAFE_SOCIAL_ACCOUNT },
-      orderBy: { createdAt: 'desc' },
-    });
-    return { success: true, data: posts };
-  });
-
-  app.post('/api/v1/publish-queue/:postId/publish', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const { postId } = request.params as { postId: string };
-    const body = (request.body ?? {}) as { sendTikTokDraft?: boolean };
-    const res = await executePublishPost(postId, ctx.workspaceId, ctx.userId, ctx.authMethod === 'SESSION' && body.sendTikTokDraft === true);
-    if (!res) return reply.status(404).send({ success: false, error: 'Post not found' });
-    if (!['SUBMITTED', 'PUBLISHED_LIVE', 'PUBLISHED_SANDBOX'].includes(res.status)) {
-      return reply.status(409).send({ success: false, error: res.errorMessage ?? 'Post is not eligible for publishing.' });
-    }
-    return { success: true, data: res };
-  });
+  // Editing engine: creators, channel monitor, clips (apps/api/src/engines/editing/routes.ts).
+  registerEditingRoutes(app, prisma, { logAudit, trackConversion, executePublishPost, kickCampaignEngine });
+  registerNotificationRoutes(app, prisma);
+  registerDeletionRoutes(app, prisma, { logAudit });
+  registerClientErrorRoutes(app);
+  registerEditingStyleRoutes(app, prisma, { logAudit });
+  registerMediaRoutes(app, prisma, { logAudit });
+  // Distribution engine: social accounts, posting rules, publish queue, pipeline status, analytics
+  // (apps/api/src/engines/distribution/routes.ts).
+  registerDistributionRoutes(app, prisma, { logAudit, executePublishPost });
 
   // ============================================================================
   // 8. Subscription & Billing (Server-Verified HMAC Webhooks — Never Trust Frontend)
@@ -1478,7 +880,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       }),
     ]);
     if (!workspace) {
-      return reply.status(404).send({ success: false, error: 'Workspace not found' });
+      return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
     }
     return {
       success: true,
@@ -1505,7 +907,15 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     if (hasLiveStripe && targetPlan.id !== 'FREE') {
       const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
       if (!workspace) {
-        return reply.status(404).send({ success: false, error: 'Workspace not found' });
+        return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
+      }
+      // A second checkout would start a second subscription and orphan the first one, still billing.
+      if (workspace.stripeSubscriptionId && workspace.subscriptionStatus !== 'CANCELLED') {
+        return reply.status(409).send({
+          success: false,
+          errorCode: 'SUBSCRIPTION_EXISTS',
+          error: 'This workspace already has a subscription. Change plans from the billing portal.',
+        });
       }
       let liveSession: Awaited<ReturnType<typeof createStripeCheckoutSession>>;
       try {
@@ -1519,13 +929,13 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
         });
       } catch (error) {
         request.log.error({ err: error }, 'Stripe checkout failed');
-        return reply.status(502).send({ success: false, error: 'Stripe could not start checkout. Try again shortly.' });
+        return reply.status(502).send({ success: false, error: 'Could not start checkout. Try again in a minute.' });
       }
       if (!liveSession) {
         return reply.status(503).send({
           success: false,
           errorCode: 'STRIPE_PRICE_NOT_CONFIGURED',
-          error: 'This plan has no Stripe price yet. Ask the platform admin to finish Stripe setup.',
+          error: 'This plan isn\'t available yet. Contact support.',
         });
       }
       if (!workspace.stripeCustomerId) {
@@ -1554,7 +964,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       };
     }
 
-    if (isProd) return reply.code(503).send({ success: false, errorCode: 'BILLING_NOT_CONFIGURED', error: 'Payments are not set up yet. The platform admin adds Stripe in Control Center, Integrations.' });
+    if (isProd || !hasBillingWebhookSecret()) return reply.code(503).send({ success: false, errorCode: 'BILLING_NOT_CONFIGURED', error: 'Payments aren\'t available yet. Contact support.' });
 
     // Build a deterministic webhook payload for sandbox testing (never mutates plan directly without signed webhook!)
     const webhookPayload = {
@@ -1599,7 +1009,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       return reply.status(400).send({
         success: false,
         errorCode: 'BILLING_PORTAL_UNAVAILABLE',
-        error: 'Stripe Billing Portal requires an active STRIPE_LIVE customer subscription.',
+        error: 'The billing portal opens once you have a paid plan.',
       });
     }
     const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
@@ -1608,7 +1018,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       publicAppUrl,
     });
     if (!portal) {
-      return reply.status(503).send({ success: false, error: 'Unable to open Stripe Billing Portal.' });
+      return reply.status(503).send({ success: false, error: 'Could not open billing right now. Try again in a minute.' });
     }
     return { success: true, data: portal };
   });
@@ -1682,10 +1092,14 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       const workspaceId = sub.metadata?.['workspaceId'];
       const price = sub.items.data[0]?.price;
       const nextTier = resolvePlanTierFromPriceId(price?.id, price);
-      if (workspaceId && nextTier) {
+      // Only the workspace's current subscription may change its plan: a late event for a cancelled
+      // or replaced subscription must not hand a paid plan back. Ended statuses are left to
+      // customer.subscription.deleted, which reverts the workspace to Free.
+      const ended = sub.status === 'canceled' || sub.status === 'incomplete_expired';
+      if (workspaceId && nextTier && !ended) {
         const planDef = SAAS_PLANS[nextTier];
-        await prisma.workspace.update({
-          where: { id: workspaceId },
+        await prisma.workspace.updateMany({
+          where: { id: workspaceId, stripeSubscriptionId: sub.id },
           data: {
             planTier: planDef.id,
             monthlyClipLimit: planDef.monthlyClipLimit,
@@ -1702,11 +1116,9 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
           await prisma.$transaction([
             prisma.workspace.update({
               where: { id: ws.id },
-              data: {
-                subscriptionStatus: 'ACTIVE',
-                clipsUsedThisPeriod: 0,
-                periodResetAt: getUtcBillingMonthStart(),
-              },
+              // Usage resets with the UTC billing month (ensureCurrentBillingPeriod), not per invoice:
+              // proration and mid-month invoices must not hand out a fresh month of clips.
+              data: { subscriptionStatus: 'ACTIVE' },
             }),
             prisma.subscriptionInvoice.create({
               data: {
@@ -1799,7 +1211,8 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
   });
 
   app.post('/api/v1/billing/webhook', async (request, reply) => {
-    if (isProd) return reply.code(404).send({ success: false, error: 'Not found.' });
+    // Sandbox-only webhook: off in production and whenever no signing secret is configured.
+    if (isProd || !hasBillingWebhookSecret()) return reply.code(404).send({ success: false, error: 'Not found.' });
     const signatureHeader =
       typeof request.headers['x-billing-signature'] === 'string'
         ? request.headers['x-billing-signature']
@@ -1822,7 +1235,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     const evt = parsed.data;
     const workspace = await prisma.workspace.findUnique({ where: { id: evt.workspaceId } });
     if (!workspace) {
-      return reply.status(404).send({ success: false, error: 'Workspace not found' });
+      return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
     }
 
     // Idempotent webhook event handling
@@ -1907,7 +1320,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       try {
         await cancelStripeSubscriptionIfActive(currentWs.stripeSubscriptionId);
       } catch {
-        return reply.status(502).send({ success: false, error: 'Stripe cancellation could not be confirmed. Please retry.' });
+        return reply.status(502).send({ success: false, error: 'We could not confirm the cancellation. Please try again.' });
       }
     }
     const freePlan = SAAS_PLANS.FREE;
@@ -1922,103 +1335,6 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     });
     await logAudit('SUBSCRIPTION_CANCELLED', 'Workspace', ctx.workspaceId, {}, ctx.workspaceId, ctx.userId);
     return { success: true, data: updated };
-  });
-
-  app.get('/api/v1/clips/:clipId/media-url', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
-    if (!ctx) return;
-    const { clipId } = request.params as { clipId: string };
-    const clip = await prisma.clipJob.findFirst({
-      where: { id: clipId, workspaceId: ctx.workspaceId },
-    });
-    if (!clip) return reply.status(404).send({ success: false, error: 'Clip not found' });
-
-    const s3 = getS3StorageConfig(true);
-    const objectKey = buildTenantClipObjectKey(ctx.workspaceId, clip.id, 'mp4');
-    if (!s3) {
-      return {
-        success: true,
-        data: {
-          storageMode: 'LOCAL_SANDBOX',
-          objectKey,
-          signedUrl: null,
-          message: 'S3 storage env vars are not configured; media remains in local sandbox mode.',
-        },
-      };
-    }
-
-    if (!clip.outputMp4Path || clip.executionStatus !== 'COMPLETED') {
-      return { success: true, data: { storageMode: 'S3_LIVE', objectKey, signedUrl: null } };
-    }
-    const signedUrl = createPresignedS3Url({
-      config: s3,
-      method: 'GET',
-      objectKey: clip.outputMp4Path,
-      expiresSec: 900,
-    });
-    return {
-      success: true,
-      data: { storageMode: 'S3_LIVE', objectKey: clip.outputMp4Path, signedUrl, expiresSec: 900 },
-    };
-  });
-
-  // The burned-in captions as a WebVTT track, for players and screen readers. Built from the clip's
-  // stored ASS, which rendering replaces with the final word-timed captions, so the two always match.
-  app.get('/api/v1/clips/:clipId/captions.vtt', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
-    if (!ctx) return;
-    const { clipId } = request.params as { clipId: string };
-    const clip = await prisma.clipJob.findFirst({
-      where: { id: clipId, workspaceId: ctx.workspaceId },
-      select: { assScript: true, executionStatus: true, creator: { select: { spokenLanguage: true } } },
-    });
-    if (!clip || clip.executionStatus !== 'COMPLETED') {
-      return reply.status(404).send({ success: false, error: 'No captions for this clip yet.' });
-    }
-    const vtt = assToWebVtt(clip.assScript);
-    if (vtt === 'WEBVTT\n\n') return reply.status(404).send({ success: false, error: 'This clip has no captions.' });
-    const language = clip.creator.spokenLanguage === 'auto' ? undefined : clip.creator.spokenLanguage;
-    return reply
-      .header('Content-Type', 'text/vtt; charset=utf-8')
-      .header('Cache-Control', 'private, no-store')
-      .header('X-Caption-Language', language ?? 'und')
-      .send(vtt);
-  });
-
-  app.post('/api/v1/clips/:clipId/upload-url', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const { clipId } = request.params as { clipId: string };
-    const clip = await prisma.clipJob.findFirst({
-      where: { id: clipId, workspaceId: ctx.workspaceId },
-    });
-    if (!clip) return reply.status(404).send({ success: false, error: 'Clip not found' });
-
-    const body = (request.body ?? {}) as { ext?: string };
-    const ext = body.ext === 'png' || body.ext === 'jpg' || body.ext === 'ass' ? body.ext : 'source.mp4';
-    const objectKey = buildTenantClipObjectKey(ctx.workspaceId, clip.id, ext);
-    const s3 = getS3StorageConfig();
-    if (!s3) {
-      return {
-        success: true,
-        data: {
-          storageMode: 'LOCAL_SANDBOX',
-          objectKey,
-          uploadUrl: null,
-          message: 'Configure S3_* env vars to issue presigned PUT upload URLs.',
-        },
-      };
-    }
-    const uploadUrl = createPresignedS3Url({
-      config: s3,
-      method: 'PUT',
-      objectKey,
-      expiresSec: 900,
-    });
-    return {
-      success: true,
-      data: { storageMode: 'S3_LIVE', objectKey, uploadUrl, expiresSec: 900 },
-    };
   });
 
   // ============================================================================
@@ -2046,6 +1362,10 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
   app.post('/api/v1/api-keys', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'ADMIN');
     if (!ctx) return;
+    // A leaked key must not be able to mint more keys.
+    if (ctx.authMethod !== 'SESSION') {
+      return reply.status(403).send({ success: false, error: 'API keys cannot create API keys.' });
+    }
     const parsed = CreateApiKeyRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ success: false, error: parsed.error.flatten() });
@@ -2095,7 +1415,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       where: { id, workspaceId: ctx.workspaceId },
     });
     if (!existing) {
-      return reply.status(404).send({ success: false, error: 'API key not found' });
+      return reply.status(404).send({ success: false, error: 'That API key no longer exists.' });
     }
     await prisma.apiKey.update({
       where: { id: existing.id },
@@ -2214,7 +1534,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
   });
 
   // ============================================================================
-  // 11. Extended Resource Detail, CRUD, Live Compliance, Analytics & Members
+  // 11. Email Verification Resend
   // ============================================================================
 
   app.post('/api/v1/auth/resend-verification', async (request, reply) => {
@@ -2223,6 +1543,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     if (ctx.emailVerified) {
       return { success: true, data: { emailVerified: true, message: 'Email is already verified.' } };
     }
+    if (await rateLimited(reply, [[emailSendLimiter, `resend-verification:${ctx.userId}`]])) return;
     const rawToken = generateOpaqueToken(24);
     await prisma.user.update({
       where: { id: ctx.userId },
@@ -2232,616 +1553,14 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       success: true,
       data: {
         message: 'A new verification token has been issued.',
-        ...(isProd ? {} : { devVerificationToken: rawToken }),
+        ...(exposeDevTokens ? { devVerificationToken: rawToken } : {}),
       },
     };
-  });
-
-  app.get('/api/v1/creators/:id', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
-    if (!ctx) return;
-    const { id } = request.params as { id: string };
-    const creator = await prisma.creatorAccount.findFirst({
-      where: { id, workspaceId: ctx.workspaceId },
-      include: {
-        routes: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT } },
-        clips: { orderBy: { createdAt: 'desc' }, take: 20 },
-      },
-    });
-    if (!creator) {
-      return reply.status(404).send({ success: false, error: 'Creator not found' });
-    }
-    return {
-      success: true,
-      data: {
-        ...creator,
-        tags: JSON.parse(creator.tagsJson) as string[],
-        requiredTopics: JSON.parse(creator.requiredTopicsJson) as string[],
-        bannedKeywords: JSON.parse(creator.bannedKeywordsJson) as string[],
-      },
-    };
-  });
-
-  app.patch('/api/v1/creators/:id', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const { id } = request.params as { id: string };
-    const existing = await prisma.creatorAccount.findFirst({
-      where: { id, workspaceId: ctx.workspaceId },
-    });
-    if (!existing) {
-      return reply.status(404).send({ success: false, error: 'Creator not found' });
-    }
-    const body = (request.body ?? {}) as {
-      displayName?: string;
-      channelUrl?: string;
-      requiredTopics?: string[];
-      bannedKeywords?: string[];
-      disallowLogos?: boolean;
-      enableSfx?: boolean;
-      autoMonitorEnabled?: boolean;
-      spokenLanguage?: string;
-    };
-    if (body.channelUrl !== undefined && (!assertSafeExternalUrl(body.channelUrl).safe || !isCreatorPlatformUrl(existing.platform, body.channelUrl))) {
-      return reply.status(400).send({ success: false, errorCode: 'CHANNEL_URL_PLATFORM', error: `Use a ${existing.platform.toLowerCase()} channel URL for this creator.` });
-    }
-    if (body.spokenLanguage !== undefined && !SpokenLanguageSchema.safeParse(body.spokenLanguage).success) {
-      return reply.status(400).send({ success: false, error: 'Use auto or a language code such as en, ne or hi.' });
-    }
-    const channelChanged = Boolean(body.channelUrl && body.channelUrl !== existing.channelUrl);
-    let updated = await prisma.creatorAccount.update({
-      where: { id: existing.id },
-      data: {
-        ...(body.displayName ? { displayName: body.displayName } : {}),
-        ...(channelChanged ? { channelUrl: body.channelUrl, discoveryCursor: null, sourceAccessError: null, avatarUrl: null } : {}),
-        ...(body.requiredTopics ? { requiredTopicsJson: JSON.stringify(body.requiredTopics) } : {}),
-        ...(body.bannedKeywords ? { bannedKeywordsJson: JSON.stringify(body.bannedKeywords) } : {}),
-        ...(typeof body.disallowLogos === 'boolean' ? { disallowLogos: body.disallowLogos } : {}),
-        ...(typeof body.enableSfx === 'boolean' ? { enableSfx: body.enableSfx } : {}),
-        ...(typeof body.autoMonitorEnabled === 'boolean' ? { autoMonitorEnabled: body.autoMonitorEnabled } : {}),
-        ...(body.spokenLanguage ? { spokenLanguage: body.spokenLanguage } : {}),
-      },
-    });
-    if (channelChanged || !updated.avatarUrl) updated = await withChannelPhoto(prisma, updated);
-    await logAudit('CREATOR_UPDATED', 'CreatorAccount', updated.id, { displayName: updated.displayName }, ctx.workspaceId, ctx.userId);
-    return {
-      success: true,
-      data: {
-        ...updated,
-        tags: JSON.parse(updated.tagsJson) as string[],
-        requiredTopics: JSON.parse(updated.requiredTopicsJson) as string[],
-        bannedKeywords: JSON.parse(updated.bannedKeywordsJson) as string[],
-      },
-    };
-  });
-
-  app.delete('/api/v1/creators/:id', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'ADMIN');
-    if (!ctx) return;
-    const { id } = request.params as { id: string };
-    const existing = await prisma.creatorAccount.findFirst({
-      where: { id, workspaceId: ctx.workspaceId },
-    });
-    if (!existing) {
-      return reply.status(404).send({ success: false, error: 'Creator not found' });
-    }
-    await prisma.creatorAccount.delete({ where: { id: existing.id } });
-    await logAudit('CREATOR_DELETED', 'CreatorAccount', existing.id, { handle: existing.handle }, ctx.workspaceId, ctx.userId);
-    return { success: true };
-  });
-
-  app.delete('/api/v1/social-accounts/:id', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const { id } = request.params as { id: string };
-    const existing = await prisma.socialAccount.findFirst({
-      where: { id, workspaceId: ctx.workspaceId },
-    });
-    if (!existing) {
-      return reply.status(404).send({ success: false, error: 'Social account not found' });
-    }
-    await prisma.socialAccount.delete({ where: { id: existing.id } });
-    await logAudit('SOCIAL_ACCOUNT_DISCONNECTED', 'SocialAccount', existing.id, { accountHandle: existing.accountHandle }, ctx.workspaceId, ctx.userId);
-    return { success: true };
-  });
-
-  app.patch('/api/v1/routes/:id', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const { id } = request.params as { id: string };
-    const existing = await prisma.creatorRouteRule.findFirst({
-      where: { id, workspaceId: ctx.workspaceId },
-    });
-    if (!existing) {
-      return reply.status(404).send({ success: false, error: 'Route rule not found' });
-    }
-    const body = (request.body ?? {}) as { enabled?: boolean; minComplianceScore?: number };
-    const updated = await prisma.creatorRouteRule.update({
-      where: { id: existing.id },
-      data: {
-        ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
-        ...(typeof body.minComplianceScore === 'number' ? { minComplianceScore: body.minComplianceScore } : {}),
-      },
-      include: { creator: true, socialAccount: SAFE_SOCIAL_ACCOUNT },
-    });
-    return { success: true, data: { ...updated, hashtags: JSON.parse(updated.hashtagsJson) as string[] } };
-  });
-
-  app.delete('/api/v1/routes/:id', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const { id } = request.params as { id: string };
-    const existing = await prisma.creatorRouteRule.findFirst({
-      where: { id, workspaceId: ctx.workspaceId },
-    });
-    if (!existing) {
-      return reply.status(404).send({ success: false, error: 'Route rule not found' });
-    }
-    await prisma.creatorRouteRule.delete({ where: { id: existing.id } });
-    return { success: true };
-  });
-
-  app.get('/api/v1/clips/:clipId', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
-    if (!ctx) return;
-    const { clipId } = request.params as { clipId: string };
-    const clip = await prisma.clipJob.findFirst({
-      where: { id: clipId, workspaceId: ctx.workspaceId },
-      include: {
-        creator: true,
-        sourceVideo: { select: { id: true, title: true, videoUrl: true, thumbnailUrl: true } },
-        publishPosts: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT }, orderBy: { createdAt: 'desc' } },
-      },
-    });
-    if (!clip) {
-      return reply.status(404).send({ success: false, error: 'Clip not found' });
-    }
-    return {
-      success: true,
-      data: {
-        ...clip,
-        sfxCues: JSON.parse(clip.sfxCuesJson),
-        complianceReport: JSON.parse(clip.complianceReportJson),
-        executionLogs: JSON.parse(clip.executionLogsJson) as string[],
-      },
-    };
-  });
-
-  app.post('/api/v1/compliance/evaluate', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
-    if (!ctx) return;
-    const body = (request.body ?? {}) as {
-      transcript?: string;
-      caption?: string;
-      requiredTopics?: string[];
-      bannedKeywords?: string[];
-      disallowLogos?: boolean;
-      hasAddedLogos?: boolean;
-    };
-    const result = evaluateClipCompliance({
-      transcript: body.transcript ?? '',
-      caption: body.caption ?? '',
-      requiredTopics: body.requiredTopics ?? [],
-      bannedKeywords: body.bannedKeywords ?? [],
-      disallowLogos: body.disallowLogos ?? true,
-      hasAddedLogos: body.hasAddedLogos ?? false,
-    });
-    return { success: true, data: result };
   });
 
   // ============================================================================
-  // 12. Automated Channel Upload Monitor -> Clip Engine -> Posting -> Insights
+  // 12. Workspace Automation Settings & Members
   // ============================================================================
-
-  app.get('/api/v1/monitor/videos', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
-    if (!ctx) return;
-    const { creatorId } = request.query as { creatorId?: string };
-    const videos = await prisma.channelVideo.findMany({
-      where: { workspaceId: ctx.workspaceId, ...(typeof creatorId === 'string' && creatorId ? { creatorId } : {}) },
-      include: {
-        creator: { select: { id: true, displayName: true, handle: true, platform: true, avatarUrl: true, sourceAccessError: true } },
-        clips: {
-          orderBy: { startSec: 'asc' },
-          select: {
-            id: true, executionStatus: true, approvalStatus: true, startSec: true, endSec: true, contentType: true,
-            framingMode: true, qualityIssue: true, errorMessage: true,
-            publishPosts: { select: { id: true, platform: true, status: true, errorMessage: true, externalPostId: true } },
-          },
-        },
-      },
-      orderBy: { detectedAt: 'desc' },
-      take: creatorId ? 100 : 30,
-    });
-    return { success: true, data: videos };
-  });
-
-  /** One detected recording: its platform statistics, player embed, clips and how they performed. */
-  app.get('/api/v1/monitor/videos/:videoId/details', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
-    if (!ctx) return;
-    const { videoId } = request.params as { videoId: string };
-    const video = await prisma.channelVideo.findFirst({
-      where: { id: videoId, workspaceId: ctx.workspaceId },
-      include: {
-        creator: { select: { id: true, displayName: true, handle: true, platform: true, avatarUrl: true, channelUrl: true } },
-        clips: {
-          orderBy: { startSec: 'asc' },
-          select: {
-            id: true, title: true, startSec: true, endSec: true, durationSec: true, executionStatus: true, approvalStatus: true,
-            qualityIssue: true, complianceScore: true,
-            publishPosts: { select: { id: true, platform: true, status: true, metricSnapshots: { orderBy: { capturedAt: 'desc' }, take: 1 } } },
-          },
-        },
-      },
-    });
-    if (!video) return reply.status(404).send({ success: false, error: 'Video not found.' });
-    const stats = await fetchSourceVideoStats(video.creator.platform, video.externalVideoId);
-    const latest = video.clips.flatMap((clip) => clip.publishPosts.flatMap((post) => post.metricSnapshots.slice(0, 1)));
-    const clipPerformance = latest.reduce((sum, snap) => ({
-      views: sum.views + snap.views, likes: sum.likes + snap.likes, comments: sum.comments + snap.comments, shares: sum.shares + snap.shares,
-    }), { views: 0, likes: 0, comments: 0, shares: 0 });
-    let analysis: Record<string, unknown> = {};
-    try { analysis = JSON.parse(video.analysisCostJson) as Record<string, unknown>; } catch { /* keep empty */ }
-    return {
-      success: true,
-      data: {
-        video: {
-          id: video.id, title: video.title, videoUrl: video.videoUrl, thumbnailUrl: video.thumbnailUrl,
-          externalVideoId: video.externalVideoId, detectionStatus: video.detectionStatus, automationError: video.automationError,
-          publishedAt: video.publishedAt, detectedAt: video.detectedAt, durationSec: video.durationSec,
-        },
-        creator: video.creator,
-        embed: embedFor(video.creator.platform, video.externalVideoId),
-        stats,
-        analysis,
-        clips: video.clips.map(({ publishPosts, ...clip }) => ({ ...clip, posts: publishPosts.length })),
-        clipPerformance: { ...clipPerformance, postsTracked: latest.length },
-      },
-    };
-  });
-
-  /** Asks the worker to analyze a recording it skipped (only the newest is clipped automatically). */
-  app.post('/api/v1/monitor/videos/:videoId/clip', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const { videoId } = request.params as { videoId: string };
-    const queued = await prisma.channelVideo.updateMany({
-      where: { id: videoId, workspaceId: ctx.workspaceId, clipJobId: null, clips: { none: {} }, detectionStatus: { in: ['SKIPPED', 'DETECTED'] } },
-      data: { detectionStatus: 'DETECTED', nextAutomationAttemptAt: null, automationError: null },
-    });
-    if (!queued.count) return reply.status(409).send({ success: false, error: 'This video is already clipped or being processed.' });
-    await logAudit('VIDEO_QUEUED_FOR_CLIPPING', 'ChannelVideo', videoId, {}, ctx.workspaceId, ctx.userId);
-    return reply.status(202).send({ success: true, data: { id: videoId, detectionStatus: 'DETECTED' } });
-  });
-
-  async function requireSourceWorkspace(request: FastifyRequest, reply: FastifyReply) {
-    const token = request.headers['x-source-connector-token'];
-    if (token === undefined) return (await requireAuth(prisma, request, reply, 'ADMIN'))?.workspaceId ?? null;
-    const workspaceId = typeof token === 'string' ? resolveSourceConnectorWorkspace(token) : null;
-    if (!workspaceId) {
-      void reply.status(401).send({ success: false, error: 'Invalid source connector credential.' });
-    }
-    return workspaceId;
-  }
-
-  app.post('/api/v1/monitor/videos', async (request, reply) => {
-    const workspaceId = await requireSourceWorkspace(request, reply);
-    if (!workspaceId) return;
-    const parsed = RegisterSourceVideoSchema.safeParse(request.body);
-    if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.flatten() });
-    const { creatorId, externalVideoId, videoUrl, title, publishedAt } = parsed.data;
-    const connector = request.headers['x-source-connector-token'] !== undefined;
-    const creator = await prisma.creatorAccount.findFirst({
-      where: { id: creatorId, workspaceId, ...(connector ? { autoMonitorEnabled: true } : {}) },
-      select: { platform: true },
-    });
-    if (!creator) return reply.status(404).send({ success: false, error: 'Creator not found.' });
-
-    if (!isCreatorPlatformUrl(creator.platform, videoUrl)) {
-      return reply.status(400).send({ success: false, error: 'Source URL must match the tagged creator platform.' });
-    }
-
-    const recordingStatus = parsed.data.recordingStatus ?? 'REPLAY';
-    const detectionStatus = recordingStatus === 'REPLAY' ? 'DETECTED' : recordingStatus;
-    const video = await prisma.$transaction(async tx => {
-      const stored = await tx.channelVideo.upsert({
-      where: { creatorId_externalVideoId: { creatorId, externalVideoId } },
-      create: {
-        workspaceId, creatorId, externalVideoId, videoUrl, title,
-        publishedAt: new Date(publishedAt), durationSec: 0, detectionStatus, detectionSource: 'CREATOR_CONNECTOR',
-      },
-      update: { externalVideoId },
-      });
-      if (stored.detectionStatus !== detectionStatus && recordingStatus !== 'LIVE') {
-        await tx.channelVideo.updateMany({
-          where: { id: stored.id, clipJobId: null, detectionStatus: { in: recordingStatus === 'REPLAY' ? ['LIVE','FINALIZING'] : ['LIVE'] } },
-          data: { detectionStatus, videoUrl, nextAutomationAttemptAt: null },
-        });
-        return tx.channelVideo.findUniqueOrThrow({ where: { id: stored.id } });
-      }
-      return stored;
-    });
-    return { success: true, data: video };
-  });
-
-  app.post('/api/v1/monitor/videos/:videoId/source-upload', async (request, reply) => {
-    const workspaceId = await requireSourceWorkspace(request, reply);
-    if (!workspaceId) return;
-    const { videoId } = request.params as { videoId: string };
-    const video = await prisma.channelVideo.findFirst({
-      where: {
-        id: videoId, workspaceId, clipJobId: null, detectionStatus: { in: ['DETECTED', 'SKIPPED'] },
-        ...(request.headers['x-source-connector-token'] !== undefined ? { creator: { autoMonitorEnabled: true } } : {}),
-      },
-      select: { id: true, creatorId: true },
-    });
-    if (!video) return reply.status(404).send({ success: false, error: 'No pending source video found.' });
-    const storage = getS3StorageConfig(!request.headers['x-source-connector-token']);
-    if (!storage) return reply.status(503).send({ success: false, error: 'Source storage is unavailable.' });
-    const prefix = buildSourceBundlePrefix(workspaceId, video.creatorId, video.id);
-    return {
-      success: true,
-      data: {
-        videoUploadUrl: createPresignedS3Url({ config: storage, method: 'PUT', objectKey: `${prefix}/source.mp4` }),
-        transcriptUploadUrl: createPresignedS3Url({ config: storage, method: 'PUT', objectKey: `${prefix}/transcript.json` }),
-        expiresSec: 900,
-      },
-    };
-  });
-
-  app.post('/api/v1/monitor/videos/:videoId/queue', async (request, reply) => {
-    const workspaceId = await requireSourceWorkspace(request, reply);
-    if (!workspaceId) return;
-    const { videoId } = request.params as { videoId: string };
-    const video = await prisma.channelVideo.findFirst({
-      where: { id: videoId, workspaceId, creator: { autoMonitorEnabled: true } },
-    });
-    if (!video) return reply.status(404).send({ success: false, error: 'Monitored source not found.' });
-    if (video.clipJobId) return { success: true, data: video };
-    const storage = getS3StorageConfig();
-    if (!storage) return reply.status(503).send({ success: false, error: 'Source storage is unavailable.' });
-
-    const prefix = buildSourceBundlePrefix(workspaceId, video.creatorId, video.id);
-    try {
-      const transcript = await readTranscript(storage, `${prefix}/transcript.json`);
-      if (!transcript?.cues.length) throw new Error('No speech cues supplied');
-    } catch {
-      return reply.status(422).send({ success: false, error: 'Supply a valid timed transcript and highlight range.' });
-    }
-    await prisma.channelVideo.updateMany({
-      where: { id: video.id, workspaceId, clipJobId: null, detectionStatus: { in: ['DETECTED', 'SKIPPED'] } },
-      data: { detectionStatus: 'DETECTED', nextAutomationAttemptAt: null },
-    });
-    return reply.status(202).send({ success: true, data: { id: video.id } });
-  });
-
-  app.post('/api/v1/monitor/scan', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const body = (request.body ?? {}) as { creatorId?: string };
-
-    const result = await scanWorkspaceChannels({
-      prisma,
-      workspaceId: ctx.workspaceId,
-      userId: ctx.userId,
-      ...(body.creatorId ? { creatorId: body.creatorId } : {}),
-      trackConversion,
-      logAudit,
-    });
-    if (!result) return reply.status(404).send({ success: false, error: 'Workspace not found' });
-    return { success: true, data: result };
-  });
-
-  // Dashboard refresh: only posts not checked in the last six hours are fetched from their platforms.
-  // Real posts only ever show platform numbers; sandbox posts keep simulated demo data.
-  app.post('/api/v1/analytics/sync-metrics', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
-    if (!ctx) return;
-    const result = await refreshStaleMetrics(prisma, ctx.workspaceId);
-    return { success: true, data: { syncedCount: result.refreshed, outcomes: result.outcomes } };
-  });
-
-  app.get('/api/v1/analytics', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
-    if (!ctx) return;
-    const [workspace, clips, posts, creators, snapshots, detectedVideosCount] = await Promise.all([
-      prisma.workspace.findUnique({ where: { id: ctx.workspaceId } }),
-      prisma.clipJob.findMany({ where: { workspaceId: ctx.workspaceId }, orderBy: { createdAt: 'asc' } }),
-      prisma.publishPost.findMany({
-        where: { workspaceId: ctx.workspaceId },
-        include: {
-          clipJob: { include: { creator: true } },
-          socialAccount: SAFE_SOCIAL_ACCOUNT,
-          metricSnapshots: { orderBy: { capturedAt: 'desc' }, take: 20 },
-        },
-      }),
-      prisma.creatorAccount.findMany({
-        where: { workspaceId: ctx.workspaceId },
-        include: { _count: { select: { clips: true, routes: true, channelVideos: true } } },
-      }),
-      prisma.postMetricSnapshot.findMany({
-        where: { workspaceId: ctx.workspaceId },
-        orderBy: { capturedAt: 'asc' },
-        include: { publishPost: { select: { status: true } } },
-      }),
-      prisma.channelVideo.count({ where: { workspaceId: ctx.workspaceId } }),
-    ]);
-
-    const totalClips = clips.length;
-    const compliantCount = clips.filter((c) => c.compliancePassed).length;
-    const approvedCount = clips.filter((c) => c.approvalStatus === 'APPROVED').length;
-    const pendingCount = clips.filter((c) => c.approvalStatus === 'AWAITING_APPROVAL').length;
-    const failedCount = clips.filter((c) => c.executionStatus === 'FAILED').length;
-    const avgDurationMs =
-      totalClips > 0
-        ? Math.round(clips.reduce((acc, c) => acc + c.durationMs, 0) / totalClips)
-        : 0;
-    const publishedPosts = posts.filter((p) => p.status.startsWith('PUBLISHED'));
-    const publishedCount = publishedPosts.length;
-    const publishSuccessRate =
-      posts.length > 0 ? Math.round((publishedCount / posts.length) * 100) : 0;
-
-    // Latest snapshot per published post
-    // A real post only counts numbers read from its platform (older builds stored simulated ones).
-    const snapshotFits = (status: string, sourceMode: string) =>
-      status === 'PUBLISHED_LIVE' ? sourceMode === 'LIVE_PLATFORM_API' : sourceMode === 'SANDBOX_SIMULATED';
-    const latestMetrics = publishedPosts.map((p) => {
-      const snap = p.metricSnapshots.find((s) => snapshotFits(p.status, s.sourceMode));
-      return {
-        postId: p.id,
-        title: p.clipJob.title,
-        creatorName: p.clipJob.creator.displayName,
-        platform: p.platform,
-        accountHandle: p.socialAccount.accountHandle,
-        views: snap?.views ?? 0,
-        likes: snap?.likes ?? 0,
-        comments: snap?.comments ?? 0,
-        shares: snap?.shares ?? 0,
-        watchTimeAvgSec: snap?.watchTimeAvgSec ?? 0,
-        completionRatePct: snap?.completionRatePct ?? 0,
-        sourceMode: snap?.sourceMode ?? (p.status === 'PUBLISHED_LIVE' ? 'AWAITING_PLATFORM_METRICS' : 'SANDBOX_SIMULATED'),
-        metricsCheckedAt: p.metricsCheckedAt,
-        metricsError: p.metricsError,
-      };
-    });
-    const liveCount = latestMetrics.filter((m) => m.sourceMode === 'LIVE_PLATFORM_API').length;
-    const simulatedCount = latestMetrics.filter((m) => m.sourceMode === 'SANDBOX_SIMULATED').length;
-    const timeline = snapshots.filter((s) => snapshotFits(s.publishPost.status, s.sourceMode));
-
-    const totalViews = latestMetrics.reduce((s, m) => s + m.views, 0);
-    const totalLikes = latestMetrics.reduce((s, m) => s + m.likes, 0);
-    const totalComments = latestMetrics.reduce((s, m) => s + m.comments, 0);
-    const totalShares = latestMetrics.reduce((s, m) => s + m.shares, 0);
-    const avgCompletionRatePct =
-      latestMetrics.length > 0
-        ? Math.round(
-            (latestMetrics.reduce((s, m) => s + m.completionRatePct, 0) / latestMetrics.length) * 10,
-          ) / 10
-        : 0;
-
-    // Platform Breakdown for Recharts BarChart
-    const platformMap = new Map<string, { platform: string; posts: number; views: number; likes: number; shares: number }>();
-    for (const m of latestMetrics) {
-      const cur = platformMap.get(m.platform) ?? {
-        platform: m.platform,
-        posts: 0,
-        views: 0,
-        likes: 0,
-        shares: 0,
-      };
-      cur.posts += 1;
-      cur.views += m.views;
-      cur.likes += m.likes;
-      cur.shares += m.shares;
-      platformMap.set(m.platform, cur);
-    }
-    const platformBreakdown = Array.from(platformMap.values()).map((row) => ({
-      ...row,
-      engagementRatePct:
-        row.views > 0 ? Math.round(((row.likes + row.shares) / row.views) * 1000) / 10 : 0,
-    }));
-
-    // Time-Series for Recharts AreaChart
-    const timeSeries =
-      timeline.length > 0
-        ? timeline.slice(-12).map((s, idx) => ({
-            label: `Snap ${idx + 1}`,
-            views: s.views,
-            likes: s.likes,
-            shares: s.shares,
-            completionRatePct: s.completionRatePct,
-          }))
-        : clips.slice(-10).map((c, idx) => ({
-            label: `Clip ${idx + 1}`,
-            views: 0,
-            likes: 0,
-            shares: 0,
-            completionRatePct: c.complianceScore,
-          }));
-
-    const topPosts = [...latestMetrics].sort((a, b) => b.views - a.views).slice(0, 6);
-
-    // Actionable Insights derived from actual workspace data
-    const insights: Array<{ title: string; detail: string; category: string }> = [];
-    if (platformBreakdown.length > 0) {
-      const bestPlat = [...platformBreakdown].sort((a, b) => b.views - a.views)[0]!;
-      insights.push({
-        category: 'DISTRIBUTION',
-        title: `${bestPlat.platform} leads channel reach`,
-        detail: `${bestPlat.platform} generated ${bestPlat.views.toLocaleString()} views across ${bestPlat.posts} published clip(s) with a ${bestPlat.engagementRatePct}% engagement rate.`,
-      });
-    }
-    if (topPosts.length > 0) {
-      const best = topPosts[0]!;
-      insights.push({
-        category: 'CONTENT_HOOK',
-        title: `Top performing clip: "${best.title}"`,
-        detail: `Reached ${best.views.toLocaleString()} views (${best.completionRatePct}% completion) on ${best.accountHandle}. Replicate this hook & caption cadence for ${best.creatorName}.`,
-      });
-    }
-    if (totalClips > 0) {
-      const passRate = Math.round((compliantCount / totalClips) * 100);
-      insights.push({
-        category: 'COMPLIANCE',
-        title: `Campaign compliance pass rate at ${passRate}%`,
-        detail: `${compliantCount} of ${totalClips} ingested clips passed required-topic and zero-logo gates (${pendingCount} currently awaiting human approval).`,
-      });
-    }
-    if (insights.length === 0) {
-      insights.push({
-        category: 'ONBOARDING',
-        title: 'Run your first channel scan to unlock post insights',
-        detail: 'Tag a creator channel, link a posting account, and click "Scan Channels for New Uploads" to auto-clip, publish, and collect post telemetry.',
-      });
-    }
-
-    return {
-      success: true,
-      data: {
-        scope: liveCount && simulatedCount ? 'MIXED_TELEMETRY' : liveCount ? 'LIVE_PLATFORM_METRICS' : 'SANDBOX_SIMULATED_TELEMETRY',
-        disclaimer: liveCount && !simulatedCount
-          ? 'Engagement is read from each platform 24 and 72 hours after publishing, and when this page is opened (at most every 6 hours).'
-          : simulatedCount && !liveCount
-            ? 'Pipeline counts come from workspace activity. Sandbox post engagement is simulated.'
-            : 'Live posts show platform numbers; sandbox posts show simulated engagement.',
-        totals: {
-          detectedVideosCount,
-          totalClips,
-          compliantCount,
-          compliancePassRate: totalClips > 0 ? Math.round((compliantCount / totalClips) * 100) : 0,
-          approvedCount,
-          approvalRate: totalClips > 0 ? Math.round((approvedCount / totalClips) * 100) : 0,
-          pendingCount,
-          failedCount,
-          avgDurationMs,
-          totalPosts: posts.length,
-          publishedCount,
-          publishSuccessRate,
-          totalViews,
-          totalLikes,
-          totalComments,
-          totalShares,
-          avgCompletionRatePct,
-          clipsUsedThisPeriod: workspace?.clipsUsedThisPeriod ?? 0,
-          monthlyClipLimit: workspace?.monthlyClipLimit ?? 10,
-        },
-        timeSeries,
-        platformBreakdown,
-        topPosts,
-        insights,
-        byCreator: creators.map((c) => ({
-          id: c.id,
-          displayName: c.displayName,
-          handle: c.handle,
-          platform: c.platform,
-          clipsCount: c._count.clips,
-          routesCount: c._count.routes,
-          detectedVideosCount: c._count.channelVideos,
-        })),
-      },
-    };
-  });
 
   // Automation settings and usage: recorded hours analyzed this period against the plan, and the
   // workspace's own auto-publish opt-in (each destination must also allow automatic posting).
@@ -2849,8 +1568,15 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     const workspace = await ensureCurrentBillingPeriod(prisma, workspaceId);
     if (!workspace) return null;
     const plan = SAAS_PLANS[workspace.planTier as PlanTier] ?? SAAS_PLANS.FREE;
+    const [accounts, autoPostingAccounts] = await Promise.all([
+      prisma.socialAccount.count({ where: { workspaceId, integrationMode: 'LIVE_OAUTH' } }),
+      prisma.socialAccount.count({ where: { workspaceId, integrationMode: 'LIVE_OAUTH', autoPublishApproved: true } }),
+    ]);
     return {
       autoPublishEnabled: workspace.autoPublishEnabled,
+      autoApproveAfterHours: workspace.autoApproveAfterHours,
+      connectedAccounts: accounts,
+      autoPostingAccounts,
       autoPublishGloballyDisabled: process.env['AUTO_PUBLISH_DISABLED'] === 'true',
       analysisHoursUsed: Math.round(workspace.analysisSecondsUsed / 36) / 100,
       monthlyAnalysisHours: plan.monthlyAnalysisHours,
@@ -2863,20 +1589,36 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;
     const settings = await automationSettings(ctx.workspaceId);
-    if (!settings) return reply.status(404).send({ success: false, error: 'Workspace not found' });
+    if (!settings) return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
     return { success: true, data: settings };
   });
 
   app.patch('/api/v1/workspace/automation', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'ADMIN');
     if (!ctx) return;
-    const body = (request.body ?? {}) as { autoPublishEnabled?: unknown };
-    if (typeof body.autoPublishEnabled !== 'boolean') {
-      return reply.status(400).send({ success: false, error: 'Set autoPublishEnabled to true or false.' });
+    const body = (request.body ?? {}) as { autoPublishEnabled?: unknown; autoApproveAfterHours?: unknown; postToAllAccounts?: unknown };
+    const hours = body.autoApproveAfterHours;
+    if (body.autoPublishEnabled !== undefined && typeof body.autoPublishEnabled !== 'boolean') {
+      return reply.status(400).send({ success: false, error: 'Choose on or off.' });
     }
-    await prisma.workspace.update({ where: { id: ctx.workspaceId }, data: { autoPublishEnabled: body.autoPublishEnabled } });
+    if (hours !== undefined && hours !== null && !(Number.isInteger(hours) && (hours as number) >= 0 && (hours as number) <= 168)) {
+      return reply.status(400).send({ success: false, error: 'Auto-approve after 0 to 168 hours, or turn it off.' });
+    }
+    if (body.autoPublishEnabled === undefined && hours === undefined && body.postToAllAccounts !== true) {
+      return reply.status(400).send({ success: false, error: 'Nothing to change.' });
+    }
+    await prisma.workspace.update({ where: { id: ctx.workspaceId }, data: {
+      ...(typeof body.autoPublishEnabled === 'boolean' ? { autoPublishEnabled: body.autoPublishEnabled } : {}),
+      ...(hours !== undefined ? { autoApproveAfterHours: hours as number | null } : {}),
+    } });
+    // Autopilot posts everywhere the user is signed in, unless they later exclude an account.
+    if (body.postToAllAccounts === true) {
+      await prisma.socialAccount.updateMany({ where: { workspaceId: ctx.workspaceId, integrationMode: 'LIVE_OAUTH' }, data: { autoPublishApproved: true } });
+    }
     await logAudit('WORKSPACE_AUTO_PUBLISH_CHANGED', 'Workspace', ctx.workspaceId,
-      { autoPublishEnabled: body.autoPublishEnabled }, ctx.workspaceId, ctx.userId);
+      { autoPublishEnabled: body.autoPublishEnabled, autoApproveAfterHours: hours, postToAllAccounts: body.postToAllAccounts === true }, ctx.workspaceId, ctx.userId);
+    // Turning autopilot on approves anything already waiting longer than the chosen time.
+    if (hours !== undefined && hours !== null) await autoApproveClips(prisma, ctx.workspaceId);
     return { success: true, data: await automationSettings(ctx.workspaceId) };
   });
 
@@ -2918,12 +1660,19 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
   app.post('/api/v1/workspace/members/invite', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'ADMIN');
     if (!ctx) return;
+    if (ctx.authMethod !== 'SESSION') {
+      return reply.status(403).send({ success: false, error: 'API keys cannot manage workspace members.' });
+    }
     const parsed = InviteMemberRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ success: false, error: parsed.error.flatten() });
     }
+    // Only the OWNER grants ADMIN, so one admin cannot quietly add more admins and take over.
+    if (parsed.data.role === 'ADMIN' && ctx.workspaceRole !== 'OWNER') {
+      return reply.status(403).send({ success: false, error: 'Only the workspace owner can invite admins.' });
+    }
     const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
-    if (!workspace) return reply.status(404).send({ success: false, error: 'Workspace not found' });
+    if (!workspace) return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
 
     const normalizedEmail = parsed.data.email.toLowerCase();
     const rawToken = generateOpaqueToken(24);
@@ -2962,7 +1711,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
         email: invite.email,
         role: invite.role,
         expiresAt: invite.expiresAt,
-        ...(isProd ? {} : { devInviteToken: rawToken }),
+        ...(exposeDevTokens ? { devInviteToken: rawToken } : {}),
       },
     });
   });
@@ -2987,7 +1736,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       return reply.status(400).send({
         success: false,
         errorCode: 'INVALID_INVITE_TOKEN',
-        error: 'Invitation token is invalid or expired.',
+        error: 'This invitation link is invalid or has expired.',
       });
     }
     if (invite.email.toLowerCase() !== ctx.email.toLowerCase()) {
@@ -2997,13 +1746,22 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
         error: 'This invitation belongs to a different email address.',
       });
     }
+    // The email match only proves ownership once the address is verified.
+    if (!ctx.emailVerified) {
+      return reply.status(403).send({
+        success: false,
+        errorCode: 'EMAIL_NOT_VERIFIED',
+        error: 'Verify your email address before accepting this invitation.',
+      });
+    }
 
     const [membership] = await prisma.$transaction([
       prisma.workspaceMember.upsert({
         where: {
           workspaceId_userId: { workspaceId: invite.workspaceId, userId: ctx.userId },
         },
-        update: { role: invite.role },
+        // An existing member keeps their role: an old invite must never change it (or demote an OWNER).
+        update: {},
         create: {
           workspaceId: invite.workspaceId,
           userId: ctx.userId,
@@ -3031,6 +1789,9 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
   app.patch('/api/v1/workspace/members/:memberId/role', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'OWNER');
     if (!ctx) return;
+    if (ctx.authMethod !== 'SESSION') {
+      return reply.status(403).send({ success: false, error: 'API keys cannot manage workspace members.' });
+    }
     const { memberId } = request.params as { memberId: string };
     const parsed = UpdateMemberRoleRequestSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -3039,9 +1800,9 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     const existing = await prisma.workspaceMember.findFirst({
       where: { id: memberId, workspaceId: ctx.workspaceId },
     });
-    if (!existing) return reply.status(404).send({ success: false, error: 'Member not found' });
+    if (!existing) return reply.status(404).send({ success: false, error: 'That person is no longer in this workspace.' });
     if (existing.role === 'OWNER') {
-      return reply.status(400).send({ success: false, error: 'Cannot modify OWNER role directly.' });
+      return reply.status(400).send({ success: false, error: 'The workspace owner can\'t be changed or removed.' });
     }
     const updated = await prisma.workspaceMember.update({
       where: { id: existing.id },
@@ -3065,9 +1826,16 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     const existing = await prisma.workspaceMember.findFirst({
       where: { id: memberId, workspaceId: ctx.workspaceId },
     });
-    if (!existing) return reply.status(404).send({ success: false, error: 'Member not found' });
+    if (!existing) return reply.status(404).send({ success: false, error: 'That person is no longer in this workspace.' });
     if (existing.role === 'OWNER') {
-      return reply.status(400).send({ success: false, error: 'Cannot remove workspace OWNER.' });
+      return reply.status(400).send({ success: false, error: 'The workspace owner can\'t be changed or removed.' });
+    }
+    if (ctx.authMethod !== 'SESSION') {
+      return reply.status(403).send({ success: false, error: 'API keys cannot manage workspace members.' });
+    }
+    // Admins may remove members and viewers; removing another admin takes the owner.
+    if (existing.role === 'ADMIN' && ctx.workspaceRole !== 'OWNER' && existing.userId !== ctx.userId) {
+      return reply.status(403).send({ success: false, error: 'Only the workspace owner can remove admins.' });
     }
     await prisma.workspaceMember.delete({ where: { id: existing.id } });
     await logAudit(

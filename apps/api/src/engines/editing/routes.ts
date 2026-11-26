@@ -1,0 +1,1365 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { ClipJob, PrismaClient } from '@prisma/client';
+import {
+  BulkClipActionRequestSchema,
+  ClipDecisionRequestSchema,
+  CreateClipVersionRequestSchema,
+  RegenerateClipRequestSchema,
+  CreateCreatorRequestSchema,
+  evaluateClipCompliance,
+  IngestStreamRequestSchema,
+  RegisterSourceVideoSchema,
+  SAAS_PLANS,
+  SpokenLanguageSchema,
+  type ClipEdits,
+  clipLengthsFor,
+  DEFAULT_SCORE_WEIGHTS,
+  type ScoreWeights,
+  UpdateScoringProfileRequestSchema,
+  type PlanTier,
+  DEFAULT_EDITING_STYLE_ID,
+  DEFAULT_EDITING_STYLE_SPEC,
+  PLAIN_STYLE_ID,
+  type EditingStyleSpec,
+  type LayoutMode,
+} from '@clip-network/shared';
+import { planStyle, resolveStyle, styleForClip } from './editing-styles.js';
+import {
+  alignTranscriptToSpeechWindows,
+  assToWebVtt,
+  buildAutoSfxCuesForCuts,
+  buildWordSyncedAss,
+} from '@clip-network/clip-engine';
+import { assertPublicUrl, requireAuth, requirePermission, type AuthContext } from '../../auth.js';
+import { MAX_SOURCE_BYTES, renderStoredClip } from './render-clip.js';
+import { getHighlightLlmConfig } from '../../integrations/llm-highlights.js';
+import {
+  createClipVersion, listClipVersions, recordReview, REVIEWER_REJECTED_MESSAGE, VersionConflictError,
+} from './clip-versions.js';
+import { ensureRoutePosts } from '../distribution/publish-clip.js';
+import {
+  buildSourceBundlePrefix,
+  buildTenantClipObjectKey,
+  createPresignedS3Url,
+  getS3StorageConfig,
+} from '../../integrations/storage.js';
+import { ensureCurrentBillingPeriod, rechargeClipQuota, refundClipQuota } from '../../billing-period.js';
+import { isCreatorPlatformUrl, resolveSourceConnectorWorkspace } from '../../integrations/source-connector.js';
+import { allowedPlatforms } from '../distribution/campaign-limits.js';
+import { campaignHashtagsForClip, evaluateClipCampaigns, syncCreatorDefaultCampaign } from '../campaign/service.js';
+import { scanWorkspaceChannels } from './channel-monitor.js';
+import { readTranscript } from './source-automation.js';
+import { refreshCreatorProfile } from './channel-profile.js';
+import { embedFor, fetchSourceVideoStats } from './video-details.js';
+import { SAFE_SOCIAL_ACCOUNT, scheduleProblem, type ExecutePublishPost, type LogAudit, type TrackConversion } from '../shared.js';
+
+/**
+ * Editing engine routes: tagged creators, the channel monitor (detected recordings and source uploads),
+ * and clips (ingest, render lifecycle, review decision, media and captions).
+ */
+type Deps = {
+  logAudit: LogAudit;
+  trackConversion: TrackConversion;
+  executePublishPost: ExecutePublishPost;
+  /** Asks the campaign engine to run soon, so results appear without waiting for the next worker tick. */
+  kickCampaignEngine: () => void;
+};
+
+class QuotaExhausted extends Error {}
+const quotaExhaustedMessage = 'The monthly clip limit is used up. Upgrade the plan to retry this clip.';
+const ARCHIVED_MESSAGE = 'This clip is archived. Bring it back from the archive first.';
+
+/** Fetches the channel's profile photo, waiting at most a few seconds so saving stays responsive. */
+async function withChannelPhoto<T extends { id: string; platform: string; channelUrl: string; avatarUrl: string | null }>(prisma: PrismaClient, creator: T): Promise<T> {
+  if (process.env['NODE_ENV'] === 'test') return creator;
+  const profile = await Promise.race([
+    refreshCreatorProfile(prisma, creator),
+    new Promise<null>((resolve) => setTimeout(resolve, 6_000, null)),
+  ]);
+  return profile?.avatarUrl ? { ...creator, avatarUrl: profile.avatarUrl } : creator;
+}
+
+export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient, deps: Deps) {
+  const { logAudit, trackConversion, executePublishPost, kickCampaignEngine } = deps;
+
+  /** Short-lived link to a clip's still frame; null without object storage or a thumbnail. */
+  function signedThumbnail(key: string | null) {
+    const s3 = key ? getS3StorageConfig(true) : null;
+    return s3 && key ? createPresignedS3Url({ config: s3, method: 'GET', objectKey: key, expiresSec: 3600 }) : null;
+  }
+
+  // ============================================================================
+  // Tenant-Scoped Creator Accounts
+  // ============================================================================
+
+  app.get('/api/v1/creators', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const creators = await prisma.creatorAccount.findMany({
+      where: { workspaceId: ctx.workspaceId },
+      include: { routes: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT } }, _count: { select: { clips: true, channelVideos: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+    return {
+      success: true,
+      data: creators.map((c) => ({
+        ...c,
+        tags: JSON.parse(c.tagsJson) as string[],
+        requiredTopics: JSON.parse(c.requiredTopicsJson) as string[],
+        bannedKeywords: JSON.parse(c.bannedKeywordsJson) as string[],
+      })),
+    };
+  });
+
+  app.post('/api/v1/creators', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const parsed = CreateCreatorRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ success: false, error: parsed.error.flatten() });
+    }
+    const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
+    const plan = SAAS_PLANS[(workspace?.planTier as PlanTier) ?? 'FREE'];
+    const currentCount = await prisma.creatorAccount.count({ where: { workspaceId: ctx.workspaceId } });
+    if (currentCount >= plan.maxCreators) {
+      return reply.status(402).send({
+        success: false,
+        errorCode: 'PLAN_LIMIT_REACHED',
+        error: `Your ${plan.name} plan allows up to ${plan.maxCreators} tagged creators. Upgrade to add more.`,
+      });
+    }
+
+    const d = parsed.data;
+    const urlCheck = await assertPublicUrl(d.channelUrl);
+    if (!urlCheck.safe) {
+      return reply.status(400).send({
+        success: false,
+        errorCode: 'SSRF_BLOCKED',
+        error: urlCheck.reason,
+      });
+    }
+    if (!isCreatorPlatformUrl(d.platform, d.channelUrl)) {
+      return reply.status(400).send({ success: false, errorCode: 'CHANNEL_URL_PLATFORM', error: `Use a ${d.platform.toLowerCase()} channel URL for this creator.` });
+    }
+    const duplicate = await prisma.creatorAccount.findFirst({
+      where: { workspaceId: ctx.workspaceId, handle: d.handle.toLowerCase() }, select: { id: true },
+    });
+    if (duplicate) {
+      return reply.status(409).send({ success: false, errorCode: 'CREATOR_EXISTS', error: 'This creator is already tagged in your workspace.', data: duplicate });
+    }
+    const created = await withChannelPhoto(prisma, await prisma.creatorAccount.create({
+      data: {
+        workspaceId: ctx.workspaceId,
+        handle: d.handle.toLowerCase(),
+        displayName: d.displayName,
+        platform: d.platform,
+        channelUrl: d.channelUrl,
+        tagsJson: JSON.stringify(d.tags),
+        requiredTopicsJson: JSON.stringify(d.requiredTopics),
+        bannedKeywordsJson: JSON.stringify(d.bannedKeywords),
+        disallowLogos: d.disallowLogos,
+        defaultLayout: d.defaultLayout,
+        defaultCaptionStyle: d.defaultCaptionStyle,
+        enableSfx: d.enableSfx,
+        spokenLanguage: d.spokenLanguage,
+        facecamCropJson: d.facecamCrop ? JSON.stringify(d.facecamCrop) : null,
+      },
+    }));
+    await syncCreatorDefaultCampaign(prisma, created);
+    await logAudit(
+      'CREATOR_TAGGED',
+      'CreatorAccount',
+      created.id,
+      { handle: created.handle, platform: created.platform, tags: d.tags },
+      ctx.workspaceId,
+      ctx.userId,
+    );
+    return reply.status(201).send({
+      success: true,
+      data: {
+        ...created,
+        tags: d.tags,
+        requiredTopics: d.requiredTopics,
+        bannedKeywords: d.bannedKeywords,
+      },
+    });
+  });
+
+  app.get('/api/v1/creators/:id', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { id } = request.params as { id: string };
+    const creator = await prisma.creatorAccount.findFirst({
+      where: { id, workspaceId: ctx.workspaceId },
+      include: {
+        routes: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT } },
+        clips: { orderBy: { createdAt: 'desc' }, take: 20 },
+      },
+    });
+    if (!creator) {
+      return reply.status(404).send({ success: false, error: 'That creator no longer exists.' });
+    }
+    return {
+      success: true,
+      data: {
+        ...creator,
+        tags: JSON.parse(creator.tagsJson) as string[],
+        requiredTopics: JSON.parse(creator.requiredTopicsJson) as string[],
+        bannedKeywords: JSON.parse(creator.bannedKeywordsJson) as string[],
+      },
+    };
+  });
+
+  app.patch('/api/v1/creators/:id', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { id } = request.params as { id: string };
+    const existing = await prisma.creatorAccount.findFirst({
+      where: { id, workspaceId: ctx.workspaceId },
+    });
+    if (!existing) {
+      return reply.status(404).send({ success: false, error: 'That creator no longer exists.' });
+    }
+    const body = (request.body ?? {}) as {
+      displayName?: string;
+      channelUrl?: string;
+      requiredTopics?: string[];
+      bannedKeywords?: string[];
+      disallowLogos?: boolean;
+      enableSfx?: boolean;
+      autoMonitorEnabled?: boolean;
+      spokenLanguage?: string;
+      /** Built-in or saved style for this creator's new clips; null follows the workspace default. */
+      editingStyleId?: string | null;
+    };
+    if (body.editingStyleId && !(await resolveStyle(prisma, ctx.workspaceId, body.editingStyleId))) {
+      return reply.status(400).send({ success: false, error: 'That editing style no longer exists. Pick another one.' });
+    }
+    if (body.channelUrl !== undefined && (!(await assertPublicUrl(body.channelUrl)).safe ||!isCreatorPlatformUrl(existing.platform, body.channelUrl))) {
+      return reply.status(400).send({ success: false, errorCode: 'CHANNEL_URL_PLATFORM', error: `Use a ${existing.platform.toLowerCase()} channel URL for this creator.` });
+    }
+    if (body.spokenLanguage !== undefined && !SpokenLanguageSchema.safeParse(body.spokenLanguage).success) {
+      return reply.status(400).send({ success: false, error: 'Use auto or a language code such as en, ne or hi.' });
+    }
+    const channelChanged = Boolean(body.channelUrl && body.channelUrl !== existing.channelUrl);
+    let updated = await prisma.creatorAccount.update({
+      where: { id: existing.id },
+      data: {
+        ...(body.displayName ? { displayName: body.displayName } : {}),
+        ...(channelChanged ? { channelUrl: body.channelUrl, discoveryCursor: null, sourceAccessError: null, avatarUrl: null } : {}),
+        ...(body.requiredTopics ? { requiredTopicsJson: JSON.stringify(body.requiredTopics) } : {}),
+        ...(body.bannedKeywords ? { bannedKeywordsJson: JSON.stringify(body.bannedKeywords) } : {}),
+        ...(typeof body.disallowLogos === 'boolean' ? { disallowLogos: body.disallowLogos } : {}),
+        ...(typeof body.enableSfx === 'boolean' ? { enableSfx: body.enableSfx } : {}),
+        ...(typeof body.autoMonitorEnabled === 'boolean' ? { autoMonitorEnabled: body.autoMonitorEnabled } : {}),
+        ...(body.spokenLanguage ? { spokenLanguage: body.spokenLanguage } : {}),
+        ...(body.editingStyleId !== undefined ? { editingStyleId: body.editingStyleId } : {}),
+      },
+    });
+    if (channelChanged || !updated.avatarUrl) updated = await withChannelPhoto(prisma, updated);
+    // New topic or keyword rules may now allow recent videos that the old rules skipped: try them again.
+    const rulesChanged = updated.requiredTopicsJson !== existing.requiredTopicsJson || updated.bannedKeywordsJson !== existing.bannedKeywordsJson;
+    const requeued = rulesChanged ? (await prisma.channelVideo.updateMany({
+      where: {
+        workspaceId: ctx.workspaceId, creatorId: updated.id, detectionStatus: 'SKIPPED', planHold: null, clipJobId: null,
+        clips: { none: {} }, analysisCostJson: { not: '{}' }, detectedAt: { gte: new Date(Date.now() - 30 * 86_400_000) },
+      },
+      data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null, analysisStartedAt: null },
+    })).count : 0;
+    if (rulesChanged || updated.disallowLogos !== existing.disallowLogos || updated.displayName !== existing.displayName) {
+      await syncCreatorDefaultCampaign(prisma, updated);
+      kickCampaignEngine();
+    }
+    await logAudit('CREATOR_UPDATED', 'CreatorAccount', updated.id, { displayName: updated.displayName, requeued, ...(body.editingStyleId !== undefined ? { editingStyleId: body.editingStyleId } : {}) }, ctx.workspaceId, ctx.userId);
+    return {
+      success: true,
+      data: {
+        ...updated,
+        requeuedVideos: requeued,
+        tags: JSON.parse(updated.tagsJson) as string[],
+        requiredTopics: JSON.parse(updated.requiredTopicsJson) as string[],
+        bannedKeywords: JSON.parse(updated.bannedKeywordsJson) as string[],
+      },
+    };
+  });
+
+  app.delete('/api/v1/creators/:id', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'ADMIN');
+    if (!ctx) return;
+    const { id } = request.params as { id: string };
+    const existing = await prisma.creatorAccount.findFirst({
+      where: { id, workspaceId: ctx.workspaceId },
+    });
+    if (!existing) {
+      return reply.status(404).send({ success: false, error: 'That creator no longer exists.' });
+    }
+    await prisma.creatorAccount.delete({ where: { id: existing.id } });
+    await logAudit('CREATOR_DELETED', 'CreatorAccount', existing.id, { handle: existing.handle }, ctx.workspaceId, ctx.userId);
+    return { success: true };
+  });
+
+  // ============================================================================
+  // Clips: Stream Ingest, Execution Lifecycle, Cancel, Retry, Review & Quota
+  // ============================================================================
+
+  // ============================================================================
+  // How clips are chosen: length and the weight of each quality
+  // ============================================================================
+
+  async function scoringProfileView(workspaceId: string) {
+    const profile = await prisma.scoringProfile.findUnique({ where: { workspaceId } });
+    const custom = profile?.weightsJson ? JSON.parse(profile.weightsJson) as Partial<ScoreWeights> : null;
+    let llmRanking = false;
+    try { llmRanking = Boolean(getHighlightLlmConfig()); } catch { llmRanking = false; }
+    return {
+      durationPreset: profile?.durationPreset ?? 'AUTO',
+      customMinSec: profile?.customMinSec ?? null,
+      customMaxSec: profile?.customMaxSec ?? null,
+      weights: { ...DEFAULT_SCORE_WEIGHTS, ...custom },
+      weightsCustomized: Boolean(custom),
+      lengths: clipLengthsFor(profile),
+      // Without a ranking model only length, topic and campaign scores exist, so weights matter less.
+      llmRanking,
+      updatedAt: profile?.updatedAt ?? null,
+    };
+  }
+
+  app.get('/api/v1/workspace/scoring-profile', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    return { success: true, data: await scoringProfileView(ctx.workspaceId) };
+  });
+
+  app.put('/api/v1/workspace/scoring-profile', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'ADMIN');
+    if (!ctx) return;
+    const parsed = UpdateScoringProfileRequestSchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.flatten() });
+    const custom = parsed.data.durationPreset === 'CUSTOM';
+    const data = {
+      durationPreset: parsed.data.durationPreset,
+      customMinSec: custom ? parsed.data.customMinSec ?? null : null,
+      customMaxSec: custom ? parsed.data.customMaxSec ?? null : null,
+      ...(parsed.data.weights !== undefined ? { weightsJson: parsed.data.weights ? JSON.stringify(parsed.data.weights) : null } : {}),
+      updatedById: ctx.userId,
+    };
+    await prisma.scoringProfile.upsert({ where: { workspaceId: ctx.workspaceId }, create: { workspaceId: ctx.workspaceId, ...data }, update: data });
+    await logAudit('SCORING_PROFILE_UPDATED', 'Workspace', ctx.workspaceId, {
+      durationPreset: data.durationPreset, customMinSec: data.customMinSec, customMaxSec: data.customMaxSec,
+      ...(parsed.data.weights !== undefined ? { weights: parsed.data.weights } : {}),
+    }, ctx.workspaceId, ctx.userId);
+    return { success: true, data: await scoringProfileView(ctx.workspaceId) };
+  });
+
+  app.get('/api/v1/clips', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const clips = await prisma.clipJob.findMany({
+      where: { workspaceId: ctx.workspaceId },
+      include: {
+        creator: true,
+        sourceVideo: { select: { id: true, title: true, videoUrl: true, thumbnailUrl: true } },
+        // Never send account tokens to the browser.
+        publishPosts: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT } },
+        // How the moment scored when it was picked, for ranking a recording's clips.
+        highlight: { select: { totalScore: true, category: true, scoresJson: true, reason: true, rankedBy: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    return {
+      success: true,
+      data: clips.map((c) => ({
+        ...c,
+        highlight: c.highlight ? {
+          totalScore: c.highlight.totalScore, category: c.highlight.category, rankedBy: c.highlight.rankedBy, reason: c.highlight.reason,
+          scores: JSON.parse(c.highlight.scoresJson) as Record<string, number>,
+        } : null,
+        thumbnailUrl: signedThumbnail(c.thumbnailKey),
+        sfxCues: JSON.parse(c.sfxCuesJson),
+        complianceReport: JSON.parse(c.complianceReportJson),
+        executionLogs: JSON.parse(c.executionLogsJson) as string[],
+      })),
+    };
+  });
+
+  app.post('/api/v1/clips/ingest', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const parsed = IngestStreamRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ success: false, error: parsed.error.flatten() });
+    }
+
+    // Server-side Subscription Quota Enforcement with UTC monthly rollover (402 Payment Required)
+    const workspace = await ensureCurrentBillingPeriod(prisma, ctx.workspaceId);
+    if (!workspace) {
+      return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
+    }
+    if (workspace.clipsUsedThisPeriod >= workspace.monthlyClipLimit) {
+      return reply.status(402).send({
+        success: false,
+        errorCode: 'QUOTA_EXCEEDED',
+        error: `Monthly clip quota reached (${workspace.clipsUsedThisPeriod}/${workspace.monthlyClipLimit}). Upgrade your plan to keep making clips.`,
+      });
+    }
+
+    const d = parsed.data;
+    // Resolves the host too: a public name pointing at a private address is refused.
+    const urlCheck = await assertPublicUrl(d.sourceUrl);
+    if (!urlCheck.safe) {
+      return reply.status(400).send({
+        success: false,
+        errorCode: 'SSRF_BLOCKED',
+        error: urlCheck.reason,
+      });
+    }
+    const creator = await prisma.creatorAccount.findFirst({
+      where: { id: d.creatorId, workspaceId: ctx.workspaceId },
+      include: { routes: { where: { enabled: true }, include: { socialAccount: true } } },
+    });
+    if (!creator) {
+      return reply.status(404).send({ success: false, error: 'That creator no longer exists.' });
+    }
+
+    const requiresRender = process.env['NODE_ENV'] === 'production' || Boolean(getS3StorageConfig());
+    if (d.endSec <= d.startSec || (requiresRender && d.endSec - d.startSec > 180)) {
+      return reply.status(400).send({ success: false, error: 'Choose a positive clip duration of up to 180 seconds.' });
+    }
+    if (requiresRender && !d.transcriptText?.trim()) {
+      return reply.status(400).send({ success: false, error: 'Add what\'s said in the clip so we can check your brand rules.' });
+    }
+    const startedAt = Date.now();
+    const executionLogs: string[] = [
+      `[${new Date().toISOString()}] QUEUED: Stream ingest accepted for @${creator.handle}`,
+      `[${new Date().toISOString()}] RUNNING: Evaluating campaign compliance & disqualifier gates`,
+    ];
+
+    const durationSec = Math.max(1, Math.round((d.endSec - d.startSec) * 100) / 100);
+    const transcript =
+      d.transcriptText?.trim() ||
+      `${creator.displayName} highlight from ${d.sourceUrl} (${d.startSec}s-${d.endSec}s).`;
+    const title = d.title?.trim() || `${creator.displayName} — Viral Clip`;
+    const requiredTopics = JSON.parse(creator.requiredTopicsJson) as string[];
+    const bannedKeywords = JSON.parse(creator.bannedKeywordsJson) as string[];
+    const tags = JSON.parse(creator.tagsJson) as string[];
+
+    const compliance = evaluateClipCompliance({
+      transcript,
+      caption: title,
+      requiredTopics,
+      bannedKeywords,
+      disallowLogos: creator.disallowLogos,
+      hasAddedLogos: false,
+    });
+    executionLogs.push(
+      `[${new Date().toISOString()}] COMPLIANCE: score=${compliance.score}/100 passed=${String(compliance.passed)}`,
+    );
+
+    const layout = d.layout ?? (creator.defaultLayout as LayoutMode);
+    const captionStyle =
+      d.captionStyle ??
+      (creator.defaultCaptionStyle as
+        | 'HIGH_ENERGY'
+        | 'BOLD_CREATOR'
+        | 'CLEAN_MINIMAL'
+        | 'PODCAST_PREMIUM');
+    const enableSfx = d.enableSfx ?? creator.enableSfx;
+
+    const speechCues = alignTranscriptToSpeechWindows(transcript, [
+      { startSec: 0.1, endSec: Math.min(durationSec, durationSec * 0.45) },
+      { startSec: Math.min(durationSec, durationSec * 0.48), endSec: durationSec },
+    ]);
+    const assScript = buildWordSyncedAss(speechCues, captionStyle);
+    const sfxCues = enableSfx ? buildAutoSfxCuesForCuts([durationSec * 0.45, durationSec * 0.55]) : [];
+
+    executionLogs.push(
+      `[${new Date().toISOString()}] ENGINE: Generated ${speechCues.length} voice-aligned subtitle cues & ${sfxCues.length} procedural SFX cues`,
+    );
+
+    const durationMs = Math.max(1, Date.now() - startedAt);
+    executionLogs.push(requiresRender ? 'Waiting for source MP4 upload' : 'Sandbox metadata generated');
+
+    const clipJob = await prisma.$transaction(async (tx) => {
+      const reserved = await tx.workspace.updateMany({
+        where: { id: ctx.workspaceId, clipsUsedThisPeriod: { lt: tx.workspace.fields.monthlyClipLimit } },
+        data: { clipsUsedThisPeriod: { increment: 1 } },
+      });
+      if (!reserved.count) return null;
+      return tx.clipJob.create({
+        data: {
+          workspaceId: ctx.workspaceId,
+          creatorId: creator.id,
+          quotaChargedAt: new Date(),
+          sourceUrl: d.sourceUrl,
+          title,
+          startSec: d.startSec,
+          endSec: d.endSec,
+          durationSec,
+          transcript,
+          layout,
+          captionStyle,
+          enableSfx,
+          sfxCuesJson: JSON.stringify(sfxCues),
+          assScript,
+          executionStatus: requiresRender ? 'PENDING' : 'COMPLETED',
+          executionLogsJson: JSON.stringify(executionLogs),
+          durationMs,
+          compliancePassed: compliance.passed,
+          complianceScore: compliance.score,
+          complianceReportJson: JSON.stringify(compliance),
+          approvalStatus: compliance.passed ? 'AWAITING_APPROVAL' : 'DISQUALIFIED',
+        },
+      });
+    });
+    // A clip that is ready without a render gets its campaign verdict now, before it is routed. Clips
+    // that still need rendering are checked by the campaign engine when the render finishes.
+    const verdict = clipJob?.executionStatus === 'COMPLETED' ? await evaluateClipCampaigns(prisma, clipJob.id) : null;
+    if (!clipJob) {
+      return reply.status(402).send({ success: false, errorCode: 'QUOTA_EXCEEDED', error: 'You\'ve used all your clips for this month. Upgrade your plan to make more.' });
+    }
+
+    const routedPosts = [];
+    const routable = verdict ? verdict.status !== 'FAILED' : compliance.passed;
+    const routeScore = verdict?.score ?? compliance.score;
+    const campaignTags = routable && creator.routes.length
+      ? await campaignHashtagsForClip(prisma, ctx.workspaceId, creator.id, clipJob.createdAt) : [];
+    // Campaigns that name target platforms keep the clip off the others.
+    const campaignPlatforms = routable && creator.routes.length ? await allowedPlatforms(prisma, ctx.workspaceId, creator.id) : null;
+    if (routable) {
+      for (const route of creator.routes) {
+        if (routeScore < route.minComplianceScore) continue;
+        if (campaignPlatforms && !campaignPlatforms.has(route.socialAccount.platform)) continue;
+        const routeTags = JSON.parse(route.hashtagsJson) as string[];
+        const tagLine = [...new Set([...tags, ...routeTags]
+          .map((t) => (t.startsWith('#') ? t : `#${t.replace(/\s+/g, '')}`)).concat(campaignTags))]
+          .join(' ');
+        const captionText = route.captionTemplate
+          .replace('{hook}', title)
+          .replace('{tags}', tagLine)
+          .trim();
+
+        const post = await prisma.publishPost.create({
+          data: {
+            workspaceId: ctx.workspaceId,
+            clipJobId: clipJob.id,
+            socialAccountId: route.socialAccountId,
+            idempotencyKey: `clip-${clipJob.id}-acct-${route.socialAccountId}`,
+            platform: route.socialAccount.platform,
+            captionText,
+            status: 'AWAITING_APPROVAL',
+            executionMode: route.socialAccount.integrationMode,
+          },
+        });
+
+        if (!requiresRender && route.socialAccount.autoPublishApproved) {
+          const published = await executePublishPost(post.id, ctx.workspaceId, ctx.userId);
+          if (published) routedPosts.push(published);
+        } else {
+          routedPosts.push(post);
+        }
+      }
+    }
+
+    const finalClip = verdict ? await prisma.clipJob.findUniqueOrThrow({ where: { id: clipJob.id } }) : clipJob;
+    await logAudit(
+      'CLIP_INGESTED_AND_ROUTED',
+      'ClipJob',
+      clipJob.id,
+      {
+        creatorHandle: creator.handle,
+        compliancePassed: routable,
+        complianceScore: routeScore,
+        campaignStatus: verdict?.status ?? null,
+        routedCount: routedPosts.length,
+        durationMs,
+      },
+      ctx.workspaceId,
+      ctx.userId,
+    );
+
+    return reply.status(201).send({
+      success: true,
+      data: {
+        clip: {
+          ...finalClip,
+          sfxCues,
+          complianceReport: JSON.parse(finalClip.complianceReportJson) as unknown,
+          executionLogs,
+        },
+        routedPosts,
+      },
+    });
+  });
+
+  app.post('/api/v1/clips/:clipId/cancel', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const clip = await prisma.clipJob.findFirst({
+      where: { id: clipId, workspaceId: ctx.workspaceId },
+    });
+    if (!clip) {
+      return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    }
+    if (clip.executionStatus === 'RUNNING') {
+      return reply.status(409).send({ success: false, error: 'Wait for the current render to finish.' });
+    }
+    const logs = JSON.parse(clip.executionLogsJson) as string[];
+    logs.push(`[${new Date().toISOString()}] CANCELLED by user ${ctx.email}`);
+    const updated = await prisma.$transaction(async (tx) => {
+      const cancelled = await tx.clipJob.updateMany({
+        where: { id: clip.id, executionStatus: { not: 'RUNNING' } },
+        data: { executionStatus: 'CANCELLED', approvalStatus: 'REJECTED', executionLogsJson: JSON.stringify(logs) },
+      });
+      if (!cancelled.count) return null;
+      // A clip cancelled while still waiting for (or after failing) its render gives its monthly clip back.
+      // A COMPLETED clip keeps its charge, also a sandbox clip that never needed media.
+      if (!clip.outputMp4Path && ['PENDING', 'QUEUED', 'FAILED', 'TIMED_OUT'].includes(clip.executionStatus)) {
+        await refundClipQuota(tx, clip);
+      }
+      await tx.publishPost.updateMany({
+        where: { clipJobId: clip.id, workspaceId: ctx.workspaceId, status: { in: ['AWAITING_APPROVAL', 'FAILED'] } },
+        data: { status: 'BLOCKED', errorMessage: 'Execution cancelled by user.' },
+      });
+      return tx.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
+    });
+    if (!updated) return reply.status(409).send({ success: false, error: 'A render is in progress.' });
+    return { success: true, data: { ...updated, executionLogs: logs } };
+  });
+
+  app.post('/api/v1/clips/:clipId/retry', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const clip = await prisma.clipJob.findFirst({
+      where: { id: clipId, workspaceId: ctx.workspaceId },
+    });
+    if (!clip) {
+      return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    }
+    const storage = getS3StorageConfig();
+    if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });
+    await ensureCurrentBillingPeriod(prisma, ctx.workspaceId);
+    if (clip.automationSourceKey) {
+      const queued = await prisma.$transaction(async (tx) => {
+        const updated = await tx.clipJob.updateMany({
+          where: {
+            id: clip.id, workspaceId: ctx.workspaceId, creator: { autoMonitorEnabled: true },
+            OR: [
+              { executionStatus: { in: ['PENDING', 'QUEUED', 'FAILED', 'TIMED_OUT', 'CANCELLED'] } },
+              { executionStatus: 'COMPLETED', outputMp4Path: null },
+            ],
+          },
+          data: { executionStatus: 'QUEUED', errorMessage: null },
+        });
+        if (!updated.count) return null;
+        // A refunded clip takes a monthly clip again; roll the retry back when none are left.
+        if (!await rechargeClipQuota(tx, clip)) throw new QuotaExhausted();
+        await tx.channelVideo.updateMany({
+          where: { workspaceId: ctx.workspaceId, ...(clip.sourceVideoId ? { id: clip.sourceVideoId } : { clipJobId: clip.id }) },
+          data: { detectionStatus: 'PROCESSING' },
+        });
+        return tx.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
+      }).catch((error: unknown) => {
+        if (error instanceof QuotaExhausted) return 'QUOTA' as const;
+        throw error;
+      });
+      if (queued === 'QUOTA') return reply.status(402).send({ success: false, error: quotaExhaustedMessage });
+      if (!queued) return reply.status(409).send({ success: false, error: 'This clip can\'t be processed right now. Refresh the page and try again.' });
+      return reply.status(202).send({ success: true, data: queued });
+    }
+    // A render takes minutes, longer than proxies keep a request open, so it runs in the background and
+    // the app polls the clip. renderStoredClip claims the clip atomically; this check only gives a fast 409.
+    const renderable = ['PENDING', 'QUEUED', 'FAILED', 'TIMED_OUT', 'CANCELLED'].includes(clip.executionStatus) ||
+      (clip.executionStatus === 'COMPLETED' && !clip.outputMp4Path);
+    if (!renderable) {
+      return reply.status(409).send({ success: false, error: 'This clip can\'t be processed right now. Refresh the page and try again.' });
+    }
+    // Only one charge per clip, even for concurrent retries (rechargeClipQuota claims it atomically). It
+    // belongs to the clip, not to the request: whichever retry wins the render keeps it, and a render that
+    // fails refunds it (render-clip.ts).
+    if (!await prisma.$transaction((tx) => rechargeClipQuota(tx, clip))) {
+      return reply.status(402).send({ success: false, error: quotaExhaustedMessage });
+    }
+    void (async () => {
+      const updated = await renderStoredClip(prisma, clip, storage);
+      // Null: another request claimed the render first and owns it from here.
+      if (!updated || updated.executionStatus !== 'COMPLETED') return;
+      const automaticPosts = await prisma.publishPost.findMany({
+        where: { clipJobId: clip.id, status: 'AWAITING_APPROVAL', socialAccount: { autoPublishApproved: true } },
+      });
+      for (const post of automaticPosts) await executePublishPost(post.id, ctx.workspaceId, ctx.userId);
+    })().catch((error: unknown) => {
+      app.log.error({ clipId: clip.id, error: error instanceof Error ? error.message : 'UnknownError' }, 'Background render failed');
+    });
+    return reply.status(202).send({ success: true, data: { ...clip, executionStatus: 'RUNNING' } });
+  });
+
+  /**
+   * One review decision on one clip: approve (and post to its routes), reject, or send it back to an
+   * editor. Writes a review event and an audit entry. Returns an error instead of throwing so bulk
+   * decisions can report per clip.
+   */
+  /**
+   * Archiving only puts away clips nobody is waiting on: not still being made, not waiting for a decision,
+   * no new version on the way and no post still to go out. So archiving never changes what gets posted.
+   */
+  async function setArchived(ctx: AuthContext, clipId: string, archive: boolean): Promise<{ ok: true } | { ok: false; error: string }> {
+    const clip = await prisma.clipJob.findFirst({ where: { id: clipId, workspaceId: ctx.workspaceId } });
+    if (!clip) return { ok: false, error: 'That clip no longer exists.' };
+    if (Boolean(clip.archivedAt) === archive) return { ok: true };
+    if (archive) {
+      if (['PENDING', 'QUEUED', 'RUNNING'].includes(clip.executionStatus)) return { ok: false, error: 'This clip is still being made.' };
+      if (['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(clip.approvalStatus)) {
+        return { ok: false, error: 'This clip is waiting for a decision. Approve or reject it first.' };
+      }
+      const [versions, posts] = await Promise.all([
+        prisma.clipVersion.count({ where: { clipId: clip.id, renderStatus: { in: ['QUEUED', 'RUNNING'] } } }),
+        prisma.publishPost.count({ where: { clipJobId: clip.id, status: { in: ['AWAITING_APPROVAL', 'SCHEDULED', 'PUBLISHING', 'SUBMITTED'] } } }),
+      ]);
+      if (versions) return { ok: false, error: 'A new version of this clip is still being made.' };
+      if (posts) return { ok: false, error: 'This clip still has posts waiting to go out. Cancel them first.' };
+    }
+    const updated = await prisma.clipJob.updateMany({
+      where: { id: clip.id, archivedAt: archive ? null : { not: null } },
+      data: { archivedAt: archive ? new Date() : null },
+    });
+    if (updated.count) {
+      await logAudit(archive ? 'CLIP_ARCHIVED' : 'CLIP_UNARCHIVED', 'ClipJob', clip.id, { title: clip.title }, ctx.workspaceId, ctx.userId);
+    }
+    return { ok: true };
+  }
+
+  async function decideClip(
+    ctx: AuthContext, clipId: string, decision: 'APPROVED' | 'REJECTED' | 'CHANGES_REQUESTED', notes: string | undefined,
+    scheduledFor?: Date,
+  ): Promise<{ ok: true; clip: ClipJob; publishedPosts: unknown[] } | { ok: false; status: number; error: string }> {
+    const clip = await prisma.clipJob.findFirst({ where: { id: clipId, workspaceId: ctx.workspaceId } });
+    if (!clip) return { ok: false, status: 404, error: 'That clip no longer exists.' };
+    if (clip.archivedAt) return { ok: false, status: 409, error: ARCHIVED_MESSAGE };
+    const requiresMedia = process.env['NODE_ENV'] === 'production' || Boolean(getS3StorageConfig());
+    if (decision === 'APPROVED' && (
+      clip.executionStatus !== 'COMPLETED' || !clip.compliancePassed || (requiresMedia && !clip.outputMp4Path)
+    )) {
+      return { ok: false, status: 400, error: 'Only finished clips that pass your brand rules can be approved.' };
+    }
+    // Asking for changes also works on a clip that failed its brand check: fixing it is the point.
+    const from = decision === 'CHANGES_REQUESTED'
+      ? ['AWAITING_APPROVAL', 'NEEDS_REVIEW', 'DISQUALIFIED']
+      : ['AWAITING_APPROVAL', 'NEEDS_REVIEW'];
+    const approvalStatus = decision === 'CHANGES_REQUESTED' ? 'DRAFT' : decision;
+    const decided = await prisma.$transaction(async (tx) => {
+      const updated = await tx.clipJob.updateMany({
+        where: { id: clip.id, executionStatus: 'COMPLETED', approvalStatus: { in: from } },
+        data: { approvalStatus, approvedAt: decision === 'APPROVED' ? new Date() : null },
+      });
+      if (!updated.count) return false;
+      await recordReview(tx, {
+        workspaceId: ctx.workspaceId, clipId: clip.id, clipVersion: clip.currentVersion, actorId: ctx.userId,
+        action: decision === 'APPROVED' ? 'APPROVE' : decision === 'REJECTED' ? 'REJECT' : 'REQUEST_CHANGES', notes,
+      });
+      return true;
+    });
+    if (!decided) return { ok: false, status: 409, error: 'This clip is no longer waiting for review.' };
+    await logAudit(
+      decision === 'APPROVED' ? 'CLIP_APPROVED' : decision === 'REJECTED' ? 'CLIP_REJECTED' : 'CLIP_CHANGES_REQUESTED',
+      'ClipJob', clip.id, { version: clip.currentVersion, ...(notes ? { notes } : {}) }, ctx.workspaceId, ctx.userId,
+    );
+    const updatedClip = await prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
+
+    const publishedPosts = [];
+    if (decision === 'APPROVED') {
+      // Routes added after the clip was made still receive it once it is approved.
+      await ensureRoutePosts(prisma, ctx.workspaceId, { clipIds: [clip.id] });
+      const now = new Date();
+      if (scheduledFor) {
+        // A destination that already has its own time keeps it.
+        await prisma.publishPost.updateMany({
+          where: { clipJobId: clip.id, workspaceId: ctx.workspaceId, status: 'AWAITING_APPROVAL', scheduledFor: null }, data: { scheduledFor },
+        });
+      }
+      // Destinations with a time in the future wait for it; the rest post now.
+      await prisma.publishPost.updateMany({
+        where: { clipJobId: clip.id, workspaceId: ctx.workspaceId, status: 'AWAITING_APPROVAL', scheduledFor: { gt: now } },
+        data: { status: 'SCHEDULED', errorMessage: null },
+      });
+      const pending = await prisma.publishPost.findMany({
+        where: { clipJobId: clip.id, workspaceId: ctx.workspaceId, status: 'AWAITING_APPROVAL' }, select: { id: true },
+      });
+      for (const post of pending) {
+        const pub = await executePublishPost(post.id, ctx.workspaceId, ctx.userId);
+        if (pub) publishedPosts.push(pub);
+      }
+    } else if (decision === 'REJECTED') {
+      await prisma.publishPost.updateMany({
+        where: { clipJobId: clip.id, workspaceId: ctx.workspaceId, status: 'AWAITING_APPROVAL' },
+        data: { status: 'BLOCKED', errorMessage: REVIEWER_REJECTED_MESSAGE },
+      });
+    }
+    return { ok: true, clip: updatedClip, publishedPosts };
+  }
+
+  app.post('/api/v1/clips/:clipId/decision', async (request, reply) => {
+    const ctx = await requirePermission(prisma, request, reply, 'clip.review');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const parsed = ClipDecisionRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ success: false, error: parsed.error.flatten() });
+    }
+    let scheduledFor: Date | undefined;
+    if (parsed.data.scheduledFor) {
+      scheduledFor = new Date(parsed.data.scheduledFor);
+      const problem = scheduleProblem(scheduledFor);
+      if (problem) return reply.status(400).send({ success: false, error: problem });
+      if (parsed.data.decision !== 'APPROVED') {
+        return reply.status(400).send({ success: false, error: 'Only an approval can have a posting time.' });
+      }
+    }
+    const result = await decideClip(ctx, clipId, parsed.data.decision, parsed.data.notes, scheduledFor);
+    if (!result.ok) return reply.status(result.status).send({ success: false, error: result.error });
+    return { success: true, data: { clip: result.clip, publishedPosts: result.publishedPosts } };
+  });
+
+  app.post('/api/v1/clips/bulk', async (request, reply) => {
+    const ctx = await requirePermission(prisma, request, reply, 'clip.review');
+    if (!ctx) return;
+    const parsed = BulkClipActionRequestSchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.flatten() });
+    const { action } = parsed.data;
+    const results: { clipId: string; ok: boolean; error?: string }[] = [];
+    for (const clipId of [...new Set(parsed.data.clipIds)]) {
+      const result = action === 'ARCHIVE' || action === 'UNARCHIVE'
+        ? await setArchived(ctx, clipId, action === 'ARCHIVE')
+        : await decideClip(ctx, clipId, action === 'APPROVE' ? 'APPROVED' : 'REJECTED', parsed.data.notes);
+      results.push(result.ok ? { clipId, ok: true } : { clipId, ok: false, error: result.error });
+    }
+    const succeeded = results.filter((r) => r.ok).length;
+    return { success: true, data: { succeeded, failed: results.length - succeeded, results } };
+  });
+
+  app.get('/api/v1/clips/:clipId/reviews', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const clip = await prisma.clipJob.findFirst({ where: { id: clipId, workspaceId: ctx.workspaceId }, select: { id: true } });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    const events = await prisma.reviewEvent.findMany({
+      where: { clipId: clip.id, workspaceId: ctx.workspaceId }, orderBy: { createdAt: 'desc' }, take: 200,
+    });
+    const actorIds = [...new Set(events.map((e) => e.actorId).filter((id): id is string => Boolean(id)))];
+    const actors = actorIds.length
+      ? await prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true, email: true } })
+      : [];
+    const names = new Map(actors.map((a) => [a.id, a.name?.trim() || a.email]));
+    return {
+      success: true,
+      data: events.map((e) => ({
+        id: e.id, action: e.action, clipVersion: e.clipVersion, notes: e.notes, createdAt: e.createdAt,
+        actorName: e.actorId ? names.get(e.actorId) ?? 'Former member' : 'Automatic',
+      })),
+    };
+  });
+
+  app.get('/api/v1/clips/:clipId/versions', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const clip = await prisma.clipJob.findFirst({ where: { id: clipId, workspaceId: ctx.workspaceId } });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    return { success: true, data: { currentVersion: clip.currentVersion, versions: await listClipVersions(prisma, clip) } };
+  });
+
+  // A version's own video and still frame, so reviewers can compare versions side by side.
+  app.get('/api/v1/clips/:clipId/versions/:version/media-url', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { clipId, version } = request.params as { clipId: string; version: string };
+    const clip = await prisma.clipJob.findFirst({ where: { id: clipId, workspaceId: ctx.workspaceId } });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    const number = Number(version);
+    if (!Number.isSafeInteger(number) || number < 1) return reply.status(404).send({ success: false, error: 'That version does not exist.' });
+    const row = await prisma.clipVersion.findFirst({ where: { clipId: clip.id, workspaceId: ctx.workspaceId, version: number } });
+    if (!row && number !== 1) return reply.status(404).send({ success: false, error: 'That version does not exist.' });
+    const outputKey = row ? row.outputKey : clip.outputMp4Path;
+    const thumbnailKey = row ? row.thumbnailKey : clip.thumbnailKey;
+    const s3 = getS3StorageConfig(true);
+    return {
+      success: true,
+      data: {
+        signedUrl: s3 && outputKey ? createPresignedS3Url({ config: s3, method: 'GET', objectKey: outputKey, expiresSec: 900 }) : null,
+        thumbnailUrl: signedThumbnail(thumbnailKey),
+      },
+    };
+  });
+
+  /** Shared by edits and regenerations: checks the clip can take a new version and queues it. */
+  async function queueVersion(
+    ctx: AuthContext, reply: FastifyReply, clipId: string,
+    input: { baseVersion: number; kind: 'EDIT' | 'REGENERATE'; edits: ClipEdits; notes?: string | undefined; instructions?: string | undefined },
+  ) {
+    const clip = await prisma.clipJob.findFirst({ where: { id: clipId, workspaceId: ctx.workspaceId } });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    if (clip.archivedAt) return reply.status(409).send({ success: false, error: ARCHIVED_MESSAGE });
+    if (clip.executionStatus !== 'COMPLETED' || !clip.outputMp4Path) {
+      return reply.status(409).send({ success: false, error: 'Wait until the clip has finished rendering before changing it.' });
+    }
+    // A chosen style is copied into the version, so editing the style later never changes this clip.
+    let style: { id: string; spec: EditingStyleSpec | null } | undefined;
+    if (input.edits.editingStyleId === null || input.edits.editingStyleId === PLAIN_STYLE_ID) {
+      style = { id: PLAIN_STYLE_ID, spec: null };
+    } else if (input.edits.editingStyleId) {
+      const found = await resolveStyle(prisma, ctx.workspaceId, input.edits.editingStyleId);
+      if (!found) return reply.status(400).send({ success: false, error: 'That editing style no longer exists. Pick another one.' });
+      style = { id: found.id, spec: found.spec };
+    }
+    let instructions: { text: string; changes: string[] } | undefined;
+    if (input.instructions) {
+      // Instructions adjust the chosen style, else the clip's own, else the workspace default, else High energy.
+      const current = style ?? await styleForClip(prisma, clip, (await prisma.creatorAccount.findFirst({
+        where: { id: clip.creatorId, workspaceId: ctx.workspaceId }, select: { editingStyleId: true },
+      }))?.editingStyleId);
+      const plan = await planStyle(input.instructions, current.spec ?? DEFAULT_EDITING_STYLE_SPEC);
+      if (!plan.understood) {
+        return reply.status(400).send({
+          success: false,
+          error: 'We could not tell what to change from those instructions. Try words like "bigger captions", "warmer colours" or "no sound effects".',
+        });
+      }
+      style = { id: current.spec && current.id ? current.id : DEFAULT_EDITING_STYLE_ID, spec: plan.spec };
+      instructions = { text: input.instructions, changes: plan.changes };
+    }
+    try {
+      const version = await createClipVersion(prisma, { clip, ...input, actorId: ctx.userId, style, instructions });
+      await logAudit(input.kind === 'EDIT' ? 'CLIP_EDITED' : 'CLIP_REGENERATED', 'ClipJob', clip.id, {
+        version: version.version, changes: Object.keys(input.edits), ...(input.notes ? { notes: input.notes } : {}),
+        ...(style ? { editingStyleId: style.id } : {}), ...(instructions ? { instructions: instructions.text, plannedChanges: instructions.changes } : {}),
+      }, ctx.workspaceId, ctx.userId);
+      return reply.status(202).send({
+        success: true,
+        data: {
+          version: { id: version.id, version: version.version, renderStatus: version.renderStatus },
+          ...(instructions ? { plannedChanges: instructions.changes } : {}),
+        },
+      });
+    } catch (error) {
+      if (error instanceof VersionConflictError) return reply.status(409).send({ success: false, error: error.message });
+      if (error instanceof RangeError) return reply.status(400).send({ success: false, error: error.message });
+      throw error;
+    }
+  }
+
+  app.post('/api/v1/clips/:clipId/versions', async (request, reply) => {
+    const ctx = await requirePermission(prisma, request, reply, 'clip.edit');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const parsed = CreateClipVersionRequestSchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.flatten() });
+    return queueVersion(ctx, reply, clipId, {
+      baseVersion: parsed.data.baseVersion, kind: 'EDIT', edits: parsed.data.edits, notes: parsed.data.notes,
+    });
+  });
+
+  // Makes the clip again from the recording at a new length (centred on the same moment) or caption style.
+  app.post('/api/v1/clips/:clipId/regenerate', async (request, reply) => {
+    const ctx = await requirePermission(prisma, request, reply, 'clip.edit');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const parsed = RegenerateClipRequestSchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.flatten() });
+    const clip = await prisma.clipJob.findFirst({ where: { id: clipId, workspaceId: ctx.workspaceId } });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    const edits: ClipEdits = {};
+    if (parsed.data.durationSec !== undefined) {
+      const middle = (clip.startSec + clip.endSec) / 2;
+      const startSec = Math.max(clip.sourceOffsetSec, middle - parsed.data.durationSec / 2);
+      edits.trim = { startSec, endSec: startSec + parsed.data.durationSec };
+    }
+    if (parsed.data.captionStyle) edits.captionStyle = parsed.data.captionStyle;
+    if (parsed.data.editingStyleId !== undefined) edits.editingStyleId = parsed.data.editingStyleId;
+    // With nothing to change, make the same cut again (fresh captions and framing).
+    if (!edits.trim && !edits.captionStyle && edits.editingStyleId === undefined && !parsed.data.instructions) {
+      edits.trim = { startSec: clip.startSec, endSec: clip.endSec };
+    }
+    return queueVersion(ctx, reply, clipId, {
+      baseVersion: parsed.data.baseVersion, kind: 'REGENERATE', edits, notes: parsed.data.notes, instructions: parsed.data.instructions,
+    });
+  });
+
+  app.get('/api/v1/clips/:clipId/media-url', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const clip = await prisma.clipJob.findFirst({
+      where: { id: clipId, workspaceId: ctx.workspaceId },
+    });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+
+    const s3 = getS3StorageConfig(true);
+    const objectKey = buildTenantClipObjectKey(ctx.workspaceId, clip.id, 'mp4');
+    if (!s3) {
+      return {
+        success: true,
+        data: {
+          storageMode: 'LOCAL_SANDBOX',
+          objectKey,
+          signedUrl: null,
+          message: 'S3 storage env vars are not configured; media remains in local sandbox mode.',
+        },
+      };
+    }
+
+    if (!clip.outputMp4Path || clip.executionStatus !== 'COMPLETED') {
+      return { success: true, data: { storageMode: 'S3_LIVE', objectKey, signedUrl: null } };
+    }
+    const signedUrl = createPresignedS3Url({
+      config: s3,
+      method: 'GET',
+      objectKey: clip.outputMp4Path,
+      expiresSec: 900,
+    });
+    return {
+      success: true,
+      data: { storageMode: 'S3_LIVE', objectKey: clip.outputMp4Path, signedUrl, expiresSec: 900 },
+    };
+  });
+
+  // The burned-in captions as a WebVTT track, for players and screen readers. Built from the clip's
+  // stored ASS, which rendering replaces with the final word-timed captions, so the two always match.
+  app.get('/api/v1/clips/:clipId/captions.vtt', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const clip = await prisma.clipJob.findFirst({
+      where: { id: clipId, workspaceId: ctx.workspaceId },
+      select: { assScript: true, executionStatus: true, creator: { select: { spokenLanguage: true } } },
+    });
+    if (!clip || clip.executionStatus !== 'COMPLETED') {
+      return reply.status(404).send({ success: false, error: 'No captions for this clip yet.' });
+    }
+    const vtt = assToWebVtt(clip.assScript);
+    if (vtt === 'WEBVTT\n\n') return reply.status(404).send({ success: false, error: 'This clip has no captions.' });
+    const language = clip.creator.spokenLanguage === 'auto' ? undefined : clip.creator.spokenLanguage;
+    return reply
+      .header('Content-Type', 'text/vtt; charset=utf-8')
+      .header('Cache-Control', 'private, no-store')
+      .header('X-Caption-Language', language ?? 'und')
+      .send(vtt);
+  });
+
+  app.post('/api/v1/clips/:clipId/upload-url', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const clip = await prisma.clipJob.findFirst({
+      where: { id: clipId, workspaceId: ctx.workspaceId },
+    });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+
+    const body = (request.body ?? {}) as { ext?: string; sizeBytes?: unknown };
+    const ext = body.ext === 'png' || body.ext === 'jpg' || body.ext === 'ass' ? body.ext : 'source.mp4';
+    // The signed URL accepts exactly the declared size, so an upload cannot exceed the media budget.
+    const maxBytes = ext === 'source.mp4' ? MAX_SOURCE_BYTES : 10 * 1024 * 1024;
+    const sizeBytes = Number(body.sizeBytes);
+    if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 0 || sizeBytes > maxBytes) {
+      return reply.status(400).send({ success: false, error: `This file is too large. The limit is ${Math.round(maxBytes / (1024 * 1024))} MB.` });
+    }
+    const objectKey = buildTenantClipObjectKey(ctx.workspaceId, clip.id, ext);
+    const s3 = getS3StorageConfig();
+    if (!s3) {
+      return {
+        success: true,
+        data: {
+          storageMode: 'LOCAL_SANDBOX',
+          objectKey,
+          uploadUrl: null,
+          message: 'Configure S3_* env vars to issue presigned PUT upload URLs.',
+        },
+      };
+    }
+    const uploadUrl = createPresignedS3Url({
+      config: s3,
+      method: 'PUT',
+      objectKey,
+      expiresSec: 900,
+      contentLength: sizeBytes,
+    });
+    return {
+      success: true,
+      data: { storageMode: 'S3_LIVE', objectKey, uploadUrl, expiresSec: 900 },
+    };
+  });
+
+  app.get('/api/v1/clips/:clipId', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const clip = await prisma.clipJob.findFirst({
+      where: { id: clipId, workspaceId: ctx.workspaceId },
+      include: {
+        creator: true,
+        sourceVideo: { select: { id: true, title: true, videoUrl: true, thumbnailUrl: true } },
+        publishPosts: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT }, orderBy: { createdAt: 'desc' } },
+        highlight: true,
+      },
+    });
+    if (!clip) {
+      return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    }
+    // The style's name now; a deleted custom style still shows that the clip had one.
+    const styleName = !clip.editingStyleId || clip.editingStyleId === PLAIN_STYLE_ID ? null
+      : (await resolveStyle(prisma, ctx.workspaceId, clip.editingStyleId))?.name ?? 'A deleted style';
+    return {
+      success: true,
+      data: {
+        ...clip,
+        editingStyle: styleName && clip.editingStyleId ? { id: clip.editingStyleId, name: styleName } : null,
+        // Why the moment was picked (automatic clips only).
+        highlight: clip.highlight ? {
+          category: clip.highlight.category, totalScore: clip.highlight.totalScore, rankedBy: clip.highlight.rankedBy,
+          reason: clip.highlight.reason, scores: JSON.parse(clip.highlight.scoresJson) as Record<string, number>,
+        } : null,
+        sfxCues: JSON.parse(clip.sfxCuesJson),
+        complianceReport: JSON.parse(clip.complianceReportJson),
+        executionLogs: JSON.parse(clip.executionLogsJson) as string[],
+      },
+    };
+  });
+
+  app.post('/api/v1/compliance/evaluate', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const body = (request.body ?? {}) as {
+      transcript?: string;
+      caption?: string;
+      requiredTopics?: string[];
+      bannedKeywords?: string[];
+      disallowLogos?: boolean;
+      hasAddedLogos?: boolean;
+    };
+    const result = evaluateClipCompliance({
+      transcript: body.transcript ?? '',
+      caption: body.caption ?? '',
+      requiredTopics: body.requiredTopics ?? [],
+      bannedKeywords: body.bannedKeywords ?? [],
+      disallowLogos: body.disallowLogos ?? true,
+      hasAddedLogos: body.hasAddedLogos ?? false,
+    });
+    return { success: true, data: result };
+  });
+
+  // ============================================================================
+  // Automated Channel Upload Monitor -> Clip Engine
+  // ============================================================================
+
+  app.get('/api/v1/monitor/videos', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { creatorId } = request.query as { creatorId?: string };
+    const videos = await prisma.channelVideo.findMany({
+      where: { workspaceId: ctx.workspaceId, ...(typeof creatorId === 'string' && creatorId ? { creatorId } : {}) },
+      include: {
+        creator: { select: { id: true, displayName: true, handle: true, platform: true, avatarUrl: true, sourceAccessError: true } },
+        transcript: { select: { source: true, cueCount: true } },
+        clips: {
+          orderBy: { startSec: 'asc' },
+          select: {
+            id: true, executionStatus: true, approvalStatus: true, startSec: true, endSec: true, contentType: true,
+            framingMode: true, qualityIssue: true, errorMessage: true,
+            publishPosts: { select: { id: true, platform: true, status: true, errorMessage: true, externalPostId: true } },
+          },
+        },
+      },
+      orderBy: { detectedAt: 'desc' },
+      take: creatorId ? 100 : 30,
+    });
+    return { success: true, data: videos };
+  });
+
+  /** One detected recording: its platform statistics, player embed, clips and how they performed. */
+  app.get('/api/v1/monitor/videos/:videoId/details', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { videoId } = request.params as { videoId: string };
+    const video = await prisma.channelVideo.findFirst({
+      where: { id: videoId, workspaceId: ctx.workspaceId },
+      include: {
+        creator: { select: { id: true, displayName: true, handle: true, platform: true, avatarUrl: true, channelUrl: true } },
+        clips: {
+          orderBy: { startSec: 'asc' },
+          select: {
+            id: true, title: true, startSec: true, endSec: true, durationSec: true, executionStatus: true, approvalStatus: true,
+            qualityIssue: true, complianceScore: true,
+            publishPosts: { select: { id: true, platform: true, status: true, metricSnapshots: { orderBy: { capturedAt: 'desc' }, take: 1 } } },
+          },
+        },
+      },
+    });
+    if (!video) return reply.status(404).send({ success: false, error: 'That video no longer exists.' });
+    const stats = await fetchSourceVideoStats(video.creator.platform, video.externalVideoId);
+    const latest = video.clips.flatMap((clip) => clip.publishPosts.flatMap((post) => post.metricSnapshots.slice(0, 1)));
+    const clipPerformance = latest.reduce((sum, snap) => ({
+      views: sum.views + snap.views, likes: sum.likes + snap.likes, comments: sum.comments + snap.comments, shares: sum.shares + snap.shares,
+    }), { views: 0, likes: 0, comments: 0, shares: 0 });
+    let analysis: Record<string, unknown> = {};
+    try { analysis = JSON.parse(video.analysisCostJson) as Record<string, unknown>; } catch { /* keep empty */ }
+    return {
+      success: true,
+      data: {
+        video: {
+          id: video.id, title: video.title, videoUrl: video.videoUrl, thumbnailUrl: video.thumbnailUrl,
+          externalVideoId: video.externalVideoId, detectionStatus: video.detectionStatus, automationError: video.automationError,
+          publishedAt: video.publishedAt, detectedAt: video.detectedAt, durationSec: video.durationSec,
+        },
+        creator: video.creator,
+        embed: embedFor(video.creator.platform, video.externalVideoId),
+        stats,
+        analysis,
+        clips: video.clips.map(({ publishPosts, ...clip }) => ({ ...clip, posts: publishPosts.length })),
+        clipPerformance: { ...clipPerformance, postsTracked: latest.length },
+      },
+    };
+  });
+
+  /** Asks the worker to analyze a recording it skipped (only the newest is clipped automatically). */
+  app.post('/api/v1/monitor/videos/:videoId/clip', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { videoId } = request.params as { videoId: string };
+    const queued = await prisma.channelVideo.updateMany({
+      where: { id: videoId, workspaceId: ctx.workspaceId, clipJobId: null, clips: { none: {} }, detectionStatus: { in: ['SKIPPED', 'DETECTED'] } },
+      data: { detectionStatus: 'DETECTED', nextAutomationAttemptAt: null, automationError: null, planHold: null },
+    });
+    if (!queued.count) return reply.status(409).send({ success: false, error: 'This video is already clipped or being processed.' });
+    await logAudit('VIDEO_QUEUED_FOR_CLIPPING', 'ChannelVideo', videoId, {}, ctx.workspaceId, ctx.userId);
+    return reply.status(202).send({ success: true, data: { id: videoId, detectionStatus: 'DETECTED' } });
+  });
+
+  async function requireSourceWorkspace(request: FastifyRequest, reply: FastifyReply) {
+    const token = request.headers['x-source-connector-token'];
+    if (token === undefined) return (await requireAuth(prisma, request, reply, 'ADMIN'))?.workspaceId ?? null;
+    const workspaceId = typeof token === 'string' ? resolveSourceConnectorWorkspace(token) : null;
+    if (!workspaceId) {
+      void reply.status(401).send({ success: false, error: 'Invalid source connector credential.' });
+    }
+    return workspaceId;
+  }
+
+  app.post('/api/v1/monitor/videos', async (request, reply) => {
+    const workspaceId = await requireSourceWorkspace(request, reply);
+    if (!workspaceId) return;
+    const parsed = RegisterSourceVideoSchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.flatten() });
+    const { creatorId, externalVideoId, videoUrl, title, publishedAt } = parsed.data;
+    const connector = request.headers['x-source-connector-token'] !== undefined;
+    const creator = await prisma.creatorAccount.findFirst({
+      where: { id: creatorId, workspaceId, ...(connector ? { autoMonitorEnabled: true } : {}) },
+      select: { platform: true },
+    });
+    if (!creator) return reply.status(404).send({ success: false, error: 'That creator no longer exists.' });
+
+    if (!isCreatorPlatformUrl(creator.platform, videoUrl)) {
+      return reply.status(400).send({ success: false, error: 'Source URL must match the tagged creator platform.' });
+    }
+
+    const recordingStatus = parsed.data.recordingStatus ?? 'REPLAY';
+    const detectionStatus = recordingStatus === 'REPLAY' ? 'DETECTED' : recordingStatus;
+    const video = await prisma.$transaction(async tx => {
+      const stored = await tx.channelVideo.upsert({
+      where: { creatorId_externalVideoId: { creatorId, externalVideoId } },
+      create: {
+        workspaceId, creatorId, externalVideoId, videoUrl, title,
+        publishedAt: new Date(publishedAt), durationSec: 0, detectionStatus, detectionSource: 'CREATOR_CONNECTOR',
+      },
+      update: { externalVideoId },
+      });
+      if (stored.detectionStatus !== detectionStatus && recordingStatus !== 'LIVE') {
+        await tx.channelVideo.updateMany({
+          where: { id: stored.id, clipJobId: null, detectionStatus: { in: recordingStatus === 'REPLAY' ? ['LIVE','FINALIZING'] : ['LIVE'] } },
+          data: { detectionStatus, videoUrl, nextAutomationAttemptAt: null },
+        });
+        return tx.channelVideo.findUniqueOrThrow({ where: { id: stored.id } });
+      }
+      return stored;
+    });
+    return { success: true, data: video };
+  });
+
+  app.post('/api/v1/monitor/videos/:videoId/source-upload', async (request, reply) => {
+    const workspaceId = await requireSourceWorkspace(request, reply);
+    if (!workspaceId) return;
+    const { videoId } = request.params as { videoId: string };
+    const video = await prisma.channelVideo.findFirst({
+      where: {
+        id: videoId, workspaceId, clipJobId: null, detectionStatus: { in: ['DETECTED', 'SKIPPED'] },
+        ...(request.headers['x-source-connector-token'] !== undefined ? { creator: { autoMonitorEnabled: true } } : {}),
+      },
+      select: { id: true, creatorId: true },
+    });
+    if (!video) return reply.status(404).send({ success: false, error: 'No pending source video found.' });
+    const storage = getS3StorageConfig(!request.headers['x-source-connector-token']);
+    if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });
+    const prefix = buildSourceBundlePrefix(workspaceId, video.creatorId, video.id);
+    // People uploading from the app declare sizes, which the signed URLs then enforce. The trusted source
+    // connector service may omit them (the worker still enforces MAX_SOURCE_BYTES when it reads the file).
+    const sizes = (request.body ?? {}) as { videoBytes?: unknown; transcriptBytes?: unknown };
+    const connector = request.headers['x-source-connector-token'] !== undefined;
+    const videoBytes = sizes.videoBytes === undefined && connector ? undefined : Number(sizes.videoBytes);
+    const transcriptBytes = sizes.transcriptBytes === undefined && connector ? undefined : Number(sizes.transcriptBytes);
+    if ((videoBytes !== undefined && (!Number.isSafeInteger(videoBytes) || videoBytes <= 0 || videoBytes > MAX_SOURCE_BYTES)) ||
+      (transcriptBytes !== undefined && (!Number.isSafeInteger(transcriptBytes) || transcriptBytes <= 0 || transcriptBytes > 1024 * 1024))) {
+      return reply.status(400).send({ success: false, error: 'The video must be under 250 MB and the transcript under 1 MB.' });
+    }
+    return {
+      success: true,
+      data: {
+        videoUploadUrl: createPresignedS3Url({ config: storage, method: 'PUT', objectKey: `${prefix}/source.mp4`, contentLength: videoBytes }),
+        transcriptUploadUrl: createPresignedS3Url({ config: storage, method: 'PUT', objectKey: `${prefix}/transcript.json`, contentLength: transcriptBytes }),
+        expiresSec: 900,
+      },
+    };
+  });
+
+  app.post('/api/v1/monitor/videos/:videoId/queue', async (request, reply) => {
+    const workspaceId = await requireSourceWorkspace(request, reply);
+    if (!workspaceId) return;
+    const { videoId } = request.params as { videoId: string };
+    const video = await prisma.channelVideo.findFirst({
+      where: { id: videoId, workspaceId, creator: { autoMonitorEnabled: true } },
+    });
+    if (!video) return reply.status(404).send({ success: false, error: 'Monitored source not found.' });
+    if (video.clipJobId) return { success: true, data: video };
+    const storage = getS3StorageConfig();
+    if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });
+
+    const prefix = buildSourceBundlePrefix(workspaceId, video.creatorId, video.id);
+    try {
+      const transcript = await readTranscript(storage, `${prefix}/transcript.json`);
+      if (!transcript?.cues.length) throw new Error('No speech cues supplied');
+    } catch {
+      return reply.status(422).send({ success: false, error: 'The transcript is missing or unreadable. Upload it again.' });
+    }
+    await prisma.channelVideo.updateMany({
+      where: { id: video.id, workspaceId, clipJobId: null, detectionStatus: { in: ['DETECTED', 'SKIPPED'] } },
+      data: { detectionStatus: 'DETECTED', nextAutomationAttemptAt: null },
+    });
+    return reply.status(202).send({ success: true, data: { id: video.id } });
+  });
+
+  app.post('/api/v1/monitor/scan', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const body = (request.body ?? {}) as { creatorId?: string };
+
+    const result = await scanWorkspaceChannels({
+      prisma,
+      workspaceId: ctx.workspaceId,
+      userId: ctx.userId,
+      ...(body.creatorId ? { creatorId: body.creatorId } : {}),
+      trackConversion,
+      logAudit,
+    });
+    if (!result) return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
+    return { success: true, data: result };
+  });
+}

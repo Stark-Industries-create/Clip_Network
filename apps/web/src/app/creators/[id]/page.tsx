@@ -14,8 +14,12 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type ClipJob, type Creator, type RouteRule } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import type { EditingStyle, EditingStyleList } from '@/lib/editing-style';
+
+const PLATFORM_LABELS: Record<string, string> = { TWITCH: 'Twitch', YOUTUBE: 'YouTube', KICK: 'Kick' };
 
 interface CreatorDetail extends Creator {
+  editingStyleId?: string | null;
   routes: RouteRule[];
   clips: ClipJob[];
 }
@@ -28,12 +32,17 @@ export default function CreatorDetailPage() {
   const [displayName, setDisplayName] = useState('');
   const [channelUrl, setChannelUrl] = useState('');
   const [spokenLanguage, setSpokenLanguage] = useState('auto');
+  const [editingStyleId, setEditingStyleId] = useState('');
+  const [styles, setStyles] = useState<EditingStyle[]>([]);
   const [checking, setChecking] = useState(false);
   const [topics, setTopics] = useState('');
   const [banned, setBanned] = useState('');
   const [disallowLogos, setDisallowLogos] = useState(true);
   const [autoMonitorEnabled, setAutoMonitorEnabled] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const load = useCallback(async () => {
     if (!token || !id) return;
@@ -43,27 +52,38 @@ export default function CreatorDetailPage() {
       setDisplayName(res.json.data.displayName);
       setChannelUrl(res.json.data.channelUrl);
       setSpokenLanguage(res.json.data.spokenLanguage ?? 'auto');
+      setEditingStyleId(res.json.data.editingStyleId ?? '');
       setTopics(res.json.data.requiredTopics.join(', '));
       setBanned(res.json.data.bannedKeywords.join(', '));
       setDisallowLogos(res.json.data.disallowLogos);
       setAutoMonitorEnabled(res.json.data.autoMonitorEnabled);
     }
+    setLoadFailed(!(res.ok && res.json.data));
   }, [token, id]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!token) return;
+    void apiRequest<EditingStyleList>('/api/v1/editing-styles', { token }).then((res) => {
+      if (res.ok && res.json.data) setStyles([...res.json.data.custom, ...res.json.data.builtIn]);
+    });
+  }, [token]);
+
   async function saveChanges(e: React.FormEvent) {
     e.preventDefault();
-    if (!token || !id) return;
-    const res = await apiRequest(`/api/v1/creators/${id}`, {
+    if (!token || !id || saving) return;
+    setSaving(true);
+    const res = await apiRequest<{ requeuedVideos?: number }>(`/api/v1/creators/${id}`, {
       method: 'PATCH',
       token,
       body: {
         displayName,
         channelUrl: channelUrl.trim(),
         spokenLanguage,
+        editingStyleId: editingStyleId || null,
         requiredTopics: topics.split(',').map((s) => s.trim()).filter(Boolean),
         bannedKeywords: banned.split(',').map((s) => s.trim()).filter(Boolean),
         disallowLogos,
@@ -72,10 +92,14 @@ export default function CreatorDetailPage() {
     });
     if (res.ok) {
       await load();
-      notify('Creator settings updated.', 'success');
+      const requeued = res.json.data?.requeuedVideos ?? 0;
+      notify(requeued
+        ? `Creator settings updated. ${requeued} skipped ${requeued === 1 ? 'video is' : 'videos are'} being checked again under the new rules.`
+        : 'Creator settings updated.', 'success');
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save creator settings.', 'error');
     }
+    setSaving(false);
   }
 
   /** Check the channel now instead of waiting for the next scheduled scan. */
@@ -87,26 +111,28 @@ export default function CreatorDetailPage() {
     });
     setChecking(false);
     await load();
-    if (!res.ok || !res.json.data) notify('Could not check the channel. Retry.', 'error');
+    if (!res.ok || !res.json.data) notify(typeof res.json.error === 'string' ? res.json.error : 'Could not check the channel. Try again.', 'error');
     else if (res.json.data.unavailableChannels.length) notify('The channel could not be read. Check its URL.', 'error');
     else notify(`Channel checked: ${res.json.data.detectedVideos.length} new recording(s).`, 'success');
   }
 
   async function handleDelete() {
-    if (!token || !id) return;
+    if (!token || !id || deleting) return;
+    setDeleting(true);
     const res = await apiRequest(`/api/v1/creators/${id}`, { method: 'DELETE', token });
     if (res.ok) {
       notify('Creator deleted.', 'success');
       router.push('/creators');
-    } else {
-      notify('Only Workspace Admins/Owners can delete creators.', 'error');
+      return;
     }
+    setDeleting(false);
+    notify(typeof res.json.error === 'string' ? res.json.error : 'Could not delete this creator. Only workspace owners and admins can delete creators.', 'error');
   }
 
   return (
     <AppShell
       title={creator ? `${creator.displayName} (@${creator.handle})` : 'Creator Details'}
-      subtitle={creator ? `${creator.platform} • ${creator.channelUrl}` : undefined}
+      subtitle={creator ? `${PLATFORM_LABELS[creator.platform] ?? humanize(creator.platform)} • ${creator.channelUrl}` : undefined}
       breadcrumb="DISTRIBUTION / CREATORS / DETAIL"
       actions={
         <div className="flex items-center gap-2">
@@ -118,8 +144,8 @@ export default function CreatorDetailPage() {
               <Trash2 className="mr-1.5 h-3.5 w-3.5 text-destructive" /> Delete
             </Button>
           ) : (
-            <Button size="sm" variant="destructive" onClick={handleDelete}>
-              Confirm Delete
+            <Button size="sm" variant="destructive" disabled={deleting} onClick={handleDelete}>
+              {deleting ? 'Deleting…' : 'Confirm Delete'}
             </Button>
           )}
         </div>
@@ -137,15 +163,21 @@ export default function CreatorDetailPage() {
           </div>
         </div>
       )}
+      {loadFailed && (
+        <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
+          <span>Could not load this creator.</span>
+          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+        </div>
+      )}
       {!creator ? (
-        <p className="text-xs text-muted-foreground">Loading creator...</p>
+        !loadFailed && <p role="status" className="text-xs text-muted-foreground">Loading creator…</p>
       ) : (
         <div className="grid gap-6 lg:grid-cols-12">
           <form
             onSubmit={saveChanges}
             className="lg:col-span-5 rounded-lg border border-border bg-card p-5 space-y-4"
           >
-            <h2 className="font-display text-sm font-semibold">Compliance &amp; Identity Rules</h2>
+            <h2 className="font-display text-sm font-semibold">Channel &amp; clip rules</h2>
             {creator.sourceAccessError && (
               <div role="alert" className="flex items-start justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs">
                 <span>{creator.sourceAccessError}</span>
@@ -176,6 +208,19 @@ export default function CreatorDetailPage() {
               </select>
             </div>
             <div className="space-y-1">
+              <Label htmlFor="creator-style">Editing style</Label>
+              <select
+                id="creator-style"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                value={editingStyleId}
+                onChange={(e) => setEditingStyleId(e.target.value)}
+              >
+                <option value="">Workspace default</option>
+                {styles.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
+              </select>
+              <p className="text-xs text-muted-foreground">Used for this creator&apos;s new clips. Clips already made keep their look.</p>
+            </div>
+            <div className="space-y-1">
               <Label>Required Topics</Label>
               <Input value={topics} onChange={(e) => setTopics(e.target.value)} />
             </div>
@@ -184,30 +229,30 @@ export default function CreatorDetailPage() {
               <Input value={banned} onChange={(e) => setBanned(e.target.value)} />
             </div>
             <div className="flex items-center justify-between pt-1">
-              <span className="text-xs text-muted-foreground">Enforce Zero-Logo Policy</span>
-              <Switch checked={disallowLogos} onCheckedChange={setDisallowLogos} />
+              <Label htmlFor="disallow-logos">Keep logos out of clips</Label>
+              <Switch id="disallow-logos" checked={disallowLogos} onCheckedChange={setDisallowLogos} />
             </div>
             <div className="flex items-center justify-between pt-1">
-              <Label htmlFor="auto-monitor">Automatic Monitoring</Label>
+              <Label htmlFor="auto-monitor">Watch channel for new videos</Label>
               <Switch id="auto-monitor" checked={autoMonitorEnabled} onCheckedChange={setAutoMonitorEnabled} />
             </div>
-            <Button type="submit" size="sm">Save Changes</Button>
+            <Button type="submit" size="sm" disabled={saving}>{saving ? 'Saving…' : 'Save Changes'}</Button>
           </form>
 
           <div className="lg:col-span-7 space-y-6">
             <div className="rounded-lg border border-border bg-card p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-sm font-semibold">Associated Routes ({creator.routes.length})</h2>
-                <Link href="/routes" className="text-xs text-primary hover:underline">Manage routes</Link>
+                <h2 className="font-display text-sm font-semibold">Where clips are posted ({creator.routes.length})</h2>
+                <Link href="/routes" className="text-xs text-primary hover:underline">Manage routing rules</Link>
               </div>
               {creator.routes.length === 0 ? (
-                <p className="text-xs text-muted-foreground">No routes linked to this creator yet.</p>
+                <p className="text-xs text-muted-foreground">This creator's clips are not set to post to any account yet.</p>
               ) : (
                 <div className="space-y-2">
                   {creator.routes.map((r) => (
                     <div key={r.id} className="flex items-center justify-between rounded border border-border px-3 py-2 text-xs">
-                      <span>{r.socialAccount?.accountHandle} ({r.socialAccount?.platform})</span>
-                      <Badge variant="outline">Min Score {r.minComplianceScore}</Badge>
+                      <span>{r.socialAccount?.accountHandle} ({humanize(r.socialAccount?.platform)})</span>
+                      <Badge variant="outline">Minimum score {r.minComplianceScore}</Badge>
                     </div>
                   ))}
                 </div>
@@ -217,7 +262,7 @@ export default function CreatorDetailPage() {
             <div className="rounded-lg border border-border bg-card p-5 space-y-3">
               <h2 className="font-display text-sm font-semibold">Recent Clips ({creator.clips.length})</h2>
               {creator.clips.length === 0 ? (
-                <p className="text-xs text-muted-foreground">No clips ingested for this creator yet.</p>
+                <p className="text-xs text-muted-foreground">No clips made for this creator yet.</p>
               ) : (
                 <div className="divide-y divide-border border-t border-border">
                   {creator.clips.map((c) => (
@@ -227,7 +272,7 @@ export default function CreatorDetailPage() {
                       className="flex items-center justify-between py-2.5 text-xs hover:text-primary"
                     >
                       <span className="font-medium">{c.title}</span>
-                      <Badge variant="outline" className="font-mono text-[10px]">
+                      <Badge variant="outline" className="text-[10px]">
                         {c.complianceScore}/100 • {humanize(c.approvalStatus)}
                       </Badge>
                     </Link>

@@ -1,0 +1,149 @@
+import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import type { ClipJob, PrismaClient } from '@prisma/client';
+import { chooseBrollMoments, parseSilences, planJumpCuts, type BrollMoment, type TimedSpeechCue, type TimeRange } from '@clip-network/clip-engine';
+import type { EditingStyleSpec, SfxPresetId } from '@clip-network/shared';
+import { detectLogos, getLogoVisionConfig, type SeenLogo } from '../../integrations/logo-vision.js';
+import { downloadStockClip, findStockClip, isStockFootageConfigured } from '../../integrations/stock-footage.js';
+import type { S3StorageConfig } from '../../integrations/storage.js';
+
+/**
+ * The parts of an edit that need more than the source video: pauses to cut, the workspace's music and
+ * recorded effects, cutaway footage and the logo check. Each one degrades to "left out" on failure, so a
+ * missing file or an unreachable provider never fails the render; the caller logs what was skipped.
+ */
+
+const run = promisify(execFile);
+type Download = (storage: S3StorageConfig, key: string, target: string, budget: number) => Promise<number>;
+
+const MUSIC_BUDGET = 40 * 1024 * 1024;
+const SFX_BUDGET = 5 * 1024 * 1024;
+const BROLL_BUDGET = 150 * 1024 * 1024;
+
+const ext = (key: string) => (/\.(mp3|m4a|aac|wav|mp4|mov)$/i.exec(key)?.[1] ?? 'bin').toLowerCase();
+
+/** Pauses in the clip's audio (`silencedetect` at -35 dB, at least 0.5 s), as the parts to keep. */
+export async function planPauseCuts(directory: string, segment: TimeRange, durationSec: number, transitionSec: number): Promise<TimeRange[]> {
+  const { stderr } = await run('ffmpeg', ['-hide_banner', '-nostats', '-protocol_whitelist', 'file', '-i', 'source.mp4', '-vn',
+    '-af', `aresample=async=1:first_pts=0,atrim=start=${segment.startSec}:end=${segment.endSec},asetpts=PTS-STARTPTS,silencedetect=noise=-35dB:d=0.5`,
+    '-f', 'null', '-'], { cwd: directory, timeout: 120_000, maxBuffer: 4 * 1024 * 1024 });
+  return planJumpCuts(parseSilences(stderr, durationSec), durationSec, transitionSec);
+}
+
+export interface LibraryAudio {
+  music: { file: string; volumeDb: number; duck: boolean } | null;
+  sfxSamples: Partial<Record<SfxPresetId, string>>;
+  skipped: string[];
+}
+
+/** Downloads the style's music track and the workspace's recorded effects into the render folder. */
+export async function fetchLibraryAudio(
+  prisma: PrismaClient, clip: Pick<ClipJob, 'workspaceId'>, look: EditingStyleSpec, directory: string, storage: S3StorageConfig, download: Download,
+): Promise<LibraryAudio> {
+  const result: LibraryAudio = { music: null, sfxSamples: {}, skipped: [] };
+  if (look.audio.musicTrackId) {
+    const track = await prisma.mediaAsset.findFirst({ where: { id: look.audio.musicTrackId, workspaceId: clip.workspaceId, kind: 'MUSIC' } });
+    if (!track) {
+      result.skipped.push('music (the track was removed from the library)');
+    } else {
+      try {
+        const file = `music.${ext(track.objectKey)}`;
+        await download(storage, track.objectKey, join(directory, file), MUSIC_BUDGET);
+        result.music = { file, volumeDb: look.audio.musicVolumeDb ?? -18, duck: look.audio.duckMusic ?? true };
+      } catch {
+        result.skipped.push('music (the file could not be downloaded)');
+      }
+    }
+  }
+  if (look.audio.sfx !== 'OFF') {
+    // The newest upload for each built-in effect replaces it.
+    const samples = await prisma.mediaAsset.findMany({
+      where: { workspaceId: clip.workspaceId, kind: 'SFX', sfxPreset: { not: null } }, orderBy: { createdAt: 'desc' }, take: 50,
+    });
+    for (const sample of samples) {
+      const preset = sample.sfxPreset as SfxPresetId;
+      if (result.sfxSamples[preset]) continue;
+      try {
+        const file = `sfx-${preset.toLowerCase()}.${ext(sample.objectKey)}`;
+        await download(storage, sample.objectKey, join(directory, file), SFX_BUDGET);
+        result.sfxSamples[preset] = file;
+      } catch {
+        result.skipped.push(`the recorded ${preset.toLowerCase()} effect`);
+      }
+    }
+  }
+  return result;
+}
+
+export interface BrollInsert { file: string; atSec: number; durationSec: number; source: 'LIBRARY' | 'STOCK' }
+
+/**
+ * Cutaway shots for the style's B-roll count: the library's footage whose tags match what is said,
+ * otherwise stock footage searched by the sentence's keywords (when Pexels is set up).
+ */
+export async function fetchBroll(
+  prisma: PrismaClient, clip: Pick<ClipJob, 'workspaceId'>, count: number, cues: readonly TimedSpeechCue[], durationSec: number,
+  directory: string, storage: S3StorageConfig, download: Download,
+): Promise<{ inserts: BrollInsert[]; skipped: string[] }> {
+  const skipped: string[] = [];
+  if (count <= 0) return { inserts: [], skipped };
+  const library = (await prisma.mediaAsset.findMany({ where: { workspaceId: clip.workspaceId, kind: 'BROLL' }, take: 200 }))
+    .map((asset) => ({ asset, tags: JSON.parse(asset.tagsJson) as string[] }));
+  const moments: BrollMoment[] = chooseBrollMoments(cues, durationSec, count, library.flatMap((item) => item.tags));
+  const inserts: BrollInsert[] = [];
+  const used = new Set<string>();
+  for (const [index, moment] of moments.entries()) {
+    const file = `broll${index}.mp4`;
+    const match = library
+      .filter((item) => !used.has(item.asset.id))
+      .map((item) => ({ item, hits: item.tags.filter((tag) => moment.keywords.includes(tag)).length }))
+      .sort((a, b) => b.hits - a.hits)[0];
+    try {
+      if (match && match.hits > 0) {
+        await download(storage, match.item.asset.objectKey, join(directory, file), BROLL_BUDGET);
+        used.add(match.item.asset.id);
+        inserts.push({ file, atSec: moment.atSec, durationSec: moment.durationSec, source: 'LIBRARY' });
+      } else if (isStockFootageConfigured()) {
+        const stock = await findStockClip(moment.keywords.slice(0, 2).join(' '));
+        if (!stock) { skipped.push(`a cutaway for "${moment.keywords[0]}" (no stock footage found)`); continue; }
+        await downloadStockClip(stock.url, join(directory, file));
+        inserts.push({ file, atSec: moment.atSec, durationSec: moment.durationSec, source: 'STOCK' });
+      } else {
+        skipped.push(`a cutaway for "${moment.keywords[0]}" (no matching footage in the library, stock footage not set up)`);
+      }
+    } catch {
+      skipped.push(`a cutaway for "${moment.keywords[0]}" (the footage could not be downloaded)`);
+    }
+  }
+  return { inserts, skipped };
+}
+
+/** Names of logos the workspace's active campaigns require, for the vision model to look for. */
+async function requiredLogoNames(prisma: PrismaClient, workspaceId: string) {
+  const rules = await prisma.campaignRule.findMany({
+    where: { type: 'LOGO_REQUIRED', enabled: true, campaign: { workspaceId, status: 'ACTIVE' } }, select: { configJson: true }, take: 50,
+  });
+  return rules.flatMap((rule) => {
+    try { const logo = (JSON.parse(rule.configJson) as { logo?: unknown }).logo; return typeof logo === 'string' ? [logo] : []; } catch { return []; }
+  });
+}
+
+/**
+ * Logos visible in six evenly spaced frames of the finished clip, when a vision model is set up.
+ * Null when it is not set up or gave no usable answer (the campaign then asks a person).
+ */
+export async function checkFootageLogos(prisma: PrismaClient, workspaceId: string, directory: string, output: string, durationSec: number): Promise<SeenLogo[] | null> {
+  const config = getLogoVisionConfig();
+  if (!config) return null;
+  const times = Array.from({ length: 6 }, (_, index) => Math.round(((index + 0.5) * durationSec / 6) * 100) / 100);
+  const frames: { atSec: number; jpeg: Buffer }[] = [];
+  for (const [index, atSec] of times.entries()) {
+    const file = join(directory, `logo-frame-${index}.jpg`);
+    await run('ffmpeg', ['-v', 'error', '-y', '-ss', String(atSec), '-i', output, '-frames:v', '1', '-vf', 'scale=540:-2', '-q:v', '4', file],
+      { timeout: 30_000 });
+    frames.push({ atSec, jpeg: await readFile(file) });
+  }
+  return detectLogos(config, frames, await requiredLogoNames(prisma, workspaceId));
+}

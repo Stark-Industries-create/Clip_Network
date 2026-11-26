@@ -10,6 +10,8 @@ import { requireSuperAdmin } from './auth.js';
 import { isStripeLiveConfigured } from './integrations/stripe.js';
 import { isLiveEmailConfigured } from './integrations/email.js';
 import { getS3StorageConfig } from './integrations/storage.js';
+import { resumePlanHolds } from './engines/distribution/pipeline.js';
+import { JOB_KINDS, JOB_STATES, listJobs, runJobAction, type JobKind, type JobState } from './services/admin-jobs.js';
 
 const ESTIMATED_COGS_PER_CLIP_USD = 0.013;
 
@@ -327,43 +329,33 @@ export function registerSuperAdminControlCenterRoutes(
       workspaceId,
       ctx.userId,
     );
-    return { success: true, data: updated };
+    // Recordings held back by the old plan's limits continue straight away.
+    const resumed = await resumePlanHolds(prisma, workspaceId);
+    return { success: true, data: { ...updated, resumedRecordings: resumed } };
   });
 
-  // 3. Operations Monitor: Clip Jobs, Channel Videos & Publish Posts + Safe Admin Retry
+  // 3. Job dashboard: every piece of background work (analyses, renders, new versions, posts) in one list,
+  // with retry and cancel that follow the app's own rules. Filters: ?kind= and ?state=.
   app.get('/api/v1/admin/jobs', async (request, reply) => {
     const ctx = await requireSuperAdmin(prisma, request, reply);
     if (!ctx) return;
+    const { kind, state } = request.query as { kind?: string; state?: string };
+    if (kind && !(JOB_KINDS as readonly string[]).includes(kind)) return reply.status(400).send({ success: false, error: 'Choose a job type from the list.' });
+    if (state && !(JOB_STATES as readonly string[]).includes(state)) return reply.status(400).send({ success: false, error: 'Choose a state from the list.' });
+    return { success: true, data: await listJobs(prisma, { ...(kind ? { kind: kind as JobKind } : {}), ...(state ? { state: state as JobState } : {}) }) };
+  });
 
-    const [clips, posts, videos] = await Promise.all([
-      prisma.clipJob.findMany({
-        include: {
-          workspace: { select: { name: true } },
-          creator: { select: { displayName: true, handle: true, platform: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 40,
-      }),
-      prisma.publishPost.findMany({
-        include: {
-          workspace: { select: { name: true } },
-          clipJob: { select: { title: true } },
-          socialAccount: { select: { accountHandle: true, platform: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 40,
-      }),
-      prisma.channelVideo.findMany({
-        include: {
-          workspace: { select: { name: true } },
-          creator: { select: { displayName: true, platform: true } },
-        },
-        orderBy: { detectedAt: 'desc' },
-        take: 30,
-      }),
-    ]);
-
-    return { success: true, data: { clips, posts, videos } };
+  app.post('/api/v1/admin/jobs/:kind/:id/:action', async (request, reply) => {
+    const ctx = await requireSuperAdmin(prisma, request, reply);
+    if (!ctx) return;
+    const { kind, id, action } = request.params as { kind: string; id: string; action: string };
+    if (!(JOB_KINDS as readonly string[]).includes(kind) || (action !== 'retry' && action !== 'cancel')) {
+      return reply.status(404).send({ success: false, error: 'That job action does not exist.' });
+    }
+    const result = await runJobAction(prisma, kind as JobKind, id, action, { executePublishPost: deps.executePublishPost, adminUserId: ctx.userId });
+    if (!result.ok) return reply.status(result.status).send({ success: false, error: result.error });
+    await deps.logAudit(action === 'retry' ? 'ADMIN_JOB_RETRIED' : 'ADMIN_JOB_CANCELLED', kind, id, { detail: result.detail }, result.workspaceId, ctx.userId);
+    return { success: true, data: { detail: result.detail } };
   });
 
   app.post('/api/v1/admin/publish-posts/:postId/retry', async (request, reply) => {

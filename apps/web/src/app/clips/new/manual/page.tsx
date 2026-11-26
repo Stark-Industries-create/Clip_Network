@@ -14,7 +14,7 @@ import { apiRequest, type Creator } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 
 const CAPTION_PRESETS = ['HIGH_ENERGY', 'BOLD_CREATOR', 'CLEAN_MINIMAL', 'PODCAST_PREMIUM'] as const;
-const LAYOUT_PRESETS = ['SPLIT_FACECAM_BOTTOM', 'CENTER_CROP_9_16'] as const;
+const LAYOUT_PRESETS = ['SPLIT_FACECAM_BOTTOM', 'CENTER_CROP_9_16', 'PIP_FACECAM', 'TWO_SPEAKER_SPLIT'] as const;
 
 export default function NewClipPage() {
   const router = useRouter();
@@ -75,18 +75,18 @@ export default function NewClipPage() {
       notify('Clip created. Opening Review Studio.', 'success');
       router.push(`/clips/${res.json.data.clip.id}`);
     } else if (res.status === 402) {
-      notify('Monthly clip quota exhausted. Upgrade your plan in Billing.', 'error');
+      notify("You've used all your clips for this month. Upgrade your plan to make more.", 'error');
       router.push('/settings/billing');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Ingest failed.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not create the clip. Try again.', 'error');
     }
   }
 
   return (
     <AppShell
       title="Cut a Clip by Hand"
-      subtitle="Run speech-aligned captions, procedural SFX, compliance scoring, and routing."
-      breadcrumb="OPERATIONS / INGEST / MANUAL CLIP"
+      subtitle="Pick a moment; we add captions and sound effects and check your brand rules."
+      breadcrumb="OPERATIONS / NEW CLIP / BY HAND"
     >
       <div className="grid gap-6 lg:grid-cols-12">
         <form
@@ -103,7 +103,7 @@ export default function NewClipPage() {
               >
                 {creators.length === 0 && <option value="">No creators tagged yet</option>}
                 {creators.map((c) => (
-                  <option key={c.id} value={c.id}>{c.displayName} (@{c.handle} • {c.platform})</option>
+                  <option key={c.id} value={c.id}>{c.displayName} (@{c.handle} • {humanize(c.platform)})</option>
                 ))}
               </select>
             </div>
@@ -130,11 +130,11 @@ export default function NewClipPage() {
           </div>
 
           <div className="space-y-1">
-            <Label>Transcript Excerpt (Speech Alignment &amp; Compliance Check)</Label>
+            <Label>What is said in the clip</Label>
             <textarea
               required
               rows={3}
-              placeholder="What is said during the clip, used for captions and campaign compliance"
+              placeholder="What is said during the clip, used for captions and your brand rules"
               value={transcriptText}
               onChange={(e) => setTranscriptText(e.target.value)}
               className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -168,18 +168,18 @@ export default function NewClipPage() {
             <label className="flex items-center gap-2 text-xs">
               <Switch checked={enableSfx} onCheckedChange={setEnableSfx} />
               <Volume2 className="h-3.5 w-3.5 text-primary" />
-              <span>Procedural SFX Cues (WHOOSH / POP / BOOM)</span>
+              <span>Sound effects</span>
             </label>
             <Button type="submit" disabled={busy || !creatorId}>
               <Play className="mr-1.5 h-3.5 w-3.5" />
-              {busy ? 'Generating...' : 'Generate Clips'}
+              {busy ? 'Making clip…' : 'Make clip'}
             </Button>
           </div>
         </form>
 
-        {/* Pre-Execution Summary & Quota Impact */}
+        {/* Summary & quota impact */}
         <div className="lg:col-span-4 rounded-lg border border-border bg-card p-5 space-y-4 h-fit text-xs">
-          <h2 className="font-display text-sm font-semibold">Pre-Execution Summary</h2>
+          <h2 className="font-display text-sm font-semibold">Summary</h2>
           <div className="space-y-2 border-y border-border py-3">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Creator</span>

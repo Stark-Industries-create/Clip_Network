@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { CheckCircle2, MailCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,8 +12,18 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 
 export default function VerifyEmailPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-background" />}>
+      <VerifyEmailContent />
+    </Suspense>
+  );
+}
+
+function VerifyEmailContent() {
+  const params = useSearchParams();
   const { token, user, devVerificationToken, refreshSession, notify } = useAuth();
-  const [tokenInput, setTokenInput] = useState(devVerificationToken ?? '');
+  // The emailed link carries the code as ?token=...; prefill it so the user only has to click Verify.
+  const [tokenInput, setTokenInput] = useState(params.get('token') ?? devVerificationToken ?? '');
   const [busy, setBusy] = useState(false);
   const [verified, setVerified] = useState(Boolean(user?.emailVerified));
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +42,11 @@ export default function VerifyEmailPage() {
       await refreshSession();
       notify('Email verified.', 'success');
     } else {
-      setError('Verification token is invalid or already used.');
+      setError(
+        res.status === 400
+          ? 'That code is wrong or expired. Use the newest email we sent, or tap Resend email.'
+          : 'We couldn’t verify your email. Check your connection and try again.',
+      );
     }
   }
 
@@ -47,8 +62,15 @@ export default function VerifyEmailPage() {
       if (res.json.data.devVerificationToken) {
         setTokenInput(res.json.data.devVerificationToken);
       }
-      notify(res.json.data.message, 'success');
+      notify('We sent a new verification email. Check your inbox and spam folder.', 'success');
+      return;
     }
+    notify(
+      res.status === 429
+        ? 'Too many emails requested. Wait a few minutes, then try again.'
+        : 'We couldn’t send the email. Check your connection and try again.',
+      'error',
+    );
   }
 
   return (
@@ -75,8 +97,9 @@ export default function VerifyEmailPage() {
                 <MailCheck className="h-6 w-6 text-primary" />
                 <h1 className="font-display text-xl font-semibold">Verify your email</h1>
                 <p className="text-xs text-muted-foreground">
-                  Enter the verification token issued for{' '}
-                  <strong className="text-foreground">{user?.email ?? 'your account'}</strong>.
+                  Click the link in the email we sent to{' '}
+                  <strong className="text-foreground">{user?.email ?? 'your account'}</strong>, or
+                  paste the verification code from it below.
                 </p>
               </div>
 
@@ -88,13 +111,13 @@ export default function VerifyEmailPage() {
 
               <form onSubmit={handleVerify} className="space-y-3">
                 <div className="space-y-1">
-                  <Label htmlFor="vtok">Verification Token</Label>
+                  <Label htmlFor="vtok">Verification code</Label>
                   <Input
                     id="vtok"
                     required
                     value={tokenInput}
                     onChange={(e) => setTokenInput(e.target.value)}
-                    placeholder="Paste verification token"
+                    placeholder="Paste verification code"
                   />
                 </div>
                 <Button type="submit" className="w-full" disabled={busy}>
@@ -110,7 +133,8 @@ export default function VerifyEmailPage() {
                   onClick={handleResend}
                   disabled={busy}
                 >
-                  Resend Verification Token
+                  Resend email
+
                 </Button>
               )}
             </>

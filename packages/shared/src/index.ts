@@ -1,4 +1,39 @@
 import { z } from 'zod';
+import { GENERIC_CLICKBAIT_PATTERNS } from './campaigns.js';
+
+export * from './campaigns.js';
+export * from './scoring.js';
+export * from './editing-style.js';
+
+// Validation messages reach end users (the web app shows the first one per field), so the
+// defaults ("Too small: expected string to have >=2 characters") are replaced with plain English.
+// Messages written on a schema itself still take precedence over these.
+z.config({
+  customError: (issue) => {
+    switch (issue.code) {
+      case 'invalid_type':
+        return issue.input === undefined || issue.input === null ? 'This field is required.' : 'This value is not valid.';
+      case 'too_small':
+        if (issue.origin === 'string') return Number(issue.minimum) <= 1 ? 'This field is required.' : `Use at least ${issue.minimum} characters.`;
+        if (issue.origin === 'array' || issue.origin === 'set') return `Add at least ${issue.minimum}.`;
+        return `Use a value of at least ${issue.minimum}.`;
+      case 'too_big':
+        if (issue.origin === 'string') return `Use ${issue.maximum} characters or fewer.`;
+        if (issue.origin === 'array' || issue.origin === 'set') return `Add no more than ${issue.maximum}.`;
+        return `Use a value of ${issue.maximum} or less.`;
+      case 'invalid_format':
+        if (issue.format === 'email') return 'Enter a valid email address.';
+        if (issue.format === 'url') return 'Enter a full link, starting with https://';
+        return 'This value is not in the right format.';
+      case 'invalid_value':
+        return 'Choose one of the available options.';
+      case 'unrecognized_keys':
+        return 'Some of the information sent is not recognised. Refresh the page and try again.';
+      default:
+        return 'This value is not valid.';
+    }
+  },
+});
 
 export const CreatorPlatformSchema = z.enum(['TWITCH', 'YOUTUBE', 'KICK']);
 export type CreatorPlatform = z.infer<typeof CreatorPlatformSchema>;
@@ -20,7 +55,8 @@ export const CaptionStyleIdSchema = z.enum([
 ]);
 export type CaptionStyleId = z.infer<typeof CaptionStyleIdSchema>;
 
-export const LayoutModeSchema = z.enum(['SPLIT_FACECAM_BOTTOM', 'CENTER_CROP_9_16']);
+/** PIP_FACECAM puts the facecam in a corner box over the full scene; TWO_SPEAKER_SPLIT stacks two faces. */
+export const LayoutModeSchema = z.enum(['SPLIT_FACECAM_BOTTOM', 'CENTER_CROP_9_16', 'PIP_FACECAM', 'TWO_SPEAKER_SPLIT']);
 export type LayoutMode = z.infer<typeof LayoutModeSchema>;
 
 export const SfxPresetIdSchema = z.enum(['WHOOSH', 'POP', 'RISER', 'BOOM', 'CHIME', 'GLITCH']);
@@ -29,8 +65,15 @@ export type SfxPresetId = z.infer<typeof SfxPresetIdSchema>;
 /** Whisper language code for a creator's speech: `auto`, or ISO 639-1 such as `en`, `ne`, `hi`. */
 export const SpokenLanguageSchema = z.string().regex(/^(auto|[a-z]{2,3})$/);
 
+/** A channel name as it appears in its URL (YouTube handles may use `.`, `-` and `_`); a leading `@` is dropped. */
+export const CreatorHandleSchema = z
+  .string()
+  .trim()
+  .transform((value) => value.replace(/^@+/, ''))
+  .pipe(z.string().regex(/^[A-Za-z0-9_.-]{2,60}$/, 'Use the channel name from its URL — letters, numbers, _ . - only.'));
+
 export const CreateCreatorRequestSchema = z.object({
-  handle: z.string().min(2).max(80),
+  handle: CreatorHandleSchema,
   displayName: z.string().min(2).max(120),
   platform: CreatorPlatformSchema,
   channelUrl: z.string().url(),
@@ -102,8 +145,10 @@ export const IngestStreamRequestSchema = z.object({
 export type IngestStreamRequest = z.infer<typeof IngestStreamRequestSchema>;
 
 export const ClipDecisionRequestSchema = z.object({
-  decision: z.enum(['APPROVED', 'REJECTED']),
-  notes: z.string().max(500).optional(),
+  decision: z.enum(['APPROVED', 'REJECTED', 'CHANGES_REQUESTED']),
+  notes: z.string().trim().max(500).optional(),
+  /** Approve now but post at this time (ISO 8601). Each destination can be moved later. */
+  scheduledFor: z.string().datetime({ offset: true }).optional(),
 });
 export type ClipDecisionRequest = z.infer<typeof ClipDecisionRequestSchema>;
 
@@ -114,7 +159,7 @@ export type ClipDecisionRequest = z.infer<typeof ClipDecisionRequestSchema>;
 export const PlanTierSchema = z.enum(['FREE', 'STARTER', 'PRO', 'ENTERPRISE']);
 export type PlanTier = z.infer<typeof PlanTierSchema>;
 
-export const WorkspaceRoleSchema = z.enum(['OWNER', 'ADMIN', 'MEMBER', 'VIEWER']);
+export const WorkspaceRoleSchema = z.enum(['OWNER', 'ADMIN', 'MEMBER', 'OPERATOR', 'EDITOR', 'VIEWER']);
 export type WorkspaceRole = z.infer<typeof WorkspaceRoleSchema>;
 
 export const SystemRoleSchema = z.enum(['USER', 'SUPER_ADMIN']);
@@ -154,7 +199,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
   FREE: {
     id: 'FREE',
     name: 'Free',
-    tagline: 'Test the clipping engine on your first channel.',
+    tagline: 'Try Clip Network on your first channel.',
     priceMonthlyUsd: 0,
     monthlyClipLimit: 10,
     monthlyAnalysisHours: 5,
@@ -164,10 +209,10 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     maxSocialAccounts: 2,
     apiKeysAllowed: 1,
     features: [
-      '10 AI-aligned clips / month',
+      '10 clips / month',
       'Up to 2 tagged creators & 2 social accounts',
-      'Voice-synced captions + procedural SFX',
-      'Human approval gate + compliance scoring',
+      'Captions synced to speech + sound effects',
+      'Approval before posting + brand checks',
     ],
   },
   STARTER: {
@@ -183,10 +228,10 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     maxSocialAccounts: 10,
     apiKeysAllowed: 3,
     features: [
-      '100 AI-aligned clips / month',
+      '100 clips / month',
       '10 creators & 10 linked social accounts',
       'Opt-in auto-publishing per account',
-      'AES-256-GCM encrypted OAuth vault & API keys',
+      'Encrypted account connections',
     ],
   },
   PRO: {
@@ -203,10 +248,10 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     apiKeysAllowed: 10,
     highlighted: true,
     features: [
-      '500 AI-aligned clips / month',
+      '500 clips / month',
       '50 creators & 50 linked social accounts',
-      'Priority engine queue + retry & cancellation',
-      'Multi-seat RBAC workspace & full audit logs',
+      'Priority processing',
+      'Team roles and activity history',
     ],
   },
   ENTERPRISE: {
@@ -222,10 +267,10 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     maxSocialAccounts: 500,
     apiKeysAllowed: 50,
     features: [
-      '5,000 AI-aligned clips / month',
+      '5,000 clips / month',
       'Unlimited campaign rules & dedicated support',
-      'Custom SLA, webhooks & compliance exports',
-      'Dedicated tenant isolation & SSO-ready auth',
+      'Custom service agreement and exports',
+      'Dedicated setup, single sign-on ready',
     ],
   },
 };
@@ -241,7 +286,7 @@ export const RegisterRequestSchema = z.object({
     .regex(/[0-9]/, 'Password must include a number'),
   workspaceName: z.string().trim().min(2).max(100).optional(),
   termsAccepted: z.literal(true, {
-    errorMap: () => ({ message: 'You must accept the Terms of Service and Privacy Policy.' }),
+    error: 'You must accept the Terms of Service and Privacy Policy.',
   }),
 });
 export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
@@ -335,7 +380,7 @@ export const AdminUpdateTicketSchema = z.object({
 
 export const InviteMemberRequestSchema = z.object({
   email: z.string().trim().email().max(180),
-  role: z.enum(['ADMIN', 'MEMBER', 'VIEWER']).default('MEMBER'),
+  role: z.enum(['ADMIN', 'MEMBER', 'OPERATOR', 'EDITOR', 'VIEWER']).default('MEMBER'),
 });
 
 export const AcceptInviteRequestSchema = z.object({
@@ -343,7 +388,7 @@ export const AcceptInviteRequestSchema = z.object({
 });
 
 export const UpdateMemberRoleRequestSchema = z.object({
-  role: z.enum(['ADMIN', 'MEMBER', 'VIEWER']),
+  role: z.enum(['ADMIN', 'MEMBER', 'OPERATOR', 'EDITOR', 'VIEWER']),
 });
 
 export const NotificationPreferencesSchema = z.object({
@@ -354,6 +399,32 @@ export const NotificationPreferencesSchema = z.object({
 });
 export type NotificationPreferences = z.infer<typeof NotificationPreferencesSchema>;
 
+const AnalyticsDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-11-26.');
+
+/** Analytics filters (query string). Days are UTC and inclusive; an empty value means no filter. */
+export const AnalyticsQuerySchema = z.object({
+  from: AnalyticsDaySchema.optional(),
+  to: AnalyticsDaySchema.optional(),
+  platform: SocialPlatformSchema.optional(),
+  campaignId: z.string().uuid().optional(),
+  creatorId: z.string().uuid().optional(),
+  accountId: z.string().uuid().optional(),
+}).strict().refine((query) => !query.from || !query.to || query.from <= query.to, {
+  message: 'The start date must be on or before the end date.', path: ['to'],
+});
+export type AnalyticsQuery = z.infer<typeof AnalyticsQuerySchema>;
+
+/** Deleting the current workspace: the owner types its name to confirm. */
+export const DeleteWorkspaceRequestSchema = z.object({ confirmName: z.string().trim().min(1).max(200) }).strict();
+/** Deleting the signed-in account: the person types their email address to confirm. */
+export const DeleteAccountRequestSchema = z.object({ confirmEmail: z.string().trim().min(3).max(320) }).strict();
+
+/** Mark some of the signed-in person's notifications as read, or all of them. */
+export const MarkNotificationsReadRequestSchema = z.union([
+  z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).strict(),
+  z.object({ all: z.literal(true) }).strict(),
+]);
+
 export interface CampaignComplianceResult {
   passed: boolean;
   score: number;
@@ -362,11 +433,6 @@ export interface CampaignComplianceResult {
   reasons: string[];
 }
 
-const GENERIC_CLICKBAIT_PATTERNS: readonly RegExp[] = [
-  /i can'?t believe that happened/i,
-  /wait until the end.*crazy/i,
-  /you won'?t believe what happened/i,
-];
 
 /**
  * Evaluates a candidate clip against a creator's campaign requirements & disqualifiers.
@@ -386,21 +452,21 @@ export function evaluateClipCompliance(params: {
 
   if (params.disallowLogos && params.hasAddedLogos) {
     disqualifiersTriggered.push('LOGO_DETECTED');
-    reasons.push('Added logos or watermarks are strictly prohibited by creator campaign rules.');
+    reasons.push('This creator doesn\'t allow added logos or watermarks.');
   }
 
   for (const kw of params.bannedKeywords) {
     const clean = kw.trim().toLowerCase();
     if (clean && haystack.includes(clean)) {
       disqualifiersTriggered.push(`BANNED_KEYWORD:${kw}`);
-      reasons.push(`Contains banned keyword "${kw}".`);
+      reasons.push(`Contains banned word: ${kw}`);
     }
   }
 
   for (const pat of GENERIC_CLICKBAIT_PATTERNS) {
     if (pat.test(params.caption)) {
       disqualifiersTriggered.push('LOW_VALUE_CLICKBAIT');
-      reasons.push('Caption contains generic clickbait phrasing that adds no editorial value.');
+      reasons.push('The caption sounds like clickbait. Describe what happens in the clip instead.');
       break;
     }
   }
@@ -415,7 +481,7 @@ export function evaluateClipCompliance(params: {
   if (params.requiredTopics.length > 0 && matchedTopics.length === 0) {
     disqualifiersTriggered.push('MISSING_REQUIRED_TOPIC');
     reasons.push(
-      `Clip does not match any required campaign topic (${params.requiredTopics.join(', ')}).`,
+      `Doesn\'t mention a required topic (${params.requiredTopics.join(', ')}).`,
     );
   }
 
@@ -434,3 +500,135 @@ export function evaluateClipCompliance(params: {
     reasons,
   };
 }
+
+// ============================================================================
+// Clip review and editing (versions, review history, bulk decisions)
+// ============================================================================
+
+/** Shortest and longest clip a person can cut, in seconds. */
+export const CLIP_EDIT_MIN_SEC = 3;
+export const CLIP_EDIT_MAX_SEC = 180;
+
+export const ClipCaptionCueSchema = z.object({
+  startSec: z.number().min(0),
+  endSec: z.number().positive(),
+  text: z.string().trim().min(1).max(300),
+}).strict().refine((cue) => cue.endSec > cue.startSec, 'Each caption must end after it starts.');
+
+/** A rectangle of the source picture, as fractions (0-1) of its width and height. */
+export const CropBoxSchema = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  width: z.number().min(0.2).max(1),
+  height: z.number().min(0.2).max(1),
+}).strict().refine((c) => c.x + c.width <= 1.0001 && c.y + c.height <= 1.0001, 'The crop must stay inside the picture.');
+export type CropBox = z.infer<typeof CropBoxSchema>;
+
+// ============================================================================
+// Media library (music, sound effects, cutaway footage the workspace owns)
+// ============================================================================
+
+export const MEDIA_ASSET_KINDS = ['MUSIC', 'SFX', 'BROLL'] as const;
+export type MediaAssetKind = (typeof MEDIA_ASSET_KINDS)[number];
+export const MEDIA_ASSET_LIMITS: Record<MediaAssetKind, { maxBytes: number; maxSec: number; types: readonly string[] }> = {
+  MUSIC: { maxBytes: 40 * 1024 * 1024, maxSec: 900, types: ['audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/wav', 'audio/x-wav', 'audio/aac'] },
+  SFX: { maxBytes: 5 * 1024 * 1024, maxSec: 10, types: ['audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/wav', 'audio/x-wav', 'audio/aac'] },
+  BROLL: { maxBytes: 150 * 1024 * 1024, maxSec: 60, types: ['video/mp4', 'video/quicktime'] },
+};
+
+export const MediaUploadRequestSchema = z.object({
+  kind: z.enum(MEDIA_ASSET_KINDS),
+  contentType: z.string().min(3).max(60),
+  sizeBytes: z.number().int().positive(),
+}).strict();
+
+export const CreateMediaAssetRequestSchema = z.object({
+  kind: z.enum(MEDIA_ASSET_KINDS),
+  /** The key returned by the upload request. */
+  objectKey: z.string().min(1).max(300),
+  name: z.string().trim().min(1).max(80),
+  /** Words that describe it, used to match cutaway footage to what is said. */
+  tags: z.array(z.string().trim().min(1).max(30)).max(20).default([]),
+  /** Sound effects only: which built-in effect it replaces. */
+  sfxPreset: SfxPresetIdSchema.nullable().optional(),
+  /** Who licensed it and how; the uploader confirms the workspace may use it. */
+  licenseNote: z.string().trim().min(3).max(300),
+  rightsConfirmed: z.literal(true),
+}).strict();
+
+export const ClipEditsSchema = z.object({
+  /** New start and end in the source recording, in seconds. */
+  trim: z.object({ startSec: z.number().min(0), endSec: z.number().positive() }).strict()
+    .refine((t) => t.endSec - t.startSec >= CLIP_EDIT_MIN_SEC, `A clip must be at least ${CLIP_EDIT_MIN_SEC} seconds long.`)
+    .refine((t) => t.endSec - t.startSec <= CLIP_EDIT_MAX_SEC, `A clip can be at most ${CLIP_EDIT_MAX_SEC} seconds long.`)
+    .optional(),
+  layout: LayoutModeSchema.optional(),
+  captionStyle: CaptionStyleIdSchema.optional(),
+  /** Captions typed by a person, timed from the start of the clip. Replaces generated captions. */
+  captions: z.array(ClipCaptionCueSchema).min(1).max(400).optional(),
+  title: z.string().trim().min(2).max(200).optional(),
+  /** A built-in or saved editing style; null goes back to the plain caption preset. */
+  editingStyleId: z.string().min(1).max(100).nullable().optional(),
+  /** Part of the source picture to use (fractions of its width and height); null removes a crop. */
+  crop: CropBoxSchema.nullable().optional(),
+}).strict().refine((e) => Object.values(e).some((value) => value !== undefined), 'Change at least one thing.');
+export type ClipEdits = z.infer<typeof ClipEditsSchema>;
+
+export const CreateClipVersionRequestSchema = z.object({
+  /** The version the person was looking at; a newer version in the meantime is a conflict. */
+  baseVersion: z.number().int().min(1),
+  edits: ClipEditsSchema,
+  notes: z.string().trim().max(500).optional(),
+}).strict();
+
+export const RegenerateClipRequestSchema = z.object({
+  baseVersion: z.number().int().min(1),
+  durationSec: z.number().min(CLIP_EDIT_MIN_SEC).max(CLIP_EDIT_MAX_SEC).optional(),
+  captionStyle: CaptionStyleIdSchema.optional(),
+  editingStyleId: z.string().min(1).max(100).nullable().optional(),
+  /** What to change, in the person's own words ("bigger captions, warmer colours"). */
+  instructions: z.string().trim().min(3).max(1000).optional(),
+  notes: z.string().trim().max(500).optional(),
+}).strict();
+
+export const BulkClipActionRequestSchema = z.object({
+  clipIds: z.array(z.string().min(1)).min(1).max(100),
+  /** ARCHIVE puts settled clips away from the library and approval queue; UNARCHIVE brings them back. */
+  action: z.enum(['APPROVE', 'REJECT', 'ARCHIVE', 'UNARCHIVE']),
+  notes: z.string().trim().max(500).optional(),
+}).strict();
+
+/** A crash report from the web app's error pages (`POST /api/v1/client-errors`). */
+export const ClientErrorReportSchema = z.object({
+  name: z.string().max(100).optional(),
+  message: z.string().max(1_000),
+  stack: z.string().max(8_000).optional(),
+  /** The page path only; anything after "?" or "#" is dropped before it is sent anywhere. */
+  path: z.string().max(300).optional(),
+  /** Next.js error digest, to match a browser report with the server log. */
+  digest: z.string().max(100).optional(),
+}).strict();
+
+export const REVIEW_ACTIONS = ['APPROVE', 'REJECT', 'REQUEST_CHANGES', 'EDIT', 'REGENERATE'] as const;
+export type ReviewAction = (typeof REVIEW_ACTIONS)[number];
+
+// ============================================================================
+// Scheduling and the publishing calendar
+// ============================================================================
+
+/** How far ahead a post can be scheduled. */
+export const MAX_SCHEDULE_AHEAD_DAYS = 90;
+
+export const UpdatePublishPostRequestSchema = z.object({
+  captionText: z.string().trim().min(1).max(5000).optional(),
+  /** When to post (ISO 8601); null posts it as soon as the clip is approved. */
+  scheduledFor: z.string().datetime({ offset: true }).nullable().optional(),
+}).strict().refine((b) => b.captionText !== undefined || b.scheduledFor !== undefined, 'Change the caption or the time.');
+
+export const CalendarQuerySchema = z.object({
+  from: z.string().datetime({ offset: true }),
+  to: z.string().datetime({ offset: true }),
+  accountId: z.string().min(1).optional(),
+  campaignId: z.string().min(1).optional(),
+}).refine((q) => new Date(q.to).getTime() > new Date(q.from).getTime(), 'The end must be after the start.')
+  .refine((q) => new Date(q.to).getTime() - new Date(q.from).getTime() <= 62 * 86_400_000, 'Show at most two months at a time.');

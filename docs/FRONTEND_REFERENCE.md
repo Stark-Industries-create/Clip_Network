@@ -1,0 +1,137 @@
+# Frontend reference: premium clipping-app patterns, in Clip Network's own theme
+
+Working notes for any engineer or agent changing the web app (`apps/web`). They record which interface
+patterns we take from the leading clipping product (OpusClip, studied from screenshots of a logged-in
+account supplied by the product owner on 2026-11-26) and how each one maps onto Clip Network. Use the
+patterns, never the material: **no copied code, wording, logos, illustrations, demo projects or colours.**
+Clip Network keeps its own palette (near-black with a lime accent in dark mode, warm off-white in light
+mode), its own copy rules (plain English, see `docs/BUILD_PLAN.md` "How to work in this repository") and
+its own product shape (creators are tagged once and every new broadcast is clipped and posted
+automatically; the reference product is upload-first).
+
+Status of the live inspection: the owner's logged-in browser could not be reached (Claude in Chrome was not
+connected; the owner uses Brave). Everything below comes from eight full-page screenshots: home, projects,
+a project's clip grid, brand kit, asset library, calendar, analytics, and the social-account dialog. When a
+browser is connected, extend the "Measurements" section with computed values; do not change account data.
+
+## 1. What makes it feel premium (the transferable part)
+
+1. **One dark canvas, few surfaces.** Page background near-black; cards one step lighter; controls one step
+   lighter again. Borders are barely visible or absent; separation comes from surface brightness and
+   space, not lines.
+2. **Big quiet type, small dense labels.** Page titles about 28-32 px semibold; section titles about 16-17 px
+   in muted grey; body and labels 13-14 px. Very few weights (regular and semibold).
+3. **Generous radii.** Cards and panels about 12-16 px; tiles and thumbnails about 10-12 px; buttons
+   8-10 px or pill-shaped. Nothing is sharp-cornered.
+4. **Media first.** Lists of things with video are grids of thumbnails (16:9 for sources, 9:16 for clips),
+   with an overlay chip for length and one strong number (the score) under the clip.
+5. **One obvious action per screen.** Home is a single paste-a-link box with one bright button. Secondary
+   actions are ghost buttons or icon buttons.
+6. **Navigation by workflow, not by data type.** A narrow left rail with two short groups ("Create" and
+   "Post" in the reference), icons plus words when expanded, account switcher and credits at the top,
+   help and docs at the bottom.
+7. **Empty states are invitations.** Dashed tiles with a plus ("Upload new video", "Add"), never a bare
+   "No data".
+8. **Live preview beside settings.** The brand kit shows a phone-sized 9:16 preview that stays in view
+   while the settings column scrolls, with ratio switches above it.
+9. **Promises kept small.** Unfinished areas show a blurred placeholder with one honest pill ("coming
+   soon"). Clip Network's rule is stricter: we show real empty states and never fake numbers.
+
+## 2. Screen by screen: reference pattern, our equivalent, status
+
+| Reference screen | Pattern | Clip Network page | Status (2026-11-26) |
+|---|---|---|---|
+| Home | Centered panel: tabs, one link input with bright "get clips" button, upload options, recipe chips, demo rows | Dashboard (`app/dashboard`): `QuickStart` paste box ("Clip a creator", channel link, "Start clipping") at the top, then `SetupChecklist`, pipeline, stats | Done: paste box, checklist. Not done: recipe chips, demo projects (we have none to show honestly) |
+| My projects | Grid of source cards (16:9 thumbnail, title, "N clips"), dashed "Upload" tile, storage meter | Livestreams (`app/livestreams`): recordings as 16:9 cards with status badge, length chip, "n of m clips ready", "See N clips" / "Clip this recording" | Done |
+| Project clip grid | 9:16 clip cards, big score (colour by strength), schedule and download icons, title, sorted by score; grid/list toggle; filter; search by keyword | Clip library with `?recording=<id>` renders `components/clips/RecordingClipGrid` (score from `Highlight.totalScore`, green 80+, amber 60+) | Done: grid, score, schedule link (`#where-it-posts`), download. Not done: keyword search inside a recording, favourites, thumbs feedback |
+| Brand kit | Settings column of collapsible cards (logos, caption style, headline, layout per ratio, intro/outro, music) + sticky 9:16 preview with ratio switch | Editing styles (`app/settings/styles`): sections for captions, sound and music, colour and grade, zooms, pauses and cuts, cutaway shots, graphics; preview in a sticky right column on large screens | Done: sticky preview. Not done: collapsible section cards, ratio switch (we render 9:16 only), headline style picker |
+| Asset library | Storage meter, word lists (censored words, brand vocabulary), fonts, media tabs (all/images/videos/audio), dashed upload tile | Media library (`app/settings/media`): tabs for music, sound effects, cutaway footage, upload form with licence note and rights checkbox | Done. Not done: storage meter, fonts, brand vocabulary (could feed the transcript prompt), drag-and-drop tile |
+| Calendar | Month grid, today highlighted, "+" on hover in a day, "Schedule post" and "Upload local video" buttons, time zone chip | Calendar (`app/calendar`): month and week, drag to move, side panel | Exists. Not done: "+" in a day cell to schedule an approved clip, time-zone chip in the header |
+| Analytics | Date-range menu, platform filter, chart area | Analytics (`app/analytics`): filters, honest totals, CSV | Exists |
+| Social accounts | Modal list with platform filter and one "Add account" button | Social accounts page | Exists as a page; a modal launcher from Publishing/Calendar would save a navigation |
+
+## 3. Clip Network design tokens (what to use)
+
+Defined in `apps/web/src/app/globals.css` (HSL triplets used as `hsl(var(--x))`), Tailwind maps them in
+`apps/web/tailwind.config.*`.
+
+- Dark (default theme, `AuthProvider` defaults to dark): background `240 6% 6%`, card `240 5% 9.5%`,
+  secondary/raised `240 4% 14%`, muted `240 4% 12.5%`, border `240 4% 15%`, input `240 4% 19%`,
+  foreground `0 0% 97%`, muted text `240 5% 60%`, **primary and accent lime `72 100% 50%`** with
+  near-black text on it. Success `142 72% 46%`, warning `38 95% 54%`, destructive `348 90% 64%`.
+- Light: warm off-white `40 23% 97%`, white cards, near-black primary, olive accent `72 80% 42%`.
+- Radius: `--radius: 0.875rem` (Tailwind `rounded-lg` = 14 px, `rounded-md` = 12 px, `rounded-sm` =
+  10 px). Use `rounded-xl` for page-level panels and the paste box.
+- Type: `font-display` for headings. Page title `text-lg sm:text-xl` in `AppShell` (consider 2xl for
+  hub pages such as Home and Livestreams). Labels 11-13 px.
+- Scores: green `text-emerald-500` at 80+, amber at 60-79, muted below (see `RecordingClipGrid`).
+- Contrast: every token pair above was chosen for at least 4.5:1 on its surface; keep that when adding.
+
+## 4. Navigation (implemented)
+
+Owner's rule (2026-11-26): the sidebar must stay as short as the reference's so new people do not feel
+overwhelmed. `components/layout/AppShell.tsx` shows ten everyday items in three groups, everything else in
+a closed **More** group that opens on its own when the current page is inside it:
+
+- **Create:** Home, Creators, Livestreams, Clips
+- **Post:** Approvals, Calendar, Social accounts, Analytics
+- **Brand:** Editing styles, Media library
+- **More** (collapsed): Cut a clip by hand, Publishing queue, Posting rules, Campaigns, Clip choice, Clip
+  history, Billing & plans, Usage, API keys, Settings, Support, Documentation
+- **Platform Admin** (super admins only, collapsed)
+
+Do not add new top-level items without removing one; put new pages under More and link to them from the
+page where people need them (for example Social accounts links to Posting rules, the setup checklist links
+to every step). Active item: raised surface, foreground text, lime icon and a 3 px lime bar on the left
+(`aria-current`). Group labels are sentence case, 11 px, muted.
+
+## 4b. Clip list for one recording (implemented)
+
+`/clips?recording=<id>` renders `components/clips/RecordingClipGrid` with a List/Grid switch and an order
+menu (best first, or as in the recording). The list row is the money screen: big score out of 100 with
+the kind of moment, up to four quality grades (A+ to D from `Highlight.scoresJson`, labels from
+`lib/scoring.ts`; hover or focus a grade for its meaning, its score and why the moment was picked), a 9:16
+preview that plays inline, the model's reason, and actions: **Approve and post** (posts to every routed
+account), Schedule, Edit, Download. Grid cards keep the score, schedule and download.
+
+## 5. The core workflow the UI must make obvious
+
+1. Paste a creator's channel link (Home or New clip): the creator is tagged, the channel scanned, the
+   newest broadcast queued. Older broadcasts appear under Livestreams as "Not clipped" with "Clip this
+   recording".
+2. Connect where clips post (Social accounts) and add one posting rule per account (Posting rules). A clip
+   then goes to every routed account at once.
+3. Clips appear on the recording's card ("n of m clips ready") and in the Approval queue.
+4. Approve (one by one, in bulk, or let Autopilot approve): posts go out together, or at a scheduled time
+   from the clip page or the calendar.
+5. Results come back in Analytics.
+
+`components/SetupChecklist.tsx` walks a new workspace through steps 1-4 and disappears when done.
+
+## 5b. Style gallery (reference screenshot, not built yet)
+
+The reference's editor home shows a headline, two large action tiles (add footage, add a reference) and
+below them **"Choose a style"**: category tabs (All, Gaming, Bold, Polished, Minimal, Business, Motivational,
+Educational, Entertainment, Lifestyle) over a 4-column grid of 9:16 example videos that show each style in
+use. For Clip Network this maps to the Editing styles page: show the ten built-in styles (and the
+workspace's own) as 9:16 cards that play a short sample rendered with that style, filtered by category
+tabs, with "Use this style" on hover. The samples must be our own renders (for example from a public-domain
+or owned recording), never other creators' videos.
+
+## 6. Next steps, in order of value
+
+1. Style gallery as described in 5b.
+2. Collapsible section cards in Editing styles with a 9:16 / 1:1 / 16:9 ratio switch on the preview
+   (renders exist only for 9:16 today; the switch should say so until other ratios render).
+2. "Schedule" from the clip grid straight into a time picker (today it links to the clip page).
+3. Keyword search inside a recording's clips (transcript text is on each clip).
+4. A "+" in calendar day cells to schedule an approved clip on that day.
+5. Storage meter on the Media library (sum of `MediaAsset.sizeBytes`).
+6. Larger page titles on hub pages and a consistent page header (title, one line of help, one primary
+   action on the right).
+
+## 7. Measurements (fill in from a live session)
+
+Not yet measured. With a connected browser, record for home, projects, clip grid and brand kit: page
+background/card/control colours, title/section/body font sizes and weights, card radius, grid gaps and
+column counts per breakpoint, sidebar width (collapsed/expanded). Read computed styles only.

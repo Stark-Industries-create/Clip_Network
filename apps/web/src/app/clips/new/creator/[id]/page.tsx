@@ -27,11 +27,17 @@ export default function CreatorVideosPage() {
   const [creator, setCreator] = useState<Creator | null>(null);
   const [videos, setVideos] = useState<DetectedVideo[] | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const loadVideos = useCallback(async () => {
     if (!token) return;
     const res = await apiRequest<DetectedVideo[]>(`/api/v1/monitor/videos?creatorId=${encodeURIComponent(id)}`, { token });
-    setVideos(res.ok && res.json.data ? res.json.data : []);
+    if (res.ok && res.json.data) {
+      setVideos(res.json.data);
+      setLoadFailed(false);
+    } else {
+      setLoadFailed(true);
+    }
   }, [id, token]);
 
   useEffect(() => {
@@ -56,7 +62,7 @@ export default function CreatorVideosPage() {
     <AppShell
       title={creator?.displayName ?? 'Creator videos'}
       subtitle="Every recording found on this channel. Open one for its stats, player and clips."
-      breadcrumb="OPERATIONS / INGEST / CREATOR"
+      breadcrumb="OPERATIONS / NEW CLIP / CREATOR"
       actions={
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" asChild><Link href="/clips/new"><ArrowLeft className="mr-1.5 h-3.5 w-3.5" /> All creators</Link></Button>
@@ -78,7 +84,13 @@ export default function CreatorVideosPage() {
         </div>
       )}
 
-      {videos === null ? (
+      {loadFailed && (
+        <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
+          <span>Could not load this channel&apos;s videos.</span>
+          <Button size="sm" variant="outline" onClick={() => void loadVideos()}>Retry</Button>
+        </div>
+      )}
+      {videos === null ? loadFailed ? null : (
         <p role="status" className="text-xs text-muted-foreground">Loading videos…</p>
       ) : videos.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-12 text-center space-y-2">

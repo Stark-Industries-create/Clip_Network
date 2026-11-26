@@ -11,10 +11,13 @@ import { computeWebhookSignature } from '../auth.js';
 import { encryptSecret } from '@clip-network/shared/crypto';
 import { syncSourceConnectorSubscriptions } from '../integrations/source-connector.js';
 import { getS3StorageConfig } from '../integrations/storage.js';
-import { processWorkspaceSources, selectHighlight } from '../services/source-automation.js';
-import { scanWorkspaceChannels } from '../services/channel-monitor.js';
-import { reconcileSubmittedPosts } from '../services/publish-clip.js';
-import * as renderService from '../services/render-clip.js';
+import { processWorkspaceSources, selectHighlight } from '../engines/editing/source-automation.js';
+import { scanWorkspaceChannels } from '../engines/editing/channel-monitor.js';
+import { reconcileSubmittedPosts } from '../engines/distribution/publish-clip.js';
+import { recordWorkerHeartbeat, resumePlanHolds } from '../engines/distribution/pipeline.js';
+import * as renderService from '../engines/editing/render-clip.js';
+import { runCampaignEngine } from '../engines/campaign/service.js';
+import { emitEngineEvent } from '../engines/events.js';
 
 const TEST_DB_PATH = join(process.cwd(), 'data', 'test-saas-e2e.db');
 const TEST_DB_URL = `file:${TEST_DB_PATH.replace(/\\/g, '/')}`;
@@ -549,8 +552,11 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     expect(analytics.statusCode).toBe(200);
     expect(analytics.json().data.totals.detectedVideosCount).toBe(0);
     expect(analytics.json().data.scope).toBe('SANDBOX_SIMULATED_TELEMETRY');
-    expect(analytics.json().data.totals.totalViews).toBeGreaterThan(0);
-    expect(analytics.json().data.platformBreakdown.length).toBeGreaterThanOrEqual(1);
+    // Test posts' sample numbers are listed but never counted into totals or charts.
+    expect(analytics.json().data.totals.totalViews).toBeNull();
+    expect(analytics.json().data.totals.samplePostsCount).toBeGreaterThanOrEqual(1);
+    expect(analytics.json().data.topPosts[0].source).toBe('SAMPLE');
+    expect(analytics.json().data.platformBreakdown).toEqual([]);
     expect(analytics.json().data.insights.length).toBeGreaterThanOrEqual(1);
 
     // Cancel subscription downgrades cleanly to FREE
@@ -635,7 +641,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     })) vi.stubEnv(key, value);
     // Auto-publish is a per-workspace opt-in, changed by an admin through the API.
     const optIn = await app.inject({ method: 'PATCH', url: '/api/v1/workspace/automation',
-      headers: { authorization: `Bearer ${tenantAToken}` }, payload: { autoPublishEnabled: true } });
+      headers: { authorization: `Bearer ${tenantAToken}` }, payload: { autoPublishEnabled: true, autoApproveAfterHours: 0 } });
     expect(optIn.statusCode).toBe(200);
     expect(optIn.json().data).toMatchObject({ autoPublishEnabled: true, workerConcurrency: expect.any(Number) });
     const initialWorkspace = await prisma.workspace.findUniqueOrThrow({ where: { id: tenantAWorkspaceId } });
@@ -677,15 +683,22 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
       ] });
     });
     const render = vi.spyOn(renderService, 'renderStoredClip').mockImplementation(async (db, clip) => {
-      expect(clip.startSec).toBe(39.75); // 0.25 s lead-in pause
-      expect(clip.endSec).toBeCloseTo(60.35); // 0.35 s trailing pause
+      expect(clip.startSec).toBe(39.5); // 0.5 s lead-in pause before the first word
+      expect(clip.endSec).toBeCloseTo(60.5); // 0.5 s trailing pause
       expect(clip.automationSourceKey).toContain(source.id);
-      return db.clipJob.update({ where: { id: clip.id }, data: { executionStatus: 'COMPLETED', outputMp4Path: 'rendered.mp4' } });
+      const done = await db.clipJob.update({ where: { id: clip.id }, data: { executionStatus: 'COMPLETED', outputMp4Path: 'rendered.mp4' } });
+      // As the real renderer does: hand the finished clip to the campaign engine.
+      await emitEngineEvent(db, { workspaceId: clip.workspaceId, type: 'clip.ready', subjectId: clip.id });
+      return done;
     });
     try {
-      const upload = await app.inject({ method: 'POST', url: `/api/v1/monitor/videos/${source.id}/source-upload`,
+      const undeclared = await app.inject({ method: 'POST', url: `/api/v1/monitor/videos/${source.id}/source-upload`,
         headers: { authorization: `Bearer ${tenantAToken}` } });
+      expect(undeclared.statusCode).toBe(400);
+      const upload = await app.inject({ method: 'POST', url: `/api/v1/monitor/videos/${source.id}/source-upload`,
+        headers: { authorization: `Bearer ${tenantAToken}` }, payload: { videoBytes: 1000, transcriptBytes: 100 } });
       expect(upload.statusCode).toBe(200);
+      expect(new URL(upload.json().data.videoUploadUrl).searchParams.get('X-Amz-SignedHeaders')).toBe('content-length;host');
       expect(new URL(upload.json().data.transcriptUploadUrl).pathname).toContain(source.id);
       const crossTenant = await app.inject({ method: 'POST', url: `/api/v1/monitor/videos/${source.id}/source-upload`,
         headers: { authorization: `Bearer ${tenantBToken}` } });
@@ -694,6 +707,8 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
       const before = await prisma.workspace.findUniqueOrThrow({ where: { id: tenantAWorkspaceId } });
       const storage = getS3StorageConfig()!;
       await processWorkspaceSources(prisma, tenantAWorkspaceId, storage);
+      // The campaign engine (a worker loop in production) checks the rendered clip before it can post.
+      await runCampaignEngine(prisma);
       await processWorkspaceSources(prisma, tenantAWorkspaceId, storage);
       const after = await prisma.workspace.findUniqueOrThrow({ where: { id: tenantAWorkspaceId } });
       expect(after.clipsUsedThisPeriod).toBe(before.clipsUsedThisPeriod + 1);
@@ -938,6 +953,21 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     const inviteToken = invite.json().data.devInviteToken as string;
     expect(inviteToken).toBeTruthy();
 
+    // An unverified address cannot accept; Teammate D verifies the email first.
+    const unverified = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workspace/invites/accept',
+      headers: { authorization: `Bearer ${teammateToken}` },
+      payload: { token: inviteToken },
+    });
+    expect(unverified.statusCode).toBe(403);
+    const verified = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/verify-email',
+      payload: { token: teammateD.json().data.devVerificationToken },
+    });
+    expect(verified.statusCode).toBe(200);
+
     // Teammate D accepts invite
     const accept = await app.inject({
       method: 'POST',
@@ -1075,7 +1105,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
       headers: { authorization: `Bearer ${adminToken}` },
     });
     expect(jobs.statusCode).toBe(200);
-    expect(jobs.json().data.clips.length).toBeGreaterThanOrEqual(1);
+    expect(jobs.json().data.jobs.length).toBeGreaterThanOrEqual(1);
 
     const sec = await app.inject({
       method: 'GET',
@@ -1233,5 +1263,152 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
         if (value === undefined) delete process.env[key]; else process.env[key] = value;
       }
     }
+  });
+  it('16. Routes a clip to an account connected after the clip was made', async () => {
+    const reg = await app.inject({ method: 'POST', url: '/api/v1/auth/register', payload: {
+      name: 'Riley Route', email: 'riley@studio-r.io', password: 'Password123', workspaceName: 'Studio R', termsAccepted: true,
+    } });
+    const headers = { authorization: `Bearer ${reg.json().data.token}` };
+    const creator = await app.inject({ method: 'POST', url: '/api/v1/creators', headers, payload: {
+      handle: 'riley', displayName: 'Riley', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/riley',
+    } });
+    const creatorId = creator.json().data.id as string;
+    const ingest = await app.inject({ method: 'POST', url: '/api/v1/clips/ingest', headers, payload: {
+      creatorId, sourceUrl: 'https://www.twitch.tv/videos/2933767012', title: 'Riley clutch round',
+      startSec: 10, endSec: 32, transcriptText: 'That was the cleanest clutch round of the whole tournament!',
+    } });
+    expect(ingest.statusCode).toBe(201);
+    const clipId = ingest.json().data.clip.id as string;
+    expect((await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/decision`, headers, payload: { decision: 'APPROVED' } })).statusCode).toBe(200);
+    expect(await prisma.publishPost.count({ where: { clipJobId: clipId } })).toBe(0);
+
+    // The account and its route arrive after the clip was approved.
+    const account = await app.inject({ method: 'POST', url: '/api/v1/social-accounts', headers, payload: {
+      platform: 'X', accountName: 'Riley Clips', accountHandle: '@rileyclips', autoPublishApproved: false,
+    } });
+    const route = await app.inject({ method: 'POST', url: '/api/v1/routes', headers, payload: {
+      creatorId, socialAccountId: account.json().data.id, minComplianceScore: 50, hashtags: ['clips'],
+    } });
+    expect(route.statusCode).toBe(201);
+    expect(route.json().data.backfilledPosts).toBe(1);
+    const post = await prisma.publishPost.findFirstOrThrow({ where: { clipJobId: clipId } });
+    // Already approved, so it was published straight away (sandbox outside production).
+    expect(post.status).toBe('PUBLISHED_SANDBOX');
+    // Adding the same route again creates nothing twice.
+    const again = await app.inject({ method: 'POST', url: '/api/v1/routes', headers, payload: {
+      creatorId, socialAccountId: account.json().data.id, minComplianceScore: 50, hashtags: ['clips'],
+    } });
+    expect(again.json().data?.backfilledPosts ?? 0).toBe(0);
+
+    // Visibility can be changed per account, and only to supported values.
+    const accountId = account.json().data.id as string;
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/social-accounts/${accountId}/visibility`, headers, payload: { visibility: 'secret' } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/social-accounts/${accountId}/visibility`, headers, payload: { visibility: 'unlisted' } })).statusCode).toBe(200);
+    expect((await prisma.socialAccount.findUniqueOrThrow({ where: { id: accountId } })).visibility).toBe('unlisted');
+    expect(await prisma.publishPost.count({ where: { clipJobId: clipId } })).toBe(1);
+  });
+  it('17. Shows each video clipping stage and resumes plan-held videos after an upgrade', async () => {
+    const reg = await app.inject({ method: 'POST', url: '/api/v1/auth/register', payload: {
+      name: 'Pat Pipeline', email: 'pat@studio-p.io', password: 'Password123', workspaceName: 'Studio P', termsAccepted: true,
+    } });
+    const headers = { authorization: `Bearer ${reg.json().data.token}` };
+    const workspaceId = reg.json().data.workspace.id as string;
+    const creator = await app.inject({ method: 'POST', url: '/api/v1/creators', headers, payload: {
+      handle: 'pat', displayName: 'Pat', platform: 'YOUTUBE', channelUrl: 'https://www.youtube.com/@pat',
+    } });
+    const creatorId = creator.json().data.id as string;
+    const base = { workspaceId, creatorId, videoUrl: 'https://www.youtube.com/watch?v=aaaaaaaaaaa' };
+    const queued = await prisma.channelVideo.create({ data: { ...base, externalVideoId: 'aaaaaaaaaaa', title: 'Queued stream', detectionStatus: 'DETECTED' } });
+    const analyzing = await prisma.channelVideo.create({ data: { ...base, externalVideoId: 'bbbbbbbbbbb', title: 'Analyzing stream', detectionStatus: 'DETECTED',
+      analysisStartedAt: new Date(), nextAutomationAttemptAt: new Date(Date.now() + 600_000) } });
+    // Three hours is over Free's two-hour limit but within Pro's.
+    const held = await prisma.channelVideo.create({ data: { ...base, externalVideoId: 'ccccccccccc', title: 'Long stream', detectionStatus: 'SKIPPED',
+      durationSec: 3 * 3600, planHold: 'RECORDING_LENGTH', automationError: 'This 3.0-hour recording is longer than the plan allows (2 hours).' } });
+
+    const status = await app.inject({ url: '/api/v1/pipeline/status', headers });
+    expect(status.statusCode).toBe(200);
+    const stages = Object.fromEntries(status.json().data.items.map((item: { videoId: string; stage: string }) => [item.videoId, item.stage]));
+    expect(stages[queued.id]).toBe('QUEUED');
+    expect(stages[analyzing.id]).toBe('FINDING_MOMENTS');
+    expect(stages[held.id]).toBe('HELD_BY_PLAN');
+    expect(status.json().data).toMatchObject({ working: 2, held: 1, workerOnline: false });
+
+    await recordWorkerHeartbeat(prisma, 1);
+    expect((await app.inject({ url: '/api/v1/pipeline/status', headers })).json().data.workerOnline).toBe(true);
+
+    // Still on Free, the hold stays; after the upgrade it is requeued.
+    expect(await resumePlanHolds(prisma, workspaceId)).toBe(0);
+    const upgrade = await app.inject({ method: 'PATCH', url: `/api/v1/admin/workspaces/${workspaceId}/plan`,
+      headers: { authorization: `Bearer ${adminToken}` }, payload: { planTier: 'PRO', subscriptionStatus: 'ACTIVE' } });
+    expect(upgrade.statusCode).toBe(200);
+    expect(upgrade.json().data.resumedRecordings).toBe(1);
+    const resumed = await prisma.channelVideo.findUniqueOrThrow({ where: { id: held.id } });
+    expect(resumed).toMatchObject({ detectionStatus: 'DETECTED', planHold: null, automationError: null });
+
+    // A finished video reports why no clips reached review.
+    await prisma.channelVideo.update({ where: { id: queued.id }, data: { detectionStatus: 'SKIPPED',
+      automationError: "No moment in this video mentions the creator's required topics (gta)." } });
+    const outcomes = await app.inject({ url: `/api/v1/pipeline/outcomes?ids=${queued.id}`, headers });
+    expect(outcomes.json().data).toEqual([expect.objectContaining({ videoId: queued.id, outcome: 'NO_CLIPS', clipsReady: 0,
+      reason: "No moment in this video mentions the creator's required topics (gta)." })]);
+  });
+  it('18. Rechecks videos the old rules skipped when a creator topic or keyword rule changes', async () => {
+    const reg = await app.inject({ method: 'POST', url: '/api/v1/auth/register', payload: {
+      name: 'Rae Rules', email: 'rae@studio-q.io', password: 'Password123', workspaceName: 'Studio Q', termsAccepted: true,
+    } });
+    const headers = { authorization: `Bearer ${reg.json().data.token}` };
+    const creator = await app.inject({ method: 'POST', url: '/api/v1/creators', headers, payload: {
+      handle: 'rae', displayName: 'Rae', platform: 'YOUTUBE', channelUrl: 'https://www.youtube.com/@rae', requiredTopics: ['gta'],
+    } });
+    const creatorId = creator.json().data.id as string;
+    const skipped = await prisma.channelVideo.create({ data: {
+      workspaceId: reg.json().data.workspace.id, creatorId, externalVideoId: 'ddddddddddd', title: 'Football match',
+      videoUrl: 'https://www.youtube.com/watch?v=ddddddddddd', detectionStatus: 'SKIPPED', analysisCostJson: '{"recordingSec":600}',
+      automationError: "No moment in this video mentions the creator's required topics (gta).",
+    } });
+    // Saving other settings leaves it alone; changing the topic rules requeues it.
+    const rename = await app.inject({ method: 'PATCH', url: `/api/v1/creators/${creatorId}`, headers, payload: { displayName: 'Rae R' } });
+    expect(rename.json().data.requeuedVideos).toBe(0);
+    const relax = await app.inject({ method: 'PATCH', url: `/api/v1/creators/${creatorId}`, headers, payload: { requiredTopics: [] } });
+    expect(relax.json().data.requeuedVideos).toBe(1);
+    expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: skipped.id } })).toMatchObject({ detectionStatus: 'DETECTED', automationError: null });
+  });
+  it('19. Autopilot approves unreviewed compliant clips after the chosen delay, never flagged ones', async () => {
+    const reg = await app.inject({ method: 'POST', url: '/api/v1/auth/register', payload: {
+      name: 'Avi Autopilot', email: 'avi@studio-a2.io', password: 'Password123', workspaceName: 'Studio A2', termsAccepted: true,
+    } });
+    const headers = { authorization: `Bearer ${reg.json().data.token}` };
+    const workspaceId = reg.json().data.workspace.id as string;
+    const creator = await app.inject({ method: 'POST', url: '/api/v1/creators', headers, payload: {
+      handle: 'avi', displayName: 'Avi', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/avi',
+    } });
+    const base = { workspaceId, creatorId: creator.json().data.id as string, sourceUrl: 'https://www.twitch.tv/videos/1', transcript: 'x',
+      startSec: 0, endSec: 20, durationSec: 20, layout: 'CENTER_CROP_9_16', captionStyle: 'CLEAN_MINIMAL', assScript: '',
+      compliancePassed: true, complianceScore: 90, complianceReportJson: '{}', executionStatus: 'COMPLETED', outputMp4Path: 'clip.mp4',
+      // Already checked by the campaign engine and allowed to post without a person.
+      campaignEvaluatedAt: new Date(), campaignAutoPublish: true };
+    const old = await prisma.clipJob.create({ data: { ...base, title: 'Old', approvalStatus: 'AWAITING_APPROVAL' } });
+    const flagged = await prisma.clipJob.create({ data: { ...base, title: 'Flagged', approvalStatus: 'NEEDS_REVIEW' } });
+    const fresh = await prisma.clipJob.create({ data: { ...base, title: 'Fresh', approvalStatus: 'AWAITING_APPROVAL' } });
+    // Pretend "Old" finished three hours ago.
+    await prisma.$executeRawUnsafe('UPDATE "ClipJob" SET "updatedAt" = ? WHERE "id" = ?', Date.now() - 3 * 3_600_000, old.id);
+
+    expect((await app.inject({ method: 'PATCH', url: '/api/v1/workspace/automation', headers, payload: { autoApproveAfterHours: -1 } })).statusCode).toBe(400);
+    const on = await app.inject({ method: 'PATCH', url: '/api/v1/workspace/automation', headers,
+      payload: { autoPublishEnabled: true, autoApproveAfterHours: 2, postToAllAccounts: true } });
+    expect(on.statusCode).toBe(200);
+    expect(on.json().data).toMatchObject({ autoPublishEnabled: true, autoApproveAfterHours: 2 });
+    const status = async (id: string) => (await prisma.clipJob.findUniqueOrThrow({ where: { id } })).approvalStatus;
+    expect(await status(old.id)).toBe('APPROVED');
+    expect(await status(fresh.id)).toBe('AWAITING_APPROVAL');
+    expect(await status(flagged.id)).toBe('NEEDS_REVIEW');
+
+    // "Approve at once" takes the fresh one too; flagged clips still wait for a person.
+    await app.inject({ method: 'PATCH', url: '/api/v1/workspace/automation', headers, payload: { autoApproveAfterHours: 0 } });
+    expect(await status(fresh.id)).toBe('APPROVED');
+    expect(await status(flagged.id)).toBe('NEEDS_REVIEW');
+
+    const off = await app.inject({ method: 'PATCH', url: '/api/v1/workspace/automation', headers, payload: { autoPublishEnabled: false, autoApproveAfterHours: null } });
+    expect(off.json().data).toMatchObject({ autoPublishEnabled: false, autoApproveAfterHours: null });
   });
 });

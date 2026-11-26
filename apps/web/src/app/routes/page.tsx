@@ -10,6 +10,7 @@ import { Switch } from '@/components/ui/switch';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type Creator, type RouteRule, type SocialAccount } from '@/lib/saas-types';
+import { humanize } from '@/lib/humanize';
 
 export default function RoutesPage() {
   const { token, notify } = useAuth();
@@ -20,6 +21,8 @@ export default function RoutesPage() {
   const [socialAccountId, setSocialAccountId] = useState('');
   const [minScore, setMinScore] = useState(75);
   const [hashtags, setHashtags] = useState('clips, viral');
+  const [busy, setBusy] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -34,9 +37,12 @@ export default function RoutesPage() {
     }
     if (aRes.ok && aRes.json.data) {
       setAccounts(aRes.json.data);
-      if (aRes.json.data[0] && !socialAccountId) setSocialAccountId(aRes.json.data[0].id);
+      // Start with the workspace's default account when there is one.
+      const preferred = aRes.json.data.find((a) => a.isDefault) ?? aRes.json.data[0];
+      if (preferred && !socialAccountId) setSocialAccountId(preferred.id);
     }
     if (rRes.ok && rRes.json.data) setRoutes(rRes.json.data);
+    setLoadFailed([cRes, aRes, rRes].some((r) => !r.ok));
   }, [token, creatorId, socialAccountId]);
 
   useEffect(() => {
@@ -45,7 +51,8 @@ export default function RoutesPage() {
 
   async function onCreate(e: React.FormEvent) {
     e.preventDefault();
-    if (!token || !creatorId || !socialAccountId) return;
+    if (!token || !creatorId || !socialAccountId || busy) return;
+    setBusy(true);
     const res = await apiRequest('/api/v1/routes', {
       method: 'POST',
       token,
@@ -58,39 +65,57 @@ export default function RoutesPage() {
     });
     if (res.ok) {
       await load();
-      notify('Routing rule created.', 'success');
+      notify('Posting rule saved.', 'success');
     } else {
-      notify('Route already exists or invalid selection.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save this rule. It may already exist.', 'error');
     }
+    setBusy(false);
   }
 
   async function toggleRoute(id: string, enabled: boolean) {
-    if (!token) return;
-    await apiRequest(`/api/v1/routes/${id}`, { method: 'PATCH', token, body: { enabled } });
+    if (!token || busy) return;
+    setBusy(true);
+    const res = await apiRequest(`/api/v1/routes/${id}`, { method: 'PATCH', token, body: { enabled } });
+    if (!res.ok) {
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not update this rule. Try again.', 'error');
+    }
     await load();
+    setBusy(false);
   }
 
   async function deleteRoute(id: string) {
-    if (!token) return;
-    await apiRequest(`/api/v1/routes/${id}`, { method: 'DELETE', token });
+    if (!token || busy) return;
+    setBusy(true);
+    const res = await apiRequest(`/api/v1/routes/${id}`, { method: 'DELETE', token });
+    if (res.ok) {
+      notify('Posting rule deleted.', 'info');
+    } else {
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not delete this rule. Try again.', 'error');
+    }
     await load();
-    notify('Route deleted.', 'info');
+    setBusy(false);
   }
 
   return (
     <AppShell
-      title="Routing Rules"
-      subtitle="Connect Creator Source -> Compliance Threshold -> Social Destination -> Approval Policy."
-      breadcrumb="DISTRIBUTION / ROUTING RULES"
+      title="Posting rules"
+      subtitle="Choose which account each creator's clips post to."
+      breadcrumb="DISTRIBUTION / POSTING RULES"
     >
+      {loadFailed && (
+        <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
+          <span>Some of your posting rules could not load.</span>
+          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+        </div>
+      )}
       <div className="grid gap-6 lg:grid-cols-12">
         <form
           onSubmit={onCreate}
           className="lg:col-span-4 rounded-lg border border-border bg-card p-5 space-y-3.5 h-fit"
         >
-          <h2 className="font-display text-sm font-semibold">Create Routing Rule</h2>
+          <h2 className="font-display text-sm font-semibold">New posting rule</h2>
           <div className="space-y-1">
-            <Label>Source Creator</Label>
+            <Label>Creator</Label>
             <select
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs"
               value={creatorId}
@@ -103,7 +128,7 @@ export default function RoutesPage() {
             </select>
           </div>
           <div className="space-y-1">
-            <Label>Destination Social Account</Label>
+            <Label>Post to account</Label>
             <select
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs"
               value={socialAccountId}
@@ -111,12 +136,12 @@ export default function RoutesPage() {
             >
               <option value="">Select social account</option>
               {accounts.map((a) => (
-                <option key={a.id} value={a.id}>{a.accountHandle} ({a.platform})</option>
+                <option key={a.id} value={a.id}>{a.accountHandle} ({humanize(a.platform)})</option>
               ))}
             </select>
           </div>
           <div className="space-y-1">
-            <Label>Min Compliance Score (0–100)</Label>
+            <Label>Minimum brand-check score (0–100)</Label>
             <Input
               type="number"
               min={0}
@@ -129,18 +154,18 @@ export default function RoutesPage() {
             <Label>Hashtags (comma-separated)</Label>
             <Input value={hashtags} onChange={(e) => setHashtags(e.target.value)} />
           </div>
-          <Button type="submit" className="w-full" disabled={!creatorId || !socialAccountId}>
-            Activate Route
+          <Button type="submit" className="w-full" disabled={busy || !creatorId || !socialAccountId}>
+            {busy ? 'Saving…' : 'Save rule'}
           </Button>
         </form>
 
         <div className="lg:col-span-8 rounded-lg border border-border bg-card overflow-hidden">
           <div className="border-b border-border px-5 py-3.5 text-sm font-display font-semibold">
-            Active Distribution Matrix ({routes.length})
+            Active posting rules ({routes.length})
           </div>
           {routes.length === 0 ? (
             <div className="p-8 text-center text-xs text-muted-foreground">
-              No routes configured yet. Link a creator to a social destination to automatically route compliant clips.
+              No posting rules yet. Pick a creator and an account so clips that pass your brand rules get posted there.
             </div>
           ) : (
             <div className="divide-y divide-border">
@@ -149,16 +174,16 @@ export default function RoutesPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline">@{r.creator?.handle}</Badge>
                     <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
-                    <Badge variant="secondary">Score &gt;= {r.minComplianceScore}</Badge>
+                    <Badge variant="secondary">Score {r.minComplianceScore}+</Badge>
                     <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
                     <span className="font-medium">{r.socialAccount?.accountHandle}</span>
-                    <span className="font-mono text-[11px] text-muted-foreground">
-                      ({r.socialAccount?.autoPublishApproved ? 'Opt-in Auto' : 'Human Approval'})
+                    <span className="text-[11px] text-muted-foreground">
+                      ({r.socialAccount?.autoPublishApproved ? 'Posts automatically' : 'You approve each post'})
                     </span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <Switch checked={r.enabled} onCheckedChange={(v) => toggleRoute(r.id, v)} />
-                    <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => deleteRoute(r.id)}>
+                    <Switch checked={r.enabled} disabled={busy} aria-label="Rule on or off" onCheckedChange={(v) => void toggleRoute(r.id, v)} />
+                    <Button size="icon" variant="ghost" className="h-8 w-8" disabled={busy} aria-label="Delete rule" onClick={() => void deleteRoute(r.id)}>
                       <Trash2 className="h-3.5 w-3.5 text-destructive" />
                     </Button>
                   </div>

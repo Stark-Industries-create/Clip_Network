@@ -1,12 +1,36 @@
+import { autoApproveClips, logSafeError } from '../engines/distribution/pipeline.js';
+import { readdir, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { PrismaClient } from '@prisma/client';
 import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
 import type { S3StorageConfig } from '../integrations/storage.js';
-import { dueMetricPosts, dueMetricsWhere, refreshPostMetrics } from './post-metrics.js';
-import { autoPublishAllowed, publishClipPost } from './publish-clip.js';
-import { RENDER_LEASE_MS, renderStoredClip } from './render-clip.js';
-import { analyzeSource, readyClips, readyPosts, readySources, type RecordingAnalyzer } from './source-automation.js';
+import { claimDueMetricPost, dueMetricPosts, dueMetricsWhere, refreshPostMetrics } from '../engines/distribution/post-metrics.js';
+import { autoPublishAllowed, dueScheduledPosts, publishClipPost } from '../engines/distribution/publish-clip.js';
+import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS, renderStoredClip } from '../engines/editing/render-clip.js';
+import { analyzeSource, readyClips, readyPosts, readySources, type RecordingAnalyzer } from '../engines/editing/source-automation.js';
+import { readyVersions, renderClipVersion } from '../engines/editing/clip-versions.js';
 
 export type TaskKind = 'PUBLISH' | 'RENDER' | 'ANALYZE' | 'METRICS';
+
+/**
+ * Which work a worker process takes (`WORKER_QUEUES`, comma separated; empty means all of them).
+ * publish: posting; render: clip and version renders; analysis: finding moments in recordings;
+ * metrics: views and likes snapshots; upkeep: the timers one worker is enough for (channel discovery,
+ * campaign checks, notifications, giving up stuck renders). Split them to scale rendering on its own:
+ * run extra workers with `WORKER_QUEUES=render`. Plan job limits count jobs across every process.
+ */
+export const WORKER_QUEUES = ['publish', 'render', 'analysis', 'metrics', 'upkeep'] as const;
+export type WorkerQueue = (typeof WORKER_QUEUES)[number];
+const QUEUE_OF: Record<TaskKind, WorkerQueue> = { PUBLISH: 'publish', RENDER: 'render', ANALYZE: 'analysis', METRICS: 'metrics' };
+
+export function parseWorkerQueues(raw: string | undefined): ReadonlySet<WorkerQueue> {
+  const names = (raw ?? '').split(',').map((name) => name.trim().toLowerCase()).filter(Boolean);
+  if (!names.length) return new Set(WORKER_QUEUES);
+  const unknown = names.filter((name) => !(WORKER_QUEUES as readonly string[]).includes(name));
+  if (unknown.length) throw new Error(`WORKER_QUEUES has unknown queue(s): ${unknown.join(', ')}. Use any of: ${WORKER_QUEUES.join(', ')}.`);
+  return new Set(names as WorkerQueue[]);
+}
 
 export interface PoolTask {
   workspaceId: string;
@@ -19,125 +43,266 @@ interface PoolDeps {
   prisma: PrismaClient;
   storage: S3StorageConfig;
   analyzer?: RecordingAnalyzer | undefined;
+  /** Queues this process takes work from; all of them when not given. */
+  queues?: ReadonlySet<WorkerQueue> | undefined;
 }
 
-/** Work items claimed by this process but not yet visible as running in the database. */
-const inFlight = new Map<string, number>();
+/** Work items this process is running, per workspace (subject IDs: recordings, clips or posts). */
+const inFlight = new Map<string, Set<string>>();
 const claimedSubjects = new Set<string>();
 
+/** Reserve a task in this process. Synchronous, so two slots can never both pass the same check. */
+function reserve(workspaceId: string, subjectId: string) {
+  claimedSubjects.add(subjectId);
+  const mine = inFlight.get(workspaceId) ?? new Set<string>();
+  mine.add(subjectId);
+  inFlight.set(workspaceId, mine);
+}
+
+/** Give back a task reserved by nextTask once it has finished (or was never run). */
+export function releaseTask(task: Pick<PoolTask, 'workspaceId' | 'subjectId'>) {
+  claimedSubjects.delete(task.subjectId);
+  const remaining = inFlight.get(task.workspaceId);
+  remaining?.delete(task.subjectId);
+  if (!remaining?.size) inFlight.delete(task.workspaceId);
+}
+
 /** Workspaces that have any ready work, least recently served first (never served goes first). */
-export async function workspacesWithWork(prisma: PrismaClient) {
+export async function workspacesWithWork(prisma: PrismaClient, queues: ReadonlySet<WorkerQueue> = new Set(WORKER_QUEUES)) {
   const now = new Date();
-  const [sources, clips, posts, metrics] = await Promise.all([
-    prisma.channelVideo.findMany({
+  // Only look for work this process takes.
+  const none = Promise.resolve([] as { workspaceId: string }[]);
+  const [sources, clips, posts, metrics, versions, scheduled] = await Promise.all([
+    !queues.has('analysis') ? none : prisma.channelVideo.findMany({
       where: { clipJobId: null, detectionStatus: 'DETECTED', creator: { autoMonitorEnabled: true },
         OR: [{ nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: now } }] },
       distinct: ['workspaceId'], select: { workspaceId: true }, take: 1000,
     }),
-    prisma.clipJob.findMany({
+    !queues.has('render') ? none : prisma.clipJob.findMany({
       where: { automationSourceKey: { not: null }, creator: { autoMonitorEnabled: true },
-        OR: [{ executionStatus: 'QUEUED' }, { executionStatus: 'RUNNING', updatedAt: { lt: new Date(now.getTime() - RENDER_LEASE_MS) } }] },
+        OR: [{ executionStatus: 'QUEUED' }, {
+          executionStatus: 'RUNNING', updatedAt: { lt: new Date(now.getTime() - RENDER_LEASE_MS) }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS },
+        }] },
       distinct: ['workspaceId'], select: { workspaceId: true }, take: 1000,
     }),
-    prisma.publishPost.findMany({
+    !queues.has('publish') ? none : prisma.publishPost.findMany({
       where: { status: 'AWAITING_APPROVAL', socialAccount: { autoPublishApproved: true }, workspace: { autoPublishEnabled: true },
-        clipJob: { automationSourceKey: { not: null }, executionStatus: 'COMPLETED' } },
+        clipJob: { automationSourceKey: { not: null }, executionStatus: 'COMPLETED', approvalStatus: 'APPROVED' } },
       distinct: ['workspaceId'], select: { workspaceId: true }, take: 1000,
     }),
-    prisma.publishPost.findMany({ where: dueMetricsWhere(now), distinct: ['workspaceId'], select: { workspaceId: true }, take: 1000 }),
+    !queues.has('metrics') ? none : prisma.publishPost.findMany({ where: dueMetricsWhere(now), distinct: ['workspaceId'], select: { workspaceId: true }, take: 1000 }),
+    // Edited versions of any clip (automatic or manual) are rendered here.
+    !queues.has('render') ? none : prisma.clipVersion.findMany({
+      where: { OR: [{ renderStatus: 'QUEUED' }, {
+        renderStatus: 'RUNNING', updatedAt: { lt: new Date(now.getTime() - RENDER_LEASE_MS) }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS },
+      }] },
+      distinct: ['workspaceId'], select: { workspaceId: true }, take: 1000,
+    }),
+    // Posts a person scheduled whose time has come (and retries of posts that failed safely).
+    !queues.has('publish') ? none : prisma.publishPost.findMany({
+      where: { status: 'SCHEDULED', scheduledFor: { lte: now }, externalPostId: null, clipJob: { approvalStatus: 'APPROVED' } },
+      distinct: ['workspaceId'], select: { workspaceId: true }, take: 1000,
+    }),
   ]);
-  const ids = [...new Set([...sources, ...clips, ...posts, ...metrics].map(row => row.workspaceId))];
+  const ids = [...new Set([...sources, ...clips, ...posts, ...metrics, ...versions, ...scheduled].map(row => row.workspaceId))];
   if (!ids.length) return [];
   const workspaces = await prisma.workspace.findMany({
-    where: { id: { in: ids }, subscriptionStatus: { not: 'CANCELLED' } },
+    // A workspace being deleted does no more work.
+    where: { id: { in: ids }, subscriptionStatus: { not: 'CANCELLED' }, deletionScheduledAt: null },
     select: { id: true, planTier: true, lastServedAt: true },
   });
   return workspaces.sort((a, b) => (a.lastServedAt?.getTime() ?? 0) - (b.lastServedAt?.getTime() ?? 0));
 }
 
+/** IDs of jobs a workspace runs right now according to the database (analysis and render leases), across every process. */
+async function runningJobIds(prisma: PrismaClient, workspaceId: string) {
+  const now = new Date();
+  const [analyses, renders, versionRenders] = await Promise.all([
+    prisma.channelVideo.findMany({ where: { workspaceId, analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } }, select: { id: true } }),
+    prisma.clipJob.findMany({ where: { workspaceId, executionStatus: 'RUNNING', updatedAt: { gt: new Date(now.getTime() - RENDER_LEASE_MS) } }, select: { id: true } }),
+    prisma.clipVersion.findMany({ where: { workspaceId, renderStatus: 'RUNNING', updatedAt: { gt: new Date(now.getTime() - RENDER_LEASE_MS) } }, select: { id: true } }),
+  ]);
+  return new Set([...analyses, ...renders, ...versionRenders].map((row) => row.id));
+}
+
+/** Database jobs plus this process's reserved tasks; a job in both is counted once. */
+function countRunning(dbIds: ReadonlySet<string>, workspaceId: string) {
+  const running = new Set(dbIds);
+  for (const id of inFlight.get(workspaceId) ?? []) running.add(id);
+  return running.size;
+}
+
 /** Jobs a workspace is running right now, across every worker process (from database leases). */
 export async function runningJobs(prisma: PrismaClient, workspaceId: string) {
-  const now = new Date();
-  const [analyses, renders] = await Promise.all([
-    prisma.channelVideo.count({ where: { workspaceId, analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } } }),
-    prisma.clipJob.count({ where: { workspaceId, executionStatus: 'RUNNING', updatedAt: { gt: new Date(now.getTime() - RENDER_LEASE_MS) } } }),
-  ]);
-  return analyses + renders + (inFlight.get(workspaceId) ?? 0);
+  return countRunning(await runningJobIds(prisma, workspaceId), workspaceId);
 }
 
 /**
  * Pick the next task with fair scheduling: workspaces take turns (least recently served first), each
  * runs at most its plan's `workerConcurrency` jobs at once, and inside a workspace publishing comes
  * before rendering, which comes before starting a new analysis.
+ *
+ * The returned task is already reserved in this process (call `releaseTask` when it ends): the plan cap
+ * is re-checked and the subject reserved synchronously after the last await, so the slots of one
+ * process never exceed the cap or pick the same subject. Each task's own atomic database claim (lease
+ * or compare-and-set) is the guard across processes.
  */
-export async function nextTask({ prisma, storage, analyzer }: PoolDeps): Promise<PoolTask | null> {
-  for (const workspace of await workspacesWithWork(prisma)) {
+export async function nextTask({ prisma, storage, analyzer, queues = new Set(WORKER_QUEUES) }: PoolDeps): Promise<PoolTask | null> {
+  const takes = (kind: TaskKind) => queues.has(QUEUE_OF[kind]);
+  for (const workspace of await workspacesWithWork(prisma, queues)) {
     const plan = SAAS_PLANS[workspace.planTier as PlanTier] ?? SAAS_PLANS.FREE;
+    // A time a person picked comes first, whatever Autopilot is set to. Posting is short network work, so
+    // a due post does not wait behind the plan's job limit (a long recording analysis would hold it for
+    // many minutes on plans that run one job at a time).
+    const due = takes('PUBLISH') ? (await dueScheduledPosts(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id)) : undefined;
+    if (due) {
+      reserve(workspace.id, due.id);
+      await prisma.workspace.updateMany({ where: { id: workspace.id }, data: { lastServedAt: new Date() } });
+      return { workspaceId: workspace.id, kind: 'PUBLISH', subjectId: due.id, run: () => publishClipPost(prisma, due.id, workspace.id, false, true) };
+    }
     if (await runningJobs(prisma, workspace.id) >= plan.workerConcurrency) continue;
     const pick = async (): Promise<Omit<PoolTask, 'workspaceId'> | null> => {
-      if (await autoPublishAllowed(prisma, workspace.id)) {
+      if (takes('PUBLISH') && await autoPublishAllowed(prisma, workspace.id)) {
+        // Autopilot approves clips whose review window has passed, so they post without waiting for the next tick.
+        await autoApproveClips(prisma, workspace.id);
         const post = (await readyPosts(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
         if (post) return { kind: 'PUBLISH', subjectId: post.id, run: () => publishClipPost(prisma, post.id, workspace.id) };
       }
-      const clip = (await readyClips(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
-      if (clip) return { kind: 'RENDER', subjectId: clip.id, run: () => renderStoredClip(prisma, clip, storage) };
-      const source = (await readySources(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
-      if (source) return { kind: 'ANALYZE', subjectId: source.id, run: () => analyzeSource(prisma, source.id, storage, analyzer) };
+      if (takes('RENDER')) {
+        const clip = (await readyClips(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
+        if (clip) return { kind: 'RENDER', subjectId: clip.id, run: () => renderStoredClip(prisma, clip, storage) };
+        const version = (await readyVersions(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
+        if (version) return { kind: 'RENDER', subjectId: version.id, run: () => renderClipVersion(prisma, version.id, storage) };
+      }
+      if (takes('ANALYZE')) {
+        const source = (await readySources(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
+        if (source) return { kind: 'ANALYZE', subjectId: source.id, run: () => analyzeSource(prisma, source.id, storage, analyzer) };
+      }
+      if (!takes('METRICS')) return null;
       // 24 h and 72 h engagement snapshots: cheap, and never ahead of producing clips.
       const post = (await dueMetricPosts(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
-      if (post) return { kind: 'METRICS', subjectId: post.id, run: () => refreshPostMetrics(prisma, post.id, true) };
+      if (post) {
+        return { kind: 'METRICS', subjectId: post.id, run: async () => {
+          // Claim the snapshot first so two workers never fetch the same post.
+          if (!await claimDueMetricPost(prisma, post.id)) return null;
+          return refreshPostMetrics(prisma, post.id, true);
+        } };
+      }
       return null;
     };
     const task = await pick();
     if (!task) continue;
-    await prisma.workspace.update({ where: { id: workspace.id }, data: { lastServedAt: new Date() } });
-    return { ...task, workspaceId: workspace.id };
+    // A fresh database view, then check and reserve with no await in between.
+    const dbRunning = await runningJobIds(prisma, workspace.id);
+    if (claimedSubjects.has(task.subjectId) || countRunning(dbRunning, workspace.id) >= plan.workerConcurrency) continue;
+    reserve(workspace.id, task.subjectId);
+    const reserved: PoolTask = { ...task, workspaceId: workspace.id };
+    try {
+      await prisma.workspace.update({ where: { id: workspace.id }, data: { lastServedAt: new Date() } });
+    } catch (error) {
+      releaseTask(reserved);
+      throw error;
+    }
+    return reserved;
   }
   return null;
 }
+
+/** Temporary work directories older than this are left over from a crashed or killed worker. */
+export const STALE_TMP_MS = 6 * 3600_000;
+const TMP_PREFIXES = ['clip-network-', 'clip-analysis-'];
+
+/** Remove stale `clip-network-*` and `clip-analysis-*` work directories. Returns how many were removed. */
+export async function sweepStaleTempDirs(root = tmpdir(), maxAgeMs = STALE_TMP_MS, now = Date.now()) {
+  let removed = 0;
+  for (const name of await readdir(root).catch(() => [] as string[])) {
+    if (!TMP_PREFIXES.some((prefix) => name.startsWith(prefix))) continue;
+    const path = join(root, name);
+    try {
+      const info = await stat(path);
+      // Only directories: the worker's heartbeat file shares the prefix.
+      if (!info.isDirectory() || now - info.mtimeMs < maxAgeMs) continue;
+      await rm(path, { recursive: true, force: true });
+      removed++;
+    } catch {
+      // Removed concurrently, or not ours to remove.
+    }
+  }
+  return removed;
+}
+
+export interface WorkerPoolHandle {
+  /** Stop picking tasks and wait for running ones, at most `deadlineMs` (default 60 s). Resolves false if it stopped waiting. */
+  (deadlineMs?: number): Promise<boolean>;
+  /** Tasks this pool is running right now. */
+  activeTasks: () => number;
+}
+
+/** How often the pool reports that it is alive, with its active task count. */
+export const POOL_HEARTBEAT_MS = 60_000;
+/** How long stopping waits for running tasks; their leases expire and another worker retries them. */
+export const SHUTDOWN_DEADLINE_MS = 60_000;
 
 /**
  * Run `concurrency` task slots until stopped. Every task claims its own row atomically (lease or status
  * compare-and-set), so several worker processes can share the same database safely.
  */
-export function startWorkerPool(deps: PoolDeps & { concurrency: number; idleMs?: number; log?: (event: Record<string, unknown>) => void }) {
+export function startWorkerPool(deps: PoolDeps & {
+  concurrency: number; idleMs?: number; log?: (event: Record<string, unknown>) => void;
+  onHeartbeat?: (activeTasks: number) => Promise<void>; heartbeatMs?: number;
+}): WorkerPoolHandle {
   let stopping = false;
-  let wake: (() => void) | undefined;
+  let active = 0;
+  // Every idle slot sleeps with its own waker, so stopping wakes all of them.
+  const wakers = new Set<() => void>();
   const sleep = (ms: number) => new Promise<void>(resolve => {
-    const timer = setTimeout(resolve, ms);
-    wake = () => { clearTimeout(timer); resolve(); };
+    const wake = () => { clearTimeout(timer); wakers.delete(wake); resolve(); };
+    const timer = setTimeout(wake, ms);
+    wakers.add(wake);
   });
+  const beat = () => {
+    void deps.onHeartbeat?.(active).catch((error: unknown) => console.error('Worker heartbeat failed', logSafeError(error)));
+  };
+  const heartbeat = deps.onHeartbeat ? setInterval(beat, deps.heartbeatMs ?? POOL_HEARTBEAT_MS) : undefined;
+  heartbeat?.unref();
+  beat();
   const slot = async (index: number) => {
     while (!stopping) {
       let task: PoolTask | null = null;
       try {
         task = await nextTask(deps);
       } catch (error) {
-        console.error('Worker could not pick a task', error instanceof Error ? error.name : 'UnknownError');
+        console.error('Worker could not pick a task', logSafeError(error));
       }
       if (!task) {
-        await sleep(deps.idleMs ?? 5000);
+        if (!stopping) await sleep(deps.idleMs ?? 5000);
         continue;
       }
-      claimedSubjects.add(task.subjectId);
-      inFlight.set(task.workspaceId, (inFlight.get(task.workspaceId) ?? 0) + 1);
+      active++;
       const started = Date.now();
       try {
         await task.run();
         deps.log?.({ event: 'TASK_DONE', slot: index, kind: task.kind, workspaceId: task.workspaceId, ms: Date.now() - started });
       } catch (error) {
-        console.error('Worker task failed', task.kind, task.subjectId, error instanceof Error ? error.name : 'UnknownError');
+        console.error('Worker task failed', task.kind, task.subjectId, logSafeError(error));
       } finally {
-        claimedSubjects.delete(task.subjectId);
-        const remaining = (inFlight.get(task.workspaceId) ?? 1) - 1;
-        if (remaining > 0) inFlight.set(task.workspaceId, remaining); else inFlight.delete(task.workspaceId);
+        active--;
+        releaseTask(task);
       }
     }
   };
   const slots = Array.from({ length: Math.max(1, deps.concurrency) }, (_, index) => slot(index));
-  return async () => {
+  const stop = async (deadlineMs = SHUTDOWN_DEADLINE_MS) => {
     stopping = true;
-    wake?.();
-    await Promise.all(slots);
+    if (heartbeat) clearInterval(heartbeat);
+    for (const wake of [...wakers]) wake();
+    let timer: NodeJS.Timeout | undefined;
+    const finished = await Promise.race([
+      Promise.all(slots).then(() => true),
+      new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), deadlineMs); timer.unref(); }),
+    ]);
+    clearTimeout(timer);
+    return finished;
   };
+  return Object.assign(stop, { activeTasks: () => active });
 }

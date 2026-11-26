@@ -1,0 +1,687 @@
+import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
+import {
+  alignTranscriptToSpeechWindows, buildAutoSfxCuesForCuts, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
+  containsDevanagari, DEVANAGARI_CAPTION_FONT, punchInFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
+  buildTemplateAss, editedDuration, mapTime, partOffsets, remapCues, remapShots, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
+  type SfxCue, type TimedSpeechCue, type TimeRange,
+} from '@clip-network/clip-engine';
+import {
+  CreateCreatorRequestSchema, CropBoxSchema, type CaptionStyleId, type CropBox, type EditingStyleSpec, type LayoutMode,
+} from '@clip-network/shared';
+import { checkFootageLogos, fetchBroll, fetchLibraryAudio, planPauseCuts, type BrollInsert } from './media-plan.js';
+import type { SeenLogo } from '../../integrations/logo-vision.js';
+import { styleForClip } from './editing-styles.js';
+import { emitEngineEvent } from '../events.js';
+import { refundClipQuota } from '../../billing-period.js';
+import { buildTenantClipObjectKey, createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
+import { transcribeSpeech } from './speech-timing.js';
+
+export const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
+/**
+ * How long a render holds its clip without a heartbeat. Kept short so a worker that was stopped or crashed
+ * frees the workspace's job slot within minutes (on a one-job plan nothing else runs until then).
+ */
+export const RENDER_LEASE_MS = 3 * 60_000;
+/** A running render renews its lease this often, so a long render is never mistaken for a crashed one. */
+export const RENDER_HEARTBEAT_MS = 60_000;
+/** Claims a clip may use before a render that keeps dying (crash, out of memory) is given up as FAILED. */
+export const MAX_RENDER_ATTEMPTS = 3;
+const EXHAUSTED_MESSAGE = 'Rendering stopped responding several times. Review the source and retry.';
+
+const warnedCauses = new Set<string>();
+
+/**
+ * Optional framing helpers fall back to the wide shot when they fail. Say why once per process and
+ * cause (a missing model or Python package fails every render the same way), with the error message.
+ */
+function warnOnce(helper: string, error: unknown) {
+  const failure = error as { code?: unknown; stderr?: unknown; message?: unknown };
+  // execFile errors repeat the whole command line (with this render's temp directory); the tool's own
+  // last stderr line and exit code are the cause.
+  const stderr = typeof failure.stderr === 'string' ? failure.stderr.trim().split(/\r?\n/).at(-1) ?? '' : '';
+  const message = (stderr || (error instanceof Error ? error.message : String(error)))
+    .replace(/\s+/g, ' ').replace(/[^\s'"]*clip-network-[^\s'"]*/g, '<tmp>').slice(0, 300);
+  const key = `${helper}:${String(failure.code ?? '')}:${message.slice(0, 120)}`;
+  if (warnedCauses.has(key)) return;
+  warnedCauses.add(key);
+  console.warn(`${helper} unavailable; rendering with the full source in view`, failure.code ?? '', message);
+}
+
+async function detectFacecam(source: string, startSec: number, endSec: number) {
+  const model = process.env['FACECAM_YUNET_MODEL']?.trim();
+  if (!model) return undefined;
+  try {
+    const script = fileURLToPath(new URL('../../../scripts/detect-facecam.py', import.meta.url));
+    const { stdout } = await promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3',
+      [script, model, source, String(startSec), String(endSec)], { timeout: 35_000, maxBuffer: 512 * 1024 });
+    return CreateCreatorRequestSchema.shape.facecamCrop.parse(JSON.parse(stdout) ?? undefined);
+  } catch (error) {
+    // Unavailable inference keeps the full source in view.
+    warnOnce('Facecam detection', error);
+    return undefined;
+  }
+}
+
+export async function refreshSourceStatus(tx: Prisma.TransactionClient, clip: ClipJob, fallback: string) {
+  if (!clip.sourceVideoId) {
+    await tx.channelVideo.updateMany({ where: { workspaceId: clip.workspaceId, clipJobId: clip.id }, data: { detectionStatus: fallback } });
+    return;
+  }
+  // Serialize sibling completions before reading their combined state.
+  await tx.channelVideo.update({ where: { id: clip.sourceVideoId }, data: { detectionStatus: 'PROCESSING' } });
+  const jobs = await tx.clipJob.findMany({ where: { sourceVideoId: clip.sourceVideoId }, select: { executionStatus: true } });
+  const pending = jobs.some(job => ['QUEUED', 'RUNNING', 'PENDING'].includes(job.executionStatus));
+  if (pending) return;
+  const failed = jobs.some(job => job.executionStatus !== 'COMPLETED');
+  await tx.channelVideo.update({ where: { id: clip.sourceVideoId }, data: { detectionStatus: failed ? 'NEEDS_REVIEW' : 'CLIPPED' } });
+}
+
+const fontChecks = new Map<string, Promise<boolean | null>>();
+
+/**
+ * Whether fontconfig (which libass uses on Linux) has the named family for a language. Returns null
+ * when fontconfig is not installed, for example on a developer machine, so the check never blocks there.
+ */
+export function hasCaptionFont(family: string, lang: string) {
+  const key = `${family}:${lang}`;
+  if (!fontChecks.has(key)) {
+    fontChecks.set(key, promisify(execFile)('fc-list', [`:lang=${lang}`, 'family'], { timeout: 10_000 })
+      .then(({ stdout }) => stdout.split(/\r?\n/).some(line => line.split(',').some(name => name.trim() === family)))
+      .catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? null : false)));
+  }
+  return fontChecks.get(key)!;
+}
+
+const WIDE_CAPTION_MARGIN_V = 420;
+const NEWLINE = '\n';
+
+function assSeconds(value: string) {
+  const [h, m, s] = value.split(':');
+  return Number(h) * 3600 + Number(m) * 60 + Number(s);
+}
+
+/**
+ * In a 1080x1920 frame the letterboxed 16:9 scene spans y=656..1264, which is where faces are. A
+ * caption shown while the wide shot is on screen is lifted off the faces into the blurred band below
+ * (event-level MarginV). Captions during a speaker close-up keep the style's position.
+ */
+export function placeCaptionsOutsideScene(ass: string, shots: readonly { start: number; end: number }[]) {
+  return ass.split(NEWLINE).map((line) => {
+    const match = /^Dialogue: (\d+),([^,]+),([^,]+),([^,]*),([^,]*),(\d+),(\d+),(\d+),/.exec(line);
+    if (!match) return line;
+    const middle = (assSeconds(match[2]!) + assSeconds(match[3]!)) / 2;
+    if (shots.some(shot => middle >= shot.start && middle < shot.end)) return line;
+    return line.replace(match[0], `Dialogue: ${match[1]},${match[2]},${match[3]},${match[4]},${match[5]},${match[6]},${match[7]},${WIDE_CAPTION_MARGIN_V},`);
+  }).join(NEWLINE);
+}
+
+/** Bottom of a bottom-aligned caption in the two-speaker split: it straddles the seam between the faces. */
+const SEAM_CAPTION_MARGIN_V = 880;
+
+/** In the two-speaker split, bottom captions sit on the seam so they cover neither face. */
+export function placeCaptionsAtSeam(ass: string) {
+  return ass.split(NEWLINE).map((line) => {
+    const match = /^Dialogue: (\d+),([^,]+),([^,]+),([^,]*),([^,]*),(\d+),(\d+),(\d+),/.exec(line);
+    if (!match) return line;
+    return line.replace(match[0], `Dialogue: ${match[1]},${match[2]},${match[3]},${match[4]},${match[5]},${match[6]},${match[7]},${SEAM_CAPTION_MARGIN_V},`);
+  }).join(NEWLINE);
+}
+
+/** The framing script's answer; older builds printed only the shot list. */
+type FramingShot = { start: number; end: number; center: number; path?: [number, number][] };
+
+/** Keeps only well-formed follow points inside the shot (times in order, centres 0-1). */
+function cleanShot(raw: FramingShot): FramingShot {
+  const { path, ...shot } = raw;
+  if (!Array.isArray(path)) return shot;
+  const points = path.filter((point): point is [number, number] => Array.isArray(point) && point.length === 2 &&
+    point.every((v) => typeof v === 'number' && Number.isFinite(v)) && point[1] >= 0 && point[1] <= 1 &&
+    point[0] >= shot.start - 0.01 && point[0] <= shot.end + 0.01);
+  const ordered = points.every((point, index) => index === 0 || point[0] > points[index - 1]![0]);
+  return ordered && points.length >= 2 ? { ...shot, path: points } : shot;
+}
+
+export function parseSpeakerFraming(stdout: string): { shots: FramingShot[]; faces: number[] } {
+  const parsed = JSON.parse(stdout) as unknown;
+  if (Array.isArray(parsed)) return { shots: (parsed as FramingShot[]).map(cleanShot), faces: [] };
+  const value = parsed as { shots?: unknown; faces?: unknown };
+  const faces = Array.isArray(value.faces) && value.faces.length === 2 && value.faces.every((face) => typeof face === 'number' && face >= 0 && face <= 1)
+    ? value.faces as number[] : [];
+  return { shots: Array.isArray(value.shots) ? (value.shots as FramingShot[]).map(cleanShot) : [], faces };
+}
+
+async function writeTurns(directory: string, turnsJson: string) {
+  const path = join(directory, 'speaker-turns.json');
+  await writeFile(path, turnsJson);
+  return path;
+}
+
+/**
+ * Download only [fromSec, toSec] of a platform recording, re-timed so it starts at zero, as
+ * `source.mp4`. This is the only video a caption-first clip ever downloads.
+ */
+async function downloadSection(url: string, fromSec: number, toSec: number, directory: string) {
+  const youtube = /(^|\.)youtube\.com$|^youtu\.be$/.test(new URL(url).hostname);
+  await promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
+    '-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--retries', '2', '--no-warnings',
+    '--no-progress', ...(youtube ? ['--js-runtimes', 'node'] : []),
+    '--download-sections', `*${fromSec.toFixed(2)}-${toSec.toFixed(2)}`, '--force-keyframes-at-cuts',
+    '-f', 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b',
+    '--merge-output-format', 'mp4', '-o', 'section.%(ext)s', url,
+  ], { cwd: directory, timeout: 300_000, maxBuffer: 1024 * 1024 });
+  // One normalization pass, as for analysis chunks, so audio and video clocks both start at zero.
+  await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', 'section.mp4', '-map', '0:v:0', '-map', '0:a:0',
+    '-c:v', 'copy', '-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', 'source.mp4'],
+  { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
+  if ((await stat(join(directory, 'source.mp4'))).size > MAX_SOURCE_BYTES) throw new Error('Recording section is too large');
+}
+
+/** Keys for the consecutive analysis chunks a clip spans. Non-chunked sources always use one key. */
+export function sourceChunkKeys(firstKey: string, count: number) {
+  const match = /^(.*\/chunks\/)(\d+)\.mp4$/.exec(firstKey);
+  if (!match || count <= 1) return [firstKey];
+  if (count > 2) throw new Error('A clip may span at most two recording chunks');
+  return Array.from({ length: count }, (_, index) => `${match[1]}${Number(match[2]) + index}.mp4`);
+}
+
+export async function downloadSource(storage: S3StorageConfig, key: string, target: string, budget: number) {
+  const response = await fetch(createPresignedS3Url({ config: storage, method: 'GET', objectKey: key }), {
+    redirect: 'error', signal: AbortSignal.timeout(60_000),
+  });
+  if (!response.ok || !response.body) throw new Error('Source video upload is missing');
+  if (Number(response.headers.get('content-length')) > budget) {
+    await response.body.cancel();
+    throw new Error('Source video is too large');
+  }
+  const body = response.body;
+  let bytes = 0;
+  await pipeline(async function* () {
+    for await (const chunk of body) {
+      bytes += chunk.byteLength;
+      if (bytes > budget) throw new Error('Source video is too large');
+      yield chunk;
+    }
+  }, createWriteStream(target));
+  return bytes;
+}
+
+/**
+ * Captions come from the final audio, so their clock matches playback. What remains to check is whether
+ * the cut itself clipped a phrase at either end.
+ */
+export function reviewCaptionTiming(cues: readonly { startSec: number; endSec: number; text: string }[], durationSec: number) {
+  for (const [index, cue] of cues.entries()) {
+    if (cue.startSec < 0 || cue.endSec > durationSec + 0.05 || cue.endSec <= cue.startSec ||
+      (index > 0 && cue.startSec < cues[index - 1]!.endSec - 0.001)) return 'Caption timing does not match the rendered audio.';
+  }
+  const first = cues[0];
+  const last = cues.at(-1);
+  if (first && first.startSec < 0.02 && /^[a-z]/.test(first.text.trim())) return 'The opening phrase starts mid-sentence.';
+  if (last && last.endSec >= durationSec - 0.02 && !/[.!?…।॥]["')\]]?$/.test(last.text.trim())) return 'The closing phrase is cut off.';
+  return undefined;
+}
+
+export interface RenderOverrides {
+  /** Captions typed by a person, timed from the start of the clip; they replace generated captions. */
+  userCaptions?: TimedSpeechCue[];
+}
+
+export interface RenderStage { message: string }
+
+/**
+ * Rough sentence timings for a transcript without word timings: each sentence gets a share of the clip in
+ * proportion to its length. Only used to place zoom punch-ins on clips whose captions are not re-timed.
+ */
+export function spreadSentences(transcript: string, durationSec: number): TimedSpeechCue[] {
+  const sentences = transcript.split(/(?<=[.!?।॥])\s+/).map((s) => s.trim()).filter(Boolean);
+  const total = sentences.reduce((sum, sentence) => sum + sentence.length, 0);
+  let at = 0;
+  return sentences.map((text) => {
+    const startSec = at;
+    at += (durationSec * text.length) / Math.max(1, total);
+    return { startSec, endSec: at, text };
+  });
+}
+
+/**
+ * Captions for timed speech: the editing style's look, or the plain preset. Word highlighting is always on
+ * (the automatic final-caption path used to turn it off by mistake).
+ */
+export function captionAss(cues: readonly TimedSpeechCue[], look: EditingStyleSpec | null, captionStyle: CaptionStyleId, keywords: readonly string[] = []) {
+  return look ? buildStyledAss(cues, look.captions, { keywords }) : buildWordSyncedAss(cues, captionStyle);
+}
+
+/** Sound effects for a style: none, the clip's own cues made quieter, or the clip's cues as they are. */
+function styledSfxCues(clip: ClipJob, spec: EditingStyleSpec): SfxCue[] {
+  if (spec.audio.sfx === 'OFF') return [];
+  const cues: SfxCue[] = clip.automationSourceKey ? JSON.parse(clip.sfxCuesJson) as SfxCue[] : buildAutoSfxCuesForCuts([clip.durationSec]);
+  return spec.audio.sfx === 'SUBTLE'
+    ? cues.map((cue) => ({ ...cue, gainDb: (cue.gainDb ?? SFX_PRESETS[cue.preset].defaultGainDb) - 6 }))
+    : cues;
+}
+
+interface ProducedMedia {
+  /** The editing style this render used (null spec: plain caption preset), to keep with the clip. */
+  style: { id: string | null; spec: EditingStyleSpec | null };
+  objectKey: string;
+  thumbnailKey: string | null;
+  captionUpdate: { assScript: string; transcript: string } | undefined;
+  qualityIssue: string | undefined;
+  /** Length of the finished video (shorter than the cut when pauses were removed). */
+  durationSec: number;
+  /** Logos a vision model saw in the finished video; null when not checked. */
+  footageLogos: SeenLogo[] | null;
+  /** Parts of the edit that were left out (missing files, providers not set up), for the clip's log. */
+  notes: string[];
+}
+
+/** The clip's crop box, when a person set one and it is still valid. */
+function cropOf(clip: Pick<ClipJob, 'cropJson'>): CropBox | null {
+  if (!clip.cropJson) return null;
+  const parsed = CropBoxSchema.safeParse(JSON.parse(clip.cropJson));
+  return parsed.success ? parsed.data : null;
+}
+
+export const DEFAULT_RENDER_FAILURE = 'Could not render the supplied MP4. Check its format and selected timestamps.';
+
+/**
+ * Download the clip's source, render it with captions, verify the result and store the MP4 and a still
+ * frame. Writes nothing to the clip itself; `stage.message` says what was being done when it throws.
+ */
+export async function produceClipMedia(
+  prisma: PrismaClient, clip: ClipJob, storage: S3StorageConfig, directory: string, stage: RenderStage,
+  overrides: RenderOverrides = {},
+): Promise<ProducedMedia> {
+  // A render always starts from the cut in the source; a stored shorter length is an earlier edit's result.
+  clip = { ...clip, durationSec: Math.round((clip.endSec - clip.startSec) * 1000) / 1000 };
+  let qualityIssue: string | undefined;
+  const notes: string[] = [];
+  // How long each step took, logged once per render so slow steps are visible in the worker log.
+  const timings: Record<string, number> = {};
+  let stepStarted = Date.now();
+  const step = (name: string) => {
+    timings[name] = Date.now() - stepStarted;
+    stepStarted = Date.now();
+  };
+  const source = join(directory, 'source.mp4');
+  const output = join(directory, 'output.mp4');
+  const sourceKey = clip.automationSourceKey ?? buildTenantClipObjectKey(clip.workspaceId, clip.id, 'source.mp4');
+  const sourceKeys = clip.sourceSectionUrl ? [] : sourceChunkKeys(sourceKey, clip.sourceChunkCount);
+  if (clip.sourceSectionUrl) {
+    stage.message = 'Could not download this section of the recording. Check that it is still available.';
+    await downloadSection(clip.sourceSectionUrl, clip.sourceOffsetSec, clip.endSec + 1, directory);
+    stage.message = 'Could not render the supplied MP4. Check its format and selected timestamps.';
+  }
+  let downloaded = 0;
+  for (const [index, key] of sourceKeys.entries()) {
+    const target = sourceKeys.length === 1 ? source : join(directory, `part-${index}.mp4`);
+    downloaded += await downloadSource(storage, key, target, MAX_SOURCE_BYTES - downloaded);
+  }
+  if (sourceKeys.length > 1) {
+    await writeFile(join(directory, 'parts.txt'), sourceKeys.map((_, index) => `file 'part-${index}.mp4'`).join('\n'));
+    await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0',
+      '-protocol_whitelist', 'file', '-i', 'parts.txt', '-c', 'copy', 'source.mp4'],
+    { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
+  }
+  step('download');
+  const creator = await prisma.creatorAccount.findUnique({
+    where: { id: clip.creatorId, workspaceId: clip.workspaceId },
+    select: {
+      facecamCropJson: true, requiredTopicsJson: true, spokenLanguage: true, editingStyleId: true, displayName: true,
+    },
+  });
+  const style = await styleForClip(prisma, clip, creator?.editingStyleId);
+  const look = style.spec;
+  const keywords = creator ? JSON.parse(creator.requiredTopicsJson) as string[] : [];
+  // A person's crop box replaces automatic framing: the boxed area fills the vertical frame.
+  const cropBox = cropOf(clip);
+  const configuredCrop = creator?.facecamCropJson
+    ? CreateCreatorRequestSchema.shape.facecamCrop.parse(JSON.parse(creator.facecamCropJson))
+    : undefined;
+  // A wide retry keeps the full scene: no inferred facecam crop and no speaker push-in.
+  const wide = clip.framingMode === 'WIDE';
+  // An inferred facecam split only suits gameplay. In a conversation the face *is* the scene, so
+  // cropping it into a bottom panel would duplicate it and block speaker switching.
+  const facecamLayout = clip.layout === 'SPLIT_FACECAM_BOTTOM' || clip.layout === 'PIP_FACECAM';
+  const inferFacecam = facecamLayout && !wide &&
+    (!clip.automationSourceKey || clip.contentType === 'GAMEPLAY');
+  const facecamCrop = cropBox ? undefined : configuredCrop ?? (inferFacecam
+    ? await detectFacecam(source, clip.startSec - clip.sourceOffsetSec, clip.endSec - clip.sourceOffsetSec)
+    : undefined);
+  const speakerShots: FramingShot[] = [];
+  let speakerFaces: number[] = [];
+  const twoSpeaker = clip.layout === 'TWO_SPEAKER_SPLIT';
+  if ((clip.automationSourceKey || twoSpeaker) && !wide && !cropBox && clip.contentType !== 'GAMEPLAY' && !facecamCrop && process.env.FACECAM_YUNET_MODEL) {
+    const script = fileURLToPath(new URL('../../../scripts/speaker-framing.py', import.meta.url));
+    try {
+      const { stdout } = await promisify(execFile)(process.env.YOUTUBE_SOURCE_PYTHON || 'python3', [
+        script, process.env.FACECAM_YUNET_MODEL, source, String(clip.startSec - clip.sourceOffsetSec),
+        String(clip.endSec - clip.sourceOffsetSec),
+        // Diarized turns let the script match each voice to one face across the whole clip.
+        ...(clip.speakerTurnsJson !== '[]' ? [await writeTurns(directory, clip.speakerTurnsJson)] : []),
+      ], { timeout: 40_000 });
+      const framing = parseSpeakerFraming(stdout);
+      speakerFaces = framing.faces;
+      // The split shows both faces all the time, so it never cuts to one of them.
+      if (!(twoSpeaker && speakerFaces.length === 2)) speakerShots.push(...framing.shots);
+    } catch (error) {
+      // Wide framing preserves the scene when speaker evidence is unavailable.
+      warnOnce('Speaker framing', error);
+    }
+  }
+  step('framing');
+  const captionModel = !overrides.userCaptions && clip.automationSourceKey &&
+    (process.env['CLIP_FINAL_CAPTION_MODEL']?.trim() || process.env['YOUTUBE_WHISPER_MODEL']?.trim());
+  const captionStyle = clip.captionStyle as CaptionStyleId;
+  // The wide shot letterboxes the 16:9 scene into the middle band, so captions move below it.
+  const split = twoSpeaker && speakerFaces.length === 2;
+  const letterboxed = !cropBox && !facecamCrop && !split && (clip.layout !== 'CENTER_CROP_9_16' || clip.automationSourceKey !== null);
+  // Only bottom captions move: top and middle positions are a deliberate choice of the style.
+  const bottom = !look || look.captions.position === 'BOTTOM';
+  const place = (ass: string) => (split && bottom ? placeCaptionsAtSeam(ass)
+    : letterboxed && bottom ? placeCaptionsOutsideScene(ass, speakerShots) : ass);
+  const captionsFor = (cues: readonly TimedSpeechCue[]) => captionAss(cues, look, captionStyle, keywords);
+  let captionUpdate: { assScript: string; transcript: string } | undefined = overrides.userCaptions
+    ? { assScript: place(captionsFor(overrides.userCaptions)), transcript: overrides.userCaptions.map(({ text }) => text).join(' ') }
+    : undefined;
+  let timedCues: TimedSpeechCue[] | undefined;
+  const segment = { startSec: clip.startSec - clip.sourceOffsetSec, endSec: clip.endSec - clip.sourceOffsetSec };
+  if (captionModel) {
+    // Captions are timed from the clip's own audio before the video is made, so the clip is encoded once.
+    // The audio goes through the same resample and trim as the render, so the clocks match.
+    stage.message = 'Could not generate timed subtitles from the clip audio.';
+    await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file', '-i', 'source.mp4',
+      '-vn', '-af', `aresample=async=1:first_pts=0,atrim=start=${segment.startSec}:end=${segment.endSec},asetpts=PTS-STARTPTS`,
+      '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', 'clip-audio.wav'],
+    { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
+    const cues = await transcribeSpeech(directory, 'clip-audio.wav', captionModel, clip.durationSec, undefined, creator?.spokenLanguage);
+    if (!cues.length && clip.contentType !== 'GAMEPLAY') throw new Error('No timed speech in the clip');
+    timedCues = cues;
+    qualityIssue = reviewCaptionTiming(cues, clip.durationSec) ??
+      (cues.some(cue => containsDevanagari(cue.text)) && await hasCaptionFont(DEVANAGARI_CAPTION_FONT, 'hi') === false
+        ? `Devanagari captions need the ${DEVANAGARI_CAPTION_FONT} font (Debian fonts-noto-core).` : undefined);
+    captionUpdate = { assScript: place(captionsFor(cues)), transcript: cues.map(({ text }) => text).join(' ') };
+    // Brand and campaign checks run in the campaign engine on `clip.ready`, against the new transcript.
+    step('transcribe');
+    stage.message = DEFAULT_RENDER_FAILURE;
+  }
+  // Jump cuts: pauses come out, and everything timed on the clip moves onto the shorter timeline.
+  const transitionKind = look?.motion.transition ?? 'CUT';
+  let parts: TimeRange[] = [{ startSec: 0, endSec: clip.durationSec }];
+  if (look?.motion.removePauses) {
+    try {
+      parts = await planPauseCuts(directory, segment, clip.durationSec, TRANSITION_SEC[transitionKind]);
+    } catch (error) {
+      warnOnce('Pause detection', error);
+      notes.push('Pauses were not removed: the audio could not be checked.');
+    }
+    step('pauses');
+  }
+  const cut = parts.length > 1;
+  const blendSec = cut ? TRANSITION_SEC[transitionKind] : 0;
+  const finalDuration = cut ? editedDuration(parts, blendSec) : clip.durationSec;
+  const onTimeline = (cues: readonly TimedSpeechCue[]) => (cut ? remapCues(cues, parts, blendSec) : [...cues]);
+  if (cut) {
+    speakerShots.splice(0, speakerShots.length, ...remapShots(speakerShots, parts, blendSec));
+    const spoken = timedCues ?? overrides.userCaptions;
+    if (spoken && captionUpdate) captionUpdate = { ...captionUpdate, assScript: place(captionsFor(onTimeline(spoken))) };
+  }
+  const plainCues = alignTranscriptToSpeechWindows(clip.transcript, [{ startSec: 0, endSec: finalDuration }]);
+  const sentences = timedCues ?? overrides.userCaptions ? onTimeline((timedCues ?? overrides.userCaptions)!) : spreadSentences(clip.transcript, finalDuration);
+  // Zooms follow sentence timings: timed speech, typed captions, or estimates from the transcript.
+  const punchIns = look ? choosePunchIns(sentences, finalDuration, look.motion, keywords) : [];
+  let sfxCues: SfxCue[] | undefined = look ? styledSfxCues(clip, look) : clip.automationSourceKey ? JSON.parse(clip.sfxCuesJson) as SfxCue[] : undefined;
+  if (cut && sfxCues) {
+    sfxCues = sfxCues.flatMap((cue) => {
+      const at = mapTime(cue.atSec, parts, blendSec);
+      return at === null ? [] : [{ ...cue, atSec: at }];
+    });
+    // A soft whoosh under each visible transition.
+    if (transitionKind !== 'CUT' && look?.audio.sfx !== 'OFF') {
+      for (const offset of partOffsets(parts, blendSec).slice(1)) sfxCues.push({ preset: 'WHOOSH', atSec: Math.max(0, offset - 0.05), gainDb: -18 });
+    }
+  }
+  // Media from the workspace's library, cutaway footage and template graphics.
+  let library: Awaited<ReturnType<typeof fetchLibraryAudio>> = { music: null, sfxSamples: {}, skipped: [] };
+  let brolls: BrollInsert[] = [];
+  let templateFile: string | null = null;
+  if (look) {
+    library = await fetchLibraryAudio(prisma, clip, look, directory, storage, downloadSource);
+    const found = await fetchBroll(prisma, clip, look.motion.broll ?? 0, sentences, finalDuration, directory, storage, downloadSource);
+    brolls = found.inserts;
+    notes.push(...[...library.skipped, ...found.skipped].map((what) => `Left out ${what}.`));
+    const templates = buildTemplateAss(look.templates, { title: clip.title, creatorName: creator?.displayName ?? '', durationSec: finalDuration });
+    if (templates) {
+      await writeFile(join(directory, TEMPLATE_ASS_FILE), templates, 'utf8');
+      templateFile = TEMPLATE_ASS_FILE;
+    }
+    step('media');
+  }
+  const videoFilter = look
+    ? [colorFilter(look.color), punchInFilter(punchIns, look.motion.punchInZoomPct)].filter(Boolean).join(',') || null
+    : null;
+  // The grade's LUT file sits next to the captions file; FFmpeg runs in this folder.
+  if (look?.color.lut) await writeFile(join(directory, LUT_FILE_NAME), buildLutCube(look.color.lut, look.color.lutStrength ?? 100));
+  await renderVerticalShortWithSfx({
+    sourceVideoPath: source,
+    outputMp4Path: output,
+    segments: parts.map((part) => ({ startSec: segment.startSec + part.startSec, endSec: segment.startSec + part.endSec })),
+    cues: plainCues,
+    assScript: captionUpdate?.assScript ?? place(look ? captionsFor(plainCues) : clip.assScript),
+    layout: (cropBox ? 'CENTER_CROP_9_16' : clip.layout) as LayoutMode,
+    captionStyle: clip.captionStyle as CaptionStyleId,
+    enableSfx: look ? clip.enableSfx && look.audio.sfx !== 'OFF' : clip.enableSfx,
+    ...(sfxCues ? { sfxCues } : {}),
+    facecamCrop,
+    ...(clip.automationSourceKey || (twoSpeaker && !split) ? { speakerShots } : {}),
+    ...(split ? { speakerFaces } : {}),
+    videoFilter,
+    voiceFilter: look ? voiceFilter(look.audio) : null,
+    crop: cropBox,
+    transition: blendSec > 0 ? { xfade: XFADE_NAMES[transitionKind as Exclude<typeof transitionKind, 'CUT'>], durationSec: blendSec } : null,
+    music: library.music,
+    sfxSamples: library.sfxSamples,
+    brolls,
+    overlayAssFile: templateFile,
+  });
+
+  step('render');
+  stage.message = 'Rendered media failed playback checks. Review the source and retry.';
+  const probe = await promisify(execFile)('ffprobe', ['-v', 'error', '-show_entries',
+    'stream=codec_type,width,height:format=duration', '-of', 'json', output], { timeout: 15_000 });
+  const metadata = JSON.parse(probe.stdout) as { streams: { codec_type: string; width?: number; height?: number }[]; format: { duration: string } };
+  const outputDuration = Number(metadata.format.duration);
+  if (!Number.isFinite(outputDuration) || Math.abs(outputDuration - finalDuration) > 0.25 ||
+    !metadata.streams.some(stream => stream.codec_type === 'video' && stream.width === 1080 && stream.height === 1920) ||
+    !metadata.streams.some(stream => stream.codec_type === 'audio')) throw new Error('Invalid rendered streams or duration');
+  await promisify(execFile)('ffmpeg', ['-v', 'error', '-xerror', '-i', output, '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-'], { timeout: 120_000 });
+
+  step('checks');
+  stage.message = 'Could not store the rendered MP4.';
+  const outputBytes = (await stat(output)).size;
+  if (outputBytes > MAX_SOURCE_BYTES) throw new Error('Rendered video is too large');
+  const objectKey = buildTenantClipObjectKey(clip.workspaceId, clip.id, `${randomUUID()}.mp4`);
+  // Streamed from disk with an explicit length (S3 presigned PUTs need one), so a render never sits in memory.
+  const upload = await fetch(createPresignedS3Url({ config: storage, method: 'PUT', objectKey }), {
+    method: 'PUT', body: Readable.toWeb(createReadStream(output)) as ReadableStream<Uint8Array>, duplex: 'half', redirect: 'error',
+    headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(outputBytes) }, signal: AbortSignal.timeout(5 * 60_000),
+  } as RequestInit & { duplex: 'half' });
+  if (!upload.ok) throw new Error('Could not store rendered clip');
+  const thumbnailKey = await storeThumbnail(clip, storage, directory, outputDuration);
+  step('upload');
+  console.info(JSON.stringify({ level: 'info', event: 'RENDER_STEPS', clipId: clip.id, durationSec: clip.durationSec, ms: timings }));
+  let footageLogos: SeenLogo[] | null = null;
+  try {
+    footageLogos = await checkFootageLogos(prisma, clip.workspaceId, directory, output, finalDuration);
+  } catch (error) {
+    warnOnce('Logo check', error);
+  }
+  if (brolls.length) notes.push(`Added ${brolls.length} cutaway shot${brolls.length === 1 ? '' : 's'} (${[...new Set(brolls.map((b) => b.source === 'STOCK' ? 'stock footage from Pexels' : 'your library'))].join(' and ')}).`);
+  if (cut) notes.push(`Removed ${parts.length - 1} pause${parts.length === 2 ? '' : 's'} (${Math.round((clip.durationSec - finalDuration) * 10) / 10} s).`);
+  return { style, objectKey, thumbnailKey, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos, notes };
+}
+
+/** A still frame for the clip grid, next to the MP4. Optional: a failure only means no thumbnail. */
+async function storeThumbnail(clip: ClipJob, storage: S3StorageConfig, directory: string, durationSec: number) {
+  try {
+    await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', Math.min(1, durationSec / 3).toFixed(2),
+      '-i', 'output.mp4', '-frames:v', '1', '-q:v', '3', 'thumbnail.jpg'], { cwd: directory, timeout: 30_000, maxBuffer: 256 * 1024 });
+    const image = await readFile(join(directory, 'thumbnail.jpg'));
+    const key = buildTenantClipObjectKey(clip.workspaceId, clip.id, `${randomUUID()}.jpg`);
+    const upload = await fetch(createPresignedS3Url({ config: storage, method: 'PUT', objectKey: key }), {
+      method: 'PUT', body: image, redirect: 'error', signal: AbortSignal.timeout(60_000),
+      headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(image.byteLength) },
+    });
+    return upload.ok ? key : null;
+  } catch (error) {
+    warnOnce('Thumbnail', error);
+    return null;
+  }
+}
+
+export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, storage: S3StorageConfig) {
+  const startedAt = new Date();
+  const staleBefore = new Date(startedAt.getTime() - RENDER_LEASE_MS);
+  const claim = await prisma.clipJob.updateMany({
+    where: {
+      id: clip.id,
+      OR: [
+        { executionStatus: { in: ['PENDING', 'QUEUED', 'FAILED', 'TIMED_OUT', 'CANCELLED'] } },
+        { executionStatus: 'RUNNING', updatedAt: { lt: staleBefore }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } },
+        { executionStatus: 'COMPLETED', outputMp4Path: null },
+      ],
+    },
+    data: { executionStatus: 'RUNNING', errorMessage: null, updatedAt: startedAt, renderAttempts: { increment: 1 } },
+  });
+  if (!claim.count) return null;
+  // The lease is the clip's updatedAt. Renewing it keeps other workers off a long render; every write
+  // that ends the render compares against the latest renewal, so a worker that lost the lease writes nothing.
+  let lease = startedAt;
+  let renewal: Promise<void> = Promise.resolve();
+  const heartbeat = setInterval(() => {
+    renewal = renewal.then(async () => {
+      const next = new Date();
+      const kept = await prisma.clipJob.updateMany({
+        where: { id: clip.id, executionStatus: 'RUNNING', updatedAt: lease }, data: { updatedAt: next },
+      });
+      if (kept.count) lease = next;
+    }).catch((error: unknown) => {
+      console.warn('Render lease renewal failed', clip.id, error instanceof Error ? error.message : 'UnknownError');
+    });
+  }, RENDER_HEARTBEAT_MS);
+  const stopHeartbeat = async () => {
+    clearInterval(heartbeat);
+    await renewal;
+  };
+  let directory: string | undefined;
+  const stage: RenderStage = { message: DEFAULT_RENDER_FAILURE };
+  try {
+    directory = await mkdtemp(join(tmpdir(), 'clip-network-'));
+    const media = await produceClipMedia(prisma, clip, storage, directory, stage);
+    const { objectKey, thumbnailKey, captionUpdate, qualityIssue } = media;
+    await stopHeartbeat();
+    const compliancePassed = clip.compliancePassed;
+    const approvalStatus = !compliancePassed ? 'DISQUALIFIED' : qualityIssue ? 'NEEDS_REVIEW' : 'AWAITING_APPROVAL';
+    await prisma.$transaction(async (tx) => {
+      const completed = await tx.clipJob.updateMany({
+        where: { id: clip.id, executionStatus: 'RUNNING', updatedAt: lease },
+        data: {
+          executionStatus: 'COMPLETED', outputMp4Path: objectKey, thumbnailKey, durationMs: Date.now() - startedAt.getTime(), completedAt: new Date(),
+          // The style is kept with the clip, so later changes to the style or the defaults never alter it.
+          editingStyleId: media.style.id, styleJson: media.style.spec ? JSON.stringify(media.style.spec) : null,
+          ...captionUpdate,
+          // The campaign engine checks the clip again once it is ready.
+          campaignEvaluatedAt: null,
+          durationSec: media.durationSec,
+          detectedLogosJson: media.footageLogos ? JSON.stringify(media.footageLogos) : null,
+          logosCheckedAt: media.footageLogos ? new Date() : null,
+          approvalStatus, qualityIssue: qualityIssue ?? null,
+          executionLogsJson: JSON.stringify([
+            ...(JSON.parse(clip.executionLogsJson) as string[]),
+            ...(captionUpdate ? ['Generated subtitles from rendered audio'] : []),
+            ...(clip.framingMode === 'WIDE' ? ['Rendered with wide framing after an earlier attempt failed'] : []),
+            ...(qualityIssue ? [`Sent to review: ${qualityIssue}`] : []),
+            ...media.notes,
+            'Rendered MP4 and stored media',
+          ]),
+        },
+      });
+      if (completed.count) {
+        // The campaign engine decides whether the clip meets its campaigns before anything posts it.
+        await emitEngineEvent(tx, { workspaceId: clip.workspaceId, type: 'clip.ready', subjectId: clip.id });
+        await refreshSourceStatus(tx, clip, 'CLIPPED');
+        // A retried render of an edited clip refreshes that version's media too.
+        await tx.clipVersion.updateMany({
+          where: { clipId: clip.id, version: clip.currentVersion },
+          data: { renderStatus: 'COMPLETED', outputKey: objectKey, thumbnailKey, errorMessage: null, durationSec: media.durationSec },
+        });
+        if (compliancePassed && !qualityIssue) {
+          await tx.publishPost.updateMany({
+            where: { clipJobId: clip.id, status: 'BLOCKED' },
+            data: { status: 'AWAITING_APPROVAL', errorMessage: null },
+          });
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Clip rendering failed', clip.id, error);
+    await stopHeartbeat();
+    // Retry an automatic clip once with wide framing before asking a person to review it.
+    const retryWide = Boolean(clip.automationSourceKey) && clip.framingMode !== 'WIDE';
+    await prisma.$transaction(async (tx) => {
+      const failed = await tx.clipJob.updateMany({
+        where: { id: clip.id, executionStatus: 'RUNNING', updatedAt: lease },
+        data: retryWide
+          ? { executionStatus: 'QUEUED', framingMode: 'WIDE', errorMessage: null, qualityIssue: stage.message }
+          : { executionStatus: 'FAILED', errorMessage: stage.message, qualityIssue: stage.message },
+      });
+      if (failed.count && !retryWide) {
+        // A clip that never produced media gives its monthly clip back.
+        await refundClipQuota(tx, clip);
+        await refreshSourceStatus(tx, clip, 'FAILED');
+      }
+    });
+  } finally {
+    clearInterval(heartbeat);
+    if (directory) await rm(directory, { recursive: true, force: true });
+  }
+  return prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
+}
+
+/**
+ * Renders whose lease ran out after MAX_RENDER_ATTEMPTS claims are not picked up again: the process
+ * keeps dying on them. They end as FAILED (refunding the monthly clip) so a person can review them.
+ */
+export async function failExhaustedRenders(prisma: PrismaClient, workspaceId: string) {
+  const exhausted = await prisma.clipJob.findMany({
+    where: {
+      workspaceId, executionStatus: 'RUNNING', renderAttempts: { gte: MAX_RENDER_ATTEMPTS },
+      updatedAt: { lt: new Date(Date.now() - RENDER_LEASE_MS) },
+    },
+    take: 20,
+  });
+  let failed = 0;
+  for (const clip of exhausted) {
+    await prisma.$transaction(async (tx) => {
+      const ended = await tx.clipJob.updateMany({
+        where: { id: clip.id, executionStatus: 'RUNNING', updatedAt: clip.updatedAt },
+        data: { executionStatus: 'FAILED', errorMessage: EXHAUSTED_MESSAGE, qualityIssue: EXHAUSTED_MESSAGE },
+      });
+      if (!ended.count) return;
+      failed++;
+      await refundClipQuota(tx, clip);
+      await refreshSourceStatus(tx, clip, 'FAILED');
+    });
+  }
+  return failed;
+}

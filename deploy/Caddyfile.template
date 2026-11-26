@@ -7,10 +7,13 @@
 __APP_DOMAIN__ {
 	encode zstd gzip
 
-	# Signed clip and source URLs (path-style S3) go to MinIO. The Host header is kept, so the
-	# signatures the API made for this domain stay valid.
+	# Media links handed to social platforms (S3_PUBLIC_ENDPOINT = this domain) are proxied to
+	# Cloudflare R2. The URLs are signed for the R2 host, so that host is sent upstream and the
+	# signatures stay valid. Browsers use R2 directly; only platform pulls pass through here.
 	handle /__S3_BUCKET__/* {
-		reverse_proxy 127.0.0.1:9000
+		reverse_proxy https://__S3_HOST__ {
+			header_up Host __S3_HOST__
+		}
 	}
 
 	# Everything else: the web app, with the API under /api (nginx routes between them).

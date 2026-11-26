@@ -73,7 +73,7 @@ export default function VideoDetailPage() {
     setQueuing(true);
     const res = await apiRequest(`/api/v1/monitor/videos/${id}/clip`, { method: 'POST', token });
     setQueuing(false);
-    if (res.ok) notify('Queued. Clips appear here when the worker finishes this video.', 'success');
+    if (res.ok) notify('Queued. Clips appear here when this video is done.', 'success');
     else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not queue this video.', 'error');
     await load();
   }
@@ -85,7 +85,7 @@ export default function VideoDetailPage() {
     <AppShell
       title={data?.video.title ?? 'Video'}
       subtitle={data ? `${data.creator.displayName} · ${humanize(data.creator.platform)}` : undefined}
-      breadcrumb="OPERATIONS / INGEST / VIDEO"
+      breadcrumb="OPERATIONS / NEW CLIP / VIDEO"
       actions={data && (
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" asChild>
@@ -138,7 +138,7 @@ export default function VideoDetailPage() {
               <h2 className="font-display text-sm font-semibold">Clips from this video ({data.clips.length})</h2>
               {data.clips.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
-                  {ACTIVE.includes(data.video.detectionStatus) ? 'The worker is finding moments in this video. Clips appear here when it finishes.'
+                  {ACTIVE.includes(data.video.detectionStatus) ? "We're finding the best moments in this video. Clips appear here when it's done."
                     : data.video.detectionStatus === 'SKIPPED' ? 'Only the newest video is clipped automatically. Use "Find clips in this video" to clip this one.'
                       : 'No clips were cut from this video.'}
                 </p>
@@ -182,7 +182,7 @@ export default function VideoDetailPage() {
                 <dd>{data.video.detectionStatus === 'SKIPPED' ? 'Not clipped' : humanize(data.video.detectionStatus)}</dd>
               </dl>
               {stats?.source === 'YOUTUBE_PAGE' && stats.comments === null && (
-                <p className="text-[11px] text-muted-foreground">Comment counts need a YouTube Data API key in Integrations.</p>
+                <p className="text-[11px] text-muted-foreground">Comment counts aren't available for this video yet.</p>
               )}
               {data.video.automationError && <p role="alert" className="text-xs text-destructive">{data.video.automationError}</p>}
             </section>

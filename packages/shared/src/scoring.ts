@@ -1,0 +1,143 @@
+import { z } from 'zod';
+
+/**
+ * How clips are chosen from recordings, per workspace: target length and how much each quality of a
+ * moment counts. "AUTO" keeps the original picker exactly (about 22 seconds, up to 45 for a question and
+ * its answer). Model-picked moments are 10 to 60 seconds; longer presets are filled by the rule-based
+ * picker from the same transcript.
+ */
+export const DURATION_PRESETS = ['AUTO', '15', '30', '45', '60', '90', '120', 'CUSTOM'] as const;
+export type DurationPreset = (typeof DURATION_PRESETS)[number];
+
+export const DURATION_PRESET_LABELS: Record<DurationPreset, string> = {
+  AUTO: 'Automatic (about 12–45 seconds)',
+  15: 'About 15 seconds',
+  30: 'About 30 seconds',
+  45: 'About 45 seconds',
+  60: 'About 1 minute',
+  90: 'About 1½ minutes',
+  120: 'About 2 minutes',
+  CUSTOM: 'Custom range',
+};
+
+/** Shortest and longest clip the picker may make, in seconds. */
+export const CLIP_LENGTH_FLOOR_SEC = 8;
+export const CLIP_LENGTH_CEILING_SEC = 180;
+
+/** Every length the pickers use. AUTO reproduces the original hard-coded numbers. */
+export interface ClipLengths {
+  /** Shortest speech window considered. */
+  minSec: number;
+  /** Length a standalone remark aims for. */
+  targetSec: number;
+  /** Longest standalone remark. */
+  maxSec: number;
+  /** Length aimed for when an early question needs its answer. */
+  questionTargetSec: number;
+  /** Longest question-and-answer window. */
+  questionMaxSec: number;
+  /** Loud-moment (gameplay) windows. */
+  actionMinSec: number;
+  actionMaxSec: number;
+  /** Range accepted from model picks and sentence snapping. */
+  pickMinSec: number;
+  pickMaxSec: number;
+  /** Hard ceiling after padding a clip into the surrounding pauses. */
+  padMaxSec: number;
+}
+
+export const AUTO_CLIP_LENGTHS: ClipLengths = {
+  minSec: 12, targetSec: 22, maxSec: 30, questionTargetSec: 32, questionMaxSec: 45,
+  actionMinSec: 12, actionMaxSec: 45, pickMinSec: 10, pickMaxSec: 60, padMaxSec: 60,
+};
+
+const clampLength = (sec: number) => Math.round(Math.min(CLIP_LENGTH_CEILING_SEC, Math.max(CLIP_LENGTH_FLOOR_SEC, sec)));
+
+/** Lengths for a range: aim for the middle, never outside it. */
+export function clipLengthsForRange(minSec: number, maxSec: number): ClipLengths {
+  const min = clampLength(minSec);
+  const max = Math.max(min + 2, clampLength(maxSec));
+  const target = Math.round((min + max) / 2);
+  return {
+    minSec: min, targetSec: target, maxSec: max,
+    questionTargetSec: Math.min(max, Math.round(target * 1.2)), questionMaxSec: max,
+    actionMinSec: min, actionMaxSec: max, pickMinSec: min, pickMaxSec: max, padMaxSec: Math.min(CLIP_LENGTH_CEILING_SEC, max + 1),
+  };
+}
+
+export function clipLengthsFor(profile: { durationPreset: string; customMinSec?: number | null; customMaxSec?: number | null } | null | undefined): ClipLengths {
+  if (!profile || profile.durationPreset === 'AUTO') return AUTO_CLIP_LENGTHS;
+  if (profile.durationPreset === 'CUSTOM') {
+    return profile.customMinSec && profile.customMaxSec ? clipLengthsForRange(profile.customMinSec, profile.customMaxSec) : AUTO_CLIP_LENGTHS;
+  }
+  const preset = Number(profile.durationPreset);
+  if (!Number.isFinite(preset)) return AUTO_CLIP_LENGTHS;
+  // About the preset: roughly 30% shorter to 30% longer, so clips still end on a whole thought.
+  return clipLengthsForRange(preset * 0.7, preset * 1.3);
+}
+
+/** Qualities a moment is scored on (0-100 each). The model scores the first six; the rest are computed. */
+export const SCORE_DIMENSIONS = ['hook', 'entertainment', 'information', 'emotion', 'context', 'audience', 'topic', 'campaign', 'duration'] as const;
+export type ScoreDimension = (typeof SCORE_DIMENSIONS)[number];
+export const MODEL_SCORED_DIMENSIONS = ['hook', 'entertainment', 'information', 'emotion', 'context', 'audience'] as const;
+
+export const SCORE_DIMENSION_LABELS: Record<ScoreDimension, { label: string; help: string }> = {
+  hook: { label: 'Strong opening', help: 'The first seconds make people stay.' },
+  entertainment: { label: 'Entertaining', help: 'Funny, exciting or dramatic.' },
+  information: { label: 'Useful', help: 'Teaches something or shares a fact.' },
+  emotion: { label: 'Emotional', help: 'A strong reaction or feeling.' },
+  context: { label: 'Makes sense alone', help: 'Understandable without the rest of the recording.' },
+  audience: { label: 'Fits the audience', help: 'Suits the creator\'s usual viewers.' },
+  topic: { label: 'On topic', help: 'Mentions the creator\'s required topics.' },
+  campaign: { label: 'Campaign fit', help: 'Mentions what active campaigns ask for.' },
+  duration: { label: 'Right length', help: 'Close to the length you chose.' },
+};
+
+export type ScoreWeights = Record<ScoreDimension, number>;
+
+/** A stronger opening counts most; every other quality counts. */
+export const DEFAULT_SCORE_WEIGHTS: ScoreWeights = {
+  hook: 3, entertainment: 2, information: 2, emotion: 2, context: 2, audience: 1, topic: 1, campaign: 1, duration: 1,
+};
+
+/** Weighted average of the scores that are present (0-100). Missing dimensions do not count. */
+export function weightedScore(scores: Partial<Record<ScoreDimension, number>>, weights: ScoreWeights) {
+  let total = 0;
+  let weight = 0;
+  for (const dimension of SCORE_DIMENSIONS) {
+    const value = scores[dimension];
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    total += value * weights[dimension];
+    weight += weights[dimension];
+  }
+  return weight ? Math.round((total / weight) * 10) / 10 : 0;
+}
+
+/** 100 at the target length, falling to 0 at the edges of the allowed range. */
+export function durationFitScore(durationSec: number, lengths: ClipLengths) {
+  const span = durationSec <= lengths.targetSec ? lengths.targetSec - lengths.pickMinSec : lengths.pickMaxSec - lengths.targetSec;
+  if (span <= 0) return 100;
+  return Math.max(0, Math.round(100 - (Math.abs(durationSec - lengths.targetSec) / span) * 100));
+}
+
+export const HIGHLIGHT_CATEGORIES = [
+  'FUNNY', 'REACTION', 'INSIGHT', 'STORY', 'HOT_TAKE', 'EMOTIONAL', 'TUTORIAL', 'GAMEPLAY', 'ANNOUNCEMENT', 'OTHER',
+] as const;
+export type HighlightCategory = (typeof HIGHLIGHT_CATEGORIES)[number];
+export const HIGHLIGHT_CATEGORY_LABELS: Record<HighlightCategory, string> = {
+  FUNNY: 'Funny moment', REACTION: 'Big reaction', INSIGHT: 'Insight', STORY: 'Story', HOT_TAKE: 'Hot take',
+  EMOTIONAL: 'Emotional', TUTORIAL: 'How-to', GAMEPLAY: 'Gameplay', ANNOUNCEMENT: 'Announcement', OTHER: 'Other',
+};
+
+const weight = z.number().int().min(0).max(5);
+export const UpdateScoringProfileRequestSchema = z.object({
+  durationPreset: z.enum(DURATION_PRESETS),
+  customMinSec: z.number().int().min(CLIP_LENGTH_FLOOR_SEC).max(CLIP_LENGTH_CEILING_SEC).nullable().optional(),
+  customMaxSec: z.number().int().min(CLIP_LENGTH_FLOOR_SEC).max(CLIP_LENGTH_CEILING_SEC).nullable().optional(),
+  /** Null resets to the defaults. */
+  weights: z.object(Object.fromEntries(SCORE_DIMENSIONS.map((d) => [d, weight])) as Record<ScoreDimension, typeof weight>).strict().nullable().optional(),
+}).strict()
+  .refine((p) => p.durationPreset !== 'CUSTOM' || (p.customMinSec && p.customMaxSec), 'Set the shortest and longest length for a custom range.')
+  .refine((p) => p.durationPreset !== 'CUSTOM' || !p.customMinSec || !p.customMaxSec || p.customMaxSec - p.customMinSec >= 5,
+    'The longest length must be at least 5 seconds more than the shortest.')
+  .refine((p) => !p.weights || Object.values(p.weights).some((w) => w > 0), 'At least one quality must count.');

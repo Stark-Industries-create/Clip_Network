@@ -1,0 +1,203 @@
+import type { ClipJob, PrismaClient } from '@prisma/client';
+import {
+  applyStylePatch, BUILT_IN_EDITING_STYLES, BUILT_IN_STYLE_PREFIX, builtInEditingStyle, CAPTION_FONTS, CAPTION_ANIMATIONS,
+  COLOR_PROFILES, LUT_IDS, DEFAULT_EDITING_STYLE_SPEC, EditingStylePatchSchema, EditingStyleSpecSchema, PLAIN_STYLE_ID, SFX_PROFILES,
+  type EditingStylePatch, type EditingStyleSpec,
+} from '@clip-network/shared';
+import { getHighlightLlmConfig } from '../../integrations/llm-highlights.js';
+
+/** A style ready to render with: built-in or saved, with its full settings. */
+export interface ResolvedStyle {
+  id: string;
+  name: string;
+  spec: EditingStyleSpec;
+}
+
+export function parseStyleSpec(json: string): EditingStyleSpec {
+  return EditingStyleSpecSchema.parse(JSON.parse(json));
+}
+
+/** A built-in or this workspace's saved style; null when the id is unknown or belongs to another workspace. */
+export async function resolveStyle(prisma: PrismaClient, workspaceId: string, id: string | null | undefined): Promise<ResolvedStyle | null> {
+  if (!id || id === PLAIN_STYLE_ID) return null;
+  const builtIn = builtInEditingStyle(id);
+  if (builtIn) return { id: builtIn.id, name: builtIn.name, spec: builtIn.spec };
+  if (id.startsWith(BUILT_IN_STYLE_PREFIX)) return null;
+  const row = await prisma.editingStyle.findFirst({ where: { id, workspaceId } });
+  return row ? { id: row.id, name: row.name, spec: parseStyleSpec(row.specJson) } : null;
+}
+
+/**
+ * The style a clip renders with. A clip keeps the style it was first rendered or edited with; otherwise
+ * the creator's style applies, then the workspace default. A null spec means the plain caption preset.
+ */
+export async function styleForClip(
+  prisma: PrismaClient, clip: Pick<ClipJob, 'workspaceId' | 'editingStyleId' | 'styleJson'>, creatorStyleId: string | null | undefined,
+): Promise<{ id: string | null; spec: EditingStyleSpec | null }> {
+  if (clip.editingStyleId === PLAIN_STYLE_ID) return { id: PLAIN_STYLE_ID, spec: null };
+  if (clip.styleJson) return { id: clip.editingStyleId, spec: parseStyleSpec(clip.styleJson) };
+  const workspace = creatorStyleId ? null : await prisma.workspace.findUnique({
+    where: { id: clip.workspaceId }, select: { defaultEditingStyleId: true },
+  });
+  const style = await resolveStyle(prisma, clip.workspaceId, creatorStyleId ?? workspace?.defaultEditingStyleId);
+  return style ? { id: style.id, spec: style.spec } : { id: null, spec: null };
+}
+
+export async function listStyles(prisma: PrismaClient, workspaceId: string) {
+  const [rows, workspace] = await Promise.all([
+    prisma.editingStyle.findMany({ where: { workspaceId }, orderBy: { name: 'asc' } }),
+    prisma.workspace.findUnique({ where: { id: workspaceId }, select: { defaultEditingStyleId: true } }),
+  ]);
+  return {
+    builtIn: BUILT_IN_EDITING_STYLES.map((style) => ({ ...style, builtIn: true })),
+    custom: rows.map((row) => ({
+      id: row.id, name: row.name, description: row.description, instructions: row.instructions, spec: parseStyleSpec(row.specJson),
+      builtIn: false, updatedAt: row.updatedAt,
+    })),
+    defaultStyleId: workspace?.defaultEditingStyleId ?? null,
+  };
+}
+
+/** One rule of the plain-language planner: words to look for, the change, and how to describe it. */
+const RULES: readonly { pattern: RegExp; patch: EditingStylePatch; says: string }[] = [
+  { pattern: /\b(no|without|remove|hide|turn off)\b[^.]*\b(captions?|subtitles?)\b/, patch: { captions: { enabled: false } }, says: 'Captions off' },
+  { pattern: /\b(bigger|larger|huge)\b[^.]*\b(captions?|subtitles?|text|words?|font)\b|\b(captions?|text)\b[^.]*\b(bigger|larger)\b/, patch: { captions: { sizePx: 74 } }, says: 'Bigger captions' },
+  { pattern: /\b(smaller|tiny)\b[^.]*\b(captions?|subtitles?|text|words?|font)\b|\b(captions?|text)\b[^.]*\bsmaller\b/, patch: { captions: { sizePx: 44 } }, says: 'Smaller captions' },
+  { pattern: /\b(at|on|to)\s+the\s+top\b/, patch: { captions: { position: 'TOP' } }, says: 'Captions at the top' },
+  { pattern: /\b(in|to)\s+the\s+(middle|centre|center)\b/, patch: { captions: { position: 'MIDDLE' } }, says: 'Captions in the middle' },
+  { pattern: /\b(at|on|to)\s+the\s+bottom\b/, patch: { captions: { position: 'BOTTOM' } }, says: 'Captions at the bottom' },
+  { pattern: /\b(upper ?case|all caps|capitals)\b/, patch: { captions: { uppercase: true } }, says: 'Captions in capitals' },
+  { pattern: /\b(lower ?case|no caps|sentence case)\b/, patch: { captions: { uppercase: false } }, says: 'Captions in normal case' },
+  { pattern: /\b(box|banner)\b/, patch: { captions: { background: true, outlinePx: 0 } }, says: 'Box behind captions' },
+  { pattern: /\bserif\b/, patch: { captions: { font: 'DejaVu Serif' } }, says: 'Serif font' },
+  { pattern: /\b(emoji|emojis|symbols?|icons?)\b/, patch: { captions: { emoji: true } }, says: 'Symbols after key words' },
+  { pattern: /\b(key ?words?|important words)\b/, patch: { captions: { keywordHighlight: true } }, says: 'Key words highlighted' },
+  { pattern: /\b(pop|popping)\b/, patch: { captions: { animation: 'POP' } }, says: 'Spoken word pops' },
+  { pattern: /\b(bounce|bouncy|bouncing)\b/, patch: { captions: { animation: 'BOUNCE' } }, says: 'Captions bounce in' },
+  { pattern: /\b(word by word|one word at a time|typewriter)\b/, patch: { captions: { animation: 'WORD_BY_WORD' } }, says: 'Words appear as spoken' },
+  { pattern: /\bkaraoke\b/, patch: { captions: { animation: 'KARAOKE' } }, says: 'Words fill as spoken' },
+  { pattern: /\b(no animation|static captions|plain captions)\b/, patch: { captions: { animation: 'NONE' } }, says: 'No caption animation' },
+  { pattern: /\byellow\b/, patch: { captions: { highlightColor: '#FFE600' } }, says: 'Yellow highlight' },
+  { pattern: /\bgreen\b/, patch: { captions: { highlightColor: '#4ADE80' } }, says: 'Green highlight' },
+  { pattern: /\bblue\b(?! tint)/, patch: { captions: { highlightColor: '#38BDF8' } }, says: 'Blue highlight' },
+  { pattern: /\b(pink|magenta)\b/, patch: { captions: { highlightColor: '#FF4FD8' } }, says: 'Pink highlight' },
+  { pattern: /\bred\b/, patch: { captions: { highlightColor: '#FF4D4D' } }, says: 'Red highlight' },
+  { pattern: /\b(warm|warmer|cosy|cozy|golden)\b/, patch: { color: { profile: 'WARM', intensity: 60 } }, says: 'Warm colours' },
+  { pattern: /\b(cooler|cold|blue tint)\b|\bcool (colou?rs?|tones?|look)\b/, patch: { color: { profile: 'COOL', intensity: 60 } }, says: 'Cool colours' },
+  { pattern: /\b(vivid|vibrant|saturated|colou?rful)\b/, patch: { color: { profile: 'VIVID', intensity: 60 } }, says: 'Vivid colours' },
+  { pattern: /\b(black and white|black & white|b&w|monochrome|greyscale|grayscale)\b/, patch: { color: { profile: 'MONO', intensity: 100 } }, says: 'Black and white' },
+  { pattern: /\b(film look|cinematic|movie look)\b/, patch: { color: { profile: 'FILM', intensity: 70 } }, says: 'Film look' },
+  { pattern: /\b(brighter|too dark|exposure)\b/, patch: { color: { profile: 'NATURAL', intensity: 70 } }, says: 'Automatic exposure' },
+  { pattern: /\b(original colou?rs?|no colou?r grading)\b/, patch: { color: { profile: 'NONE', lut: null } }, says: 'Original colours' },
+  { pattern: /\b(teal and orange|teal & orange|orange and teal|blockbuster)\b/, patch: { color: { lut: 'TEAL_ORANGE', lutStrength: 80 } }, says: 'Teal and orange grade' },
+  { pattern: /\bgolden hour\b/, patch: { color: { lut: 'GOLDEN_HOUR', lutStrength: 80 } }, says: 'Golden hour grade' },
+  { pattern: /\b(bleach bypass|gritty)\b/, patch: { color: { lut: 'BLEACH_BYPASS', lutStrength: 80 } }, says: 'Bleach bypass grade' },
+  { pattern: /\b(faded|matte|vintage|retro)\b/, patch: { color: { lut: 'FADED_MATTE', lutStrength: 80 } }, says: 'Faded matte grade' },
+  { pattern: /\bcross[- ]?process(ed)?\b/, patch: { color: { lut: 'CROSS_PROCESS', lutStrength: 80 } }, says: 'Cross process grade' },
+  { pattern: /\bnoir\b/, patch: { color: { lut: 'NOIR', lutStrength: 100 } }, says: 'Noir grade' },
+  { pattern: /\b(no|remove|without)\b[^.]*\b(grade|grading|lut)\b/, patch: { color: { lut: null } }, says: 'No colour grade' },
+  { pattern: /\b(no|without|remove|turn off)\b[^.]*\b(sound effects?|sfx|whooshes)\b/, patch: { audio: { sfx: 'OFF' } }, says: 'No sound effects' },
+  { pattern: /\b(more|add|punchy|louder)\b[^.]*\b(sound effects?|sfx)\b/, patch: { audio: { sfx: 'PUNCHY' } }, says: 'More sound effects' },
+  { pattern: /\b(noise|noisy|hiss|denoise)\b/, patch: { audio: { denoise: true } }, says: 'Background noise removed' },
+  { pattern: /\b(clearer voice|voice clarity|clear audio|muffled)\b/, patch: { audio: { voiceEq: true, compress: true } }, says: 'Clearer voice' },
+  { pattern: /\b(no|without|fewer|less|stop)\b[^.]*\b(zooms?|punch[- ]?ins?)\b/, patch: { motion: { punchIns: 0 } }, says: 'No zooms' },
+  { pattern: /\b(more|add|lots of)\b[^.]*\b(zooms?|punch[- ]?ins?)\b/, patch: { motion: { punchIns: 3 } }, says: 'More zooms' },
+  { pattern: /\b(calm|calmer|minimal|subtle)\b/, patch: { audio: { sfx: 'OFF' }, motion: { punchIns: 0 } }, says: 'Calmer edit' },
+  { pattern: /\b(energetic|hype|high energy|exciting|more energy)\b/, patch: { audio: { sfx: 'PUNCHY' }, motion: { punchIns: 2 } }, says: 'More energy' },
+];
+
+function mergePatch(into: EditingStylePatch, patch: EditingStylePatch): EditingStylePatch {
+  return {
+    captions: { ...into.captions, ...patch.captions },
+    audio: { ...into.audio, ...patch.audio },
+    color: { ...into.color, ...patch.color },
+    motion: { ...into.motion, ...patch.motion },
+  };
+}
+
+/** The plain-language planner used when no model is set up: known phrases map to known changes. */
+export function planWithRules(instructions: string) {
+  const text = instructions.toLowerCase();
+  let patch: EditingStylePatch = {};
+  const changes: string[] = [];
+  for (const rule of RULES) {
+    if (!rule.pattern.test(text)) continue;
+    patch = mergePatch(patch, rule.patch);
+    changes.push(rule.says);
+  }
+  return { patch, changes };
+}
+
+const PLANNER_PROMPT = `You turn a person's request about how a short vertical video clip should look and sound into a change
+to its editing style. Answer with JSON only: {"patch": {...}, "changes": ["short plain-English description of each change"]}.
+The patch may contain only these keys, each optional:
+captions: { enabled: boolean, font: one of ${CAPTION_FONTS.join(' | ')}, sizePx: 32-110, bold: boolean,
+  textColor: "#RRGGBB", highlightColor: "#RRGGBB", outlineColor: "#RRGGBB", outlinePx: 0-12, shadowPx: 0-8,
+  background: boolean, backgroundColor: "#RRGGBB", backgroundOpacity: 0-100, position: TOP | MIDDLE | BOTTOM,
+  uppercase: boolean, wordsPerLine: 1-6, lines: 1-3, animation: one of ${CAPTION_ANIMATIONS.join(' | ')},
+  keywordHighlight: boolean, emoji: boolean }
+audio: { denoise: boolean, voiceEq: boolean, compress: boolean, sfx: one of ${SFX_PROFILES.join(' | ')} }
+color: { profile: one of ${COLOR_PROFILES.join(' | ')}, intensity: 0-100, lut: one of ${LUT_IDS.join(' | ')} or null, lutStrength: 0-100 }
+motion: { punchIns: 0-4, punchInZoomPct: 105-130 }
+Change only what the person asked for. If the request asks for something not listed (music, B-roll, logos,
+transitions), leave it out and do not mention it in changes.`;
+
+/** Validate a model answer; anything outside the schema is rejected rather than guessed. */
+export function parseModelPlan(content: string) {
+  let answer: unknown;
+  try { answer = JSON.parse(content); } catch { return null; }
+  if (!answer || typeof answer !== 'object') return null;
+  const { patch, changes } = answer as { patch?: unknown; changes?: unknown };
+  const parsed = EditingStylePatchSchema.safeParse(patch ?? {});
+  if (!parsed.success) return null;
+  return {
+    patch: parsed.data,
+    changes: Array.isArray(changes) ? changes.filter((c): c is string => typeof c === 'string').map((c) => c.slice(0, 120)).slice(0, 12) : [],
+  };
+}
+
+/** Ask the model for a style change. Null when no model is set up or its answer does not fit the schema. */
+async function planWithModel(instructions: string, base: EditingStyleSpec) {
+  const config = getHighlightLlmConfig();
+  if (!config) return null;
+  const response = await fetch(`${config.baseUrl}/chat/completions`, {
+    method: 'POST', redirect: 'error',
+    headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: config.model, temperature: 0, response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: PLANNER_PROMPT },
+        { role: 'user', content: `Current style: ${JSON.stringify(base)}\n\nRequest: ${instructions}` },
+      ],
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`Edit planning failed (${response.status})`);
+  const body = await response.json() as { choices?: { message?: { content?: string } }[] };
+  return parseModelPlan(body.choices?.[0]?.message?.content ?? '');
+}
+
+/**
+ * Turn free-text instructions into a full style: the model when one is set up (falling back to the
+ * phrase rules if it fails or answers outside the schema), otherwise the rules.
+ */
+export async function planStyle(instructions: string, base: EditingStyleSpec = DEFAULT_EDITING_STYLE_SPEC) {
+  let plan: { patch: EditingStylePatch; changes: string[] } | null = null;
+  let plannedBy: 'MODEL' | 'RULES' = 'RULES';
+  try {
+    plan = await planWithModel(instructions, base);
+    if (plan) plannedBy = 'MODEL';
+  } catch (error) {
+    console.warn('Edit planner model unavailable; using phrase rules', error instanceof Error ? error.message : 'UnknownError');
+  }
+  plan ??= planWithRules(instructions);
+  let spec: EditingStyleSpec;
+  try {
+    spec = applyStylePatch(base, plan.patch);
+  } catch {
+    plan = planWithRules(instructions);
+    plannedBy = 'RULES';
+    spec = applyStylePatch(base, plan.patch);
+  }
+  return { spec, changes: plan.changes, plannedBy, understood: plan.changes.length > 0 };
+}

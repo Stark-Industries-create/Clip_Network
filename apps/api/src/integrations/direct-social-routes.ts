@@ -6,6 +6,11 @@ import { generateOpaqueToken, requireAuth, sha256Hex } from '../auth.js';
 import { directAuthUrl, directPlatform, encodeDirectCredential, exchangeDirectCode, getDirectConfig, isDirectProvider, type DirectAccount } from './direct-social.js';
 
 const DIRECT_PROVIDERS = ['youtube', 'tiktok', 'instagram', 'facebook', 'x'] as const;
+const PROVIDER_NAMES: Record<(typeof DIRECT_PROVIDERS)[number], string> = {
+  youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook', x: 'X',
+};
+const unavailable = (provider: (typeof DIRECT_PROVIDERS)[number]) =>
+  `${PROVIDER_NAMES[provider]} isn\'t available yet. You can connect it later in Social Accounts.`;
 
 export function registerDirectSocialRoutes(app: FastifyInstance, prisma: PrismaClient) {
   /** Which providers can be connected right now (their app credentials are configured). */
@@ -19,10 +24,10 @@ export function registerDirectSocialRoutes(app: FastifyInstance, prisma: PrismaC
     const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
     if (!ctx) return;
     const { provider } = request.params as { provider?: string };
-    if (!isDirectProvider(provider)) return reply.code(404).send({ success: false, error: 'Unknown social provider.' });
+    if (!isDirectProvider(provider)) return reply.code(404).send({ success: false, error: 'That platform isn\'t supported.' });
     if (ctx.authMethod !== 'SESSION') return reply.code(403).send({ success: false, error: 'Sign in to connect a social account.' });
     const config = getDirectConfig(provider);
-    if (!config) return reply.code(503).send({ success: false, error: 'This provider’s live connection is unavailable.' });
+    if (!config) return reply.code(503).send({ success: false, error: unavailable(provider) });
 
     const state = generateOpaqueToken();
     const verifier = generateOpaqueToken(48);
@@ -42,40 +47,40 @@ export function registerDirectSocialRoutes(app: FastifyInstance, prisma: PrismaC
     if (ctx.authMethod !== 'SESSION') return reply.code(403).send({ success: false, error: 'Sign in to connect a social account.' });
     const { state, code, accountId } = (request.body ?? {}) as Record<string, unknown>;
     if (typeof state !== 'string' || !/^[\w-]{43}$/.test(state)) {
-      return reply.code(400).send({ success: false, error: 'Invalid authorization state.' });
+      return reply.code(400).send({ success: false, error: 'This connection link is invalid. Start connecting the account again.' });
     }
     const pending = { stateHash: sha256Hex(state), workspaceId: ctx.workspaceId, userId: ctx.userId, expiresAt: { gt: new Date() } };
     const attempt = await prisma.directSocialConnection.findFirst({ where: pending });
-    if (!attempt || !isDirectProvider(attempt.provider)) return reply.code(409).send({ success: false, error: 'Authorization expired or was already used.' });
+    if (!attempt || !isDirectProvider(attempt.provider)) return reply.code(409).send({ success: false, error: 'This connection link expired. Start connecting the account again.' });
     const provider = attempt.provider;
     const config = getDirectConfig(provider);
-    if (!config) return reply.code(503).send({ success: false, error: 'This provider’s live connection is unavailable.' });
+    if (!config) return reply.code(503).send({ success: false, error: unavailable(provider) });
     let accounts: DirectAccount[];
     try {
       if (attempt.choices) {
         accounts = JSON.parse(decryptSecret(attempt.choices)) as DirectAccount[];
       } else {
         if (typeof code !== 'string' || !code || code.length > 2048 || !attempt.verifier) {
-          return reply.code(400).send({ success: false, error: 'Missing authorization code.' });
+          return reply.code(400).send({ success: false, error: 'The platform did not finish connecting. Start connecting the account again.' });
         }
         const claim = await prisma.directSocialConnection.updateMany({
           where: { ...pending, verifier: attempt.verifier }, data: { verifier: '' },
         });
-        if (!claim.count) return reply.code(409).send({ success: false, error: 'Authorization is already being completed.' });
+        if (!claim.count) return reply.code(409).send({ success: false, error: 'This account is already being connected. Wait a moment and refresh.' });
         accounts = (await exchangeDirectCode(provider, config, code, attempt.verifier))
           .filter(({ credential, handle }) => /^[\w.-]{1,200}$/.test(credential.id) &&
             credential.id !== 'undefined' && credential.id !== 'null' && typeof handle === 'string' && Boolean(handle));
-        if (!accounts.length) return reply.code(422).send({ success: false, error: 'No eligible account or Page was returned.' });
+        if (!accounts.length) return reply.code(422).send({ success: false, error: 'No account or Page we can post to was found. Check the account and try again.' });
         await prisma.directSocialConnection.update({ where: { stateHash: pending.stateHash }, data: { choices: encryptSecret(JSON.stringify(accounts)) } });
       }
     } catch {
-      return reply.code(502).send({ success: false, error: 'The provider could not verify this connection. Start a new authorization.' });
+      return reply.code(502).send({ success: false, error: 'The platform could not confirm this connection. Start connecting the account again.' });
     }
     if (accounts.length > 1 && accountId === undefined) {
       return { success: true, data: { choices: accounts.map(({ credential, name, handle, avatarUrl }) => ({ id: credential.id, name, handle, avatarUrl: avatarUrl ?? null })) } };
     }
     const selected = accountId === undefined ? accounts[0] : accounts.find((account) => account.credential.id === accountId);
-    if (!selected) return reply.code(400).send({ success: false, error: 'Choose an account returned by the provider.' });
+    if (!selected) return reply.code(400).send({ success: false, error: 'Choose one of the accounts shown.' });
     const platform = directPlatform(provider);
     const handle = selected.handle.slice(0, 200);
     const saved = await prisma.$transaction(async (tx) => {
@@ -99,7 +104,7 @@ export function registerDirectSocialRoutes(app: FastifyInstance, prisma: PrismaC
       if (await tx.socialAccount.count({ where: { workspaceId: ctx.workspaceId } }) >= limit) return 'limit';
       return tx.socialAccount.create({ data: { ...where, ...data }, select });
     });
-    if (saved === 'expired') return reply.code(409).send({ success: false, error: 'Authorization expired or was already used.' });
+    if (saved === 'expired') return reply.code(409).send({ success: false, error: 'This connection link expired. Start connecting the account again.' });
     if (saved === 'limit') return reply.code(402).send({ success: false, error: 'Your social account limit has been reached.' });
     return { success: true, data: saved };
   });

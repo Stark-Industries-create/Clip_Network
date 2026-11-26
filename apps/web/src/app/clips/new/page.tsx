@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Plus, Scissors } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { QuickStart } from '@/components/QuickStart';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon, ProfilePhoto } from '@/components/ui/profile-photo';
@@ -12,28 +13,42 @@ import { apiRequest, type Creator } from '@/lib/saas-types';
 
 type CreatorRow = Creator & { _count?: { clips: number; channelVideos: number } };
 
-/** Ingest starts from a tagged creator: pick one to browse the recordings detected on their channel. */
+/** A new clip starts from a tagged creator: pick one to browse the recordings detected on their channel. */
 export default function IngestCreatorsPage() {
   const { token } = useAuth();
   const [creators, setCreators] = useState<CreatorRow[] | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    setLoadFailed(false);
+    const res = await apiRequest<CreatorRow[]>('/api/v1/creators', { token });
+    if (res.ok && res.json.data) setCreators(res.json.data);
+    else setLoadFailed(true);
+  }, [token]);
 
   useEffect(() => {
-    if (!token) return;
-    void apiRequest<CreatorRow[]>('/api/v1/creators', { token }).then((res) => setCreators(res.ok && res.json.data ? res.json.data : []));
-  }, [token]);
+    void load();
+  }, [load]);
 
   return (
     <AppShell
-      title="Ingest"
+      title="New clip"
       subtitle="Pick a tagged creator to see every recording found on their channel."
-      breadcrumb="OPERATIONS / INGEST"
+      breadcrumb="OPERATIONS / NEW CLIP"
       actions={
         <Button size="sm" variant="outline" asChild>
           <Link href="/clips/new/manual"><Scissors className="mr-1.5 h-3.5 w-3.5" /> Cut a clip by hand</Link>
         </Button>
       }
     >
-      {creators === null ? (
+      <div className="mb-6"><QuickStart /></div>
+      {loadFailed ? (
+        <div role="alert" className="flex items-center gap-3 text-sm">
+          <span>Could not load your creators.</span>
+          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+        </div>
+      ) : creators === null ? (
         <p role="status" className="text-xs text-muted-foreground">Loading creators…</p>
       ) : creators.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-12 text-center space-y-3">

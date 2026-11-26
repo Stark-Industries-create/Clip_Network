@@ -1,9 +1,11 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 function getMasterKey(): Buffer {
-  const hex =
-    process.env['ENCRYPTION_MASTER_KEY'] ??
-    '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  // A fixed key is allowed only for the test runner. Anywhere else a missing key must stop the process,
+  // never silently encrypt tokens with a key that is public in this repository.
+  const hex = process.env['ENCRYPTION_MASTER_KEY']?.trim() ||
+    (process.env['NODE_ENV'] === 'test' ? '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' : '');
+  if (!hex) throw new Error('ENCRYPTION_MASTER_KEY is not set');
   const buf = Buffer.from(hex, 'hex');
   if (buf.length !== 32) {
     throw new Error('ENCRYPTION_MASTER_KEY must be 64 hex characters (32 bytes)');

@@ -9,59 +9,59 @@ import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 const PIPELINE_STAGES = [
   {
     step: '01',
-    name: 'Creator Source',
-    tech: 'CreatorAccount (Twitch / YouTube / Kick)',
+    name: 'Add your creators',
+    tech: 'Twitch, YouTube and Kick channels',
     detail:
-      'Store channel URLs, handles, default 9:16 framing mode (SPLIT_FACECAM_BOTTOM or CENTER_CROP_9_16), caption preset, SFX policy, and campaign rules per tenant workspace.',
+      'Add the channels you clip from and set defaults for each one: how the vertical video is framed (facecam on top of gameplay, or a centred crop), the caption style, whether to add sound effects, and the brand rules clips must follow.',
   },
   {
     step: '02',
-    name: 'Stream Moments',
-    tech: 'POST /api/v1/clips/ingest',
+    name: 'Pick the moments',
+    tech: 'Choose highlights yourself or let us find them',
     detail:
-      'Accept stream/VOD URLs, start/end timestamps, hook titles, and transcript excerpts via Studio UI or automated X-Api-Key webhooks. Enforces workspace monthly clip quota (HTTP 402 when exhausted).',
+      'We list the recordings found on each channel. Pick a start and end time, add a hook title, or let Clip Network suggest the best moments for you. Your plan shows how many clips you have left this month.',
   },
   {
     step: '03',
-    name: 'Clip Engine',
-    tech: '@clip-network/clip-engine',
+    name: 'We make the clip',
+    tech: 'Track every clip from start to finish',
     detail:
-      'Tracks full execution lifecycle (QUEUED -> RUNNING -> COMPLETED / CANCELLED / FAILED) with timestamped execution logs and millisecond duration telemetry.',
+      'Each clip shows a clear status while it is being made, so you always know whether it is waiting, in progress, ready, or needs attention.',
   },
   {
     step: '04',
-    name: 'Captions & Procedural SFX',
-    tech: 'alignTranscriptToSpeechWindows + buildWordSyncedAss + buildAutoSfxCuesForCuts',
+    name: 'Captions timed to every word',
+    tech: 'Sound effects on every cut',
     detail:
-      'Aligns transcript words to speech windows, generates word-synced ASS subtitle tracks across 4 creator styles, and schedules procedural WHOOSH/POP/RISER/BOOM/CHIME/GLITCH cues.',
+      'Captions pop up in time with each spoken word, in one of four creator-ready styles. Sound effects such as whooshes, pops, risers and booms are added on cuts to keep viewers watching.',
   },
   {
     step: '05',
-    name: 'Compliance Evaluation',
-    tech: 'evaluateClipCompliance()',
+    name: 'Brand rules',
+    tech: 'Required topics, banned words, no logos',
     detail:
-      'Scores clips 0–100 against required campaign topics, banned keywords, generic clickbait filters, and zero-logo rules. Failed clips are marked DISQUALIFIED and blocked from publishing.',
+      'Every clip gets a score out of 100 based on your campaign rules: topics it must mention, words it must avoid, no clickbait captions, and no added logos. Clips that break a rule are blocked from posting.',
   },
   {
     step: '06',
-    name: 'Human Approval Gate',
-    tech: 'POST /api/v1/clips/:clipId/decision',
+    name: 'Approval before posting',
+    tech: 'A person signs off on every clip',
     detail:
-      'Compliant clips default to AWAITING_APPROVAL. Workspace reviewers inspect captions, logs, and compliance reports in the Review Studio before approving or rejecting.',
+      'Clips wait in your Approval Queue until someone on your team checks the captions and the brand-check result, then approves or rejects them.',
   },
   {
     step: '07',
-    name: 'Social Distribution',
-    tech: 'CreatorRouteRule + AES-256-GCM Token Vault',
+    name: 'Posting rules',
+    tech: 'YouTube Shorts, TikTok, Instagram Reels, Facebook Reels and X',
     detail:
-      'Routes approved clips to linked Instagram Reels, TikTok, YouTube Shorts, and X accounts. Auto-publishing is strictly opt-in per social account.',
+      "Choose which accounts each creator's approved clips go to. Account connections are encrypted, and automatic posting stays off until you turn it on for each account.",
   },
   {
     step: '08',
-    name: 'Publishing Results',
-    tech: 'PublishPost (Idempotent Delivery)',
+    name: 'Clip history',
+    tech: 'See where every clip went live',
     detail:
-      'Every post carries a unique key, so retries never upload the same clip twice, and each post shows exactly where and when it went live.',
+      'Every post is tracked so the same clip is never uploaded twice, and each one shows exactly where and when it went live.',
   },
 ];
 
@@ -72,14 +72,14 @@ export default function ProductPage() {
       <main className="mx-auto max-w-[1100px] px-4 py-16 sm:px-6 space-y-14">
         <div className="max-w-2xl space-y-3">
           <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-            System Architecture
+            How it works
           </div>
           <h1 className="font-display text-4xl sm:text-5xl font-semibold tracking-tight">
-            How Clip Network turns live streams into governed distribution.
+            How Clip Network turns your streams into ready-to-post clips.
           </h1>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Every stage is persisted in your tenant-isolated workspace database, audited, and
-            accessible via both the web studio and REST API.
+            From picking the moment to posting it, every step happens in your own private workspace,
+            and your team can see what happened to each clip.
           </p>
         </div>
 
@@ -87,7 +87,7 @@ export default function ProductPage() {
           {PIPELINE_STAGES.map((stage) => (
             <div key={stage.step} className="grid gap-4 py-7 md:grid-cols-12">
               <div className="md:col-span-4 space-y-1">
-                <div className="font-mono text-xs text-primary">STAGE {stage.step}</div>
+                <div className="font-mono text-xs text-primary">STEP {stage.step}</div>
                 <h2 className="font-display text-xl font-semibold">{stage.name}</h2>
               </div>
               <div className="md:col-span-8 space-y-2">
@@ -100,9 +100,9 @@ export default function ProductPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-card p-6">
           <div>
-            <h3 className="font-display text-lg font-semibold">Ready to test the pipeline?</h3>
+            <h3 className="font-display text-lg font-semibold">Ready to make your first clip?</h3>
             <p className="text-xs text-muted-foreground mt-1">
-              Create a free workspace and run your first compliant clip in under two minutes.
+              Create a free workspace and make your first clip in a few minutes.
             </p>
           </div>
           <Button asChild>

@@ -62,12 +62,12 @@ export default function RegisterPage() {
       setError(
         typeof res.json.error === 'string'
           ? res.json.error
-          : 'Registration failed. Please check your inputs.',
+          : 'We couldn’t create your account. Check each field and try again.',
       );
       return;
     }
     await setSession(res.json.data);
-    notify('Workspace created. Complete onboarding to configure your first creator.', 'success');
+    notify('Your workspace is ready. Next, add your first creator.', 'success');
     router.push('/onboarding');
   }
 
@@ -82,14 +82,14 @@ export default function RegisterPage() {
         </Link>
 
         <div className="space-y-4 max-w-sm">
-          <div className="font-mono text-xs uppercase text-primary">Free Tier Included</div>
+          <div className="font-mono text-xs uppercase text-primary">Free plan included</div>
           <h2 className="font-display text-3xl font-semibold tracking-tight leading-tight">
-            Launch your multi-tenant clipping workspace in 60 seconds.
+            Set up your clipping workspace in 60 seconds.
           </h2>
           <ul className="space-y-2 text-xs text-muted-foreground">
-            <li className="flex items-center gap-2"><Check className="h-3.5 w-3.5 text-primary" /> 10 AI-aligned clips / month free</li>
-            <li className="flex items-center gap-2"><Check className="h-3.5 w-3.5 text-primary" /> Voice-synced captions &amp; procedural SFX</li>
-            <li className="flex items-center gap-2"><Check className="h-3.5 w-3.5 text-primary" /> Campaign compliance &amp; human approval gate</li>
+            <li className="flex items-center gap-2"><Check className="h-3.5 w-3.5 text-primary" /> 10 clips a month free</li>
+            <li className="flex items-center gap-2"><Check className="h-3.5 w-3.5 text-primary" /> Synced captions &amp; sound effects</li>
+            <li className="flex items-center gap-2"><Check className="h-3.5 w-3.5 text-primary" /> Brand-safety checks and approval before anything posts</li>
           </ul>
         </div>
 
@@ -135,7 +135,7 @@ export default function RegisterPage() {
                 <Label htmlFor="pw">Password</Label>
                 <Input id="pw" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
                 <div className="flex flex-wrap gap-3 pt-1 text-[11px] font-mono">
-                  <span className={hasMinLen ? 'text-primary' : 'text-muted-foreground'}>8+ chars</span>
+                  <span className={hasMinLen ? 'text-primary' : 'text-muted-foreground'}>8+ characters</span>
                   <span className={hasLetter ? 'text-primary' : 'text-muted-foreground'}>1 letter</span>
                   <span className={hasNumber ? 'text-primary' : 'text-muted-foreground'}>1 number</span>
                 </div>
@@ -165,6 +165,12 @@ export default function RegisterPage() {
               <Button type="submit" className="w-full" disabled={busy || !termsAccepted}>
                 {busy ? 'Creating workspace...' : 'Create Account'}
               </Button>
+              {!termsAccepted && (
+                <p className="text-center text-[11px] text-muted-foreground">
+                  Accept the terms to continue.
+                </p>
+              )}
+
             </fieldset>
           </form>
 

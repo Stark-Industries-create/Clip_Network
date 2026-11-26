@@ -1,0 +1,277 @@
+import type { PrismaClient } from '@prisma/client';
+import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS } from '../engines/editing/render-clip.js';
+import { rechargeClipQuota, refundClipQuota } from '../billing-period.js';
+
+/**
+ * The admin job dashboard. There is no separate job table: every piece of background work already lives
+ * on its own row (a recording being analyzed, a clip or a new version being rendered, a post going out),
+ * and the worker reads those rows. This module shows them as one list with a plain state and progress,
+ * and retries or cancels them with the same rules the app itself uses. Running work is never touched:
+ * a worker process cannot be stopped from here, so cancel only applies to work that has not started.
+ */
+
+export const JOB_KINDS = ['ANALYSIS', 'RENDER', 'VERSION', 'POST'] as const;
+export type JobKind = (typeof JOB_KINDS)[number];
+export const JOB_STATES = ['WAITING', 'RUNNING', 'RETRYING', 'FAILED', 'HELD', 'DONE', 'CANCELLED'] as const;
+export type JobState = (typeof JOB_STATES)[number];
+
+export interface AdminJob {
+  kind: JobKind;
+  id: string;
+  workspaceId: string;
+  workspaceName: string;
+  title: string;
+  state: JobState;
+  /** Where it is, in plain words. */
+  progress: string;
+  error: string | null;
+  attempts: number | null;
+  maxAttempts: number | null;
+  updatedAt: string;
+  canRetry: boolean;
+  canCancel: boolean;
+  /** Why retry or cancel is not offered, when the state alone does not say. */
+  note: string | null;
+}
+
+const PER_KIND = 100;
+const minutesSince = (date: Date, now: number) => Math.max(0, Math.round((now - date.getTime()) / 60_000));
+const at = (date: Date) => `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+
+export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; state?: JobState } = {}, now = Date.now()) {
+  const want = (kind: JobKind) => !filter.kind || filter.kind === kind;
+  const fresh = new Date(now - RENDER_LEASE_MS);
+  const [videos, clips, versions, posts] = await Promise.all([
+    want('ANALYSIS') ? prisma.channelVideo.findMany({
+      orderBy: { detectedAt: 'desc' }, take: PER_KIND,
+      select: {
+        id: true, workspaceId: true, title: true, detectionStatus: true, planHold: true, automationError: true,
+        analysisStartedAt: true, nextAutomationAttemptAt: true, detectedAt: true, workspace: { select: { name: true } },
+      },
+    }) : [],
+    want('RENDER') ? prisma.clipJob.findMany({
+      // Clips that went through the renderer; plain sandbox clips made complete never were jobs.
+      where: { OR: [{ automationSourceKey: { not: null } }, { executionStatus: { not: 'COMPLETED' } }, { renderAttempts: { gt: 0 } }] },
+      orderBy: { updatedAt: 'desc' }, take: PER_KIND,
+      select: {
+        id: true, workspaceId: true, title: true, executionStatus: true, renderAttempts: true, errorMessage: true,
+        automationSourceKey: true, updatedAt: true, workspace: { select: { name: true } },
+      },
+    }) : [],
+    want('VERSION') ? prisma.clipVersion.findMany({
+      where: { version: { gt: 1 } }, orderBy: { updatedAt: 'desc' }, take: PER_KIND,
+      select: {
+        id: true, workspaceId: true, version: true, renderStatus: true, renderAttempts: true, errorMessage: true, updatedAt: true,
+        clip: { select: { title: true } }, workspace: { select: { name: true } },
+      },
+    }) : [],
+    want('POST') ? prisma.publishPost.findMany({
+      // A post waiting for approval is waiting for a person, not for the system.
+      where: { status: { not: 'AWAITING_APPROVAL' } }, orderBy: { updatedAt: 'desc' }, take: PER_KIND,
+      select: {
+        id: true, workspaceId: true, platform: true, status: true, errorMessage: true, publishAttempts: true, scheduledFor: true,
+        externalPostId: true, updatedAt: true, clipJob: { select: { title: true } }, socialAccount: { select: { accountHandle: true } },
+        workspace: { select: { name: true } },
+      },
+    }) : [],
+  ]);
+
+  const jobs: AdminJob[] = [];
+  for (const v of videos) {
+    const leased = v.nextAutomationAttemptAt && v.nextAutomationAttemptAt.getTime() > now;
+    let state: JobState;
+    let progress: string;
+    if (v.detectionStatus === 'DETECTED' && v.analysisStartedAt && leased) {
+      state = 'RUNNING'; progress = `Finding moments (${minutesSince(v.analysisStartedAt, now)} min)`;
+    } else if (v.detectionStatus === 'DETECTED' && v.automationError && leased) {
+      state = 'RETRYING'; progress = `Tries again at ${at(v.nextAutomationAttemptAt!)}`;
+    } else if (v.detectionStatus === 'DETECTED') {
+      state = 'WAITING'; progress = 'Waiting for a free job slot';
+    } else if (v.detectionStatus === 'PROCESSING') {
+      state = 'RUNNING'; progress = 'Moments found; clips being made';
+    } else if (v.detectionStatus === 'SKIPPED' && v.planHold) {
+      state = 'HELD'; progress = 'Held by the plan; continues after an upgrade';
+    } else if (v.detectionStatus === 'SKIPPED' && v.automationError) {
+      state = 'FAILED'; progress = 'Stopped';
+    } else if (v.detectionStatus === 'SKIPPED') {
+      state = 'DONE'; progress = 'Checked; no clips made';
+    } else {
+      state = 'DONE'; progress = 'Clips made';
+    }
+    jobs.push({
+      kind: 'ANALYSIS', id: v.id, workspaceId: v.workspaceId, workspaceName: v.workspace.name, title: v.title, state, progress,
+      error: v.automationError, attempts: null, maxAttempts: null, updatedAt: (v.analysisStartedAt ?? v.detectedAt).toISOString(),
+      canRetry: state === 'FAILED' || state === 'RETRYING', canCancel: state === 'WAITING' || state === 'RETRYING',
+      note: state === 'HELD' ? 'Upgrade the plan or raise its limits to continue.' : null,
+    });
+  }
+  for (const c of clips) {
+    const status = c.executionStatus;
+    const state: JobState = status === 'PENDING' || status === 'QUEUED' ? 'WAITING'
+      : status === 'RUNNING' ? (c.updatedAt > fresh ? 'RUNNING' : 'RETRYING')
+        : status === 'FAILED' || status === 'TIMED_OUT' ? 'FAILED'
+          : status === 'CANCELLED' ? 'CANCELLED' : 'DONE';
+    const automatic = Boolean(c.automationSourceKey);
+    jobs.push({
+      kind: 'RENDER', id: c.id, workspaceId: c.workspaceId, workspaceName: c.workspace.name, title: c.title, state,
+      progress: state === 'RUNNING' ? `Rendering (try ${c.renderAttempts} of ${MAX_RENDER_ATTEMPTS})`
+        : state === 'RETRYING' ? 'Stopped responding; another try starts shortly'
+          : state === 'WAITING' ? 'Waiting for a free job slot' : state === 'DONE' ? 'Rendered' : state === 'CANCELLED' ? 'Cancelled' : 'Gave up',
+      error: c.errorMessage, attempts: c.renderAttempts, maxAttempts: MAX_RENDER_ATTEMPTS, updatedAt: c.updatedAt.toISOString(),
+      canRetry: automatic && (state === 'FAILED' || state === 'CANCELLED'), canCancel: state === 'WAITING',
+      note: !automatic && (state === 'FAILED' || state === 'CANCELLED') ? 'A clip made by hand is retried from its clip page.' : null,
+    });
+  }
+  for (const v of versions) {
+    const status = v.renderStatus;
+    const state: JobState = status === 'QUEUED' ? 'WAITING'
+      : status === 'RUNNING' ? (v.updatedAt > fresh ? 'RUNNING' : 'RETRYING')
+        : status === 'FAILED' ? 'FAILED' : status === 'CANCELLED' ? 'CANCELLED' : 'DONE';
+    jobs.push({
+      kind: 'VERSION', id: v.id, workspaceId: v.workspaceId, workspaceName: v.workspace.name, title: `${v.clip.title} (version ${v.version})`,
+      state,
+      progress: state === 'RUNNING' ? `Rendering (try ${v.renderAttempts} of ${MAX_RENDER_ATTEMPTS})`
+        : state === 'RETRYING' ? 'Stopped responding; another try starts shortly'
+          : state === 'WAITING' ? 'Waiting for a free job slot' : state === 'DONE' ? 'Rendered' : state === 'CANCELLED' ? 'Cancelled' : 'Gave up',
+      error: v.errorMessage, attempts: v.renderAttempts, maxAttempts: MAX_RENDER_ATTEMPTS, updatedAt: v.updatedAt.toISOString(),
+      canRetry: state === 'FAILED' || state === 'CANCELLED', canCancel: state === 'WAITING', note: null,
+    });
+  }
+  for (const p of posts) {
+    const status = p.status;
+    const state: JobState = status === 'SCHEDULED' ? 'WAITING'
+      : status === 'PUBLISHING' || status === 'SUBMITTED' ? 'RUNNING'
+        : status === 'FAILED' ? 'FAILED'
+          : status === 'CANCELLED' || status === 'BLOCKED' ? 'CANCELLED' : 'DONE';
+    jobs.push({
+      kind: 'POST', id: p.id, workspaceId: p.workspaceId, workspaceName: p.workspace.name,
+      title: `${p.clipJob.title} → ${p.socialAccount.accountHandle}`, state,
+      progress: status === 'SCHEDULED' ? (p.scheduledFor ? `Posts at ${at(p.scheduledFor)}` : 'Waiting to post')
+        : status === 'PUBLISHING' ? 'Uploading' : status === 'SUBMITTED' ? 'Platform is finishing the upload'
+          : state === 'DONE' ? (status === 'PUBLISHED_LIVE' ? 'Posted' : 'Posted (test account)')
+            : state === 'CANCELLED' ? (status === 'BLOCKED' ? 'Blocked' : 'Cancelled') : 'Did not go out',
+      error: p.errorMessage, attempts: p.publishAttempts, maxAttempts: null, updatedAt: p.updatedAt.toISOString(),
+      canRetry: state === 'FAILED', canCancel: (status === 'SCHEDULED' || status === 'FAILED') && !p.externalPostId, note: null,
+    });
+  }
+
+  const counts = Object.fromEntries(JOB_STATES.map((state) => [state, jobs.filter((job) => job.state === state).length])) as Record<JobState, number>;
+  const shown = jobs
+    .filter((job) => !filter.state || job.state === filter.state)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, 150);
+  return { jobs: shown, counts };
+}
+
+export type JobActionResult = { ok: true; workspaceId: string; detail: string } | { ok: false; status: number; error: string };
+
+const conflict = (error: string): JobActionResult => ({ ok: false, status: 409, error });
+const gone: JobActionResult = { ok: false, status: 404, error: 'That job no longer exists.' };
+
+/**
+ * Retry or cancel one job. Every change is a compare-and-set on the job's current state, so a job the
+ * worker picked up in the meantime is left alone and the admin gets a clear "it already moved on".
+ */
+export async function runJobAction(
+  prisma: PrismaClient,
+  kind: JobKind,
+  id: string,
+  action: 'retry' | 'cancel',
+  deps: { executePublishPost: (postId: string, workspaceId: string, userId?: string) => Promise<unknown>; adminUserId: string },
+): Promise<JobActionResult> {
+  const moved = 'It changed in the meantime. Refresh and try again.';
+  if (kind === 'ANALYSIS') {
+    const video = await prisma.channelVideo.findUnique({ where: { id }, select: { workspaceId: true } });
+    if (!video) return gone;
+    const now = new Date();
+    if (action === 'retry') {
+      // A failed recording, or one waiting to retry: run it again as soon as a slot is free.
+      const done = await prisma.channelVideo.updateMany({
+        where: { id, clipJobId: null, planHold: null, automationError: { not: null }, OR: [
+          { detectionStatus: 'SKIPPED' },
+          { detectionStatus: 'DETECTED', analysisStartedAt: null },
+        ] },
+        data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null, analysisStartedAt: null },
+      });
+      return done.count ? { ok: true, workspaceId: video.workspaceId, detail: 'Queued again' } : conflict(moved);
+    }
+    // Not while a worker holds it: a start time with a lease still in the future.
+    const done = await prisma.channelVideo.updateMany({
+      where: { id, detectionStatus: 'DETECTED', clipJobId: null, OR: [
+        { analysisStartedAt: null },
+        { nextAutomationAttemptAt: { lte: now } },
+        { nextAutomationAttemptAt: null },
+      ] },
+      data: { detectionStatus: 'SKIPPED', automationError: 'Stopped by support.', nextAutomationAttemptAt: null, analysisStartedAt: null },
+    });
+    return done.count ? { ok: true, workspaceId: video.workspaceId, detail: 'Stopped' } : conflict('It is running now and cannot be stopped.');
+  }
+
+  if (kind === 'RENDER') {
+    const clip = await prisma.clipJob.findUnique({ where: { id } });
+    if (!clip) return gone;
+    if (action === 'retry') {
+      if (!clip.automationSourceKey) return conflict('A clip made by hand is retried from its clip page.');
+      const result = await prisma.$transaction(async (tx) => {
+        const queued = await tx.clipJob.updateMany({
+          where: { id, executionStatus: { in: ['FAILED', 'TIMED_OUT', 'CANCELLED'] } },
+          data: { executionStatus: 'QUEUED', renderAttempts: 0, errorMessage: null },
+        });
+        if (!queued.count) return 'MOVED' as const;
+        // A clip that gave its monthly clip back takes one again; none left means no retry.
+        if (!await rechargeClipQuota(tx, clip)) throw new Error('QUOTA');
+        return 'OK' as const;
+      }).catch((error: unknown) => {
+        if (error instanceof Error && error.message === 'QUOTA') return 'QUOTA' as const;
+        throw error;
+      });
+      if (result === 'QUOTA') return { ok: false, status: 402, error: 'This workspace has used all its clips for the month.' };
+      return result === 'OK' ? { ok: true, workspaceId: clip.workspaceId, detail: 'Queued again' } : conflict(moved);
+    }
+    const result = await prisma.$transaction(async (tx) => {
+      const cancelled = await tx.clipJob.updateMany({
+        where: { id, executionStatus: { in: ['PENDING', 'QUEUED'] } },
+        data: { executionStatus: 'CANCELLED', approvalStatus: 'REJECTED', errorMessage: 'Cancelled by support.' },
+      });
+      if (!cancelled.count) return false;
+      if (!clip.outputMp4Path) await refundClipQuota(tx, clip);
+      await tx.publishPost.updateMany({
+        where: { clipJobId: id, status: { in: ['AWAITING_APPROVAL', 'FAILED'] } },
+        data: { status: 'BLOCKED', errorMessage: 'Cancelled by support.' },
+      });
+      return true;
+    });
+    return result ? { ok: true, workspaceId: clip.workspaceId, detail: 'Cancelled' } : conflict('It is running now and cannot be stopped.');
+  }
+
+  if (kind === 'VERSION') {
+    const version = await prisma.clipVersion.findUnique({ where: { id }, select: { workspaceId: true } });
+    if (!version) return gone;
+    const done = action === 'retry'
+      ? await prisma.clipVersion.updateMany({
+        where: { id, renderStatus: { in: ['FAILED', 'CANCELLED'] } },
+        data: { renderStatus: 'QUEUED', renderAttempts: 0, errorMessage: null },
+      })
+      : await prisma.clipVersion.updateMany({
+        where: { id, renderStatus: 'QUEUED' },
+        data: { renderStatus: 'CANCELLED', errorMessage: 'Cancelled by support.' },
+      });
+    return done.count
+      ? { ok: true, workspaceId: version.workspaceId, detail: action === 'retry' ? 'Queued again' : 'Cancelled' }
+      : conflict(action === 'cancel' ? 'It is running now and cannot be stopped.' : moved);
+  }
+
+  const post = await prisma.publishPost.findUnique({ where: { id }, select: { workspaceId: true, status: true } });
+  if (!post) return gone;
+  if (action === 'retry') {
+    if (post.status !== 'FAILED') return conflict(moved);
+    await deps.executePublishPost(id, post.workspaceId, deps.adminUserId);
+    const after = await prisma.publishPost.findUniqueOrThrow({ where: { id }, select: { status: true } });
+    return { ok: true, workspaceId: post.workspaceId, detail: after.status === 'FAILED' ? 'Tried again; it failed again' : 'Tried again' };
+  }
+  const done = await prisma.publishPost.updateMany({
+    where: { id, status: { in: ['SCHEDULED', 'FAILED'] }, externalPostId: null },
+    data: { status: 'CANCELLED', errorMessage: null },
+  });
+  return done.count ? { ok: true, workspaceId: post.workspaceId, detail: 'Cancelled' } : conflict('It already went out or is going out now.');
+}

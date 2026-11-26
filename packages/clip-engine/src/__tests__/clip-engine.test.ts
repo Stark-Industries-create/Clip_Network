@@ -27,7 +27,10 @@ describe('@clip-network/clip-engine', () => {
     const sfxCues = buildAutoSfxCuesForCuts([4.5, 6.2, 8.0]);
     const graph = buildSfxMixFilterGraph({ cues: sfxCues });
     expect(graph.appliedCueCount).toBe(sfxCues.length);
-    expect(graph.filterParts.join(';')).toContain('loudnorm=I=-14:TP=-1.5:LRA=11[aout]');
+    expect(graph.filterParts.join(';')).toContain('loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]');
+    // Without SFX the dialogue still gets a fixed format before loudnorm (FFmpeg 5.1 truncates otherwise).
+    const plain = buildSfxMixFilterGraph({ cues: [] }).filterParts.join(';');
+    expect(plain).toMatch(/^\[ac\]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,loudnorm=/);
   });
 
   it('enforces creator campaign requirements and disqualifies logos or low-value clickbait', () => {

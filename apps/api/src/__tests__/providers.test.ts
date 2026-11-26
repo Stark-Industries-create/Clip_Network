@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getHostedTranscriptionConfig, parseVerboseTranscription, transcribeWithApi } from '../integrations/hosted-transcription.js';
 import { formatTranscriptLines, getHighlightLlmConfig, parseLlmPicks, rankWithLlm } from '../integrations/llm-highlights.js';
 import { assertProductionConfig } from '../production-config.js';
-import { CAPTION_WAIT_MS, picksToHighlights, shouldWaitForCaptions, snapToSentences } from '../services/recording-analysis.js';
+import { CAPTION_WAIT_MS, picksToHighlights, shouldWaitForCaptions, snapToSentences } from '../engines/editing/recording-analysis.js';
 
 afterEach(() => vi.restoreAllMocks());
 

@@ -5,7 +5,7 @@ import { buildTenantClipObjectKey, createPresignedS3Url } from '../integrations/
 import { renderBrandedEmail } from '../integrations/email.js';
 import { parseYouTubeAtomLatestVideo } from '../integrations/scheduler.js';
 import { getUtcBillingMonthStart, isBillingPeriodExpired } from '../billing-period.js';
-import { placeSpeechPhrase, readSpeechIntervals } from '../services/speech-timing.js';
+import { placeSpeechPhrase, readSpeechIntervals } from '../engines/editing/speech-timing.js';
 
 describe('Production Security & External Integration Adapters', () => {
   it('ends a caption with its spoken words when the next phrase follows a long pause', () => {
@@ -84,6 +84,18 @@ describe('Production Security & External Integration Adapters', () => {
     expect(email.html).toContain('CLIP NETWORK');
     expect(email.html).toContain('https://app.clipnetwork.io/verify-email?token=abc');
     expect(email.text).toContain('Verify your Clip Network email address');
+  });
+
+  it('4b. Branded email escapes user-supplied names in HTML but keeps plain text readable', () => {
+    const email = renderBrandedEmail('WORKSPACE_INVITE', {
+      recipientName: '<a href="https://evil.test">Click</a>',
+      workspaceName: 'Tom & Jerry',
+      actionUrl: 'https://app.example.test/invite?token=abc',
+    });
+    expect(email.html).not.toContain('<a href="https://evil.test">');
+    expect(email.html).toContain('&lt;a href=&quot;https://evil.test&quot;&gt;');
+    expect(email.html).toContain('Tom &amp; Jerry');
+    expect(email.text).toContain('Tom & Jerry');
   });
 
   it('5. YouTube Atom RSS parser extracts latest uploaded video metadata', () => {

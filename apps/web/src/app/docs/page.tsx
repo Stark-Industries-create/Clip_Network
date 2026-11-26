@@ -14,11 +14,12 @@ export default function DocsPage() {
           <div className="font-mono uppercase text-muted-foreground mb-3">Documentation</div>
           {[
             ['#getting-started', 'Getting Started'],
-            ['#compliance', 'Campaign Compliance'],
-            ['#approval', 'Human Approval Gate'],
-            ['#api-reference', 'REST API Reference'],
-            ['#billing', 'Quotas & Webhooks'],
+            ['#brand-rules', 'Brand Rules'],
+            ['#approval', 'Approval Before Posting'],
+            ['#posting-rules', 'Posting Rules & Clip History'],
+            ['#billing', 'Plans & Clip Limits'],
             ['#privacy', 'Security & Privacy'],
+            ['#api-reference', 'For Developers: API'],
           ].map(([href, label]) => (
             <a key={href} href={href} className="block py-1 text-muted-foreground hover:text-foreground">
               {label}
@@ -28,45 +29,98 @@ export default function DocsPage() {
 
         <article className="lg:col-span-9 space-y-12 text-sm leading-relaxed">
           <section id="getting-started" className="space-y-3">
-            <h1 className="font-display text-3xl font-semibold">Clip Network Documentation</h1>
+            <h1 className="font-display text-3xl font-semibold">Clip Network Help Guide</h1>
             <p className="text-muted-foreground">
-              Clip Network is a multi-tenant creator-content distribution platform. All workspace
-              data—creators, social accounts, routing rules, clips, publish posts, and API keys—is
-              strictly scoped by <code className="font-mono text-foreground">workspaceId</code>.
+              Clip Network turns Twitch, YouTube and Kick streams into short vertical clips with
+              captions and sound effects, then posts the ones you approve to YouTube Shorts, TikTok,
+              Instagram Reels, Facebook Reels and X. Everything you add stays private to your
+              workspace and your team.
             </p>
             <ol className="list-decimal pl-5 space-y-1.5 text-muted-foreground">
-              <li>Create an account at <Link href="/register" className="text-primary hover:underline">/register</Link> and complete onboarding.</li>
-              <li>Tag a Twitch, YouTube, or Kick creator under <code className="font-mono text-foreground">/creators</code> with campaign rules.</li>
-              <li>Link one or more social accounts under <code className="font-mono text-foreground">/social-accounts</code> and create a route under <code className="font-mono text-foreground">/routes</code>.</li>
-              <li>Ingest a stream clip at <code className="font-mono text-foreground">/clips/new</code>, review it at <code className="font-mono text-foreground">/clips/[id]</code>, and approve for publishing.</li>
+              <li>
+                Create an account on the{' '}
+                <Link href="/register" className="text-primary hover:underline">sign-up page</Link> and
+                follow the setup steps.
+              </li>
+              <li>
+                Add a Twitch, YouTube or Kick creator on the <span className="text-foreground">Creators</span>{' '}
+                page and set their brand rules.
+              </li>
+              <li>
+                Connect your social accounts on the <span className="text-foreground">Social Accounts</span>{' '}
+                page, then choose where each creator&apos;s clips go on the{' '}
+                <span className="text-foreground">Posting Rules</span> page.
+              </li>
+              <li>
+                Make a clip from <span className="text-foreground">New Clip</span>, check it, and approve it
+                for posting.
+              </li>
             </ol>
           </section>
 
-          <section id="compliance" className="space-y-3 border-t border-border pt-8">
-            <h2 className="font-display text-xl font-semibold">Campaign Compliance Scoring</h2>
+          <section id="brand-rules" className="space-y-3 border-t border-border pt-8">
+            <h2 className="font-display text-xl font-semibold">Brand Rules</h2>
             <p className="text-muted-foreground">
-              Every ingested clip is evaluated by <code className="font-mono text-foreground">evaluateClipCompliance()</code>.
-              Clips start at 100 points and are penalized for missing required topics (-50), added
-              logos when <code className="font-mono text-foreground">disallowLogos</code> is enabled (-60),
-              generic clickbait phrasing (-35), or banned keywords (-30 each). A clip passes only
-              with 0 disqualifiers and score &gt;= 70.
+              Every clip is checked against the rules you set for its creator or campaign and given a
+              score out of 100. A clip fails if it doesn&apos;t mention any of your required topics, uses
+              a banned word, has a clickbait-style caption, or adds a logo when logos are not allowed.
+              Clips that fail are blocked from posting, and the clip&apos;s page tells you exactly which
+              rule it broke so you can fix it.
             </p>
           </section>
 
           <section id="approval" className="space-y-3 border-t border-border pt-8">
-            <h2 className="font-display text-xl font-semibold">Human Approval Gate</h2>
+            <h2 className="font-display text-xl font-semibold">Approval Before Posting</h2>
             <p className="text-muted-foreground">
-              By default, <code className="font-mono text-foreground">autoPublishApproved</code> is{' '}
-              <code className="font-mono text-foreground">false</code> on every linked social
-              account. Compliant clips remain in <code className="font-mono text-foreground">AWAITING_APPROVAL</code>{' '}
-              until approved by a workspace Member, Admin, or Owner.
+              Automatic posting is off for every social account you connect. Clips that pass your brand
+              rules wait in the <span className="text-foreground">Approval Queue</span> until an Owner,
+              Admin or Member of your team approves or rejects them. You can turn on automatic posting
+              for an account later if you want approved clips to go out without a manual step.
+            </p>
+          </section>
+
+          <section id="posting-rules" className="space-y-3 border-t border-border pt-8">
+            <h2 className="font-display text-xl font-semibold">Posting Rules &amp; Clip History</h2>
+            <p className="text-muted-foreground">
+              Posting rules decide which connected accounts each creator&apos;s clips are sent to.{' '}
+              <span className="text-foreground">Clip History</span> shows every clip with its status and
+              brand-check score, and each post shows where and when it went live. A clip is never
+              uploaded twice to the same account, even if a post has to be retried.
+            </p>
+          </section>
+
+          <section id="billing" className="space-y-3 border-t border-border pt-8">
+            <h2 className="font-display text-xl font-semibold">Plans &amp; Clip Limits</h2>
+            <p className="text-muted-foreground">
+              Each plan includes a set number of clips per month. When you reach your limit, you
+              can&apos;t make new clips until your next billing period starts or you upgrade on the{' '}
+              <Link href="/pricing" className="text-primary hover:underline">pricing page</Link>.
+              Payments are handled securely by Stripe, and your plan changes only after the payment is
+              confirmed.
+            </p>
+          </section>
+
+          <section id="privacy" className="space-y-3 border-t border-border pt-8">
+            <h2 id="terms" className="font-display text-xl font-semibold">Security, Privacy &amp; Terms</h2>
+            <p className="text-muted-foreground">
+              Your password is never stored in readable form. When you connect a social account you sign
+              in on that platform, so we never see that password, and the connection is stored encrypted
+              and never shown in your browser. Team roles (Owner, Admin, Member and Viewer) control who
+              can change settings and who can approve clips. See our{' '}
+              <Link href="/privacy" className="text-primary hover:underline">Privacy Policy</Link> and{' '}
+              <Link href="/terms" className="text-primary hover:underline">Terms of Service</Link> for
+              details.
             </p>
           </section>
 
           <section id="api-reference" className="space-y-3 border-t border-border pt-8">
+            <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+              For developers
+            </div>
             <h2 className="font-display text-xl font-semibold">REST API Reference</h2>
             <p className="text-muted-foreground">
-              Authenticate programmatic requests with a workspace API key generated at{' '}
+              You don&apos;t need this section to use Clip Network. It is for teams who want to send
+              clips from their own tools. Authenticate requests with a workspace API key created at{' '}
               <code className="font-mono text-foreground">/settings/api-keys</code> using the{' '}
               <code className="font-mono text-foreground">X-Api-Key</code> header.
             </p>
@@ -86,25 +140,9 @@ export default function DocsPage() {
     "enableSfx": true
   }'`}
             </pre>
-          </section>
-
-          <section id="billing" className="space-y-3 border-t border-border pt-8">
-            <h2 className="font-display text-xl font-semibold">Quotas &amp; Billing Webhooks</h2>
             <p className="text-muted-foreground">
-              When <code className="font-mono text-foreground">clipsUsedThisPeriod &gt;= monthlyClipLimit</code>,
-              the API returns HTTP <code className="font-mono text-foreground">402 QUOTA_EXCEEDED</code>.
-              Plan upgrades are activated exclusively via <code className="font-mono text-foreground">POST /api/v1/billing/webhook</code>{' '}
-              verified with <code className="font-mono text-foreground">x-billing-signature</code> (HMAC-SHA256).
-            </p>
-          </section>
-
-          <section id="privacy" className="space-y-3 border-t border-border pt-8">
-            <h2 id="terms" className="font-display text-xl font-semibold">Security, Privacy &amp; Terms</h2>
-            <p className="text-muted-foreground">
-              Passwords are salted and hashed with <code className="font-mono text-foreground">scrypt</code>.
-              Session tokens and API keys are stored only as <code className="font-mono text-foreground">SHA-256</code>{' '}
-              hashes. Third-party OAuth tokens are encrypted at rest with{' '}
-              <code className="font-mono text-foreground">AES-256-GCM</code> and never returned to browser clients.
+              When the workspace has used its monthly clip limit, this request returns HTTP{' '}
+              <code className="font-mono text-foreground">402 QUOTA_EXCEEDED</code>.
             </p>
           </section>
         </article>

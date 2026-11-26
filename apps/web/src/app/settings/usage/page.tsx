@@ -32,27 +32,27 @@ export default function SettingsUsagePage() {
   const currentPlan = plans.find((p) => p.id === workspace?.planTier);
   const meters = [
     {
-      label: 'Monthly Clips',
+      label: 'Clips this month',
       used: workspace?.clipsUsedThisPeriod ?? 0,
       limit: workspace?.monthlyClipLimit ?? 10,
     },
     {
-      label: 'Recording Analysis (hours)',
+      label: 'Stream hours analysed',
       used: counts.analysisHours,
       limit: counts.analysisLimit || 1,
     },
     {
-      label: 'Tagged Creators',
+      label: 'Creators',
       used: counts.creators,
       limit: currentPlan?.maxCreators ?? 2,
     },
     {
-      label: 'Linked Social Accounts',
+      label: 'Connected social accounts',
       used: counts.accounts,
       limit: currentPlan?.maxSocialAccounts ?? 2,
     },
     {
-      label: 'Active API Keys',
+      label: 'Active developer keys',
       used: counts.keys,
       limit: currentPlan?.apiKeysAllowed ?? 1,
     },
@@ -60,8 +60,8 @@ export default function SettingsUsagePage() {
 
   return (
     <AppShell
-      title="Usage & Quotas"
-      subtitle="Server-enforced entitlements for your current billing period."
+      title="Usage"
+      subtitle="What you've used this month."
       breadcrumb="SETTINGS / USAGE"
       actions={
         <Button size="sm" asChild>

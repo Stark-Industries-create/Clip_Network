@@ -51,7 +51,7 @@ export function registerInstagramRoutes(app: FastifyInstance, prisma: PrismaClie
     if (!ctx) return;
     if (ctx.authMethod !== 'SESSION') return reply.code(403).send({ success: false, error: 'Sign in to connect Instagram.' });
     const config = getConfig(ctx.workspaceId);
-    if (!config) return reply.code(503).send({ success: false, error: 'Live Instagram connection is unavailable in this workspace.' });
+    if (!config) return reply.code(503).send({ success: false, error: 'Instagram isn\'t available yet. You can connect it later in Social Accounts.' });
 
     const workspace = await prisma.workspace.findUniqueOrThrow({ where: { id: ctx.workspaceId } });
     const limit = SAAS_PLANS[workspace.planTier as PlanTier]?.maxSocialAccounts ?? SAAS_PLANS.FREE.maxSocialAccounts;
@@ -100,7 +100,7 @@ export function registerInstagramRoutes(app: FastifyInstance, prisma: PrismaClie
     if (!ctx) return;
     if (ctx.authMethod !== 'SESSION') return reply.code(403).send({ success: false, error: 'Sign in to connect Instagram.' });
     const config = getConfig(ctx.workspaceId);
-    if (!config) return reply.code(503).send({ success: false, error: 'Live Instagram connection is unavailable in this workspace.' });
+    if (!config) return reply.code(503).send({ success: false, error: 'Instagram isn\'t available yet. You can connect it later in Social Accounts.' });
     const { state } = (request.body ?? {}) as { state?: unknown };
     if (typeof state !== 'string' || !/^[\w-]{40,64}$/.test(state)) {
       return reply.code(400).send({ success: false, error: 'Invalid Instagram authorization.' });

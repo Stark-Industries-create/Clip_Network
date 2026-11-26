@@ -7,11 +7,16 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
 import { PlatformIcon, ProfilePhoto } from '@/components/ui/profile-photo';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type Creator } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+
+const PLATFORM_LABELS: Record<string, string> = { ALL: 'All', TWITCH: 'Twitch', YOUTUBE: 'YouTube', KICK: 'Kick' };
+const HANDLE_PATTERN = /^@?[A-Za-z0-9_.-]{2,60}$/;
+const HANDLE_HINT = 'Use the channel name from its URL — letters, numbers, _ . - only.';
 
 export default function CreatorsPage() {
   const { token, notify } = useAuth();
@@ -20,6 +25,9 @@ export default function CreatorsPage() {
   const [platformFilter, setPlatformFilter] = useState('ALL');
   const [showAdd, setShowAdd] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const [handleError, setHandleError] = useState<string | null>(null);
 
   const [handle, setHandle] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -33,6 +41,7 @@ export default function CreatorsPage() {
     if (!token) return;
     const res = await apiRequest<Creator[]>('/api/v1/creators', { token });
     if (res.ok && res.json.data) setCreators(res.json.data);
+    setLoadState(res.ok && res.json.data ? 'ready' : 'error');
   }, [token]);
 
   useEffect(() => {
@@ -41,21 +50,27 @@ export default function CreatorsPage() {
 
   async function onCreate(e: React.FormEvent) {
     e.preventDefault();
-    if (!token) return;
+    if (!token || busy) return;
+    if (!HANDLE_PATTERN.test(handle.trim())) {
+      setHandleError(HANDLE_HINT);
+      return;
+    }
+    setHandleError(null);
+    const cleanHandle = handle.trim().replace(/^@/, '');
     setBusy(true);
     const res = await apiRequest('/api/v1/creators', {
       method: 'POST',
       token,
       body: {
-        handle: handle.trim(),
+        handle: cleanHandle,
         displayName: displayName.trim(),
         platform,
         channelUrl: channelUrl.trim() || {
-          TWITCH: `https://www.twitch.tv/${encodeURIComponent(handle.trim().replace(/^@/, ''))}`,
-          YOUTUBE: `https://www.youtube.com/@${encodeURIComponent(handle.trim().replace(/^@/, ''))}/streams`,
-          KICK: `https://kick.com/${encodeURIComponent(handle.trim().replace(/^@/, ''))}`,
+          TWITCH: `https://www.twitch.tv/${encodeURIComponent(cleanHandle)}`,
+          YOUTUBE: `https://www.youtube.com/@${encodeURIComponent(cleanHandle)}/streams`,
+          KICK: `https://kick.com/${encodeURIComponent(cleanHandle)}`,
         }[platform],
-        tags: [handle.trim()],
+        tags: [cleanHandle],
         requiredTopics: requiredTopics.split(',').map((s) => s.trim()).filter(Boolean),
         bannedKeywords: bannedKeywords.split(',').map((s) => s.trim()).filter(Boolean),
         disallowLogos: true,
@@ -77,14 +92,31 @@ export default function CreatorsPage() {
   }
 
   async function retryChannel(creatorId: string) {
-    if (!token) return;
+    if (!token || retrying) return;
+    setRetrying(creatorId);
     const res = await apiRequest<{ unavailableChannels: string[]; detectedVideos: unknown[] }>('/api/v1/monitor/scan', {
       method: 'POST', token, body: { creatorId },
     });
     await load();
-    if (!res.ok || !res.json.data) notify('Could not check the channel. Retry.', 'error');
+    setRetrying(null);
+    if (!res.ok || !res.json.data) notify(typeof res.json.error === 'string' ? res.json.error : 'Could not check the channel. Try again.', 'error');
     else if (res.json.data.unavailableChannels.length) notify('The channel could not be read. Open it to fix its URL.', 'error');
     else notify(`Channel checked: ${res.json.data.detectedVideos.length} new recording(s).`, 'success');
+  }
+
+  /** Turns the whole automatic pipeline for one creator on or off: channel checks, clipping and auto-posting. */
+  async function toggleMonitoring(creator: Creator, enabled: boolean) {
+    if (!token) return;
+    setCreators((list) => list.map((c) => (c.id === creator.id ? { ...c, autoMonitorEnabled: enabled } : c)));
+    const res = await apiRequest(`/api/v1/creators/${creator.id}`, { method: 'PATCH', token, body: { autoMonitorEnabled: enabled } });
+    if (res.ok) {
+      notify(enabled
+        ? `${creator.displayName}: watching the channel and clipping new videos.`
+        : `${creator.displayName}: paused. No channel checks, clipping or auto-posting until you turn it back on.`, 'info');
+    } else {
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change automatic clipping.', 'error');
+    }
+    await load();
   }
 
   const filtered = creators.filter((c) => {
@@ -98,7 +130,7 @@ export default function CreatorsPage() {
   return (
     <AppShell
       title="Creators"
-      subtitle="Manage Twitch, YouTube, and Kick source channels with campaign rules."
+      subtitle="The Twitch, YouTube and Kick channels we make clips from, and the rules for each."
       breadcrumb="DISTRIBUTION / CREATORS"
       actions={
         <Button size="sm" onClick={() => setShowAdd((s) => !s)}>
@@ -113,8 +145,17 @@ export default function CreatorsPage() {
             className="rounded-lg border border-border bg-card p-5 grid gap-4 md:grid-cols-2"
           >
             <div className="space-y-1">
-              <Label>Handle</Label>
-              <Input required placeholder="lacy" value={handle} onChange={(e) => setHandle(e.target.value)} />
+              <Label htmlFor="creator-handle">Channel name</Label>
+              <Input
+                id="creator-handle"
+                required
+                placeholder="lacy"
+                value={handle}
+                aria-invalid={handleError ? true : undefined}
+                aria-describedby={handleError ? 'creator-handle-error' : undefined}
+                onChange={(e) => { setHandle(e.target.value); if (handleError) setHandleError(null); }}
+              />
+              {handleError && <p id="creator-handle-error" className="text-xs text-destructive">{handleError}</p>}
             </div>
             <div className="space-y-1">
               <Label>Display Name</Label>
@@ -127,9 +168,9 @@ export default function CreatorsPage() {
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value as 'TWITCH' | 'YOUTUBE' | 'KICK')}
               >
-                <option value="TWITCH">TWITCH</option>
-                <option value="YOUTUBE">YOUTUBE</option>
-                <option value="KICK">KICK</option>
+                <option value="TWITCH">Twitch</option>
+                <option value="YOUTUBE">YouTube</option>
+                <option value="KICK">Kick</option>
               </select>
             </div>
             <div className="space-y-1">
@@ -161,7 +202,7 @@ export default function CreatorsPage() {
             </div>
             <div className="md:col-span-2 flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => setShowAdd(false)}>Cancel</Button>
-              <Button type="submit" disabled={busy}>{busy ? 'Saving...' : 'Tag Creator'}</Button>
+              <Button type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add creator'}</Button>
             </div>
           </form>
         )}
@@ -187,7 +228,7 @@ export default function CreatorsPage() {
                 onClick={() => setPlatformFilter(p)}
                 className="text-xs h-8"
               >
-                {p}
+                {PLATFORM_LABELS[p]}
               </Button>
             ))}
           </div>
@@ -195,24 +236,32 @@ export default function CreatorsPage() {
 
         {/* Data Table */}
         <div className="overflow-x-auto rounded-lg border border-border bg-card">
-          {filtered.length === 0 ? (
+          {loadState === 'error' && (
+            <div role="alert" className="flex items-center gap-3 p-4 text-sm">
+              <span>Could not load your creators.</span>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+            </div>
+          )}
+          {filtered.length === 0 ? loadState === 'loading' ? (
+            <p role="status" className="p-10 text-center text-sm text-muted-foreground">Loading creators…</p>
+          ) : loadState === 'ready' && (
             <div className="p-10 text-center space-y-2">
-              <p className="text-sm font-medium">No creators match your filter</p>
+              <p className="text-sm font-medium">{creators.length ? 'No creators match your filter' : 'No creators yet'}</p>
               <p className="text-xs text-muted-foreground">
-                Add a Twitch, YouTube, or Kick creator to define campaign rules and ingest clips.
+                Add a Twitch, YouTube, or Kick creator to start making clips from their streams.
               </p>
               <Button size="sm" onClick={() => setShowAdd(true)}>Add Creator</Button>
             </div>
           ) : (
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-border font-mono text-muted-foreground">
+              <thead className="border-b border-border text-muted-foreground">
                 <tr>
                   <th className="p-3.5">Creator</th>
                   <th className="p-3.5">Platform</th>
                   <th className="p-3.5">Required Topics</th>
                   <th className="p-3.5">Banned Keywords</th>
                   <th className="p-3.5">Defaults</th>
-                  <th className="p-3.5">Status</th>
+                  <th className="p-3.5">Auto clipping</th>
                   <th className="p-3.5 text-right">Details</th>
                 </tr>
               </thead>
@@ -229,29 +278,38 @@ export default function CreatorsPage() {
                       </div>
                     </td>
                     <td className="p-3.5">
-                      <Badge variant="outline" className="gap-1"><PlatformIcon platform={c.platform} />{humanize(c.platform)}</Badge>
+                      <Badge variant="outline" className="gap-1"><PlatformIcon platform={c.platform} />{PLATFORM_LABELS[c.platform] ?? humanize(c.platform)}</Badge>
                     </td>
                     <td className="p-3.5 text-muted-foreground">{c.requiredTopics.join(', ') || 'Any'}</td>
                     <td className="p-3.5 text-muted-foreground">{c.bannedKeywords.join(', ') || 'None'}</td>
-                    <td className="p-3.5 font-mono text-[11px] text-muted-foreground">
-                      {humanize(c.defaultCaptionStyle)} • {c.enableSfx ? 'SFX ON' : 'SFX OFF'}
+                    <td className="p-3.5 text-[11px] text-muted-foreground">
+                      {humanize(c.defaultCaptionStyle)} • {c.enableSfx ? 'Sound effects on' : 'Sound effects off'}
                     </td>
                     <td className="p-3.5">
-                      {c.sourceAccessError ? (
-                        <div className="flex items-center gap-2">
-                          <span className="text-destructive" title={c.sourceAccessError}>Channel check failed</span>
-                          <Button size="sm" variant="outline" className="h-7" onClick={() => void retryChannel(c.id)}>Retry</Button>
-                        </div>
-                      ) : !c.autoMonitorEnabled ? (
-                        <span className="text-muted-foreground">Paused</span>
-                      ) : (
-                        <span className="text-muted-foreground">{c.lastPolledAt ? 'Monitoring' : 'Waiting for first check'}</span>
-                      )}
+                      <div className="flex items-center gap-2.5">
+                        <Switch
+                          checked={c.autoMonitorEnabled}
+                          aria-label={`Automatic clipping for ${c.displayName}`}
+                          onCheckedChange={(v) => void toggleMonitoring(c, v)}
+                        />
+                        {!c.autoMonitorEnabled ? (
+                          <span className="text-muted-foreground">Paused</span>
+                        ) : c.sourceAccessError ? (
+                          <span className="flex items-center gap-2">
+                            <span className="text-destructive" title={c.sourceAccessError}>Channel check failed</span>
+                            <Button size="sm" variant="outline" className="h-7" disabled={retrying !== null} onClick={() => void retryChannel(c.id)}>
+                              {retrying === c.id ? 'Checking…' : 'Retry'}
+                            </Button>
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">{c.lastPolledAt ? 'On' : 'On, first check soon'}</span>
+                        )}
+                      </div>
                     </td>
                     <td className="p-3.5 text-right">
                       <Button size="sm" variant="ghost" asChild>
                         <Link href={`/creators/${c.id}`}>
-                          Inspect <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+                          Open <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
                         </Link>
                       </Button>
                     </td>

@@ -1,0 +1,762 @@
+# Clip Network build plan (handoff document)
+
+This file is the working task list for building the platform described in
+[ARCHITECTURE.md](ARCHITECTURE.md). It is written so that any engineer or AI agent can pick up the next
+unchecked task without the conversation that produced it. Update the checkboxes and the "Current state"
+section in the same commit as the work.
+
+## How to work in this repository
+
+- **Web app look and workflow:** [FRONTEND_REFERENCE.md](FRONTEND_REFERENCE.md) (premium patterns, our theme
+  tokens, navigation, core workflow, next UI steps). Read it before changing `apps/web`.
+- **Read first:** [ARCHITECTURE.md](ARCHITECTURE.md) (design, three engines, target data model),
+  [../STATUS.md](../STATUS.md) (what runs today), [../PRODUCTION_DEPLOYMENT_GUIDE.md](../PRODUCTION_DEPLOYMENT_GUIDE.md).
+- **Tooling:** pnpm via Corepack (`corepack pnpm …`; plain `pnpm` may not be on PATH on Windows).
+  - Build everything: `corepack pnpm -r run build`
+  - Typecheck: `corepack pnpm -r run typecheck`
+  - Tests: `corepack pnpm -r run test` (API tests use throwaway SQLite files under `apps/api/data/`)
+  - One API test file: `cd apps/api && corepack pnpm exec vitest run src/__tests__/<file>.test.ts`
+- **Database schema:** edit `apps/api/prisma/schema.postgresql.prisma`, then copy it to
+  `schema.prisma` changing only `provider = "postgresql"` to `provider = "sqlite"` (CI fails on any other
+  difference). Generate the migration without a database:
+  `cd apps/api && node node_modules/prisma/build/index.js migrate diff --from-schema-datamodel <old copy> --to-schema-datamodel prisma/schema.postgresql.prisma --script > prisma/migrations/<timestamp>_<name>/migration.sql`
+  then `node node_modules/prisma/build/index.js generate --schema=prisma/schema.prisma`.
+  Migrations must be additive (deploys roll back images, not schemas).
+- **Shared package:** `packages/shared` must be rebuilt (`corepack pnpm --filter @clip-network/shared build`)
+  before the API sees changes to it.
+- **Local end-to-end stack** (production images, MinIO instead of R2):
+  `docker compose -p clip-network-e2e -f docker-compose.prod.yml -f docker-compose.e2e.yml --env-file <env file> up -d --build`,
+  app at http://127.0.0.1:8080. The env file needs the variables listed at the top of `docker-compose.e2e.yml`.
+- **Conventions that are enforced in review:**
+  - User-facing text is plain English: no env var names, enum values, HTTP codes or words like
+    sandbox, worker, ingest, execution, pipeline, telemetry, webhook. API `error` strings are shown to
+    users verbatim. Zod default messages are already replaced globally (`packages/shared/src/index.ts`).
+  - Every workspace-owned query filters on `workspaceId`; return 404 (not 403) for other workspaces' IDs.
+  - Every mutation that matters writes `logAudit(...)`.
+  - Nothing pretends: features that need a provider show "not set up" and never fake a result.
+  - Web pages: loading state, error state with Retry, empty state, buttons disabled while busy.
+  - Do not commit secrets; `.env*` files are ignored.
+
+## How the clipping backend works (read before changing the pipeline)
+
+Three engines share one database; a separate worker process (`apps/api/src/worker.ts`,
+`services/worker-pool.ts`) does the heavy work, the API serves the web app. Queues: `analysis`, `render`,
+`publish`, `metrics`, `upkeep` (`WORKER_QUEUES`; empty = all).
+
+1. **Discovery** (upkeep, about every 60 s): each tagged creator's channel is listed with `yt-dlp`
+   (`engines/editing/recording-sources.ts`, `channel-monitor.ts`). New recordings become `ChannelVideo` rows.
+   On the first scan of a channel only the newest is queued; older ones are `SKIPPED` ("Not clipped" in the
+   UI, "Clip this recording" re-queues via `POST /monitor/videos/:id/clip`). Twitch listings carry no date:
+   it is read from the VOD thumbnail URL (`thumbnailEpoch`).
+2. **Analysis** (`engines/editing/source-automation.ts` then `recording-analysis.ts`): plan limits (longest
+   recording, analysis hours, clips per month) checked first. Transcript from platform captions when there
+   are any; otherwise audio in 2-minute windows through local whisper (`speech-timing.ts`, hosted ASR when
+   configured). Energy, chat and heatmap signals per 10-minute window. Candidates scored on hook,
+   entertainment, information, emotion, context, audience (model, when `HIGHLIGHT_LLM_*` is set) plus topic,
+   campaign and length; best 20-50 trimmed to pauses and saved as `ClipJob` + `Highlight` (score, category,
+   reason). The analysis is shared across workspaces per recording (`RecordingAnalysis`, 3-minute lease
+   renewed by the running worker; others see "Analysis in progress" and check again every 2 minutes).
+   Progress is saved per window, so a restarted worker continues.
+3. **Render** (`render-clip.ts` `produceClipMedia`): downloads only the clip's section, frames it (face
+   tracking with follow paths, facecam/PiP/two-speaker layouts, or a person's crop box), re-times captions
+   word by word from the clip's own audio, applies the editing style (captions, colour and LUT grade, zooms,
+   pause removal and transitions, music with ducking, effects, cutaways, template graphics, voice clean-up,
+   -14 LUFS) and encodes 1080x1920 with FFmpeg; verifies, stores MP4 and thumbnail, runs the optional logo
+   check, emits `clip.ready`.
+4. **Campaign engine** (`engines/campaign/service.ts`, every 5 s): checks each ready clip against its
+   campaigns: Passed / Needs review / Failed with reasons; failed clips are disqualified unless allowed.
+5. **Approval**: people approve or reject (single or bulk, or Autopilot for passed clips); editors make new
+   versions that render without touching the approved one.
+6. **Posting** (`engines/distribution/publish-clip.ts`): one post per posting rule, so one approval posts to
+   every routed account at once; now or scheduled (YouTube and Facebook get it early and publish it
+   themselves). Every attempt recorded; safe failures retried with backoff; uncertain ones never resent.
+   TikTok goes to the creator's inbox until `TIKTOK_DIRECT_POST=yes`.
+7. **After posting**: metrics sync into Analytics; upkeep sends notifications, resumes plan holds, runs
+   deletions; crashes go to error monitoring.
+
+**Speed, learned 2026-11-26 on Lacy's Twitch channel (no platform captions, so every minute goes through
+whisper):** a 26-minute recording took over an hour. Causes and fixes:
+- The precise mode decodes every speech interval as its own file, one full 30-second whisper pass each
+  (about 30 passes per 2-minute window, roughly 15x real time of work). The recording scan now uses whisper's
+  single voice-detected pass (`transcribeSpeech(..., precise=false)`, timestamps mapped back to the original
+  audio; checked by adding 5 s of silence: every word moved by exactly 5 s). Precise mode stays for refining
+  candidates and for clip captions, which are re-timed from each clip's audio anyway.
+- A fixed 150 s whisper time limit killed long windows ("time limit reached"); limits now scale with audio
+  length and with the number of speech intervals (`whisperTimeoutMs`).
+- Whisper threads now follow the cores the process may use divided by `WORKER_CONCURRENCY`
+  (`whisperThreads`, override `WHISPER_THREADS`). The worker container defaults to `WORKER_CPUS=2`, too few
+  for whisper on caption-less platforms (Twitch, Kick): use at least 4, better 8, or hosted transcription.
+- Tool failures in logs now say why they stopped (time limit, exit code, last error line; `logSafeError`).
+
+## Current state (update this section when you stop)
+
+- **Last updated:** 2026-11-26.
+- **End-to-end on a real channel + workflow and UI pass (2026-11-26, latest):** Twitch channel "lacy" added to
+  the local stack's throwaway workspace "Gap Walk Studio" (plan set to PRO there for the test; three test-mode
+  accounts TikTok, YouTube Shorts and Instagram routed to the creator, posting is simulated). Its two newest
+  recordings (21 and 26 min) went through the faster scan. **Seen end to end:** the 21-minute recording
+  produced 3 clips (scores 98, 90, 78; first render 1 min 58 s, 37 s of it downloading the section); "Approve
+  and post" in the clip list posted the clip to TikTok, YouTube Shorts and Instagram in the same second
+  (test-mode accounts, `PUBLISHED_SANDBOX`). The 26-minute one failed once with "Invalid timed speech cue"
+  (overlapping words from the single pass, now cleaned; worker image rebuilt, not yet re-run). Seen
+  weaknesses: titles are the first spoken sentence ("Would you like to change your flight or dismiss?"),
+  and without a ranking model only "Right length" is graded; both improve with `HIGHLIGHT_LLM_*`. Backend fixes
+  from this run are under "How the clipping backend works". UI work (see `docs/FRONTEND_REFERENCE.md`):
+  dashboard paste box (`QuickStart`: paste a channel link, it is tagged, scanned and clipped), setup
+  checklist, Livestreams as cards with real dates, reasons and "Clip this recording", clip list per recording
+  with score, A-D quality grades, inline preview and "Approve and post", short sidebar (ten items plus a
+  closed More), no breadcrumbs, bigger titles, deeper dark palette, larger radii, sticky style preview.
+  Typecheck green; API tests pass when the machine is not saturated (4 files timed out in setup while whisper
+  used every core; they pass alone).
+- **Last gaps (2026-11-26, latest):** the items left open for a release, an audit or paid providers are now
+  built: legacy compliance writes removed from the renderer; TikTok Direct Post behind an "approved by
+  TikTok" switch; jump cuts with transitions; a workspace media library (music bed with ducking, recorded
+  sound effects, cutaway footage) plus Pexels stock footage; animated template graphics; logo detection
+  with any vision model; a crop box in the clip editor. Migration `20261206000000_media_library` (additive:
+  `MediaAsset`, `ClipJob.cropJson`, `detectedLogosJson`, `logosCheckedAt`). 227 API tests and 2 clip-engine
+  tests pass (new: `editing-v3.test.ts` 7 with real FFmpeg renders, `media-library.test.ts` 3,
+  `tiktok-direct.test.ts` 2); typecheck green. Providers are optional and say "not set up" without keys:
+  nothing here has run against real TikTok, Pexels or a vision model.
+- **Gap pass (2026-11-26, later):** closed every gap that needs no outside account or decision: notification
+  catch-up after worker downtime, clip archive, error monitoring, colour grade LUTs, Facebook native
+  scheduling and a moving-face follow in speaker close-ups (details under M2, M3, M5, M6). Migration
+  `20261205000000_archive_and_cursors` (additive: `ClipJob.archivedAt`, `UpkeepCursor`). 216 API tests and
+  2 clip-engine tests pass (new: `error-monitor.test.ts` 5, `facebook-scheduling.test.ts` 2, one more each in
+  `notifications.test.ts`, `clip-review.test.ts`, `editing-styles.test.ts` and `layouts.test.ts`); typecheck
+  green. `follow_paths` in `speaker-framing.py` checked with synthetic samples in the worker image's Python.
+  **Walked on the rebuilt Docker stack (api and web images; Postgres):** migration applies; on a throwaway
+  workspace a rejected clip showed Archive, archiving showed the notice and the toast, wrote
+  `CLIP_ARCHIVED`, hid it from All and listed it under Archived; a clip waiting for review offered no
+  Archive. The style editor shows the Colour grade picker and Grade strength (enabled once a grade is
+  picked); no console errors. Not seen in the browser: the calendar's "On Facebook" label (needs a live
+  Page), a graded render on the stack, or a real Sentry event. The worker image was not rebuilt. Still open,
+  and why: M1 legacy compliance removal (waits one production release), M3 TikTok Direct Post (TikTok app
+  audit), M5 transitions (no clip has more than one segment yet; needs a jump-cut feature first), M5 music
+  bed, SFX library, logo detection, stock B-roll and motion templates (licensed providers), M2 crop box
+  (left out on purpose; layouts cover it).
+- **M6 (2026-11-26):** notifications, analytics filters, the shared rate limiter and the admin job
+  dashboard and the worker queue split done (see M6). 193 API tests pass (4 new in `notifications.test.ts`,
+  3 in `analytics.test.ts`, 4 in `rate-limit.test.ts`, 4 in `admin-jobs.test.ts`, 1 in
+  `worker-pool.test.ts`), plus data deletion (7 in `data-deletion.test.ts`): 200 API tests; typecheck green.
+  Open in M6: error monitoring (needs an account).
+- **Milestone in progress:** M5 (editing engine v2) — styles, captions, sound, colour, zooms, layouts and
+  the edit planner done; music, transitions, LUTs and provider-gated items open.
+- **Layouts (2026-11-26):** picture-in-picture, two-speaker split and gliding speaker close-ups added (see
+  M5). 177 API tests pass (8 new in `layouts.test.ts`, including real FFmpeg renders of each layout);
+  typecheck green; `steady_faces` checked in the worker image with synthetic samples.
+- **Verified 2026-11-26 on the rebuilt Docker stack (layouts):** the clip editor lists the two new layouts
+  with their hint; on the NASA "A question for Carlos or Nikki" clip, "Two speakers" queued version 4, the
+  worker rendered it (141 s: download 63, framing 10, transcribe 27, render 37) and, with no two clear
+  faces in that audience shot, showed the wide scene as intended; history says "Changed layout". Fixed
+  during the walk: with more than two people on screen the split picked two arbitrary faces; it now
+  uses the two people who speak longest (voices matched to faces), else only exactly two steady faces.
+  Not seen: a split on a real two-person recording (none in the local data).
+- **Found during the walk, fixed:** restarting the worker mid-analysis left the recording's analysis
+  lease (`ChannelVideo.nextAutomationAttemptAt`, 15 min, renewed every 5 min) in place, so on a one-job
+  plan an edited version waited about 10 minutes behind an analysis nobody was running. Leases are now
+  3 minutes: analyses renew every 30 s (`ANALYSIS_HEARTBEAT_MS`, `source-automation.ts`), renders every
+  60 s (`RENDER_LEASE_MS`, `render-clip.ts`), so a stopped worker frees the slot within 3 minutes.
+  Leases are not cleared at worker start because several workers may share the database. No subprocess in
+  the API runs synchronously, so the heartbeat keeps running through long jobs. 177 tests pass. Verified on the
+  Docker stack: after a rebuild, new analyses hold 3-minute leases.
+- **Uncommitted:** M1 to M5 and the M6 work so far are all uncommitted in the working tree.
+- **Verified 2026-11-26 on the local Docker stack (M5):** migration `20261201000000_editing_styles`
+  applies; Editing styles page lists the ten built-ins with previews; "Copy and change" on High energy
+  plus "captions at the top, black and white, no sound effects" applied all three (preview updated),
+  saved and became the workspace default (audited). On a real NASA clip, "Change it with words" with
+  "bigger captions and more zooms" queued version 2 built from the workspace default; the worker rendered
+  it (black and white, top captions at size 74, word fill on the final-caption path) and made it current.
+  The M4 "Why this moment" panel is now seen on a clip page. All ten built-ins also rendered on FFmpeg 5.1.
+  Not seen in the browser: a zoom punch-in on the real clip (covered by tests and the FFmpeg 5.1 check).
+- **Render speed (2026-11-26, local stack, 32.6 s clip):** 198–374 s down to 138 s. Speaker framing reads
+  the video forward once instead of seeking per sample (73 s, always killed at its 40 s limit, down to
+  9–29 s, same shots; close-ups now actually happen); captions are timed from the clip's audio before the
+  render, so the clip is encoded once instead of twice; the encode uses `veryfast`. Each render now logs
+  `RENDER_STEPS` with per-step times. Remaining biggest step: the section download (61 s, `yt-dlp
+  --force-keyframes-at-cuts` re-encodes the section); every new version downloads it again.
+- **Tests (M5):** 169 API tests (9 new in `editing-styles.test.ts`) and 2 clip-engine tests pass.
+- **Next steps:** commit M1–M5; then the rest of M5 (layouts, LUTs) or M6. Left open on purpose: M2 bulk
+  archive and crop box; M3 TikTok Direct Post and native YouTube/Facebook scheduling; M5 music bed, SFX
+  library, B-roll and logo detection (need providers).
+- **Verified 2026-11-26 on the local Docker stack (M4):** migration `20261130000000_scoring_profiles`
+  applies; Clip choice page saved a custom 25–45 s range with "Useful" weighted highest (stored on the
+  profile, audited); the Livestreams page lists live, in-progress (with "Finding moments" for recordings
+  being analyzed) and recent recordings with length and transcript source. Fixed during the walk: the
+  Automatic label said 20–45 s while the picker uses 12–45 s. Not seen in the browser: the "Why this moment"
+  panel, which needs an automatic clip made after this change (covered by `worker-pool.test.ts`).
+- **Verified 2026-11-26 on the local Docker stack (M3):** migration `20261129000000_scheduling` applies;
+  on a new rendered clip routed to two test-mode accounts: set the Shorts destination's caption and a time
+  tomorrow from the clip page, then "Approve and schedule" with a time three minutes ahead; the Shorts post
+  kept its own time and the Reels post took the approval time; the calendar (month and week) showed both,
+  dragging the Shorts post to the next day moved it (same time); the worker posted the Reels post when due
+  (attempt PUBLISHED, account "last post" set) while a recording analysis was using the plan's only job
+  slot. Fixed during the walk: approval with a time overwrote destinations that already had their own
+  time; due scheduled posts waited behind the plan job limit (now they skip it, see M3).
+- **Verified 2026-11-26 on the local Docker stack (M2):** migration `20261128000000_clip_versions_reviews`
+  applies; on the e2e clip: "Ask for changes" with a note set it to Changes requested and showed the
+  note in the history; the editor's caption list loaded the current captions, refused captions past the
+  new end with a clear message, then queued version 2 (cut 10–25 s, Clean minimal, one typed caption);
+  the worker rendered it, stored a thumbnail, made it current and returned it to Awaiting approval with
+  the brand check re-run; version 1 played next to version 2; the approval queue showed the new thumbnail
+  and "Approve selected" approved it. Review events: REQUEST_CHANGES (v1, with note), EDIT (v2), APPROVE
+  (v2); audit: CLIP_CHANGES_REQUESTED, CLIP_EDITED, CLIP_APPROVED. Fixed during the walk: the e2e nginx
+  override now also allows the local MinIO origin in `img-src` (production R2 is https and was fine).
+- **Tests:** 146 API tests (7 new in `clip-review.test.ts`) and 2 clip-engine tests pass; typecheck and
+  build green.
+- **Tests (M3):** 153 API tests (6 new in `scheduling.test.ts`, 1 new in `worker-pool.test.ts`) pass.
+- **Tests (M4):** 160 API tests (7 new in `scoring.test.ts`) and 2 clip-engine tests pass.
+- **Done in M1** (not yet committed):
+  - Schema + migration `apps/api/prisma/migrations/20261127000000_campaign_engine`: Campaign,
+    CampaignCreator, CampaignRule, ComplianceResult, ComplianceException, EngineEvent; ClipJob gains
+    `campaignStatus`, `campaignEvaluatedAt`, `campaignAutoPublish` (backfilled for existing clips).
+  - Pure evaluator and request schemas: `packages/shared/src/campaigns.ts` (14 rule types,
+    PASSED / NEEDS_REVIEW / FAILED, per-rule explanations with timestamps, exceptions, scoring).
+  - Event bus: `apps/api/src/engines/events.ts` (`clip.ready`, `campaign.rules_changed`, leased claims).
+  - Engine: `apps/api/src/engines/campaign/service.ts` (default campaign per creator synced from the
+    creator form, evaluation, re-evaluation on rule change, consumer loop with a safety sweep,
+    report + CSV).
+  - Routes: `apps/api/src/engines/campaign/routes.ts` (CRUD, creators, rules, evaluate, report,
+    preview, clip compliance, exceptions).
+  - Hooks: renderer emits `clip.ready` (`engines/editing/render-clip.ts`); clips that are ready at creation are
+    evaluated inline before routing (`server.ts` ingest); autopilot and automatic posting require
+    `campaignEvaluatedAt` and `campaignAutoPublish` (`engines/distribution/pipeline.ts`, `engines/distribution/publish-clip.ts`);
+    campaign-required hashtags are added to posts; worker runs the engine every 5 s and creates
+    missing default campaigns at start (`worker.ts`).
+  - API suite: 139 tests pass (130 existing, fixtures adjusted; 9 new campaign engine tests).
+  - Campaigns UI: list, create and detail pages (Overview, Creators, Rules + test panel, Report + CSV, Exceptions), clip "Brand check" panel with "Allow anyway", approval queue badge, sidebar renamed (`apps/web/src/app/campaigns/`, `components/campaigns/`, `lib/campaigns.ts`).
+  - Engine split (no behaviour change): route groups moved out of `server.ts` (now ~1,870 lines) into
+    `engines/editing/routes.ts` and `engines/distribution/routes.ts`; shared helper types in
+    `engines/shared.ts`. Services moved: `engines/editing/` holds channel-monitor, channel-profile,
+    recording-analysis, recording-sources, render-clip, source-automation, speech-timing, video-details,
+    youtube-source; `engines/distribution/` holds pipeline, publish-clip, post-metrics.
+    `services/worker-pool.ts` stays (cross-engine scheduler). Python script paths in render-clip and
+    speech-timing now resolve `../../../scripts/`. Typecheck, build and 139 tests green after the move.
+- **Verified 2026-11-27 on the local Docker stack (Postgres):** migration applies; the worker created
+  default campaigns for existing creators; in the browser: campaign list, create campaign, add a
+  "Banned words" rule, "Test these rules" shows Failed with the reason, Report tab, creator-rules
+  campaign shows its rules read-only.
+- **Verified 2026-11-26 on the rebuilt Docker stack (after the engine split):** a real 20 s clip
+  (synthetic source uploaded through the clip upload URL, rendered by the worker) passed its creator's
+  default campaign; a new active campaign with a "Clip length: at least 45 seconds" rule re-evaluated it
+  to Failed ("The clip is 20s; it must be at least 45s.") and the clip became Disqualified; "Allow
+  anyway" with a reason turned it Passed and back to Awaiting approval; removing the exception failed it
+  again; allowing again passed it. Audit log has CAMPAIGN_CREATED, CAMPAIGN_RULE_ADDED and
+  COMPLIANCE_EXCEPTION_GRANTED. Fixed during the walk: the clip page did not refresh its approval state
+  after "Allow anyway" (`BrandCheckPanel` now takes `onChanged`).
+- Legacy compliance removal (M1) waits one production release.
+
+---
+
+## M1 — Engine boundaries and Campaign Intelligence Engine
+
+Goal: campaigns are a real entity; every rendered clip gets PASSED / NEEDS_REVIEW / FAILED per
+campaign with a reason per rule; distribution respects it.
+
+- [x] Schema and migration (see Current state).
+- [x] Shared evaluator `evaluateCampaignRules`, `combineCampaignResults`, rule config schemas, labels.
+- [x] Event table and consumer (`engines/events.ts`).
+- [x] Campaign service: default campaign per creator, evaluation, re-evaluation, reports.
+- [x] Campaign routes registered in `server.ts` (`registerCampaignRoutes`).
+- [x] Distribution gates: autopilot and auto-post need a verdict and `AUTO_IF_PASSED` on every campaign.
+- [x] Worker loop + default campaign backfill.
+- [x] **Campaign engine tests** — `apps/api/src/__tests__/campaign-engine.test.ts` (9 tests). Cover: whole-word
+      matching with timestamps; FAIL vs REVIEW vs exceptions; misconfigured and human-only rules never
+      pass; hashtags/aspect/duplicate/clickbait; default campaign created with creator, cannot be deleted,
+      creator-managed rules return 409; ingest evaluates ready clips before routing (FAILED → DISQUALIFIED);
+      MANUAL campaign keeps a passing clip out of autopilot; required hashtags added to post captions;
+      rule change re-evaluates via `runCampaignEngine`; pausing a campaign removes its verdict; tenant
+      isolation (404, cannot attach another workspace's creator); API keys cannot create campaigns (403).
+- [x] **Campaigns UI** (`apps/web/src/app/campaigns/`). Replace the current rules tester page with:
+  - List page: name, brand, status, dates, creators, rule count, passed / needs review / failed counts;
+    "New campaign" button; creator default campaigns shown in a separate "Creator rules" group.
+  - Create/edit page: fields from `CreateCampaignRequestSchema`; creator multi-select; target platforms;
+    approval policy ("Wait for approval" = MANUAL, "Post automatically when it passes" = AUTO_IF_PASSED).
+  - Rules editor: add/edit/disable/delete rules with a form per rule type (labels from
+    `CAMPAIGN_RULE_LABELS`); severity toggle "Block the clip" / "Ask a person"; rules managed by the creator
+    form are read-only with a link to the creator page. A "Test these rules" panel calls
+    `POST /api/v1/campaigns/preview`.
+  - Report tab: totals, per-rule counts, clip table, date filter, "Download CSV" (`/report?format=csv`).
+  - Exceptions list with revoke.
+  - Clip detail (`apps/web/src/app/clips/[id]/page.tsx`): "Brand check" panel from
+    `GET /api/v1/clips/:id/compliance` showing each campaign, each rule outcome, explanation and
+    evidence time; "Allow anyway" (admins) opens a reason dialog → `POST /api/v1/compliance/exceptions`.
+  - Approval queue: show the campaign status badge (Passed / Needs review / Failed) and the first problem.
+  - Sidebar: rename "Brand rules" to "Campaigns".
+- [x] **Move existing code into engines** (no behaviour change): split `apps/api/src/server.ts` route
+      groups into `engines/editing/routes.ts` (creators, monitor, clips, sources) and
+      `engines/distribution/routes.ts` (social accounts, routes, publish queue, approvals, analytics);
+      move `services/*` accordingly. Do it in small commits with the full test suite green after each.
+- [x] Remove the legacy per-clip compliance writes in `render-clip.ts` (2026-11-26, on the product owner's
+      request rather than after a release). Renders and versions no longer run `evaluateClipCompliance` or
+      write `compliancePassed`/`complianceScore`/`complianceReportJson`; they clear `campaignEvaluatedAt` and emit
+      `clip.ready`, and the campaign engine writes the verdict. The ingest and automatic-clip paths still
+      evaluate once at creation (they need a verdict before the first render).
+- [x] Update `STATUS.md` and the e2e browser walk (create campaign, add rule, see a clip fail with a
+      reason, grant an exception, see it pass).
+
+## M2 — Review and clip editing
+
+Goal: reviewers can fix a clip instead of rejecting it, and every decision is recorded.
+
+- [x] Schema (migration `20261128000000_clip_versions_reviews`, additive): `ClipVersion` (`version`,
+      `kind` ORIGINAL/EDIT/REGENERATE, `editSpecJson` with the full settings and `changes`, `captionsJson`
+      for typed captions, `renderStatus`, `renderAttempts`, `errorMessage`, `outputKey`, `thumbnailKey`,
+      `durationSec`, `createdById`); `ClipJob` gains `currentVersion` and `thumbnailKey`.
+      **Deviation:** versions are referenced by number, not by id: `ComplianceResult.clipVersion` and
+      `PublishPost.clipVersion` (set when the post goes out). Version 1's row is written lazily the first
+      time a clip is edited (`ensureOriginalVersion`), so no clip-creation path changed and no backfill
+      was needed; `GET /versions` shows version 1 from the clip until then.
+- [x] `ReviewEvent` table (`clipId, clipVersion, actorId, action, notes`). Every decision writes one plus
+      an audit entry (`CLIP_APPROVED` / `CLIP_REJECTED` / `CLIP_CHANGES_REQUESTED`); edits and
+      regenerations write `EDIT` / `REGENERATE` events and `CLIP_EDITED` / `CLIP_REGENERATED` audits.
+      `GET /clips/:id/reviews` returns them with the actor's name.
+- [x] Roles: `OPERATOR` (shown as "Reviewer") and `EDITOR` in `ROLE_WEIGHT` between VIEWER and MEMBER;
+      permission matrix in `apps/api/src/permissions.ts` (`clip.review`: owner, admin, member, operator;
+      `clip.edit`: owner, admin, member, editor); `requirePermission` in `auth.ts`; `/auth/me` returns
+      `permissions`; team page invite and role options. Scheduling for operators comes with M3.
+- [x] Editor API (`engines/editing/routes.ts`, service `engines/editing/clip-versions.ts`):
+      `POST /clips/:id/versions` `{ baseVersion, edits: { trim, layout, captionStyle, captions, title }, notes }`
+      → 202 and a queued version (409 when `baseVersion` is stale or another version is still being made);
+      `POST /clips/:id/regenerate` `{ baseVersion, durationSec?, captionStyle?, notes }` (re-centres the cut);
+      `GET /clips/:id/versions`; `GET /clips/:id/versions/:n/media-url`. `instructions` (free-text LLM edit
+      plan) is not accepted yet: it belongs with M5's edit plans. **Crop box (2026-11-26):** `edits.crop`
+      (`{x,y,width,height}` fractions, at least 20 % each, inside the picture; null removes it), stored on the
+      version spec and `ClipJob.cropJson`. The boxed area fills the vertical frame and replaces facecam and
+      speaker framing for that clip. Clip editor: "Crop the picture" with a draggable box over the source
+      thumbnail (arrow keys too) and width/height sliders.
+- [x] Renderer: `produceClipMedia` (in `render-clip.ts`) is the shared download-render-verify-store core;
+      `renderStoredClip` and the new `renderClipVersion` both use it. A version renders in the worker
+      (`worker-pool.ts` picks queued versions after clip renders), shifts SFX cues and speaker turns to the
+      new cut, uses typed captions instead of generated ones, and only on success becomes the clip's
+      current version (back to Awaiting approval, `campaignEvaluatedAt` cleared, `clip.ready` emitted, posts
+      blocked by a rejection unblocked). A failed version leaves the clip untouched. Exhausted version
+      renders are failed by the worker like clip renders.
+- [x] Thumbnails: a still frame (`ffmpeg -ss min(1, d/3) -frames:v 1`) is stored next to every rendered MP4
+      (`thumbnailKey` on the clip and the version); `GET /clips` returns a signed `thumbnailUrl`; the clip
+      library and approval queue show it, falling back to the recording's thumbnail.
+- [x] Bulk actions: `POST /clips/bulk` `{ clipIds (≤100), action: APPROVE|REJECT|ARCHIVE|UNARCHIVE, notes }` with
+      per-clip results; approval queue has select-all and "Approve selected" / "Reject selected".
+      **Archive (2026-11-26):** `ClipJob.archivedAt`. Only settled clips can be archived: not being made, not
+      waiting for a decision, no version on the way, no post still to go out (each refused in plain words),
+      so archiving never changes what gets posted. Archived clips refuse decisions and new versions until
+      brought back. Audited `CLIP_ARCHIVED` / `CLIP_UNARCHIVED`. Clip library hides them except under the new
+      "Archived" filter; clip page has Archive / Bring back (`clip.review`) and a notice. Test in
+      `clip-review.test.ts`.
+- [x] Drafts: "Ask for changes" (`decision: CHANGES_REQUESTED`, note required in the UI) sets approval to
+      `DRAFT` ("Changes requested"); the campaign engine leaves DRAFT alone; a new version returns the clip
+      to Awaiting approval. Clip library has a Draft filter.
+- [x] UI (`components/clips/`): `ClipEditor` (timeline with start/end handles, ±1 s nudges, layout and
+      caption-style pickers, title, "Write the captions myself" cue editor seeded from the current captions,
+      "Make new version", "Make it again" at 15/30/45/60/90/120 s), `VersionHistory` (status per version,
+      what changed, watch any version next to the current one), `ReviewPanel` (note, Approve and post, Ask
+      for changes, Reject with confirm, review history with notes). Controls follow `permissions`.
+- [x] Tests: `apps/api/src/__tests__/clip-review.test.ts` (7 tests): timing shift; queue/stale/overlap/
+      caption-range validation; failed version leaves the clip alone; successful version becomes current,
+      returns to review, carries typed captions and shifted SFX, verdict stamped with the version; decisions
+      with notes and DRAFT surviving the campaign engine; regenerate re-centres; bulk per-clip results;
+      editor/operator/viewer permissions and tenant isolation.
+
+## M3 — Distribution: scheduling and calendar
+
+- [x] Schema (migration `20261129000000_scheduling`, additive): `PublishPost.scheduledFor`,
+      `publishAttempts`; `PublishAttempt` (`postId, startedAt, finishedAt, outcome PUBLISHED|SUBMITTED|RETRY|
+      FAILED|UNCONFIRMED|DEFERRED, errorCode, errorDetail, retryAt`); `SocialAccount` gains `status`
+      (CONNECTED / NEEDS_RECONNECT), `permissionsJson`, `lastPublishedAt`, `lastCheckedAt`, `isDefault`
+      (`accountName` and the existing `avatarUrl` cover display name and photo). New post status `CANCELLED`.
+- [x] Scheduler: the worker posts SCHEDULED posts whose time has come (`dueScheduledPosts`, picked first in
+      `worker-pool.ts`, for any approved clip, independent of Autopilot, and outside the plan's job limit:
+      posting is short network work and must not wait behind a long analysis). `publishClipPost`
+      (`engines/distribution/publish-clip.ts`) records every try as a `PublishAttempt`; failures the platform
+      certainly did not post (`retryable` from `dispatchSocialPublish`: media upload refused, HTTP 429) go back
+      to SCHEDULED after 2, 4, 8, 16 minutes and fail after 5 tries; anything that may have reached the
+      platform is never retried automatically; the claim refuses any post that already has a platform ID.
+      Token refresh failures mark the account NEEDS_RECONNECT; successful posts set `lastPublishedAt`.
+- [x] API: `PATCH /publish-queue/:id` `{ captionText?, scheduledFor? | null }` (caption validated per
+      platform; time must be in the future and within 90 days; an approved clip's post becomes SCHEDULED, one
+      still in review keeps the time for approval); `POST /publish-queue/:id/cancel`;
+      `GET /calendar?from&to&accountId&campaignId` (at most two months; each post placed at `publishedAt` or
+      `scheduledFor`, with `editable`); approval accepts `scheduledFor` (all destinations wait for it; any
+      destination that already has a time keeps it). New permission `post.schedule` (owner, admin, member,
+      reviewer).
+- [x] Campaign `targetPlatforms` (posts are not created for other platforms, in ingest, automatic clipping
+      and late routing) and `maxPostsPerDay` (counted per UTC day across the campaign's creators; a post over
+      the limit moves to the next day's start with a "Waiting for <date>" message and a DEFERRED attempt).
+      Helpers in `engines/distribution/campaign-limits.ts`.
+- [x] TikTok Direct Post (`video.publish`), 2026-11-26, **off until TikTok approves the app's audit**. Switch:
+      `TIKTOK_DIRECT_POST=yes` (environment or Admin > Integrations > TikTok). With it on, sign-in asks for
+      `video.publish` (accounts connected before must sign in again), TikTok posts go out like other platforms
+      (no inbox step), and each post first asks `creator_info/query` for the audiences the creator allows:
+      a public account posts `PUBLIC_TO_EVERYONE`, unlisted the narrowest offered of friends/followers/self,
+      private `SELF_ONLY`; if that audience is not offered the post fails rather than being posted more widely.
+      Off, the inbox flow is unchanged. Test: `tiktok-direct.test.ts` (2, fake API).
+- [x] YouTube native `publishAt` and custom thumbnail (2026-11-26; **not yet run against real YouTube**: no live
+      account here). A scheduled Short on a directly connected **public** YouTube account is uploaded up to
+      2 hours ahead (`YOUTUBE_EARLY_UPLOAD_MS`; needs at least 20 minutes of lead, `YOUTUBE_MIN_LEAD_MS`, for
+      YouTube to process it) as a private video with `status.publishAt`, so YouTube publishes it on time even if
+      our worker is down then; unlisted and private accounts, and posts due sooner, go out at their time as
+      before. Such a post is SUBMITTED with its time kept (`isScheduledOnYouTube`); the status check treats
+      "processed but private with a publish time" as still waiting (it used to count "processed" as posted).
+      Moving it on the calendar or the clip page calls `videos.update` with the new time; cancelling takes the
+      time off so it stays private and never goes live (the upload stays on the channel, said in the post);
+      changing its caption is refused with a pointer to YouTube Studio. After every YouTube upload the clip's
+      still frame is sent with `thumbnails.set`; a refusal (unverified channel) or failure leaves the post
+      fine and is recorded on the attempt (`THUMBNAIL_NOT_ALLOWED` / `THUMBNAIL_FAILED`). Calendar shows
+      such posts as scheduled, "On YouTube, goes live at this time". Tests: `youtube-scheduling.test.ts` (2,
+      against a fake YouTube that checks request bodies). 205 API tests pass.
+- [x] Facebook native scheduled publish (2026-11-26; **not yet run against real Facebook**: no live Page here).
+      Same rules as YouTube: a Reel scheduled more than 20 minutes ahead on a directly connected Page is
+      uploaded up to 2 hours early and finished with `video_state: SCHEDULED` and `scheduled_publish_time`,
+      so Facebook publishes it on time. Moving it posts the new `scheduled_publish_time` to the video;
+      cancelling deletes the unpublished Reel ("Removed from Facebook before it went live."); changing the
+      caption is refused with a pointer to Meta Business Suite. Shared helpers in `publish-clip.ts`
+      (`isScheduledOnPlatform`, `schedulingPlatform`, `changePlatformSchedule`); calendar items carry
+      `heldBy` ("On Facebook, goes live at this time"). Test: `facebook-scheduling.test.ts` (2, fake Graph API).
+- [x] Account details refresh `POST /social-accounts/:id/refresh` (refreshes the sign-in, re-reads name,
+      handle and photo via `fetchDirectProfile`; failure marks NEEDS_RECONNECT) and default accounts
+      `PATCH /social-accounts/:id/default` (one per platform; posting rules preselect it). Social Accounts page
+      shows "Sign in again", "Default", last post date, "Check now" and "Make default".
+- [x] UI: Publishing Calendar (`/calendar`, sidebar "Calendar"): month and week views in the viewer's time
+      zone, account and campaign filters, drag a post that has not gone out to another day (same time), side
+      panel with caption and time editing and cancel. Review panel has an optional "Post at" time ("Approve and
+      schedule"). Clip page "Where it posts" edits each destination's caption and time (`PostEditor`).
+- [x] Tests: `apps/api/src/__tests__/scheduling.test.ts` (5 tests): scheduled approval, due selection, single
+      post with attempt record and `lastPublishedAt`; time kept from review and used on approval, edit/cancel
+      refused once out, 90-day limit; retry with backoff then give up, uncertain never retried; campaign
+      platforms and daily limit, calendar filters and range limit; reviewer vs editor permissions and default
+      accounts.
+
+## M4 — AI clip generation controls
+
+- [x] Duration presets (Automatic, 15/30/45/60/90/120 s, custom 8–180 s) on a per-workspace `ScoringProfile`
+      (migration `20261130000000_scoring_profiles`). `clipLengthsFor` (`packages/shared/src/scoring.ts`) turns a
+      preset into every length the pickers use; **Automatic reproduces the old hard-coded numbers exactly**
+      (22 s target, 30/45 s caps, 12–45 s action windows, 10–60 s model picks, 60 s pad cap), so existing
+      behaviour and tests are unchanged. `selectHighlight`, `selectActionMoments`, `padToPauses` and
+      `selectHighlights` (`engines/editing/source-automation.ts`) take the lengths; presets aim for the preset
+      and allow about ±30 %.
+- [x] Weights per quality on the profile (hook, entertainment, information, emotion, context, audience,
+      topic, campaign, duration; 0–5 each; null = defaults). The model prompt now asks for per-quality scores and
+      a category next to `hook_score` (`integrations/llm-highlights.ts`, validated and clamped; unknown
+      categories dropped). Topic, campaign (active campaigns' required topic / keyword / brand terms) and
+      duration fit are computed (`scoreHighlight`). Total = weighted average of the qualities present
+      (`weightedScore`). With custom weights, shared candidates are ranked by that total; with the defaults
+      they keep the original ranking (hook score plus compliance boosts).
+- [x] Categories (`HIGHLIGHT_CATEGORIES`) stored on `Highlight.category` (model category, else GAMEPLAY for
+      loud-moment windows, else OTHER).
+- [x] `Transcript` (one row per analyzed recording pointing at `transcript.json`, with source, language,
+      cue count) and `Highlight` (one row per automatic clip: range, category, scores, total, who ranked it,
+      model reason) written by `analyzeSource`. Clip detail returns `highlight`; the clip page shows "Why this
+      moment".
+- [x] Livestreams page (`/livestreams`): live now, being turned into clips (with progress: waiting, finding
+      moments, n of m clips ready), recent recordings with length and transcript source. **Deviation:** no
+      separate `Livestream` table; `ChannelVideo` already carries LIVE / FINALIZING / DETECTED states, and a
+      split would duplicate them without a feature that needs it yet.
+- [x] `ChannelVideo.durationSec` filled at detection from the yt-dlp listing (`%(duration)j` for YouTube,
+      Twitch and Kick) and backfilled on a later scan when a live recording's length becomes known.
+- [x] Settings UI (`/settings/clips`, sidebar "Clip choice"): length presets, custom range, weight sliders with
+      plain-language labels, "Use default weights"; admins edit, others read; says when the ranking model is not
+      set up (then only length, topic and campaign can be scored). API `GET/PUT /workspace/scoring-profile`
+      (PUT is admin-only and audited as `SCORING_PROFILE_UPDATED`).
+- [x] Tests: `apps/api/src/__tests__/scoring.test.ts` (7 tests: presets and Automatic equality, longer clips for
+      a longer preset, weight-based choice vs default ranking, wrong-length shared candidates replaced, computed
+      scores, model score parsing, profile API and permissions); `worker-pool.test.ts` checks the Transcript and
+      Highlight rows.
+- **Known limit:** model picks stay 10–60 s (the shared analysis is workspace-neutral and cached); presets
+  above a minute are filled by the rule-based picker from the same transcript.
+
+## M5 — Editing engine v2
+
+- [x] Bug: word highlight was disabled on the automatic final-caption path (`render-clip.ts` passed
+      `highlightWords = false`). Both caption paths now go through `captionAss()`, which always highlights;
+      tested in `editing-styles.test.ts`.
+- [x] Caption style editor (font, colours, position, box background, outline, shadow, words per line, lines,
+      capitals) stored per style; key-word highlight (numbers, creator topics, long non-filler words);
+      symbols after some words; animations from ASS tags: word fill (`\kf`), pop and grow (`\t` scale),
+      bounce, word by word (`\alpha` reveal). `packages/clip-engine/src/styled-edit.ts` (`buildStyledAss`).
+      **Deviation:** "emoji" are black-and-white symbols DejaVu can draw (★ $ ♥ ⚡ ✔ …): libass cannot
+      render colour emoji fonts. No typewriter animation (word by word covers it).
+- [x] Audio: denoise (`afftdn`), voice EQ (high-pass + presence lift), compression (`acompressor`) on the
+      dialogue before effects and loudness normalisation; sound effects off / quieter (−6 dB) / as before.
+      **Music and recorded effects (2026-11-26):** instead of a paid provider, a workspace media library
+      (`MediaAsset`, Settings > Media library, `engines/editing/media-routes.ts`): music, sound effects and
+      cutaway footage the workspace uploads with a licence note and a rights confirmation (audited
+      `MEDIA_ASSET_ADDED`/`_REMOVED`; signed uploads; size and type limits; only keys under the workspace's own
+      `media/<kind>/` folder can be registered). Styles pick a music track, its level (−30 to −6 dB, default −18)
+      and ducking (`sidechaincompress` keyed on the voice); recorded effects replace the built-in whoosh, pop
+      and so on (`amovie` in the graph, at most 4 s). A removed file is left out of later renders with a note
+      in the clip's log.
+- [x] Colour: automatic exposure (`normalize` + `eq`), vivid, warm, cool, black and white, film
+      (`eq`, `colorbalance`, `hue`, `vignette`) with a strength. **Grades (2026-11-26):** `color.lut` (teal and
+      orange, golden hour, bleach bypass, faded matte, cross process, noir) with `lutStrength`, applied after
+      the look with `lut3d` (tetrahedral). **Deviation:** the `.cube` files are generated from formulas in
+      `packages/clip-engine/src/luts.ts` at render time (strength baked in), so there are no files to license
+      or store; uploading custom `.cube` files is not offered. Style editor has a grade picker and strength;
+      the planner understands "teal and orange", "vintage", "noir" and so on. Built-in styles are unchanged.
+      Tested in `editing-styles.test.ts`, including a real FFmpeg render where noir turns the test picture grey.
+- [x] Zoom punch-ins (`zoompan`) on emphatic sentences, at least 4 s apart, capped at 0–4 per clip; on the
+      final-caption path they are placed from the re-timed captions in the caption pass. **Jump cuts and
+      transitions (2026-11-26):** style `motion.removePauses` finds pauses with `silencedetect` (−35 dB, 0.5 s)
+      and keeps the parts between pauses of 0.6 s or more (0.12 s padding, parts at least 0.8 s, at most 24
+      cuts; lead-in and tail silence trimmed); `motion.transition` joins them with a straight cut or `xfade`
+      (cross-fade, dip to black, flash, slide, zoom) and `acrossfade`, with a soft whoosh under visible
+      transitions. Captions, typed captions, speaker close-ups (and follow points), punch-ins and effects are
+      moved onto the shorter timeline (`packages/clip-engine/src/edit-plan.ts`); the clip's `durationSec` is
+      the finished length and every render starts again from the cut in the source.
+- [x] Layouts (`packages/clip-engine/src/layouts.ts`): new `LayoutMode` values `PIP_FACECAM` (scene fills
+      the frame, facecam in a white-bordered 400 px box top right) and `TWO_SPEAKER_SPLIT` (left face on
+      top, right face below, 1080x960 each, dark seam; bottom captions move onto the seam). Smoothed
+      tracking: back-to-back speaker close-ups glide to the new face over 0.4 s (smoothstep) instead of
+      jumping. `scripts/speaker-framing.py` now prints `{ shots, faces }`; `faces` are the two people who
+      speak longest when voices are matched to faces, else the only two faces seen in at least 40% of
+      samples; at least 15% of the width apart (the API still reads the old array
+      answer). The split runs the framing script on manual clips too; without two faces, or without a
+      facecam for picture-in-picture, the clip falls back to the wide scene. Pickers in the clip editor and
+      manual clip page. Tests: `layouts.test.ts` (8, three real FFmpeg renders). Walked in the browser
+      (fallback case); not yet run on a real two-person recording. **Moving faces (2026-11-26):** the framing
+      script adds a smoothed `path` ([time, centre], 2 per second, one-second moving average) to a close-up
+      whose face travels at least 4% of the width; it follows the face in small steps only (6% per sample),
+      so it never jumps to another person. `trackingCenterExpr` blends between the points (at most 40 per
+      shot) and glides into a moving shot from where the last one ended. The API drops malformed points; the
+      script's output buffer went from 8 KB to 512 KB. Not yet seen on a real recording.
+- [x] `EditingStyle` bundles: 10 built-ins in code (`packages/shared/src/editing-style.ts`: High energy,
+      Bold creator, Clean minimal, Podcast premium, Documentary, News explainer, Comedy, Educational,
+      Cinematic, Gaming), workspace styles in the new `EditingStyle` table (migration
+      `20261201000000_editing_styles`), workspace default (`Workspace.defaultEditingStyleId`) and creator
+      style (`CreatorAccount.editingStyleId`). A clip resolves clip copy > creator > workspace > plain and
+      keeps a copy (`ClipJob.editingStyleId`, `styleJson`), so style edits never change made clips; versions
+      carry the style in their spec. Clips without a style render exactly as before.
+- [x] Free-text instructions to an edit plan: `engines/editing/editing-styles.ts` `planStyle()` asks the
+      ranking model (same `HIGHLIGHT_LLM_*` config) for a schema-checked style patch, falling back to a
+      phrase list. Used by `POST /editing-styles/plan` (preview), the style editor ("Describe the changes")
+      and `POST /clips/:id/regenerate { instructions }` (closes M2's "free-text regeneration instructions").
+- [x] Routes (`engines/editing/style-routes.ts`): `GET/POST /editing-styles`, `PUT/DELETE
+      /editing-styles/:id`, `PUT /workspace/editing-style` (admin, audited), `POST /editing-styles/plan`
+      (`clip.edit`); creator PATCH takes `editingStyleId`; clip versions take `edits.editingStyleId`.
+- [x] UI: Settings > Editing styles (`app/settings/styles/page.tsx`: previews, default, copy and change,
+      describe in words), creator page style picker, clip editor style picker and "Change it with words",
+      clip page shows the style name.
+- [x] Tests: `apps/api/src/__tests__/editing-styles.test.ts` (9 tests). All ten built-ins rendered on
+      FFmpeg 5.1 (the production image) from a test source with their filters and captions.
+- [x] Logo detection, stock B-roll and motion templates (2026-11-26).
+      - **Logos:** `integrations/logo-vision.ts`, any vision model behind an OpenAI-compatible chat API
+        (`LOGO_VISION_URL`/`_API_KEY`/`_MODEL`, also in Admin > Integrations). After each render six frames
+        (540 px JPEGs) are sent with the logo names active campaigns require; the answer
+        (`{"logos":[{"name","frame"}]}`) is stored on the clip (`detectedLogosJson`, `logosCheckedAt`).
+        `LOGO_FORBIDDEN` with `IN_FOOTAGE` now passes or fails on it (with the times as evidence);
+        `LOGO_REQUIRED` passes when the logo was seen and otherwise asks a person (a model can miss a small
+        logo). Unconfigured or unreadable answers leave both as a check for a person, as before.
+      - **Cutaway shots:** style `motion.broll` (0–3). Moments are sentences of at least 2 s with something
+        concrete to show, not in the first 3 s or last 2 s, 6 s apart, up to 3 s each; the library's footage
+        whose tags match the sentence wins, otherwise Pexels stock footage (`PEXELS_API_KEY`; free licence,
+        downloads only from `*.pexels.com`, 60 MB cap). Drawn full-frame over the picture under the grade;
+        the voice continues. **Deviation:** Pexels rather than a paid stock library.
+      - **Templates:** style `templates` (title card over the opening seconds, a name tag sliding in, a
+        closing card with the style's text) as a second ASS layer above the captions; people's text is
+        stripped of ASS override characters.
+      - UI: style editor sections for music, pauses and cuts, cutaway shots and graphics; Settings > Media
+        library. Tests: `editing-v3.test.ts` (real renders of every option, and one through `produceClipMedia`
+        that removes a pause with a cross-fade and adds library music and a title card), `media-library.test.ts`.
+
+## M6 — Operations and scale
+
+- [x] Notifications (migration `20261202000000_notifications`, additive: `Notification` table). The worker
+      runs `services/notifications.ts` every 30 s: it looks at clips, versions and posts changed in the last
+      15 minutes plus plan usage, and writes one row per person per event (unique `userId + dedupeKey`, so
+      repeat passes and several workers never duplicate). Events and who gets them: clip waiting for
+      approval (per version; `clip.review` roles), clip or version failed (`clip.edit` roles), post failed
+      (per failed attempt count; `post.schedule` roles), plan 80% used, clips or recording hours (once per
+      period; owners and admins). In the app for all of them (bell in the top bar, `GET /notifications`,
+      `POST /notifications/read` with `ids` or `all`); email (Resend `ACTIVITY` template) follows the
+      stored preferences, needs a verified address and `PUBLIC_APP_URL`, and is at most one per person,
+      workspace and kind per hour (what waits goes out as one summary); without email set up rows are
+      marked SKIPPED, never pretended. Tests: `notifications.test.ts` (4). Fixed during the walk: queueing
+      a new version re-announced the old version as waiting for approval (clips with a version still
+      rendering are now skipped); on phones the bell panel ran off the left edge (now full width).
+      **Verified 2026-11-26 on the rebuilt Docker stack:** migration applies; bell empty state; a new
+      version on the NASA clip produced "A clip is waiting for your approval" for v5 once it was ready
+      (email SKIPPED: no email provider locally); opening it went to the clip and cleared the unread badge. **Security events (done 2026-11-26):** the
+      "Security events" preference now delivers. The same pass turns audit entries into `SECURITY`
+      notifications: password changed or reset (that person; reset now writes `PASSWORD_RESET`), account
+      deletion asked for (that person, who is signed out by then, so the email matters), workspace deletion
+      asked for (everyone in it), developer key created or turned off and team invites, role changes and
+      removals (owners and admins). Security emails go out one by one at once, never held for the hourly
+      summary; switched off, they are skipped. Shield icon in the bell. A deletion request that was
+      cancelled afterwards warns nobody (a later request is its own notice). Tests added to
+      `notifications.test.ts` (203 API tests pass). **Verified on the Docker stack:** creating and turning off a
+      developer key in the e2e workspace gave "A developer key was created" and "... was turned off" in the
+      bell within 40 s; the walk also showed a notice for a workspace deletion that had been cancelled, which
+      led to the cancelled-request fix (covered by a test; the stack still runs the build before that fix). **Catch-up (2026-11-26):** each pass records where it got to (`UpkeepCursor` "notifications"); after
+      downtime the next pass looks back to there (one minute of overlap, at most 24 hours), so events missed
+      while no worker ran are still announced. The cursor never moves back. Test in `notifications.test.ts`.
+- [x] Error monitoring (2026-11-26; **not yet seen in a real Sentry**: no account here). `services/error-monitor.ts`
+      sends Sentry envelopes (Sentry, GlitchTip, self-hosted) to `ERROR_MONITOR_DSN` (environment or Admin >
+      Integrations > Error monitoring); nothing is sent without it. API: unexpected 500s with method and
+      route pattern. Worker: failed campaign, notification and deletion passes. Both: uncaught exceptions and
+      unhandled rejections (still exit, after up to 5 s for the report). Web: `error.tsx` and
+      `global-error.tsx` post to `POST /api/v1/client-errors` (no sign-in; 20 per 10 minutes per caller;
+      page path only). **Deviation:** no Sentry SDK; a small envelope client keeps the dependency list and the
+      scrubbing in our hands. Scrubbed: emails, IPv4/IPv6, bearer/basic credentials, anything named like a
+      token, secret, password, key or signature, JWTs, provider key prefixes, URL query strings, long digit
+      runs; users only as a salted hash; no bodies, headers or cookies; host name hashed. Same error at most
+      once a minute, at most 30 a minute per process. Test: `error-monitor.test.ts` (5).
+- [x] Admin job dashboard (`services/admin-jobs.ts`, Admin > Jobs at `/admin/operations`). **Deviation:** no
+      separate `Job` table. Every piece of background work already lives on the row the worker reads
+      (recording analysis on `ChannelVideo`, clip renders on `ClipJob`, new versions on `ClipVersion`,
+      posts on `PublishPost`); a second table would have to be kept in step with all of them. The dashboard
+      reads those rows as one list with a plain state (waiting, running, retrying, failed, held by plan,
+      done, cancelled), progress (minutes finding moments, try n of 3, post time) and the error, filtered by
+      `?kind=` and `?state=`, counts per state, refreshed every 15 s. `POST /admin/jobs/:kind/:id/retry|cancel`
+      uses each kind's own rules as compare-and-set updates (a job the worker picked up meanwhile is left
+      alone, "It changed in the meantime"): retry failed analyses, automatic clip renders (takes the monthly
+      clip again), versions and posts; cancel only work that has not started (refunds the monthly clip,
+      blocks the clip's waiting posts). Running work is never cancelled, because a worker process cannot be
+      stopped from here. Hand-made clips are retried from their clip page. Every action is audited
+      (`ADMIN_JOB_RETRIED`, `ADMIN_JOB_CANCELLED`); cancel asks for confirmation. Tests:
+      `admin-jobs.test.ts` (4). **Verified 2026-11-26 on the Docker stack:** the page lists the e2e
+      workspace's jobs with counts (2 running, 10 waiting, 1 held, 48 done); on the "Progress 97 Cargo
+      Ship Launch" recording check, Cancel asked to confirm, then stopped it ("Stopped by support", shown
+      under Failed); Retry queued it again; both actions are in the audit log. Known limit: a recording
+      check has no "last changed" time, so after cancel or retry it shows its detection time. Build note:
+      after a Docker Desktop restart, BuildKit's own network kept timing out (fonts, apt, PyPI) while
+      containers were fine; the api and web images were built with `docker build --network host`. The
+      worker image was not rebuilt (PyPI timed out); it runs none of the dashboard code.
+- [x] Analytics (`engines/distribution/analytics.ts`): `GET /analytics` takes `from`/`to` (UTC days,
+      inclusive; a post counts on the day it went out), `platform`, `campaignId` (clips that campaign
+      checked), `creatorId`, `accountId` (`AnalyticsQuerySchema`; empty values mean no filter) and returns
+      the menu options. `GET /analytics/export` gives the same filters as CSV, one row per posted clip.
+      Honest numbers: totals, charts and insights use only numbers read from the platforms; test posts
+      are listed as "sample numbers, not counted" and left out of totals and the CSV. A number the
+      platform does not report is null and shows as a dash: YouTube shares and watch time, watch time
+      everywhere but Facebook, completion rate everywhere; a post still waiting has no numbers at all. The
+      chart is views and likes by day posted (was "Snap 1..12" or compliance scores per clip). Analytics
+      page: filter bar, Clear, Download CSV; dashboard shows a dash until there are platform numbers.
+      Tests: `analytics.test.ts` (3), the old sandbox check now expects null totals.
+      **Verified 2026-11-26 on the rebuilt Docker stack:** the e2e workspace (3 test posts, no live
+      accounts) shows dashes for views, likes, comments, shares and watch time, "3 test posts not
+      counted", and lists the posts with their sample numbers marked; the YouTube Shorts filter narrowed
+      it to one post; the CSV (through nginx) had the same filters with the sample numbers left out;
+      campaign filter matched the clips each campaign checked; reversed dates are refused in plain words;
+      the dashboard shows a dash with "Shown once posts have platform numbers". Not seen: real platform
+      numbers (no live account locally); the CSV file download itself (checked through the endpoint).
+- [x] Data deletion (`services/data-deletion.ts`, `deletion-routes.ts`, migration `20261204000000_data_deletion`,
+      additive: `User.deletionScheduledAt`, `Workspace.deletionScheduledAt`, `deletionRequestedById`). 14-day
+      grace period. Workspace (owners, type the name): automation stops at once (worker and discovery skip
+      it), an owner can cancel, a banner shows the date. Account (type the email): signed out everywhere and
+      developer keys revoked at once; workspaces nobody else uses go on the same date; refused (with the
+      names) when other people use a workspace nobody else owns; signing in again (password or Google)
+      cancels it and its workspaces. Purge (upkeep worker, every 10 min): cancel the paid subscription first
+      (failure retries later, nothing deleted), revoke social sign-ins (`integrations/token-revoke.ts`:
+      Google, TikTok, X revoke endpoints; Instagram and Facebook Page tokens cannot be revoked by the app, so
+      the token is deleted and the person is told where to remove the app), delete every stored file under
+      `workspaces/<id>/` (signed S3 listing and DELETE added to `storage.ts`; only whole workspace folders),
+      then the rows; audit entries survive without the workspace (`WORKSPACE_DELETED`, `ACCOUNT_DELETED`).
+      An account owner whose solo workspace gained a member during the grace period hands it to the
+      longest-standing admin or member. Disconnecting a social account now revokes its sign-in too. Not
+      deleted: shared recording analyses (`shared/recordings/...`, made from public videos and reused
+      across workspaces) and clips already posted on the platforms (said on the page). UI: Settings >
+      Workspace and Settings > Profile. Tests: `data-deletion.test.ts` (7). **Verified 2026-11-26 on the Docker stack (Postgres + MinIO):**
+      migration applies; a throwaway workspace with 3 files in MinIO was scheduled through the API and the
+      deletion pass (run with a date 15 days ahead) deleted its 3 files and its row, left a file in another
+      folder alone, and wrote `WORKSPACE_DELETED`. In the browser on the e2e workspace: the confirm button
+      stays off until the name is typed exactly, "Delete in 14 days" showed the banner and the date
+      (December 10), "Cancel deletion" removed both and turned automation back on. **Gap found and fixed:** an
+      account whose only workspace was deleted (or that was removed from its only team) had no workspace
+      to sign in to, so it could not even delete itself. Signing in (password or Google) now gives such an
+      account a fresh, empty free workspace (`ensureOwnWorkspace`, audited `WORKSPACE_CREATED`, with a
+      message saying why); the workspace page also points owners leaving altogether to deleting their
+      account instead. Checked on the stack: a throwaway account's only workspace was deleted, signing in
+      again returned a new "Strand's Studio" and a working session. 201 API tests pass (8 in
+      `data-deletion.test.ts`). Not seen: real platform revocation (no live accounts locally).
+- [x] Shared rate limiter (`services/rate-limit.ts`, migration `20261203000000_rate_limits`, additive:
+      `RateLimitBucket`). Sliding-window counter in the database: one atomic upsert-and-increment per
+      request, the previous window's count fades out, refused requests are taken back off. Keys are
+      sha256-hashed (no emails or IPs stored); rows older than a day are swept. If the database is down
+      the limiter falls back to the old in-memory one, so sign-in keeps working. All auth limits now use
+      it (sign-up, login per IP / per email+IP / per email, verify, forgot, reset, change password, email
+      sends, Google sign-in). Costly routes get a per-session (or per-key, else per-address) budget through
+      one hook (`COSTLY_ROUTE_LIMITS`): channel scan 10 and metrics sync 20 per 10 min, exports (analytics
+      CSV, campaign report) 30 per 10 min, style planning 30 per 10 min, new versions and regenerate 60 per
+      hour together, bulk approve 30 per 10 min; 429 with `Retry-After` and a plain message. Tests:
+      `rate-limit.test.ts` (4: two processes share one budget, the fade-out and its retry time, hashed
+      keys, database fallback, a costly route across two server instances). **Verified 2026-11-26 on the rebuilt Docker
+      stack (Postgres):** migration applies; 35 parallel analytics exports with one session gave exactly
+      30 allowed and 5 refused ("Try again in 27 seconds", `Retry-After: 27`); the bucket row held 30
+      (refused requests not counted) under a hashed key.
+- [x] Worker queue split (`WORKER_QUEUES` in `services/worker-pool.ts`): comma list of `publish`, `render`,
+      `analysis`, `metrics`, `upkeep` (empty = all, unchanged behaviour). A worker only looks for and takes
+      tasks in its queues; `upkeep` gates the single-copy timers (discovery and its follow-ups, campaign
+      engine, notifications, event pruning); a worker without upkeep still reports it is alive. Unknown
+      names stop the worker with the valid list. Distributed rendering: `worker-render` in
+      `docker-compose.prod.yml` (profile `render-workers`, `extends: worker`, `WORKER_QUEUES=render`,
+      `RENDER_WORKER_CONCURRENCY`/`_MEM_LIMIT`/`_CPUS`), scaled with `--scale worker-render=N` or run on
+      another host with the same database and storage; renders already claim their rows atomically and
+      plan job limits count across processes. Documented in `PRODUCTION_DEPLOYMENT_GUIDE.md` and
+      `.env.example`. Test: `worker-pool.test.ts` (queue parsing; analysis-only, render-only and
+      upkeep-only workers). **Verified 2026-11-26 on the Docker stack:** main worker with
+      `publish,analysis,metrics,upkeep` plus one `worker-render`: the render worker rendered a waiting
+      clip (127 s) and the main worker rendered nothing; the stack was then put back to one worker with
+      all queues. The e2e override gives `worker-render` the same local settings as `worker`.
+
+## M8 — Fast pipeline (owner priority, 2026-11-26)
+
+Goal, set by the product owner: clipping must feel instant and the pipeline must be engineered for it.
+Targets to hold on the production VPS (8 vCPU, no GPU) and measure on every release:
+- **First clip ready within 5 minutes after a 1-hour broadcast ends**, all clips within 15 minutes.
+- Recording scan at least **20x real time** on caption-less platforms (Twitch, Kick), at least 100x with
+  platform captions.
+- A clip render (30 s clip) under 45 s; a new version under 30 s.
+
+Measured today (local Docker, Lacy on Twitch): before the fixes a 26-minute recording took over an hour to
+scan; with the single-pass scan the 21-minute one finished and started rendering within about 15 minutes of
+the restart. Render steps logged as `RENDER_STEPS`: download 61 s, framing 10-29 s, transcribe 27 s, render
+37 s for a 33 s clip.
+
+Work, in order of expected gain:
+
+- [ ] **Measure first.** Add `ANALYSIS_STEPS` timings (download, captions, each whisper window, signals,
+      ranking, refine) next to `RENDER_STEPS`; record time-to-first-clip and real-time factor per
+      recording on `ChannelVideo`; show them in Admin > Jobs. A repeatable benchmark script
+      (`scripts/bench-pipeline`) over three fixed public-domain recordings (talk, gameplay, podcast), run
+      before and after every change below.
+- [ ] **Transcribe windows in parallel.** Windows are independent: run up to `cores / threads` whisper
+      processes at once instead of one after another; keep per-window progress. Expected about 2-4x.
+- [ ] **Transcribe less.** Run the cheap signals (audio energy, chat rate, heatmap, scene cuts) over the whole
+      recording first, then transcribe only the windows that can hold candidates plus context (for example
+      the top 40 % by signal), and the rest only if too few candidates remain. Expected about 2x on gameplay.
+- [ ] **Smaller, quantized models.** Benchmark whisper.cpp `base` vs `base.en`/`small` q5/q8 and
+      distil-whisper for speed and word accuracy on the benchmark set; pick per spoken language. Detect the
+      language once per recording (first window) instead of `-l auto` on every window.
+- [ ] **Hosted transcription as the default for caption-less sources when configured**
+      (`TRANSCRIPTION_API_URL` / `TRANSCRIPTION_API_KEY` already exist, 600 s windows): parallel requests,
+      local whisper as fallback. Cost per hour to be decided by the owner.
+- [ ] **Clips while the stream is live.** Scan the live HLS stream in 10-minute chunks as it is broadcast so
+      most analysis is done when it ends; render the best moments right away. Needs the live recorder to
+      keep segments (Twitch and Kick allow it; check YouTube).
+- [ ] **Render faster.** Download each recording's needed sections once and cache them per recording
+      (today every clip and every version downloads its section again, about 60 s each, with
+      `--force-keyframes-at-cuts` re-encoding); run speaker framing once per recording and slice it per clip;
+      reuse the refined word timings from analysis instead of re-transcribing each clip when the cut is
+      unchanged; render clips of one recording in parallel up to the core budget; use hardware encoding
+      (NVENC/QSV/VAAPI) when the host has it.
+- [ ] **Scale out.** Separate render and analysis workers are supported (`WORKER_QUEUES`, `worker-render`
+      profile); document sizing (whisper needs at least 4 cores per analysis job; `WORKER_CPUS=2` is too few)
+      and add queue-depth based scaling guidance.
+- [ ] **Better titles.** Titles are the first spoken sentence today; ask the ranking model for a short hook
+      title per moment (it already returns a reason) and fall back to the strongest sentence, not the first.
+- [ ] **Smarter picks, cheaper.** Send the model a condensed transcript (sentences around signal peaks)
+      instead of whole windows; cache rankings per recording (already shared across workspaces); remove
+      near-duplicate moments before rendering so no time is spent on clips nobody approves.
+
+Done so far toward M8 (2026-11-26): single-pass voice-detected whisper for the scan, time limits that scale
+with audio and speech intervals, CPU-aware whisper threads, clearer failure logs, ordered and clipped word
+times from the single pass (it produced overlapping words that failed validation, "Invalid timed speech
+cue").
+
+## Decisions waiting on the product owner
+
+- Default approval policy for new campaigns (currently MANUAL) and whether clips may belong to several
+  campaigns (currently yes).
+- TikTok Content Posting API audit — the code is ready; set `TIKTOK_DIRECT_POST=yes` only once TikTok approves.
+- Keys for the optional providers: `PEXELS_API_KEY` (stock cutaways) and a vision model (`LOGO_VISION_*`).
+  Music and sound effects come from the workspace's own media library (no provider needed).
+- Error monitoring account for M6 (code is ready; set `ERROR_MONITOR_DSN`).

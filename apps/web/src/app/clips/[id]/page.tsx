@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { CheckCircle2, RotateCcw, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react';
+import { Archive, ArchiveRestore, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
@@ -10,6 +10,12 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest, type ClipJob, type PublishPost } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
 import { humanize } from '@/lib/humanize';
+import { BrandCheckPanel } from '@/components/campaigns/BrandCheckPanel';
+import { ClipEditor } from '@/components/clips/ClipEditor';
+import { ReviewPanel, type Decision } from '@/components/clips/ReviewPanel';
+import { VersionHistory, type ClipVersionRow } from '@/components/clips/VersionHistory';
+import { PostEditor } from '@/components/publishing/PostEditor';
+import { HIGHLIGHT_CATEGORY_LABELS, SCORE_DIMENSION_LABELS, SCORE_DIMENSIONS } from '@/lib/scoring';
 
 interface ClipDetail extends ClipJob {
   assScript: string;
@@ -17,6 +23,8 @@ interface ClipDetail extends ClipJob {
   automationSourceKey?: string | null;
   sfxCues: Array<{ presetId?: string; atSec?: number }>;
   publishPosts: PublishPost[];
+  /** Why an automatic clip's moment was picked. */
+  highlight?: { category: string; totalScore: number; rankedBy: string; reason: string | null; scores: Record<string, number> } | null;
 }
 
 interface MediaUrlInfo {
@@ -27,12 +35,12 @@ interface MediaUrlInfo {
 
 export default function ClipReviewStudioPage() {
   const { id } = useParams<{ id: string }>();
-  const { token, notify } = useAuth();
+  const { token, notify, permissions } = useAuth();
   const [clip, setClip] = useState<ClipDetail | null>(null);
+  const [versions, setVersions] = useState<ClipVersionRow[]>([]);
   const [mediaInfo, setMediaInfo] = useState<MediaUrlInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [mediaError, setMediaError] = useState(false);
-  const [confirmReject, setConfirmReject] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [captionTrack, setCaptionTrack] = useState<{ url: string; lang: string } | null>(null);
@@ -59,16 +67,19 @@ export default function ClipReviewStudioPage() {
     };
   }, [token, id, signedUrl]);
 
+  const CLIP_MISSING = 'This clip no longer exists. It may have been deleted.';
   const load = useCallback(async () => {
     if (!token || !id) return;
-    const [cRes, mRes] = await Promise.all([
+    const [cRes, mRes, vRes] = await Promise.all([
       apiRequest<ClipDetail>(`/api/v1/clips/${id}`, { token }),
       apiRequest<MediaUrlInfo>(`/api/v1/clips/${id}/media-url`, { token }),
+      apiRequest<{ versions: ClipVersionRow[] }>(`/api/v1/clips/${id}/versions`, { token }),
     ]);
     if (cRes.ok && cRes.json.data) setClip(cRes.json.data);
+    if (vRes.ok && vRes.json.data) setVersions(vRes.json.data.versions);
     if (mRes.ok && mRes.json.data) setMediaInfo(mRes.json.data);
     setLoadError(cRes.ok && cRes.json.data ? null : (
-      cRes.status === 404 ? 'Clip not found in this workspace.' : 'Could not load clip details.'
+      cRes.status === 404 ? CLIP_MISSING : 'Could not load this clip. Check your connection and try again.'
     ));
     setMediaError(!mRes.ok || !mRes.json.data);
   }, [token, id]);
@@ -77,39 +88,46 @@ export default function ClipReviewStudioPage() {
     void load();
   }, [load]);
 
-  const processing = clip?.executionStatus === 'QUEUED' || clip?.executionStatus === 'RUNNING';
+  const versionPending = versions.some((v) => v.version > 1 && (v.renderStatus === 'QUEUED' || v.renderStatus === 'RUNNING'));
+  const processing = clip?.executionStatus === 'QUEUED' || clip?.executionStatus === 'RUNNING' || versionPending;
   usePolling(load, 3000, processing);
 
-  async function decide(decision: 'APPROVED' | 'REJECTED') {
-    if (!token || !id) return;
-    setBusy(true);
-    const res = await apiRequest(`/api/v1/clips/${id}/decision`, {
-      method: 'POST',
-      token,
-      body: { decision },
-    });
-    setBusy(false);
-    setConfirmReject(false);
-    if (res.ok) {
-      await load();
-      notify(decision === 'APPROVED' && clip && clip.publishPosts.length === 0
-        ? 'Clip approved. It has no destination yet: add a routing rule for this creator to publish it.'
-        : `Clip ${decision.toLowerCase()}.`, decision === 'APPROVED' && clip?.publishPosts.length === 0 ? 'info' : 'success');
+  async function afterDecision(decision: Decision) {
+    await load();
+    if (decision === 'APPROVED' && clip && clip.publishPosts.length === 0) {
+      notify('Clip approved. It has nowhere to post yet: add a posting rule for this creator to publish it.', 'info');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Action failed.', 'error');
+      notify(decision === 'APPROVED' ? 'Clip approved.' : decision === 'REJECTED' ? 'Clip rejected.'
+        : 'Sent back for changes. Editors see your note on this page.', 'success');
     }
   }
 
   async function lifecycleAction(action: 'cancel' | 'retry') {
-    if (!token || !id) return;
+    if (!token || !id || busy) return;
     setBusy(true);
     const res = await apiRequest(`/api/v1/clips/${id}/${action}`, { method: 'POST', token });
     setBusy(false);
     if (res.ok) {
       await load();
-      notify(res.status === 202 ? 'Clip queued for rendering.' : `Execution ${action === 'cancel' ? 'cancelled' : 'retried'}.`, 'info');
+      notify(res.status === 202 ? 'Clip queued for rendering.' : (action === 'cancel' ? 'Clip cancelled.' : 'Trying again.'), 'info');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Action failed.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Something went wrong. Try again.', 'error');
+    }
+  }
+
+  async function setArchived(archive: boolean) {
+    if (!token || !id || busy) return;
+    setBusy(true);
+    const res = await apiRequest<{ results: { ok: boolean; error?: string }[] }>('/api/v1/clips/bulk', {
+      method: 'POST', token, body: { action: archive ? 'ARCHIVE' : 'UNARCHIVE', clipIds: [id] },
+    });
+    setBusy(false);
+    const result = res.json.data?.results[0];
+    if (res.ok && result?.ok) {
+      await load();
+      notify(archive ? 'Clip archived. Find it under Archived in the clip library.' : 'Clip brought back from the archive.', 'success');
+    } else {
+      notify(result?.error ?? (typeof res.json.error === 'string' ? res.json.error : 'Something went wrong. Try again.'), 'error');
     }
   }
 
@@ -118,19 +136,27 @@ export default function ClipReviewStudioPage() {
     setBusy(true);
     try {
       const signed = await apiRequest<{ uploadUrl: string | null }>(`/api/v1/clips/${id}/upload-url`, {
-        method: 'POST', token, body: { ext: 'mp4' },
+        method: 'POST', token, body: { ext: 'mp4', sizeBytes: sourceFile.size },
       });
-      if (!signed.ok || !signed.json.data?.uploadUrl) throw new Error('Media storage is unavailable.');
-      const upload = await fetch(signed.json.data.uploadUrl, {
-        method: 'PUT', body: sourceFile, headers: { 'Content-Type': 'video/mp4' },
-      });
-      if (!upload.ok) throw new Error('Source video upload failed.');
+      if (!signed.ok || !signed.json.data?.uploadUrl) {
+        throw new Error(typeof signed.json.error === 'string' ? signed.json.error : 'Video uploads are not available right now. Try again later.');
+      }
+      const uploadFailed = 'Upload failed. Check your connection and try again.';
+      let upload: Response;
+      try {
+        upload = await fetch(signed.json.data.uploadUrl, {
+          method: 'PUT', body: sourceFile, headers: { 'Content-Type': 'video/mp4' },
+        });
+      } catch {
+        throw new Error(uploadFailed);
+      }
+      if (!upload.ok) throw new Error(uploadFailed);
       const render = await apiRequest(`/api/v1/clips/${id}/retry`, { method: 'POST', token });
       await load();
-      if (!render.ok) throw new Error(typeof render.json.error === 'string' ? render.json.error : 'Render failed.');
-      notify('Clip rendered.', 'success');
+      if (!render.ok) throw new Error(typeof render.json.error === 'string' ? render.json.error : 'Could not start making the clip. Try again.');
+      notify('Rendering started. This page updates when the clip is ready.', 'success');
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'Render failed.', 'error');
+      notify(error instanceof Error && error.message ? error.message : 'Upload failed. Check your connection and try again.', 'error');
     } finally {
       setBusy(false);
     }
@@ -139,28 +165,11 @@ export default function ClipReviewStudioPage() {
   return (
     <AppShell
       title={clip?.title ?? 'Clip Review Studio'}
-      subtitle={clip ? `${clip.creator?.displayName ?? 'Creator'} • ${clip.durationSec}s • ${humanize(clip.layout)}` : undefined}
+      subtitle={clip ? `${clip.creator?.displayName ?? 'Creator'} • ${clip.durationSec.toFixed(1)}s • ${humanize(clip.layout)}` : undefined}
       breadcrumb="OPERATIONS / REVIEW STUDIO"
       actions={
         clip && (
           <div className="flex items-center gap-2">
-            {clip.executionStatus === 'COMPLETED' && clip.approvalStatus === 'AWAITING_APPROVAL' && clip.compliancePassed &&
-              (mediaInfo?.storageMode === 'LOCAL_SANDBOX' || mediaInfo?.signedUrl) && (
-              <>
-                <Button size="sm" onClick={() => decide('APPROVED')} disabled={busy}>
-                  <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" /> Approve &amp; Release
-                </Button>
-                {!confirmReject ? (
-                  <Button size="sm" variant="outline" onClick={() => setConfirmReject(true)} disabled={busy}>
-                    <XCircle className="mr-1.5 h-3.5 w-3.5" /> Reject
-                  </Button>
-                ) : (
-                  <Button size="sm" variant="destructive" onClick={() => decide('REJECTED')} disabled={busy}>
-                    Confirm Reject
-                  </Button>
-                )}
-              </>
-            )}
             {clip.executionStatus === 'CANCELLED' || (clip.automationSourceKey &&
               (clip.executionStatus === 'FAILED' || clip.executionStatus === 'TIMED_OUT')) ? (
               <Button size="sm" variant="outline" onClick={() => lifecycleAction('retry')} disabled={busy}>
@@ -169,9 +178,19 @@ export default function ClipReviewStudioPage() {
             ) : clip.executionStatus === 'PENDING' || clip.executionStatus === 'QUEUED' ? (
               // Only waiting jobs can be cancelled; finished or running ones offer nothing to cancel.
               <Button size="sm" variant="ghost" onClick={() => lifecycleAction('cancel')} disabled={busy}>
-                Cancel Job
+                Cancel
               </Button>
             ) : null}
+            {permissions.includes('clip.review') && (clip.archivedAt ? (
+              <Button size="sm" variant="outline" onClick={() => void setArchived(false)} disabled={busy}>
+                <ArchiveRestore className="mr-1.5 h-3.5 w-3.5" /> Bring back
+              </Button>
+            ) : !['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(clip.approvalStatus)
+              && !['PENDING', 'QUEUED', 'RUNNING'].includes(clip.executionStatus) ? (
+              <Button size="sm" variant="ghost" onClick={() => void setArchived(true)} disabled={busy}>
+                <Archive className="mr-1.5 h-3.5 w-3.5" /> Archive
+              </Button>
+            ) : null)}
           </div>
         )
       }
@@ -179,14 +198,23 @@ export default function ClipReviewStudioPage() {
       {loadError && (
         <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
           <span>{loadError}</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+          {loadError === CLIP_MISSING ? (
+            <a href="/clips" className="text-primary underline">Back to Clip Library</a>
+          ) : (
+            <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+          )}
         </div>
+      )}
+      {clip?.archivedAt && (
+        <p role="status" className="mb-4 rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
+          This clip is archived. Bring it back to review or change it.
+        </p>
       )}
       {!clip ? !loadError && (
         <p className="text-xs text-muted-foreground">Loading clip details...</p>
       ) : (
         <div className="grid gap-6 lg:grid-cols-12">
-          {/* Left: Vertical Preview Surface, ASS Subtitles & Engine Logs */}
+          {/* Left: preview, upload and transcript */}
           <div className="lg:col-span-7 space-y-6">
             {mediaError && (
               <div role="alert" className="flex items-center gap-3 text-sm">
@@ -217,57 +245,65 @@ export default function ClipReviewStudioPage() {
               <p className="leading-relaxed">{clip.transcript}</p>
               <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
                 <a className="truncate text-primary underline" href={clip.sourceUrl} target="_blank" rel="noreferrer">Source video</a>
-                <span>{clip.durationSec}s • {humanize(clip.captionStyle)} captions</span>
+                <span>{clip.durationSec.toFixed(1)}s • {clip.editingStyle ? `${clip.editingStyle.name} style` : `${humanize(clip.captionStyle)} captions`}</span>
                 <span>Approval: {humanize(clip.approvalStatus)}</span>
+                <span>Version {clip.currentVersion ?? 1}</span>
               </div>
             </div>
+            {clip.highlight && (
+              <div className="space-y-3 rounded-lg border border-border bg-card p-5 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-sm font-semibold">Why this moment</h2>
+                  <span className="text-xs text-muted-foreground">
+                    {HIGHLIGHT_CATEGORY_LABELS[clip.highlight.category] ?? 'Other'} · score {Math.round(clip.highlight.totalScore)}/100 ·{' '}
+                    {clip.highlight.rankedBy === 'LLM' ? 'picked by the ranking model' : 'picked by our rules'}
+                  </span>
+                </div>
+                {clip.highlight.reason && <p className="text-xs text-muted-foreground">“{clip.highlight.reason}”</p>}
+                <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+                  {SCORE_DIMENSIONS.filter((d) => typeof clip.highlight!.scores[d] === 'number').map((d) => (
+                    <li key={d} className="flex items-center gap-2 text-xs">
+                      <span className="w-32 shrink-0">{SCORE_DIMENSION_LABELS[d].label}</span>
+                      <span className="h-1.5 flex-1 overflow-hidden rounded bg-muted" aria-hidden>
+                        <span className="block h-full bg-primary" style={{ width: `${clip.highlight!.scores[d]}%` }} />
+                      </span>
+                      <span className="w-8 text-right font-mono">{clip.highlight!.scores[d]}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {permissions.includes('clip.edit') && clip.executionStatus === 'COMPLETED' && mediaInfo?.signedUrl && (
+              <ClipEditor clip={clip} busyElsewhere={versionPending} onQueued={load} />
+            )}
+            {versions.length > 1 && (
+              <VersionHistory clipId={id} currentVersion={clip.currentVersion ?? 1} versions={versions} />
+            )}
           </div>
 
-          {/* Right: Compliance Inspector & Publishing Destinations */}
+          {/* Right: review, brand check and where it posts */}
           <div className="lg:col-span-5 space-y-6">
-            <div className="rounded-lg border border-border bg-card p-5 space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-sm font-semibold flex items-center gap-2">
-                  {clip.compliancePassed ? (
-                    <ShieldCheck className="h-4 w-4 text-primary" />
-                  ) : (
-                    <ShieldAlert className="h-4 w-4 text-destructive" />
-                  )}
-                  Compliance Evaluation
-                </h2>
-                <Badge variant={clip.compliancePassed ? 'default' : 'destructive'} className="font-mono">
-                  {clip.complianceScore} / 100
-                </Badge>
-              </div>
-              <div className="space-y-2 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Matched Topics</span>
-                  <span className="font-mono">
-                    {clip.complianceReport.matchedTopics.join(', ') || 'None'}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Disqualifiers</span>
-                  <span className="font-mono">
-                    {clip.complianceReport.disqualifiersTriggered.join(', ') || '0'}
-                  </span>
-                </div>
-                {clip.complianceReport.reasons.length > 0 && (
-                  <ul className="list-disc pl-4 text-destructive pt-1 space-y-1">
-                    {clip.complianceReport.reasons.map((r) => <li key={r}>{r}</li>)}
-                  </ul>
-                )}
-              </div>
-            </div>
+            <ReviewPanel
+              clipId={id}
+              canDecide={permissions.includes('clip.review')}
+              canApprove={clip.executionStatus === 'COMPLETED' && clip.compliancePassed &&
+                ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(clip.approvalStatus) &&
+                (mediaInfo?.storageMode === 'LOCAL_SANDBOX' || Boolean(mediaInfo?.signedUrl))}
+              canRequestChanges={clip.executionStatus === 'COMPLETED' &&
+                ['AWAITING_APPROVAL', 'NEEDS_REVIEW', 'DISQUALIFIED'].includes(clip.approvalStatus)}
+              refreshKey={`${clip.approvalStatus}:${clip.currentVersion ?? 1}:${versions.length}`}
+              onDecided={afterDecision}
+            />
+            <BrandCheckPanel clipId={id} clipReady={clip.executionStatus === 'COMPLETED'} onChanged={load} />
 
-            <div className="rounded-lg border border-border bg-card p-5 space-y-3">
+            <div id="where-it-posts" className="scroll-mt-4 rounded-lg border border-border bg-card p-5 space-y-3">
               <h2 className="font-display text-sm font-semibold">
-                Routed Destinations ({clip.publishPosts.length})
+                Where it posts ({clip.publishPosts.length})
               </h2>
               {clip.publishPosts.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  No publishing destinations routed, so this clip will not be posted. Create a routing rule for this creator in{' '}
-                  <a className="text-primary underline" href="/routes">Routing Rules</a>.
+                  This clip has nowhere to post yet. Add a posting rule for this creator in{' '}
+                  <a className="text-primary underline" href="/routes">Posting rules</a>.
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -280,8 +316,10 @@ export default function ClipReviewStudioPage() {
                         </Badge>
                       </div>
                       <div className="font-mono text-[10px] text-muted-foreground">
-                        {humanize(p.platform)} • {humanize(p.executionMode)}
+                        {humanize(p.platform)} • {p.executionMode === 'LIVE_OAUTH' ? 'Live' : 'Test account'}
                       </div>
+                      {p.errorMessage && <p className="text-warning">{p.errorMessage}</p>}
+                      <PostEditor post={p} canSchedule={permissions.includes('post.schedule')} onSaved={load} />
                     </div>
                   ))}
                 </div>

@@ -32,7 +32,15 @@ function ResetPasswordForm() {
     });
     setBusy(false);
     if (!res.ok) {
-      setError(typeof res.json.error === 'string' ? res.json.error : 'Reset token invalid or expired.');
+      setError(
+        res.json.errorCode === 'INVALID_RESET_TOKEN'
+          ? 'That code is wrong or expired. Request a new reset link and try again.'
+          : res.status === 400
+            ? 'Use at least 8 characters with a letter and a number, and check the reset code.'
+            : typeof res.json.error === 'string'
+              ? res.json.error
+              : 'We couldn’t update your password. Check your connection and try again.',
+      );
       return;
     }
     setDone(true);
@@ -43,7 +51,7 @@ function ResetPasswordForm() {
       <div className="space-y-1">
         <h1 className="font-display text-xl font-semibold">Choose a new password</h1>
         <p className="text-xs text-muted-foreground">
-          All existing sessions will be revoked when your password changes.
+          You&apos;ll be signed out on all your devices when your password changes.
         </p>
       </div>
 
@@ -64,11 +72,12 @@ function ResetPasswordForm() {
             </div>
           )}
           <div className="space-y-1">
-            <Label htmlFor="rt">Reset Token</Label>
+            <Label htmlFor="rt">Reset code</Label>
             <Input id="rt" required value={token} onChange={(e) => setToken(e.target.value)} />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="npw">New Password (8+ chars, letter + number)</Label>
+            <Label htmlFor="npw">New password (8+ characters, a letter and a number)</Label>
+
             <Input id="npw" type="password" required minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
           </div>
           <div className="space-y-1">

@@ -26,6 +26,9 @@ model User {
   onboardingCompleted    Boolean   @default(false)
   onboardingStep         Int       @default(1)
   notificationPrefsJson  String    @default("{\"approvals\":true,\"failures\":true,\"billing\":true,\"security\":true}")
+  // Account deletion was asked for: signed out everywhere; deleted for good at this time unless the
+  // person signs in again before it.
+  deletionScheduledAt    DateTime?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 
@@ -33,6 +36,7 @@ model User {
   memberships    WorkspaceMember[]
   apiKeys        ApiKey[]
   supportTickets SupportTicket[]
+  notifications  Notification[]
 }
 
 model Session {
@@ -50,45 +54,64 @@ model Session {
 }
 
 model Workspace {
-  id                   String    @id @default(uuid())
-  name                 String
-  slug                 String    @unique
-  planTier             String    @default("FREE") // FREE, STARTER, PRO, ENTERPRISE
-  subscriptionStatus   String    @default("ACTIVE") // ACTIVE, PAST_DUE, CANCELLED
-  billingProviderMode  String    @default("SANDBOX_WEBHOOK") // SANDBOX_WEBHOOK, STRIPE_LIVE
-  stripeCustomerId     String?
-  stripeSubscriptionId String?
-  monthlyClipLimit     Int       @default(10)
-  clipsUsedThisPeriod  Int       @default(0)
-  analysisSecondsUsed  Float     @default(0) // recorded seconds analyzed this billing period
-  autoPublishEnabled   Boolean   @default(false) // workspace opt-in; each destination still needs autoPublishApproved
-  lastServedAt         DateTime? // fair scheduling: least recently served workspace goes first
-  periodResetAt        DateTime  @default(now())
-  primaryPlatform      String    @default("TWITCH")
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  id                    String    @id @default(uuid())
+  name                  String
+  slug                  String    @unique
+  planTier              String    @default("FREE") // FREE, STARTER, PRO, ENTERPRISE
+  subscriptionStatus    String    @default("ACTIVE") // ACTIVE, PAST_DUE, CANCELLED
+  billingProviderMode   String    @default("SANDBOX_WEBHOOK") // SANDBOX_WEBHOOK, STRIPE_LIVE
+  stripeCustomerId      String?
+  stripeSubscriptionId  String?
+  monthlyClipLimit      Int       @default(10)
+  clipsUsedThisPeriod   Int       @default(0)
+  analysisSecondsUsed   Float     @default(0) // recorded seconds analyzed this billing period
+  autoPublishEnabled    Boolean   @default(false) // workspace opt-in; each destination still needs autoPublishApproved
+  autoApproveAfterHours Int? // Autopilot: approve compliant clips nobody reviewed within this many hours (0 = at once; empty = never)
+  lastServedAt          DateTime? // fair scheduling: least recently served workspace goes first
+  periodResetAt         DateTime  @default(now())
+  // Workspace deletion was asked for: automation is paused, and everything (media, social sign-ins, data)
+  // is deleted for good at this time unless an owner cancels.
+  deletionScheduledAt   DateTime?
+  deletionRequestedById String?
+  primaryPlatform       String    @default("TWITCH")
+  defaultEditingStyleId String? // built-in ("builtin:...") or EditingStyle id; null keeps plain caption presets
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
-  members          WorkspaceMember[]
-  invites          WorkspaceInvite[]
-  apiKeys          ApiKey[]
-  invoices         SubscriptionInvoice[]
-  supportTickets   SupportTicket[]
-  creators         CreatorAccount[]
-  socialAccounts   SocialAccount[]
-  routes           CreatorRouteRule[]
-  clips            ClipJob[]
-  publishPosts     PublishPost[]
-  channelVideos    ChannelVideo[]
-  metricSnapshots  PostMetricSnapshot[]
-  conversionEvents ConversionEvent[]
-  auditLogs        AuditLog[]
+  members              WorkspaceMember[]
+  invites              WorkspaceInvite[]
+  apiKeys              ApiKey[]
+  invoices             SubscriptionInvoice[]
+  supportTickets       SupportTicket[]
+  creators             CreatorAccount[]
+  socialAccounts       SocialAccount[]
+  routes               CreatorRouteRule[]
+  clips                ClipJob[]
+  publishPosts         PublishPost[]
+  channelVideos        ChannelVideo[]
+  metricSnapshots      PostMetricSnapshot[]
+  conversionEvents     ConversionEvent[]
+  auditLogs            AuditLog[]
+  campaigns            Campaign[]
+  complianceResults    ComplianceResult[]
+  complianceExceptions ComplianceException[]
+  events               EngineEvent[]
+  clipVersions         ClipVersion[]
+  reviewEvents         ReviewEvent[]
+  publishAttempts      PublishAttempt[]
+  scoringProfile       ScoringProfile?
+  transcripts          Transcript[]
+  highlights           Highlight[]
+  editingStyles        EditingStyle[]
+  notifications        Notification[]
+  mediaAssets          MediaAsset[]
 }
 
 model WorkspaceMember {
   id          String   @id @default(uuid())
   workspaceId String
   userId      String
-  role        String   @default("OWNER") // OWNER, ADMIN, MEMBER, VIEWER
+  role        String   @default("OWNER") // OWNER, ADMIN, MEMBER, OPERATOR, EDITOR, VIEWER
   createdAt   DateTime @default(now())
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -183,53 +206,61 @@ model SupportTicket {
 // ============================================================================
 
 model CreatorAccount {
-  id                  String    @id @default(uuid())
-  workspaceId         String
-  handle              String
-  displayName         String
-  platform            String    // TWITCH, YOUTUBE, KICK
-  channelUrl          String
-  avatarUrl           String? // channel profile photo from the platform
-  autoMonitorEnabled  Boolean   @default(true)
-  discoveryCursor     String?
-  sourceAccessError   String?
-  spokenLanguage      String    @default("auto") // whisper code: auto, en, ne, hi
+  id                    String    @id @default(uuid())
+  workspaceId           String
+  handle                String
+  displayName           String
+  platform              String // TWITCH, YOUTUBE, KICK
+  channelUrl            String
+  avatarUrl             String? // channel profile photo from the platform
+  autoMonitorEnabled    Boolean   @default(true)
+  discoveryCursor       String?
+  sourceAccessError     String?
+  spokenLanguage        String    @default("auto") // whisper code: auto, en, ne, hi
   sourceAccessCheckedAt DateTime?
-  lastPolledAt        DateTime?
-  tagsJson            String    @default("[]")
-  requiredTopicsJson  String    @default("[]")
-  bannedKeywordsJson  String    @default("[]")
-  disallowLogos       Boolean   @default(true)
-  defaultLayout       String    @default("SPLIT_FACECAM_BOTTOM")
-  defaultCaptionStyle String    @default("HIGH_ENERGY")
-  enableSfx           Boolean   @default(true)
-  facecamCropJson     String?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  lastPolledAt          DateTime?
+  tagsJson              String    @default("[]")
+  requiredTopicsJson    String    @default("[]")
+  bannedKeywordsJson    String    @default("[]")
+  disallowLogos         Boolean   @default(true)
+  defaultLayout         String    @default("SPLIT_FACECAM_BOTTOM")
+  defaultCaptionStyle   String    @default("HIGH_ENERGY")
+  enableSfx             Boolean   @default(true)
+  facecamCropJson       String?
+  editingStyleId        String? // overrides the workspace default style for this creator's clips
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   workspace     Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   routes        CreatorRouteRule[]
   clips         ClipJob[]
   channelVideos ChannelVideo[]
+  campaigns     CampaignCreator[]
 
   @@unique([workspaceId, handle])
   @@index([workspaceId])
 }
 
 model SocialAccount {
-  id                  String   @id @default(uuid())
+  id                  String    @id @default(uuid())
   workspaceId         String
-  platform            String   // INSTAGRAM_REELS, TIKTOK, YOUTUBE_SHORTS, X
+  platform            String // INSTAGRAM_REELS, TIKTOK, YOUTUBE_SHORTS, X
   accountName         String
   accountHandle       String
   encryptedToken      String?
   directAccountId     String?
   avatarUrl           String? // profile photo returned by the provider at connection time
-  autoPublishApproved Boolean  @default(false) // Human approval gate by default
-  timezone            String   @default("UTC")
-  integrationMode     String   @default("SANDBOX_SIMULATED") // SANDBOX_SIMULATED or LIVE_OAUTH
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  visibility          String    @default("public") // public, unlisted or private, where the platform supports it (YouTube)
+  autoPublishApproved Boolean   @default(false) // Human approval gate by default
+  timezone            String    @default("UTC")
+  integrationMode     String    @default("SANDBOX_SIMULATED") // SANDBOX_SIMULATED or LIVE_OAUTH
+  status              String    @default("CONNECTED") // CONNECTED, NEEDS_RECONNECT (sign-in expired or revoked)
+  permissionsJson     String    @default("[]") // scopes the provider granted, when it says
+  lastPublishedAt     DateTime?
+  lastCheckedAt       DateTime? // last time the account's details and sign-in were refreshed
+  isDefault           Boolean   @default(false) // preferred account for its platform in the workspace
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   workspace    Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   routes       CreatorRouteRule[]
@@ -260,7 +291,7 @@ model CreatorRouteRule {
 }
 
 model ClipJob {
-  id                   String    @id @default(uuid())
+  id                   String        @id @default(uuid())
   workspaceId          String
   creatorId            String
   sourceUrl            String
@@ -271,92 +302,123 @@ model ClipJob {
   transcript           String
   layout               String
   captionStyle         String
-  enableSfx            Boolean   @default(true)
-  sfxCuesJson          String    @default("[]")
+  enableSfx            Boolean       @default(true)
+  sfxCuesJson          String        @default("[]")
   assScript            String
   outputMp4Path        String?
   automationSourceKey  String?
   sourceVideoId        String?
   sourceVideo          ChannelVideo? @relation(fields: [sourceVideoId], references: [id], onDelete: SetNull)
-  sourceOffsetSec      Float @default(0)
-  sourceChunkCount     Int    @default(1)
-  contentType          String @default("CONVERSATION") // CONVERSATION, GAMEPLAY, COMMENTARY
-  framingMode          String @default("AUTO") // AUTO, WIDE
+  sourceOffsetSec      Float         @default(0)
+  sourceChunkCount     Int           @default(1)
+  contentType          String        @default("CONVERSATION") // CONVERSATION, GAMEPLAY, COMMENTARY
+  framingMode          String        @default("AUTO") // AUTO, WIDE
   sourceSectionUrl     String? // platform URL; render downloads only [sourceOffsetSec, endSec] of it
-  speakerTurnsJson     String @default("[]") // clip-relative [{ start, end, speaker }]
-  renderAttempts       Int    @default(0)
+  speakerTurnsJson     String        @default("[]") // clip-relative [{ start, end, speaker }]
+  renderAttempts       Int           @default(0)
+  quotaChargedAt       DateTime? // when this clip took one of the month's clips; cleared when the charge is refunded
+  completedAt          DateTime? // when the render finished; "ready since" for autopilot approval
   qualityIssue         String?
-  @@index([sourceVideoId])
-  executionStatus      String    @default("COMPLETED") // PENDING, QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED, TIMED_OUT
-  executionLogsJson    String    @default("[]")
-  durationMs           Int       @default(0)
+  executionStatus      String        @default("COMPLETED") // PENDING, QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED, TIMED_OUT
+  executionLogsJson    String        @default("[]")
+  durationMs           Int           @default(0)
   errorMessage         String?
   compliancePassed     Boolean
   complianceScore      Int
   complianceReportJson String
-  approvalStatus       String    @default("AWAITING_APPROVAL") // AWAITING_APPROVAL, APPROVED, REJECTED, DISQUALIFIED
+  approvalStatus       String        @default("AWAITING_APPROVAL") // DRAFT, AWAITING_APPROVAL, NEEDS_REVIEW, APPROVED, REJECTED, DISQUALIFIED
   approvedAt           DateTime?
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  // Campaign engine verdict across every campaign that applies to the clip: PASSED, NEEDS_REVIEW or
+  // FAILED. Null until evaluated; autopilot and automatic posting wait for it.
+  campaignStatus       String?
+  campaignEvaluatedAt  DateTime?
+  // True only when every applicable campaign allows posting without a person (AUTO_IF_PASSED).
+  campaignAutoPublish  Boolean       @default(false)
+  // Version shown and posted. Version 1 is the first render; edits and regenerations add ClipVersion rows.
+  currentVersion       Int           @default(1)
+  thumbnailKey         String? // still frame from the current render, stored next to the MP4
+  editingStyleId       String? // style the current version was rendered with
+  styleJson            String? // that style's full settings at render time, so later style edits never change this clip
+  archivedAt           DateTime? // put away from the library and approval queue; only settled clips can be archived
+  cropJson             String? // part of the source picture used, as fractions {x,y,width,height}; null: the whole picture
+  detectedLogosJson    String? // logos a vision model saw in the rendered clip [{name, atSec}]; null: not checked
+  logosCheckedAt       DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
 
-  workspace    Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  creator      CreatorAccount @relation(fields: [creatorId], references: [id], onDelete: Cascade)
-  publishPosts PublishPost[]
+  workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creator           CreatorAccount     @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  publishPosts      PublishPost[]
+  complianceResults ComplianceResult[]
+  versions          ClipVersion[]
+  reviewEvents      ReviewEvent[]
+  highlight         Highlight?
 
+  @@index([sourceVideoId])
   @@index([workspaceId])
   @@index([creatorId])
 }
 
 model PublishPost {
-  id              String    @id @default(uuid())
-  workspaceId     String
-  clipJobId       String
-  socialAccountId String
-  idempotencyKey  String    @unique
-  platform        String
-  captionText     String
-  status          String    @default("AWAITING_APPROVAL") // AWAITING_APPROVAL, SCHEDULED, PUBLISHED_SANDBOX, PUBLISHED_LIVE, FAILED, BLOCKED
-  executionMode   String    @default("SANDBOX_SIMULATED")
-  externalPostId  String?
-  directProvider  String?
-  errorMessage    String?
-  metricsStage    Int       @default(0) // 0 none, 1 after the 24 h snapshot, 2 after the 72 h snapshot
+  id               String    @id @default(uuid())
+  workspaceId      String
+  clipJobId        String
+  socialAccountId  String
+  idempotencyKey   String    @unique
+  platform         String
+  captionText      String
+  status           String    @default("AWAITING_APPROVAL") // AWAITING_APPROVAL, SCHEDULED, PUBLISHING, SUBMITTED, PUBLISHED_SANDBOX, PUBLISHED_LIVE, FAILED, BLOCKED, CANCELLED
+  executionMode    String    @default("SANDBOX_SIMULATED")
+  externalPostId   String?
+  directProvider   String?
+  errorMessage     String?
+  metricsStage     Int       @default(0) // 0 none, 1 after the 24 h snapshot, 2 after the 72 h snapshot
   metricsCheckedAt DateTime? // last metrics fetch attempt; on-demand refreshes reuse anything newer than 6 h
-  metricsError    String?
-  publishedAt     DateTime?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  metricsError     String?
+  metricsFailures  Int       @default(0) // failed metrics fetches in a row; scheduled checks stop at MAX_METRICS_FAILURES
+  publishedAt      DateTime?
+  clipVersion      Int? // clip version that was posted; set when the post goes out
+  // When to post. A post of an approved clip with a future time is SCHEDULED; the worker posts it then.
+  scheduledFor     DateTime?
+  publishAttempts  Int       @default(0) // attempts that reached the platform or failed in a way worth retrying
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   workspace       Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   clipJob         ClipJob              @relation(fields: [clipJobId], references: [id], onDelete: Cascade)
   socialAccount   SocialAccount        @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
   metricSnapshots PostMetricSnapshot[]
+  attempts        PublishAttempt[]
 
   @@index([workspaceId])
+  @@index([status, scheduledFor])
 }
 
 model ChannelVideo {
-  id              String   @id @default(uuid())
-  workspaceId     String
-  creatorId       String
-  externalVideoId String
-  title           String
-  videoUrl        String
-  thumbnailUrl    String?
-  durationSec     Float    @default(1800)
-  detectionSource String   @default("CHANNEL_FEED_SCAN") // YOUTUBE_ATOM_FEED, CHANNEL_FEED_SCAN
-  detectionStatus String   @default("DETECTED") // DETECTED, PROCESSING, CLIPPED, SKIPPED
-  clipJobId       String?
-  clips           ClipJob[]
-  automationError String?
-  analysisStartedAt DateTime? // set while a worker analyzes this recording
-  analysisCostJson String   @default("{}") // measured cost: transcript source, wall time, whisper seconds
+  id                      String    @id @default(uuid())
+  workspaceId             String
+  creatorId               String
+  externalVideoId         String
+  title                   String
+  videoUrl                String
+  thumbnailUrl            String?
+  durationSec             Float     @default(1800)
+  detectionSource         String    @default("CHANNEL_FEED_SCAN") // YOUTUBE_ATOM_FEED, CHANNEL_FEED_SCAN
+  detectionStatus         String    @default("DETECTED") // DETECTED, PROCESSING, CLIPPED, SKIPPED
+  clipJobId               String?
+  clips                   ClipJob[]
+  automationError         String?
+  planHold                String? // set when a plan limit held this recording back: CLIP_QUOTA, ANALYSIS_HOURS or RECORDING_LENGTH
+  analysisStartedAt       DateTime? // set while a worker analyzes this recording
+  analysisCostJson        String    @default("{}") // measured cost: transcript source, wall time, whisper seconds
   nextAutomationAttemptAt DateTime?
-  publishedAt     DateTime @default(now())
-  detectedAt      DateTime @default(now())
+  publishedAt             DateTime  @default(now())
+  detectedAt              DateTime  @default(now())
 
-  workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  creator   CreatorAccount @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  workspace  Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creator    CreatorAccount @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  transcript Transcript?
+  highlights Highlight[]
 
   @@unique([creatorId, externalVideoId])
   @@index([workspaceId])
@@ -407,6 +469,41 @@ model InstagramConnection {
   expiresAt       DateTime
 }
 
+/// Last time each worker process reported in, so the app can tell users when clipping is paused.
+model WorkerHeartbeat {
+  id          String   @id // host name of the worker process
+  seenAt      DateTime
+  activeTasks Int      @default(0)
+}
+
+/// Music, sound effects and cutaway footage a workspace uploaded (and confirmed it may use) for its edits.
+model MediaAsset {
+  id          String   @id @default(uuid())
+  workspaceId String
+  kind        String // MUSIC, SFX, BROLL
+  name        String
+  objectKey   String   @unique
+  contentType String
+  sizeBytes   Int
+  tagsJson    String   @default("[]")
+  sfxPreset   String? // SFX only: the built-in effect it replaces
+  licenseNote String
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, kind])
+}
+
+/// How far a repeating background pass has got (for example notifications), so a pass that did not run
+/// for a while picks up what it missed instead of only looking at the last few minutes.
+model UpkeepCursor {
+  key       String   @id
+  at        DateTime
+  updatedAt DateTime @updatedAt
+}
+
 /// Integration credentials a super admin enters in the Control Center (Stripe, social logins, email).
 /// Values are encrypted with ENCRYPTION_MASTER_KEY and override the same-named environment variables.
 model PlatformSetting {
@@ -445,4 +542,299 @@ model RecordingAnalysis {
   updatedAt       DateTime  @updatedAt
 
   @@unique([platform, externalVideoId, spokenLanguage])
+}
+
+// ---- Campaign Intelligence Engine -------------------------------------------------------------
+
+model Campaign {
+  id                  String    @id @default(uuid())
+  workspaceId         String
+  name                String
+  description         String    @default("")
+  brand               String    @default("")
+  objective           String    @default("")
+  status              String    @default("DRAFT") // DRAFT, ACTIVE, PAUSED, ENDED
+  startsAt            DateTime?
+  endsAt              DateTime?
+  targetPlatformsJson String    @default("[]")
+  approvalPolicy      String    @default("MANUAL") // MANUAL, AUTO_IF_PASSED
+  maxPostsPerDay      Int?
+  visualGuidelines    String    @default("")
+  captionGuidelines   String    @default("")
+  // Bumped on every rule change so results from older rule sets are re-evaluated.
+  ruleSetVersion      Int       @default(1)
+  // Set for the campaign that holds a creator's own rules (created from the creator form).
+  defaultForCreatorId String?   @unique
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  workspace  Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creators   CampaignCreator[]
+  rules      CampaignRule[]
+  results    ComplianceResult[]
+  exceptions ComplianceException[]
+
+  @@index([workspaceId, status])
+}
+
+model CampaignCreator {
+  campaignId String
+  creatorId  String
+  createdAt  DateTime @default(now())
+
+  campaign Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  creator  CreatorAccount @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, creatorId])
+  @@index([creatorId])
+}
+
+model CampaignRule {
+  id         String   @id @default(uuid())
+  campaignId String
+  type       String // see CAMPAIGN_RULE_TYPES in packages/shared
+  configJson String   @default("{}")
+  severity   String   @default("BLOCK") // BLOCK, REVIEW
+  enabled    Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  campaign   Campaign              @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  exceptions ComplianceException[]
+
+  @@index([campaignId])
+}
+
+model ComplianceResult {
+  id             String   @id @default(uuid())
+  workspaceId    String
+  clipId         String
+  campaignId     String
+  status         String // PASSED, NEEDS_REVIEW, FAILED
+  score          Int
+  ruleSetVersion Int
+  clipVersion    Int      @default(1) // clip version this verdict was computed for
+  checksJson     String   @default("[]") // [{ ruleId, type, outcome, explanation, evidence }]
+  evaluatedAt    DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clip      ClipJob   @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  campaign  Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([clipId, campaignId])
+  @@index([workspaceId, campaignId, status])
+}
+
+model ComplianceException {
+  id          String    @id @default(uuid())
+  workspaceId String
+  campaignId  String
+  ruleId      String? // null: every rule of the campaign
+  clipId      String? // null: every clip of the campaign
+  reason      String
+  grantedById String
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  campaign  Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  rule      CampaignRule? @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId])
+}
+
+// Hand-off between engines: one engine records what happened, another consumes it in its own time.
+model EngineEvent {
+  id          String    @id @default(uuid())
+  workspaceId String
+  type        String // clip.ready, campaign.rules_changed
+  subjectId   String
+  payloadJson String    @default("{}")
+  // Claimed by the consumer for a short lease; processedAt marks it done.
+  leaseUntil  DateTime?
+  attempts    Int       @default(0)
+  processedAt DateTime?
+  lastError   String?
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([processedAt, createdAt])
+  @@index([workspaceId, type])
+}
+
+// One render of a clip. Version 1 is the clip's first render (its row is created the first time the clip
+// is edited); each edit or regeneration adds the next version, rendered on its own. A version replaces the
+// clip's video only when its render succeeds, so a failed edit never breaks the version people approved.
+model ClipVersion {
+  id             String   @id @default(uuid())
+  workspaceId    String
+  clipId         String
+  version        Int
+  kind           String   @default("EDIT") // ORIGINAL, EDIT, REGENERATE
+  // Full settings of this version: { title, startSec, endSec, layout, captionStyle, changes: string[] }.
+  editSpecJson   String   @default("{}")
+  // Clip-relative captions typed by a person: [{ startSec, endSec, text }]. Null: generated from speech.
+  captionsJson   String?
+  renderStatus   String   @default("QUEUED") // QUEUED, RUNNING, COMPLETED, FAILED
+  renderAttempts Int      @default(0)
+  errorMessage   String?
+  outputKey      String?
+  thumbnailKey   String?
+  durationSec    Float
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clip      ClipJob   @relation(fields: [clipId], references: [id], onDelete: Cascade)
+
+  @@unique([clipId, version])
+  @@index([workspaceId, renderStatus])
+}
+
+// Every review decision and edit, with who made it and why.
+model ReviewEvent {
+  id          String   @id @default(uuid())
+  workspaceId String
+  clipId      String
+  clipVersion Int
+  actorId     String?
+  action      String // APPROVE, REJECT, REQUEST_CHANGES, EDIT, REGENERATE
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clip      ClipJob   @relation(fields: [clipId], references: [id], onDelete: Cascade)
+
+  @@index([clipId, createdAt])
+  @@index([workspaceId, createdAt])
+}
+
+// One try at posting a PublishPost: what happened and, for a failure worth retrying, when the next try is.
+model PublishAttempt {
+  id          String    @id @default(uuid())
+  workspaceId String
+  postId      String
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+  outcome     String // PUBLISHED, SUBMITTED, RETRY, FAILED, UNCONFIRMED, DEFERRED
+  errorCode   String? // short machine-readable reason, never shown to users
+  errorDetail String? // the message shown to users
+  retryAt     DateTime?
+
+  workspace Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  post      PublishPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId, startedAt])
+}
+
+// How one workspace's clips are chosen from recordings: target length and the weight of each quality.
+model ScoringProfile {
+  id             String   @id @default(uuid())
+  workspaceId    String   @unique
+  durationPreset String   @default("AUTO") // AUTO, 15, 30, 45, 60, 90, 120, CUSTOM
+  customMinSec   Int?
+  customMaxSec   Int?
+  weightsJson    String? // { hook, entertainment, ... }; null means the defaults
+  updatedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+// The transcript a recording was analyzed with. The cues themselves stay in object storage.
+model Transcript {
+  id             String   @id @default(uuid())
+  workspaceId    String
+  channelVideoId String   @unique
+  objectKey      String // transcript.json in object storage
+  source         String // CAPTIONS, WHISPER, UPLOAD
+  language       String?
+  cueCount       Int      @default(0)
+  durationSec    Float    @default(0)
+  createdAt      DateTime @default(now())
+
+  workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  channelVideo ChannelVideo @relation(fields: [channelVideoId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+// Why a moment was picked: its scores per quality, category and weighted total, kept with the clip it became.
+model Highlight {
+  id             String   @id @default(uuid())
+  workspaceId    String
+  channelVideoId String
+  clipId         String?  @unique
+  startSec       Float
+  endSec         Float
+  category       String   @default("OTHER") // FUNNY, REACTION, INSIGHT, STORY, HOT_TAKE, EMOTIONAL, TUTORIAL, GAMEPLAY, ANNOUNCEMENT, OTHER
+  scoresJson     String   @default("{}") // { hook: 0-100, ... }
+  totalScore     Float    @default(0)
+  rankedBy       String   @default("RULES") // LLM or RULES
+  reason         String?
+  createdAt      DateTime @default(now())
+
+  workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  channelVideo ChannelVideo @relation(fields: [channelVideoId], references: [id], onDelete: Cascade)
+  clip         ClipJob?     @relation(fields: [clipId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, channelVideoId])
+}
+
+// A workspace's own editing style: caption look, sound, colour and motion. Built-in styles live in code.
+model EditingStyle {
+  id           String   @id @default(uuid())
+  workspaceId  String
+  name         String
+  description  String?
+  specJson     String // EditingStyleSpec
+  instructions String? // what the person asked for in their own words
+  createdById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, name])
+}
+
+// Something a person should know about: a clip waiting for review, a failed clip or post, a plan nearly
+// used up. Made by the worker's notification pass from what is in the database; shown in the app and,
+// when the person's preferences allow and email is set up, emailed (at most one email per kind per hour).
+model Notification {
+  id          String    @id @default(uuid())
+  workspaceId String
+  userId      String
+  kind        String // CLIP_NEEDS_REVIEW, CLIP_FAILED, POST_FAILED, PLAN_NEARLY_USED
+  title       String
+  body        String
+  link        String?
+  // One notification per person per event, so the pass can run again without repeating itself.
+  dedupeKey   String
+  readAt      DateTime?
+  emailStatus String    @default("PENDING") // PENDING, SENT, SKIPPED, FAILED
+  emailedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, workspaceId, readAt, createdAt])
+  @@index([emailStatus, createdAt])
+}
+
+// Request counters shared by every API process (sign-in attempts, emails sent, costly actions). One row
+// per limit key and fixed window; the key is a hash, so no email address or IP is stored. Rows older
+// than a day are deleted.
+model RateLimitBucket {
+  key         String // sha256 of "<limiter>:<key>"
+  windowStart DateTime
+  count       Int      @default(0)
+
+  @@id([key, windowStart])
+  @@index([windowStart])
 }

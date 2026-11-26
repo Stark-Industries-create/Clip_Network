@@ -32,7 +32,14 @@ export interface LlmPick {
   lastLine: number;
   hookScore: number;
   reason: string;
+  /** Other qualities the model scored (0-100); only the ones it returned. */
+  scores?: Partial<Record<'entertainment' | 'information' | 'emotion' | 'context' | 'audience', number>>;
+  /** One of HIGHLIGHT_CATEGORIES when the model gave a known one. */
+  category?: string;
 }
+
+const SCORED = ['entertainment', 'information', 'emotion', 'context', 'audience'] as const;
+const CATEGORIES = ['FUNNY', 'REACTION', 'INSIGHT', 'STORY', 'HOT_TAKE', 'EMOTIONAL', 'TUTORIAL', 'GAMEPLAY', 'ANNOUNCEMENT', 'OTHER'];
 
 export interface TranscriptMarkers {
   /** Loud audio moments (shouts, crowd, impacts). */
@@ -87,7 +94,11 @@ export function buildHighlightMessages(params: {
     'the setup, the action and the reaction together; ">> LOUD AUDIO SPIKE" lines mark shouts and big',
     'reactions, and ">> MOST REPLAYED" lines mark what viewers rewatched most.',
     'Avoid intros, guest introductions, sponsor reads, thank-yous, sign-offs and repeated versions of the same exchange.',
-    'Answer only with JSON: {"highlights":[{"first_line":<n>,"last_line":<n>,"hook_score":<0-100>,"reason":"<short>"}]}',
+    'Answer only with JSON: {"highlights":[{"first_line":<n>,"last_line":<n>,"hook_score":<0-100>,',
+    '"scores":{"entertainment":<0-100>,"information":<0-100>,"emotion":<0-100>,"context":<0-100>,"audience":<0-100>},',
+    `"category":"<one of ${CATEGORIES.join(', ')}>","reason":"<short>"}]}`,
+    '(hook: how strongly the first seconds make people keep watching; context: how well it makes sense without the',
+    'rest of the recording; audience: how broadly it appeals to short-video viewers),',
     'using line numbers from the transcript (the n in "L<n>"). Return at most the requested number, best first;',
     'return fewer, or none, if the recording has no strong moments.',
   ].join(' ');
@@ -115,9 +126,17 @@ export function parseLlmPicks(content: string, firstLine: number, lastLine: numb
     const last = Number(r['last_line']);
     const hook = Number(r['hook_score']);
     if (!Number.isInteger(first) || !Number.isInteger(last) || first < firstLine || last >= lastLine || last < first) return [];
+    const rawScores = (r['scores'] && typeof r['scores'] === 'object' ? r['scores'] : {}) as Record<string, unknown>;
+    const scores: LlmPick['scores'] = {};
+    for (const key of SCORED) {
+      const value = Number(rawScores[key]);
+      if (rawScores[key] !== undefined && Number.isFinite(value)) scores[key] = Math.max(0, Math.min(100, Math.round(value)));
+    }
+    const category = typeof r['category'] === 'string' ? r['category'].trim().toUpperCase().replace(/[\s-]+/g, '_') : '';
     return [{
       firstLine: first, lastLine: last, hookScore: Number.isFinite(hook) ? Math.max(0, Math.min(100, hook)) : 50,
       reason: typeof r['reason'] === 'string' ? r['reason'].slice(0, 200) : '',
+      ...(Object.keys(scores).length ? { scores } : {}), ...(CATEGORIES.includes(category) ? { category } : {}),
     }];
   });
 }

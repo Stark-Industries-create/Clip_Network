@@ -23,66 +23,66 @@ const WORKFLOW_STEPS = [
   {
     num: '01',
     title: 'Connect creators',
-    desc: 'Tag Twitch, YouTube, and Kick channels with default framing, caption presets, and SFX rules.',
+    desc: 'Add the Twitch, YouTube, and Kick channels you clip, and pick a default layout, caption style, and sound effects.',
   },
   {
     num: '02',
-    title: 'Define campaign rules',
-    desc: 'Set required topics, banned keywords, and zero-logo enforcement per creator workspace.',
+    title: 'Set campaign rules',
+    desc: 'List the topics clips must cover, words they must avoid, and whether logos are allowed.',
   },
   {
     num: '03',
     title: 'Generate clips',
-    desc: 'Run the FFmpeg-backed engine for speech-aligned ASS captions, procedural SFX, and 9:16 layout.',
+    desc: 'We cut the best moments into vertical 9:16 clips with captions that follow the speech and sound effects on every cut.',
   },
   {
     num: '04',
     title: 'Review and approve',
-    desc: 'Inspect compliance scores, execution logs, and captions inside the Review Studio before release.',
+    desc: 'Watch each clip, check its brand-safety score, and fix captions in the Review Studio before anything goes out.',
   },
   {
     num: '05',
     title: 'Distribute everywhere',
-    desc: 'Route approved clips idempotently to linked Instagram, TikTok, YouTube Shorts, and X accounts.',
+    desc: 'Approved clips post to your Instagram, TikTok, YouTube Shorts, and X accounts, once each, with no duplicates.',
   },
 ];
 
 const FAQS = [
   {
     q: 'How does Clip Network work?',
-    a: 'You tag source creator channels, define compliance rules and routing targets, and ingest stream moments. The engine aligns captions to speech windows, generates procedural SFX cues, evaluates compliance, and queues approved clips for linked social accounts.',
+    a: 'Add the creator channels you clip, set your campaign rules, and choose where clips should post. We find the best stream moments, add captions and sound effects, check each clip against your rules, and line up approved clips for your social accounts.',
   },
   {
     q: 'Which creator platforms are supported?',
-    a: 'Source creator channels support Twitch, YouTube, and Kick. Publishing destinations support Instagram Reels, TikTok, YouTube Shorts, and X.',
+    a: 'We clip streams and videos from Twitch, YouTube, and Kick. Clips can post to Instagram Reels, TikTok, YouTube Shorts, and X.',
   },
   {
     q: 'How are clips generated?',
-    a: 'The core engine aligns transcripts to detected speech windows, compiles word-synced ASS subtitles across four caption presets, synthesizes procedural SFX cues, and outputs structured clip jobs with full execution logs.',
+    a: 'We transcribe the stream, find the moments worth sharing, and turn them into vertical clips. Captions follow every word in one of four styles, and sound effects land on the cuts. You can follow each clip’s progress from your dashboard.',
   },
   {
     q: 'Can I review clips before publishing?',
-    a: 'Yes. Human approval is enforced by default on every linked social account. Clips stay in AWAITING_APPROVAL until an authorized workspace member approves them.',
+    a: 'Yes. Every social account requires approval by default. Clips wait in your approval queue until someone on your team approves them.',
   },
   {
     q: 'Does automatic publishing require connected social accounts?',
-    a: 'Yes. Auto-publishing is strictly opt-in per linked social account and only triggers when a clip passes the creator compliance score threshold. You connect each account by signing in on the platform itself, and you can revoke access at any time.',
+    a: 'Yes. Auto-posting is off until you turn it on for a specific account, and it only posts clips that pass your brand-safety checks. You connect each account by signing in on the platform itself, and you can disconnect it at any time.',
   },
   {
-    q: 'How does compliance scoring work?',
-    a: 'Every clip is evaluated by the deterministic shared compliance engine against required campaign topics, banned keywords, generic clickbait patterns, and zero-logo rules. Failed clips are disqualified and blocked from publishing.',
+    q: 'How do brand-safety checks work?',
+    a: 'Every clip is checked against your required campaign topics, banned words, clickbait patterns, and no-logo rule. Clips that fail are held back and never posted.',
   },
   {
-    q: 'What happens when my monthly quota is exhausted?',
-    a: 'The API enforces workspace quotas server-side and returns HTTP 402 QUOTA_EXCEEDED before starting new ingest jobs. You can upgrade your plan anytime in Billing without losing existing clips or rules.',
+    q: 'What happens when I hit my monthly clip limit?',
+    a: 'When you hit your monthly limit, new clips pause until you upgrade or the month resets. You can upgrade anytime in Billing without losing your clips or rules.',
   },
   {
     q: 'Can I cancel my subscription?',
-    a: 'Yes. Workspace admins and owners can cancel immediately from Settings → Billing. The workspace reverts cleanly to the Free tier quota.',
+    a: 'Yes. Workspace owners and admins can cancel anytime from Settings → Billing. Your workspace moves to the Free plan and keeps its clips.',
   },
   {
     q: 'Does the platform support agencies?',
-    a: 'Yes. Every workspace is tenant-isolated with role-based access control (OWNER, ADMIN, MEMBER, VIEWER), multiple creator routing rules, API keys, and audit logging.',
+    a: 'Yes. Each client gets its own private workspace. Invite your team as owners, admins, members, or viewers, set posting rules for each creator, and see a history of who did what.',
   },
 ];
 
@@ -102,7 +102,7 @@ export default function LandingPage() {
               <div className="lg:col-span-6 space-y-6">
                 <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs text-muted-foreground">
                   <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                  <span>Creator-Content Distribution Operating System</span>
+                  <span>Stream clipping and posting for creators and agencies</span>
                 </div>
 
                 <h1 className="font-display text-4xl font-semibold tracking-tight sm:text-5xl lg:text-[54px] leading-[1.05]">
@@ -110,8 +110,8 @@ export default function LandingPage() {
                 </h1>
 
                 <p className="max-w-xl text-base leading-relaxed text-muted-foreground">
-                  Turn creator streams into compliant short-form content and distribute approved
-                  clips across every major social platform from one workspace.
+                  Turn streams into captioned short clips that follow your campaign rules, then post
+                  the ones you approve to every major social platform from one place.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -128,15 +128,15 @@ export default function LandingPage() {
                 <div className="grid grid-cols-3 gap-4 border-t border-border pt-6 text-xs">
                   <div>
                     <div className="font-mono font-semibold text-foreground">4 Presets</div>
-                    <div className="text-muted-foreground mt-0.5">Word-synced ASS captions</div>
+                    <div className="text-muted-foreground mt-0.5">Captions timed to every word</div>
                   </div>
                   <div>
-                    <div className="font-mono font-semibold text-foreground">6 SFX Cues</div>
-                    <div className="text-muted-foreground mt-0.5">Procedural audio accents</div>
+                    <div className="font-mono font-semibold text-foreground">6 Sound effects</div>
+                    <div className="text-muted-foreground mt-0.5">Added on every cut</div>
                   </div>
                   <div>
-                    <div className="font-mono font-semibold text-foreground">Default Gate</div>
-                    <div className="text-muted-foreground mt-0.5">Human approval enforced</div>
+                    <div className="font-mono font-semibold text-foreground">You approve</div>
+                    <div className="text-muted-foreground mt-0.5">Nothing posts without a yes</div>
                   </div>
                 </div>
               </div>
@@ -145,24 +145,24 @@ export default function LandingPage() {
               <div className="lg:col-span-6">
                 <div className="rounded-lg border border-border bg-card overflow-hidden">
                   <div className="flex items-center justify-between border-b border-border px-4 py-2.5 text-[11px] font-mono text-muted-foreground">
-                    <span>clip-engine / pipeline-inspector</span>
-                    <span className="text-foreground">status: READY</span>
+                    <span>Clip preview</span>
+                    <span className="text-foreground">Ready to review</span>
                   </div>
 
                   <div className="grid sm:grid-cols-12 divide-y sm:divide-y-0 sm:divide-x divide-border">
                     {/* Left: Vertical 9:16 Clip Surface */}
                     <div className="sm:col-span-5 p-4 flex flex-col justify-between bg-background/60">
                       <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground">
-                        <span>9:16 VERTICAL</span>
+                        <span>Vertical 9:16</span>
                         <span>00:22s</span>
                       </div>
                       <div className="my-6 space-y-3">
                         <div className="rounded border border-border bg-card p-3 text-center space-y-1">
                           <div className="text-[10px] font-mono uppercase text-muted-foreground">
-                            Gameplay / Main Frame
+                            Gameplay
                           </div>
                           <div className="h-12 rounded bg-secondary/70 flex items-center justify-center text-[11px] font-mono text-muted-foreground">
-                            1080 × 1220 crop
+                            Main view
                           </div>
                         </div>
                         <div className="rounded border border-primary/50 bg-background px-2.5 py-2 text-center">
@@ -170,18 +170,18 @@ export default function LandingPage() {
                             &ldquo;GTA 6 <span className="text-primary">MARATHON</span> TONIGHT&rdquo;
                           </span>
                           <div className="text-[10px] font-mono text-muted-foreground mt-0.5">
-                            HIGH_ENERGY • speech-aligned
+                            High energy captions
                           </div>
                         </div>
                         <div className="rounded border border-border bg-card p-2 text-center">
                           <div className="text-[10px] font-mono uppercase text-muted-foreground">
-                            Split Facecam Crop
+                            Facecam
                           </div>
                         </div>
                       </div>
                       <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground">
-                        <span>SFX: WHOOSH + POP</span>
-                        <span>0 LOGOS</span>
+                        <span>Sound: whoosh + pop</span>
+                        <span>No logos</span>
                       </div>
                     </div>
 
@@ -189,8 +189,8 @@ export default function LandingPage() {
                     <div className="sm:col-span-7 p-4 space-y-4">
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
-                          <span className="font-medium">Campaign Compliance</span>
-                          <Badge className="font-mono text-[10px]">100 / 100 PASS</Badge>
+                          <span className="font-medium">Brand-safety check</span>
+                          <Badge className="font-mono text-[10px]">100 / 100 Passed</Badge>
                         </div>
                         <div className="space-y-1 text-[11px] text-muted-foreground">
                           <div className="flex items-center justify-between">
@@ -198,23 +198,23 @@ export default function LandingPage() {
                             <span className="font-mono text-foreground">GTA, marathon</span>
                           </div>
                           <div className="flex items-center justify-between">
-                            <span>Banned keywords</span>
-                            <span className="font-mono text-foreground">0 detected</span>
+                            <span>Banned words</span>
+                            <span className="font-mono text-foreground">None found</span>
                           </div>
                           <div className="flex items-center justify-between">
-                            <span>Zero-logo policy</span>
-                            <span className="font-mono text-foreground">Enforced</span>
+                            <span>No-logo rule</span>
+                            <span className="font-mono text-foreground">Passed</span>
                           </div>
                         </div>
                       </div>
 
                       <div className="border-t border-border pt-3 space-y-2">
-                        <div className="text-xs font-medium">Approval &amp; Distribution</div>
+                        <div className="text-xs font-medium">Approval &amp; posting</div>
                         <div className="space-y-1.5 text-[11px]">
                           {[
-                            { acct: '@agency.reels', plat: 'Instagram Reels', mode: 'Human Approval Gate' },
-                            { acct: '@agency.tiktok', plat: 'TikTok', mode: 'Opt-in Auto-Publish' },
-                            { acct: '@agency.shorts', plat: 'YouTube Shorts', mode: 'Human Approval Gate' },
+                            { acct: '@agency.reels', plat: 'Instagram Reels', mode: 'Needs approval' },
+                            { acct: '@agency.tiktok', plat: 'TikTok', mode: 'Auto-post on' },
+                            { acct: '@agency.shorts', plat: 'YouTube Shorts', mode: 'Needs approval' },
                           ].map((d) => (
                             <div
                               key={d.acct}
@@ -243,7 +243,7 @@ export default function LandingPage() {
             <div className="grid gap-6 md:grid-cols-2 md:divide-x divide-border">
               <div className="space-y-2.5">
                 <div className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
-                  Creator Source Channels
+                  Clip streams from
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {['Twitch', 'YouTube', 'Kick'].map((p) => (
@@ -258,7 +258,7 @@ export default function LandingPage() {
               </div>
               <div className="md:pl-8 space-y-2.5">
                 <div className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
-                  Publishing destinations
+                  Post clips to
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {['Instagram Reels', 'TikTok', 'YouTube Shorts', 'X'].map((p) => (
@@ -283,7 +283,7 @@ export default function LandingPage() {
                 Why Clip Network Exists
               </div>
               <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
-                Clipping is easy. Managing distribution is not.
+                Clipping is easy. Posting everywhere is not.
               </h2>
             </div>
 
@@ -292,23 +292,23 @@ export default function LandingPage() {
                 {
                   problem: 'Manual clipping workflows',
                   issue:
-                    'Downloading VODs, re-timing subtitles by hand, adding SFX, and exporting separate files for every account wastes hours per stream.',
+                    'Downloading VODs, re-timing captions by hand, adding sound effects, and exporting separate files for every account wastes hours per stream.',
                   solution:
-                    'Ingest once. The engine aligns transcripts to speech windows, compiles ASS captions, schedules procedural SFX, and tracks execution logs automatically.',
+                    'Add the stream once. We find the moments, time the captions to the speech, add sound effects, and show you the progress of every clip.',
                 },
                 {
                   problem: 'Campaign compliance mistakes',
                   issue:
                     'A single off-topic clip, banned keyword, or accidental watermark can disqualify an entire sponsored creator campaign.',
                   solution:
-                    'Every clip is scored deterministically against required topics, banned keywords, clickbait filters, and zero-logo rules before it reaches any queue.',
+                    'Every clip is checked against your required topics, banned words, clickbait filters, and no-logo rule before it can be queued.',
                 },
                 {
                   problem: 'Fragmented publishing operations',
                   issue:
                     'Agencies juggle spreadsheets, shared logins, and duplicate uploads across dozens of fan and clipping pages.',
                   solution:
-                    'Centralize routing rules per creator, store tokens encrypted with AES-256-GCM, and publish idempotently behind a workspace-scoped approval gate.',
+                    'Set posting rules per creator, connect accounts securely without sharing passwords, and post each approved clip exactly once.',
                 },
               ].map((row) => (
                 <div key={row.problem} className="grid gap-6 py-8 md:grid-cols-12">
@@ -316,7 +316,7 @@ export default function LandingPage() {
                     <h3 className="font-display text-lg font-semibold">{row.problem}</h3>
                   </div>
                   <div className="md:col-span-4 text-sm text-muted-foreground leading-relaxed">
-                    <div className="text-[11px] font-mono uppercase text-destructive mb-1">Bottleneck</div>
+                    <div className="text-[11px] font-mono uppercase text-destructive mb-1">The problem</div>
                     {row.issue}
                   </div>
                   <div className="md:col-span-4 text-sm leading-relaxed">
@@ -335,14 +335,14 @@ export default function LandingPage() {
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="space-y-2 max-w-xl">
                 <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-                  Operational Pipeline
+                  How it works
                 </div>
                 <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
-                  Five deterministic stages from VOD to feed.
+                  Five steps from stream to feed.
                 </h2>
               </div>
               <Button variant="outline" size="sm" asChild>
-                <Link href="/product">Read full architecture →</Link>
+                <Link href="/product">See the full tour →</Link>
               </Button>
             </div>
 
@@ -363,10 +363,10 @@ export default function LandingPage() {
           <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6 space-y-12">
             <div className="max-w-2xl space-y-2">
               <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-                Platform Capabilities
+                Features
               </div>
               <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
-                Engineered for clipping teams, not novelty demos.
+                Built for people who clip every day.
               </h2>
             </div>
 
@@ -375,43 +375,39 @@ export default function LandingPage() {
                 <div className="space-y-2">
                   <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
                     <Film className="h-3.5 w-3.5 text-primary" />
-                    <span>SPEECH-ALIGNED CAPTIONS &amp; VERTICAL FRAMING</span>
+                    <span>CAPTIONS &amp; VERTICAL FRAMING</span>
                   </div>
                   <h3 className="font-display text-2xl font-semibold">
-                    Subtitles locked to actual speaker cadence.
+                    Captions that keep up with the speaker.
                   </h3>
                   <p className="text-sm text-muted-foreground max-w-xl">
-                    Choose between <code className="font-mono text-foreground">HIGH_ENERGY</code>,{' '}
-                    <code className="font-mono text-foreground">BOLD_CREATOR</code>,{' '}
-                    <code className="font-mono text-foreground">CLEAN_MINIMAL</code>, and{' '}
-                    <code className="font-mono text-foreground">PODCAST_PREMIUM</code> presets with
-                    split-facecam or center-crop 9:16 layouts.
+                    Choose from <span className="font-medium text-foreground">High energy</span>,{' '}
+                    <span className="font-medium text-foreground">Bold creator</span>,{' '}
+                    <span className="font-medium text-foreground">Clean minimal</span>, and{' '}
+                    <span className="font-medium text-foreground">Podcast</span> caption styles, with
+                    a facecam split or a centered vertical layout.
                   </p>
                 </div>
                 <div className="rounded border border-border bg-background p-4 font-mono text-[11px] text-muted-foreground space-y-1">
-                  <div>[Dialogue: 0:00:00.10 -&gt; 0:00:01.42] We are live on the GTA 6 marathon</div>
-                  <div>[Dialogue: 0:00:01.48 -&gt; 0:00:02.95] tonight and chat is going wild!</div>
+                  <div>We are live on the GTA 6 marathon</div>
+                  <div>tonight and chat is going wild!</div>
                 </div>
               </div>
 
               <div className="lg:col-span-5 rounded-lg border border-border bg-card p-6 sm:p-8 space-y-5">
                 <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
                   <Volume2 className="h-3.5 w-3.5 text-primary" />
-                  <span>PROCEDURAL SFX ENGINE</span>
+                  <span>SOUND EFFECTS</span>
                 </div>
                 <h3 className="font-display text-2xl font-semibold">
-                  Cut-synced sound design with zero external stock packs.
+                  Sound effects on every cut, no stock packs needed.
                 </h3>
                 <p className="text-sm text-muted-foreground">
-                  Automatically places <code className="font-mono text-foreground">WHOOSH</code>,{' '}
-                  <code className="font-mono text-foreground">POP</code>,{' '}
-                  <code className="font-mono text-foreground">RISER</code>,{' '}
-                  <code className="font-mono text-foreground">BOOM</code>,{' '}
-                  <code className="font-mono text-foreground">CHIME</code>, and{' '}
-                  <code className="font-mono text-foreground">GLITCH</code> cues on scene cuts.
+                  Automatically adds whoosh, pop, riser, boom, chime, and glitch sounds where the
+                  scene changes.
                 </p>
                 <div className="flex flex-wrap gap-1.5 pt-2">
-                  {['WHOOSH', 'POP', 'RISER', 'BOOM', 'CHIME', 'GLITCH'].map((sfx) => (
+                  {['Whoosh', 'Pop', 'Riser', 'Boom', 'Chime', 'Glitch'].map((sfx) => (
                     <span
                       key={sfx}
                       className="rounded border border-border bg-background px-2.5 py-1 font-mono text-[11px]"
@@ -426,26 +422,26 @@ export default function LandingPage() {
                 <Sliders className="h-4 w-4 text-primary" />
                 <h3 className="font-display text-lg font-semibold">Creator Management</h3>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Maintain per-creator channel metadata, default layouts, caption styles, and
-                  campaign requirements isolated by workspace.
+                  Keep each creator’s channels, default layout, caption style, and campaign rules
+                  in one place, separate for every client.
                 </p>
               </div>
 
               <div className="lg:col-span-4 rounded-lg border border-border bg-card p-6 space-y-3">
                 <GitBranch className="h-4 w-4 text-primary" />
-                <h3 className="font-display text-lg font-semibold">Multi-Platform Routing</h3>
+                <h3 className="font-display text-lg font-semibold">Post to many accounts</h3>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Map any creator to one or dozens of clipping accounts with minimum compliance
-                  thresholds, custom hashtags, and caption templates.
+                  Send any creator’s clips to one account or dozens, with a minimum brand-safety
+                  score, custom hashtags, and caption templates for each.
                 </p>
               </div>
 
               <div className="lg:col-span-4 rounded-lg border border-border bg-card p-6 space-y-3">
                 <Send className="h-4 w-4 text-primary" />
-                <h3 className="font-display text-lg font-semibold">Execution Monitoring</h3>
+                <h3 className="font-display text-lg font-semibold">Track every clip</h3>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Inspect timestamped engine logs, execution durations, idempotency keys, and
-                  cancel or retry jobs without duplicate publishing.
+                  See where each clip is, how long it took, and cancel or retry it without ever
+                  posting the same clip twice.
                 </p>
               </div>
             </div>
@@ -459,21 +455,21 @@ export default function LandingPage() {
               <div className="lg:col-span-6 space-y-4">
                 <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-primary">
                   <ShieldCheck className="h-4 w-4" />
-                  <span>Governance &amp; Brand Safety</span>
+                  <span>Brand Safety</span>
                 </div>
                 <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
                   Automation without losing control.
                 </h2>
                 <p className="text-sm leading-relaxed text-muted-foreground">
-                  Brand campaigns and creator networks cannot afford unvetted uploads. Clip Network
-                  combines deterministic rule checks with a strict human approval gate by default.
+                  Brand campaigns and creator networks can’t afford a bad upload. Clip Network
+                  checks every clip against your rules and waits for your approval by default.
                 </p>
                 <ul className="space-y-2.5 pt-2 text-sm">
                   {[
-                    'Required topic verification against transcript and hook',
-                    'Banned keyword & generic clickbait disqualifiers',
-                    'Zero-logo enforcement policy across rendered clips',
-                    'Human approval required by default; auto-publish is strictly opt-in per account',
+                    'Checks that each clip covers your required topics',
+                    'Holds back clips with banned words or clickbait',
+                    'Makes sure no unwanted logos appear in clips',
+                    'Approval required by default; auto-posting is only on for accounts you choose',
                   ].map((item) => (
                     <li key={item} className="flex items-start gap-2.5">
                       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
@@ -485,20 +481,20 @@ export default function LandingPage() {
 
               <div className="lg:col-span-6 rounded-lg border border-border bg-background p-6 space-y-4">
                 <div className="text-xs font-mono uppercase text-muted-foreground">
-                  Approval Gate State Machine
+                  What happens to each clip
                 </div>
                 <div className="space-y-3 text-xs">
                   <div className="flex items-center justify-between rounded border border-border p-3">
-                    <span className="font-mono">1. evaluateClipCompliance()</span>
-                    <Badge variant="outline">Score &gt;= 70 &amp; 0 disqualifiers</Badge>
+                    <span className="font-mono">1. Brand-safety check</span>
+                    <Badge variant="outline">Score 70+ and no rule broken</Badge>
                   </div>
                   <div className="flex items-center justify-between rounded border border-border p-3">
-                    <span className="font-mono">2. ClipJob.approvalStatus</span>
-                    <Badge variant="secondary">AWAITING_APPROVAL (default)</Badge>
+                    <span className="font-mono">2. Approval queue</span>
+                    <Badge variant="secondary">Waiting for approval (default)</Badge>
                   </div>
                   <div className="flex items-center justify-between rounded border border-primary/60 bg-primary/5 p-3">
-                    <span className="font-mono">3. Reviewer Decision / Opt-in Auto</span>
-                    <Badge>APPROVED → Publish Queue</Badge>
+                    <span className="font-mono">3. You approve (or auto-post is on)</span>
+                    <Badge>Approved → Ready to post</Badge>
                   </div>
                 </div>
               </div>
@@ -516,19 +512,19 @@ export default function LandingPage() {
               {[
                 {
                   role: 'Solo Clippers',
-                  value: 'Turn long streams into captioned, SFX-enhanced shorts across fan pages without manual editing bottlenecks.',
+                  value: 'Turn long streams into captioned shorts with sound effects for your fan pages, without hours of editing.',
                 },
                 {
                   role: 'Creator Agencies',
-                  value: 'Operate isolated workspaces with RBAC, multi-creator routing rules, and fast batch review queues.',
+                  value: 'Give each client its own workspace, control who can do what, set posting rules per creator, and review clips in batches.',
                 },
                 {
                   role: 'Campaign Managers',
-                  value: 'Enforce sponsor talking points, banned keywords, and zero-logo policies automatically before clips publish.',
+                  value: 'Make sure sponsor talking points are covered and banned words and logos are kept out before clips post.',
                 },
                 {
                   role: 'Social Media Teams',
-                  value: 'Keep final editorial sign-off in one approval queue with idempotent publishing and full audit logs.',
+                  value: 'Keep final sign-off in one approval queue, with no double posts and a full history of who approved what.',
                 },
               ].map((u) => (
                 <div key={u.role} className="border-t-2 border-border pt-4 space-y-2">
@@ -549,7 +545,7 @@ export default function LandingPage() {
                   Pricing
                 </div>
                 <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
-                  Predictable quotas. Server-enforced entitlements.
+                  Simple monthly plans. No surprises.
                 </h2>
               </div>
               <Button variant="outline" asChild>
@@ -610,7 +606,7 @@ export default function LandingPage() {
             <div className="space-y-2">
               <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">FAQ</div>
               <h2 className="font-display text-3xl font-semibold tracking-tight">
-                Questions about the engine, compliance, and billing.
+                Questions about clips, brand safety, and billing.
               </h2>
             </div>
 
@@ -647,11 +643,12 @@ export default function LandingPage() {
         <section>
           <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6 text-center space-y-6">
             <h2 className="mx-auto max-w-2xl font-display text-3xl sm:text-4xl font-semibold tracking-tight">
-              Your creators are already streaming. Start turning streams into distribution.
+              Your creators are already streaming. Start turning those streams into clips.
             </h2>
             <p className="mx-auto max-w-lg text-sm text-muted-foreground">
-              Start on the Free tier with 10 clips/month, zero credit card required. Upgrade anytime
-              as your clipping network scales.
+              Start on the Free plan with 10 clips a month, no credit card required. Upgrade anytime
+              as you grow.
+
             </p>
             <Button size="lg" className="h-11 px-7 font-medium" asChild>
               <Link href="/register">

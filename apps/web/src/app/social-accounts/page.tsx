@@ -13,7 +13,7 @@ import { humanize } from '@/lib/humanize';
 import { apiRequest, type SocialAccount } from '@/lib/saas-types';
 
 const providers = [
-  { id: 'youtube', platform: 'YOUTUBE_SHORTS', label: 'YouTube', note: 'Posts Shorts, unlisted first so you can check them.', tint: 'bg-red-500/15 text-red-500' },
+  { id: 'youtube', platform: 'YOUTUBE_SHORTS', label: 'YouTube', note: 'Posts Shorts. Choose public, unlisted or private per channel.', tint: 'bg-red-500/15 text-red-500' },
   { id: 'tiktok', platform: 'TIKTOK', label: 'TikTok', note: 'Sends clips to your TikTok inbox to finish posting.', tint: 'bg-foreground/10 text-foreground' },
   { id: 'instagram', platform: 'INSTAGRAM_REELS', label: 'Instagram', note: 'Posts Reels. Needs a business or creator account.', tint: 'bg-pink-500/15 text-pink-500' },
   { id: 'facebook', platform: 'FACEBOOK_REELS', label: 'Facebook Page', note: 'Posts Reels to a Page you manage.', tint: 'bg-blue-500/15 text-blue-500' },
@@ -30,6 +30,9 @@ export default function SocialAccountsPage() {
   const [connecting, setConnecting] = useState<string | null>(null);
   const [directBusy, setDirectBusy] = useState(false);
   const [selection, setSelection] = useState<{ state: string; choices: AccountChoice[] } | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [checking, setChecking] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -38,7 +41,8 @@ export default function SocialAccountsPage() {
       apiRequest<{ id: string; ready: boolean }[]>('/api/v1/social-accounts/providers', { token }),
       apiRequest<{ autoPublishEnabled: boolean }>('/api/v1/workspace/automation', { token }),
     ]);
-    setAccounts(list.ok && list.json.data ? list.json.data : []);
+    setLoadFailed(!(list.ok && list.json.data));
+    setAccounts((prev) => (list.ok && list.json.data ? list.json.data : prev ?? []));
     setReady(status.ok && status.json.data ? Object.fromEntries(status.json.data.map((p) => [p.id, p.ready])) : {});
     if (automation.ok && automation.json.data) setWorkspaceAutoPublish(automation.json.data.autoPublishEnabled);
   }, [token]);
@@ -55,7 +59,7 @@ export default function SocialAccountsPage() {
         method: 'POST', token, body: { state, code, accountId },
       });
       if (!res.ok) {
-        notify(typeof res.json.error === 'string' ? res.json.error : 'Connection could not be confirmed.', 'error');
+        notify(typeof res.json.error === 'string' ? res.json.error : 'Could not finish connecting the account. Try again.', 'error');
         return;
       }
       if (res.json.data?.choices) {
@@ -79,7 +83,7 @@ export default function SocialAccountsPage() {
       await load();
       notify(`Connected ${res.json.data?.accountName ?? res.json.data?.accountHandle ?? 'account'}.`, 'success');
     } catch {
-      notify('Could not confirm the connection. Start authorization again.', 'error');
+      notify('Could not finish connecting the account. Try connecting again.', 'error');
     } finally {
       setDirectBusy(false);
     }
@@ -96,7 +100,7 @@ export default function SocialAccountsPage() {
       url.searchParams.delete(key);
     }
     window.history.replaceState(null, '', url);
-    if (denied) { notify('Authorization was declined or cancelled.', 'info'); return; }
+    if (denied) { notify('Sign-in was cancelled. Nothing was connected.', 'info'); return; }
     if (code) void finishDirect(state, code);
   }, [finishDirect, notify, token]);
 
@@ -111,9 +115,9 @@ export default function SocialAccountsPage() {
         window.location.assign(res.json.data.url);
         return;
       }
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not start authorization.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not open the sign-in page. Try again.', 'error');
     } catch {
-      notify('Could not reach the API to start authorization.', 'error');
+      notify('Could not reach Clip Network. Check your connection and try again.', 'error');
     }
     setDirectBusy(false);
     setConnecting(null);
@@ -131,13 +135,45 @@ export default function SocialAccountsPage() {
     else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change automatic posting.', 'error');
   }
 
+  async function changeVisibility(account: SocialAccount, visibility: string) {
+    if (!token) return;
+    const res = await apiRequest(`/api/v1/social-accounts/${account.id}/visibility`, { method: 'PATCH', token, body: { visibility } });
+    await load();
+    if (res.ok) notify(`New uploads to ${account.accountName} will be ${visibility}.`, 'info');
+    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change visibility.', 'error');
+  }
+
+  async function checkAccount(account: SocialAccount) {
+    if (!token) return;
+    setChecking(account.id);
+    const res = await apiRequest(`/api/v1/social-accounts/${account.id}/refresh`, { method: 'POST', token });
+    setChecking(null);
+    if (res.ok) notify(`${account.accountName} is connected and up to date.`, 'success');
+    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not check this account.', 'error');
+    await load();
+  }
+
+  async function makeDefault(account: SocialAccount, isDefault: boolean) {
+    if (!token) return;
+    const res = await apiRequest(`/api/v1/social-accounts/${account.id}/default`, { method: 'PATCH', token, body: { isDefault } });
+    if (res.ok) notify(isDefault ? `${account.accountName} is now the default ${humanize(account.platform)} account.` : 'Default removed.', 'success');
+    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change the default account.', 'error');
+    await load();
+  }
+
   async function disconnect(account: SocialAccount) {
-    if (!token || !window.confirm(`Disconnect ${account.accountName}? Routing rules that post to it stop.`)) return;
-    const res = await apiRequest(`/api/v1/social-accounts/${account.id}`, { method: 'DELETE', token });
+    if (!token || removing || !window.confirm(`Disconnect ${account.accountName}? Clips will stop posting to it.`)) return;
+    setRemoving(account.id);
+    const res = await apiRequest<{ signIn: string; help: string | null }>(`/api/v1/social-accounts/${account.id}`, { method: 'DELETE', token });
     if (res.ok) {
       await load();
-      notify('Social account disconnected.', 'info');
+      const data = res.json.data;
+      notify(data?.signIn === 'REVOKED' ? 'Social account disconnected and its sign-in withdrawn.'
+        : `Social account disconnected.${data?.help ? ` ${data.help}` : ''}`, 'info');
+    } else {
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not disconnect this account. Try again.', 'error');
     }
+    setRemoving(null);
   }
 
   const isPlatformAdmin = user?.systemRole === 'SUPER_ADMIN';
@@ -151,7 +187,7 @@ export default function SocialAccountsPage() {
       breadcrumb="DISTRIBUTION / SOCIAL ACCOUNTS"
       actions={
         <Button size="sm" variant="outline" asChild>
-          <Link href="/routes"><GitBranch className="mr-1.5 h-3.5 w-3.5" /> Routing rules</Link>
+          <Link href="/routes"><GitBranch className="mr-1.5 h-3.5 w-3.5" /> Posting rules</Link>
         </Button>
       }
     >
@@ -187,9 +223,15 @@ export default function SocialAccountsPage() {
                 <Link href="/settings/workspace" className="underline">Turn it on in Workspace settings</Link>.</span>
             </p>
           )}
+          {loadFailed && (
+            <div role="alert" className="flex items-center gap-3 text-sm">
+              <span>Could not load your accounts.</span>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+            </div>
+          )}
           {accounts === null ? (
             <p role="status" className="text-xs text-muted-foreground">Loading accounts…</p>
-          ) : accounts.length === 0 ? (
+          ) : accounts.length === 0 ? loadFailed ? null : (
             <div className="rounded-lg border border-dashed border-border p-8 text-center">
               <p className="text-sm font-medium">No accounts connected yet</p>
               <p className="mt-1 text-xs text-muted-foreground">Connect one below and approved clips can be posted to it.</p>
@@ -198,7 +240,7 @@ export default function SocialAccountsPage() {
             <ul className="divide-y divide-border rounded-lg border border-border bg-card">
               {accounts.map((a) => {
                 const provider = providerFor(a.platform);
-                const signedIn = a.integrationMode === 'LIVE_OAUTH';
+                const signedIn = a.integrationMode === 'LIVE_OAUTH' && a.status !== 'NEEDS_RECONNECT';
                 return (
                   <li key={a.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
                     <div className="flex min-w-0 items-center gap-3">
@@ -211,22 +253,47 @@ export default function SocialAccountsPage() {
                       <div className="min-w-0">
                         <div className="truncate text-sm font-medium">{a.accountName}</div>
                         <div className="truncate text-xs text-muted-foreground">{provider?.label ?? humanize(a.platform)} · {a.accountHandle}</div>
-                        {signedIn
-                          ? <Badge variant="secondary" className="mt-1 text-[10px]">Connected</Badge>
-                          : <Badge variant="destructive" className="mt-1 text-[10px]">Needs sign-in</Badge>}
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          {signedIn
+                            ? <Badge variant="secondary" className="text-[10px]">Connected</Badge>
+                            : <Badge variant="destructive" className="text-[10px]">{a.status === 'NEEDS_RECONNECT' ? 'Sign in again' : 'Needs sign-in'}</Badge>}
+                          {a.isDefault && <Badge variant="outline" className="text-[10px]">Default</Badge>}
+                          {a.lastPublishedAt && (
+                            <span className="text-[10px] text-muted-foreground">Last post {new Date(a.lastPublishedAt).toLocaleDateString()}</span>
+                          )}
+                        </div>
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
+                      {a.platform === 'YOUTUBE_SHORTS' && (
+                        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <span>Visibility</span>
+                          <select value={a.visibility ?? 'public'} onChange={(e) => void changeVisibility(a, e.target.value)}
+                            className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground">
+                            <option value="public">Public</option>
+                            <option value="unlisted">Unlisted</option>
+                            <option value="private">Private</option>
+                          </select>
+                        </label>
+                      )}
                       <label className="flex items-center gap-2 text-xs text-muted-foreground">
                         <span>Post automatically</span>
                         <Switch checked={a.autoPublishApproved} disabled={!signedIn} onCheckedChange={(v) => void toggleAuto(a.id, v)} />
                       </label>
+                      {a.integrationMode === 'LIVE_OAUTH' && (
+                        <Button size="sm" variant="ghost" disabled={checking !== null} onClick={() => void checkAccount(a)}>
+                          {checking === a.id ? 'Checking…' : 'Check now'}
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" onClick={() => void makeDefault(a, !a.isDefault)}>
+                        {a.isDefault ? 'Remove default' : 'Make default'}
+                      </Button>
                       {!signedIn && provider && ready?.[provider.id] && (
                         <Button size="sm" variant="outline" disabled={directBusy} onClick={() => void startDirect(provider.id)}>
                           <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Reconnect
                         </Button>
                       )}
-                      <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Disconnect ${a.accountName}`} onClick={() => void disconnect(a)}>
+                      <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Disconnect ${a.accountName}`} disabled={removing !== null} onClick={() => void disconnect(a)}>
                         <Trash2 className="h-3.5 w-3.5 text-destructive" />
                       </Button>
                     </div>

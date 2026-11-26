@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { AppShell } from '@/components/layout/AppShell';
@@ -23,16 +23,21 @@ export default function NotificationsSettingsPage() {
     security: true,
   });
   const [busy, setBusy] = useState(false);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     if (!token) return;
-    void apiRequest<NotifPrefs>('/api/v1/account/notifications', { token }).then((res) => {
-      if (res.ok && res.json.data) setPrefs(res.json.data);
-    });
+    const res = await apiRequest<NotifPrefs>('/api/v1/account/notifications', { token });
+    if (res.ok && res.json.data) setPrefs(res.json.data);
+    setLoadState(res.ok && res.json.data ? 'ready' : 'error');
   }, [token]);
 
+  useEffect(() => {
+    void load();
+  }, [load]);
+
   async function savePrefs() {
-    if (!token) return;
+    if (!token || busy) return;
     setBusy(true);
     const res = await apiRequest('/api/v1/account/notifications', {
       method: 'PATCH',
@@ -40,26 +45,35 @@ export default function NotificationsSettingsPage() {
       body: prefs,
     });
     setBusy(false);
-    if (res.ok) notify('Notification preferences saved to database.', 'success');
+    if (res.ok) notify('Notification preferences saved.', 'success');
+    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save your preferences. Try again.', 'error');
   }
 
   return (
     <AppShell
       title="Notifications"
-      subtitle="Persisted alert preferences for approvals, failures, billing, and account security."
+      subtitle="Choose which emails you get about approvals, failures, billing and account security."
       breadcrumb="SETTINGS / NOTIFICATIONS"
     >
       <div className="max-w-2xl rounded-lg border border-border bg-card p-6 space-y-4">
+        {loadState === 'error' && (
+          <div role="alert" className="flex items-center gap-3 text-sm">
+            <span>Could not load your notification settings.</span>
+            <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+          </div>
+        )}
+        {loadState === 'loading' && (
+          <p role="status" className="text-xs text-muted-foreground">Loading your settings…</p>
+        )}
         <div className="rounded border border-border bg-background px-3.5 py-2.5 text-xs text-muted-foreground">
-          Preferences are persisted to your account in PostgreSQL/SQLite. Live outbound email
-          dispatch activates automatically when <code className="font-mono">RESEND_API_KEY</code> is set.
+          Everything also shows under the bell at the top of the page. These switches choose what we email you; if several things happen within an hour, they come together in one email.
         </div>
 
         {[
-          { key: 'approvals' as const, label: 'Approval requests', desc: 'Alert reviewers when compliant clips enter AWAITING_APPROVAL.' },
-          { key: 'failures' as const, label: 'Execution & publishing failures', desc: 'Notify when an ingest job or publish post fails.' },
-          { key: 'billing' as const, label: 'Billing & quota events', desc: 'Alert on paid invoices, payment failures, and 80%+ quota usage.' },
-          { key: 'security' as const, label: 'Security events', desc: 'Alert on password changes, invites, and API key creation.' },
+          { key: 'approvals' as const, label: 'Approval requests', desc: 'Tell reviewers when a clip is waiting for approval.' },
+          { key: 'failures' as const, label: 'Failed clips and posts', desc: 'Tell me when a clip or post fails.' },
+          { key: 'billing' as const, label: 'Billing & usage', desc: 'Tell me about paid invoices, failed payments, and when I have used 80% of my plan.' },
+          { key: 'security' as const, label: 'Security events', desc: 'Tell me about password changes, team changes, new developer keys, and deletion requests.' },
         ].map((item) => (
           <div key={item.key} className="flex items-center justify-between border-t border-border pt-3.5 text-xs">
             <div>
@@ -67,6 +81,8 @@ export default function NotificationsSettingsPage() {
               <div className="text-muted-foreground">{item.desc}</div>
             </div>
             <Switch
+              aria-label={item.label}
+              disabled={loadState !== 'ready'}
               checked={prefs[item.key]}
               onCheckedChange={(v) => setPrefs((p) => ({ ...p, [item.key]: v }))}
             />
@@ -74,7 +90,7 @@ export default function NotificationsSettingsPage() {
         ))}
 
         <div className="pt-2 flex justify-end">
-          <Button size="sm" onClick={savePrefs} disabled={busy}>
+          <Button size="sm" onClick={savePrefs} disabled={busy || loadState !== 'ready'}>
             {busy ? 'Saving...' : 'Save Preferences'}
           </Button>
         </div>

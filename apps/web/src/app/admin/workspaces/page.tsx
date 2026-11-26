@@ -22,7 +22,7 @@ interface AdminWorkspace {
 }
 
 export default function AdminWorkspacesPage() {
-  const { token, notify } = useAuth();
+  const { token, notify, workspace: currentWorkspace, refreshSession } = useAuth();
   const [workspaces, setWorkspaces] = useState<AdminWorkspace[]>([]);
   const [q, setQ] = useState('');
 
@@ -45,6 +45,8 @@ export default function AdminWorkspacesPage() {
     });
     if (res.ok) {
       await load();
+      // Your own workspace's plan shows in the sidebar and Billing; refresh them too.
+      if (workspaceId === currentWorkspace?.id) await refreshSession();
       notify(`Workspace plan updated to ${planTier}.`, 'success');
     }
   }

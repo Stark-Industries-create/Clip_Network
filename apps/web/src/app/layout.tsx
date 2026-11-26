@@ -8,9 +8,10 @@ const spaceGrotesk = Space_Grotesk({ subsets: ['latin'], variable: '--font-displ
 const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono' });
 
 export const metadata: Metadata = {
-  title: 'Clip Network — Creator Content Distribution OS',
+  title: 'Clip Network — Turn streams into clips and post them everywhere',
   description:
-    'Turn creator streams into compliant short-form content and distribute approved clips across every major social platform from one workspace.',
+    'Turn Twitch, YouTube, and Kick streams into captioned short clips with sound effects, then post the ones you approve to every major social platform from one place.',
+
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -38,7 +38,7 @@ export default function LoginPage() {
       setError(
         typeof res.json.error === 'string'
           ? res.json.error
-          : 'Invalid credentials or server error.',
+          : 'We couldn’t sign you in. Check your email and password and try again.',
       );
       return;
     }
@@ -59,14 +59,15 @@ export default function LoginPage() {
         </Link>
 
         <div className="space-y-4 max-w-sm">
-          <div className="font-mono text-xs uppercase text-primary">Creator Distribution OS</div>
+          <div className="font-mono text-xs uppercase text-primary">Turn streams into clips and post them everywhere</div>
           <h2 className="font-display text-3xl font-semibold tracking-tight leading-tight">
-            One workspace for clipping, compliance, and multi-platform release.
+            One place to clip, check, and post to every platform.
           </h2>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            Every workspace is tenant-isolated with server-enforced quotas, AES-256-GCM encrypted
-            OAuth vaults, and human approval by default.
+            Every workspace is private to your team, uses secure account connections, and asks for
+            your approval before anything posts.
           </p>
+
         </div>
 
         <div className="text-[11px] font-mono text-muted-foreground">

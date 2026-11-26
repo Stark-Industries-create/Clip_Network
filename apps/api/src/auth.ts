@@ -2,15 +2,24 @@ import {
   createHash,
   createHmac,
   randomBytes,
+  scrypt,
   scryptSync,
   timingSafeEqual,
 } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
+import { promisify } from 'node:util';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import type { SystemRole, WorkspaceRole } from '@clip-network/shared';
+import { roleCan, type Permission } from './permissions.js';
 
+// Operators and editors see everything a viewer sees and nothing that needs MEMBER; what they may do
+// beyond that is listed per permission in permissions.ts.
 const ROLE_WEIGHT: Record<WorkspaceRole, number> = {
   VIEWER: 1,
+  EDITOR: 1.4,
+  OPERATOR: 1.6,
   MEMBER: 2,
   ADMIN: 3,
   OWNER: 4,
@@ -55,11 +64,33 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return timingSafeEqual(actual, expected);
 }
 
+const scryptAsync = promisify(scrypt) as (password: string, salt: string, keylen: number) => Promise<Buffer>;
+/** A real hash of a random password: unknown accounts pay the same scrypt cost as known ones. */
+const DUMMY_PASSWORD_HASH = hashPassword(randomBytes(16).toString('hex'));
+
+/**
+ * Non-blocking password check for login. Always runs scrypt once, also when the account does not
+ * exist, so response time does not reveal which emails are registered.
+ */
+export async function verifyPasswordAsync(password: string, storedHash: string | null | undefined): Promise<boolean> {
+  const parts = (storedHash ?? '').split(':');
+  const valid = parts.length === 3 && parts[0] === 'scrypt' && Boolean(parts[1]) && Boolean(parts[2]);
+  const [, salt, expectedHex] = valid ? parts : DUMMY_PASSWORD_HASH.split(':');
+  const actual = await scryptAsync(password, salt!, 64);
+  const expected = Buffer.from(expectedHex!, 'hex');
+  return valid && actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+export function hasBillingWebhookSecret() {
+  return Boolean(process.env['BILLING_WEBHOOK_SECRET']?.trim()) || process.env['NODE_ENV'] === 'test';
+}
+
+/** Secret for the legacy signed billing webhook. Unset means the webhook is disabled (fail closed). */
 export function getBillingWebhookSecret(): string {
-  return (
-    process.env['BILLING_WEBHOOK_SECRET']?.trim() ||
-    'dev-clip-network-billing-webhook-secret-change-me'
-  );
+  const secret = process.env['BILLING_WEBHOOK_SECRET']?.trim();
+  if (secret) return secret;
+  if (process.env['NODE_ENV'] === 'test') return 'test-clip-network-billing-webhook-secret';
+  throw new Error('BILLING_WEBHOOK_SECRET is not set');
 }
 
 export function computeWebhookSignature(rawPayload: string, secret = getBillingWebhookSecret()): string {
@@ -90,9 +121,18 @@ export class SlidingWindowRateLimiter {
     private readonly windowMs: number,
   ) {}
 
+  private checksSinceSweep = 0;
+
   check(key: string): { allowed: boolean; remaining: number; retryAfterSec: number } {
     const now = Date.now();
     const cutoff = now - this.windowMs;
+    // Drop idle keys now and then so one-off keys (per IP, per email) do not pile up forever.
+    if (++this.checksSinceSweep >= 1000) {
+      this.checksSinceSweep = 0;
+      for (const [k, stamps] of this.buckets) {
+        if ((stamps[stamps.length - 1] ?? 0) <= cutoff) this.buckets.delete(k);
+      }
+    }
     const recent = (this.buckets.get(key) ?? []).filter((ts) => ts > cutoff);
     if (recent.length >= this.maxRequests) {
       const oldest = recent[0] ?? now;
@@ -154,7 +194,8 @@ export async function resolveAuthContext(
       emailVerified: Boolean(keyRecord.user.emailVerifiedAt),
       onboardingCompleted: keyRecord.user.onboardingCompleted,
       workspaceId: keyRecord.workspaceId,
-      workspaceRole: membership.role as WorkspaceRole,
+      // Keys act at most as MEMBER: billing, members, keys and other admin actions need a signed-in person.
+      workspaceRole: ROLE_WEIGHT[membership.role as WorkspaceRole] > ROLE_WEIGHT.MEMBER ? 'MEMBER' : membership.role as WorkspaceRole,
       authMethod: 'API_KEY',
     };
   }
@@ -219,15 +260,26 @@ export async function requireAuth(
     void reply.status(401).send({
       success: false,
       errorCode: 'UNAUTHORIZED',
-      error: 'Authentication required. Provide a valid Bearer session token or X-Api-Key.',
+      error: 'Your session expired. Sign in again.',
     });
     return null;
   }
   if (ROLE_WEIGHT[ctx.workspaceRole] < ROLE_WEIGHT[minRole]) {
+    if (ctx.authMethod === 'API_KEY' && ROLE_WEIGHT[minRole] > ROLE_WEIGHT.MEMBER) {
+      // Say why, so an integration that used an admin's key knows what changed.
+      void reply.status(403).send({
+        success: false,
+        errorCode: 'API_KEY_ROLE_LIMIT',
+        error: `API keys act with at most MEMBER access. This action needs ${minRole}; sign in to do it.`,
+      });
+      return null;
+    }
     void reply.status(403).send({
       success: false,
       errorCode: 'FORBIDDEN',
-      error: `Workspace role ${minRole} or higher is required for this action.`,
+      error: ROLE_WEIGHT[minRole] > ROLE_WEIGHT.MEMBER
+        ? 'Only a workspace admin can do this. Ask your workspace owner.'
+        : ROLE_DENIED_MESSAGE,
     });
     return null;
   }
@@ -277,23 +329,93 @@ export function assertSafeExternalUrl(rawUrl: string): { safe: boolean; reason?:
   try {
     parsed = new URL(rawUrl);
   } catch {
-    return { safe: false, reason: 'Invalid URL format.' };
+    return { safe: false, reason: 'Enter a valid link.' };
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    return { safe: false, reason: 'Only http:// and https:// URLs are permitted.' };
+    return { safe: false, reason: 'Use a link that starts with https://.' };
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (
     BLOCKED_SSRF_HOSTS.has(host) ||
     host.endsWith('.local') ||
     host.endsWith('.internal') ||
-    /^10\./.test(host) ||
-    /^127\./.test(host) ||
-    /^192\.168\./.test(host) ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
-    /^169\.254\./.test(host)
+    host.endsWith('.localhost') ||
+    (isIP(host) && isPrivateAddress(host)) ||
+    // Hosts that are numbers (decimal, hex or short dotted forms) resolve to IPs without a dotted quad.
+    (!isIP(host) && /^(0x[0-9a-f]+|\d+)(\.(0x[0-9a-f]+|\d+)){0,3}$/.test(host))
   ) {
-    return { safe: false, reason: 'Private, loopback, or metadata network URLs are forbidden.' };
+    return { safe: false, reason: 'That link can\'t be used. Paste the public channel link.' };
   }
   return { safe: true };
+}
+
+function ipv4Number(address: string) {
+  return address.split('.').reduce((value, part) => value * 256 + Number(part), 0);
+}
+
+const PRIVATE_V4: [string, number][] = [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
+  ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24],
+  ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
+];
+
+/** True for loopback, private, link-local, CGNAT, documentation, multicast and reserved addresses (v4 and v6). */
+export function isPrivateAddress(address: string): boolean {
+  const ip = address.toLowerCase().replace(/^\[|\]$/g, '');
+  if (isIP(ip) === 4) {
+    const value = ipv4Number(ip);
+    return PRIVATE_V4.some(([base, bits]) => Math.floor(value / 2 ** (32 - bits)) === Math.floor(ipv4Number(base) / 2 ** (32 - bits)));
+  }
+  if (isIP(ip) !== 6) return true;
+  // IPv4-mapped / compatible forms (::ffff:127.0.0.1, ::ffff:7f00:1) are checked as IPv4.
+  const mapped = /^(?:0*:)*:?ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
+  if (mapped) return isPrivateAddress(mapped[1]!);
+  const hexMapped = /^(?:0*:)*:?ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ip);
+  if (hexMapped) {
+    const high = parseInt(hexMapped[1]!, 16);
+    const low = parseInt(hexMapped[2]!, 16);
+    return isPrivateAddress(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+  }
+  return ip === '::' || ip === '::1' || /^f[cd]/.test(ip) || /^fe[89ab]/.test(ip) || /^ff/.test(ip) ||
+    /^64:ff9b:/.test(ip) || /^2001:db8:/.test(ip) || /^2001:0?:/.test(ip);
+}
+
+/**
+ * Like assertSafeExternalUrl, and also resolves the host: a public name that points at a private
+ * address (DNS rebinding, internal records) is refused. Use before any server-side fetch of a user URL.
+ */
+export async function assertPublicUrl(rawUrl: string): Promise<{ safe: boolean; reason?: string }> {
+  const basic = assertSafeExternalUrl(rawUrl);
+  if (!basic.safe) return basic;
+  const host = new URL(rawUrl).hostname.replace(/^\[|\]$/g, '');
+  if (isIP(host)) return basic;
+  try {
+    const addresses = await lookup(host, { all: true, verbatim: true });
+    if (!addresses.length || addresses.some(({ address }) => isPrivateAddress(address))) {
+      return { safe: false, reason: 'That link can\'t be used. Paste the public channel link.' };
+    }
+  } catch {
+    // A name that does not resolve cannot be fetched either. Resolution at check time never stops DNS
+    // rebinding on its own, so a later server-side fetch must still pin or re-check the address.
+    return basic;
+  }
+  return basic;
+}
+
+const ROLE_DENIED_MESSAGE = "Your role in this workspace can't do this. Ask a workspace admin to change your role.";
+
+/** Signed-in (or API key) caller whose role grants `permission`; sends 401/403 and returns null otherwise. */
+export async function requirePermission(
+  prisma: PrismaClient,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  permission: Permission,
+): Promise<AuthContext | null> {
+  const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+  if (!ctx) return null;
+  if (!roleCan(ctx.workspaceRole, permission)) {
+    void reply.status(403).send({ success: false, errorCode: 'FORBIDDEN', error: ROLE_DENIED_MESSAGE });
+    return null;
+  }
+  return ctx;
 }

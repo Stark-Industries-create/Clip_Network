@@ -15,6 +15,8 @@ export interface SaasUser {
 export interface SaasWorkspace {
   id: string;
   name: string;
+  /** Set while the workspace is waiting to be deleted for good. */
+  deletionScheduledAt?: string | null;
   slug: string;
   planTier: 'FREE' | 'STARTER' | 'PRO' | 'ENTERPRISE';
   subscriptionStatus: string;
@@ -71,6 +73,14 @@ export interface SocialAccount {
   hasEncryptedToken?: boolean;
   /** Profile photo from the platform, set when the account is connected. */
   avatarUrl?: string | null;
+  /** public, unlisted or private (YouTube). */
+  visibility?: string;
+  /** CONNECTED, or NEEDS_RECONNECT when the platform stopped accepting the sign-in. */
+  status?: string;
+  /** Preferred account for its platform in the workspace. */
+  isDefault?: boolean;
+  lastPublishedAt?: string | null;
+  lastCheckedAt?: string | null;
 }
 
 export interface RouteRule {
@@ -92,6 +102,9 @@ export interface ClipJob {
   durationSec: number;
   layout: string;
   captionStyle: string;
+  /** Editing style the current version was made with; "plain" or null means the caption style only. */
+  editingStyleId?: string | null;
+  editingStyle?: { id: string; name: string } | null;
   enableSfx: boolean;
   executionStatus: string;
   executionLogs: string[];
@@ -101,6 +114,8 @@ export interface ClipJob {
   approvalStatus: string;
   /** Why the clip was flagged for a person to check, when it was. */
   qualityIssue?: string | null;
+  /** Combined brand check across the clip's campaigns (PASSED, NEEDS_REVIEW, FAILED); null until checked. */
+  campaignStatus?: string | null;
   complianceReport: {
     matchedTopics: string[];
     disqualifiersTriggered: string[];
@@ -109,6 +124,26 @@ export interface ClipJob {
   creator?: Creator;
   /** The recording the clip was cut from, with its platform thumbnail. */
   sourceVideo?: { id: string; title: string; videoUrl: string; thumbnailUrl: string | null } | null;
+  /** Version shown and posted; edits add versions. */
+  currentVersion?: number;
+  startSec?: number;
+  endSec?: number;
+  /** Where the clip's source starts in the recording; a trim cannot start earlier. */
+  sourceOffsetSec?: number;
+  /** Short-lived link to a still frame of the rendered clip. */
+  thumbnailUrl?: string | null;
+  /** Set when the clip was put away in the archive. */
+  archivedAt?: string | null;
+  /** Crop box ({x,y,width,height} fractions of the source picture) as JSON, or null. */
+  cropJson?: string | null;
+  /** Destinations this clip posts to (one per routed account). */
+  publishPosts?: { id: string; platform: string; status: string }[];
+  /** Score (0-100) and kind of moment, for automatic clips. */
+  highlight?: {
+    totalScore: number; category: string; rankedBy?: string; reason?: string | null;
+    /** Per quality, 0-100 (hook, entertainment, information, emotion, context, audience, topic, campaign, duration). */
+    scores?: Record<string, number>;
+  } | null;
 }
 
 export interface PublishPost {
@@ -119,7 +154,10 @@ export interface PublishPost {
   executionMode: string;
   externalPostId?: string | null;
   errorMessage?: string | null;
-  clipJob?: { title: string; creator?: { displayName: string } };
+  /** When the post is set to go out, if a person picked a time. */
+  scheduledFor?: string | null;
+  publishedAt?: string | null;
+  clipJob?: { title: string; executionStatus?: string; approvalStatus?: string; updatedAt?: string; creator?: { displayName: string } };
   socialAccount?: { accountHandle: string; accountName: string };
 }
 
@@ -164,7 +202,7 @@ export function describeChannelScan(scan: ChannelScanResult) {
   const messages: string[] = [];
   if (scan.creatorsScanned) messages.push(count ? `New uploads found: ${count}.` : 'No new YouTube uploads found.');
   if (scan.unavailableChannels.length) messages.push(`Could not read YouTube uploads for ${scan.unavailableChannels.join(', ')}. Check the channel URL and retry.`);
-  if (scan.unsupportedChannels) messages.push('Scan checks YouTube channels. Other sources require a recording connector.');
+  if (scan.unsupportedChannels) messages.push('Scan looks for new YouTube uploads. Twitch and Kick channels are checked automatically.');
   return messages.join(' ') || 'Add a monitored YouTube channel to scan for uploads.';
 }
 
@@ -198,5 +236,33 @@ export async function apiRequest<T = unknown>(
     error?: unknown;
     errorCode?: string;
   };
+  if (json.error !== undefined && typeof json.error !== 'string') json.error = readableError(json.error);
   return { ok: res.ok, status: res.status, json };
+}
+
+/** "workspaceName" -> "Workspace name". */
+function readableFieldName(field: string): string {
+  const words = field.replace(/[_-]+/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').trim().toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Turn a validation error object ({ formErrors, fieldErrors }) into one sentence a person can act on. */
+function readableError(error: unknown): string {
+  const fallback = 'Please check the form and try again.';
+  if (!error || typeof error !== 'object') return fallback;
+  const { formErrors, fieldErrors, message } = error as {
+    formErrors?: unknown;
+    fieldErrors?: Record<string, unknown>;
+    message?: unknown;
+  };
+  if (Array.isArray(formErrors) && typeof formErrors[0] === 'string' && formErrors[0]) return formErrors[0];
+  if (fieldErrors && typeof fieldErrors === 'object') {
+    for (const [field, messages] of Object.entries(fieldErrors)) {
+      if (Array.isArray(messages) && typeof messages[0] === 'string' && messages[0]) {
+        return `${readableFieldName(field)}: ${messages[0]}`;
+      }
+    }
+  }
+  if (typeof message === 'string' && message) return message;
+  return fallback;
 }

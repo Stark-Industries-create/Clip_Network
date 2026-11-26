@@ -30,7 +30,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
   {
     id: 'youtube', title: 'YouTube (Google)', description: 'Google Cloud OAuth client (Web application) with the YouTube Data API v3 enabled.',
     docsUrl: 'https://console.cloud.google.com/apis/credentials',
-    fields: [...oauth('YOUTUBE'), { key: 'YOUTUBE_API_KEY', label: 'Data API key (optional, adds comment counts)', secret: true, pattern: /^AIza[\w-]{30,}$/, hint: 'AIza…' }, { key: 'YOUTUBE_MADE_FOR_KIDS', label: 'Uploads are made for kids (yes or no)', secret: false, pattern: /^(yes|no)$/, hint: 'yes or no' }],
+    fields: [...oauth('YOUTUBE'), { key: 'YOUTUBE_API_KEY', label: 'Data API key (optional, adds comment counts)', secret: true, pattern: /^AIza[\w-]{30,}$/, hint: 'AIza…' }, { key: 'YOUTUBE_MADE_FOR_KIDS', label: 'Uploads are made for kids (optional, default no)', secret: false, pattern: /^(yes|no)$/, hint: 'no' }],
   },
   {
     id: 'google-login', title: 'Sign in with Google',
@@ -39,7 +39,11 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   { id: 'facebook', title: 'Facebook Pages', description: 'Meta app with Facebook Login for Business.', docsUrl: 'https://developers.facebook.com/apps', fields: oauth('FACEBOOK', 'App ID', 'App secret') },
   { id: 'instagram', title: 'Instagram', description: 'Meta app with the Instagram API (Instagram login) product.', docsUrl: 'https://developers.facebook.com/apps', fields: oauth('INSTAGRAM', 'Instagram app ID', 'Instagram app secret') },
-  { id: 'tiktok', title: 'TikTok', description: 'TikTok for Developers app with Login Kit and the Content Posting API.', docsUrl: 'https://developers.tiktok.com/apps', fields: oauth('TIKTOK', 'Client key', 'Client secret') },
+  {
+    id: 'tiktok', title: 'TikTok', description: 'TikTok for Developers app with Login Kit and the Content Posting API. Turn on direct posting only after TikTok has approved the app\'s Content Posting audit; until then posts go to the creator\'s TikTok inbox. Accounts connected before the switch must sign in again.',
+    docsUrl: 'https://developers.tiktok.com/apps',
+    fields: [...oauth('TIKTOK', 'Client key', 'Client secret'), { key: 'TIKTOK_DIRECT_POST', label: 'Direct posting approved by TikTok (yes or no)', secret: false, pattern: /^(yes|no)$/, hint: 'no' }],
+  },
   { id: 'x', title: 'X (Twitter)', description: 'X developer app with OAuth 2.0 (Web App, confidential client) and media upload access.', docsUrl: 'https://developer.x.com/en/portal/dashboard', fields: oauth('X') },
   {
     id: 'email', title: 'Email (Resend)', description: 'Sends verification, password reset and invite emails.', docsUrl: 'https://resend.com/api-keys',
@@ -47,6 +51,28 @@ export const SETTING_GROUPS: SettingGroup[] = [
       { key: 'RESEND_API_KEY', label: 'API key', secret: true, pattern: /^re_\w{8,}$/ },
       { key: 'EMAIL_FROM', label: 'From address', secret: false, pattern: /^[^<>\r\n]{0,80}<?[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>?$/, hint: 'Clip Network <hello@yourdomain.com>' },
     ],
+  },
+  {
+    id: 'stock-footage', title: 'Stock footage (Pexels)',
+    description: 'Free stock video for cutaway shots when a style asks for them and the workspace library has nothing that matches. Pexels footage is free for commercial use.',
+    docsUrl: 'https://www.pexels.com/api/',
+    fields: [{ key: 'PEXELS_API_KEY', label: 'API key', secret: true, pattern: /^[A-Za-z0-9]{20,100}$/ }],
+  },
+  {
+    id: 'logo-vision', title: 'Logo detection',
+    description: 'A vision model behind an OpenAI-compatible chat API looks at six frames of each finished clip for brand logos, for campaigns with logo rules. Only still frames are sent.',
+    docsUrl: 'https://platform.openai.com/docs/guides/vision',
+    fields: [
+      { key: 'LOGO_VISION_URL', label: 'API base URL (HTTPS)', secret: false, pattern: /^https:\/\/[^\s]+$/, hint: 'https://api.openai.com/v1' },
+      { key: 'LOGO_VISION_API_KEY', label: 'API key', secret: true, pattern: /^\S{8,300}$/ },
+      { key: 'LOGO_VISION_MODEL', label: 'Model', secret: false, pattern: /^[\w.:/-]{2,100}$/, hint: 'gpt-4o-mini' },
+    ],
+  },
+  {
+    id: 'error-monitoring', title: 'Error monitoring',
+    description: 'Sends crashes from the app, the background jobs and people\'s browsers to Sentry or a Sentry-compatible service such as GlitchTip. Emails, addresses and secrets are removed first.',
+    docsUrl: 'https://docs.sentry.io/concepts/key-terms/dsn-explainer/',
+    fields: [{ key: 'ERROR_MONITOR_DSN', label: 'DSN', secret: true, pattern: /^https?:\/\/[\w-]+@[\w.:-]+\/(?:[\w-]+\/)*\d+$/, hint: 'https://abc123@o0.ingest.sentry.io/123' }],
   },
 ];
 
