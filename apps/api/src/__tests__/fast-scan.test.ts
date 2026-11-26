@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { planTranscriptionWindows, savedWindows } from '../engines/editing/recording-analysis.js';
+import { orderedCues, planTranscriptionWindows, savedWindows } from '../engines/editing/recording-analysis.js';
 import { parseDetectedLanguage, usableCores, whisperProcessPlan } from '../engines/editing/speech-timing.js';
 import { runPool } from '../services/run-pool.js';
 
@@ -103,5 +103,16 @@ describe('fast recording scan', () => {
     expect(savedWindows({ durationSec: 600, windowSec: 600, done: [0] }, 600, 120).size).toBe(0);
     expect(savedWindows({ durationSec: 590, windowSec: 120, done: [0] }, 600, 120).size).toBe(0);
     expect(savedWindows(null, 600, 120).size).toBe(0);
+  });
+  it('repairs saved lines that overlap or run past the recording, so the clip step accepts them', () => {
+    const cues = orderedCues([
+      { startSec: 10, endSec: 12, text: 'second', words: [{ startSec: 10, endSec: 12, text: 'second' }] },
+      { startSec: 8, endSec: 10.5, text: 'first' },
+      { startSec: 11.9, endSec: 11.95, text: 'swallowed' },
+      { startSec: 59, endSec: 61, text: 'tail' },
+      { startSec: 20, endSec: 21, text: '  ' },
+    ], 60);
+    expect(cues.map(c => [c.text, c.startSec, c.endSec])).toEqual([['first', 8, 10.5], ['second', 10.5, 12], ['tail', 59, 60]]);
+    expect(cues[1]!.words).toEqual([{ startSec: 10.5, endSec: 12, text: 'second' }]);
   });
 });

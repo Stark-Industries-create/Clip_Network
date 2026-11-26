@@ -34,6 +34,7 @@ interface JobSpeed {
   analysisMinutes: number | null;
   firstClipMinutes: number | null;
   allClipsMinutes: number | null;
+  firstClipAfterScanMinutes: number | null;
 }
 interface JobsPayload { jobs: Job[]; counts: Record<State, number> }
 
@@ -43,6 +44,7 @@ function speedText(speed: JobSpeed) {
   if (speed.realtimeFactor !== null) {
     parts.push(`Scanned ${speed.realtimeFactor}x faster than real time${speed.analysisMinutes !== null ? ` in ${speed.analysisMinutes} min` : ''}`);
   }
+  if (speed.firstClipAfterScanMinutes !== null) parts.push(`first clip ${speed.firstClipAfterScanMinutes} min after the scan`);
   if (speed.firstClipMinutes !== null) parts.push(`first clip ${speed.firstClipMinutes} min after it was found`);
   if (speed.allClipsMinutes !== null) parts.push(`all clips after ${speed.allClipsMinutes} min`);
   return parts.join(' · ');

@@ -253,6 +253,26 @@ export interface WindowPlan {
  * `share` (0.1-1) transcribes only the best part first, plus each chosen window's neighbours for
  * context; with the default 1 every window that is not near-silent is transcribed.
  */
+/**
+ * Transcript lines sorted, each starting no earlier than the previous one ends and ending inside the
+ * recording; lines left with no length or no text are dropped. Words inside a line are clipped the same way.
+ */
+export function orderedCues(cues: readonly TimedSpeechCue[], durationSec: number): TimedSpeechCue[] {
+  let previousEnd = 0;
+  return [...cues].sort((a, b) => a.startSec - b.startSec).flatMap((cue) => {
+    const startSec = Math.max(cue.startSec, previousEnd);
+    const endSec = Math.min(cue.endSec, durationSec);
+    if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec - startSec < 0.02 || !cue.text?.trim()) return [];
+    previousEnd = endSec;
+    const words = cue.words?.flatMap((word) => {
+      const from = Math.max(word.startSec, startSec);
+      const to = Math.min(word.endSec, endSec);
+      return to > from ? [{ ...word, startSec: from, endSec: to }] : [];
+    });
+    return [{ ...cue, startSec, endSec, ...(words ? { words } : {}) }];
+  });
+}
+
 export function planTranscriptionWindows(input: {
   durationSec: number; windowSec: number; silences: readonly { startSec: number; endSec: number }[];
   peaks: readonly number[]; replayPeaks: readonly number[]; share?: number;
@@ -523,7 +543,9 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           if (found < wanted) await transcribeWindows(plan.later);
         }
         cost.windowsTranscribed = byWindow.size;
-        cues = collect();
+        // Windows saved by earlier builds can hold lines that overlap or run past the recording, which the
+        // clip step refuses ("Invalid timed speech cue"): keep them in order and inside the recording.
+        cues = orderedCues(collect(), durationSec);
       }
       timer.step('transcribe');
 

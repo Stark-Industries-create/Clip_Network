@@ -43,11 +43,13 @@ export interface JobSpeed {
   /** From detection to the first rendered clip, and to the last one. */
   firstClipMinutes: number | null;
   allClipsMinutes: number | null;
+  /** From the end of the scan to the first rendered clip: what the pipeline itself took after scanning. */
+  firstClipAfterScanMinutes: number | null;
 }
 
 const minutesBetween = (from: Date, to: Date | null) => (to ? Math.max(0, Math.round((to.getTime() - from.getTime()) / 6_000) / 10) : null);
 
-export function jobSpeed(v: { detectedAt: Date; analysisMs: number | null; realtimeFactor: number | null;
+export function jobSpeed(v: { detectedAt: Date; analysisMs: number | null; realtimeFactor: number | null; analysisFinishedAt?: Date | null;
   firstClipReadyAt: Date | null; allClipsReadyAt: Date | null }): JobSpeed | null {
   if (v.analysisMs == null && !v.firstClipReadyAt) return null;
   return {
@@ -55,6 +57,7 @@ export function jobSpeed(v: { detectedAt: Date; analysisMs: number | null; realt
     analysisMinutes: v.analysisMs == null ? null : Math.round(v.analysisMs / 6_000) / 10,
     firstClipMinutes: minutesBetween(v.detectedAt, v.firstClipReadyAt),
     allClipsMinutes: minutesBetween(v.detectedAt, v.allClipsReadyAt),
+    firstClipAfterScanMinutes: v.analysisFinishedAt ? minutesBetween(v.analysisFinishedAt, v.firstClipReadyAt) : null,
   };
 }
 
@@ -71,7 +74,7 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
       select: {
         id: true, workspaceId: true, title: true, detectionStatus: true, planHold: true, automationError: true,
         analysisStartedAt: true, nextAutomationAttemptAt: true, detectedAt: true, workspace: { select: { name: true } },
-        analysisMs: true, realtimeFactor: true, firstClipReadyAt: true, allClipsReadyAt: true,
+        analysisMs: true, realtimeFactor: true, firstClipReadyAt: true, allClipsReadyAt: true, analysisFinishedAt: true,
       },
     }) : [],
     want('RENDER') ? prisma.clipJob.findMany({

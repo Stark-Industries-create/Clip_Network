@@ -91,7 +91,20 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-26.
-- **M8 Phase 3 (2026-11-26, latest):** render speed, see "Render faster" under M8: a 30 s clip 76 s to 49 s,
+- **End to end on the rebuilt stack (2026-11-26, latest):** api, worker and web images rebuilt (Postgres
+  Prisma client: build with `--build-arg PRISMA_SCHEMA=prisma/schema.postgresql.prisma`, as Compose does;
+  without it the API stops on start). Migration `20261207000000_pipeline_timings` applied. Lacy's 25.7-minute
+  Twitch recording, which had failed for hours with "Invalid timed speech cue", is now CLIPPED with 3 clips:
+  its saved scan windows came from an earlier build and held overlapping lines; the analyzer now keeps
+  transcript lines in order and inside the recording before using them (`orderedCues`, test in
+  `fast-scan.test.ts`). Recorded on the recording: first clip 75 s after the scan finished, all 3 clips after
+  2 min 12 s (the scan itself reused saved windows, 21 s, so it is not a scan-speed measurement). Two renders
+  ran at once and each one's caption decoding took every core (captions 23-38 s, encode 16-40 s), so caption
+  decoding now uses the job's share of the cores (`whisperThreads()`); not re-measured after that change.
+  Admin > Jobs now also says "first clip N min after the scan" (minutes after the recording was found counts
+  hours of earlier failures). Not seen in the browser: the Admin > Jobs line (the local test account is not a
+  platform admin); its data was checked through `listJobs` in the worker container.
+- **M8 Phase 3 (2026-11-26):** render speed, see "Render faster" under M8: a 30 s clip 76 s to 49 s,
   a new version with the same cut 16 s. 243 API tests pass. Worker image not rebuilt (measured with the new
   build copied into the running worker). Open: hardware encoding, cache cleanup, first-render captions
   (12-17 s) could reuse the analysis words.

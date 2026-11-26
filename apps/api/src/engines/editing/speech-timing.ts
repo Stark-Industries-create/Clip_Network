@@ -302,7 +302,9 @@ export async function transcribeSpeech(directory: string, filename: string, mode
       // One word per segment (`-ml 1 -sow`) gives a time for every word; lines are rebuilt below.
       // whisper runs a full 30 s encoder pass per file, so time grows with the number of speech intervals:
       // the files are shared between several small whisper processes that run at once.
-      const plan = whisperProcessPlan(extra.threads ?? scanThreadBudget());
+      // A job's share of the cores: renders of several clips run at once, and each taking every core made
+      // all of them slower (two parallel renders on 8 cores: captions 23-38 s instead of 12-17 s).
+      const plan = whisperProcessPlan(extra.threads ?? whisperThreads());
       const groups = splitEvenly(inputs, Math.min(plan.processes, inputs.length));
       const groupArgs = ['-m', resolve(model), '-t', String(plan.threads), '-ng', '-l', language];
       await runPool(groups, groups.length, (group) => run(cli, [...groupArgs, '-ml', '1', '-sow', '-oj', '-np', ...group],
