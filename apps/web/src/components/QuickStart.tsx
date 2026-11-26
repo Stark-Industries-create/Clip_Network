@@ -6,6 +6,7 @@ import { Link2, Loader2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { CreatorSetupPanel, type SetupCreator } from '@/components/CreatorSetupPanel';
 
 type Platform = 'TWITCH' | 'YOUTUBE' | 'KICK';
 export type ParsedLink =
@@ -65,6 +66,8 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
   const [link, setLink] = useState('');
   const [hint, setHint] = useState('');
   const [busy, setBusy] = useState(false);
+  // The creator just added: its newest broadcast is scanned while its clip settings are chosen below.
+  const [added, setAdded] = useState<SetupCreator | null>(null);
 
   async function start(event: React.FormEvent) {
     event.preventDefault();
@@ -74,7 +77,7 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
     setHint('');
     setBusy(true);
     try {
-      const created = await apiRequest<{ id: string; displayName: string }>('/api/v1/creators', {
+      const created = await apiRequest<SetupCreator>('/api/v1/creators', {
         method: 'POST', token, body: { handle: parsed.handle, displayName: parsed.handle, platform: parsed.platform, channelUrl: parsed.channelUrl },
       });
       if (!created.ok || !created.json.data) {
@@ -84,8 +87,12 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
       void apiRequest('/api/v1/monitor/scan', { method: 'POST', token, body: { creatorId: created.json.data.id } }).catch(() => undefined);
       notify(`Watching ${created.json.data.displayName}. Their newest broadcast is being clipped; new broadcasts are clipped automatically.`, 'success');
       setLink('');
+      const c = created.json.data;
+      setAdded({
+        id: c.id, displayName: c.displayName, editingStyleId: c.editingStyleId ?? null,
+        defaultLayout: c.defaultLayout ?? 'SPLIT_FACECAM_BOTTOM', clipLengthPreset: c.clipLengthPreset ?? null, enableSfx: c.enableSfx ?? true,
+      });
       onAdded?.();
-      router.push('/livestreams');
     } catch (error) {
       setHint(error instanceof Error ? error.message : 'Could not add this channel. Try again.');
     } finally {
@@ -98,7 +105,7 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
       <h2 id="quick-start-title" className="flex items-center gap-2 font-display text-base font-semibold">
         <Sparkles className="h-4 w-4 text-primary" /> Clip a creator
       </h2>
-      <p className="mt-1 text-xs text-muted-foreground">Paste a channel link. Every new broadcast is turned into clips and posted wherever you send them.</p>
+      <p className="mt-1 text-xs text-muted-foreground">Paste a channel link. Its newest broadcast is clipped right away, and every new broadcast after it, automatically.</p>
       <form onSubmit={(e) => void start(e)} className="mt-3 flex flex-col gap-2 sm:flex-row">
         <label htmlFor="quick-start-link" className="sr-only">Channel link</label>
         <div className="relative flex-1">
@@ -113,6 +120,7 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
         </Button>
       </form>
       {hint && <p id="quick-start-hint" role="alert" className="mt-2 text-xs text-muted-foreground">{hint}</p>}
+      {added && <CreatorSetupPanel key={added.id} creator={added} onDone={() => { setAdded(null); router.push('/livestreams'); }} />}
     </section>
   );
 }

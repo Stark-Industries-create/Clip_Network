@@ -22,6 +22,7 @@ import {
   PLAIN_STYLE_ID,
   type EditingStyleSpec,
   type LayoutMode,
+  LayoutModeSchema,
 } from '@clip-network/shared';
 import { planStyle, resolveStyle, styleForClip } from './editing-styles.js';
 import {
@@ -210,6 +211,9 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     };
   });
 
+  /** Clip lengths a creator can have of its own (the workspace's Clip choice page also offers a custom range). */
+  const CREATOR_CLIP_LENGTHS = ['AUTO', '15', '30', '45', '60', '90', '120'] as const;
+
   app.patch('/api/v1/creators/:id', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
     if (!ctx) return;
@@ -231,7 +235,18 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       spokenLanguage?: string;
       /** Built-in or saved style for this creator's new clips; null follows the workspace default. */
       editingStyleId?: string | null;
+      /** Layout for this creator's new clips. */
+      defaultLayout?: string;
+      /** Clip length for this creator's new clips; null follows the workspace's Clip choice setting. */
+      clipLengthPreset?: string | null;
     };
+    if (body.defaultLayout !== undefined && !LayoutModeSchema.safeParse(body.defaultLayout).success) {
+      return reply.status(400).send({ success: false, error: 'Pick one of the layouts offered.' });
+    }
+    if (body.clipLengthPreset !== undefined && body.clipLengthPreset !== null &&
+      !CREATOR_CLIP_LENGTHS.includes(body.clipLengthPreset as (typeof CREATOR_CLIP_LENGTHS)[number])) {
+      return reply.status(400).send({ success: false, error: 'Pick one of the clip lengths offered.' });
+    }
     if (body.editingStyleId && !(await resolveStyle(prisma, ctx.workspaceId, body.editingStyleId))) {
       return reply.status(400).send({ success: false, error: 'That editing style no longer exists. Pick another one.' });
     }
@@ -254,6 +269,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         ...(typeof body.autoMonitorEnabled === 'boolean' ? { autoMonitorEnabled: body.autoMonitorEnabled } : {}),
         ...(body.spokenLanguage ? { spokenLanguage: body.spokenLanguage } : {}),
         ...(body.editingStyleId !== undefined ? { editingStyleId: body.editingStyleId } : {}),
+        ...(body.defaultLayout !== undefined ? { defaultLayout: body.defaultLayout } : {}),
+        ...(body.clipLengthPreset !== undefined ? { clipLengthPreset: body.clipLengthPreset } : {}),
       },
     });
     if (channelChanged || !updated.avatarUrl) updated = await withChannelPhoto(prisma, updated);
@@ -270,7 +287,12 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       await syncCreatorDefaultCampaign(prisma, updated);
       kickCampaignEngine();
     }
-    await logAudit('CREATOR_UPDATED', 'CreatorAccount', updated.id, { displayName: updated.displayName, requeued, ...(body.editingStyleId !== undefined ? { editingStyleId: body.editingStyleId } : {}) }, ctx.workspaceId, ctx.userId);
+    await logAudit('CREATOR_UPDATED', 'CreatorAccount', updated.id, {
+      displayName: updated.displayName, requeued,
+      ...(body.editingStyleId !== undefined ? { editingStyleId: body.editingStyleId } : {}),
+      ...(body.defaultLayout !== undefined ? { defaultLayout: body.defaultLayout } : {}),
+      ...(body.clipLengthPreset !== undefined ? { clipLengthPreset: body.clipLengthPreset } : {}),
+    }, ctx.workspaceId, ctx.userId);
     return {
       success: true,
       data: {

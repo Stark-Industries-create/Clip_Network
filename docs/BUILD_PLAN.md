@@ -91,7 +91,26 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-26.
-- **End to end on the rebuilt stack (2026-11-26, latest):** api, worker and web images rebuilt (Postgres
+- **Clip settings while the first broadcast is scanned (2026-11-26, latest):** after a channel link is pasted
+  on the dashboard (`QuickStart`), the scan of its newest broadcast runs in the background and a panel
+  (`components/CreatorSetupPanel.tsx`) shows its progress ("Finding the best moments ... 42%", "Making clips:
+  1 of 3 ready", "3 clips are ready") while the person picks the style (live previews of the built-in and
+  workspace styles, or the workspace default), layout, clip length and sound effects. **Product goal kept:**
+  choices are saved to the creator, not to one video, so they apply to this broadcast's clips that are not made
+  yet and to every later broadcast; clipping stays automatic and channel-based. Migration
+  `20261208000000_creator_clip_settings` (additive: `CreatorAccount.clipLengthPreset`, which wins over the
+  workspace's Clip choice length in `loadChoiceProfile`, and `ChannelVideo.analysisProgress`, written by the
+  analyzer at most every 5 s). Creator PATCH takes `defaultLayout` and `clipLengthPreset` (checked, audited).
+  Left out on purpose: a "moments to look for" prompt (the scan and the model ranking are shared across
+  workspaces per recording, so a per-workspace prompt cannot steer them without giving up that sharing) and
+  a processing timeframe (it fits one-off videos, not channels clipped automatically). Test:
+  `creator-setup.test.ts` (3); 247 API tests pass. **Walked on the rebuilt stack:** pasted twitch.tv/lacy into
+  the e2e workspace, picked Clean minimal, Follow the speaker and 30 s while it ran; the 3 clips came out with
+  that layout and style, 23-31 s long, about 2 minutes after pasting (the recording's scan and its sections,
+  framing and captions were already cached from another workspace: renders about 24 s each); the panel ended on
+  "3 clips are ready"; no console errors; fits a phone width. Not seen: the percentage on a fresh scan (this one
+  came from the cache, so it showed no percentage).
+- **End to end on the rebuilt stack (2026-11-26):** api, worker and web images rebuilt (Postgres
   Prisma client: build with `--build-arg PRISMA_SCHEMA=prisma/schema.postgresql.prisma`, as Compose does;
   without it the API stops on start). Migration `20261207000000_pipeline_timings` applied. Lacy's 25.7-minute
   Twitch recording, which had failed for hours with "Invalid timed speech cue", is now CLIPPED with 3 clips:

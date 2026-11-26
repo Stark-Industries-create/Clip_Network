@@ -496,7 +496,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
   const where = { id: source.id, clipJobId: null, detectionStatus: 'DETECTED', nextAutomationAttemptAt: source.nextAutomationAttemptAt };
   const claimed = await prisma.channelVideo.updateMany({
     where: { ...where, OR: [{ nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: claimedAt } }] },
-    data: { nextAutomationAttemptAt: new Date(claimedAt.getTime() + ANALYSIS_LEASE_MS), analysisStartedAt: claimedAt },
+    data: { nextAutomationAttemptAt: new Date(claimedAt.getTime() + ANALYSIS_LEASE_MS), analysisStartedAt: claimedAt, analysisProgress: 0 },
   });
   if (!claimed.count) return false;
   const current = { id: source.id, clipJobId: null, detectionStatus: 'DETECTED', analysisStartedAt: claimedAt };
@@ -542,9 +542,17 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         return true;
       }
       const maxRecordingSec = Math.min(plan.maxRecordingHours * 3600, remainingSec);
+      // Progress for the people watching (dashboard and Livestreams), written at most every 5 seconds.
+      let progressWrittenAt = 0;
+      const onProgress = (fraction: number) => {
+        if (Date.now() - progressWrittenAt < 5_000 && fraction < 1) return;
+        progressWrittenAt = Date.now();
+        void prisma.channelVideo.updateMany({ where: current, data: { analysisProgress: Math.max(0, Math.min(1, fraction)) } })
+          .catch(() => undefined);
+      };
       const outcome = await sharedAnalysis(prisma, storage, analyzer, {
         platform: creator.platform, externalVideoId: source.externalVideoId, spokenLanguage: creator.spokenLanguage,
-        videoUrl: source.videoUrl, title: source.title, maxRecordingSec,
+        videoUrl: source.videoUrl, title: source.title, maxRecordingSec, onProgress,
       });
       if (outcome.status === 'BUSY') {
         await release({ nextAutomationAttemptAt: new Date(Date.now() + 2 * 60_000), automationError: 'Analysis in progress. We\'ll check again shortly.' });
@@ -802,6 +810,8 @@ export function sharedRecordingPrefix(platform: string, externalVideoId: string,
  */
 export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageConfig, analyzer: RecordingAnalyzer, request: {
   platform: string; externalVideoId: string; spokenLanguage: string; videoUrl: string; title: string; maxRecordingSec: number;
+  /** How far the scan is (0-1), for the progress shown while a recording is analysed. */
+  onProgress?: (fraction: number) => void;
 }): Promise<SharedAnalysisResult> {
   const key = { platform: request.platform, externalVideoId: request.externalVideoId, spokenLanguage: request.spokenLanguage };
   const prefix = sharedRecordingPrefix(request.platform, request.externalVideoId, request.spokenLanguage);
@@ -841,7 +851,7 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
     const outcome = await analyzer({
       platform: request.platform, videoUrl: request.videoUrl, title: request.title, spokenLanguage: request.spokenLanguage,
       score: SHARED_SCORE, requiredTopics: [], bannedKeywords: [], maxRecordingSec: request.maxRecordingSec,
-      candidatePool: SHARED_CANDIDATE_POOL,
+      candidatePool: SHARED_CANDIDATE_POOL, ...(request.onProgress ? { onProgress: request.onProgress } : {}),
     }, storage, prefix);
     if (outcome.status === 'NOT_READY') {
       await settle({ status: 'PENDING' });
@@ -942,8 +952,9 @@ export function pickForRecording(manifest: SourceTranscript, score: (text: strin
 
 /** A workspace's choice profile and the words its active campaigns ask a creator's clips to mention. */
 export async function loadChoiceProfile(prisma: PrismaClient, workspaceId: string, creatorId: string): Promise<ChoiceProfile> {
-  const [profile, rules] = await Promise.all([
+  const [profile, creator, rules] = await Promise.all([
     prisma.scoringProfile.findUnique({ where: { workspaceId } }),
+    prisma.creatorAccount.findFirst({ where: { id: creatorId, workspaceId }, select: { clipLengthPreset: true } }),
     prisma.campaignRule.findMany({
       where: {
         enabled: true, type: { in: ['REQUIRED_TOPIC', 'REQUIRED_KEYWORD', 'BRAND_MENTION'] },
@@ -954,7 +965,10 @@ export async function loadChoiceProfile(prisma: PrismaClient, workspaceId: strin
   ]);
   const campaignTerms = [...new Set(rules.flatMap((rule) => (JSON.parse(rule.configJson) as { terms?: string[] }).terms ?? []))];
   return {
-    lengths: clipLengthsFor(profile),
+    // A creator's own clip length (set while their first broadcast is scanned) wins over the workspace's.
+    lengths: creator?.clipLengthPreset
+      ? clipLengthsFor({ durationPreset: creator.clipLengthPreset })
+      : clipLengthsFor(profile),
     weights: profile?.weightsJson ? { ...DEFAULT_SCORE_WEIGHTS, ...(JSON.parse(profile.weightsJson) as Partial<ScoreWeights>) } : null,
     campaignTerms,
   };

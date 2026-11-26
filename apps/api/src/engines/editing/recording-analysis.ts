@@ -86,6 +86,8 @@ export interface AnalysisRequest {
   candidatePool?: number;
   /** Benchmarks only: ignore platform captions so the whole recording goes through transcription. */
   skipCaptions?: boolean;
+  /** Called with how far the scan is (0-1) as it goes; it must not throw. */
+  onProgress?: (fraction: number) => void;
 }
 
 export type AnalysisOutcome =
@@ -450,6 +452,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         { cwd: directory, timeout: Math.max(300_000, durationSec * 200), signal });
       await rm(join(directory, downloaded), { force: true });
       timer.step('decode');
+      const progress = (fraction: number) => { try { request.onProgress?.(fraction); } catch { /* progress is only shown */ } };
+      progress(0.05);
 
       const { processes, threads } = whisperProcessPlan();
       cost.whisperProcesses = processes;
@@ -483,6 +487,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         silences.push(...result.silences);
       }
       timer.step('signals');
+      progress(0.1);
 
       let cues: TimedSpeechCue[];
       if (captioned) {
@@ -531,6 +536,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           progressWrite = progressWrite.then(() => put('progress.json', saved));
           await progressWrite;
           windowMs.push(Date.now() - started);
+          // Transcription is most of the scan: 10-90 %.
+          progress(0.1 + 0.8 * Math.min(1, byWindow.size / Math.max(1, plan.first.length + plan.later.length)));
         });
         const collect = () => [...byWindow.entries()].sort(([a], [b]) => a - b).flatMap(([, list]) => list);
         await transcribeWindows(plan.first);
@@ -563,6 +570,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       });
       const labelled: TimedSpeechCue[] = labelledParts.flat();
       timer.step('diarize');
+      progress(0.95);
 
       // 4. Pick moments: the LLM when configured; the rules otherwise, or if the LLM fails or finds nothing.
       // Measured pauses travel with the manifest so every clip edge lands in real silence (padToPauses).
