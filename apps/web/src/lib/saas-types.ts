@@ -143,6 +143,8 @@ export interface ClipJob {
     totalScore: number; category: string; rankedBy?: string; reason?: string | null;
     /** Per quality, 0-100 (hook, entertainment, information, emotion, context, audience, topic, campaign, duration). */
     scores?: Record<string, number>;
+    /** Why each headline grade is what it is: hook, flow, value, trend (the model's words) and flowCheck (computed). */
+    reasons?: Record<string, string>;
   } | null;
 }
 

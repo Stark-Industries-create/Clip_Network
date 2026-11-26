@@ -384,7 +384,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         // Never send account tokens to the browser.
         publishPosts: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT } },
         // How the moment scored when it was picked, for ranking a recording's clips.
-        highlight: { select: { totalScore: true, category: true, scoresJson: true, reason: true, rankedBy: true } },
+        highlight: { select: { totalScore: true, category: true, scoresJson: true, reason: true, reasonsJson: true, rankedBy: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -395,6 +395,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         highlight: c.highlight ? {
           totalScore: c.highlight.totalScore, category: c.highlight.category, rankedBy: c.highlight.rankedBy, reason: c.highlight.reason,
           scores: JSON.parse(c.highlight.scoresJson) as Record<string, number>,
+          reasons: c.highlight.reasonsJson ? JSON.parse(c.highlight.reasonsJson) as Record<string, string> : {},
         } : null,
         thumbnailUrl: signedThumbnail(c.thumbnailKey),
         sfxCues: JSON.parse(c.sfxCuesJson),
@@ -1140,6 +1141,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         highlight: clip.highlight ? {
           category: clip.highlight.category, totalScore: clip.highlight.totalScore, rankedBy: clip.highlight.rankedBy,
           reason: clip.highlight.reason, scores: JSON.parse(clip.highlight.scoresJson) as Record<string, number>,
+          reasons: clip.highlight.reasonsJson ? JSON.parse(clip.highlight.reasonsJson) as Record<string, string> : {},
         } : null,
         sfxCues: JSON.parse(clip.sfxCuesJson),
         complianceReport: JSON.parse(clip.complianceReportJson),

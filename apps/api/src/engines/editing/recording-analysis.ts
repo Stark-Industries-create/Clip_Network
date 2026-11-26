@@ -10,6 +10,7 @@ import { createPresignedS3Url, type S3StorageConfig } from '../../integrations/s
 import { classifySegment, padToPauses, realtimeFactor, selectHighlight, selectHighlights, type SelectedHighlight } from './source-automation.js';
 import { detectSpokenLanguage, diarizeCues, readSilences, snapWordsToPauses, transcribeSpeech, whisperProcessPlan } from './speech-timing.js';
 import { runPool } from '../../services/run-pool.js';
+import { extendForContext, withFlow } from './clip-context.js';
 import { readRecordingSignals } from './youtube-source.js';
 
 /** A pause this long in caption audio is treated as the end of a sentence. */
@@ -191,6 +192,8 @@ export function picksToHighlights(picks: readonly LlmPick[], cues: readonly Time
       scores: { hook: pick.hookScore, ...pick.scores },
       ...(pick.category ? { category: pick.category } : {}),
       ...(pick.reason ? { reason: pick.reason } : {}),
+      ...(pick.title ? { title: pick.title } : {}),
+      ...(pick.reasons ? { reasons: pick.reasons } : {}),
       cues: range.map(cue => ({ ...cue, startSec: cue.startSec - startSec, endSec: cue.endSec - startSec })),
     };
     return [highlight];
@@ -599,8 +602,13 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       // 5. Exact sentence edges from a short, precise transcript around each moment.
       const highlights: SelectedHighlight[] = [];
       for (const [index, candidate] of candidates.entries()) {
-        // Model picks arrive as bare line ranges; rule picks are already padded by selectHighlights.
-        const coarse = cost.rankedBy === 'LLM' ? padToPauses(candidate, labelled, durationSec, silences) : candidate;
+        // Model picks arrive as bare line ranges: they reach back to their setup and on to their payoff
+        // (never into a neighbouring pick), then get real pauses. Rule picks already had this in selectHighlights.
+        const coarse = cost.rankedBy === 'LLM'
+          ? padToPauses(extendForContext(candidate, labelled, durationSec, {
+            maxSec: 59, notBefore: highlights.at(-1)?.endSec, notAfter: candidates[index + 1]?.startSec,
+          }), labelled, durationSec, silences)
+          : candidate;
         if (cost.transcriptSource === 'WHISPER') { highlights.push(coarse); continue; }
         const from = Math.max(0, candidate.startSec - REFINE_CONTEXT_SEC);
         const to = Math.min(durationSec, candidate.endSec + REFINE_CONTEXT_SEC);
@@ -634,6 +642,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           .some(other => refined!.startSec < other.endSec && other.startSec < refined!.endSec);
         highlights.push(refined && !collides && request.score(refined.transcript) ? refined : coarse);
       }
+      // Every moment's "makes sense alone" grade and its reason, from its final edges.
+      highlights.splice(0, highlights.length, ...highlights.map((highlight) => withFlow(highlight, labelled)));
       timer.step('refine');
 
       cost.wallSec = Math.round((Date.now() - started) / 1000);

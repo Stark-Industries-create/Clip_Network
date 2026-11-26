@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import type { TimedSpeechCue } from '@clip-network/clip-engine';
+import { dropNearDuplicates, extendForContext, flowCheck, usableModelTitle, withFlow } from '../engines/editing/clip-context.js';
+import type { SelectedHighlight } from '../engines/editing/source-automation.js';
+import { parseLlmPicks } from '../integrations/llm-highlights.js';
+
+/** Lines spoken back to back (0.3 s apart), each 3 s long, starting at `at`. */
+function speech(lines: string[], at = 10): TimedSpeechCue[] {
+  return lines.map((text, i) => ({ startSec: at + i * 3.3, endSec: at + i * 3.3 + 3, text }));
+}
+function pick(cues: TimedSpeechCue[], first: number, last: number): SelectedHighlight {
+  const startSec = cues[first]!.startSec;
+  const range = cues.slice(first, last + 1);
+  return {
+    startSec, endSec: cues[last]!.endSec, rank: 50, contentType: 'CONVERSATION', transcript: range.map((c) => c.text).join(' '),
+    cues: range.map((c) => ({ ...c, startSec: c.startSec - startSec, endSec: c.endSec - startSec })),
+  };
+}
+
+describe('Clips that make sense on their own', () => {
+  const talk = speech([
+    'We tried the new engine last week.',          // 0
+    'What happened when you lit it?',               // 1 question
+    'It exploded on the pad.',                      // 2 answer, opens with "It"
+    'Nobody was hurt.',                             // 3
+    'So we rebuilt the whole thing',                // 4 runs on
+    'in three days.',                               // 5
+    'Can you believe that?',                        // 6 question
+    'Honestly I still cannot.',                     // 7 answer
+    'haha',                                         // 8 reaction
+    'Anyway, back to the stream.',                  // 9
+  ]);
+
+  it('reaches back to the question an answer depends on', () => {
+    const extended = extendForContext(pick(talk, 2, 3), talk, 600, { maxSec: 60 });
+    expect(extended.startSec).toBe(talk[1]!.startSec);
+    expect(extended.transcript.startsWith('What happened when you lit it?')).toBe(true);
+    expect(extended.cues[0]!.startSec).toBe(0);
+  });
+
+  it('finishes the sentence, answers a closing question and keeps a short reaction', () => {
+    const extended = extendForContext(pick(talk, 3, 4), talk, 600, { maxSec: 60 });
+    expect(extended.endSec).toBe(talk[5]!.endSec);
+    const question = extendForContext(pick(talk, 3, 6), talk, 600, { maxSec: 60 });
+    expect(question.endSec).toBe(talk[8]!.endSec);
+    expect(question.transcript.endsWith('Honestly I still cannot. haha')).toBe(true);
+  });
+
+  it('never grows past the length limit or into a neighbouring clip', () => {
+    const original = pick(talk, 2, 3);
+    expect(extendForContext(original, talk, 600, { maxSec: 60, notBefore: talk[1]!.endSec }).startSec).toBe(original.startSec);
+    expect(extendForContext(original, talk, 600, { maxSec: 6 }).startSec).toBe(original.startSec);
+  });
+
+  it('does not reach across a long pause', () => {
+    const paused = [...talk.slice(0, 2), ...speech(['It exploded on the pad.', 'Nobody was hurt.'], talk[1]!.endSec + 5)];
+    expect(extendForContext(pick(paused, 2, 3), paused, 600, { maxSec: 60 }).startSec).toBe(paused[2]!.startSec);
+  });
+
+  it('grades the edges and says why', () => {
+    expect(flowCheck(talk, talk[2]!.startSec, talk[3]!.endSec)).toEqual({ score: 65, reason: 'It opens on an answer whose question is cut off.' });
+    expect(flowCheck(talk, talk[3]!.startSec, talk[4]!.endSec)?.reason).toBe('It ends in the middle of a sentence.');
+    expect(flowCheck(talk, talk[0]!.startSec, talk[3]!.endSec)).toEqual({ score: 100, reason: 'It opens with its own setup and ends on a finished thought.' });
+    expect(flowCheck(talk, 0, 5)).toBeNull();
+  });
+
+  it('checks again without stacking, and averages with the model view', () => {
+    const once = withFlow({ ...pick(talk, 2, 3), scores: { context: 90 } }, talk);
+    expect(once.scores?.context).toBe(Math.round((90 + 65) / 2));
+    expect(once.rank).toBe(50 - 7);
+    const twice = withFlow(once, talk);
+    expect(twice.rank).toBe(once.rank);
+    expect(twice.scores?.context).toBe(once.scores?.context);
+    expect(twice.reasons?.flowCheck).toBe('It opens on an answer whose question is cut off.');
+  });
+
+  it('drops near-repeats: overlapping cuts and the same words said twice', () => {
+    const a = { startSec: 0, endSec: 30, transcript: 'the rocket engine exploded on the pad and nobody was hurt at all today' };
+    const overlapping = { startSec: 15, endSec: 45, transcript: 'something else entirely different words here now' };
+    const repeated = { startSec: 300, endSec: 330, transcript: 'the rocket engine exploded on the pad and nobody was hurt at all' };
+    const other = { startSec: 600, endSec: 630, transcript: 'a completely separate story about the launch weather and crowds' };
+    expect(dropNearDuplicates([a, overlapping, repeated, other])).toEqual([a, other]);
+  });
+
+  it('keeps plain model titles and refuses bait', () => {
+    expect(usableModelTitle('  "Engine explodes on the pad, nobody hurt."  ')).toBe('Engine explodes on the pad, nobody hurt');
+    expect(usableModelTitle('YOU WILL NOT BELIEVE THIS')).toBeUndefined();
+    expect(usableModelTitle("You won't believe what happened")).toBeUndefined();
+    expect(usableModelTitle('Wow!!')).toBeUndefined();
+    expect(usableModelTitle('x'.repeat(61))).toBeUndefined();
+  });
+
+  it('reads the model title and the reason per grade', () => {
+    const picks = parseLlmPicks(JSON.stringify({ highlights: [{
+      first_line: 2, last_line: 4, hook_score: 82, title: 'Engine explodes, team rebuilds in three days',
+      reasons: { hook: 'Opens on an explosion.', flow: 'Question and answer are both inside.', value: 7, trend: '' },
+    }] }), 0, 10, 5);
+    expect(picks[0]).toMatchObject({
+      title: 'Engine explodes, team rebuilds in three days',
+      reasons: { hook: 'Opens on an explosion.', flow: 'Question and answer are both inside.' },
+    });
+    expect(picks[0]!.reasons).not.toHaveProperty('value');
+  });
+});

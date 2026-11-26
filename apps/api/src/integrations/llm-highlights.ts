@@ -37,6 +37,10 @@ export interface LlmPick {
   scores?: Partial<Record<'entertainment' | 'information' | 'emotion' | 'context' | 'audience', number>>;
   /** One of HIGHLIGHT_CATEGORIES when the model gave a known one. */
   category?: string;
+  /** A short title the model wrote for the clip. */
+  title?: string;
+  /** One sentence per headline grade: hook, flow (makes sense alone), value and trend. */
+  reasons?: { hook?: string; flow?: string; value?: string; trend?: string };
 }
 
 const SCORED = ['entertainment', 'information', 'emotion', 'context', 'audience'] as const;
@@ -97,7 +101,11 @@ export function buildHighlightMessages(params: {
     'Avoid intros, guest introductions, sponsor reads, thank-yous, sign-offs and repeated versions of the same exchange.',
     'Answer only with JSON: {"highlights":[{"first_line":<n>,"last_line":<n>,"hook_score":<0-100>,',
     '"scores":{"entertainment":<0-100>,"information":<0-100>,"emotion":<0-100>,"context":<0-100>,"audience":<0-100>},',
-    `"category":"<one of ${CATEGORIES.join(', ')}>","reason":"<short>"}]}`,
+    `"category":"<one of ${CATEGORIES.join(', ')}>","reason":"<short>","title":"<short plain title, at most 60 characters>",`,
+    '"reasons":{"hook":"<one sentence>","flow":"<one sentence>","value":"<one sentence>","trend":"<one sentence>"}}]}',
+    '(title: what the clip is about in plain words, no clickbait, no all-caps, no emoji; reasons: why the opening',
+    'grabs or not, whether it makes sense on its own, what the viewer gets from it, and how well it fits what',
+    'short-video viewers watch now),',
     '(hook: how strongly the first seconds make people keep watching; context: how well it makes sense without the',
     'rest of the recording; audience: how broadly it appeals to short-video viewers),',
     'using line numbers from the transcript (the n in "L<n>"). Return at most the requested number, best first;',
@@ -133,11 +141,17 @@ export function parseLlmPicks(content: string, firstLine: number, lastLine: numb
       const value = Number(rawScores[key]);
       if (rawScores[key] !== undefined && Number.isFinite(value)) scores[key] = Math.max(0, Math.min(100, Math.round(value)));
     }
+    const rawReasons = (r['reasons'] && typeof r['reasons'] === 'object' ? r['reasons'] : {}) as Record<string, unknown>;
+    const reasons = Object.fromEntries(['hook', 'flow', 'value', 'trend'].flatMap((key) =>
+      typeof rawReasons[key] === 'string' && (rawReasons[key] as string).trim() ? [[key, (rawReasons[key] as string).trim().slice(0, 200)]] : [],
+    )) as NonNullable<LlmPick['reasons']>;
     const category = typeof r['category'] === 'string' ? r['category'].trim().toUpperCase().replace(/[\s-]+/g, '_') : '';
     return [{
       firstLine: first, lastLine: last, hookScore: Number.isFinite(hook) ? Math.max(0, Math.min(100, hook)) : 50,
       reason: typeof r['reason'] === 'string' ? r['reason'].slice(0, 200) : '',
       ...(Object.keys(scores).length ? { scores } : {}), ...(CATEGORIES.includes(category) ? { category } : {}),
+      ...(typeof r['title'] === 'string' && r['title'].trim() ? { title: r['title'].trim().slice(0, 120) } : {}),
+      ...(Object.keys(reasons).length ? { reasons } : {}),
     }];
   });
 }

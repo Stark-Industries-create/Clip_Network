@@ -7,7 +7,7 @@ import { Thumbnail } from '@/components/ui/profile-photo';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type ClipJob } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
-import { SCORE_DIMENSION_LABELS, type ScoreDimension } from '@/lib/scoring';
+import { type ScoreDimension } from '@/lib/scoring';
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
 
@@ -24,12 +24,34 @@ function grade(score: number) {
   return steps.find(([min]) => score >= min)?.[1] ?? 'D';
 }
 
-/** The qualities worth showing for a clip: the model's four strongest, else the computed ones. */
-function topQualities(scores: Record<string, number> | undefined) {
-  return Object.entries(scores ?? {})
-    .filter((entry): entry is [ScoreDimension, number] => entry[0] in SCORE_DIMENSION_LABELS && Number.isFinite(entry[1]))
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 4);
+interface Headline { key: string; label: string; score: number; help: string; reason?: string | undefined }
+
+/**
+ * Four headline grades from the per-quality scores, each with what it measures and, when known, why:
+ * Hook (the opening), Flow (makes sense alone), Value (laughs, facts, feelings) and Trend (fits viewers,
+ * topics and campaigns). A grade is left out when nothing behind it was scored: no made-up grades.
+ */
+function headlines(scores: Record<string, number> | undefined, reasons: Record<string, string> | undefined): Headline[] {
+  const s = scores ?? {};
+  const r = reasons ?? {};
+  const scored = (key: ScoreDimension) => (Number.isFinite(s[key]) ? s[key]! : null);
+  const average = (keys: ScoreDimension[]) => {
+    const values = keys.map(scored).filter((value): value is number => value !== null);
+    return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+  };
+  const hook = scored('hook');
+  const flow = scored('context');
+  const value = average(['entertainment', 'information', 'emotion']);
+  const trend = average(['audience', 'topic', 'campaign']);
+  const rows: Headline[] = [];
+  if (hook !== null) rows.push({ key: 'hook', label: 'Hook', score: hook, help: 'How strongly the first seconds make people stay.', reason: r['hook'] });
+  if (flow !== null) {
+    rows.push({ key: 'flow', label: 'Flow', score: flow, help: 'Makes sense without the rest of the recording.',
+      reason: [r['flowCheck'], r['flow']].filter(Boolean).join(' ') || undefined });
+  }
+  if (value !== null) rows.push({ key: 'value', label: 'Value', score: value, help: 'What viewers get from it: a laugh, a fact or a feeling.', reason: r['value'] });
+  if (trend !== null) rows.push({ key: 'trend', label: 'Trend', score: trend, help: 'Fits short-video viewers, the creator\'s topics and active campaigns.', reason: r['trend'] });
+  return rows;
 }
 
 type Sort = 'score' | 'time';
@@ -169,7 +191,7 @@ export function RecordingClipGrid({ clips, onChanged }: { clips: ClipJob[]; onCh
         <ul className="space-y-4">
           {ranked.map((clip) => {
             const score = clip.highlight ? Math.round(clip.highlight.totalScore) : null;
-            const qualities = topQualities(clip.highlight?.scores);
+            const qualities = headlines(clip.highlight?.scores, clip.highlight?.reasons);
             return (
               <li key={clip.id} className="grid gap-5 rounded-2xl border border-border bg-card p-4 sm:grid-cols-[9.5rem_13rem_minmax(0,1fr)] sm:p-5">
                 {/* Score and its breakdown */}
@@ -181,16 +203,17 @@ export function RecordingClipGrid({ clips, onChanged }: { clips: ClipJob[]; onCh
                   </div>
                   {qualities.length > 0 && (
                     <dl className="space-y-1">
-                      {qualities.map(([dimension, value]) => (
-                        <div key={dimension} className="group relative flex items-center justify-between gap-3 rounded-md px-2 py-1 hover:bg-secondary focus-within:bg-secondary"
-                          tabIndex={0} aria-describedby={`why-${clip.id}-${dimension}`}>
-                          <dt className="text-xs text-muted-foreground">{SCORE_DIMENSION_LABELS[dimension].label}</dt>
+                      {qualities.map(({ key, label, score: value, help, reason }) => (
+                        <div key={key} className="group relative flex items-center justify-between gap-3 rounded-md px-2 py-1 hover:bg-secondary focus-within:bg-secondary"
+                          tabIndex={0} aria-describedby={`why-${clip.id}-${key}`}>
+                          <dt className="text-xs text-muted-foreground">{label}</dt>
                           <dd className={`text-xs font-semibold tabular-nums ${scoreTone(value)}`}>{grade(value)}</dd>
-                          <span id={`why-${clip.id}-${dimension}`} role="tooltip"
+                          <span id={`why-${clip.id}-${key}`} role="tooltip"
                             className="pointer-events-none absolute left-full top-0 z-20 ml-2 hidden w-64 rounded-xl border border-border bg-card p-3 text-xs leading-relaxed text-card-foreground shadow-xl group-hover:block group-focus:block">
-                            <span className="font-semibold">{grade(value)} · {SCORE_DIMENSION_LABELS[dimension].label}</span>{' '}
-                            ({Math.round(value)}/100). {SCORE_DIMENSION_LABELS[dimension].help}
-                            {clip.highlight?.reason && <span className="mt-1.5 block text-muted-foreground">Why it was picked: {clip.highlight.reason}</span>}
+                            <span className="font-semibold">{grade(value)} {label}</span>{' '}
+                            ({Math.round(value)}/100). {help}
+                            {reason && <span className="mt-1.5 block">{reason}</span>}
+                            {key === 'hook' && clip.highlight?.reason && <span className="mt-1.5 block text-muted-foreground">Why it was picked: {clip.highlight.reason}</span>}
                           </span>
                         </div>
                       ))}

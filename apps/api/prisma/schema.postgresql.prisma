@@ -782,6 +782,7 @@ model Highlight {
   totalScore     Float    @default(0)
   rankedBy       String   @default("RULES") // LLM or RULES
   reason         String?
+  reasonsJson    String? // why each headline grade (hook, flow, value, trend) is what it is
   createdAt      DateTime @default(now())
 
   workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)

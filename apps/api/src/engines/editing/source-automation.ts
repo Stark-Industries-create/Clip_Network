@@ -18,6 +18,7 @@ import { ensureCurrentBillingPeriod } from '../../billing-period.js';
 import { isCreatorPlatformUrl } from '../../integrations/source-connector.js';
 import { buildSourceBundlePrefix, createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import type { AnalysisOutcome, AnalysisRequest } from './recording-analysis.js';
+import { dropNearDuplicates, extendForContext, usableModelTitle, withFlow } from './clip-context.js';
 import { autoPublishAllowed, publishClipPost } from '../distribution/publish-clip.js';
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { MAX_RENDER_ATTEMPTS, MAX_SOURCE_BYTES, RENDER_LEASE_MS, renderStoredClip } from './render-clip.js';
@@ -193,6 +194,18 @@ export interface SelectedHighlight {
   category?: string;
   /** The model's short reason for picking it. */
   reason?: string;
+  /** A short title for the clip, when the model wrote one. */
+  title?: string;
+  /** Why each headline grade is what it is: the model's words, and the computed flow check. */
+  reasons?: HighlightReasons;
+  /** The last flow check (withFlow), so checking again replaces it instead of stacking. */
+  flow?: { score: number; penalty: number; model?: number };
+}
+
+export interface HighlightReasons {
+  hook?: string; flow?: string; value?: string; trend?: string;
+  /** The computed edge check behind the flow grade: setup at the start, a finished thought at the end. */
+  flowCheck?: string;
 }
 
 function speechSeconds(cues: readonly TimedSpeechCue[], startSec: number, endSec: number) {
@@ -374,8 +387,12 @@ export function selectHighlights(manifest: SourceTranscript, score: (text: strin
       addSpeech(selectHighlight(rest, score, manifest.beats, manifest.durationSec, lengths));
     }
   }
-  return selected.sort((a, b) => a.startSec - b.startSec)
-    .map(pick => padToPauses(pick, manifest.cues, manifest.durationSec, manifest.pauses, lengths.padMaxSec));
+  // Each pick reaches back to its setup and on to its payoff (never into a neighbour), then gets real pauses
+  // at its edges and its flow grade.
+  const ordered = selected.sort((a, b) => a.startSec - b.startSec);
+  return ordered.map((pick, index) => withFlow(padToPauses(extendForContext(pick, manifest.cues, manifest.durationSec, {
+    maxSec: Math.min(lengths.padMaxSec, 60) - 1, notBefore: ordered[index - 1]?.endSec, notAfter: ordered[index + 1]?.startSec,
+  }), manifest.cues, manifest.durationSec, manifest.pauses, lengths.padMaxSec), manifest.cues));
 }
 
 export async function readTranscript(storage: S3StorageConfig, key: string) {
@@ -700,7 +717,8 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           const sfxCues = creator.enableSfx && beat !== undefined
             ? [{ preset: 'POP', atSec: beat - highlight.startSec, gainDb: -22 }] : [];
           // Each clip is titled from what is said in it; two clips with the same line get a part number.
-          const baseTitle = clipTitle(highlight.transcript, source.title);
+          // The model's short title when it wrote a usable one, else the best sentence said in the clip.
+          const baseTitle = usableModelTitle(highlight.title) ?? clipTitle(highlight.transcript, source.title);
           const seen = (usedTitles.get(baseTitle) ?? 0) + 1;
           usedTitles.set(baseTitle, seen);
           const title = seen > 1 ? `${baseTitle} (part ${seen})` : baseTitle;
@@ -746,7 +764,9 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
             data: {
               workspaceId, channelVideoId: source.id, clipId, startSec: highlight.startSec, endSec: highlight.endSec,
               category: highlightCategory(highlight), scoresJson: JSON.stringify(scored.scores), totalScore: scored.total,
-              rankedBy: highlight.scores ? rankedBy : 'RULES', reason: highlight.reason ?? null,
+              // Rule picks carry a computed flow score too; only a model hook score means the model ranked it.
+              rankedBy: highlight.scores?.hook !== undefined ? rankedBy : 'RULES', reason: highlight.reason ?? null,
+              reasonsJson: highlight.reasons ? JSON.stringify(highlight.reasons) : null,
             },
           });
         }
@@ -925,7 +945,8 @@ export function chooseForWorkspace(manifest: SourceTranscript,
     const report = evaluate(text);
     return report.passed ? report.score + 5 * report.matchedTopics.length : 0;
   };
-  const pool = (manifest.highlights ?? []).flatMap(highlight => {
+  // The flow check runs here too, so analyses made before it existed get their Flow grade (it is idempotent).
+  const pool = (manifest.highlights ?? []).map((highlight) => withFlow(highlight, manifest.cues)).flatMap(highlight => {
     if (!fitsLengths(highlight, choice.lengths)) return [];
     const report = evaluate(highlight.transcript);
     if (!report.passed) return [];
@@ -934,6 +955,9 @@ export function chooseForWorkspace(manifest: SourceTranscript,
       : highlight.rank + 5 * report.matchedTopics.length + report.score / 10;
     return [{ ...highlight, rank }];
   }).sort((a, b) => b.rank - a.rank);
+  // The shared pool holds several candidates per slot; near-repeats of a better one are not worth a clip.
+  const distinct = dropNearDuplicates(pool);
+  pool.splice(0, pool.length, ...distinct);
   const fallback = pool.length >= limit ? [] : selectHighlights(manifest, score, undefined, choice.lengths);
   const kept: SelectedHighlight[] = [];
   for (const candidate of [...pool, ...fallback]) {

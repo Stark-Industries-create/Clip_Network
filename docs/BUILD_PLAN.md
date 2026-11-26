@@ -91,7 +91,30 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-26.
-- **Clip settings while the first broadcast is scanned (2026-11-26, latest):** after a channel link is pasted
+- **Phase 4, clip quality (2026-11-26, latest):** `engines/editing/clip-context.ts`.
+  - **Context-safe cuts** (`extendForContext`): a moment that opens mid-thought (connectives and pronouns
+    pointing back) or on an answer whose question was cut reaches back to its setup (whole sentences, at most
+    20 s, never across a pause of 1.5 s or into a neighbouring clip); one that ends mid-sentence or on a
+    question runs on to the sentence end or the answer (at most 12 s); a short reaction right after ("no
+    way", "haha") is kept. Used for model picks in the analyzer and for rule picks in `selectHighlights`.
+  - **Flow grade** (`flowCheck`, `withFlow`): every moment with speech gets "makes sense alone" (the
+    existing `context` score; averaged with the model's view when it gave one) and a reason ("It opens on an
+    answer whose question is cut off."); poor flow lowers the rank. Idempotent, and also applied when a
+    workspace chooses from an analysis made before this change.
+  - **Near-duplicates** (`dropNearDuplicates`): shared candidates overlapping more than 40 % or sharing more
+    than 70 % of their words with a better one are dropped before choosing.
+  - **Model titles and reasons:** the prompt asks for a plain title (at most 60 characters, no bait) and one
+    sentence per headline grade; `usableModelTitle` refuses bait, all caps and links, else `clipTitle` as before.
+    Migration `20261209000000_highlight_reasons` (additive: `Highlight.reasonsJson`).
+  - **Clip list:** Hook, Flow, Value (entertainment, information, emotion) and Trend (audience, topic,
+    campaign) grades, each with what it measures and its reason on hover; a grade with nothing scored behind
+    it is not shown (without a ranking model only Flow, plus Trend when topics or campaigns apply).
+  - Tests: `clip-context.test.ts` (9); 256 API tests pass. On Lacy's 20.8-minute recording (rule picks) the same
+    9 moments came out; 2 now carry a weak Flow grade with the reason (one opens with "Because…" right after
+    the clip before it, which it may not reach into). The extension matters most for model picks, which are
+    bare line ranges; not run here (no ranking model locally). **Not seen in the browser:** the new grades.
+    The e2e workspace has used its analysis hours this month, so the recording queued to show them was held.
+- **Clip settings while the first broadcast is scanned (2026-11-26):** after a channel link is pasted
   on the dashboard (`QuickStart`), the scan of its newest broadcast runs in the background and a panel
   (`components/CreatorSetupPanel.tsx`) shows its progress ("Finding the best moments ... 42%", "Making clips:
   1 of 3 ready", "3 clips are ready") while the person picks the style (live previews of the built-in and
