@@ -116,10 +116,12 @@ services:
         PRISMA_SCHEMA: prisma/schema.postgresql.prisma
     restart: unless-stopped
     logging: *default-logging
-    # ffmpeg, whisper.cpp and yt-dlp must not starve Postgres or the API. Size these to the VPS
-    # (for example about 60% of RAM and cores minus one) in .env.production.
-    mem_limit: ${WORKER_MEM_LIMIT:-4g}
-    cpus: ${WORKER_CPUS:-2}
+    # ffmpeg, whisper.cpp and yt-dlp must not starve Postgres or the API. Size these to the VPS in
+    # .env.production. A recording scan uses about 4 cores (whisper runs several windows at once on
+    # caption-less platforms such as Twitch and Kick); 2 cores makes it several times slower. The default
+    # fits the 8 vCPU production VPS; it must not exceed the host's core count or the worker will not start.
+    mem_limit: ${WORKER_MEM_LIMIT:-6g}
+    cpus: ${WORKER_CPUS:-8}
     pids_limit: 1024
     command: ["node", "apps/api/dist/worker.js"]
     stop_grace_period: 10m
@@ -174,6 +176,12 @@ services:
       HIGHLIGHT_LLM_API_KEY: ${HIGHLIGHT_LLM_API_KEY:-}
       HIGHLIGHT_LLM_MODEL: ${HIGHLIGHT_LLM_MODEL:-}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      # A recording scan uses every core the container may use (or WHISPER_SCAN_THREADS), split into whisper
+      # processes of WHISPER_THREADS_PER_PROCESS threads that transcribe windows in parallel.
+      WHISPER_SCAN_THREADS: ${WHISPER_SCAN_THREADS:-}
+      WHISPER_THREADS_PER_PROCESS: ${WHISPER_THREADS_PER_PROCESS:-2}
+      # 1 transcribes every window that is not near-silent; lower values transcribe the most promising part first.
+      ANALYSIS_TRANSCRIBE_SHARE: ${ANALYSIS_TRANSCRIBE_SHARE:-1}
       # Empty means all work. Set publish,analysis,metrics,upkeep here when extra render workers run.
       WORKER_QUEUES: ${WORKER_QUEUES:-}
       DISCOVERY_CONCURRENCY: ${DISCOVERY_CONCURRENCY:-4}

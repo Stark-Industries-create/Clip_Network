@@ -1,4 +1,5 @@
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
+import { runPool } from '../services/run-pool.js';
 
 /**
  * Viral-moment ranking with a large-context chat model behind an OpenAI-compatible
@@ -151,6 +152,9 @@ export interface LlmRanking {
  * Ask the model for candidates across the whole recording, an hour of transcript at a time. Each part
  * is asked for a little more than its share of the slot ceiling, so the best moments can win overall.
  */
+/** Transcript parts sent to the model at once. */
+const RANKING_PARALLEL_PARTS = 3;
+
 export async function rankWithLlm(config: HighlightLlmConfig, params: {
   cues: readonly TimedSpeechCue[]; durationSec: number; title: string; markers: TranscriptMarkers;
   requiredTopics: readonly string[]; bannedKeywords: readonly string[]; signal?: AbortSignal;
@@ -158,8 +162,10 @@ export async function rankWithLlm(config: HighlightLlmConfig, params: {
   pool?: number;
 }): Promise<LlmRanking> {
   const ranking: LlmRanking = { picks: [], inputTokens: 0, outputTokens: 0 };
-  for (let from = 0; from < params.cues.length; from += LINES_PER_PART) {
-    const to = Math.min(params.cues.length, from + LINES_PER_PART);
+  const parts: [number, number][] = [];
+  for (let from = 0; from < params.cues.length; from += LINES_PER_PART) parts.push([from, Math.min(params.cues.length, from + LINES_PER_PART)]);
+  // Parts are independent: a few at once (long streams have many), picks kept in transcript order.
+  const answers = await runPool(parts, RANKING_PARALLEL_PARTS, async ([from, to]) => {
     const partSec = params.cues[to - 1]!.endSec - params.cues[from]!.startSec;
     const slots = Math.min(40, Math.ceil(partSec / 600) * (params.pool ?? 1) + 2);
     const messages = buildHighlightMessages({
@@ -177,9 +183,12 @@ export async function rankWithLlm(config: HighlightLlmConfig, params: {
     const body = await response.json() as {
       choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
+    return { body, picks: parseLlmPicks(body.choices?.[0]?.message?.content ?? '', from, to, slots) };
+  });
+  for (const { body, picks } of answers) {
     ranking.inputTokens += body.usage?.prompt_tokens ?? 0;
     ranking.outputTokens += body.usage?.completion_tokens ?? 0;
-    ranking.picks.push(...parseLlmPicks(body.choices?.[0]?.message?.content ?? '', from, to, slots));
+    ranking.picks.push(...picks);
   }
   return ranking;
 }

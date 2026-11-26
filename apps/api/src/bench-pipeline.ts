@@ -51,7 +51,11 @@ if (!storage) {
   process.exit(2);
 }
 const modelPath = (process.env['RECORDING_WHISPER_MODEL'] || process.env['YOUTUBE_WHISPER_MODEL'])?.trim() || undefined;
-const analyze = createRecordingAnalyzer({ modelPath, asr: getHostedTranscriptionConfig(), llm: getHighlightLlmConfig() });
+const analyze = createRecordingAnalyzer({
+  modelPath, asr: getHostedTranscriptionConfig(), llm: getHighlightLlmConfig(),
+  scanModelPath: process.env['WHISPER_SCAN_MODEL']?.trim() || undefined,
+  scanModelPathEn: process.env['WHISPER_SCAN_MODEL_EN']?.trim() || undefined,
+});
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const results: BenchResult[] = [];
 
@@ -84,7 +88,9 @@ for (const [index, url] of urls.entries()) {
 
 const environment = {
   cores: availableParallelism(), workerConcurrency: process.env['WORKER_CONCURRENCY'] ?? '2',
-  whisperThreads: process.env['WHISPER_THREADS'] ?? 'auto', model: modelPath ?? null, captions, platform,
+  whisperThreads: process.env['WHISPER_THREADS'] ?? 'auto', threadsPerProcess: process.env['WHISPER_THREADS_PER_PROCESS'] ?? '2',
+  scanModel: process.env['WHISPER_SCAN_MODEL'] ?? null, scanModelEn: process.env['WHISPER_SCAN_MODEL_EN'] ?? null,
+  transcribeShare: process.env['ANALYSIS_TRANSCRIBE_SHARE'] ?? '1', model: modelPath ?? null, captions, platform,
 };
 console.table(results.map(r => ({
   recording: r.url.slice(0, 60), status: r.status, 'length (min)': r.recordingSec ? Math.round(r.recordingSec / 6) / 10 : '-',

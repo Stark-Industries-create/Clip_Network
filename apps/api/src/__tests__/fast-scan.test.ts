@@ -1,0 +1,107 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { availableParallelism, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { planTranscriptionWindows, savedWindows } from '../engines/editing/recording-analysis.js';
+import { parseDetectedLanguage, usableCores, whisperProcessPlan } from '../engines/editing/speech-timing.js';
+import { runPool } from '../services/run-pool.js';
+
+const env = { ...process.env };
+afterEach(() => { process.env = { ...env }; });
+
+describe('fast recording scan', () => {
+  it('runs at most the limit at once and keeps results in input order', async () => {
+    let running = 0;
+    let most = 0;
+    const results = await runPool([30, 5, 20, 1, 10], 2, async (ms, index) => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise(resolve => setTimeout(resolve, ms));
+      running--;
+      return index * 10;
+    });
+    expect(results).toEqual([0, 10, 20, 30, 40]);
+    expect(most).toBe(2);
+  });
+
+  it('stops starting work after a failure and throws it once the running tasks settle', async () => {
+    const started: number[] = [];
+    await expect(runPool([1, 2, 3, 4, 5], 2, async (n) => {
+      started.push(n);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      if (n === 2) throw new Error('window 2 failed');
+      return n;
+    })).rejects.toThrow('window 2 failed');
+    expect(started.length).toBeLessThan(5);
+  });
+
+  it('splits the whisper threads into small parallel processes', () => {
+    delete process.env['WHISPER_THREADS_PER_PROCESS'];
+    expect(whisperProcessPlan(4)).toEqual({ processes: 2, threads: 2 });
+    expect(whisperProcessPlan(8)).toEqual({ processes: 4, threads: 2 });
+    expect(whisperProcessPlan(1)).toEqual({ processes: 1, threads: 1 });
+    expect(whisperProcessPlan(3)).toEqual({ processes: 1, threads: 3 });
+    process.env['WHISPER_THREADS_PER_PROCESS'] = '4';
+    expect(whisperProcessPlan(8)).toEqual({ processes: 2, threads: 4 });
+    process.env['WHISPER_THREADS_PER_PROCESS'] = 'many';
+    expect(whisperProcessPlan(8)).toEqual({ processes: 4, threads: 2 });
+  });
+
+  it('reads the container CPU quota instead of the host core count', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'cpu-max-'));
+    try {
+      await writeFile(join(dir, 'limited'), '200000 100000\n');
+      await writeFile(join(dir, 'unlimited'), 'max 100000\n');
+      expect(usableCores(join(dir, 'limited'))).toBe(Math.min(2, availableParallelism()));
+      expect(usableCores(join(dir, 'unlimited'))).toBe(availableParallelism());
+      expect(usableCores(join(dir, 'missing'))).toBe(availableParallelism());
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('reads the language whisper detected, only when it is sure enough', () => {
+    expect(parseDetectedLanguage('whisper_full_with_state: auto-detected language: en (p = 0.962113)')).toBe('en');
+    expect(parseDetectedLanguage('whisper_full_with_state: auto-detected language: ne (p = 0.512000)')).toBe('ne');
+    expect(parseDetectedLanguage('whisper_full_with_state: auto-detected language: nn (p = 0.210000)')).toBeNull();
+    expect(parseDetectedLanguage('nothing here')).toBeNull();
+  });
+
+  it('skips near-silent windows and puts the most promising ones first', () => {
+    // Four 120 s windows: 1 is silent, 2 has a loud moment, 3 is half silence with a most-replayed point.
+    const plan = planTranscriptionWindows({
+      durationSec: 480, windowSec: 120,
+      silences: [{ startSec: 125, endSec: 235 }, { startSec: 360, endSec: 420 }],
+      peaks: [250], replayPeaks: [400],
+    });
+    expect(plan.skipped).toEqual([1]);
+    expect(plan.first).toEqual([3, 2, 0]);
+    expect(plan.later).toEqual([]);
+    expect(plan.speech).toEqual([1, 0.08, 1, 0.5]);
+  });
+
+  it('keeps a silent window that holds a loud moment', () => {
+    const plan = planTranscriptionWindows({
+      durationSec: 240, windowSec: 120, silences: [{ startSec: 0, endSec: 120 }], peaks: [60], replayPeaks: [],
+    });
+    expect(plan.skipped).toEqual([]);
+    expect(plan.first).toContain(0);
+  });
+
+  it('with a partial share transcribes the best windows and their neighbours first', () => {
+    const plan = planTranscriptionWindows({
+      durationSec: 1200, windowSec: 120, silences: [], peaks: [610, 620, 630, 640], replayPeaks: [], share: 0.1,
+    });
+    expect(plan.first.sort((a, b) => a - b)).toEqual([4, 5, 6]);
+    expect(plan.later.sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 7, 8, 9]);
+  });
+
+  it('resumes from saved windows in the new and the old progress format', () => {
+    expect([...savedWindows({ durationSec: 600, windowSec: 120, done: [0, 3, 4] }, 600, 120)]).toEqual([0, 3, 4]);
+    expect([...savedWindows({ durationSec: 600, windowSec: 120, nextWindow: 2 }, 600, 120)]).toEqual([0, 1]);
+    expect([...savedWindows({ durationSec: 600, nextWindow: 2 }, 600, 120)]).toEqual([0, 1]);
+    expect(savedWindows({ durationSec: 600, windowSec: 600, done: [0] }, 600, 120).size).toBe(0);
+    expect(savedWindows({ durationSec: 590, windowSec: 120, done: [0] }, 600, 120).size).toBe(0);
+    expect(savedWindows(null, 600, 120).size).toBe(0);
+  });
+});

@@ -1,11 +1,15 @@
 import { availableParallelism } from 'node:os';
 import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { groupWordsIntoCues, type TimedSpeechCue, type TimedWord } from '@clip-network/clip-engine';
 
+import { runPool } from '../../services/run-pool.js';
+
+export { runPool };
 const run = promisify(execFile);
 interface SpeechTiming { start: number; end: number; text: string }
 
@@ -151,15 +155,78 @@ export function whisperTimeoutMs(durationSec: number) {
 }
 
 /**
+ * Cores this process may really use. Inside a container `availableParallelism()` reports every host core
+ * even when `cpus:` limits the container, so the cgroup CPU quota (`cpu.max`, cgroup v2) is read as well.
+ */
+export function usableCores(quotaFile = '/sys/fs/cgroup/cpu.max') {
+  const host = availableParallelism();
+  try {
+    const [quota, period] = readFileSync(quotaFile, 'utf8').trim().split(/\s+/);
+    const cores = Number(quota) / Number(period);
+    if (quota !== 'max' && Number.isFinite(cores) && cores > 0) return Math.max(1, Math.min(host, Math.floor(cores)));
+  } catch { /* no cgroup v2 quota: not in a container, or no limit */ }
+  return host;
+}
+
+/**
  * whisper.cpp threads (`WHISPER_THREADS`, 1-16). By default the cores this process may use (container CPU
  * limits included) shared between the worker's parallel jobs, at most 8: more threads than cores only
  * slows every job down.
  */
 export function whisperThreads() {
   const jobs = Math.max(1, Number(process.env['WORKER_CONCURRENCY'] ?? 2) || 2);
-  const fallback = Math.min(8, Math.max(1, Math.floor(availableParallelism() / jobs)));
+  const fallback = Math.min(8, Math.max(1, Math.floor(usableCores() / jobs)));
   const value = Number(process.env['WHISPER_THREADS'] ?? fallback);
   return Number.isInteger(value) && value >= 1 && value <= 16 ? value : fallback;
+}
+
+/**
+ * How the whisper threads of one analysis are split between parallel whisper processes. whisper.cpp
+ * gains little from threads past a few cores, so several small processes finish windows sooner than one
+ * large one. `WHISPER_THREADS_PER_PROCESS` (1-16, default 2) sets the size of each process.
+ */
+/**
+ * Threads one recording scan may use in total (`WHISPER_SCAN_THREADS`, 1-32). By default every usable core:
+ * measured on 8 cores, a scan on all of them finished twice as fast as on its 4-core share, and a render
+ * running at the same time only shares the cores for those minutes.
+ */
+export function scanThreadBudget() {
+  const fallback = Math.min(32, usableCores());
+  const value = Number(process.env['WHISPER_SCAN_THREADS'] || fallback);
+  return Number.isInteger(value) && value >= 1 && value <= 32 ? value : fallback;
+}
+
+export function whisperProcessPlan(budget = scanThreadBudget()) {
+  const wanted = Number(process.env['WHISPER_THREADS_PER_PROCESS'] ?? 2);
+  const perProcess = Number.isInteger(wanted) && wanted >= 1 && wanted <= 16 ? Math.min(wanted, budget) : Math.min(2, budget);
+  const processes = Math.max(1, Math.floor(budget / perProcess));
+  return { processes, threads: Math.max(1, Math.floor(budget / processes)) };
+}
+
+/**
+ * The spoken language of an audio file as whisper detects it (`en`, `de`, ...), or null when it cannot tell.
+ * Detecting once per recording and passing the code to every window is faster and steadier than `-l auto`
+ * on each window, which can also flip language on a window full of game sounds.
+ */
+export async function detectSpokenLanguage(directory: string, filename: string, model: string, signal?: AbortSignal) {
+  const cli = process.env['YOUTUBE_WHISPER_CLI']?.trim();
+  if (!cli || /\.en(\.bin)?$/i.test(model)) return /\.en(\.bin)?$/i.test(model) ? 'en' : null;
+  try {
+    await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-i', filename, '-t', '30', '-vn', '-ar', '16000', '-ac', '1',
+      '-c:a', 'pcm_s16le', 'detect.wav'], { cwd: directory, timeout: 60_000, signal });
+    const { stderr } = await run(cli, ['-m', resolve(model), '-t', String(whisperThreads()), '-ng', '-l', 'auto', '-dl',
+      '-f', 'detect.wav'], { cwd: directory, timeout: 120_000, maxBuffer: 1024 * 1024, signal });
+    return parseDetectedLanguage(stderr);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return null;
+  }
+}
+
+/** `whisper_full_with_state: auto-detected language: en (p = 0.97)`: the code, when the detection is sure enough. */
+export function parseDetectedLanguage(log: string) {
+  const match = /auto-detected language: ([a-z]{2,3}) \(p = ([0-9.]+)\)/.exec(log);
+  return match && Number(match[2]) >= 0.5 ? match[1]! : null;
 }
 
 /**
@@ -170,7 +237,8 @@ export function whisperThreads() {
  * render, so the scan only needs times good enough to place moments, and runs several times faster.
  */
 export async function transcribeSpeech(directory: string, filename: string, model: string, duration: number,
-  signal?: AbortSignal, spokenLanguage = 'auto', precise = true) {
+  signal?: AbortSignal, spokenLanguage = 'auto', precise = true,
+  extra: { threads?: number; silences?: readonly { startSec: number; endSec: number }[] } = {}) {
   // Decoding time grows with the audio: a fixed limit killed whisper on longer recording chunks.
   const options = { cwd: directory, timeout: whisperTimeoutMs(duration), maxBuffer: 1024 * 1024, signal };
   const language = resolveWhisperLanguage(model, spokenLanguage);
@@ -181,9 +249,11 @@ export async function transcribeSpeech(directory: string, filename: string, mode
     if (!vad) throw new Error('A voice activity model is required for whisper-cli');
     await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file',
       '-i', filename, '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', 'speech.wav'], options);
-    const args = ['-m', resolve(model), '-t', String(whisperThreads()), '-ng', '-l', language];
+    const args = ['-m', resolve(model), '-t', String(extra.threads ?? whisperThreads()), '-ng', '-l', language];
     if (!precise) {
-      await run(cli, [...args, '-f', 'speech.wav', '--vad', '-vm', resolve(vad), '-ml', '1', '-sow', '-oj', '-np'], options);
+      // Greedy decoding (one beam): about a third faster than whisper-cli's five beams, and the scan only
+      // places moments; clip captions are decoded again with the default beams.
+      await run(cli, [...args, '-bs', '1', '-bo', '1', '-f', 'speech.wav', '--vad', '-vm', resolve(vad), '-ml', '1', '-sow', '-oj', '-np'], options);
       const result = JSON.parse(await readFile(join(directory, 'speech.wav.json'), 'utf8')) as { transcription: VadPhrase[] };
       // Where whisper joins speech segments, word times can overlap or step back slightly: keep them in
       // order, clipped to the audio, and drop words left with no length.
@@ -241,10 +311,15 @@ export async function transcribeSpeech(directory: string, filename: string, mode
     const text = timing.text.trim();
     if (Number.isFinite(startSec) && Number.isFinite(endSec) && endSec > startSec && text) words.push({ startSec, endSec, text });
   }
-  // Whisper word times run together across pauses. Trim them to the pauses the audio actually has.
-  const { stderr: silenceLog } = await run('ffmpeg', ['-hide_banner', '-protocol_whitelist', 'file', '-i', filename, '-vn',
-    '-af', 'silencedetect=n=-35dB:d=0.2', '-f', 'null', '-'], { ...options, maxBuffer: 4 * 1024 * 1024 });
-  snapWordsToPauses(words, readSilences(silenceLog, duration));
+  // Whisper word times run together across pauses. Trim them to the pauses the audio actually has
+  // (measured here unless the caller already measured them for this audio).
+  if (extra.silences) {
+    snapWordsToPauses(words, extra.silences);
+  } else {
+    const { stderr: silenceLog } = await run('ffmpeg', ['-hide_banner', '-protocol_whitelist', 'file', '-i', filename, '-vn',
+      '-af', 'silencedetect=n=-35dB:d=0.2', '-f', 'null', '-'], { ...options, maxBuffer: 4 * 1024 * 1024 });
+    snapWordsToPauses(words, readSilences(silenceLog, duration));
+  }
   // Caption lines carry their words, so captions can follow the speaker word by word.
   return groupWordsIntoCues(words);
 }

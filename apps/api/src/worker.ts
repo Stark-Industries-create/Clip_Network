@@ -51,7 +51,10 @@ if (connector && !automationEnabled) throw new Error('Enable source automation b
 if ((whisperModel || asr) && !automationEnabled) throw new Error('Recording analysis requires source automation');
 if (llm && !whisperModel && !asr) throw new Error('LLM ranking needs a transcription source (local whisper model or hosted API)');
 if (whisperModel || asr) await checkYouTubeSourceTools(whisperModel);
-const analyzer = whisperModel || asr ? createRecordingAnalyzer({ modelPath: whisperModel, asr, llm }) : undefined;
+// Optional faster models for the whole-recording scan; clip edges and captions keep the main model.
+const scanModelPath = process.env['WHISPER_SCAN_MODEL']?.trim() || undefined;
+const scanModelPathEn = process.env['WHISPER_SCAN_MODEL_EN']?.trim() || undefined;
+const analyzer = whisperModel || asr ? createRecordingAnalyzer({ modelPath: whisperModel, scanModelPath, scanModelPathEn, asr, llm }) : undefined;
 
 const log = (event: Record<string, unknown>) =>
   console.log(JSON.stringify({ level: 'info', service: '@clip-network/worker', ...event }));

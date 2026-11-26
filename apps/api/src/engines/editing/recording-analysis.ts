@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -8,7 +8,8 @@ import { transcribeWithApi, type HostedTranscriptionConfig } from '../../integra
 import { rankWithLlm, type HighlightLlmConfig, type LlmPick } from '../../integrations/llm-highlights.js';
 import { createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import { classifySegment, padToPauses, realtimeFactor, selectHighlight, selectHighlights, type SelectedHighlight } from './source-automation.js';
-import { diarizeCues, readSilences, snapWordsToPauses, transcribeSpeech } from './speech-timing.js';
+import { detectSpokenLanguage, diarizeCues, readSilences, snapWordsToPauses, transcribeSpeech, whisperProcessPlan } from './speech-timing.js';
+import { runPool } from '../../services/run-pool.js';
 import { readRecordingSignals } from './youtube-source.js';
 
 /** A pause this long in caption audio is treated as the end of a sentence. */
@@ -41,6 +42,12 @@ export interface AnalysisCost {
   llmOutputTokens: number;
   captionWords: number;
   candidatesRefined: number;
+  /** Language whisper detected once for the recording, when it was not set on the creator. */
+  detectedLanguage?: string | null;
+  /** Windows transcribed, windows left out as near-silent, and parallel whisper processes used. */
+  windowsTranscribed?: number;
+  windowsSkipped?: number;
+  whisperProcesses?: number;
   /** Wall time per step in milliseconds (meta, captions, audio, signals, transcribe, diarize, rank, refine, write). */
   stepsMs?: Record<string, number>;
   /** Wall time of each transcribed window in milliseconds; windows reloaded from saved progress are left out. */
@@ -216,9 +223,83 @@ export function snapToSentences(precise: readonly TimedSpeechCue[], startSec: nu
   return duration >= 10 && duration <= 60 ? range : null;
 }
 
+/**
+ * Share of the non-silent windows transcribed first (`ANALYSIS_TRANSCRIBE_SHARE`, 0.1-1, default 1 = all).
+ * Below 1 the rest is transcribed only when the first part gives too few moments. Lower it only after
+ * the benchmark shows clip choice holds up.
+ */
+function transcribeShare() {
+  const value = Number(process.env['ANALYSIS_TRANSCRIBE_SHARE'] ?? 1);
+  return Number.isFinite(value) ? Math.min(1, Math.max(0.1, value)) : 1;
+}
+
+/** Where a window is too quiet to hold anything worth transcribing. */
+const SILENT_WINDOW_SPEECH = 0.1;
+
+export interface WindowPlan {
+  /** Windows to transcribe now, most promising first. */
+  first: number[];
+  /** Windows transcribed only if the first ones do not give enough moments. */
+  later: number[];
+  /** Windows left out: almost no sound above the silence threshold and no loud or most-replayed moment. */
+  skipped: number[];
+  /** Share of each window that is not silence, by index. */
+  speech: number[];
+}
+
+/**
+ * Order the transcription windows by how likely they are to hold a clip: the share of the window that is
+ * not silence, loud moments and most-replayed points. Near-silent windows with no signal are skipped.
+ * `share` (0.1-1) transcribes only the best part first, plus each chosen window's neighbours for
+ * context; with the default 1 every window that is not near-silent is transcribed.
+ */
+export function planTranscriptionWindows(input: {
+  durationSec: number; windowSec: number; silences: readonly { startSec: number; endSec: number }[];
+  peaks: readonly number[]; replayPeaks: readonly number[]; share?: number;
+}): WindowPlan {
+  const count = Math.max(1, Math.ceil(input.durationSec / input.windowSec));
+  const speech: number[] = [];
+  const score: number[] = [];
+  const skipped: number[] = [];
+  const eligible: number[] = [];
+  for (let index = 0; index < count; index++) {
+    const start = index * input.windowSec;
+    const end = Math.min(input.durationSec, start + input.windowSec);
+    const silent = input.silences.reduce((sum, s) => sum + Math.max(0, Math.min(end, s.endSec) - Math.max(start, s.startSec)), 0);
+    const ratio = end > start ? Math.max(0, 1 - silent / (end - start)) : 0;
+    const inside = (t: number) => t >= start && t < end;
+    const loud = input.peaks.filter(inside).length;
+    const replayed = input.replayPeaks.some(inside);
+    speech.push(Math.round(ratio * 100) / 100);
+    score.push(ratio + 0.25 * Math.min(4, loud) + (replayed ? 1 : 0));
+    if (ratio < SILENT_WINDOW_SPEECH && !loud && !replayed) skipped.push(index);
+    else eligible.push(index);
+  }
+  const ranked = [...eligible].sort((a, b) => score[b]! - score[a]! || a - b);
+  const share = Math.min(1, Math.max(0.1, input.share ?? 1));
+  if (share >= 1) return { first: ranked, later: [], skipped, speech };
+  const chosen = new Set(ranked.slice(0, Math.ceil(ranked.length * share)));
+  for (const index of [...chosen]) {
+    for (const neighbour of [index - 1, index + 1]) if (eligible.includes(neighbour)) chosen.add(neighbour);
+  }
+  return { first: ranked.filter(i => chosen.has(i)), later: ranked.filter(i => !chosen.has(i)), skipped, speech };
+}
+
+/** Saved scan progress: which windows are already stored. Older saves kept a count of finished windows. */
+export function savedWindows(progress: { durationSec: number; windowSec?: number; nextWindow?: number; done?: number[] } | null,
+  durationSec: number, windowSec: number) {
+  if (!progress || progress.durationSec !== durationSec || (progress.windowSec ?? WHISPER_WINDOW_SEC) !== windowSec) return new Set<number>();
+  if (Array.isArray(progress.done)) return new Set(progress.done.filter(n => Number.isInteger(n) && n >= 0));
+  return new Set(Array.from({ length: Math.max(0, progress.nextWindow ?? 0) }, (_, i) => i));
+}
+
 export interface AnalyzerOptions {
   /** Local whisper model; used when no hosted transcription is configured, and as its fallback. */
   modelPath?: string | undefined;
+  /** Faster model for the whole-recording scan (`WHISPER_SCAN_MODEL`); clip edges keep `modelPath`. */
+  scanModelPath?: string | undefined;
+  /** English-only scan model (`WHISPER_SCAN_MODEL_EN`), used when the recording is detected as English. */
+  scanModelPathEn?: string | undefined;
   asr?: HostedTranscriptionConfig | null | undefined;
   llm?: HighlightLlmConfig | null | undefined;
 }
@@ -283,10 +364,14 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     };
     /** Transcribe a local audio file with the hosted API when configured, else (or on failure) local whisper. */
     // Windows are scanned quickly; candidate moments are then re-transcribed precisely ('refine').
-    const transcribe = async (file: string, length: number, precise = true): Promise<TimedSpeechCue[]> => {
+    let spokenLanguage = request.spokenLanguage;
+    let scanModel = modelPath;
+    const transcribe = async (file: string, length: number, precise = true,
+      extra: { dir?: string; threads?: number; silences?: { startSec: number; endSec: number }[] } = {}): Promise<TimedSpeechCue[]> => {
+      const dir = extra.dir ?? directory;
       if (asr) {
         try {
-          const words = await transcribeWithApi(asr, join(directory, file), length, request.spokenLanguage, signal);
+          const words = await transcribeWithApi(asr, join(dir, file), length, spokenLanguage, signal);
           cost.hostedAsrSec += length;
           return groupWordsIntoCues(words);
         } catch (error) {
@@ -295,7 +380,10 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         }
       }
       cost.whisperAudioSec += length;
-      return transcribeSpeech(directory, file, modelPath!, length, signal, request.spokenLanguage, precise);
+      // The quick scan may use a faster model; precise clip edges keep the main one.
+      const model = !precise && scanModel ? scanModel : modelPath!;
+      return transcribeSpeech(dir, file, model, length, signal, spokenLanguage, precise,
+        { ...(extra.threads ? { threads: extra.threads } : {}), ...(extra.silences ? { silences: extra.silences } : {}) });
     };
     // Small mono audio: cheap to upload and quick to decode locally.
     const extract = (from: number, length: number, output: string, file: string) => run('ffmpeg', ['-y', '-v', 'error',
@@ -331,27 +419,48 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       // 2. Audio only. A 3-hour stream is about 150-200 MB, against several GB of video.
       await run(python, [...args, '--no-progress', '-f', 'ba[ext=m4a]/ba/b', '-x', '--audio-format', 'm4a',
         '-o', 'audio.%(ext)s', request.videoUrl], { cwd: directory, timeout: Math.max(300_000, durationSec * 400), maxBuffer: 1024 * 1024, signal });
-      const audio = (await readdir(directory)).find(name => name.startsWith('audio.'));
-      if (!audio) throw new Error('Audio download produced no file');
-      cost.audioBytes = (await stat(join(directory, audio))).size;
+      const downloaded = (await readdir(directory)).find(name => name.startsWith('audio.'));
+      if (!downloaded) throw new Error('Audio download produced no file');
+      cost.audioBytes = (await stat(join(directory, downloaded))).size;
       timer.step('audio');
+      // Decoded once to 16 kHz mono PCM (about 115 MB an hour): every later step cuts exact spans from it
+      // without decoding or re-encoding the recording again.
+      const audio = 'audio.wav';
+      await run('ffmpeg', ['-y', '-v', 'error', '-i', downloaded, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', audio],
+        { cwd: directory, timeout: Math.max(300_000, durationSec * 200), signal });
+      await rm(join(directory, downloaded), { force: true });
+      timer.step('decode');
 
-      // 3a. Audio signals and real pauses, one window at a time (bounded memory on long streams).
+      const { processes, threads } = whisperProcessPlan();
+      cost.whisperProcesses = processes;
+      /** A span of the decoded audio as a WAV file in its own folder, so parallel steps never share files. */
+      const cutSpan = async (name: string, from: number, length: number) => {
+        const dir = join(directory, name);
+        await mkdir(dir, { recursive: true });
+        await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(from), '-t', String(length), '-i', join('..', audio), '-c:a', 'pcm_s16le', 'span.wav'],
+          { cwd: dir, timeout: 300_000, signal });
+        return dir;
+      };
+
+      // 3a. Audio signals and real pauses, per window (bounded memory on long streams), several at once.
+      const signalWindows = Array.from({ length: Math.ceil(durationSec / SIGNAL_WINDOW_SEC) }, (_, i) => i * SIGNAL_WINDOW_SEC);
+      const signalResults = await runPool(signalWindows, processes, async (start) => {
+        const end = Math.min(durationSec, start + SIGNAL_WINDOW_SEC);
+        const { stderr } = await run('ffmpeg', ['-hide_banner', '-ss', String(start), '-t', String(end - start), '-i', audio, '-af',
+          'silencedetect=n=-35dB:d=0.3,asetnsamples=n=8000,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level',
+          '-f', 'null', '-'], { cwd: directory, timeout: 600_000, maxBuffer: 64 * 1024 * 1024, signal });
+        return {
+          signals: readRecordingSignals(stderr, start, end),
+          silences: readSilences(stderr, end - start).map(s => ({ startSec: s.startSec + start, endSec: s.endSec + start })),
+        };
+      });
       const beats = [...replayPeaks];
       const peaks: number[] = [];
       const silences: { startSec: number; endSec: number }[] = [];
-      const extractSpan = (start: number, end: number) => run('ffmpeg', ['-y', '-v', 'error', '-ss', String(start), '-t', String(end - start),
-        '-i', audio, '-vn', '-c:a', 'aac', 'span.m4a'], { cwd: directory, timeout: 300_000, signal });
-      for (let start = 0; start < durationSec; start += SIGNAL_WINDOW_SEC) {
-        const end = Math.min(durationSec, start + SIGNAL_WINDOW_SEC);
-        await extractSpan(start, end);
-        const { stderr } = await run('ffmpeg', ['-hide_banner', '-i', 'span.m4a', '-af',
-          'silencedetect=n=-35dB:d=0.3,aresample=16000,asetnsamples=n=8000,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level',
-          '-f', 'null', '-'], { cwd: directory, timeout: 600_000, maxBuffer: 64 * 1024 * 1024, signal });
-        const signals = readRecordingSignals(stderr, start, end);
-        beats.push(...signals.beats);
-        peaks.push(...signals.peaks);
-        silences.push(...readSilences(stderr, end - start).map(s => ({ startSec: s.startSec + start, endSec: s.endSec + start })));
+      for (const result of signalResults) {
+        beats.push(...result.signals.beats);
+        peaks.push(...result.signals.peaks);
+        silences.push(...result.silences);
       }
       timer.step('signals');
 
@@ -361,42 +470,76 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         snapWordsToPauses(words, silences);
         cues = punctuateByPauses(groupWordsIntoCues(words, 32, CAPTION_SENTENCE_PAUSE_SEC), CAPTION_SENTENCE_PAUSE_SEC);
       } else {
-        // Whole-recording transcription, resumable window by window. Hosted APIs take long windows.
+        // Whole-recording transcription, resumable window by window, several windows at once.
         cost.transcriptSource = 'WHISPER';
-        cues = [];
         const windowSec = asr ? HOSTED_WINDOW_SEC : WHISPER_WINDOW_SEC;
-        const progress = await getJson<{ durationSec: number; nextWindow: number; windowSec?: number }>('progress.json');
-        const first = progress?.durationSec === durationSec && (progress.windowSec ?? WHISPER_WINDOW_SEC) === windowSec ? progress.nextWindow : 0;
-        for (let index = 0; index * windowSec < durationSec; index++) {
+        const plan = planTranscriptionWindows({ durationSec, windowSec, silences, peaks, replayPeaks, share: transcribeShare() });
+        cost.windowsSkipped = plan.skipped.length;
+        const done = savedWindows(await getJson('progress.json'), durationSec, windowSec);
+        const byWindow = new Map<number, TimedSpeechCue[]>();
+        for (const index of done) {
+          const saved = await getJson<{ cues: TimedSpeechCue[] }>(`windows/${index}.json`);
+          if (saved) byWindow.set(index, saved.cues);
+        }
+
+        // One language for the whole recording, detected on the window with the most speech.
+        if (!asr && modelPath && spokenLanguage === 'auto' && plan.first.length) {
+          const sample = [...plan.first].sort((a, b) => plan.speech[b]! - plan.speech[a]!)[0]!;
+          const dir = await cutSpan('language', sample * windowSec, Math.min(30, durationSec - sample * windowSec));
+          cost.detectedLanguage = await detectSpokenLanguage(dir, 'span.wav', modelPath, signal);
+          if (cost.detectedLanguage) spokenLanguage = cost.detectedLanguage;
+          await rm(dir, { recursive: true, force: true });
+        }
+        scanModel = (spokenLanguage === 'en' && options.scanModelPathEn) || options.scanModelPath || modelPath;
+        timer.step('language');
+
+        // Progress writes are chained so an older write never lands after a newer one.
+        let progressWrite = Promise.resolve();
+        const transcribeWindows = (indices: number[]) => runPool(indices.filter(i => !byWindow.has(i)), processes, async (index) => {
+          const started = Date.now();
           const start = index * windowSec;
           const length = Math.min(windowSec, durationSec - start);
-          if (index < first) {
-            const saved = await getJson<{ cues: TimedSpeechCue[] }>(`windows/${index}.json`);
-            if (saved) { cues.push(...saved.cues); continue; }
-          }
-          const windowStarted = Date.now();
-          await extract(start, length, 'window.m4a', audio);
-          const windowCues = (await transcribe('window.m4a', length, false))
+          const dir = await cutSpan(`w${index}`, start, length);
+          const local = silences.filter(s => s.endSec > start && s.startSec < start + length)
+            .map(s => ({ startSec: Math.max(0, s.startSec - start), endSec: Math.min(length, s.endSec - start) }));
+          const windowCues = (await transcribe('span.wav', length, false, { dir, threads, silences: local }))
             .map(({ words: _words, ...cue }) => ({ ...cue, startSec: cue.startSec + start, endSec: cue.endSec + start }));
-          cues.push(...windowCues);
+          await rm(dir, { recursive: true, force: true });
           await put(`windows/${index}.json`, JSON.stringify({ cues: windowCues }));
-          await put('progress.json', JSON.stringify({ durationSec, nextWindow: index + 1, windowSec }));
-          windowMs.push(Date.now() - windowStarted);
+          byWindow.set(index, windowCues);
+          const saved = JSON.stringify({ durationSec, windowSec, done: [...byWindow.keys()].sort((a, b) => a - b) });
+          progressWrite = progressWrite.then(() => put('progress.json', saved));
+          await progressWrite;
+          windowMs.push(Date.now() - started);
+        });
+        const collect = () => [...byWindow.entries()].sort(([a], [b]) => a - b).flatMap(([, list]) => list);
+        await transcribeWindows(plan.first);
+        // Only when a partial scan was asked for: widen it if it holds too few moments.
+        if (plan.later.length) {
+          const wanted = Math.ceil(durationSec / 600) * Math.max(1, Math.min(5, request.candidatePool ?? 1));
+          const found = selectHighlights({
+            durationSec, cues: collect(), beats: [...beats].sort((a, b) => a - b), peaks, scenes: [], pauses: silences,
+          }, request.score, wanted).length;
+          if (found < wanted) await transcribeWindows(plan.later);
         }
+        cost.windowsTranscribed = byWindow.size;
+        cues = collect();
       }
       timer.step('transcribe');
 
-      // 3b. Speaker labels per window, on the final lines.
-      const labelled: TimedSpeechCue[] = [];
-      for (let start = 0; start < durationSec; start += SIGNAL_WINDOW_SEC) {
+      // 3b. Speaker labels per window, on the final lines, several windows at once.
+      const labelledParts = await runPool(signalWindows, processes, async (start) => {
         const end = Math.min(durationSec, start + SIGNAL_WINDOW_SEC);
         const spanCues = cues.filter(cue => cue.startSec >= start && cue.startSec < end);
-        if (!spanCues.length) continue;
-        await extractSpan(start, end);
+        if (!spanCues.length) return [] as TimedSpeechCue[];
+        const scope = `w${start / SIGNAL_WINDOW_SEC}`;
+        const dir = await cutSpan(`d${start / SIGNAL_WINDOW_SEC}`, start, end - start);
         const relative = spanCues.map(cue => ({ ...cue, startSec: cue.startSec - start, endSec: Math.min(end, cue.endSec) - start }));
-        const diarized = await diarizeCues(directory, 'span.m4a', relative, `w${start / SIGNAL_WINDOW_SEC}`, signal);
-        labelled.push(...diarized.map((cue, i) => ({ ...spanCues[i]!, ...(cue.speaker ? { speaker: cue.speaker } : {}) })));
-      }
+        const diarized = await diarizeCues(dir, 'span.wav', relative, scope, signal);
+        await rm(dir, { recursive: true, force: true });
+        return diarized.map((cue, i) => ({ ...spanCues[i]!, ...(cue.speaker ? { speaker: cue.speaker } : {}) }));
+      });
+      const labelled: TimedSpeechCue[] = labelledParts.flat();
       timer.step('diarize');
 
       // 4. Pick moments: the LLM when configured; the rules otherwise, or if the LLM fails or finds nothing.

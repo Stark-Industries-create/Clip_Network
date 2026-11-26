@@ -91,7 +91,14 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-26.
-- **M8 plan agreed (2026-11-26, latest):** local transcription only (no paid speech service); "roles" means
+- **M8 Phase 2 (2026-11-26, latest):** recording scan 9.3x to 16.7x real time on the local stack (details
+  under M8). The API test config now allows 60 s for each file's database setup (`apps/api/vitest.config.ts`):
+  the full suite passes, 240 tests, where setup used to time out when every file started at once. Not
+  rebuilt yet: the worker image (the numbers come from the new build copied into the running worker). Open
+  in Phase 2: clips while the stream is live, a condensed transcript for the ranking model, and a baseline
+  on three fixed public-domain recordings (only Lacy's recording measured so far). A resumed scan is covered
+  by tests, not yet seen on the stack.
+- **M8 plan agreed (2026-11-26):** local transcription only (no paid speech service); "roles" means
   speaker roles (camera switching) and clip formats; order speed, then clip quality, then editing, then the
   front end. M1-M6 committed on branch `feat/m8-fast-pipeline` (`a34b22f`). Phase 1 (measurement) done, see
   M8. 231 API tests; one render test in `editing-v3.test.ts` timed out under full-suite load and passes
@@ -730,14 +737,31 @@ Work, in order of expected gain:
       platform captions ignored unless `--captions`, and writes `bench/<time>.json`; it measures analysis
       only (renders already log `RENDER_STEPS`). The three fixed public-domain recordings still have to be
       chosen and a first baseline recorded. Test: `pipeline-timings.test.ts` (3).
-- [ ] **Transcribe windows in parallel.** Windows are independent: run up to `cores / threads` whisper
-      processes at once instead of one after another; keep per-window progress. Expected about 2-4x.
-- [ ] **Transcribe less.** Run the cheap signals (audio energy, chat rate, heatmap, scene cuts) over the whole
-      recording first, then transcribe only the windows that can hold candidates plus context (for example
-      the top 40 % by signal), and the rest only if too few candidates remain. Expected about 2x on gameplay.
-- [ ] **Smaller, quantized models.** Benchmark whisper.cpp `base` vs `base.en`/`small` q5/q8 and
-      distil-whisper for speed and word accuracy on the benchmark set; pick per spoken language. Detect the
-      language once per recording (first window) instead of `-l auto` on every window.
+- [x] **Transcribe windows in parallel** (2026-11-26). The audio is decoded once to 16 kHz WAV; signals,
+      windows and speaker labels cut exact spans from it, each in its own folder, several at once
+      (`runPool`, `services/run-pool.ts`). A scan uses every core the container may use (`usableCores` reads
+      the cgroup quota, since `availableParallelism()` reports host cores; `WHISPER_SCAN_THREADS` caps it)
+      in whisper processes of `WHISPER_THREADS_PER_PROCESS` (default 2) threads (`whisperProcessPlan`).
+      Progress is now `{done: [...]}` so windows can finish out of order; the old `nextWindow` format is still
+      read (`savedWindows`), and progress writes are chained so an older one never lands last. The scan
+      decodes greedily (`-bs 1 -bo 1`); clip captions keep whisper's default beams. Ranking parts go to the
+      model 3 at a time. **Measured** on the local stack (8 cores, Lacy's 20.8-minute Twitch recording,
+      platform captions not used, no ranking model): before 134 s, **9.3x real time** (transcription 107 s);
+      after 75 s, **16.7x** (transcription 53 s). Words in the transcript 2,851 before, 2,869 after; 5 of the 9
+      rule-picked moments are the same. On one 120 s window: 5 beams and 4 threads 9.9 s, 1 beam 6.5 s, 8
+      threads 1 beam 5.0 s, four 2-thread processes 4.5 s per window.
+- [x] **Transcribe less** (2026-11-26, partly). Signals run first; `planTranscriptionWindows` scores each
+      window (share not silent, loud moments, most-replayed points), skips near-silent windows with no signal
+      and transcribes the most promising first (1 of 11 windows skipped on the Lacy recording).
+      `ANALYSIS_TRANSCRIBE_SHARE` below 1 transcribes only the best part plus neighbours and the rest only when
+      the rule-based picker finds too few moments; it stays at 1 until a benchmark shows clip choice holds up
+      on talk, gameplay and podcast recordings. No chat signal yet (none is collected).
+- [x] **Language once; models measured** (2026-11-26). The language is detected once per recording
+      (`whisper-cli -dl` on 30 s of the window with the most speech, kept when p >= 0.5, stored as
+      `detectedLanguage`) and passed to every window. `WHISPER_SCAN_MODEL` / `WHISPER_SCAN_MODEL_EN` allow
+      another model for the scan only, but the q5_1 quantized base models were **slower** than `base.bin` on
+      this AVX2 CPU (12.3 s and 11.7 s against 9.9 s per window), so the image ships none. Still to try:
+      `small`/distil models for accuracy, not speed.
 - [ ] **Hosted transcription as the default for caption-less sources when configured**
       (`TRANSCRIPTION_API_URL` / `TRANSCRIPTION_API_KEY` already exist, 600 s windows): parallel requests,
       local whisper as fallback. Cost per hour to be decided by the owner.
@@ -750,9 +774,9 @@ Work, in order of expected gain:
       reuse the refined word timings from analysis instead of re-transcribing each clip when the cut is
       unchanged; render clips of one recording in parallel up to the core budget; use hardware encoding
       (NVENC/QSV/VAAPI) when the host has it.
-- [ ] **Scale out.** Separate render and analysis workers are supported (`WORKER_QUEUES`, `worker-render`
-      profile); document sizing (whisper needs at least 4 cores per analysis job; `WORKER_CPUS=2` is too few)
-      and add queue-depth based scaling guidance.
+- [ ] **Scale out.** Sizing done (2026-11-26): `WORKER_CPUS` defaults to 8 and `WORKER_MEM_LIMIT` to 6g in
+      `docker-compose.prod.yml`, documented in `PRODUCTION_DEPLOYMENT_GUIDE.md` and `.env.example`. Still open:
+      queue-depth based scaling guidance.
 - [ ] **Better titles.** Titles are the first spoken sentence today; ask the ranking model for a short hook
       title per moment (it already returns a reason) and fall back to the strongest sentence, not the first.
 - [ ] **Smarter picks, cheaper.** Send the model a condensed transcript (sentences around signal peaks)
