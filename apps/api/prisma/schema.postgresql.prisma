@@ -105,6 +105,7 @@ model Workspace {
   editingStyles        EditingStyle[]
   notifications        Notification[]
   mediaAssets          MediaAsset[]
+  clipDrafts ClipDraft[]
 }
 
 model WorkspaceMember {
@@ -358,6 +359,7 @@ model ClipJob {
   @@index([sourceVideoId])
   @@index([workspaceId])
   @@index([creatorId])
+  draft ClipDraft?
 }
 
 model PublishPost {
@@ -845,4 +847,21 @@ model RateLimitBucket {
 
   @@id([key, windowStart])
   @@index([windowStart])
+}
+
+/// The full clip editor's autosaved edit document for one clip; nothing renders until it is exported.
+model ClipDraft {
+  id          String   @id @default(uuid())
+  clipId      String   @unique
+  workspaceId String
+  baseVersion Int
+  specJson    String
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  clip      ClipJob   @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
 }

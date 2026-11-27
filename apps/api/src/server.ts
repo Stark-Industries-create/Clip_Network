@@ -62,6 +62,7 @@ import { cancelAccountDeletion, ensureOwnWorkspace } from './services/data-delet
 import { registerCostlyRouteLimits, SharedRateLimiter } from './services/rate-limit.js';
 import { registerEditingStyleRoutes } from './engines/editing/style-routes.js';
 import { registerMediaRoutes } from './engines/editing/media-routes.js';
+import { registerEditorRoutes } from './engines/editing/editor-routes.js';
 import { registerDistributionRoutes } from './engines/distribution/routes.js';
 import { runCampaignEngine } from './engines/campaign/service.js';
 import { registerSuperAdminControlCenterRoutes } from './admin-routes.js';
@@ -861,6 +862,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
   registerClientErrorRoutes(app);
   registerEditingStyleRoutes(app, prisma, { logAudit });
   registerMediaRoutes(app, prisma, { logAudit });
+  registerEditorRoutes(app, prisma, { logAudit });
   // Distribution engine: social accounts, posting rules, publish queue, pipeline status, analytics
   // (apps/api/src/engines/distribution/routes.ts).
   registerDistributionRoutes(app, prisma, { logAudit, executePublishPost });

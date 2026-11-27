@@ -275,7 +275,7 @@ async function cachedResult<T>(storage: S3StorageConfig, key: string | null, com
 }
 
 /** Streamed from disk with an explicit length (S3 presigned PUTs need one), so a file never sits in memory. */
-async function putFile(storage: S3StorageConfig, objectKey: string, path: string, contentType: string) {
+export async function putFile(storage: S3StorageConfig, objectKey: string, path: string, contentType: string) {
   const bytes = (await stat(path)).size;
   const response = await fetch(createPresignedS3Url({ config: storage, method: 'PUT', objectKey }), {
     method: 'PUT', body: Readable.toWeb(createReadStream(path)) as ReadableStream<Uint8Array>, duplex: 'half', redirect: 'error',

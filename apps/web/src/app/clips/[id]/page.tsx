@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { Archive, ArchiveRestore, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -272,6 +273,11 @@ export default function ClipReviewStudioPage() {
                   ))}
                 </ul>
               </div>
+            )}
+            {clip.executionStatus === 'COMPLETED' && (
+              <Link href={`/clips/${clip.id}/edit`} className="inline-flex h-9 items-center rounded-lg border border-border px-3 text-xs font-medium hover:bg-secondary">
+                Open in the editor (preview)
+              </Link>
             )}
             {permissions.includes('clip.edit') && clip.executionStatus === 'COMPLETED' && mediaInfo?.signedUrl && (
               <ClipEditor clip={clip} busyElsewhere={versionPending} onQueued={load} />

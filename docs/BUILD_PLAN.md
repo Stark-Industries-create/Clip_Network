@@ -938,7 +938,19 @@ crop/reframe, elements, text, layers, colour, audio) and a timeline. Export make
 existing renderer; clipping stays automatic and the editor is optional polish. Steps M9.1 (shell, data,
 proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
 
-- [ ] M9.1 Editor shell, data and proxy
+- [x] M9.1 Editor shell, data and proxy (2026-11-27). `/clips/[id]/edit` (linked "Open in the editor (preview)" on
+      the clip page): transcript of clickable timed words with the spoken word highlighted, a 9:16 preview of the
+      recording's proxy following the same speaker shots as the render (wide shot letterboxed), play/pause, sound,
+      and a timeline with filmstrip, waveform, word track and playhead (click or arrow keys to seek, space to play).
+      API (`engines/editing/editor-routes.ts`, `editor-assets.ts`): `GET /clips/:id/editor` returns the draft or the
+      current settings, cached word timings and speaker shots for the cut, and editor media made once per cached
+      section (540 px proxy with a keyframe every half second, filmstrip sprite, 50 ms waveform peaks) under
+      `shared/sections/<hash>/editor/`; without a cached section the page plays the current version and says so.
+      `PUT`/`DELETE /clips/:id/draft` (new `ClipDraft`, migration `20261210000000_clip_drafts`, additive; 200 KB cap;
+      `clip.edit`; reset audited `CLIP_EDITS_RESET`). Tests: `clip-editor.test.ts` (4); 270 API tests pass.
+      Seen in the browser on a Lacy clip: the first open made the editor media in about 15-20 s; the proxy played,
+      framed on the speaker; 61 timed words; filmstrip, waveform and word track drawn. No editing tools yet, and the
+      page says so (exports still go through "Make new version").
 - [ ] M9.3 Live preview (JASSUB spike first: CSP, worker, fonts)
 - [ ] M9.2 Transcript editing
 - [ ] M9.4 Tool rail
