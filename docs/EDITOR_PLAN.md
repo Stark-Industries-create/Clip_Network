@@ -47,17 +47,34 @@ that holds manual choices (placed effects, stickers, text and reframe points) be
    - A lightweight endpoint returns the ASS for the current edit document.
    - Fallback when WebAssembly is unavailable: the CSS approximation used by `StylePreview`, labelled
      "approximate".
-3. **One edit document per draft** (`editSpec`), a superset of today's version spec (`edits` in
+3. **FFmpeg stays the only engine that makes the final clip; the preview borrows its parts** (decided
+   2026-11-27, after comparing the options).
+   - Full editor libraries (IMG.LY CE.SDK, Twick, Remotion, open-source WebCodecs editors) preview and export
+     with their own engines. Using one would mean rebuilding speaker framing, LUT grades, libass captions,
+     sound design and pause cuts in it, or running two engines that never match. Not used for the engine.
+   - ffmpeg.wasm runs the real filter graph but is far too slow for live 1080x1920 playback (no GPU, a copy
+     per frame), needs cross-origin isolation for threads (which may break the YouTube and Twitch embeds),
+     and builds with x264 are GPL. Not used.
+   - Instead, single parts move to the browser with the same inputs as the export: captions through libass
+     (JASSUB, done in M9.3), colour grades through the same `.cube` LUT as a WebGL shader (labelled
+     approximate until checked against the export), framing with the render's maths, stickers, texts and the
+     progress bar as DOM layers at 1080x1920 coordinates.
+   - **Exact frame when paused:** the API renders the paused frame with the real pipeline from the cached
+     section (one frame, about a second) and the preview shows it in place of the live one. Playing stays
+     fast and approximate where labelled; paused is exact. The same frame feeds the preview-against-export
+     check in tests.
+   - A small library may still be used for the timeline's drag-and-trim interface only.
+4. **One edit document per draft** (`editSpec`), a superset of today's version spec (`edits` in
    `POST /clips/:id/versions`). See below.
    - Autosaved as a draft on the clip (new `ClipDraft` table: clip, base version, spec, updated by and
      when), so nothing renders until "Export clip".
    - Undo/redo are kept in the browser.
-4. **Aspect ratios.** Today's renderer outputs only 1080×1920.
+5. **Aspect ratios.** Today's renderer outputs only 1080×1920.
    - 1:1 and 4:5 need a renderer change: frame size as a parameter in `stream-pipeline.ts` and the
      layouts, plus caption positions.
    - 16:9 means the original framing. Planned as its own step (M9.6), so the editor ships first with
      9:16 only.
-5. **"Full source" tab.**
+6. **"Full source" tab.**
    - Shows the recording's transcript around the clip (from the shared analysis manifest).
    - Selecting lines extends the clip (new trim).
    - Limited to the cached section plus a margin, downloading more when needed, as versions do today.
@@ -122,9 +139,12 @@ that holds manual choices (placed effects, stickers, text and reframe points) be
 - Reframe in the browser: the 9:16 window follows speaker shots or manual points, the same maths as
   `trackingCenterExpr`.
 - Cuts are skipped during playback.
-- Colour: CSS filters for the looks, labelled approximate; exact in the export.
+- Colour: the look's LUT (`.cube`) as a WebGL shader, labelled approximate; exact in the export.
+- Exact frame when paused: `GET /clips/:id/editor/frame?t=` renders that frame with the real pipeline from the
+  cached section and the preview swaps it in until playback resumes.
 - **Done when:** captions in the preview are pixel-identical to the export at the same time code (checked
-  with a frame diff in a test).
+  with a frame diff in a test). Captions part done 2026-11-27 (see BUILD_PLAN); the exact paused frame and the
+  frame diff test are still open.
 
 ### M9.4 Tool rail
 
@@ -177,4 +197,5 @@ editing by text.
   `worker-src blob:`). Check it first in a spike.
 - **Proxy storage:** about 5 MB per clip, cached like sections; cleanup is the same open item.
 - **Fonts:** the browser needs the same fonts as the worker (DejaVu, Noto), served as web fonts to JASSUB.
+- **Exact paused frame load:** each pause costs one small server render; debounce it and cache by edit and time.
 - **Copyright:** the editor plays the creator's own recording through signed URLs; nothing is made public.

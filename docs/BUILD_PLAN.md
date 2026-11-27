@@ -972,7 +972,8 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       draws at display size, so it was compared by eye); JASSUB's libass is newer than Debian's 0.17.1, so tiny
       glyph differences are possible. Not in this step: stickers, overlays and the progress bar as DOM layers,
       skipping cuts, colour looks, and the blurred fill behind the wide shot (the preview shows black).
-- [ ] M9.3 rest: stickers, text overlays, progress bar, cut skipping and colour in the preview
+- [ ] M9.3 rest: stickers, text overlays, progress bar, cut skipping, colour (LUT as a WebGL shader) and an exact
+      frame rendered by the server when paused, with the frame diff test (see EDITOR_PLAN decision 3)
 - [ ] M9.2 Transcript editing
 - [ ] M9.4 Tool rail
 - [ ] M9.5 Timeline
