@@ -930,6 +930,21 @@ with audio and speech intervals, CPU-aware whisper threads, clearer failure logs
 times from the single pass (it produced overlapping words that failed validation, "Invalid timed speech
 cue").
 
+## M9 — Full clip editor (planned)
+
+Plan: [EDITOR_PLAN.md](EDITOR_PLAN.md). A full-screen editor for one clip: transcript you edit as text, live
+preview (captions drawn by libass in the browser, so they match the export), a tool rail (captions,
+crop/reframe, elements, text, layers, colour, audio) and a timeline. Export makes a new version through the
+existing renderer; clipping stays automatic and the editor is optional polish. Steps M9.1 (shell, data,
+proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
+
+- [ ] M9.1 Editor shell, data and proxy
+- [ ] M9.3 Live preview (JASSUB spike first: CSP, worker, fonts)
+- [ ] M9.2 Transcript editing
+- [ ] M9.4 Tool rail
+- [ ] M9.5 Timeline
+- [ ] M9.6 Export, reframe points, text overlays, word edits; optional 1:1, 4:5, 16:9
+
 ## Decisions waiting on the product owner
 
 - Default approval policy for new campaigns (currently MANUAL) and whether clips may belong to several
