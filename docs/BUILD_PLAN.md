@@ -91,7 +91,23 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-26.
-- **Phase 5, part 2: bundled emoji and effects (2026-11-27, latest):** with the owner's go-ahead the worker
+- **Phase 5, part 3: camera switching (2026-11-27, latest):** `scripts/speaker-framing.py`. Switching by voice
+  already existed (each diarized voice matched to the face whose mouth moves with it; cuts on sustained turns,
+  interjections keep the shot, crosstalk goes wide). Added:
+  - **Reaction shots** (`reaction_shots`): in a close-up of 8 s or more, a 1.2 s cut to the listener when their
+    face motion rises 1.5 standard deviations above their own usual level (a laugh, a nod, starting to answer),
+    only while they are on screen, not in the shot's first or last 2 s, at most one per 8 s.
+  - **Recordings edited from several cameras** (`follow_paths`): when the followed face is gone for 0.5 s while
+    other faces are visible, the source cut to another angle; the frame jumps (within one sample) to the face
+    that moves most, and smoothing stays within each angle. Before, the crop stayed where the person had been
+    in the two-shot and showed the wall.
+  - **Seen on real footage** (a 60 s section of a two-person studio podcast, used locally only and deleted
+    afterwards): two voices matched to two faces, 12 shots including two reaction cuts (one to the host smiling
+    during the guest's answer); before the angle fix most frames of the guest's turns showed the wall beside
+    her, after it nearly all frames are on the speaker; a few short shots (about 13 s, 22 s, 31 s) still miss,
+    likely angle changes the face detector did not catch. Tests: 3 more in `test_speaker_scripts.py` (8 pass).
+  - **Not done:** speaker roles (host, guest) as a visible setting, and an automatic layout per clip.
+- **Phase 5, part 2: bundled emoji and effects (2026-11-27):** with the owner's go-ahead the worker
   image downloads, checks (SHA-256) and bundles third-party media, listed in `THIRD_PARTY_NOTICES.md`:
   - **Colour emoji stickers:** 16 Twemoji 17.0.3 SVGs (CC-BY 4.0, credited on the `/docs` page under Credits)
     turned into 180 px PNGs in `/opt/clip-emoji` at build time (the worker's FFmpeg has librsvg). With a

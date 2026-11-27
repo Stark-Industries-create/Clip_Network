@@ -37,6 +37,16 @@ MIN_FACE_GAP = 0.15  # of frame width between the two split faces
 FOLLOW_STEP = 0.06
 FOLLOW_MIN_TRAVEL = 0.04
 FOLLOW_POINTS_PER_SEC = 2
+# Reaction shots: a close-up at least this long may cut to the listener for REACTION_SEC when the listener's
+# motion rises REACTION_STRENGTH standard deviations above their own usual level, never in the shot's first
+# or last REACTION_EDGE seconds and at least REACTION_GAP seconds apart.
+REACTION_MIN_SHOT = 8.0
+REACTION_SEC = 1.2
+REACTION_EDGE = 2.0
+REACTION_GAP = 8.0
+REACTION_STRENGTH = 1.5
+# Samples without the followed face (with other faces visible) before the frame jumps to the new camera angle.
+REACQUIRE_SAMPLES = 3
 
 
 def observe(model, source, start, end):
@@ -223,6 +233,52 @@ def turn_shots(turns, mapping, duration):
     return shots
 
 
+def reaction_shots(observations, shots, mapping):
+    """Cut briefly to the listener when they visibly react (laugh, nod, start to answer) during a long turn.
+
+    Only in close-ups of REACTION_MIN_SHOT seconds or more, only to a matched face that is on screen at that
+    moment, never in the first or last REACTION_EDGE seconds of the shot, at most one per REACTION_GAP
+    seconds. A reaction is the listener's strongest mouth and face motion in the shot when it stands well
+    above their own usual motion; quiet listening gives no reaction shot.
+    """
+    slots = face_slots(observations)
+    faces = sorted(set(mapping.values()))
+    if len(slots) < 2 or len(faces) < 2:
+        return shots
+    table = slot_motion(observations, slots)
+    result = []
+    for shot in shots:
+        start, end, centre = shot["start"], shot["end"], shot["center"]
+        listeners = [face for face in faces if abs(face - centre) > SLOT_TOLERANCE]
+        if end - start < REACTION_MIN_SHOT or not listeners:
+            result.append(shot)
+            continue
+        cuts = []
+        for listener in listeners:
+            slot = int(np.argmin([abs(listener - s) for s in slots]))
+            if abs(slots[slot] - listener) > SLOT_TOLERANCE:
+                continue
+            column = table[int(start*RATE):int(end*RATE), slot]
+            if np.sum(~np.isnan(column)) < 0.6*len(column):
+                continue
+            usual, spread = np.nanmedian(column), np.nanstd(column)
+            lo, hi = int(REACTION_EDGE*RATE), len(column) - int((REACTION_EDGE + REACTION_SEC)*RATE)
+            for index in sorted(range(max(0, lo), max(0, hi)), key=lambda i: -np.nan_to_num(column[i], nan=-1.0)):
+                value = column[index]
+                if np.isnan(value) or value < usual + REACTION_STRENGTH*spread or spread < 1e-6:
+                    break
+                t = round(start + index/RATE, 2)
+                if all(abs(t - other) >= REACTION_GAP for other, _ in cuts):
+                    cuts.append((t, listener))
+        cursor = start
+        for t, listener in sorted(cuts):
+            result.append({**shot, "start": round(cursor, 2), "end": t})
+            result.append({"start": t, "end": round(t + REACTION_SEC, 2), "center": listener, "reaction": True})
+            cursor = t + REACTION_SEC
+        result.append({**shot, "start": round(cursor, 2), "end": end})
+    return result
+
+
 def steady_faces(observations):
     """The two faces on screen for most of the clip, left to right, for the two-speaker split."""
     slots = face_slots(observations)
@@ -260,28 +316,50 @@ def follow_paths(observations, shots):
     """Adds a smoothed "path" ([time, centre] points) to close-ups whose face moves during the shot.
 
     The face is followed sample by sample from the shot's centre, accepting only small steps so the
-    frame never jumps to another person; a one-second moving average removes detector jitter.
+    frame never drifts onto another person; a one-second moving average removes detector jitter.
+
+    Recordings that are themselves edited from several cameras (most podcasts, many streams) cut to other
+    angles, and the person then sits somewhere else in the frame. When no face has been near the followed
+    one for REACQUIRE_SAMPLES samples but faces are visible, the camera changed: the frame jumps to the
+    face that moves most (the one talking), at once, without gliding across the cut.
     """
     for shot in shots:
         first = int(round(shot["start"]*RATE))
         last = min(len(observations), int(round(shot["end"]*RATE)))
         centre = shot["center"]
-        track = []
+        track, jumps, lost = [], [], 0
         for index in range(first, last):
-            centers = observations[index][2]
+            _, motion, centers = observations[index]
             if centers:
                 near = min(centers.values(), key=lambda value: abs(value-centre))
                 if abs(near-centre) <= FOLLOW_STEP:
-                    centre = near
+                    centre, lost = near, 0
+                else:
+                    lost += 1
+                    if lost >= REACQUIRE_SAMPLES:
+                        key = max(centers, key=lambda k: (motion.get(k, 0.0), -abs(centers[k]-0.5)))
+                        centre, lost = centers[key], 0
+                        # The new angle started when the face was first lost.
+                        back = len(track) - (REACQUIRE_SAMPLES - 1)
+                        for j in range(max(0, back), len(track)):
+                            track[j] = centre
+                        jumps.append(max(0, back))
+            else:
+                lost += 1
             track.append(centre)
         if len(track) < RATE:
             continue
+        # Smooth within each camera angle only, so a cut stays a cut.
         half = RATE//2
-        smooth = [float(np.mean(track[max(0, j-half):j+half+1])) for j in range(len(track))]
+        bounds = [0, *sorted(set(jumps)), len(track)]
+        smooth = []
+        for a, b in zip(bounds, bounds[1:]):
+            part = track[a:b]
+            smooth += [float(np.mean(part[max(0, j-half):j+half+1])) for j in range(len(part))]
         if max(smooth)-min(smooth) < FOLLOW_MIN_TRAVEL:
             continue
         step = max(1, RATE//FOLLOW_POINTS_PER_SEC)
-        picks = list(range(0, len(smooth), step))
+        picks = sorted(set(range(0, len(smooth), step)) | {j for jump in jumps for j in (jump-1, jump) if 0 <= j < len(smooth)})
         if picks[-1] != len(smooth)-1:
             picks.append(len(smooth)-1)
         shot["path"] = [[round((first+j)/RATE, 2), round(smooth[j], 3)] for j in picks]
@@ -294,7 +372,8 @@ def analyze(model, source, start, end, turns=None):
         mapping = match_voices(observations, turns)
         if mapping:
             faces = speaking_faces(turns, mapping) or steady_faces(observations)
-            return {"shots": follow_paths(observations, turn_shots(turns, mapping, end-start)), "faces": faces}
+            shots = reaction_shots(observations, turn_shots(turns, mapping, end-start), mapping)
+            return {"shots": follow_paths(observations, shots), "faces": faces}
     return {"shots": follow_paths(observations, motion_intervals(observations)), "faces": steady_faces(observations)}
 
 

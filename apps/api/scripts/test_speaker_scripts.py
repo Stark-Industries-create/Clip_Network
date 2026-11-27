@@ -60,6 +60,42 @@ class SpeakerFramingTest(unittest.TestCase):
     def test_unmatched_voices_keep_the_full_scene(self):
         self.assertEqual(framing.turn_shots(TURNS[-1:], {}, 22), [])
 
+    def test_cuts_to_the_listener_once_when_they_react_during_a_long_turn(self):
+        rate = framing.RATE
+        rows = []
+        for i in range(12 * rate):
+            t = i / rate
+            # Speaker at 0.3 talks for 12 s; the listener at 0.7 is calm except a laugh at 6.0-6.5 s.
+            listener = 12.0 if 6.0 <= t < 6.5 else 1.0 + 0.1 * (i % 3)
+            rows.append((0.1, {0.3: 9.0, 0.7: listener}, {0.3: 0.3, 0.7: 0.7}))
+        shots = framing.reaction_shots(rows, [{"start": 0, "end": 12, "center": 0.3}], {"c0:S0": 0.3, "c0:S1": 0.7})
+        self.assertEqual([(s["start"], s["end"], s["center"], s.get("reaction", False)) for s in shots], [
+            (0, 6.0, 0.3, False), (6.0, 7.2, 0.7, True), (7.2, 12, 0.3, False),
+        ])
+
+    def test_quiet_listening_and_short_turns_get_no_reaction_shot(self):
+        rate = framing.RATE
+        calm = [(0.1, {0.3: 9.0, 0.7: 1.0}, {0.3: 0.3, 0.7: 0.7}) for _ in range(12 * rate)]
+        mapping = {"c0:S0": 0.3, "c0:S1": 0.7}
+        self.assertEqual(len(framing.reaction_shots(calm, [{"start": 0, "end": 12, "center": 0.3}], mapping)), 1)
+        self.assertEqual(len(framing.reaction_shots(calm, [{"start": 0, "end": 6, "center": 0.3}], mapping)), 1)
+
+    def test_follows_the_speaker_to_another_camera_angle_at_once(self):
+        rate = framing.RATE
+        # A two-shot (speaker at 0.7) for 3 s, then the recording cuts to her close-up (face at 0.5).
+        rows = [(0.1, {0.7: 5.0, 0.3: 1.0}, {0.3: 0.3, 0.7: 0.7}) for _ in range(3 * rate)]
+        rows += [(0.1, {0.5: 5.0}, {0.5: 0.5}) for _ in range(3 * rate)]
+        shot = framing.follow_paths(rows, [{"start": 0, "end": 6, "center": 0.7}])[0]
+        path = shot["path"]
+        before = [c for t, c in path if t < 3.0]
+        after = [c for t, c in path if t >= 3.0]
+        self.assertTrue(all(abs(c - 0.7) < 0.01 for c in before))
+        self.assertTrue(all(abs(c - 0.5) < 0.01 for c in after))
+        # The move happens within one sample: a cut, not a glide across the frame.
+        last_before = max(t for t, _ in path if t < 3.0)
+        first_after = min(t for t, _ in path if t >= 3.0)
+        self.assertLessEqual(first_after - last_before, 1 / rate + 0.01)
+
 
 class DiarizeClusteringTest(unittest.TestCase):
     def test_two_voices_split_and_one_voice_stays_whole(self):
