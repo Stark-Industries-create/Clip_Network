@@ -91,7 +91,9 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-27.
-- **M9.3 exact paused frame (2026-11-27, latest):** pausing the editor shows the frame the export would show,
+- **M9.3 stickers and frame fixes (2026-11-27, latest):** the live preview now draws the export's emoji stickers
+  (the API has the same images as the worker), and exact frames stay right with zoom punch-ins. Details in M9 below.
+- **M9.3 exact paused frame (2026-11-27):** pausing the editor shows the frame the export would show,
   made by the worker with the export's own pipeline (`GET /clips/:id/editor/frame?t=`); on the Lacy test clip it
   matches the exported video at 42 to 45 dB PSNR and takes about 2.4 s. Details in M9 below.
 - **M9.3 editor caption preview (2026-11-27):** captions in `/clips/[id]/edit` are drawn by libass in the
@@ -994,9 +996,23 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       took about 2.4 s to make (before decoding only around the frame, 11.5 s at 12 s), 60 ms when made before. In
       the browser, pausing at 16 s showed the exact frame, with the export's blurred fill, after about 3 s; it hides
       during playback; no console or CSP errors.
-      **Known gap:** the API image has no emoji stickers (`CLIP_EMOJI_DIR`), so for a style with emoji the live
-      caption preview keeps emoji as symbols where the export draws stickers; the paused frame is right.
-- [ ] M9.3 rest: stickers, text overlays, progress bar, cut skipping and colour (LUT as a WebGL shader) in the live
+      **Fixed the same day:** a style's zoom punch-ins (`zoompan`) number frames from zero, so a still made part-way
+      into the clip came out about 0.5 s late; the frames are now put back on the finished timeline after the style's
+      filters, and the frame diff test has a punch-in, a speaker close-up and a colour change (it fails without the
+      fix). The still is also converted through RGB, because FFmpeg 9 mixed up the colour range when the JPEG
+      encoder converted it by itself.
+- [x] M9.3 Emoji stickers in the live preview (2026-11-27). The emoji images are built once in their own
+      `Dockerfile.api` stage (`clip-emoji`) and copied into both the worker and the API, so the API knows stickers are
+      drawn (the captions then leave emoji out, as renders do). `GET /clips/:id/editor/captions` also returns the
+      stickers, placed by the render's own `placeStickers` (shared with `produceClipMedia`), and
+      `GET /editor/stickers/:code.png` serves the images; the preview draws them over the captions at 1080x1920
+      positions with the export's 40 px slide-up over 0.15 s. Test: one route test in `clip-editor.test.ts`.
+      **Seen on the Lacy test clip with the Comedy style (version 2, local stack):** the editor's ASS is identical to
+      the exported version's; the 🤯 sticker for "crazy" at 0.94 s shows at the same place and size as in the
+      export frame at 1.5 s (left 42.1 %, top 65.1 %, width 15.7 % of the frame); exact frames at seven times match
+      the export at 44.5 to 45.9 dB PSNR in 2.5 to 3.3 s; no console errors. The live preview does not show the
+      punch-in zooms (part of the remaining M9.3 work); the paused frame does.
+- [ ] M9.3 rest: text overlays, progress bar, punch-in zooms, cut skipping and colour (LUT as a WebGL shader) in the live
       preview (see EDITOR_PLAN decision 3)
 - [ ] M9.2 Transcript editing
 - [ ] M9.4 Tool rail

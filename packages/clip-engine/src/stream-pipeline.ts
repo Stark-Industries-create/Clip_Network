@@ -250,7 +250,9 @@ export async function renderVerticalShortWithSfx(
   // Colour and zoom change the picture only: captions are drawn afterwards, so they stay sharp and in place.
   const stickers = opts.stickers ?? [];
   const captioned = stickers.length || opts.progressBar ? 'vcaptioned' : 'vout';
-  filterParts.push(`[${framed}]fps=30${opts.videoFilter ? `,${opts.videoFilter},setsar=1` : ''},ass='${escapedAss}'${overlay}[${captioned}]`);
+  // zoompan (punch-ins) numbers its frames from zero, so a still that starts part-way in is put back in place.
+  const retime = startPtsSec > 0 && opts.videoFilter ? `,setpts=PTS-STARTPTS+${startPtsSec.toFixed(3)}/TB` : '';
+  filterParts.push(`[${framed}]fps=30${opts.videoFilter ? `,${opts.videoFilter},setsar=1${retime}` : ''},ass='${escapedAss}'${overlay}[${captioned}]`);
   const stickered = stickers.length ? (opts.progressBar ? 'vstickered' : 'vout') : captioned;
   if (stickers.length) filterParts.push(...stickerFilterParts(captioned, stickered, stickers));
   if (opts.progressBar) filterParts.push(...progressBarFilterParts(stickered, 'vout', opts.progressBar));
@@ -284,8 +286,9 @@ export async function renderVerticalShortWithSfx(
     await run('ffmpeg', ['-y', '-v', 'error', '-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0',
       ...(inputSeekSec > 0 ? ['-ss', inputSeekSec.toFixed(3)] : []),
       '-i', path.resolve(opts.sourceVideoPath),
-      '-filter_complex', `${filterParts.join(';')};[${sfxGraph.outputLabel}]anullsink`,
-      '-map', '[vout]', '-ss', Math.max(0, opts.still.atSec).toFixed(3), '-frames:v', '1', '-q:v', '2', '-update', '1',
+      // Through RGB on purpose: some FFmpeg builds mix up the colour range when the JPEG encoder converts by itself.
+      '-filter_complex', `${filterParts.join(';')};[vout]format=rgb24[vstill];[${sfxGraph.outputLabel}]anullsink`,
+      '-map', '[vstill]', '-ss', Math.max(0, opts.still.atSec).toFixed(3), '-frames:v', '1', '-q:v', '2', '-update', '1',
       path.resolve(outDir, opts.still.file)],
     { cwd: outDir, timeout: 60_000, maxBuffer: 1024 * 1024 });
     if (!fs.existsSync(path.resolve(outDir, opts.still.file))) throw new Error('No frame at that time');

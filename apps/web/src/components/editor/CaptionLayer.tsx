@@ -1,9 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { API_BASE } from '@/lib/saas-types';
 
 interface Word { startSec: number; endSec: number; text: string }
 interface Cue { startSec: number; endSec: number; text: string; words?: Word[] }
+/** A colour emoji sticker on the 1080x1920 frame, as the export draws it. */
+export interface Sticker { code: string; atSec: number; durationSec: number; x: number; y: number; sizePx: number }
 type JassubInstance = InstanceType<typeof import('jassub').default>;
 
 /** The export's frame: the captions file is laid out for it, and libass scales it to the preview. */
@@ -40,7 +43,9 @@ function canRunRenderer() {
  * the export burns in, at clip time `time`. Without WebAssembly or workers it shows the spoken words as a
  * plain line, labelled as an approximation.
  */
-export function CaptionLayer({ ass, exact, time, cues }: { ass: string; exact: boolean; time: number; cues: readonly Cue[] }) {
+export function CaptionLayer({ ass, exact, time, cues, stickers = [] }: {
+  ass: string; exact: boolean; time: number; cues: readonly Cue[]; stickers?: readonly Sticker[];
+}) {
   const holder = useRef<HTMLDivElement>(null);
   const renderer = useRef<JassubInstance | null>(null);
   const [mode, setMode] = useState<'loading' | 'libass' | 'plain'>('loading');
@@ -112,6 +117,18 @@ export function CaptionLayer({ ass, exact, time, cues }: { ass: string; exact: b
           ))}
         </p>
       )}
+      {/* Stickers sit above the captions and slide up 40 px over their first 0.15 s, as in the export's overlay. */}
+      {stickers.filter((s) => time >= s.atSec && time <= s.atSec + s.durationSec).map((s) => (
+        // eslint-disable-next-line @next/next/no-img-element -- a small fixed image from our own API
+        <img key={`${s.code}-${s.atSec}`} src={`${API_BASE}/api/v1/editor/stickers/${s.code}.png`} alt=""
+          className="absolute"
+          style={{
+            left: `${(s.x / FRAME.width) * 100}%`,
+            top: `${((s.y + 40 * Math.max(0, 1 - (time - s.atSec) / 0.15)) / FRAME.height) * 100}%`,
+            width: `${(s.sizePx / FRAME.width) * 100}%`,
+            height: `${(s.sizePx / FRAME.height) * 100}%`,
+          }} />
+      ))}
       {label && <span className="absolute left-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{label}</span>}
     </div>
   );

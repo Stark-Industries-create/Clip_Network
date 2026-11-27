@@ -3,7 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildStyledAss, renderVerticalShortWithSfx, stillSegments, type RenderVerticalClipOptions } from '@clip-network/clip-engine';
+import {
+  buildStyledAss, colorFilter, punchInFilter, renderVerticalShortWithSfx, stillSegments, type RenderVerticalClipOptions,
+} from '@clip-network/clip-engine';
 import { DEFAULT_EDITING_STYLE_SPEC } from '@clip-network/shared';
 import { editorFrameKey, frameNumber } from '../engines/editing/editor-frames.js';
 
@@ -55,12 +57,15 @@ describe('Editor exact frames', () => {
           { startSec: 1.8, endSec: 2.6, text: 'up' }, { startSec: 2.6, endSec: 3.4, text: 'in' }, { startSec: 3.4, endSec: 4.6, text: 'turn' },
         ] }], DEFAULT_EDITING_STYLE_SPEC.captions),
         progressBar: { position: 'BOTTOM', color: '#FFD400', durationSec: 5.5 },
+        // A speaker close-up, a zoom punch-in (zoompan renumbers frames from zero) and a colour change.
+        speakerShots: [{ start: 2.5, end: 4, center: 0.3 }],
+        videoFilter: [colorFilter({ profile: 'VIVID', intensity: 50 }), punchInFilter([{ startSec: 2.9, endSec: 3.6 }], 118)].join(','),
       };
       // Straight cuts, then parts joined with a crossfade.
       for (const options of [base, { ...base, transition: { xfade: 'fade', durationSec: 0.3 } }]) {
         await renderVerticalShortWithSfx(options);
-        // In the first part, during a join, in the middle part with the first left out, and in the last part.
-        for (const at of [0.5, 1.4, 3.1, 5.2]) {
+        // In the first part, during a join, in the middle part with the first left out (inside the punch-in), and in the last part.
+        for (const at of [0.5, 1.4, 3.1, 3.8, 5.2]) {
           await renderVerticalShortWithSfx({ ...options, still: { atSec: at, file: 'still.jpg' } });
           execFileSync('ffmpeg', ['-y', '-v', 'error', '-ss', String(at), '-i', 'export.mp4', '-frames:v', '1', 'video.png'], { cwd: directory });
           execFileSync('ffmpeg', ['-y', '-v', 'error', '-ss', String(at - 0.5), '-i', 'export.mp4', '-frames:v', '1', 'earlier.png'], { cwd: directory });

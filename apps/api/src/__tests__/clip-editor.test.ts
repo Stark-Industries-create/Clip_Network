@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +9,8 @@ import { PrismaClient } from '@prisma/client';
 import { buildServer } from '../server.js';
 import { DEFAULT_EDITING_STYLE_SPEC } from '@clip-network/shared';
 import { readPeaks } from '../engines/editing/editor-assets.js';
+import { alignTranscriptToSpeechWindows, STICKER_CODES } from '@clip-network/clip-engine';
+import { clipCaptionAss, placeStickers, spreadSentences } from '../engines/editing/render-clip.js';
 import { claimEditorFrame, FRAME_EXPIRY_MS, requestEditorFrame } from '../engines/editing/editor-frames.js';
 
 describe('Clip editor data and drafts', () => {
@@ -114,6 +116,38 @@ describe('Clip editor data and drafts', () => {
     expect(typeof exact).toBe('boolean');
     expect(Array.isArray(notes)).toBe(true);
     expect((await app.inject({ method: 'GET', url: `/api/v1/clips/${clipId}/editor/captions` })).statusCode).toBe(401);
+  });
+
+  it('gives the preview the same emoji stickers as the render, and serves their images', async () => {
+    const emojiDir = join(process.cwd(), 'data', 'test-editor-emoji');
+    mkdirSync(emojiDir, { recursive: true });
+    for (const code of STICKER_CODES) writeFileSync(join(emojiDir, `${code}.png`), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const previous = process.env['CLIP_EMOJI_DIR'];
+    process.env['CLIP_EMOJI_DIR'] = emojiDir;
+    try {
+      const look = { ...DEFAULT_EDITING_STYLE_SPEC, captions: { ...DEFAULT_EDITING_STYLE_SPEC.captions, enabled: true, emoji: true } };
+      await prisma.clipJob.update({ where: { id: clipId }, data: { styleJson: JSON.stringify(look), transcript: 'This one is on fire. Wait for it.' } });
+      const res = await app.inject({ method: 'GET', url: `/api/v1/clips/${clipId}/editor/captions`, headers: owner });
+      const { ass, stickers } = res.json().data as { ass: string; stickers: { code: string; atSec: number; x: number; y: number; sizePx: number }[] };
+      const sentences = spreadSentences('This one is on fire. Wait for it.', 25);
+      expect(stickers).toEqual(placeStickers(sentences, 25, look.captions.position));
+      expect(stickers[0]).toMatchObject({ code: '1f525', x: 455, sizePx: 170 });
+      // Drawn as a sticker, so the caption text leaves the emoji out, as in the render.
+      const row = await prisma.clipJob.findUniqueOrThrow({ where: { id: clipId }, include: { creator: { select: { requiredTopicsJson: true } } } });
+      const keywords = JSON.parse(row.creator.requiredTopicsJson) as string[];
+      const plain = alignTranscriptToSpeechWindows(row.transcript, [{ startSec: 0, endSec: 25 }]);
+      expect(ass).toBe(clipCaptionAss(plain, { look, captionStyle: 'HIGH_ENERGY', keywords, stickers: true, split: false, letterboxed: false, speakerShots: [] }));
+      expect(ass).not.toBe(clipCaptionAss(plain, { look, captionStyle: 'HIGH_ENERGY', keywords, stickers: false, split: false, letterboxed: false, speakerShots: [] }));
+      const image = await app.inject({ method: 'GET', url: '/api/v1/editor/stickers/1f525.png' });
+      expect(image.statusCode).toBe(200);
+      expect(image.headers['content-type']).toBe('image/png');
+      expect((await app.inject({ method: 'GET', url: '/api/v1/editor/stickers/..%2Fsecret.png' })).statusCode).toBe(404);
+      expect((await app.inject({ method: 'GET', url: '/api/v1/editor/stickers/1f600.png' })).statusCode).toBe(404);
+    } finally {
+      if (previous === undefined) delete process.env['CLIP_EMOJI_DIR']; else process.env['CLIP_EMOJI_DIR'] = previous;
+      rmSync(emojiDir, { recursive: true, force: true });
+      await prisma.clipJob.update({ where: { id: clipId }, data: { styleJson: null, transcript: 'Hello there. This is the clip.' } });
+    }
   });
 
   it('queues exact frames once, hands each to one worker, drops stale ones and refuses bad requests', async () => {

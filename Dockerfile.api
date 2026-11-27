@@ -75,31 +75,13 @@ RUN curl --fail --silent --show-error --location https://codeload.github.com/ggm
  && cmake -S . -B out -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF \
  && cmake --build out --config Release --target whisper-cli --parallel 2
 
-FROM runner AS inference
+# Colour emoji for stickers (Twemoji, see THIRD_PARTY_NOTICES.md), in their own stage: the worker draws them
+# into renders and the API serves the same files to the editor's preview.
+FROM runner AS clip-emoji
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends curl python3 python3-venv \
- && rm -rf /var/lib/apt/lists/* \
- && python3 -m venv /opt/clip-python \
- && /opt/clip-python/bin/pip install --no-cache-dir 'yt-dlp[default]==2026.10.26' 'opencv-python-headless==4.14.0.94'
-COPY --from=whisper /build/out/bin/whisper-cli /usr/local/bin/whisper-cli
-RUN mkdir -p /opt/clip-models \
- && curl -fsSL --retry 3 -o /opt/clip-models/base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin \
- && curl -fsSL --retry 3 -o /opt/clip-models/yunet.onnx https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx \
- && curl -fsSL --retry 3 -o /opt/clip-models/vad.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin \
- && echo '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe  /opt/clip-models/base.bin' | sha256sum -c - \
- && echo '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4  /opt/clip-models/yunet.onnx' | sha256sum -c - \
- && echo '29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf  /opt/clip-models/vad.bin' | sha256sum -c -
-# Bundled media (see THIRD_PARTY_NOTICES.md): Twemoji colour emoji (CC-BY 4.0) as 180 px stickers, and three
-# Kenney sound effects (CC0). Every file is pinned by SHA-256; a changed file fails the build.
-ARG KENNEY=https://raw.githubusercontent.com/ETdoFresh/kenney.nl/45df48c4d45f8716216b1a9e22df0b69cd9f5932
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 ARG TWEMOJI=https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.3/assets/svg
-RUN mkdir -p /opt/clip-sfx /opt/clip-emoji /tmp/clip-emoji \
- && curl -fsSL --retry 3 -o /opt/clip-sfx/POP.ogg "$KENNEY/kenney_interfacesounds/Audio/drop_002.ogg" \
- && curl -fsSL --retry 3 -o /opt/clip-sfx/BOOM.ogg "$KENNEY/kenney_impactsounds/Audio/impactPunch_heavy_000.ogg" \
- && curl -fsSL --retry 3 -o /opt/clip-sfx/CHIME.ogg "$KENNEY/kenney_interfacesounds/Audio/confirmation_001.ogg" \
- && echo '4ac4d1cef7e936965cbf795852ca2020300b9e2ba7daa59f2bf4f1f7bf416218  /opt/clip-sfx/POP.ogg' | sha256sum -c - \
- && echo 'b33a8f14068aec24ec69ba85e5e87fdc41228975f6a1a3e44a6e7d6fc3d9f8d8  /opt/clip-sfx/BOOM.ogg' | sha256sum -c - \
- && echo '063564703b6094d70718a3e787a55cc9141611e4ecd6b6637f8828f79b4a8c3a  /opt/clip-sfx/CHIME.ogg' | sha256sum -c - \
+RUN mkdir -p /opt/clip-emoji /tmp/clip-emoji \
  && for code in 1f525 1f4b0 2764 1f3c6 26a1 2600 1f602 1f631 1f92f 1f480 1f440 1f4af 1f680 1f389 1f914 2705; do curl -fsSL --retry 3 -o "/tmp/clip-emoji/$code.svg" "$TWEMOJI/$code.svg"; done \
  && echo '4fa646a4dbc10513ddeb70561789483638faf456e15186f4eb7291c5c455cbb6  /tmp/clip-emoji/1f525.svg' | sha256sum -c - \
  && echo '100ecea07468a02c810a78e200b9e7e874d508e859d3106aa19260bebc46c88b  /tmp/clip-emoji/1f4b0.svg' | sha256sum -c - \
@@ -119,8 +101,34 @@ RUN mkdir -p /opt/clip-sfx /opt/clip-emoji /tmp/clip-emoji \
  && echo '1f026beb67630abcdbc341651b1c17591aa76261296a9fb118793765964eb4e9  /tmp/clip-emoji/2705.svg' | sha256sum -c - \
  && for code in 1f525 1f4b0 2764 1f3c6 26a1 2600 1f602 1f631 1f92f 1f480 1f440 1f4af 1f680 1f389 1f914 2705; do ffmpeg -v error -y -width 180 -height 180 -i "/tmp/clip-emoji/$code.svg" "/opt/clip-emoji/$code.png"; done \
  && rm -rf /tmp/clip-emoji
-COPY THIRD_PARTY_NOTICES.md /opt/clip-sfx/THIRD_PARTY_NOTICES.md
 COPY THIRD_PARTY_NOTICES.md /opt/clip-emoji/THIRD_PARTY_NOTICES.md
+
+FROM runner AS inference
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends curl python3 python3-venv \
+ && rm -rf /var/lib/apt/lists/* \
+ && python3 -m venv /opt/clip-python \
+ && /opt/clip-python/bin/pip install --no-cache-dir 'yt-dlp[default]==2026.10.26' 'opencv-python-headless==4.14.0.94'
+COPY --from=whisper /build/out/bin/whisper-cli /usr/local/bin/whisper-cli
+RUN mkdir -p /opt/clip-models \
+ && curl -fsSL --retry 3 -o /opt/clip-models/base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin \
+ && curl -fsSL --retry 3 -o /opt/clip-models/yunet.onnx https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx \
+ && curl -fsSL --retry 3 -o /opt/clip-models/vad.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin \
+ && echo '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe  /opt/clip-models/base.bin' | sha256sum -c - \
+ && echo '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4  /opt/clip-models/yunet.onnx' | sha256sum -c - \
+ && echo '29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf  /opt/clip-models/vad.bin' | sha256sum -c -
+# Bundled media (see THIRD_PARTY_NOTICES.md): Twemoji colour emoji (CC-BY 4.0) as 180 px stickers, and three
+# Kenney sound effects (CC0). Every file is pinned by SHA-256; a changed file fails the build.
+ARG KENNEY=https://raw.githubusercontent.com/ETdoFresh/kenney.nl/45df48c4d45f8716216b1a9e22df0b69cd9f5932
+RUN mkdir -p /opt/clip-sfx \
+ && curl -fsSL --retry 3 -o /opt/clip-sfx/POP.ogg "$KENNEY/kenney_interfacesounds/Audio/drop_002.ogg" \
+ && curl -fsSL --retry 3 -o /opt/clip-sfx/BOOM.ogg "$KENNEY/kenney_impactsounds/Audio/impactPunch_heavy_000.ogg" \
+ && curl -fsSL --retry 3 -o /opt/clip-sfx/CHIME.ogg "$KENNEY/kenney_interfacesounds/Audio/confirmation_001.ogg" \
+ && echo '4ac4d1cef7e936965cbf795852ca2020300b9e2ba7daa59f2bf4f1f7bf416218  /opt/clip-sfx/POP.ogg' | sha256sum -c - \
+ && echo 'b33a8f14068aec24ec69ba85e5e87fdc41228975f6a1a3e44a6e7d6fc3d9f8d8  /opt/clip-sfx/BOOM.ogg' | sha256sum -c - \
+ && echo '063564703b6094d70718a3e787a55cc9141611e4ecd6b6637f8828f79b4a8c3a  /opt/clip-sfx/CHIME.ogg' | sha256sum -c -
+COPY THIRD_PARTY_NOTICES.md /opt/clip-sfx/THIRD_PARTY_NOTICES.md
+COPY --from=clip-emoji /opt/clip-emoji /opt/clip-emoji
 ENV CLIP_SFX_DIR=/opt/clip-sfx
 ENV CLIP_EMOJI_DIR=/opt/clip-emoji
 ENV YOUTUBE_SOURCE_PYTHON=/opt/clip-python/bin/python
@@ -132,3 +140,6 @@ ENV FACECAM_YUNET_MODEL=/opt/clip-models/yunet.onnx
 USER app
 
 FROM runner AS api
+# The same sticker images as the worker: captions leave emoji out as renders do, and the editor shows the stickers.
+COPY --from=clip-emoji /opt/clip-emoji /opt/clip-emoji
+ENV CLIP_EMOJI_DIR=/opt/clip-emoji

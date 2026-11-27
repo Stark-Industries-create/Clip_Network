@@ -14,7 +14,8 @@ renderer and the caption fonts (below).
 - Attribution (required by the licence; shown in the app's documentation):
   "Emoji graphics: Twemoji, Copyright 2020 Twitter, Inc and other contributors, licensed under CC-BY 4.0
   (https://creativecommons.org/licenses/by/4.0/). Source: https://github.com/jdecked/twemoji."
-- Used for: emoji stickers over captions, when a style turns emoji on.
+- Used for: emoji stickers over captions, when a style turns emoji on. The API image has the same files and serves
+  them to the editor's preview (`/api/v1/editor/stickers/<code>.png`).
 
 ## Sound effects: Kenney
 

@@ -2,10 +2,13 @@ import type { ClipJob, PrismaClient } from '@prisma/client';
 import { alignTranscriptToSpeechWindows, type TimedSpeechCue } from '@clip-network/clip-engine';
 import { CreateCreatorRequestSchema, type CaptionStyleId, type EditingStyleSpec } from '@clip-network/shared';
 import type { S3StorageConfig } from '../../integrations/storage.js';
+import { access } from 'node:fs/promises';
+import { join } from 'node:path';
 import { cachedCutJson } from './editor-assets.js';
 import { styleForClip } from './editing-styles.js';
 import {
-  captionFrame, clipCaptionAss, cropOf, parseSpeakerFraming, placeClipCaptions, stickerDirectory, type CaptionScene,
+  captionFrame, clipCaptionAss, cropOf, parseSpeakerFraming, placeClipCaptions, placeStickers, spreadSentences, stickerDirectory,
+  type CaptionScene, type PlacedSticker,
 } from './render-clip.js';
 
 export interface EditorCaptions {
@@ -15,6 +18,8 @@ export interface EditorCaptions {
   exact: boolean;
   /** Plain-English reasons the preview may differ from the export. */
   notes: string[];
+  /** Colour emoji stickers the export draws over the captions (clip seconds, 1080x1920 frame). */
+  stickers: PlacedSticker[];
 }
 
 /** Everything the caption file depends on, as the render would see it. Pure, so it can be checked in tests. */
@@ -99,9 +104,15 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     exact = false;
     notes.push('Speaker framing is worked out when the clip is exported, so the caption position may differ.');
   }
-  const stickers = Boolean(look?.captions.enabled && look.captions.emoji) && await stickerDirectory() !== null;
-  if (stickers) notes.push('Emoji stickers are added in the export.');
+  const emojiDir = look?.captions.enabled && look.captions.emoji ? await stickerDirectory() : null;
+  const stickers = emojiDir !== null;
   if (look?.motion.removePauses) notes.push('Pauses are removed in the export; the preview plays the clip without cuts.');
   const ass = buildEditorCaptionAss({ clip, look, keywords, stickers, cues, cropped: cropBox !== null, facecam, framing });
-  return { ass, exact, notes };
+  // The same stickers as the render, chosen from the same sentences (on the uncut clip); missing images are left out there too.
+  const durationSec = Math.round((clip.endSec - clip.startSec) * 1000) / 1000;
+  const placed = emojiDir && look ? await Promise.all(
+    placeStickers(cues ?? spreadSentences(clip.transcript, durationSec), durationSec, look.captions.position)
+      .map(async (sticker) => (await access(join(emojiDir, `${sticker.code}.png`)).then(() => true, () => false) ? sticker : null)),
+  ) : [];
+  return { ass, exact, notes, stickers: placed.filter((sticker): sticker is PlacedSticker => sticker !== null) };
 }

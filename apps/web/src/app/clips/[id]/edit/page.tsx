@@ -7,7 +7,7 @@ import { ArrowLeft, Loader2, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
-import { CaptionLayer } from '@/components/editor/CaptionLayer';
+import { CaptionLayer, type Sticker } from '@/components/editor/CaptionLayer';
 import { ExactFrame } from '@/components/editor/ExactFrame';
 
 interface Word { startSec: number; endSec: number; text: string }
@@ -26,7 +26,7 @@ interface EditorData {
   media: Media | null;
 }
 /** The captions file the export burns in (clip seconds), and whether anything could still change it. */
-interface EditorCaptions { ass: string; exact: boolean; notes: string[] }
+interface EditorCaptions { ass: string; exact: boolean; notes: string[]; stickers: Sticker[] }
 
 const clock = (sec: number) => `${Math.floor(Math.max(0, sec) / 60)}:${(Math.max(0, sec) % 60).toFixed(1).padStart(4, '0')}`;
 
@@ -199,7 +199,7 @@ export default function ClipEditorPage() {
               <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-white/70">No video for this clip yet.</p>
             )}
             {/* The fallback video is the current version, which already has its captions burnt in. */}
-            {media && captions && <CaptionLayer ass={captions.ass} exact={captions.exact} time={time} cues={data.captions ?? []} />}
+            {media && captions && <CaptionLayer ass={captions.ass} exact={captions.exact} time={time} cues={data.captions ?? []} stickers={captions.stickers} />}
             {/* Paused: the export's own frame at this moment, made on the server. */}
             {media && <ExactFrame clipId={clip.id} token={token} time={time} playing={playing} />}
           </div>

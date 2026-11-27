@@ -1,12 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
-import type { TimedSpeechCue } from '@clip-network/clip-engine';
+import { STICKER_CODES, type TimedSpeechCue } from '@clip-network/clip-engine';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { requireAuth, requirePermission } from '../../auth.js';
 import { getS3StorageConfig } from '../../integrations/storage.js';
 import type { LogAudit } from '../shared.js';
 import { cachedCutJson, editorMedia } from './editor-assets.js';
 import { editorCaptions } from './editor-captions.js';
 import { readEditorFrame, requestEditorFrame } from './editor-frames.js';
+import { stickerDirectory } from './render-clip.js';
 
 /** A draft is the editor's whole edit document; this keeps one from growing without bound. */
 const MAX_DRAFT_BYTES = 200_000;
@@ -113,6 +116,14 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
       request.log.warn({ err: error }, 'Editor frame unreadable');
       return reply.status(503).send({ success: false, error: 'The frame could not be loaded. Try again in a moment.' });
     }
+  });
+
+  // The colour emoji images renders draw as stickers (Twemoji, CC-BY 4.0), for the editor's preview.
+  app.get('/api/v1/editor/stickers/:file', async (request, reply) => {
+    const code = /^([0-9a-f]+)\.png$/.exec((request.params as { file: string }).file)?.[1];
+    const dir = await stickerDirectory();
+    if (!code || !STICKER_CODES.includes(code) || !dir) return reply.status(404).send({ success: false, error: 'No such sticker.' });
+    return reply.header('Cache-Control', 'public, max-age=86400').type('image/png').send(await readFile(join(dir, `${code}.png`)));
   });
 
   app.put('/api/v1/clips/:id/draft', async (request, reply) => {

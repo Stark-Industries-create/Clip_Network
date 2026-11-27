@@ -437,6 +437,15 @@ function stickerTop(position: 'TOP' | 'MIDDLE' | 'BOTTOM') {
   return position === 'TOP' ? 430 : position === 'MIDDLE' ? 690 : 1250;
 }
 
+/** A sticker on the 1080x1920 frame: which emoji, when (finished timeline) and where. */
+export interface PlacedSticker { code: string; atSec: number; durationSec: number; x: number; y: number; sizePx: number }
+
+/** The stickers a render draws for these sentences, centred above the style's caption position. Shared with the editor. */
+export function placeStickers(sentences: readonly TimedSpeechCue[], durationSec: number, position: 'TOP' | 'MIDDLE' | 'BOTTOM'): PlacedSticker[] {
+  return chooseStickers(sentences, durationSec)
+    .map((sticker) => ({ ...sticker, x: (1080 - STICKER_PX) / 2, y: stickerTop(position), sizePx: STICKER_PX }));
+}
+
 /** The emoji files available for stickers (`CLIP_EMOJI_DIR`), or null when colour emoji are not bundled. */
 export async function stickerDirectory() {
   const dir = process.env['CLIP_EMOJI_DIR']?.trim();
@@ -706,11 +715,11 @@ export async function produceClipMedia(
   }
   const stickers: StickerOverlay[] = [];
   if (emojiDir && look) {
-    for (const sticker of chooseStickers(sentences, finalDuration)) {
+    for (const sticker of placeStickers(sentences, finalDuration, look.captions.position)) {
       const file = `sticker-${sticker.code}.png`;
       try {
         await copyFile(join(emojiDir, `${sticker.code}.png`), join(directory, file));
-        stickers.push({ ...sticker, file, x: (1080 - STICKER_PX) / 2, y: stickerTop(look.captions.position), sizePx: STICKER_PX });
+        stickers.push({ ...sticker, file });
       } catch { /* an emoji that is not bundled is left out */ }
     }
   }
