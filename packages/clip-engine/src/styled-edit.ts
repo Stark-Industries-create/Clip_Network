@@ -73,7 +73,51 @@ const POSITION = {
  * Captions in a style's look. Words are grouped into pages of `wordsPerLine * lines`; each animation is
  * built from ASS override tags (\kf fills, \t transforms, \alpha reveals) so libass renders it directly.
  */
-export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLook, options: { keywords?: readonly string[] } = {}) {
+/**
+ * Colour emoji (Twemoji code points, bundled in the worker image as PNGs) for words worth one. Drawn as
+ * stickers over the picture, because the subtitle renderer cannot draw colour emoji.
+ */
+const EMOJI: readonly [RegExp, string][] = [
+  [/^(fire|hot|lit)$/, '1f525'], [/^(money|cash|dollars?|rich|paid|price|million|millions)$/, '1f4b0'],
+  [/^(love|loved|heart)$/, '2764'], [/^(win|won|winner|victory|champion|champions)$/, '1f3c6'],
+  [/^(fast|quick|speed|power|energy|electric)$/, '26a1'], [/^(sun|sunny|summer)$/, '2600'],
+  [/^(funny|laugh|laughing|lol|haha|hahaha|lmao|hilarious)$/, '1f602'], [/^(scared|scary|terrified|shocked|shock|omg)$/, '1f631'],
+  [/^(insane|crazy|unbelievable|mindblowing|wild)$/, '1f92f'], [/^(dead|dying|died)$/, '1f480'],
+  [/^(look|watch|see|seen)$/, '1f440'], [/^(perfect|hundred|100)$/, '1f4af'], [/^(rocket|launch|launched|moon)$/, '1f680'],
+  [/^(party|celebrate|celebration|congrats|congratulations|birthday)$/, '1f389'], [/^(think|thinking|wonder|hmm)$/, '1f914'],
+  [/^(yes|correct|done|exactly)$/, '2705'],
+];
+
+/** Every emoji code point a sticker can use: the files bundled in the worker image. */
+export const STICKER_CODES: readonly string[] = [...new Set(EMOJI.map(([, code]) => code))];
+
+/** The emoji code point for a word, when it has one. */
+export function emojiFor(word: string) {
+  const plain = bare(word);
+  return EMOJI.find(([pattern]) => pattern.test(plain))?.[1] ?? null;
+}
+
+export interface Sticker { code: string; atSec: number; durationSec: number }
+
+/**
+ * Where colour emoji pop up: on words that have one, as the word is said, for 1.2 seconds, at least 2.5
+ * seconds apart, at most four per clip, never past the end.
+ */
+export function chooseStickers(cues: readonly TimedSpeechCue[], durationSec: number): Sticker[] {
+  const stickers: Sticker[] = [];
+  for (const cue of cues) {
+    for (const word of timedWords(cue)) {
+      const code = emojiFor(word.text);
+      if (!code || stickers.length >= 4 || word.startSec >= durationSec - 0.3) continue;
+      if (stickers.some((s) => Math.abs(s.atSec - word.startSec) < 2.5)) continue;
+      stickers.push({ code, atSec: Math.round(word.startSec * 100) / 100, durationSec: Math.round(Math.min(1.2, durationSec - word.startSec) * 100) / 100 });
+    }
+  }
+  return stickers;
+}
+
+export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLook,
+  options: { keywords?: readonly string[]; /** Colour emoji are drawn as stickers: leave the plain symbols out. */ stickers?: boolean } = {}) {
   const position = POSITION[look.position];
   const box = look.background;
   // BorderStyle 3 draws an opaque box in the outline colour; the outline width becomes the box padding.
@@ -104,7 +148,7 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
     const words = timedWords(cue).map((word) => ({
       ...word,
       key: look.keywordHighlight && isKeyword(word.text, options.keywords),
-      symbol: look.emoji ? symbolFor(word.text) : null,
+      symbol: look.emoji && !options.stickers ? symbolFor(word.text) : null,
       text: (look.uppercase && !devanagari ? word.text.toUpperCase() : word.text).replace(/[{}\\]/g, ''),
     }));
     const pageSize = look.wordsPerLine * look.lines;

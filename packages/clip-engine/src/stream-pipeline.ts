@@ -41,6 +41,31 @@ export interface RenderVerticalClipOptions {
   overlayAssFile?: string | null | undefined;
   /** A bar that fills from left to right over the finished clip, drawn on top of everything. */
   progressBar?: { position: 'TOP' | 'BOTTOM'; color: string; durationSec: number } | null | undefined;
+  /** Images (files in the output folder) that pop up over the captions for a moment, such as colour emoji. */
+  stickers?: readonly StickerOverlay[] | undefined;
+}
+
+export interface StickerOverlay { file: string; atSec: number; durationSec: number; x: number; y: number; sizePx: number }
+
+/**
+ * Stickers drawn for their moment, each sliding up 40 px over its first 0.15 s so it pops in. The image is
+ * a single frame; `eof_action=repeat` keeps it on screen for the whole moment.
+ */
+export function stickerFilterParts(input: string, output: string, stickers: readonly StickerOverlay[]) {
+  if (!stickers.length) return [`[${input}]null[${output}]`];
+  const parts: string[] = [];
+  let current = input;
+  stickers.forEach((sticker, idx) => {
+    const at = Math.max(0, sticker.atSec).toFixed(3);
+    const until = (Math.max(0, sticker.atSec) + sticker.durationSec).toFixed(3);
+    const size = Math.round(sticker.sizePx);
+    const next = idx === stickers.length - 1 ? output : `vst${idx}`;
+    parts.push(`movie=${safeFile(sticker.file)},scale=${size}:${size},format=rgba[sticker${idx}]`);
+    parts.push(`[${current}][sticker${idx}]overlay=x=${Math.round(sticker.x)}:y=${Math.round(sticker.y)}+40*max(0\\,1-(t-${at})/0.15):` +
+      `enable='between(t,${at},${until})':eof_action=repeat[${next}]`);
+    current = next;
+  });
+  return parts;
 }
 
 /** Bar height in pixels on the 1080x1920 frame. */
@@ -178,9 +203,12 @@ export async function renderVerticalShortWithSfx(
   });
   const overlay = opts.overlayAssFile ? `,ass='${safeFile(opts.overlayAssFile)}'` : '';
   // Colour and zoom change the picture only: captions are drawn afterwards, so they stay sharp and in place.
-  const captioned = opts.progressBar ? 'vcaptioned' : 'vout';
+  const stickers = opts.stickers ?? [];
+  const captioned = stickers.length || opts.progressBar ? 'vcaptioned' : 'vout';
   filterParts.push(`[${framed}]fps=30${opts.videoFilter ? `,${opts.videoFilter},setsar=1` : ''},ass='${escapedAss}'${overlay}[${captioned}]`);
-  if (opts.progressBar) filterParts.push(...progressBarFilterParts(captioned, 'vout', opts.progressBar));
+  const stickered = stickers.length ? (opts.progressBar ? 'vstickered' : 'vout') : captioned;
+  if (stickers.length) filterParts.push(...stickerFilterParts(captioned, stickered, stickers));
+  if (opts.progressBar) filterParts.push(...progressBarFilterParts(stickered, 'vout', opts.progressBar));
   if (opts.voiceFilter) filterParts.push(`[ac]${opts.voiceFilter}[avoice]`);
   let voice = opts.voiceFilter ? 'avoice' : 'ac';
   if (opts.music) {

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { planSoundDesign, progressBarFilterParts } from '@clip-network/clip-engine';
+import { planSoundDesign, progressBarFilterParts, stickerFilterParts } from '@clip-network/clip-engine';
 
 /** Lines of `length` seconds with `gap` seconds of silence between them, from `at`. */
 function lines(texts: string[], at = 1, length = 2.5, gap = 0.8) {
@@ -87,5 +87,54 @@ describe('Sound design for fast talkers', () => {
     const nonstop = [{ startSec: 0.5, endSec: 6, text: 'This keeps going without a single break at all' }, { startSec: 6.05, endSec: 12, text: 'And this is the big line.' }];
     const cues = planSoundDesign({ cues: nonstop, durationSec: 12, punchIns: [6.05], profile: 'PUNCHY' });
     expect(cues.find((c) => c.preset === 'WHOOSH')).toMatchObject({ atSec: 5.65, gainDb: -22 });
+  });
+});
+
+describe('Emoji stickers', () => {
+  it('picks emoji words as they are said, 2.5 s apart, at most four, never past the end', async () => {
+    const { chooseStickers, emojiFor, STICKER_CODES } = await import('@clip-network/clip-engine');
+    expect(emojiFor('FIRE!')).toBe('1f525');
+    expect(emojiFor('table')).toBeNull();
+    expect(STICKER_CODES).toHaveLength(16);
+    const cue = (startSec: number, words: [string, number][]) => ({
+      startSec, endSec: startSec + words.length * 0.5, text: words.map(([w]) => w).join(' '),
+      words: words.map(([text, at]) => ({ text, startSec: at, endSec: at + 0.4 })),
+    });
+    const stickers = chooseStickers([
+      cue(0, [['this', 0], ['is', 0.5], ['fire', 1.0]]),
+      cue(2, [['money', 2.0], ['love', 4.0]]),
+      cue(6, [['win', 6.0], ['crazy', 9.0], ['dead', 12.0], ['party', 14.8]]),
+    ], 15);
+    expect(stickers.map((s) => [s.code, s.atSec])).toEqual([['1f525', 1], ['2764', 4], ['1f92f', 9], ['1f480', 12]]);
+    expect(stickers.every((s) => s.atSec + s.durationSec <= 15)).toBe(true);
+  });
+
+  it('leaves the plain symbols out of the captions when stickers are drawn', async () => {
+    const { buildStyledAss } = await import('@clip-network/clip-engine');
+    const { BUILT_IN_EDITING_STYLES } = await import('@clip-network/shared');
+    const look = { ...BUILT_IN_EDITING_STYLES[0]!.spec.captions, emoji: true, animation: 'NONE' as const };
+    const cues = [{ startSec: 0, endSec: 2, text: 'this is fire' }];
+    expect(buildStyledAss(cues, look)).toContain('★');
+    expect(buildStyledAss(cues, look, { stickers: true })).not.toContain('★');
+  });
+
+  it('draws a sticker for its moment only, popping up into place', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sticker-'));
+    try {
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=72x72', '-frames:v', '1', 'red.png'], { cwd: dir });
+      const graph = ['[0:v]null[v]', ...stickerFilterParts('v', 'out', [{ file: 'red.png', atSec: 1, durationSec: 1, x: 455, y: 1250, sizePx: 170 }])].join(';');
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=black:s=1080x1920:r=30:d=3',
+        '-filter_complex', graph, '-map', '[out]', 'st.mp4'], { cwd: dir });
+      const redAt = (at: number) => {
+        const raw = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(at), '-i', 'st.mp4', '-frames:v', '1',
+          '-vf', 'crop=10:10:535:1330,format=rgb24', '-f', 'rawvideo', '-'], { cwd: dir });
+        return raw[0]! > 150 && raw[1]! < 80;
+      };
+      expect(redAt(0.5)).toBe(false);
+      expect(redAt(1.5)).toBe(true);
+      expect(redAt(2.5)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

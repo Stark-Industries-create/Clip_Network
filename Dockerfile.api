@@ -89,6 +89,40 @@ RUN mkdir -p /opt/clip-models \
  && echo '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe  /opt/clip-models/base.bin' | sha256sum -c - \
  && echo '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4  /opt/clip-models/yunet.onnx' | sha256sum -c - \
  && echo '29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf  /opt/clip-models/vad.bin' | sha256sum -c -
+# Bundled media (see THIRD_PARTY_NOTICES.md): Twemoji colour emoji (CC-BY 4.0) as 180 px stickers, and three
+# Kenney sound effects (CC0). Every file is pinned by SHA-256; a changed file fails the build.
+ARG KENNEY=https://raw.githubusercontent.com/ETdoFresh/kenney.nl/45df48c4d45f8716216b1a9e22df0b69cd9f5932
+ARG TWEMOJI=https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.3/assets/svg
+RUN mkdir -p /opt/clip-sfx /opt/clip-emoji /tmp/clip-emoji \
+ && curl -fsSL --retry 3 -o /opt/clip-sfx/POP.ogg "$KENNEY/kenney_interfacesounds/Audio/drop_002.ogg" \
+ && curl -fsSL --retry 3 -o /opt/clip-sfx/BOOM.ogg "$KENNEY/kenney_impactsounds/Audio/impactPunch_heavy_000.ogg" \
+ && curl -fsSL --retry 3 -o /opt/clip-sfx/CHIME.ogg "$KENNEY/kenney_interfacesounds/Audio/confirmation_001.ogg" \
+ && echo '4ac4d1cef7e936965cbf795852ca2020300b9e2ba7daa59f2bf4f1f7bf416218  /opt/clip-sfx/POP.ogg' | sha256sum -c - \
+ && echo 'b33a8f14068aec24ec69ba85e5e87fdc41228975f6a1a3e44a6e7d6fc3d9f8d8  /opt/clip-sfx/BOOM.ogg' | sha256sum -c - \
+ && echo '063564703b6094d70718a3e787a55cc9141611e4ecd6b6637f8828f79b4a8c3a  /opt/clip-sfx/CHIME.ogg' | sha256sum -c - \
+ && for code in 1f525 1f4b0 2764 1f3c6 26a1 2600 1f602 1f631 1f92f 1f480 1f440 1f4af 1f680 1f389 1f914 2705; do curl -fsSL --retry 3 -o "/tmp/clip-emoji/$code.svg" "$TWEMOJI/$code.svg"; done \
+ && echo '4fa646a4dbc10513ddeb70561789483638faf456e15186f4eb7291c5c455cbb6  /tmp/clip-emoji/1f525.svg' | sha256sum -c - \
+ && echo '100ecea07468a02c810a78e200b9e7e874d508e859d3106aa19260bebc46c88b  /tmp/clip-emoji/1f4b0.svg' | sha256sum -c - \
+ && echo '09a743ee0c32ca57c9be64b13b29c396310d1dd309cb4d7d3be722e47db95f27  /tmp/clip-emoji/2764.svg' | sha256sum -c - \
+ && echo '7510cc92013c2cd6c8271e3435539d9870044945e4a50151a50b18e61ee4ba83  /tmp/clip-emoji/1f3c6.svg' | sha256sum -c - \
+ && echo 'd3a6d0c18f6887f771aa3cd51db375e7a9588e1af63801cc100cd9bcc5bccaac  /tmp/clip-emoji/26a1.svg' | sha256sum -c - \
+ && echo '8f08ac47cae81db8f28d8845c09d0dade8c42d152449a0e11de302e6b2f17661  /tmp/clip-emoji/2600.svg' | sha256sum -c - \
+ && echo '1752c287f6fbbb65e1c982399584bbc9b1e0c46f0dc181cda9b8028dc60c4c01  /tmp/clip-emoji/1f602.svg' | sha256sum -c - \
+ && echo 'c050671286ff22d29215d2ecf081a85337b164bdc007e6d342b47f39ef11a339  /tmp/clip-emoji/1f631.svg' | sha256sum -c - \
+ && echo 'a78d1df06565c8669b4b38e7e2e6e137e3efe80196d48f6f2d4e29e903967a8f  /tmp/clip-emoji/1f92f.svg' | sha256sum -c - \
+ && echo '5b60b847389fd7e41afd366c679320a8eb234ea95333e2d803230d93205aee52  /tmp/clip-emoji/1f480.svg' | sha256sum -c - \
+ && echo 'd3256511e2a292691206b9899f7dffb667362f9eb15153bbf1ca275f1fd5c31b  /tmp/clip-emoji/1f440.svg' | sha256sum -c - \
+ && echo 'a54c7a6df9d88bbd31edebbd5281e7152c6374fdabbf3f67185210cb3dd7eada  /tmp/clip-emoji/1f4af.svg' | sha256sum -c - \
+ && echo '3892ef66f49ce43d49c8719e9277da0e0e821059f0cc239a549f6629cc12b3cf  /tmp/clip-emoji/1f680.svg' | sha256sum -c - \
+ && echo '194de9942601b9a42cc9ea79663aaca170816cfc07cbe8b2a568852427fa7088  /tmp/clip-emoji/1f389.svg' | sha256sum -c - \
+ && echo '3a19c77ff33f8ea325055b8563e7415ffd2ae37f0bb50a12898801613037721e  /tmp/clip-emoji/1f914.svg' | sha256sum -c - \
+ && echo '1f026beb67630abcdbc341651b1c17591aa76261296a9fb118793765964eb4e9  /tmp/clip-emoji/2705.svg' | sha256sum -c - \
+ && for code in 1f525 1f4b0 2764 1f3c6 26a1 2600 1f602 1f631 1f92f 1f480 1f440 1f4af 1f680 1f389 1f914 2705; do ffmpeg -v error -y -width 180 -height 180 -i "/tmp/clip-emoji/$code.svg" "/opt/clip-emoji/$code.png"; done \
+ && rm -rf /tmp/clip-emoji
+COPY THIRD_PARTY_NOTICES.md /opt/clip-sfx/THIRD_PARTY_NOTICES.md
+COPY THIRD_PARTY_NOTICES.md /opt/clip-emoji/THIRD_PARTY_NOTICES.md
+ENV CLIP_SFX_DIR=/opt/clip-sfx
+ENV CLIP_EMOJI_DIR=/opt/clip-emoji
 ENV YOUTUBE_SOURCE_PYTHON=/opt/clip-python/bin/python
 ENV YOUTUBE_WHISPER_CLI=/usr/local/bin/whisper-cli
 ENV YOUTUBE_WHISPER_VAD_MODEL=/opt/clip-models/vad.bin

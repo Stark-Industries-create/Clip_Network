@@ -91,7 +91,24 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-26.
-- **Phase 5, part 1: sound design and progress bar (2026-11-27, latest):**
+- **Phase 5, part 2: bundled emoji and effects (2026-11-27, latest):** with the owner's go-ahead the worker
+  image downloads, checks (SHA-256) and bundles third-party media, listed in `THIRD_PARTY_NOTICES.md`:
+  - **Colour emoji stickers:** 16 Twemoji 17.0.3 SVGs (CC-BY 4.0, credited on the `/docs` page under Credits)
+    turned into 180 px PNGs in `/opt/clip-emoji` at build time (the worker's FFmpeg has librsvg). With a
+    style's emoji on, `chooseStickers` picks words that have one (fire, money, love, crazy, dead, ...), as
+    they are said, 1.2 s each, 2.5 s apart, at most four; they pop up (slide 40 px over 0.15 s) above
+    bottom captions, below top ones; the black-and-white caption symbol is then left out. Without
+    `CLIP_EMOJI_DIR` the old symbols stay.
+  - **Recorded effects:** Kenney (CC0) drop, heavy punch and confirmation sounds as the pop, boom and chime
+    (`/opt/clip-sfx`), used when the workspace's media library has none of its own; whoosh, riser and glitch
+    stay synthesized (no good match in the packs; Kenney's glitch is 0.02 s).
+  - **Music not bundled:** the CC0 music found is game chiptune, and better-suited free music is CC-BY
+    (a credit on every posted clip). Music stays the workspace's own library.
+  - **Seen on real footage:** Lacy's 22.9 s clip with emoji, Punchy sound and the bar: a 🤯 sticker popped up
+    above the captions as "crazy" was said; the bar ran along the bottom; loudness -13.7 LUFS. The bundled
+    effects decode through the renderer's own `amovie` chain; this clip planned only whooshes, so they were
+    not heard in it. Tests: 3 more in `sound-and-overlays.test.ts` (including a real render of a sticker).
+- **Phase 5, part 1: sound design and progress bar (2026-11-27):**
   - **Sound design** (`planSoundDesign`, `packages/clip-engine/src/sfx-engine.ts`): styled clips now plan their
     effects from the finished clip's speech instead of a fixed pop and a boom at 78 % of the clip (which could
     land on a word): a pop before the first word, a boom on the loud moment the analysis found, a whoosh into

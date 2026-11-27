@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -13,10 +13,10 @@ import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
   containsDevanagari, DEVANAGARI_CAPTION_FONT, planSoundDesign, punchInFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, editedDuration, mapTime, partOffsets, remapCues, remapShots, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
-  type SfxCue, type TimedSpeechCue, type TimeRange,
+  chooseStickers, STICKER_CODES, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import {
-  CreateCreatorRequestSchema, CropBoxSchema, type CaptionStyleId, type CropBox, type EditingStyleSpec, type LayoutMode,
+  CreateCreatorRequestSchema, CropBoxSchema, type CaptionStyleId, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId,
 } from '@clip-network/shared';
 import { checkFootageLogos, fetchBroll, fetchLibraryAudio, planPauseCuts, type BrollInsert } from './media-plan.js';
 import type { SeenLogo } from '../../integrations/logo-vision.js';
@@ -355,8 +355,50 @@ export function spreadSentences(transcript: string, durationSec: number): TimedS
  * Captions for timed speech: the editing style's look, or the plain preset. Word highlighting is always on
  * (the automatic final-caption path used to turn it off by mistake).
  */
-export function captionAss(cues: readonly TimedSpeechCue[], look: EditingStyleSpec | null, captionStyle: CaptionStyleId, keywords: readonly string[] = []) {
-  return look ? buildStyledAss(cues, look.captions, { keywords }) : buildWordSyncedAss(cues, captionStyle);
+export function captionAss(cues: readonly TimedSpeechCue[], look: EditingStyleSpec | null, captionStyle: CaptionStyleId,
+  keywords: readonly string[] = [], stickers = false) {
+  return look ? buildStyledAss(cues, look.captions, { keywords, stickers }) : buildWordSyncedAss(cues, captionStyle);
+}
+
+/** Effects bundled in the worker image (Kenney, CC0) used for these kinds when the workspace has none of its own. */
+const BUNDLED_SFX = ['POP', 'BOOM', 'CHIME'] as const;
+
+/**
+ * Bundled recorded effects for the kinds the workspace's media library does not cover, copied into the
+ * render folder (the filter graph only reads plain names there). Without `CLIP_SFX_DIR` the built-in
+ * synthesized effects are used, as before.
+ */
+async function bundledSfxSamples(directory: string, own: Partial<Record<SfxPresetId, string>>) {
+  const dir = process.env['CLIP_SFX_DIR']?.trim();
+  const found: Partial<Record<SfxPresetId, string>> = {};
+  if (!dir) return found;
+  for (const preset of BUNDLED_SFX) {
+    if (own[preset]) continue;
+    const name = `bundled-${preset.toLowerCase()}.ogg`;
+    try {
+      await copyFile(join(dir, `${preset}.ogg`), join(directory, name));
+      found[preset] = name;
+    } catch { /* not bundled: the synthesized effect plays */ }
+  }
+  return found;
+}
+
+/** Where stickers sit: just above bottom captions, below top ones, above middle ones; centred, 170 px. */
+const STICKER_PX = 170;
+function stickerTop(position: 'TOP' | 'MIDDLE' | 'BOTTOM') {
+  return position === 'TOP' ? 430 : position === 'MIDDLE' ? 690 : 1250;
+}
+
+/** The emoji files available for stickers (`CLIP_EMOJI_DIR`), or null when colour emoji are not bundled. */
+async function stickerDirectory() {
+  const dir = process.env['CLIP_EMOJI_DIR']?.trim();
+  if (!dir) return null;
+  try {
+    await stat(join(dir, `${STICKER_CODES[0]}.png`));
+    return dir;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -519,7 +561,9 @@ export async function produceClipMedia(
   const bottom = !look || look.captions.position === 'BOTTOM';
   const place = (ass: string) => (split && bottom ? placeCaptionsAtSeam(ass)
     : letterboxed && bottom ? placeCaptionsOutsideScene(ass, speakerShots) : ass);
-  const captionsFor = (cues: readonly TimedSpeechCue[]) => captionAss(cues, look, captionStyle, keywords);
+  // Colour emoji as stickers when the style asks for emoji and the worker has them; plain symbols otherwise.
+  const emojiDir = look?.captions.enabled && look.captions.emoji ? await stickerDirectory() : null;
+  const captionsFor = (cues: readonly TimedSpeechCue[]) => captionAss(cues, look, captionStyle, keywords, emojiDir !== null);
   let captionUpdate: { assScript: string; transcript: string } | undefined = overrides.userCaptions
     ? { assScript: place(captionsFor(overrides.userCaptions)), transcript: overrides.userCaptions.map(({ text }) => text).join(' ') }
     : undefined;
@@ -597,6 +641,8 @@ export async function produceClipMedia(
   let templateFile: string | null = null;
   if (look) {
     library = await fetchLibraryAudio(prisma, clip, look, directory, storage, downloadSource);
+    // The workspace's own recorded effects win; bundled ones fill the other kinds.
+    library = { ...library, sfxSamples: { ...(await bundledSfxSamples(directory, library.sfxSamples)), ...library.sfxSamples } };
     const found = await fetchBroll(prisma, clip, look.motion.broll ?? 0, sentences, finalDuration, directory, storage, downloadSource);
     brolls = found.inserts;
     notes.push(...[...library.skipped, ...found.skipped].map((what) => `Left out ${what}.`));
@@ -606,6 +652,16 @@ export async function produceClipMedia(
       templateFile = TEMPLATE_ASS_FILE;
     }
     step('media');
+  }
+  const stickers: StickerOverlay[] = [];
+  if (emojiDir && look) {
+    for (const sticker of chooseStickers(sentences, finalDuration)) {
+      const file = `sticker-${sticker.code}.png`;
+      try {
+        await copyFile(join(emojiDir, `${sticker.code}.png`), join(directory, file));
+        stickers.push({ ...sticker, file, x: (1080 - STICKER_PX) / 2, y: stickerTop(look.captions.position), sizePx: STICKER_PX });
+      } catch { /* an emoji that is not bundled is left out */ }
+    }
   }
   const videoFilter = look
     ? [colorFilter(look.color), punchInFilter(punchIns, look.motion.punchInZoomPct)].filter(Boolean).join(',') || null
@@ -633,6 +689,7 @@ export async function produceClipMedia(
     sfxSamples: library.sfxSamples,
     brolls,
     overlayAssFile: templateFile,
+    stickers,
     progressBar: look?.templates?.progressBar
       ? { position: look.templates.progressBar, color: look.captions.highlightColor, durationSec: finalDuration } : null,
   });

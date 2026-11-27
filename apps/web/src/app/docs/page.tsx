@@ -145,6 +145,17 @@ export default function DocsPage() {
               <code className="font-mono text-foreground">402 QUOTA_EXCEEDED</code>.
             </p>
           </section>
+          <section id="credits" className="space-y-2 border-t border-border pt-6">
+            <h2 className="font-display text-lg font-semibold">Credits</h2>
+            <p className="text-muted-foreground">
+              Emoji graphics in clips: <a className="underline underline-offset-4" href="https://github.com/jdecked/twemoji">Twemoji</a>,
+              Copyright 2020 Twitter, Inc and other contributors, licensed under{' '}
+              <a className="underline underline-offset-4" href="https://creativecommons.org/licenses/by/4.0/">CC-BY 4.0</a>.
+            </p>
+            <p className="text-muted-foreground">
+              Sound effects: <a className="underline underline-offset-4" href="https://kenney.nl">Kenney</a> (CC0, public domain).
+            </p>
+          </section>
         </article>
       </main>
       <PublicFooter />
