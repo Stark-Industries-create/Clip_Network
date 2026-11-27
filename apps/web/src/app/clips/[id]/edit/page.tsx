@@ -7,6 +7,7 @@ import { ArrowLeft, Loader2, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { CaptionLayer } from '@/components/editor/CaptionLayer';
 
 interface Word { startSec: number; endSec: number; text: string }
 interface Cue { startSec: number; endSec: number; text: string; speaker?: string; words?: Word[] }
@@ -23,6 +24,8 @@ interface EditorData {
   shots: Shot[];
   media: Media | null;
 }
+/** The captions file the export burns in (clip seconds), and whether anything could still change it. */
+interface EditorCaptions { ass: string; exact: boolean; notes: string[] }
 
 const clock = (sec: number) => `${Math.floor(Math.max(0, sec) / 60)}:${(Math.max(0, sec) % 60).toFixed(1).padStart(4, '0')}`;
 
@@ -52,6 +55,7 @@ export default function ClipEditorPage() {
   const [data, setData] = useState<EditorData | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
+  const [captions, setCaptions] = useState<EditorCaptions | null>(null);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -65,6 +69,8 @@ export default function ClipEditorPage() {
     const res = await apiRequest<EditorData>(`/api/v1/clips/${id}/editor`, { token });
     if (!res.ok || !res.json.data) { setState('error'); return; }
     setData(res.json.data);
+    void apiRequest<EditorCaptions>(`/api/v1/clips/${id}/editor/captions`, { token })
+      .then((caps) => setCaptions(caps.ok ? caps.json.data ?? null : null));
     if (!res.json.data.media) {
       const media = await apiRequest<{ signedUrl: string | null }>(`/api/v1/clips/${id}/media-url`, { token });
       setFallbackUrl(media.ok ? media.json.data?.signedUrl ?? null : null);
@@ -191,7 +197,10 @@ export default function ClipEditorPage() {
             ) : (
               <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-white/70">No video for this clip yet.</p>
             )}
+            {/* The fallback video is the current version, which already has its captions burnt in. */}
+            {media && captions && <CaptionLayer ass={captions.ass} exact={captions.exact} time={time} cues={data.captions ?? []} />}
           </div>
+          {media && captions?.notes.map((note) => <p key={note} className="max-w-sm text-center text-xs text-muted-foreground">{note}</p>)}
           {!media && fallbackUrl && <p className="text-xs text-muted-foreground">Showing the current version: the original recording is not available for this clip.</p>}
           <div className="flex items-center gap-3">
             <Button size="icon" variant="secondary" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}>

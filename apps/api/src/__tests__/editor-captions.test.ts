@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import type { TimedSpeechCue } from '@clip-network/clip-engine';
+import { DEFAULT_EDITING_STYLE_SPEC, type EditingStyleSpec } from '@clip-network/shared';
+import { buildEditorCaptionAss, type EditorCaptionInput } from '../engines/editing/editor-captions.js';
+import { captionAss, placeCaptionsAtSeam, placeCaptionsOutsideScene } from '../engines/editing/render-clip.js';
+
+const cues: TimedSpeechCue[] = [
+  { startSec: 0.4, endSec: 2.1, text: 'this is the first line', words: [
+    { startSec: 0.4, endSec: 0.7, text: 'this' }, { startSec: 0.7, endSec: 0.9, text: 'is' },
+    { startSec: 0.9, endSec: 1.1, text: 'the' }, { startSec: 1.1, endSec: 1.6, text: 'first' }, { startSec: 1.6, endSec: 2.1, text: 'line' },
+  ] },
+  { startSec: 3.0, endSec: 4.6, text: 'and here is another', words: [
+    { startSec: 3.0, endSec: 3.3, text: 'and' }, { startSec: 3.3, endSec: 3.7, text: 'here' },
+    { startSec: 3.7, endSec: 3.9, text: 'is' }, { startSec: 3.9, endSec: 4.6, text: 'another' },
+  ] },
+];
+const shots = [{ start: 2.8, end: 5 }];
+
+/**
+ * The caption decisions `produceClipMedia` made before they were shared with the editor, written out here
+ * as a reference: if either side drifts, the preview would no longer match the export.
+ */
+function renderReference(input: EditorCaptionInput) {
+  const twoSpeaker = input.clip.layout === 'TWO_SPEAKER_SPLIT';
+  const speakerFaces = input.framing?.faces ?? [];
+  const speakerShots = input.framing && !(twoSpeaker && speakerFaces.length === 2) ? input.framing.shots : [];
+  const split = twoSpeaker && speakerFaces.length === 2;
+  const letterboxed = !input.cropped && !input.facecam && !split &&
+    (input.clip.layout !== 'CENTER_CROP_9_16' || input.clip.automationSourceKey !== null);
+  const bottom = !input.look || input.look.captions.position === 'BOTTOM';
+  const place = (ass: string) => (split && bottom ? placeCaptionsAtSeam(ass)
+    : letterboxed && bottom ? placeCaptionsOutsideScene(ass, speakerShots) : ass);
+  return place(captionAss(input.cues!, input.look, input.clip.captionStyle as never, input.keywords, input.stickers));
+}
+
+function input(overrides: Partial<EditorCaptionInput> & { layout?: string; look?: EditingStyleSpec | null } = {}): EditorCaptionInput {
+  const { layout = 'CENTER_CROP_9_16', ...rest } = overrides;
+  return {
+    clip: { layout, automationSourceKey: 'recordings/abc.mp4', captionStyle: 'HIGH_ENERGY', assScript: '', transcript: 'x', startSec: 100, endSec: 106 },
+    look: DEFAULT_EDITING_STYLE_SPEC, keywords: ['line'], stickers: false, cues, cropped: false, facecam: false,
+    framing: { shots, faces: [0.3] },
+    ...rest,
+  };
+}
+
+describe('Editor preview captions', () => {
+  it('match the render for a letterboxed recording with speaker close-ups', () => {
+    const value = input();
+    const ass = buildEditorCaptionAss(value);
+    expect(ass).toBe(renderReference(value));
+    // The first caption is during the wide shot, so it moves below the scene; the second keeps the style's place.
+    const dialogue = ass.split('\n').filter((line) => line.startsWith('Dialogue:'));
+    expect(dialogue[0]).toContain(',420,');
+    expect(dialogue.at(-1)).not.toContain(',420,');
+    // Clip time: the first caption starts with the first word, not at the recording's time.
+    expect(dialogue[0]).toMatch(/^Dialogue: \d+,0:00:00\.(3|4)\d/);
+  });
+
+  it('match the render in the two-speaker split, at the seam and ignoring close-ups', () => {
+    const value = input({ layout: 'TWO_SPEAKER_SPLIT', framing: { shots, faces: [0.25, 0.75] } });
+    const ass = buildEditorCaptionAss(value);
+    expect(ass).toBe(renderReference(value));
+    expect(ass.split('\n').filter((line) => line.startsWith('Dialogue:')).every((line) => line.includes(',880,'))).toBe(true);
+  });
+
+  it('match the render for a crop box, a facecam split, top captions, stickers and no style', () => {
+    const top = { ...DEFAULT_EDITING_STYLE_SPEC, captions: { ...DEFAULT_EDITING_STYLE_SPEC.captions, position: 'TOP' as const } };
+    for (const value of [
+      input({ cropped: true, framing: null }),
+      input({ layout: 'SPLIT_FACECAM_BOTTOM', facecam: true, framing: null }),
+      input({ look: top }),
+      input({ stickers: true }),
+      input({ look: null }),
+    ]) {
+      expect(buildEditorCaptionAss(value)).toBe(renderReference(value));
+    }
+  });
+
+  it('place the stored captions when there are no timed words and no style', () => {
+    const stored = captionAss(cues, null, 'HIGH_ENERGY');
+    const value = input({ look: null, cues: null });
+    value.clip = { ...value.clip, assScript: stored };
+    expect(buildEditorCaptionAss(value)).toBe(placeCaptionsOutsideScene(stored, shots));
+  });
+});

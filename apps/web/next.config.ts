@@ -31,9 +31,12 @@ if (isDev) {
 
 // Keep in step with nginx/nginx.prod.conf. Next.js inlines its bootstrap scripts, so script-src needs
 // 'unsafe-inline' (nonces are not used); dev mode also needs 'unsafe-eval' for fast refresh.
+// 'wasm-unsafe-eval' lets the editor compile the caption renderer (libass as WebAssembly), which runs in
+// a worker loaded from this origin; it does not allow eval() of JavaScript.
 const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ''}`,
+  "worker-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: https:${isDev ? ' http://localhost:* http://127.0.0.1:*' : ''}`,
   `media-src 'self' blob: https:${isDev ? ' http://localhost:* http://127.0.0.1:*' : ''}`,

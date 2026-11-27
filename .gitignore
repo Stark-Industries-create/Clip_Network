@@ -24,3 +24,7 @@ backups/
 # TypeScript incremental build caches.
 *.tsbuildinfo
 apps/api/bench/
+
+# Copied in at build time: the libass WebAssembly build and the caption fonts.
+apps/web/public/caption-renderer/
+apps/web/public/caption-fonts/

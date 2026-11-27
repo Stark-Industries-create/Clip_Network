@@ -1,7 +1,8 @@
-# Third-party media in the worker image
+# Third-party media and libraries
 
 The worker image (`Dockerfile.api`, `inference` stage) downloads these files at build time, checks each
-against a pinned SHA-256, and uses them in rendered clips. Nothing else here is third-party media.
+against a pinned SHA-256, and uses them in rendered clips. The web app's editor also serves a caption
+renderer and the caption fonts (below).
 
 ## Colour emoji: Twemoji
 
@@ -27,6 +28,25 @@ against a pinned SHA-256, and uses them in rendered clips. Nothing else here is 
   each pack's `License.txt`. No attribution required; credited here anyway.
 - Used for: the pop, boom and chime effects when the workspace has not uploaded its own. Whoosh, riser and
   glitch stay synthesized by FFmpeg (the packs have no good match).
+
+## Caption renderer in the web app: JASSUB and libass
+
+- Source: the npm package `jassub`, version 2.5.37 (pinned in `apps/web/package.json`), from
+  https://github.com/ThaUnknown/jassub. Its WebAssembly files are copied into `/caption-renderer` on the
+  web app's own origin at build time.
+- What it contains: libass (ISC) compiled to WebAssembly with its libraries, under the package's declared
+  licences: MIT, ISC, LGPL-2.1-or-later (FriBidi), FTL or GPL-2.0-or-later (FreeType), Zlib, BSL-1.0 and
+  NTP. The LGPL part is served unmodified as a separate file the browser loads, so it can be replaced.
+- Used for: drawing the clip's captions in the editor's preview with the same engine FFmpeg uses for the
+  export.
+
+## Caption fonts in the web app: DejaVu and Noto
+
+- Source: Debian bookworm packages `fonts-dejavu-core` and `fonts-noto-core`, the same files the worker
+  renders with, copied into `/caption-fonts` by `Dockerfile.web`.
+- Licences: DejaVu fonts licence (Bitstream Vera derivative, free to redistribute); Noto under the SIL Open
+  Font License 1.1.
+- Used for: the editor's caption preview, so it uses the very same font files as the export.
 
 ## Not bundled
 

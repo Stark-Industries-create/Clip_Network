@@ -5,6 +5,7 @@ import { requireAuth, requirePermission } from '../../auth.js';
 import { getS3StorageConfig } from '../../integrations/storage.js';
 import type { LogAudit } from '../shared.js';
 import { cachedCutJson, editorMedia } from './editor-assets.js';
+import { editorCaptions } from './editor-captions.js';
 
 /** A draft is the editor's whole edit document; this keeps one from growing without bound. */
 const MAX_DRAFT_BYTES = 200_000;
@@ -72,6 +73,21 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
         media,
       },
     };
+  });
+
+  // The captions file the export burns in (ASS, clip seconds, 1080x1920), for the preview's libass renderer.
+  app.get('/api/v1/clips/:id/editor/captions', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { id } = request.params as { id: string };
+    const clip = await prisma.clipJob.findFirst({ where: { id, workspaceId: ctx.workspaceId } });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    try {
+      return { success: true, data: await editorCaptions(prisma, getS3StorageConfig(), clip) };
+    } catch (error) {
+      request.log.warn({ err: error }, 'Editor captions unavailable');
+      return reply.status(503).send({ success: false, error: 'The captions could not be prepared. Try again in a moment.' });
+    }
   });
 
   app.put('/api/v1/clips/:id/draft', async (request, reply) => {

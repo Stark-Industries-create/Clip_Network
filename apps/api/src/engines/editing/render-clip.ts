@@ -138,6 +138,42 @@ export function placeCaptionsAtSeam(ass: string) {
   }).join(NEWLINE);
 }
 
+/** How a clip's captions are drawn and where they sit: what the render decides from its style, layout and framing. */
+export interface CaptionScene {
+  look: EditingStyleSpec | null;
+  captionStyle: CaptionStyleId;
+  keywords: readonly string[];
+  /** Colour emoji are drawn as stickers beside the captions, so the caption text leaves them out. */
+  stickers: boolean;
+  /** The two-speaker split with both faces found: bottom captions sit on the seam. */
+  split: boolean;
+  /** The 16:9 scene is letterboxed in the wide shot: bottom captions move below it. */
+  letterboxed: boolean;
+  /** Speaker close-ups (clip seconds); a caption during one keeps the style's position. */
+  speakerShots: readonly { start: number; end: number }[];
+}
+
+/** Whether the frame is the two-speaker split, or a letterboxed wide shot (neither for a crop box or a facecam split). */
+export function captionFrame(clip: Pick<ClipJob, 'layout' | 'automationSourceKey'>,
+  framing: { cropped: boolean; facecam: boolean; speakerFaces: number }) {
+  const split = clip.layout === 'TWO_SPEAKER_SPLIT' && framing.speakerFaces === 2;
+  const letterboxed = !framing.cropped && !framing.facecam && !split &&
+    (clip.layout !== 'CENTER_CROP_9_16' || clip.automationSourceKey !== null);
+  return { split, letterboxed };
+}
+
+/** Moves bottom captions off the faces. Top and middle positions are a deliberate choice of the style and stay. */
+export function placeClipCaptions(ass: string, scene: Pick<CaptionScene, 'look' | 'split' | 'letterboxed' | 'speakerShots'>) {
+  const bottom = !scene.look || scene.look.captions.position === 'BOTTOM';
+  return scene.split && bottom ? placeCaptionsAtSeam(ass)
+    : scene.letterboxed && bottom ? placeCaptionsOutsideScene(ass, scene.speakerShots) : ass;
+}
+
+/** The captions file a render burns in for these cues (clip seconds), placed for the scene. */
+export function clipCaptionAss(cues: readonly TimedSpeechCue[], scene: CaptionScene) {
+  return placeClipCaptions(captionAss(cues, scene.look, scene.captionStyle, scene.keywords, scene.stickers), scene);
+}
+
 /** The framing script's answer; older builds printed only the shot list. */
 type FramingShot = { start: number; end: number; center: number; path?: [number, number][] };
 
@@ -390,7 +426,7 @@ function stickerTop(position: 'TOP' | 'MIDDLE' | 'BOTTOM') {
 }
 
 /** The emoji files available for stickers (`CLIP_EMOJI_DIR`), or null when colour emoji are not bundled. */
-async function stickerDirectory() {
+export async function stickerDirectory() {
   const dir = process.env['CLIP_EMOJI_DIR']?.trim();
   if (!dir) return null;
   try {
@@ -442,7 +478,7 @@ interface ProducedMedia {
 }
 
 /** The clip's crop box, when a person set one and it is still valid. */
-function cropOf(clip: Pick<ClipJob, 'cropJson'>): CropBox | null {
+export function cropOf(clip: Pick<ClipJob, 'cropJson'>): CropBox | null {
   if (!clip.cropJson) return null;
   const parsed = CropBoxSchema.safeParse(JSON.parse(clip.cropJson));
   return parsed.success ? parsed.data : null;
@@ -554,18 +590,15 @@ export async function produceClipMedia(
   const captionModel = !overrides.userCaptions && clip.automationSourceKey &&
     (process.env['CLIP_FINAL_CAPTION_MODEL']?.trim() || process.env['YOUTUBE_WHISPER_MODEL']?.trim());
   const captionStyle = clip.captionStyle as CaptionStyleId;
-  // The wide shot letterboxes the 16:9 scene into the middle band, so captions move below it.
-  const split = twoSpeaker && speakerFaces.length === 2;
-  const letterboxed = !cropBox && !facecamCrop && !split && (clip.layout !== 'CENTER_CROP_9_16' || clip.automationSourceKey !== null);
-  // Only bottom captions move: top and middle positions are a deliberate choice of the style.
-  const bottom = !look || look.captions.position === 'BOTTOM';
-  const place = (ass: string) => (split && bottom ? placeCaptionsAtSeam(ass)
-    : letterboxed && bottom ? placeCaptionsOutsideScene(ass, speakerShots) : ass);
+  const { split, letterboxed } = captionFrame(clip, { cropped: cropBox !== null, facecam: facecamCrop !== undefined, speakerFaces: speakerFaces.length });
   // Colour emoji as stickers when the style asks for emoji and the worker has them; plain symbols otherwise.
   const emojiDir = look?.captions.enabled && look.captions.emoji ? await stickerDirectory() : null;
-  const captionsFor = (cues: readonly TimedSpeechCue[]) => captionAss(cues, look, captionStyle, keywords, emojiDir !== null);
+  // The editor builds its preview captions from the same scene (editor-captions.ts).
+  const scene: CaptionScene = { look, captionStyle, keywords, stickers: emojiDir !== null, split, letterboxed, speakerShots };
+  const place = (ass: string) => placeClipCaptions(ass, scene);
+  const captionsFor = (cues: readonly TimedSpeechCue[]) => clipCaptionAss(cues, scene);
   let captionUpdate: { assScript: string; transcript: string } | undefined = overrides.userCaptions
-    ? { assScript: place(captionsFor(overrides.userCaptions)), transcript: overrides.userCaptions.map(({ text }) => text).join(' ') }
+    ? { assScript: captionsFor(overrides.userCaptions), transcript: overrides.userCaptions.map(({ text }) => text).join(' ') }
     : undefined;
   let timedCues: TimedSpeechCue[] | undefined;
   const segment = { startSec: clip.startSec - offset, endSec: clip.endSec - offset };
@@ -588,7 +621,7 @@ export async function produceClipMedia(
     qualityIssue = reviewCaptionTiming(cues, clip.durationSec) ??
       (cues.some(cue => containsDevanagari(cue.text)) && await hasCaptionFont(DEVANAGARI_CAPTION_FONT, 'hi') === false
         ? `Devanagari captions need the ${DEVANAGARI_CAPTION_FONT} font (Debian fonts-noto-core).` : undefined);
-    captionUpdate = { assScript: place(captionsFor(cues)), transcript: cues.map(({ text }) => text).join(' ') };
+    captionUpdate = { assScript: captionsFor(cues), transcript: cues.map(({ text }) => text).join(' ') };
     // Brand and campaign checks run in the campaign engine on `clip.ready`, against the new transcript.
     step('transcribe');
     stage.message = DEFAULT_RENDER_FAILURE;
@@ -612,7 +645,7 @@ export async function produceClipMedia(
   if (cut) {
     speakerShots.splice(0, speakerShots.length, ...remapShots(speakerShots, parts, blendSec));
     const spoken = timedCues ?? overrides.userCaptions;
-    if (spoken && captionUpdate) captionUpdate = { ...captionUpdate, assScript: place(captionsFor(onTimeline(spoken))) };
+    if (spoken && captionUpdate) captionUpdate = { ...captionUpdate, assScript: captionsFor(onTimeline(spoken)) };
   }
   const plainCues = alignTranscriptToSpeechWindows(clip.transcript, [{ startSec: 0, endSec: finalDuration }]);
   const sentences = timedCues ?? overrides.userCaptions ? onTimeline((timedCues ?? overrides.userCaptions)!) : spreadSentences(clip.transcript, finalDuration);
@@ -673,7 +706,7 @@ export async function produceClipMedia(
     outputMp4Path: output,
     segments: parts.map((part) => ({ startSec: segment.startSec + part.startSec, endSec: segment.startSec + part.endSec })),
     cues: plainCues,
-    assScript: captionUpdate?.assScript ?? place(look ? captionsFor(plainCues) : clip.assScript),
+    assScript: captionUpdate?.assScript ?? (look ? captionsFor(plainCues) : place(clip.assScript)),
     layout: (cropBox ? 'CENTER_CROP_9_16' : clip.layout) as LayoutMode,
     captionStyle: clip.captionStyle as CaptionStyleId,
     enableSfx: look ? clip.enableSfx && look.audio.sfx !== 'OFF' : clip.enableSfx,

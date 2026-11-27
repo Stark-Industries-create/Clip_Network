@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { buildServer } from '../server.js';
+import { DEFAULT_EDITING_STYLE_SPEC } from '@clip-network/shared';
 import { readPeaks } from '../engines/editing/editor-assets.js';
 
 describe('Clip editor data and drafts', () => {
@@ -100,6 +101,18 @@ describe('Clip editor data and drafts', () => {
     expect((await app.inject({ method: 'GET', url: `/api/v1/clips/${clipId}/editor`, headers })).statusCode).toBe(200);
     expect((await app.inject({ method: 'PUT', url: `/api/v1/clips/${clipId}/draft`, headers,
       payload: { baseVersion: 1, spec: {} } })).statusCode).toBe(403);
+  });
+
+  it('returns the captions file the export would burn in, in clip time', async () => {
+    await prisma.clipJob.update({ where: { id: clipId }, data: { styleJson: JSON.stringify(DEFAULT_EDITING_STYLE_SPEC) } });
+    const res = await app.inject({ method: 'GET', url: `/api/v1/clips/${clipId}/editor/captions`, headers: owner });
+    expect(res.statusCode).toBe(200);
+    const { ass, exact, notes } = res.json().data as { ass: string; exact: boolean; notes: string[] };
+    expect(ass).toContain('PlayResY: 1920');
+    expect(ass).toMatch(/^Dialogue: \d+,0:00:00\./m);
+    expect(typeof exact).toBe('boolean');
+    expect(Array.isArray(notes)).toBe(true);
+    expect((await app.inject({ method: 'GET', url: `/api/v1/clips/${clipId}/editor/captions` })).statusCode).toBe(401);
   });
 
   it('turns FFmpeg peak levels into 0-1 waveform bars', () => {

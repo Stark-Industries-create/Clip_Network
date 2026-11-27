@@ -90,8 +90,11 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 
 ## Current state (update this section when you stop)
 
-- **Last updated:** 2026-11-26.
-- **Phase 6, home page (2026-11-27, latest):** the hero's drawn mock-up is replaced by a real clip made by our
+- **Last updated:** 2026-11-27.
+- **M9.3 editor caption preview (2026-11-27, latest):** captions in `/clips/[id]/edit` are drawn by libass in the
+  browser (JASSUB) from the export's own ASS (`GET /clips/:id/editor/captions`); on the Lacy test clip the ASS is
+  identical to the exported version's and the preview matched the export frames by eye. Details in M9 below.
+- **Phase 6, home page (2026-11-27):** the hero's drawn mock-up is replaced by a real clip made by our
   own engine (`components/home/HeroClip.tsx`): a NASA Voyager 1 mission update (public domain; the page says
   NASA does not endorse Clip Network), High energy style with emoji, punchy sound and the progress bar,
   "Follow the speaker" layout, 12 s, 720p, 1.5 MB, in a phone frame, muted and looping with a sound toggle; with
@@ -951,7 +954,25 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       Seen in the browser on a Lacy clip: the first open made the editor media in about 15-20 s; the proxy played,
       framed on the speaker; 61 timed words; filmstrip, waveform and word track drawn. No editing tools yet, and the
       page says so (exports still go through "Make new version").
-- [ ] M9.3 Live preview (JASSUB spike first: CSP, worker, fonts)
+- [x] M9.3 Live preview, captions (2026-11-27). The preview draws the clip's captions with libass compiled to
+      WebAssembly (JASSUB 2.5.37, pinned; `components/editor/CaptionLayer.tsx`), from the same ASS file the export
+      burns in, synced to clip time. `GET /clips/:id/editor/captions` (`engines/editing/editor-captions.ts`) builds it
+      with the render's own functions: `produceClipMedia`'s caption decisions moved into `captionFrame`,
+      `placeClipCaptions` and `clipCaptionAss` in `render-clip.ts`, used by both. It returns `exact: false` and plain
+      notes when the export decides something only while rendering (facecam found, framing or word timings not yet
+      cached), and notes that emoji stickers and pause removal are export-only. The worker and wasm are served from
+      the app's origin (`/caption-renderer`, copied at build by `scripts/copy-caption-renderer.mjs`); the fonts are
+      the worker's own Debian files (`/caption-fonts`, copied by a `Dockerfile.web` stage). CSP gains
+      `'wasm-unsafe-eval'` and `worker-src 'self'` (next.config.ts and nginx). Fallback without WebAssembly or
+      workers: a plain caption line labelled "Approximate preview". Tests: `editor-captions.test.ts` (4, against
+      the render's earlier inline decisions) and one route test; 280 API tests pass.
+      **Seen on the Lacy test clip (local stack):** the endpoint's ASS is identical to the one stored with the
+      exported version; at 4.0 s (close-up) and 12.0 s (wide shot) the preview shows the same text, line breaks,
+      font and position as the export frame; no console or CSP errors. **Not checked:** a pixel diff (the preview
+      draws at display size, so it was compared by eye); JASSUB's libass is newer than Debian's 0.17.1, so tiny
+      glyph differences are possible. Not in this step: stickers, overlays and the progress bar as DOM layers,
+      skipping cuts, colour looks, and the blurred fill behind the wide shot (the preview shows black).
+- [ ] M9.3 rest: stickers, text overlays, progress bar, cut skipping and colour in the preview
 - [ ] M9.2 Transcript editing
 - [ ] M9.4 Tool rail
 - [ ] M9.5 Timeline
