@@ -438,6 +438,16 @@ export default function EditingStylesPage() {
                       <Switch checked={draft.spec.templates?.lowerThird ?? false}
                         onCheckedChange={(v) => setSpec('templates', { ...NO_TEMPLATES, ...draft.spec.templates, lowerThird: v })} />
                     </Row>
+                    <Row label="Progress bar" help="A thin bar in the highlight colour that fills as the clip plays.">
+                      <select aria-label="Progress bar" value={draft.spec.templates?.progressBar ?? ''}
+                        onChange={(e) => setSpec('templates', { ...NO_TEMPLATES, ...draft.spec.templates,
+                          progressBar: e.target.value === 'TOP' || e.target.value === 'BOTTOM' ? e.target.value : null })}
+                        className="h-8 rounded-md border border-border bg-background px-2 text-xs">
+                        <option value="">None</option>
+                        <option value="TOP">At the top</option>
+                        <option value="BOTTOM">At the bottom</option>
+                      </select>
+                    </Row>
                     <div className="space-y-1">
                       <Label htmlFor="end-card">Closing card (leave empty for none)</Label>
                       <Input id="end-card" maxLength={60} placeholder="Follow for more" value={draft.spec.templates?.endCard ?? ''}

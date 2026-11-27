@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
-  alignTranscriptToSpeechWindows, buildAutoSfxCuesForCuts, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
-  containsDevanagari, DEVANAGARI_CAPTION_FONT, punchInFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
+  alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
+  containsDevanagari, DEVANAGARI_CAPTION_FONT, planSoundDesign, punchInFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, editedDuration, mapTime, partOffsets, remapCues, remapShots, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
   type SfxCue, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
@@ -359,13 +359,29 @@ export function captionAss(cues: readonly TimedSpeechCue[], look: EditingStyleSp
   return look ? buildStyledAss(cues, look.captions, { keywords }) : buildWordSyncedAss(cues, captionStyle);
 }
 
-/** Sound effects for a style: none, the clip's own cues made quieter, or the clip's cues as they are. */
-function styledSfxCues(clip: ClipJob, spec: EditingStyleSpec): SfxCue[] {
+/**
+ * Sound effects for a style, planned from the finished clip's speech (`planSoundDesign`): none, a few
+ * quieter ones (SUBTLE) or the full set (PUNCHY). The loud moment the analysis found for an automatic clip
+ * (stored as its first cue) becomes a boom; everything is on the finished timeline (after pause removal).
+ */
+function styledSfxCues(clip: ClipJob, spec: EditingStyleSpec, timeline: {
+  sentences: readonly TimedSpeechCue[]; durationSec: number; keywords: readonly string[]; punchIns: readonly number[];
+  onTimeline: (t: number) => number | null;
+}): SfxCue[] {
   if (spec.audio.sfx === 'OFF') return [];
-  const cues: SfxCue[] = clip.automationSourceKey ? JSON.parse(clip.sfxCuesJson) as SfxCue[] : buildAutoSfxCuesForCuts([clip.durationSec]);
+  const loudMoments = clip.automationSourceKey
+    ? (JSON.parse(clip.sfxCuesJson) as SfxCue[]).flatMap((cue) => {
+      const at = timeline.onTimeline(cue.atSec);
+      return at === null ? [] : [at];
+    })
+    : [];
+  const planned = planSoundDesign({
+    cues: timeline.sentences, durationSec: timeline.durationSec, keywords: timeline.keywords, loudMoments,
+    punchIns: timeline.punchIns, profile: spec.audio.sfx,
+  });
   return spec.audio.sfx === 'SUBTLE'
-    ? cues.map((cue) => ({ ...cue, gainDb: (cue.gainDb ?? SFX_PRESETS[cue.preset].defaultGainDb) - 6 }))
-    : cues;
+    ? planned.map((cue) => ({ ...cue, gainDb: (cue.gainDb ?? SFX_PRESETS[cue.preset].defaultGainDb) - 6 }))
+    : planned;
 }
 
 interface ProducedMedia {
@@ -558,12 +574,18 @@ export async function produceClipMedia(
   const sentences = timedCues ?? overrides.userCaptions ? onTimeline((timedCues ?? overrides.userCaptions)!) : spreadSentences(clip.transcript, finalDuration);
   // Zooms follow sentence timings: timed speech, typed captions, or estimates from the transcript.
   const punchIns = look ? choosePunchIns(sentences, finalDuration, look.motion, keywords) : [];
-  let sfxCues: SfxCue[] | undefined = look ? styledSfxCues(clip, look) : clip.automationSourceKey ? JSON.parse(clip.sfxCuesJson) as SfxCue[] : undefined;
+  // A style plans its effects on the finished timeline; without one, the clip's own cues are moved onto it.
+  let sfxCues: SfxCue[] | undefined = look ? styledSfxCues(clip, look, {
+    sentences, durationSec: finalDuration, keywords, punchIns: punchIns.map((p) => p.startSec),
+    onTimeline: (t) => (cut ? mapTime(t, parts, blendSec) : t),
+  }) : clip.automationSourceKey ? JSON.parse(clip.sfxCuesJson) as SfxCue[] : undefined;
   if (cut && sfxCues) {
-    sfxCues = sfxCues.flatMap((cue) => {
-      const at = mapTime(cue.atSec, parts, blendSec);
-      return at === null ? [] : [{ ...cue, atSec: at }];
-    });
+    if (!look) {
+      sfxCues = sfxCues.flatMap((cue) => {
+        const at = mapTime(cue.atSec, parts, blendSec);
+        return at === null ? [] : [{ ...cue, atSec: at }];
+      });
+    }
     // A soft whoosh under each visible transition.
     if (transitionKind !== 'CUT' && look?.audio.sfx !== 'OFF') {
       for (const offset of partOffsets(parts, blendSec).slice(1)) sfxCues.push({ preset: 'WHOOSH', atSec: Math.max(0, offset - 0.05), gainDb: -18 });
@@ -611,6 +633,8 @@ export async function produceClipMedia(
     sfxSamples: library.sfxSamples,
     brolls,
     overlayAssFile: templateFile,
+    progressBar: look?.templates?.progressBar
+      ? { position: look.templates.progressBar, color: look.captions.highlightColor, durationSec: finalDuration } : null,
   });
 
   step('render');
@@ -634,6 +658,7 @@ export async function produceClipMedia(
   step('upload');
   console.info(JSON.stringify({
     level: 'info', event: 'RENDER_STEPS', clipId: clip.id, durationSec: clip.durationSec, ms: timings, sectionCache, reused,
+    sfx: (sfxCues ?? []).map((cue) => `${cue.preset}@${cue.atSec}`),
   }));
   let footageLogos: SeenLogo[] | null = null;
   try {

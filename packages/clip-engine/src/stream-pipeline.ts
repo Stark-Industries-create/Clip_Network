@@ -39,6 +39,25 @@ export interface RenderVerticalClipOptions {
   brolls?: readonly { file: string; atSec: number; durationSec: number }[] | undefined;
   /** An extra ASS file in the output folder (template graphics), drawn above the captions. */
   overlayAssFile?: string | null | undefined;
+  /** A bar that fills from left to right over the finished clip, drawn on top of everything. */
+  progressBar?: { position: 'TOP' | 'BOTTOM'; color: string; durationSec: number } | null | undefined;
+}
+
+/** Bar height in pixels on the 1080x1920 frame. */
+const PROGRESS_BAR_PX = 12;
+
+/**
+ * A filled bar sliding in from the left as the clip plays. `overlay` evaluates its position every frame;
+ * `drawbox` on FFmpeg 5.1 (the production image) does not re-evaluate its width, so it cannot grow.
+ */
+export function progressBarFilterParts(input: string, output: string, bar: { position: 'TOP' | 'BOTTOM'; color: string; durationSec: number }) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(bar.color)) throw new Error('Progress bar colour must be #RRGGBB');
+  const seconds = Math.max(0.1, bar.durationSec).toFixed(3);
+  const y = bar.position === 'TOP' ? 0 : 1920 - PROGRESS_BAR_PX;
+  return [
+    `color=c=0x${bar.color.slice(1)}:s=1080x${PROGRESS_BAR_PX}:r=30,format=yuva420p,colorchannelmixer=aa=0.95[pbar]`,
+    `[${input}][pbar]overlay=x=-W+W*t/${seconds}:y=${y}:shortest=1[${output}]`,
+  ];
 }
 
 /** Files referenced inside the filter graph must be plain names in the output folder. */
@@ -159,7 +178,9 @@ export async function renderVerticalShortWithSfx(
   });
   const overlay = opts.overlayAssFile ? `,ass='${safeFile(opts.overlayAssFile)}'` : '';
   // Colour and zoom change the picture only: captions are drawn afterwards, so they stay sharp and in place.
-  filterParts.push(`[${framed}]fps=30${opts.videoFilter ? `,${opts.videoFilter},setsar=1` : ''},ass='${escapedAss}'${overlay}[vout]`);
+  const captioned = opts.progressBar ? 'vcaptioned' : 'vout';
+  filterParts.push(`[${framed}]fps=30${opts.videoFilter ? `,${opts.videoFilter},setsar=1` : ''},ass='${escapedAss}'${overlay}[${captioned}]`);
+  if (opts.progressBar) filterParts.push(...progressBarFilterParts(captioned, 'vout', opts.progressBar));
   if (opts.voiceFilter) filterParts.push(`[ac]${opts.voiceFilter}[avoice]`);
   let voice = opts.voiceFilter ? 'avoice' : 'ac';
   if (opts.music) {

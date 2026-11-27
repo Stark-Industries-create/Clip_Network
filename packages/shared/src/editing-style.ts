@@ -142,6 +142,8 @@ export const TemplateLookSchema = z.object({
   lowerThird: z.boolean(),
   /** A closing card with this text (for example "Follow for more"); null for none. */
   endCard: z.string().trim().min(1).max(60).nullable(),
+  /** A thin bar in the caption highlight colour that fills as the clip plays; absent or null for none. */
+  progressBar: z.enum(['TOP', 'BOTTOM']).nullable().optional(),
 }).strict();
 export type TemplateLook = z.infer<typeof TemplateLookSchema>;
 export const NO_TEMPLATES: TemplateLook = { hookTitle: false, lowerThird: false, endCard: null };

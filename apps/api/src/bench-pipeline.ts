@@ -49,15 +49,28 @@ if (argv[0] === '--render') {
   }
   const prisma = new PrismaClient();
   let failed = false;
-  for (const id of argv.slice(1)) {
-    const clip = await prisma.clipJob.findUnique({ where: { id } });
-    if (!clip) { console.error(`No clip ${id}`); failed = true; continue; }
+  // `--style <file>`: render with this style (EditingStyleSpec JSON) instead of the clip's own; the clip is not changed.
+  const styleAt = argv.indexOf('--style');
+  const styleJson = styleAt > 0 ? (await import('node:fs')).readFileSync(argv[styleAt + 1]!, 'utf8') : null;
+  const ids = argv.slice(1).filter((arg, i) => arg !== '--style' && argv[i] !== '--style');
+  let keep = '';
+  if (argv.includes('--keep')) keep = (await import('node:path')).resolve('bench-render-output');
+  for (const id of ids.filter((arg) => arg !== '--keep')) {
+    const found = await prisma.clipJob.findUnique({ where: { id } });
+    if (!found) { console.error(`No clip ${id}`); failed = true; continue; }
+    const clip = styleJson ? { ...found, editingStyleId: 'bench', styleJson } : found;
     const directory = await mkdtemp(join(tmpdir(), 'bench-render-'));
     const started = Date.now();
     const stage = { message: '' };
     try {
       const media = await produceClipMedia(prisma, clip, renderStorage, directory, stage);
       console.log(`Rendered ${id}: ${Math.round((Date.now() - started) / 100) / 10} s for a ${media.durationSec} s clip`);
+      // `--keep`: copy the finished MP4 to ./bench-render-output/<clip id>.mp4 to look at and listen to.
+      if (keep) {
+        const { copyFile, mkdir: makeDir } = await import('node:fs/promises');
+        await makeDir(keep, { recursive: true });
+        await copyFile(join(directory, 'output.mp4'), join(keep, `${id}.mp4`));
+      }
     } catch (error) {
       failed = true;
       console.error(`Render of ${id} failed (${stage.message}):`, error instanceof Error ? error.message : error);

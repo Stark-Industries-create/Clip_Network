@@ -91,7 +91,29 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-26.
-- **Phase 4, clip quality (2026-11-26, latest):** `engines/editing/clip-context.ts`.
+- **Phase 5, part 1: sound design and progress bar (2026-11-27, latest):**
+  - **Sound design** (`planSoundDesign`, `packages/clip-engine/src/sfx-engine.ts`): styled clips now plan their
+    effects from the finished clip's speech instead of a fixed pop and a boom at 78 % of the clip (which could
+    land on a word): a pop before the first word, a boom on the loud moment the analysis found, a whoosh into
+    each zoom, a chime after a sentence ending on a number or key word, a quiet riser into a closing line after
+    a pause. Pops, booms and chimes go only in pauses; whooshes go under speech at -22 dB when there is no
+    pause (fast talkers); effects are 3 s apart, at most 5 (Punchy) or 2 of the strongest kinds (Subtle).
+    Planned effects are logged with `RENDER_STEPS` (`sfx`). The effects themselves are still the built-in
+    synthesized ones (or the workspace's recorded ones from the media library).
+  - **Progress bar** (style `templates.progressBar`: top or bottom, in the caption highlight colour; style
+    editor > Graphics). Drawn with `overlay` sliding a bar in (`progressBarFilterParts`): `drawbox` on FFmpeg
+    5.1 does not re-evaluate its width per frame, so the bar stayed full (checked in the worker image).
+  - `bench-pipeline.js --render <id> --style <spec.json> --keep` renders with another style and keeps the MP4.
+  - Tests: `sound-and-overlays.test.ts` (7, including a real FFmpeg render of the bar); 263 API tests pass.
+  - **Seen on real footage:** Lacy's 30.5 s clip rendered with High energy plus Punchy sound and a bottom bar:
+    the bar covered 23 % at 7 s and 75 % at 23 s (expected 23 % and 75 %); the first plan gave only a pop
+    (Lacy barely pauses), after the change two whooshes into the two zooms. The style editor shows the new
+    control. Not judged by ear: how the effects sound (no listening here).
+  - **Not done yet in Phase 5:** speaker roles and camera switching with reaction shots (no two-person
+    recording in the local data to test against), colour emoji stickers and a bundled music and effects pack
+    (both need third-party files downloaded: Twemoji is CC-BY 4.0, Kenney and OpenGameArt packs are CC0),
+    keyword pop-up text, and plain-language style changes for graphics.
+- **Phase 4, clip quality (2026-11-26):** `engines/editing/clip-context.ts`.
   - **Context-safe cuts** (`extendForContext`): a moment that opens mid-thought (connectives and pronouns
     pointing back) or on an answer whose question was cut reaches back to its setup (whole sentences, at most
     20 s, never across a pause of 1.5 s or into a neighbouring clip); one that ends mid-sentence or on a

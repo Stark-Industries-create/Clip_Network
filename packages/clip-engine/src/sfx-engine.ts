@@ -125,6 +125,82 @@ export function buildSfxMixFilterGraph(params: {
   return { filterParts, outputLabel: outLabel, appliedCueCount: valid.length };
 }
 
+export interface SoundDesignInput {
+  /** Spoken lines on the finished timeline. */
+  cues: readonly { startSec: number; endSec: number; text: string }[];
+  durationSec: number;
+  /** Words worth a chime when a sentence ends on them (the creator's topics); numbers always count. */
+  keywords?: readonly string[];
+  /** Loud moments found in the recording (shouts, impacts), on the finished timeline. */
+  loudMoments?: readonly number[];
+  /** Where zoom punch-ins start. */
+  punchIns?: readonly number[];
+  /** PUNCHY: up to five effects; SUBTLE: up to two, the strongest kinds only. */
+  profile: 'SUBTLE' | 'PUNCHY';
+}
+
+/** At least this much silence around an effect, so it never lands on a word. */
+const SFX_CLEARANCE_SEC = 0.05;
+/** Effects closer than this crowd each other. */
+const SFX_SPACING_SEC = 3;
+
+/**
+ * Sound design for a clip from its speech and its moments, never on top of a word: a pop before the first
+ * word, a boom on loud moments, a whoosh into each zoom (quieter under speech when there is no pause), a
+ * chime after a sentence that ends on a number or
+ * key word, and a riser into the closing line. Effects need a pause long enough to hold them (the riser
+ * excepted: it fades in under the line before the last one, quietly), keep three seconds apart, and are
+ * capped per clip; the strongest kinds win.
+ */
+export function planSoundDesign(input: SoundDesignInput): SfxCue[] {
+  const cues = [...input.cues].sort((a, b) => a.startSec - b.startSec);
+  const quiet = (from: number, length: number) => from >= 0 && from + length <= input.durationSec &&
+    !cues.some((cue) => cue.startSec < from + length + SFX_CLEARANCE_SEC && cue.endSec > from - SFX_CLEARANCE_SEC);
+  const candidates: { cue: SfxCue; priority: number }[] = [];
+  const add = (preset: SfxPresetId, atSec: number, priority: number, gainDb?: number) => {
+    const at = Math.round(atSec * 100) / 100;
+    if (quiet(at, SFX_PRESETS[preset].durationSec)) candidates.push({ cue: { preset, atSec: at, ...(gainDb !== undefined ? { gainDb } : {}) }, priority });
+  };
+  // Loud moments land hardest.
+  for (const t of input.loudMoments ?? []) add('BOOM', t, 1);
+  // Into each zoom: the whoosh ends as the zoom starts. A soft airy sound, so with no pause to hold it,
+  // it still plays, quieter, under the words (fast talkers rarely leave a gap before an emphatic line).
+  for (const t of input.punchIns ?? []) {
+    const at = Math.max(0, t - SFX_PRESETS.WHOOSH.durationSec - SFX_CLEARANCE_SEC);
+    if (quiet(at, SFX_PRESETS.WHOOSH.durationSec)) add('WHOOSH', at, 2, -16);
+    else candidates.push({ cue: { preset: 'WHOOSH', atSec: Math.round(at * 100) / 100, gainDb: -22 }, priority: 2 });
+  }
+  // Opening: a short pop just before the first word (or at the start when speech starts at once).
+  const first = cues[0];
+  add('POP', first ? Math.max(0.05, first.startSec - SFX_PRESETS.POP.durationSec - 0.1) : 0.05, 3, -15);
+  // A chime after a sentence that ends on a number or key word.
+  const keys = (input.keywords ?? []).map((k) => k.toLowerCase());
+  for (const cue of cues) {
+    const words = cue.text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+    const last = words.at(-1) ?? '';
+    if (/[.!]["')\]]?$/.test(cue.text.trim()) && (/\d/.test(last) || keys.includes(last))) add('CHIME', cue.endSec + 0.08, 4);
+  }
+  // A riser into the closing line, when that line follows a pause.
+  if (input.profile === 'PUNCHY' && cues.length >= 3 && input.durationSec >= 12) {
+    const closing = cues.at(-1)!;
+    const before = cues.at(-2)!;
+    const riser = SFX_PRESETS.RISER.durationSec;
+    if (closing.startSec - before.endSec >= 0.3 && closing.startSec - riser >= 0) {
+      candidates.push({ cue: { preset: 'RISER', atSec: Math.round((closing.startSec - riser - 0.03) * 100) / 100, gainDb: -20 }, priority: 5 });
+    }
+  }
+  const cap = input.profile === 'PUNCHY' ? 5 : 2;
+  const allowed = input.profile === 'PUNCHY' ? null : new Set<SfxPresetId>(['BOOM', 'POP', 'WHOOSH']);
+  const kept: SfxCue[] = [];
+  for (const { cue } of candidates.sort((a, b) => a.priority - b.priority || a.cue.atSec - b.cue.atSec)) {
+    if (kept.length >= cap) break;
+    if (allowed && !allowed.has(cue.preset)) continue;
+    if (kept.some((other) => Math.abs(other.atSec - cue.atSec) < SFX_SPACING_SEC)) continue;
+    kept.push(cue);
+  }
+  return kept.sort((a, b) => a.atSec - b.atSec);
+}
+
 export function buildAutoSfxCuesForCuts(segmentDurationsSec: readonly number[]): SfxCue[] {
   const cues: SfxCue[] = [{ preset: 'POP', atSec: 0.1 }];
   let cursor = 0;

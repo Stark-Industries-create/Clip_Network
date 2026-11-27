@@ -14,7 +14,7 @@ export type Transition = (typeof TRANSITIONS)[number];
 export const TRANSITION_LABELS: Record<Transition, string> = {
   CUT: 'Straight cut', FADE: 'Cross-fade', FADE_BLACK: 'Dip to black', FLASH: 'Flash', SLIDE: 'Slide', ZOOM: 'Zoom',
 };
-export interface TemplateLook { hookTitle: boolean; lowerThird: boolean; endCard: string | null }
+export interface TemplateLook { hookTitle: boolean; lowerThird: boolean; endCard: string | null; progressBar?: 'TOP' | 'BOTTOM' | null }
 export const NO_TEMPLATES: TemplateLook = { hookTitle: false, lowerThird: false, endCard: null };
 export const LUT_LABELS: Record<LutId, string> = {
   TEAL_ORANGE: 'Teal and orange',
