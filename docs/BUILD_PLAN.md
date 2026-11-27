@@ -112,8 +112,13 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
   - Tests: `clip-context.test.ts` (9); 256 API tests pass. On Lacy's 20.8-minute recording (rule picks) the same
     9 moments came out; 2 now carry a weak Flow grade with the reason (one opens with "Because…" right after
     the clip before it, which it may not reach into). The extension matters most for model picks, which are
-    bare line ranges; not run here (no ranking model locally). **Not seen in the browser:** the new grades.
-    The e2e workspace has used its analysis hours this month, so the recording queued to show them was held.
+    bare line ranges; not run here (no ranking model locally). **Seen in the browser (2026-11-27):** the e2e
+    workspace's used analysis hours were reset to 0 for the test (plan unchanged), "STREAMER OF THE YEAR" was
+    queued and made 3 clips in 3 minutes; the clip list shows "A+ Flow" on each, and its hover card reads
+    "Makes sense without the rest of the recording. It opens with its own setup and ends on a finished
+    thought."; no console errors. Only Flow shows (no ranking model locally). Found on the way: after Docker
+    restarted overnight, the e2e MinIO container stayed stopped (exit 255) while the rest came back, and every
+    analysis failed with "fetch failed" until it was started again.
 - **Clip settings while the first broadcast is scanned (2026-11-26):** after a channel link is pasted
   on the dashboard (`QuickStart`), the scan of its newest broadcast runs in the background and a panel
   (`components/CreatorSetupPanel.tsx`) shows its progress ("Finding the best moments ... 42%", "Making clips:
