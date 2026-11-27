@@ -368,6 +368,18 @@ export function reviewCaptionTiming(cues: readonly { startSec: number; endSec: n
 export interface RenderOverrides {
   /** Captions typed by a person, timed from the start of the clip; they replace generated captions. */
   userCaptions?: TimedSpeechCue[];
+  /**
+   * Make one frame instead of the video: the picture at `atSec` (clip seconds on the uncut clip) as a JPEG
+   * named `file` in the work folder. Nothing is stored; the result's objectKey is empty.
+   */
+  still?: { atSec: number; file: string };
+  /** The clip's cached section already on this machine (where it starts in the recording), used instead of downloading it. */
+  section?: { path: string; startSec: number };
+}
+
+/** The asked-for moment falls in a pause the export removes, so the finished clip has no such frame. */
+export class FrameCutError extends Error {
+  constructor() { super('That moment is cut from the export'); }
 }
 
 export interface RenderStage { message: string }
@@ -514,7 +526,11 @@ export async function produceClipMedia(
   // Where source.mp4 starts in the recording: a cached section may start earlier than this clip's own.
   let offset = clip.sourceOffsetSec;
   let sectionCache: 'HIT' | 'MISS' | null = null;
-  if (clip.sourceSectionUrl) {
+  if (clip.sourceSectionUrl && overrides.section) {
+    await copyFile(overrides.section.path, source);
+    offset = overrides.section.startSec;
+    sectionCache = 'HIT';
+  } else if (clip.sourceSectionUrl) {
     stage.message = 'Could not download this section of the recording. Check that it is still available.';
     const section = await fetchSection(storage, clip.sourceSectionUrl, clip.sourceOffsetSec, clip.endSec + 1, directory);
     offset = section.startSec;
@@ -647,6 +663,8 @@ export async function produceClipMedia(
     const spoken = timedCues ?? overrides.userCaptions;
     if (spoken && captionUpdate) captionUpdate = { ...captionUpdate, assScript: captionsFor(onTimeline(spoken)) };
   }
+  const stillAt = overrides.still ? (cut ? mapTime(overrides.still.atSec, parts, blendSec) : overrides.still.atSec) : null;
+  if (overrides.still && stillAt === null) throw new FrameCutError();
   const plainCues = alignTranscriptToSpeechWindows(clip.transcript, [{ startSec: 0, endSec: finalDuration }]);
   const sentences = timedCues ?? overrides.userCaptions ? onTimeline((timedCues ?? overrides.userCaptions)!) : spreadSentences(clip.transcript, finalDuration);
   // Zooms follow sentence timings: timed speech, typed captions, or estimates from the transcript.
@@ -725,7 +743,12 @@ export async function produceClipMedia(
     stickers,
     progressBar: look?.templates?.progressBar
       ? { position: look.templates.progressBar, color: look.captions.highlightColor, durationSec: finalDuration } : null,
+    ...(overrides.still && stillAt !== null ? { still: { atSec: stillAt, file: overrides.still.file } } : {}),
   });
+  if (overrides.still) {
+    step('render');
+    return { style, objectKey: '', thumbnailKey: null, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos: null, notes };
+  }
 
   step('render');
   stage.message = 'Rendered media failed playback checks. Review the source and retry.';

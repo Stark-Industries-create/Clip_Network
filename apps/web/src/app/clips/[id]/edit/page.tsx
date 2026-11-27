@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { CaptionLayer } from '@/components/editor/CaptionLayer';
+import { ExactFrame } from '@/components/editor/ExactFrame';
 
 interface Word { startSec: number; endSec: number; text: string }
 interface Cue { startSec: number; endSec: number; text: string; speaker?: string; words?: Word[] }
@@ -199,6 +200,8 @@ export default function ClipEditorPage() {
             )}
             {/* The fallback video is the current version, which already has its captions burnt in. */}
             {media && captions && <CaptionLayer ass={captions.ass} exact={captions.exact} time={time} cues={data.captions ?? []} />}
+            {/* Paused: the export's own frame at this moment, made on the server. */}
+            {media && <ExactFrame clipId={clip.id} token={token} time={time} playing={playing} />}
           </div>
           {media && captions?.notes.map((note) => <p key={note} className="max-w-sm text-center text-xs text-muted-foreground">{note}</p>)}
           {!media && fallbackUrl && <p className="text-xs text-muted-foreground">Showing the current version: the original recording is not available for this clip.</p>}

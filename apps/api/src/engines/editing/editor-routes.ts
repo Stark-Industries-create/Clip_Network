@@ -6,6 +6,7 @@ import { getS3StorageConfig } from '../../integrations/storage.js';
 import type { LogAudit } from '../shared.js';
 import { cachedCutJson, editorMedia } from './editor-assets.js';
 import { editorCaptions } from './editor-captions.js';
+import { readEditorFrame, requestEditorFrame } from './editor-frames.js';
 
 /** A draft is the editor's whole edit document; this keeps one from growing without bound. */
 const MAX_DRAFT_BYTES = 200_000;
@@ -87,6 +88,30 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
     } catch (error) {
       request.log.warn({ err: error }, 'Editor captions unavailable');
       return reply.status(503).send({ success: false, error: 'The captions could not be prepared. Try again in a moment.' });
+    }
+  });
+
+  // One frame made by the worker with the export's full pipeline, for the paused preview. 200 with the JPEG when
+  // it is ready, 202 while it is being made (ask again shortly), 422 when the export has no such frame.
+  app.get('/api/v1/clips/:id/editor/frame', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { id } = request.params as { id: string };
+    const atSec = Number((request.query as { t?: string }).t);
+    if (!Number.isFinite(atSec) || atSec < 0) return reply.status(400).send({ success: false, error: 'Give the time of the frame in seconds.' });
+    const clip = await prisma.clipJob.findFirst({ where: { id, workspaceId: ctx.workspaceId } });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    const storage = getS3StorageConfig();
+    if (!storage) return reply.status(503).send({ success: false, error: 'Exact frames need file storage, which is not set up.' });
+    const frame = await requestEditorFrame(prisma, clip, atSec);
+    if (frame.status === 'FAILED') return reply.status(422).send({ success: false, error: frame.errorMessage ?? 'The frame could not be made.' });
+    if (frame.status !== 'DONE' || !frame.objectKey) return reply.status(202).send({ success: true, data: { status: frame.status, atSec: frame.atSec } });
+    try {
+      const image = await readEditorFrame(storage, frame.objectKey);
+      return reply.header('Cache-Control', 'private, max-age=3600').header('X-Frame-Time', String(frame.atSec)).type('image/jpeg').send(image);
+    } catch (error) {
+      request.log.warn({ err: error }, 'Editor frame unreadable');
+      return reply.status(503).send({ success: false, error: 'The frame could not be loaded. Try again in a moment.' });
     }
   });
 

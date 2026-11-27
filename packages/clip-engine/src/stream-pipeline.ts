@@ -43,6 +43,12 @@ export interface RenderVerticalClipOptions {
   progressBar?: { position: 'TOP' | 'BOTTOM'; color: string; durationSec: number } | null | undefined;
   /** Images (files in the output folder) that pop up over the captions for a moment, such as colour emoji. */
   stickers?: readonly StickerOverlay[] | undefined;
+  /**
+   * Make one still frame instead of the video: the picture at `atSec` on the finished timeline, written as a
+   * JPEG to `file` (in the output folder). The filter graph is the video's own, so the frame is the export's
+   * picture before compression. Sound is built and discarded.
+   */
+  still?: { atSec: number; file: string } | undefined;
 }
 
 export interface StickerOverlay { file: string; atSec: number; durationSec: number; x: number; y: number; sizePx: number }
@@ -93,6 +99,39 @@ function safeFile(name: string) {
 
 const STEREO = 'aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo';
 
+/** A still is made from this much picture before its moment, so filters that need a run-up have one. */
+const STILL_RUN_UP_SEC = 1;
+
+/**
+ * The parts of the source a still at `atSec` (finished timeline) needs: parts that end before the run-up are
+ * left out, the first part kept starts at the run-up (with a transition, the whole part, as its join needs it),
+ * and the input is opened just before it. Times of the kept parts are relative to the opened input.
+ */
+export function stillSegments(all: ReadonlyArray<{ startSec: number; endSec: number }>, atSec: number, blendSec: number) {
+  const from = Math.max(0, atSec - STILL_RUN_UP_SEC);
+  let finished = 0;
+  let first = all.length - 1;
+  let startPtsSec = 0;
+  for (const [idx, seg] of all.entries()) {
+    const length = Math.max(0.1, seg.endSec - seg.startSec);
+    // With a transition the next part starts `blendSec` before this one ends.
+    if (finished + length + blendSec > from || idx === all.length - 1) {
+      first = idx;
+      startPtsSec = blendSec > 0 ? finished : Math.max(finished, from);
+      break;
+    }
+    finished += length - blendSec;
+  }
+  const kept = all.slice(first).map((seg) => ({ ...seg }));
+  kept[0]!.startSec = Math.min(kept[0]!.endSec - 0.05, kept[0]!.startSec + (startPtsSec - finished));
+  const inputSeekSec = Math.max(0, Math.min(...kept.map((seg) => seg.startSec)) - STILL_RUN_UP_SEC);
+  return {
+    segments: kept.map((seg) => ({ startSec: seg.startSec - inputSeekSec, endSec: seg.endSec - inputSeekSec })),
+    inputSeekSec,
+    startPtsSec,
+  };
+}
+
 export interface RenderedClipMetadata {
   outputMp4Path: string;
   durationSec: number;
@@ -118,19 +157,22 @@ export async function renderVerticalShortWithSfx(
   const escapedAss = path.basename(assPath);
   const filterParts: string[] = [];
   const concatInputs: string[] = [];
+  const blend = opts.transition && opts.segments.length > 1 && opts.transition.durationSec > 0 ? opts.transition : null;
+  const { segments, inputSeekSec, startPtsSec } = opts.still
+    ? stillSegments(opts.segments, opts.still.atSec, blend?.durationSec ?? 0)
+    : { segments: opts.segments, inputSeekSec: 0, startPtsSec: 0 };
 
   // Preserve a delayed audio track on the same timeline as the video and caption cues.
-  const audioSegments = opts.segments.map((_, idx) => `[audio${idx}]`).join('');
+  const audioSegments = segments.map((_, idx) => `[audio${idx}]`).join('');
   filterParts.push(
-    opts.segments.length === 1
+    segments.length === 1
       ? '[0:a]aresample=async=1:first_pts=0[audio0]'
-      : `[0:a]aresample=async=1:first_pts=0,asplit=${opts.segments.length}${audioSegments}`,
+      : `[0:a]aresample=async=1:first_pts=0,asplit=${segments.length}${audioSegments}`,
   );
-  const blend = opts.transition && opts.segments.length > 1 && opts.transition.durationSec > 0 ? opts.transition : null;
   // One video stream split per segment, like the audio, so each part can be trimmed on its own.
-  const videoSegments = opts.segments.map((_, idx) => `[vsrc${idx}]`).join('');
-  filterParts.push(opts.segments.length === 1 ? '[0:v]null[vsrc0]' : `[0:v]split=${opts.segments.length}${videoSegments}`);
-  opts.segments.forEach((seg, idx) => {
+  const videoSegments = segments.map((_, idx) => `[vsrc${idx}]`).join('');
+  filterParts.push(segments.length === 1 ? '[0:v]null[vsrc0]' : `[0:v]split=${segments.length}${videoSegments}`);
+  segments.forEach((seg, idx) => {
     // Short fades at each cut: a cut through room tone or a breath otherwise starts with a click,
     // which makes the first frames feel abrupt. They sit inside the lead-in and tail pauses.
     const length = Math.max(0.1, seg.endSec - seg.startSec);
@@ -144,14 +186,14 @@ export async function renderVerticalShortWithSfx(
     concatInputs.push(`[v${idx}][a${idx}]`);
   });
 
-  if (blend) {
+  if (blend && segments.length > 1) {
     // Each join overlaps the parts by the transition's length; offsets are on the finished timeline.
     let videoLabel = 'v0';
     let audioLabel = 'a0';
     let offset = 0;
-    opts.segments.forEach((seg, idx) => {
+    segments.forEach((seg, idx) => {
       if (idx === 0) { offset = seg.endSec - seg.startSec - blend.durationSec; return; }
-      const last = idx === opts.segments.length - 1;
+      const last = idx === segments.length - 1;
       const nextVideo = last ? 'vjoin' : `vx${idx}`;
       const nextAudio = last ? 'ac' : `ax${idx}`;
       filterParts.push(`[${videoLabel}][v${idx}]xfade=transition=${blend.xfade}:duration=${blend.durationSec}:offset=${offset.toFixed(3)}[${nextVideo}]`);
@@ -161,12 +203,15 @@ export async function renderVerticalShortWithSfx(
       offset += seg.endSec - seg.startSec - blend.durationSec;
     });
   } else {
-    filterParts.push(`${concatInputs.join('')}concat=n=${opts.segments.length}:v=1:a=1[vjoin][ac]`);
+    filterParts.push(`${concatInputs.join('')}concat=n=${segments.length}:v=1:a=1[vjoin][ac]`);
   }
+  // A still starts part-way into the clip: the joined picture is moved back to its place on the finished timeline.
+  const joined = startPtsSec > 0 ? 'vjoinat' : 'vjoin';
+  if (startPtsSec > 0) filterParts.push(`[vjoin]setpts=PTS+${startPtsSec.toFixed(3)}/TB[vjoinat]`);
   const crop = opts.crop;
   filterParts.push(crop
-    ? `[vjoin]crop=trunc(iw*${crop.width.toFixed(4)}/2)*2:trunc(ih*${crop.height.toFixed(4)}/2)*2:trunc(iw*${crop.x.toFixed(4)}):trunc(ih*${crop.y.toFixed(4)}),setsar=1[vc]`
-    : '[vjoin]null[vc]');
+    ? `[${joined}]crop=trunc(iw*${crop.width.toFixed(4)}/2)*2:trunc(ih*${crop.height.toFixed(4)}/2)*2:trunc(iw*${crop.x.toFixed(4)}):trunc(ih*${crop.y.toFixed(4)}),setsar=1[vc]`
+    : `[${joined}]null[vc]`);
 
   if (opts.layout === 'SPLIT_FACECAM_BOTTOM' && opts.facecamCrop) {
     const fc = opts.facecamCrop;
@@ -232,6 +277,20 @@ export async function renderVerticalShortWithSfx(
     samples: Object.fromEntries(Object.entries(opts.sfxSamples ?? {}).map(([preset, file]) => [preset, safeFile(file!)])),
   });
   filterParts.push(...sfxGraph.filterParts);
+
+  if (opts.still) {
+    // Only the parts around the frame are decoded; they keep their times on the finished timeline, so
+    // captions, zooms, cutaways and the progress bar reach the frame as in the video.
+    await run('ffmpeg', ['-y', '-v', 'error', '-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0',
+      ...(inputSeekSec > 0 ? ['-ss', inputSeekSec.toFixed(3)] : []),
+      '-i', path.resolve(opts.sourceVideoPath),
+      '-filter_complex', `${filterParts.join(';')};[${sfxGraph.outputLabel}]anullsink`,
+      '-map', '[vout]', '-ss', Math.max(0, opts.still.atSec).toFixed(3), '-frames:v', '1', '-q:v', '2', '-update', '1',
+      path.resolve(outDir, opts.still.file)],
+    { cwd: outDir, timeout: 60_000, maxBuffer: 1024 * 1024 });
+    if (!fs.existsSync(path.resolve(outDir, opts.still.file))) throw new Error('No frame at that time');
+    return { outputMp4Path: '', durationSec: 0, sizeBytes: 0, sfxAppliedCount: sfxGraph.appliedCueCount, captionCueCount: opts.cues.length };
+  }
 
   await run(
     'ffmpeg',

@@ -9,6 +9,7 @@ import { PrismaClient } from '@prisma/client';
 import { buildServer } from '../server.js';
 import { DEFAULT_EDITING_STYLE_SPEC } from '@clip-network/shared';
 import { readPeaks } from '../engines/editing/editor-assets.js';
+import { claimEditorFrame, FRAME_EXPIRY_MS, requestEditorFrame } from '../engines/editing/editor-frames.js';
 
 describe('Clip editor data and drafts', () => {
   const DB_PATH = join(process.cwd(), 'data', 'test-clip-editor.db');
@@ -113,6 +114,30 @@ describe('Clip editor data and drafts', () => {
     expect(typeof exact).toBe('boolean');
     expect(Array.isArray(notes)).toBe(true);
     expect((await app.inject({ method: 'GET', url: `/api/v1/clips/${clipId}/editor/captions` })).statusCode).toBe(401);
+  });
+
+  it('queues exact frames once, hands each to one worker, drops stale ones and refuses bad requests', async () => {
+    const noTime = await app.inject({ method: 'GET', url: `/api/v1/clips/${clipId}/editor/frame?t=abc`, headers: owner });
+    expect(noTime.statusCode).toBe(400);
+    // Tests run without file storage, which frames need.
+    expect((await app.inject({ method: 'GET', url: `/api/v1/clips/${clipId}/editor/frame?t=1`, headers: owner })).statusCode).toBe(503);
+
+    const clip = await prisma.clipJob.findUniqueOrThrow({ where: { id: clipId } });
+    const first = await requestEditorFrame(prisma, clip, 1.21);
+    const again = await requestEditorFrame(prisma, clip, 1.2);
+    expect(again.id).toBe(first.id);
+    expect(first).toMatchObject({ status: 'QUEUED', atSec: 36 / 30 });
+    const claimed = await claimEditorFrame(prisma);
+    expect(claimed).toMatchObject({ id: first.id, status: 'RUNNING', attempts: 1 });
+    expect(await claimEditorFrame(prisma)).toBeNull();
+
+    // A frame nobody picked up in time is not made; asking for it again queues it afresh.
+    const late = await requestEditorFrame(prisma, clip, 5);
+    await prisma.editorFrame.update({ where: { id: late.id }, data: { createdAt: new Date(Date.now() - FRAME_EXPIRY_MS - 1000) } });
+    expect(await claimEditorFrame(prisma)).toBeNull();
+    expect((await prisma.editorFrame.findUniqueOrThrow({ where: { id: late.id } })).status).toBe('FAILED');
+    await prisma.editorFrame.update({ where: { id: late.id }, data: { updatedAt: new Date(Date.now() - FRAME_EXPIRY_MS - 1000) } });
+    expect((await requestEditorFrame(prisma, clip, 5)).status).toBe('QUEUED');
   });
 
   it('turns FFmpeg peak levels into 0-1 waveform bars', () => {

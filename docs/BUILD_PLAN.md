@@ -91,7 +91,10 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-27.
-- **M9.3 editor caption preview (2026-11-27, latest):** captions in `/clips/[id]/edit` are drawn by libass in the
+- **M9.3 exact paused frame (2026-11-27, latest):** pausing the editor shows the frame the export would show,
+  made by the worker with the export's own pipeline (`GET /clips/:id/editor/frame?t=`); on the Lacy test clip it
+  matches the exported video at 42 to 45 dB PSNR and takes about 2.4 s. Details in M9 below.
+- **M9.3 editor caption preview (2026-11-27):** captions in `/clips/[id]/edit` are drawn by libass in the
   browser (JASSUB) from the export's own ASS (`GET /clips/:id/editor/captions`); on the Lacy test clip the ASS is
   identical to the exported version's and the preview matched the export frames by eye. Details in M9 below.
 - **Phase 6, home page (2026-11-27):** the hero's drawn mock-up is replaced by a real clip made by our
@@ -965,15 +968,36 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       the worker's own Debian files (`/caption-fonts`, copied by a `Dockerfile.web` stage). CSP gains
       `'wasm-unsafe-eval'` and `worker-src 'self'` (next.config.ts and nginx). Fallback without WebAssembly or
       workers: a plain caption line labelled "Approximate preview". Tests: `editor-captions.test.ts` (4, against
-      the render's earlier inline decisions) and one route test; 280 API tests pass.
+      the render's earlier inline decisions) and one route test; all API tests pass.
       **Seen on the Lacy test clip (local stack):** the endpoint's ASS is identical to the one stored with the
       exported version; at 4.0 s (close-up) and 12.0 s (wide shot) the preview shows the same text, line breaks,
       font and position as the export frame; no console or CSP errors. **Not checked:** a pixel diff (the preview
       draws at display size, so it was compared by eye); JASSUB's libass is newer than Debian's 0.17.1, so tiny
       glyph differences are possible. Not in this step: stickers, overlays and the progress bar as DOM layers,
       skipping cuts, colour looks, and the blurred fill behind the wide shot (the preview shows black).
-- [ ] M9.3 rest: stickers, text overlays, progress bar, cut skipping, colour (LUT as a WebGL shader) and an exact
-      frame rendered by the server when paused, with the frame diff test (see EDITOR_PLAN decision 3)
+- [x] M9.3 Exact frame when paused (2026-11-27). `GET /clips/:id/editor/frame?t=` (clip seconds on the uncut clip):
+      200 with the JPEG when made, 202 while the worker makes it, 422 when the export cuts that moment out. Frames
+      are queued in `EditorFrame` (migration `20261211000000_editor_frames`, additive; one row per clip version, last
+      change and frame at 30 fps) and made by a loop in each render worker beside the job pool, newest first, one at
+      a time; frames nobody waited for in 60 s are dropped. The worker makes them because only its image has the
+      emoji, effects and models. `produceClipMedia` gained a still mode (`overrides.still`, plus `overrides.section`
+      to reuse a section the worker already downloaded; two kept per process) and `renderVerticalShortWithSfx` a
+      `still` option: the same filter graph, decoding only the parts around the frame (`stillSegments`: earlier
+      parts left out, a 1 s run-up, the join moved back to its place on the finished timeline), output as a JPEG.
+      The editor (`components/editor/ExactFrame.tsx`) asks 350 ms after the playhead rests, shows "Making the exact
+      frame…", then the frame labelled "Exact frame, as exported" until playback or the time changes.
+      Tests: `editor-frames.test.ts` (frame numbers and keys, `stillSegments`, and a frame diff: stills at 4 times,
+      with straight cuts and with crossfades, against the exported video's frames, PSNR over 32 dB and far above a
+      frame half a second off) and a queue test in `clip-editor.test.ts`.
+      **Seen on the Lacy test clip (local stack):** frames at 0.6, 2.0, 4.0, 12.0, 12.1, 20.0 and 21.5 s match the
+      exported video at 42.3 to 44.8 dB PSNR (a wrong moment scores about 15.6 dB), so only compression differs; each
+      took about 2.4 s to make (before decoding only around the frame, 11.5 s at 12 s), 60 ms when made before. In
+      the browser, pausing at 16 s showed the exact frame, with the export's blurred fill, after about 3 s; it hides
+      during playback; no console or CSP errors.
+      **Known gap:** the API image has no emoji stickers (`CLIP_EMOJI_DIR`), so for a style with emoji the live
+      caption preview keeps emoji as symbols where the export draws stickers; the paused frame is right.
+- [ ] M9.3 rest: stickers, text overlays, progress bar, cut skipping and colour (LUT as a WebGL shader) in the live
+      preview (see EDITOR_PLAN decision 3)
 - [ ] M9.2 Transcript editing
 - [ ] M9.4 Tool rail
 - [ ] M9.5 Timeline

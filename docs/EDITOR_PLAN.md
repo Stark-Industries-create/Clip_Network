@@ -143,8 +143,8 @@ that holds manual choices (placed effects, stickers, text and reframe points) be
 - Exact frame when paused: `GET /clips/:id/editor/frame?t=` renders that frame with the real pipeline from the
   cached section and the preview swaps it in until playback resumes.
 - **Done when:** captions in the preview are pixel-identical to the export at the same time code (checked
-  with a frame diff in a test). Captions part done 2026-11-27 (see BUILD_PLAN); the exact paused frame and the
-  frame diff test are still open.
+  with a frame diff in a test). Captions and the exact paused frame (with its frame diff test) done 2026-11-27,
+  see BUILD_PLAN; the DOM layers, cut skipping and the LUT shader are still open.
 
 ### M9.4 Tool rail
 

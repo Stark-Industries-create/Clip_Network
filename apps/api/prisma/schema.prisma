@@ -106,6 +106,7 @@ model Workspace {
   notifications        Notification[]
   mediaAssets          MediaAsset[]
   clipDrafts ClipDraft[]
+  editorFrames EditorFrame[]
 }
 
 model WorkspaceMember {
@@ -360,6 +361,7 @@ model ClipJob {
   @@index([workspaceId])
   @@index([creatorId])
   draft ClipDraft?
+  editorFrames EditorFrame[]
 }
 
 model PublishPost {
@@ -864,4 +866,28 @@ model ClipDraft {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
+}
+
+/// A single frame of a clip rendered by the worker with the full export pipeline, for the editor's paused
+/// preview. Asked for by the API, made by the worker (which has the fonts, effects and models), kept in storage.
+model EditorFrame {
+  id           String   @id @default(uuid())
+  workspaceId  String
+  clipId       String
+  /// The clip's settings (version and last change) and the frame number at 30 fps: one row per distinct frame.
+  frameKey     String   @unique
+  /// Clip time of the frame (seconds from the clip's start, before any pauses are removed).
+  atSec        Float
+  status       String   @default("QUEUED") // QUEUED, RUNNING, DONE, FAILED
+  attempts     Int      @default(0)
+  objectKey    String?
+  errorMessage String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  clip      ClipJob   @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([clipId])
 }

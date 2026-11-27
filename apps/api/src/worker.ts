@@ -13,6 +13,7 @@ import { reconcileSubmittedPosts } from './engines/distribution/publish-clip.js'
 import { createRecordingAnalyzer } from './engines/editing/recording-analysis.js';
 import { failExhaustedRenders } from './engines/editing/render-clip.js';
 import { failExhaustedVersionRenders } from './engines/editing/clip-versions.js';
+import { startEditorFrameLoop } from './engines/editing/editor-frames.js';
 import { discoverRecordings } from './engines/editing/recording-sources.js';
 import { parseWorkerQueues, SHUTDOWN_DEADLINE_MS, startWorkerPool, sweepStaleTempDirs } from './services/worker-pool.js';
 import { autoApproveClips, logSafeError, recordWorkerHeartbeat, resumePlanHolds } from './engines/distribution/pipeline.js';
@@ -69,6 +70,8 @@ log({ event: 'WORKER_STARTED', intervalMs: Number(process.env['CHANNEL_MONITOR_I
 const pool = automationEnabled && storage && takesTasks
   ? startWorkerPool({ prisma, storage, analyzer, queues, concurrency, log, onHeartbeat: (activeTasks) => heartbeat(activeTasks) })
   : undefined;
+// Exact frames for the editor's paused preview, made beside the pool so a person never waits behind renders.
+const stopFrames = storage && queues.has('render') ? startEditorFrameLoop({ prisma, storage }) : undefined;
 
 /** Liveness for the container health check (file) and for users (database), with the real number of running tasks. */
 async function heartbeat(activeTasks?: number): Promise<void> {
@@ -167,7 +170,7 @@ async function shutdown(signal: string) {
   log({ event: 'SHUTDOWN', signal, activeTasks: pool?.activeTasks() ?? 0 });
   let timer: NodeJS.Timeout | undefined;
   const finished = await Promise.race([
-    Promise.all([stopDiscovery(), pool ? pool(SHUTDOWN_DEADLINE_MS) : true]).then(([, drained]) => drained),
+    Promise.all([stopDiscovery(), pool ? pool(SHUTDOWN_DEADLINE_MS) : true, stopFrames?.()]).then(([, drained]) => drained),
     new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), SHUTDOWN_DEADLINE_MS + 5_000); }),
   ]);
   clearTimeout(timer);
