@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Link2, Loader2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -64,6 +64,16 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
   const { token, notify } = useAuth();
   const router = useRouter();
   const [link, setLink] = useState('');
+  // A channel pasted on the home page before signing up waits here, ready to start.
+  useEffect(() => {
+    try {
+      const pending = window.sessionStorage.getItem('cn.pendingChannel');
+      if (pending) {
+        setLink(pending);
+        window.sessionStorage.removeItem('cn.pendingChannel');
+      }
+    } catch { /* storage blocked: the box stays empty */ }
+  }, []);
   const [hint, setHint] = useState('');
   const [busy, setBusy] = useState(false);
   // The creator just added: its newest broadcast is scanned while its clip settings are chosen below.

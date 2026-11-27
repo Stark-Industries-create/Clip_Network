@@ -91,7 +91,22 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-26.
-- **Phase 5, part 3: camera switching (2026-11-27, latest):** `scripts/speaker-framing.py`. Switching by voice
+- **Phase 6, home page (2026-11-27, latest):** the hero's drawn mock-up is replaced by a real clip made by our
+  own engine (`components/home/HeroClip.tsx`): a NASA Voyager 1 mission update (public domain; the page says
+  NASA does not endorse Clip Network), High energy style with emoji, punchy sound and the progress bar,
+  "Follow the speaker" layout, 12 s, 720p, 1.5 MB, in a phone frame, muted and looping with a sound toggle; with
+  reduced motion it shows the still and a play button instead (code path only: the browser here cannot
+  emulate the setting). A paste box in the hero keeps a pasted channel for after sign-up or sign-in
+  (`sessionStorage cn.pendingChannel`) and the dashboard's box arrives filled with it. A style gallery
+  (`components/home/StyleGallery.tsx`, section `#styles`) shows the same 6 seconds in six built-in styles,
+  playing while pointed at, focused or tapped. Stale claims fixed ("4 Presets" is 10 styles; sound is
+  placed between words, not "on every cut"). Clips live in `apps/web/public/media` (3.3 MB with stills);
+  `Dockerfile.web` now copies `public` (it never did). Made with `bench-pipeline.js --render <id> --style
+  <spec> --layout CENTER_CROP_9_16 --keep` (new `--layout`). **Seen in the browser:** desktop (1366 px): the clip
+  plays beside the copy; gallery card plays on hover, others stay still; pasting a channel led to sign-up with
+  the link kept, and after signing in the dashboard box held it; phone (375 px): fits the width, plays; no
+  console errors.
+- **Phase 5, part 3: camera switching (2026-11-27):** `scripts/speaker-framing.py`. Switching by voice
   already existed (each diarized voice matched to the face whose mouth moves with it; cuts on sustained turns,
   interjections keep the shot, crosstalk goes wide). Added:
   - **Reaction shots** (`reaction_shots`): in a close-up of 8 s or more, a 1.2 s cut to the listener when their

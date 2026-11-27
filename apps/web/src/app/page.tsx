@@ -18,6 +18,9 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useRouter } from 'next/navigation';
+import { HeroClip } from '@/components/home/HeroClip';
+import { StyleGallery } from '@/components/home/StyleGallery';
 
 const WORKFLOW_STEPS = [
   {
@@ -86,6 +89,36 @@ const FAQS = [
   },
 ];
 
+
+/** Key under which a channel pasted on the home page waits for the dashboard's paste box after sign-up. */
+const PENDING_CHANNEL_KEY = 'cn.pendingChannel';
+
+/**
+ * Paste a channel link on the home page: it is kept for after sign-up (or sign-in), where the dashboard's
+ * paste box starts clipping it. Nothing is clipped before an account exists.
+ */
+function HomePasteBox() {
+  const router = useRouter();
+  const { token } = useAuth();
+  const [link, setLink] = useState('');
+  function start(event: React.FormEvent) {
+    event.preventDefault();
+    const value = link.trim();
+    if (!value) return;
+    try { window.sessionStorage.setItem(PENDING_CHANNEL_KEY, value.slice(0, 300)); } catch { /* still go on */ }
+    router.push(token ? '/dashboard' : '/register');
+  }
+  return (
+    <form onSubmit={start} className="flex max-w-xl flex-col gap-2 rounded-xl border border-border bg-card p-2 sm:flex-row">
+      <label htmlFor="home-channel" className="sr-only">Channel link</label>
+      <input id="home-channel" value={link} onChange={(e) => setLink(e.target.value)} autoComplete="off" spellCheck={false}
+        placeholder="Paste a channel: twitch.tv/name, youtube.com/@name, kick.com/name"
+        className="h-11 min-w-0 flex-1 rounded-lg bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+      <Button type="submit" className="h-11 px-5 font-medium" disabled={!link.trim()}>Clip it</Button>
+    </form>
+  );
+}
+
 export default function LandingPage() {
   const { plans } = useAuth();
   const [openFaq, setOpenFaq] = useState<number | null>(0);
@@ -114,6 +147,8 @@ export default function LandingPage() {
                   the ones you approve to every major social platform from one place.
                 </p>
 
+                <HomePasteBox />
+
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <Button size="lg" className="h-11 px-6 font-medium" asChild>
                     <Link href="/register">
@@ -127,12 +162,12 @@ export default function LandingPage() {
 
                 <div className="grid grid-cols-3 gap-4 border-t border-border pt-6 text-xs">
                   <div>
-                    <div className="font-mono font-semibold text-foreground">4 Presets</div>
+                    <div className="font-mono font-semibold text-foreground">10 Styles</div>
                     <div className="text-muted-foreground mt-0.5">Captions timed to every word</div>
                   </div>
                   <div>
-                    <div className="font-mono font-semibold text-foreground">6 Sound effects</div>
-                    <div className="text-muted-foreground mt-0.5">Added on every cut</div>
+                    <div className="font-mono font-semibold text-foreground">Sound design</div>
+                    <div className="text-muted-foreground mt-0.5">Placed between the words</div>
                   </div>
                   <div>
                     <div className="font-mono font-semibold text-foreground">You approve</div>
@@ -141,97 +176,9 @@ export default function LandingPage() {
                 </div>
               </div>
 
-              {/* Authentic Product Pipeline Representation */}
+              {/* A real clip made by Clip Network */}
               <div className="lg:col-span-6">
-                <div className="rounded-lg border border-border bg-card overflow-hidden">
-                  <div className="flex items-center justify-between border-b border-border px-4 py-2.5 text-[11px] font-mono text-muted-foreground">
-                    <span>Clip preview</span>
-                    <span className="text-foreground">Ready to review</span>
-                  </div>
-
-                  <div className="grid sm:grid-cols-12 divide-y sm:divide-y-0 sm:divide-x divide-border">
-                    {/* Left: Vertical 9:16 Clip Surface */}
-                    <div className="sm:col-span-5 p-4 flex flex-col justify-between bg-background/60">
-                      <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground">
-                        <span>Vertical 9:16</span>
-                        <span>00:22s</span>
-                      </div>
-                      <div className="my-6 space-y-3">
-                        <div className="rounded border border-border bg-card p-3 text-center space-y-1">
-                          <div className="text-[10px] font-mono uppercase text-muted-foreground">
-                            Gameplay
-                          </div>
-                          <div className="h-12 rounded bg-secondary/70 flex items-center justify-center text-[11px] font-mono text-muted-foreground">
-                            Main view
-                          </div>
-                        </div>
-                        <div className="rounded border border-primary/50 bg-background px-2.5 py-2 text-center">
-                          <span className="font-display text-xs font-bold tracking-wide uppercase">
-                            &ldquo;GTA 6 <span className="text-primary">MARATHON</span> TONIGHT&rdquo;
-                          </span>
-                          <div className="text-[10px] font-mono text-muted-foreground mt-0.5">
-                            High energy captions
-                          </div>
-                        </div>
-                        <div className="rounded border border-border bg-card p-2 text-center">
-                          <div className="text-[10px] font-mono uppercase text-muted-foreground">
-                            Facecam
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground">
-                        <span>Sound: whoosh + pop</span>
-                        <span>No logos</span>
-                      </div>
-                    </div>
-
-                    {/* Right: Compliance, Approval & Destinations */}
-                    <div className="sm:col-span-7 p-4 space-y-4">
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-medium">Brand-safety check</span>
-                          <Badge className="font-mono text-[10px]">100 / 100 Passed</Badge>
-                        </div>
-                        <div className="space-y-1 text-[11px] text-muted-foreground">
-                          <div className="flex items-center justify-between">
-                            <span>Required topic match</span>
-                            <span className="font-mono text-foreground">GTA, marathon</span>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span>Banned words</span>
-                            <span className="font-mono text-foreground">None found</span>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span>No-logo rule</span>
-                            <span className="font-mono text-foreground">Passed</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="border-t border-border pt-3 space-y-2">
-                        <div className="text-xs font-medium">Approval &amp; posting</div>
-                        <div className="space-y-1.5 text-[11px]">
-                          {[
-                            { acct: '@agency.reels', plat: 'Instagram Reels', mode: 'Needs approval' },
-                            { acct: '@agency.tiktok', plat: 'TikTok', mode: 'Auto-post on' },
-                            { acct: '@agency.shorts', plat: 'YouTube Shorts', mode: 'Needs approval' },
-                          ].map((d) => (
-                            <div
-                              key={d.acct}
-                              className="flex items-center justify-between rounded border border-border px-2.5 py-1.5 bg-background/50"
-                            >
-                              <div>
-                                <div className="font-medium text-foreground">{d.acct}</div>
-                                <div className="text-[10px] text-muted-foreground">{d.plat}</div>
-                              </div>
-                              <span className="font-mono text-[10px] text-muted-foreground">{d.mode}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <HeroClip />
               </div>
             </div>
           </div>
@@ -272,6 +219,21 @@ export default function LandingPage() {
                 </div>
               </div>
             </div>
+          </div>
+        </section>
+
+        {/* STYLE GALLERY: the same moment in six styles */}
+        <section id="styles" className="border-b border-border">
+          <div className="mx-auto max-w-[1280px] space-y-8 px-4 py-16 sm:px-6">
+            <div className="max-w-2xl space-y-3">
+              <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">Editing styles</div>
+              <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">One moment, your look.</h2>
+              <p className="text-base leading-relaxed text-muted-foreground">
+                The same 6 seconds, edited in six of the ten built-in styles. Point at one to play it. Pick one per
+                creator, or describe your own in plain words.
+              </p>
+            </div>
+            <StyleGallery />
           </div>
         </section>
 

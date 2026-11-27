@@ -52,13 +52,17 @@ if (argv[0] === '--render') {
   // `--style <file>`: render with this style (EditingStyleSpec JSON) instead of the clip's own; the clip is not changed.
   const styleAt = argv.indexOf('--style');
   const styleJson = styleAt > 0 ? (await import('node:fs')).readFileSync(argv[styleAt + 1]!, 'utf8') : null;
-  const ids = argv.slice(1).filter((arg, i) => arg !== '--style' && argv[i] !== '--style');
+  // `--layout <mode>`: render with this layout (for example CENTER_CROP_9_16) instead of the clip's own.
+  const layoutAt = argv.indexOf('--layout');
+  const layout = layoutAt > 0 ? argv[layoutAt + 1] : null;
+  const ids = argv.slice(1).filter((arg, i) => !['--style', '--layout'].includes(arg) && !['--style', '--layout'].includes(argv[i] ?? ''));
   let keep = '';
   if (argv.includes('--keep')) keep = (await import('node:path')).resolve('bench-render-output');
   for (const id of ids.filter((arg) => arg !== '--keep')) {
     const found = await prisma.clipJob.findUnique({ where: { id } });
     if (!found) { console.error(`No clip ${id}`); failed = true; continue; }
-    const clip = styleJson ? { ...found, editingStyleId: 'bench', styleJson } : found;
+    const styled = styleJson ? { ...found, editingStyleId: 'bench', styleJson } : found;
+    const clip = layout ? { ...styled, layout } : styled;
     const directory = await mkdtemp(join(tmpdir(), 'bench-render-'));
     const started = Date.now();
     const stage = { message: '' };

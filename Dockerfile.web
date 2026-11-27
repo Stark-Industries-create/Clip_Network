@@ -36,6 +36,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # like the monorepo. Static assets are not part of it and are copied next to the app.
 COPY --chown=app:app --from=builder /app/apps/web/.next/standalone ./
 COPY --chown=app:app --from=builder /app/apps/web/.next/static ./apps/web/.next/static
+# Files served as they are, such as the home page's example clips.
+COPY --chown=app:app --from=builder /app/apps/web/public ./apps/web/public
 USER app
 EXPOSE 3100
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=3 \
