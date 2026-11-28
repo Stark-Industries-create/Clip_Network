@@ -38,22 +38,21 @@ function canRunRenderer() {
     'transferControlToOffscreen' in HTMLCanvasElement.prototype;
 }
 
+type TrackMode = 'loading' | 'libass' | 'plain';
+
 /**
- * The clip's captions over the 9:16 preview, drawn by libass (JASSUB, WebAssembly) from the same ASS file
- * the export burns in, at clip time `time`. Without WebAssembly or workers it shows the spoken words as a
- * plain line, labelled as an approximation.
+ * One ASS file drawn by libass (JASSUB, WebAssembly) on its own canvas inside `holder`, at clip time `time`.
+ * 'plain' means libass could not run here (no WebAssembly, workers or OffscreenCanvas, or it failed to start).
  */
-export function CaptionLayer({ ass, exact, time, cues, stickers = [] }: {
-  ass: string; exact: boolean; time: number; cues: readonly Cue[]; stickers?: readonly Sticker[];
-}) {
+function useLibassTrack(ass: string | null, time: number) {
   const holder = useRef<HTMLDivElement>(null);
   const renderer = useRef<JassubInstance | null>(null);
-  const [mode, setMode] = useState<'loading' | 'libass' | 'plain'>('loading');
+  const [mode, setMode] = useState<TrackMode>('loading');
   const [fontsMissing, setFontsMissing] = useState(false);
 
   useEffect(() => {
     const element = holder.current;
-    if (!element || !ass.trim()) return;
+    if (!element || !ass?.trim()) return;
     if (!canRunRenderer()) { setMode('plain'); return; }
     let cancelled = false;
     // A canvas hands its drawing to the worker once, so each renderer gets a fresh one.
@@ -104,20 +103,45 @@ export function CaptionLayer({ ass, exact, time, cues, stickers = [] }: {
       .catch(() => undefined);
   }, [time, mode]);
 
+  return { holder, mode, fontsMissing };
+}
+
+export interface ProgressBar { position: 'TOP' | 'BOTTOM'; color: string; durationSec: number }
+
+/** Bar height on the 1080x1920 frame, as in the render. */
+const PROGRESS_BAR_PX = 12;
+
+/**
+ * Everything the export draws over the picture, in the export's order, at clip time `time`: the captions and
+ * the template graphics (each an ASS file drawn by libass, as FFmpeg does), the emoji stickers and the progress
+ * bar. Without WebAssembly or workers the captions become a plain line of the spoken words, labelled as an
+ * approximation, and the template graphics are left out.
+ */
+export function CaptionLayer({ ass, overlayAss = null, exact, time, cues, stickers = [], progressBar = null }: {
+  ass: string; overlayAss?: string | null; exact: boolean; time: number; cues: readonly Cue[];
+  stickers?: readonly Sticker[]; progressBar?: ProgressBar | null;
+}) {
+  const captions = useLibassTrack(ass, time);
+  const overlay = useLibassTrack(overlayAss, time);
+  const mode = captions.mode;
   const cue = mode === 'plain' ? cues.find((c) => time >= c.startSec && time < c.endSec) : undefined;
   const label = mode === 'plain' ? 'Approximate preview'
-    : mode === 'libass' && fontsMissing ? 'Approximate preview: caption fonts unavailable'
+    : mode === 'libass' && captions.fontsMissing ? 'Approximate preview: caption fonts unavailable'
       : mode === 'libass' && !exact ? 'Captions may differ from the export' : null;
   return (
-    <div ref={holder} className="pointer-events-none absolute inset-0" aria-hidden={mode === 'libass'}>
-      {cue && (
-        <p className="absolute inset-x-[6%] bottom-[22%] text-center text-lg font-extrabold leading-tight text-white [text-shadow:0_0_4px_#000,0_2px_2px_#000]">
-          {(cue.words?.length ? cue.words : [{ ...cue }]).map((w, i) => (
-            <span key={i} className={time >= w.startSec && time < w.endSec ? 'text-yellow-300' : undefined}>{w.text} </span>
-          ))}
-        </p>
-      )}
-      {/* Stickers sit above the captions and slide up 40 px over their first 0.15 s, as in the export's overlay. */}
+    <div className="pointer-events-none absolute inset-0" aria-hidden={mode === 'libass'}>
+      <div ref={captions.holder} className="absolute inset-0">
+        {cue && (
+          <p className="absolute inset-x-[6%] bottom-[22%] text-center text-lg font-extrabold leading-tight text-white [text-shadow:0_0_4px_#000,0_2px_2px_#000]">
+            {(cue.words?.length ? cue.words : [{ ...cue }]).map((w, i) => (
+              <span key={i} className={time >= w.startSec && time < w.endSec ? 'text-yellow-300' : undefined}>{w.text} </span>
+            ))}
+          </p>
+        )}
+      </div>
+      {/* Template graphics (hook title, lower third, end card) are drawn after the captions in the export. */}
+      <div ref={overlay.holder} className="absolute inset-0" />
+      {/* Stickers sit above both and slide up 40 px over their first 0.15 s, as in the export's overlay. */}
       {stickers.filter((s) => time >= s.atSec && time <= s.atSec + s.durationSec).map((s) => (
         // eslint-disable-next-line @next/next/no-img-element -- a small fixed image from our own API
         <img key={`${s.code}-${s.atSec}`} src={`${API_BASE}/api/v1/editor/stickers/${s.code}.png`} alt=""
@@ -129,6 +153,16 @@ export function CaptionLayer({ ass, exact, time, cues, stickers = [] }: {
             height: `${(s.sizePx / FRAME.height) * 100}%`,
           }} />
       ))}
+      {/* The progress bar slides in from the left over the whole clip, on top of everything, at 95 % opacity. */}
+      {progressBar && (
+        <div className="absolute inset-x-0 opacity-95"
+          style={{
+            [progressBar.position === 'TOP' ? 'top' : 'bottom']: 0,
+            height: `${(PROGRESS_BAR_PX / FRAME.height) * 100}%`,
+            backgroundColor: progressBar.color,
+            transform: `translateX(${(Math.min(1, time / Math.max(0.1, progressBar.durationSec)) - 1) * 100}%)`,
+          }} />
+      )}
       {label && <span className="absolute left-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{label}</span>}
     </div>
   );

@@ -1,5 +1,7 @@
 import type { ClipJob, PrismaClient } from '@prisma/client';
-import { alignTranscriptToSpeechWindows, type TimedSpeechCue } from '@clip-network/clip-engine';
+import {
+  alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, type PunchIn, type TimedSpeechCue,
+} from '@clip-network/clip-engine';
 import { CreateCreatorRequestSchema, type CaptionStyleId, type EditingStyleSpec } from '@clip-network/shared';
 import type { S3StorageConfig } from '../../integrations/storage.js';
 import { access } from 'node:fs/promises';
@@ -20,6 +22,13 @@ export interface EditorCaptions {
   notes: string[];
   /** Colour emoji stickers the export draws over the captions (clip seconds, 1080x1920 frame). */
   stickers: PlacedSticker[];
+  /** The style's template graphics (hook title, lower third, end card) as their own ASS file, drawn above the captions. */
+  overlayAss: string | null;
+  /** The bar that fills over the clip, drawn on top of everything; null without one. */
+  progressBar: { position: 'TOP' | 'BOTTOM'; color: string; durationSec: number } | null;
+  /** Zoom punch-ins on the picture (clip seconds), and how far each zooms (1.15 is 115 %). */
+  punchIns: PunchIn[];
+  zoom: number;
 }
 
 /** Everything the caption file depends on, as the render would see it. Pure, so it can be checked in tests. */
@@ -65,7 +74,7 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   let exact = true;
   const creator = await prisma.creatorAccount.findUnique({
     where: { id: clip.creatorId, workspaceId: clip.workspaceId },
-    select: { facecamCropJson: true, requiredTopicsJson: true, editingStyleId: true },
+    select: { facecamCropJson: true, requiredTopicsJson: true, editingStyleId: true, displayName: true },
   });
   const look = (await styleForClip(prisma, clip, creator?.editingStyleId)).spec;
   const keywords = creator ? JSON.parse(creator.requiredTopicsJson) as string[] : [];
@@ -108,11 +117,21 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   const stickers = emojiDir !== null;
   if (look?.motion.removePauses) notes.push('Pauses are removed in the export; the preview plays the clip without cuts.');
   const ass = buildEditorCaptionAss({ clip, look, keywords, stickers, cues, cropped: cropBox !== null, facecam, framing });
-  // The same stickers as the render, chosen from the same sentences (on the uncut clip); missing images are left out there too.
+  // Stickers, zooms, template graphics and the progress bar come from the same sentences and functions as the
+  // render (on the uncut clip); a missing sticker image is left out there too.
   const durationSec = Math.round((clip.endSec - clip.startSec) * 1000) / 1000;
+  const sentences = cues ?? spreadSentences(clip.transcript, durationSec);
   const placed = emojiDir && look ? await Promise.all(
-    placeStickers(cues ?? spreadSentences(clip.transcript, durationSec), durationSec, look.captions.position)
+    placeStickers(sentences, durationSec, look.captions.position)
       .map(async (sticker) => (await access(join(emojiDir, `${sticker.code}.png`)).then(() => true, () => false) ? sticker : null)),
   ) : [];
-  return { ass, exact, notes, stickers: placed.filter((sticker): sticker is PlacedSticker => sticker !== null) };
+  return {
+    ass, exact, notes,
+    stickers: placed.filter((sticker): sticker is PlacedSticker => sticker !== null),
+    overlayAss: look ? buildTemplateAss(look.templates, { title: clip.title, creatorName: creator?.displayName ?? '', durationSec }) : null,
+    progressBar: look?.templates?.progressBar
+      ? { position: look.templates.progressBar, color: look.captions.highlightColor, durationSec } : null,
+    punchIns: look ? choosePunchIns(sentences, durationSec, look.motion, keywords) : [],
+    zoom: look ? look.motion.punchInZoomPct / 100 : 1,
+  };
 }

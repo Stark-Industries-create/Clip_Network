@@ -7,7 +7,7 @@ import { ArrowLeft, Loader2, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
-import { CaptionLayer, type Sticker } from '@/components/editor/CaptionLayer';
+import { CaptionLayer, type ProgressBar, type Sticker } from '@/components/editor/CaptionLayer';
 import { ExactFrame } from '@/components/editor/ExactFrame';
 
 interface Word { startSec: number; endSec: number; text: string }
@@ -26,7 +26,10 @@ interface EditorData {
   media: Media | null;
 }
 /** The captions file the export burns in (clip seconds), and whether anything could still change it. */
-interface EditorCaptions { ass: string; exact: boolean; notes: string[]; stickers: Sticker[] }
+interface EditorCaptions {
+  ass: string; exact: boolean; notes: string[]; stickers: Sticker[];
+  overlayAss: string | null; progressBar: ProgressBar | null; punchIns: { startSec: number; endSec: number }[]; zoom: number;
+}
 
 const clock = (sec: number) => `${Math.floor(Math.max(0, sec) / 60)}:${(Math.max(0, sec) % 60).toFixed(1).padStart(4, '0')}`;
 
@@ -129,6 +132,7 @@ export default function ClipEditorPage() {
   const center = media ? shotCenter(data?.shots ?? [], time) : null;
   const frameWidth = (frameHeight * 9) / 16;
   const sourceWidth = (frameHeight * 16) / 9;
+  const zoom = captions?.punchIns.some((p) => time >= p.startSec && time <= p.endSec) ? captions.zoom : 1;
   const left = center === null ? 0 : Math.min(0, Math.max(frameWidth - sourceWidth, frameWidth / 2 - center * sourceWidth));
 
   if (state === 'loading') {
@@ -188,10 +192,13 @@ export default function ClipEditorPage() {
         <main className="flex min-h-0 flex-col items-center justify-center gap-3 p-4">
           <div ref={frame} className="relative h-full max-h-[70vh] min-h-[320px] overflow-hidden rounded-xl bg-black" style={{ aspectRatio: '9 / 16' }}>
             {media ? (
-              <video ref={video} src={media.proxyUrl} muted={muted} playsInline preload="auto"
-                onLoadedMetadata={() => seek(0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
-                className={center === null ? 'absolute inset-0 h-full w-full object-contain' : 'absolute top-0 h-full max-w-none'}
-                style={center === null ? undefined : { width: sourceWidth, left }} />
+              // The style's punch-ins zoom the framed picture from its centre, under the captions (zoompan in the render).
+              <div className="absolute inset-0" style={zoom === 1 ? undefined : { transform: `scale(${zoom})` }}>
+                <video ref={video} src={media.proxyUrl} muted={muted} playsInline preload="auto"
+                  onLoadedMetadata={() => seek(0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+                  className={center === null ? 'absolute inset-0 h-full w-full object-contain' : 'absolute top-0 h-full max-w-none'}
+                  style={center === null ? undefined : { width: sourceWidth, left }} />
+              </div>
             ) : fallbackUrl ? (
               <video ref={video} src={fallbackUrl} muted={muted} playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover"
                 onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
@@ -199,7 +206,8 @@ export default function ClipEditorPage() {
               <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-white/70">No video for this clip yet.</p>
             )}
             {/* The fallback video is the current version, which already has its captions burnt in. */}
-            {media && captions && <CaptionLayer ass={captions.ass} exact={captions.exact} time={time} cues={data.captions ?? []} stickers={captions.stickers} />}
+            {media && captions && <CaptionLayer ass={captions.ass} overlayAss={captions.overlayAss} exact={captions.exact} time={time} cues={data.captions ?? []}
+              stickers={captions.stickers} progressBar={captions.progressBar} />}
             {/* Paused: the export's own frame at this moment, made on the server. */}
             {media && <ExactFrame clipId={clip.id} token={token} time={time} playing={playing} />}
           </div>

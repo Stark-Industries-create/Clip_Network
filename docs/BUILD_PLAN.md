@@ -90,8 +90,10 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 
 ## Current state (update this section when you stop)
 
-- **Last updated:** 2026-11-27.
-- **M9.3 stickers and frame fixes (2026-11-27, latest):** the live preview now draws the export's emoji stickers
+- **Last updated:** 2026-11-28.
+- **M9.3 overlays, bar and zooms (2026-11-28, latest):** the live preview also draws the style's template graphics
+  (by libass), the progress bar and the punch-in zooms like the export. Left in M9.3: cut skipping and colour.
+- **M9.3 stickers and frame fixes (2026-11-27):** the live preview now draws the export's emoji stickers
   (the API has the same images as the worker), and exact frames stay right with zoom punch-ins. Details in M9 below.
 - **M9.3 exact paused frame (2026-11-27):** pausing the editor shows the frame the export would show,
   made by the worker with the export's own pipeline (`GET /clips/:id/editor/frame?t=`); on the Lacy test clip it
@@ -1012,7 +1014,20 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       export frame at 1.5 s (left 42.1 %, top 65.1 %, width 15.7 % of the frame); exact frames at seven times match
       the export at 44.5 to 45.9 dB PSNR in 2.5 to 3.3 s; no console errors. The live preview does not show the
       punch-in zooms (part of the remaining M9.3 work); the paused frame does.
-- [ ] M9.3 rest: text overlays, progress bar, punch-in zooms, cut skipping and colour (LUT as a WebGL shader) in the live
+- [x] M9.3 Template graphics, progress bar and punch-in zooms in the live preview (2026-11-28).
+      `GET /clips/:id/editor/captions` also returns the style's template graphics as their own ASS file
+      (`buildTemplateAss`, the same inputs as the render), the progress bar and the punch-ins with their zoom
+      (`choosePunchIns` on the same sentences). The preview draws the template file with a second libass track above
+      the captions, then the stickers, then the bar (sliding in from the left at 95 % opacity, 12 px of 1920), in the
+      export's order, and scales the picture from its centre during a punch-in (the render's `zoompan` is a centred
+      zoom under the captions). The captions layer became one hook per libass track (`useLibassTrack`).
+      Test: the route test in `clip-editor.test.ts` checks all three against the render's functions.
+      **Seen on the Lacy test clip (version 4: Comedy plus hook title, lower third, end card and a bottom bar, local
+      stack):** at 2.5 s the preview shows the same hook card, "lacy" lower third, captions, 118 % zoomed close-up
+      (eyes at about 60 % of the frame height in both) and a bar about 11 % across, as the export frame; at 22 s the
+      end card matches; no console errors. Version 3 first failed to store its MP4 because MinIO had stopped after a
+      Docker restart; started again, version 4 rendered.
+- [ ] M9.3 rest: cut skipping and colour (LUT as a WebGL shader) in the live
       preview (see EDITOR_PLAN decision 3)
 - [ ] M9.2 Transcript editing
 - [ ] M9.4 Tool rail

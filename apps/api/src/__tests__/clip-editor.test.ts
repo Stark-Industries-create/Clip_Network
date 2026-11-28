@@ -9,7 +9,7 @@ import { PrismaClient } from '@prisma/client';
 import { buildServer } from '../server.js';
 import { DEFAULT_EDITING_STYLE_SPEC } from '@clip-network/shared';
 import { readPeaks } from '../engines/editing/editor-assets.js';
-import { alignTranscriptToSpeechWindows, STICKER_CODES } from '@clip-network/clip-engine';
+import { alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, STICKER_CODES } from '@clip-network/clip-engine';
 import { clipCaptionAss, placeStickers, spreadSentences } from '../engines/editing/render-clip.js';
 import { claimEditorFrame, FRAME_EXPIRY_MS, requestEditorFrame } from '../engines/editing/editor-frames.js';
 
@@ -125,7 +125,10 @@ describe('Clip editor data and drafts', () => {
     const previous = process.env['CLIP_EMOJI_DIR'];
     process.env['CLIP_EMOJI_DIR'] = emojiDir;
     try {
-      const look = { ...DEFAULT_EDITING_STYLE_SPEC, captions: { ...DEFAULT_EDITING_STYLE_SPEC.captions, enabled: true, emoji: true } };
+      const look = {
+        ...DEFAULT_EDITING_STYLE_SPEC, captions: { ...DEFAULT_EDITING_STYLE_SPEC.captions, enabled: true, emoji: true },
+        templates: { hookTitle: true, lowerThird: true, endCard: 'Follow for more', progressBar: 'BOTTOM' as const },
+      };
       await prisma.clipJob.update({ where: { id: clipId }, data: { styleJson: JSON.stringify(look), transcript: 'This one is on fire. Wait for it.' } });
       const res = await app.inject({ method: 'GET', url: `/api/v1/clips/${clipId}/editor/captions`, headers: owner });
       const { ass, stickers } = res.json().data as { ass: string; stickers: { code: string; atSec: number; x: number; y: number; sizePx: number }[] };
@@ -138,6 +141,13 @@ describe('Clip editor data and drafts', () => {
       const plain = alignTranscriptToSpeechWindows(row.transcript, [{ startSec: 0, endSec: 25 }]);
       expect(ass).toBe(clipCaptionAss(plain, { look, captionStyle: 'HIGH_ENERGY', keywords, stickers: true, split: false, letterboxed: false, speakerShots: [] }));
       expect(ass).not.toBe(clipCaptionAss(plain, { look, captionStyle: 'HIGH_ENERGY', keywords, stickers: false, split: false, letterboxed: false, speakerShots: [] }));
+      // Template graphics, the progress bar and the zooms come from the render's own functions and inputs.
+      const extras = res.json().data as { overlayAss: string; progressBar: unknown; punchIns: unknown; zoom: number };
+      expect(extras.overlayAss).toBe(buildTemplateAss(look.templates, { title: row.title, creatorName: 'Edit Me', durationSec: 25 }));
+      expect(extras.overlayAss).toContain('Follow for more');
+      expect(extras.progressBar).toEqual({ position: 'BOTTOM', color: look.captions.highlightColor, durationSec: 25 });
+      expect(extras.punchIns).toEqual(choosePunchIns(sentences, 25, look.motion, keywords));
+      expect(extras.zoom).toBe(look.motion.punchInZoomPct / 100);
       const image = await app.inject({ method: 'GET', url: '/api/v1/editor/stickers/1f525.png' });
       expect(image.statusCode).toBe(200);
       expect(image.headers['content-type']).toBe('image/png');
