@@ -4,3 +4,6 @@
 1d57bfaa60c17ab8fe72f169a0d358171ebe9080:apps/web/src/app/settings/api-keys/page.tsx:curl-auth-header:119
 7ae451fc90b2f631da6d9ce15fc2fc57bd85a2e9:apps/web/src/components/SaasAccountViews.tsx:curl-auth-header:557
 932fe7ff5e901e387151cd79fcd6525c84a80b76:.env.example:generic-api-key:7
+# Made-up Stripe-shaped key the error-monitor test feeds the scrubber to prove it is redacted.
+a34b22fe96890ef2b0fc5e709a5b02f115fb4880:apps/api/src/__tests__/error-monitor.test.ts:stripe-access-token:69
+a34b22fe96890ef2b0fc5e709a5b02f115fb4880:apps/api/src/__tests__/error-monitor.test.ts:stripe-access-token:70
