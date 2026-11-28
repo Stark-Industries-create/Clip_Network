@@ -180,6 +180,27 @@ that holds manual choices (placed effects, stickers, text and reframe points) be
 - **Server work:** reframe points, text overlays and word edits in `produceClipMedia`.
 - **Optional formats:** 1:1, 4:5 and 16:9 output (renderer frame size as a parameter).
 
+### M9.6 part 2: more formats (planned 2026-11-28)
+
+The renderer, the caption builders and the editor assume a 1080x1920 frame in many places. To add 1:1 (1080x1080),
+4:5 (1080x1350) and 16:9 (1920x1080):
+
+1. **One frame size** (`{ width, height }`) passed from the version spec through `produceClipMedia` to
+   `renderVerticalShortWithSfx`, defaulting to 1080x1920 so nothing changes for existing clips.
+2. **Layouts** (`layouts.ts`, the facecam split, picture-in-picture, the two-speaker split, speaker tracking and the
+   blurred backdrop): every `1080`, `1920`, `608` and `768` becomes a share of the frame. 16:9 is the source's own
+   framing (no crop; the backdrop is skipped).
+3. **Captions and graphics:** `PlayResX/Y` in `buildStyledAss`, `buildWordSyncedAss` and `buildTemplateAss`; the
+   placement margins (`WIDE_CAPTION_MARGIN_V`, `SEAM_CAPTION_MARGIN_V`), sticker positions, the progress bar, text box
+   limits and font sizes scaled by the frame height.
+4. **Punch-ins and stills:** `zoompan` size, the exact-frame endpoint and the colour preview.
+5. **Editor:** the preview frame's aspect ratio, JASSUB's render size and the drag maths use the chosen size; a
+   format choice in the Crop tab; the compare view uses each version's own shape.
+6. **Tests:** a frame diff per format (the M9.3 still against the exported video), and caption placement per format.
+
+Risk: the most code touched in one step of M9; do it with the frame diff tests first, format by format (16:9 first,
+as it has no crop).
+
 ## Order and size
 
 1. M9.1 shell, data and proxy

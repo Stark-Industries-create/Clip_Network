@@ -91,7 +91,9 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-28.
-- **M9.5 timeline (2026-11-28, latest):** split, cut and restore parts, trim the ends, move and resize text boxes
+- **M9.6 export, part 1 (2026-11-28, latest):** a finished export opens beside the version it replaced, played together;
+  "Compare versions" any time. Other formats (1:1, 4:5, 16:9) are planned as part 2. Details in M9.
+- **M9.5 timeline (2026-11-28):** split, cut and restore parts, trim the ends, move and resize text boxes
   in time, zoom, keyboard shortcuts; every edit round-trips through the draft and the export. Details in M9.
 - **M9.4 tool rail, part 2 (2026-11-28):** framing by hand and layouts, free text boxes dragged into place
   (also the layers list) and library music, previewed and exported alike. Details in M9 below.
@@ -1159,7 +1161,16 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       and "Export clip" made version 12 with that end, cut and text timing: the export is 17.98 s (26.56 s less the 8.59 s
       cut) and an exact paused frame matches it at 45.3 dB. One split landed at 0.15 s because S was pressed before a
       seek had settled (a test artefact, harmless: splits change nothing on their own).
-- [ ] M9.6 Export, reframe points, text overlays, word edits; optional 1:1, 4:5, 16:9
+- [x] M9.6 Export, part 1 (2026-11-28). "Export clip" has saved the draft as a new version with progress since M9.2;
+      reframe points, text overlays and word edits render on the server since M9.2 and M9.4. Now a finished export
+      opens beside the version it replaced (`CompareVersions.tsx`): two players side by side, played together from the
+      same moment ("Play both"; the left one is muted), each side able to show any finished version, with what each
+      version changed in words ("new length, parts cut, text boxes"). "Compare versions" in the editor's header opens it
+      any time. **Seen on the Lacy test clip:** versions 11 and 12 side by side, playing together (2.46 s and 2.43 s after
+      2.5 s) and labelled in words; the first build showed the internal field names, fixed.
+- [ ] M9.6 Export, part 2: 1:1, 4:5 and 16:9 output. Every part of the render is built for 1080x1920 today (layouts,
+      zoom punch-ins, stickers, progress bar, template graphics, caption files and their placements, the editor's
+      preview), so the frame size has to become a parameter throughout. Planned in EDITOR_PLAN ("M9.6 part 2").
 
 ## Decisions waiting on the product owner
 

@@ -15,6 +15,7 @@ import { SourcePanel, type SourceInfo } from '@/components/editor/SourcePanel';
 import { ToolRail, type StyleChoice, type StyleOption } from '@/components/editor/ToolRail';
 import { CropPanel, TextPanel, withPoint, type Reframe } from '@/components/editor/EditorPanels';
 import { Timeline } from '@/components/editor/Timeline';
+import { CompareVersions } from '@/components/editor/CompareVersions';
 import { clipTimeOf, snapToPause } from '@/lib/timeline';
 import type { TextBox } from '@clip-network/shared';
 
@@ -119,6 +120,8 @@ export default function ClipEditorPage() {
   const [presets, setPresets] = useState<StyleOption[]>([]);
   const [music, setMusic] = useState<{ id: string; name: string }[]>([]);
   const [selectedText, setSelectedText] = useState<string | null>(null);
+  // The version shown beside the one it replaced (after an export, or asked for).
+  const [comparing, setComparing] = useState<number | null>(null);
   // A drag in the preview: moving the framing window, or a text box.
   const drag = useRef<{ kind: 'frame' | 'text'; id?: string; x0: number; y0: number; from: [number, number] } | null>(null);
   const [time, setTime] = useState(0);
@@ -401,6 +404,7 @@ export default function ClipEditorPage() {
             clearInterval(timer);
             await apiRequest(`/api/v1/clips/${id}/draft`, { token, method: 'DELETE' });
             setExporting({ state: 'idle' });
+            setComparing(exporting.version);
             firstSave.current = true;
             previewed.current = false;
             setCaptions(null);
@@ -460,6 +464,9 @@ export default function ClipEditorPage() {
                 : exporting.state === 'failed' ? exporting.message
                   : saved === 'saving' ? 'Saving…' : saved === 'failed' ? 'Your edits could not be saved' : changed ? 'Edits saved as a draft' : ''}
             </span>
+            {clip.currentVersion > 1 && (
+              <Button size="sm" variant="ghost" onClick={() => setComparing(clip.currentVersion)}>Compare versions</Button>
+            )}
             <Button size="icon" variant="ghost" onClick={undo} disabled={!history?.past.length} aria-label="Undo"><Undo2 className="h-4 w-4" /></Button>
             <Button size="icon" variant="ghost" onClick={redo} disabled={!history?.future.length} aria-label="Redo"><Redo2 className="h-4 w-4" /></Button>
             <Button size="sm" variant="ghost" disabled={!changed || exporting.state === 'running'}
@@ -610,6 +617,7 @@ export default function ClipEditorPage() {
           }))}
           music={!!edits?.style.spec?.audio.musicTrackId} onTrim={trimBy} editable={canEdit && !!media} />
       </footer>
+      {comparing !== null && <CompareVersions key={comparing} clipId={clip.id} token={token} current={comparing} onClose={() => setComparing(null)} />}
     </div>
   );
 }
