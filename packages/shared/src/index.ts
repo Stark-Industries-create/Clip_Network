@@ -509,11 +509,23 @@ export function evaluateClipCompliance(params: {
 export const CLIP_EDIT_MIN_SEC = 3;
 export const CLIP_EDIT_MAX_SEC = 180;
 
+export const ClipCaptionWordSchema = z.object({
+  startSec: z.number().min(0),
+  endSec: z.number().positive(),
+  text: z.string().trim().min(1).max(60),
+}).strict();
+
 export const ClipCaptionCueSchema = z.object({
   startSec: z.number().min(0),
   endSec: z.number().positive(),
   text: z.string().trim().min(1).max(300),
+  /** Each word's own timing, for word-by-word captions (edited in the clip editor). */
+  words: z.array(ClipCaptionWordSchema).max(80).optional(),
 }).strict().refine((cue) => cue.endSec > cue.startSec, 'Each caption must end after it starts.');
+
+/** A part of the clip to leave out, in seconds from the clip's start. */
+export const ClipCutSchema = z.object({ startSec: z.number().min(0), endSec: z.number().positive() }).strict()
+  .refine((cut) => cut.endSec - cut.startSec >= 0.05, 'A cut must be at least 0.05 seconds long.');
 
 /** A rectangle of the source picture, as fractions (0-1) of its width and height. */
 export const CropBoxSchema = z.object({
@@ -556,6 +568,12 @@ export const CreateMediaAssetRequestSchema = z.object({
   rightsConfirmed: z.literal(true),
 }).strict();
 
+/** Unsaved edits the clip editor sends for a preview or an exact frame: cuts and edited captions (clip seconds). */
+export const EditorDraftSchema = z.object({
+  cuts: z.array(ClipCutSchema).max(200).optional(),
+  captions: z.array(ClipCaptionCueSchema).max(400).nullable().optional(),
+}).strict();
+
 export const ClipEditsSchema = z.object({
   /** New start and end in the source recording, in seconds. */
   trim: z.object({ startSec: z.number().min(0), endSec: z.number().positive() }).strict()
@@ -566,6 +584,8 @@ export const ClipEditsSchema = z.object({
   captionStyle: CaptionStyleIdSchema.optional(),
   /** Captions typed by a person, timed from the start of the clip. Replaces generated captions. */
   captions: z.array(ClipCaptionCueSchema).min(1).max(400).optional(),
+  /** Parts of the clip to leave out (clip seconds, in order, not overlapping); an empty list keeps everything. */
+  cuts: z.array(ClipCutSchema).max(200).optional(),
   title: z.string().trim().min(2).max(200).optional(),
   /** A built-in or saved editing style; null goes back to the plain caption preset. */
   editingStyleId: z.string().min(1).max(100).nullable().optional(),

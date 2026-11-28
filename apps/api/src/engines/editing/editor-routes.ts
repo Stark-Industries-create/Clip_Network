@@ -7,7 +7,8 @@ import { requireAuth, requirePermission } from '../../auth.js';
 import { getS3StorageConfig } from '../../integrations/storage.js';
 import type { LogAudit } from '../shared.js';
 import { cachedCutJson, editorMedia } from './editor-assets.js';
-import { editorCaptions } from './editor-captions.js';
+import { currentEdits, editorCaptions, type EditorDraft } from './editor-captions.js';
+import { EditorDraftSchema } from '@clip-network/shared';
 import { readEditorFrame, requestEditorFrame } from './editor-frames.js';
 import { stickerDirectory } from './render-clip.js';
 import { colourLookupPng } from './editor-colour.js';
@@ -56,8 +57,11 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
         request.log.warn({ err: error }, 'Editor data partly unavailable');
       }
     }
+    // Captions typed or edited in the current version win over the words heard in the audio.
+    const edits = await currentEdits(prisma, clip);
+    if (edits.captions) cues = edits.captions;
     const current = {
-      baseVersion: clip.currentVersion, trim: { startSec: clip.startSec, endSec: clip.endSec }, cuts: [],
+      baseVersion: clip.currentVersion, trim: { startSec: clip.startSec, endSec: clip.endSec }, cuts: edits.cuts,
       layout: clip.layout, crop: clip.cropJson ? JSON.parse(clip.cropJson) as unknown : null,
       style: { id: clip.editingStyleId }, title: clip.title,
     };
@@ -71,7 +75,10 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
         },
         spec: draft ? JSON.parse(draft.specJson) as unknown : current,
         draft: draft ? { baseVersion: draft.baseVersion, updatedAt: draft.updatedAt, stale: draft.baseVersion !== clip.currentVersion } : null,
-        // Word timings of the clip's own audio (clip-relative seconds), when a render cached them.
+        // The current version's cuts (clip seconds): what "no changes" means for the editor.
+        currentCuts: edits.cuts,
+        // Word timings of the clip's own audio (clip-relative seconds), when a render cached them; typed or edited
+        // captions of the current version instead when it has them.
         captions: cues,
         // Speaker close-ups (clip-relative seconds, centres 0-1 of the source width), when a render cached them.
         shots,
@@ -96,19 +103,40 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
     }
   });
 
-  // One frame made by the worker with the export's full pipeline, for the paused preview. 200 with the JPEG when
-  // it is ready, 202 while it is being made (ask again shortly), 422 when the export has no such frame.
-  app.get('/api/v1/clips/:id/editor/frame', async (request, reply) => {
+  // The preview's layers for unsaved edits (cuts, edited captions): the same payload as the captions route.
+  app.post('/api/v1/clips/:id/editor/preview', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;
     const { id } = request.params as { id: string };
-    const atSec = Number((request.query as { t?: string }).t);
+    const parsed = EditorDraftSchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ success: false, error: 'The edits could not be read. Reload the editor.' });
+    const clip = await prisma.clipJob.findFirst({ where: { id, workspaceId: ctx.workspaceId } });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    try {
+      return { success: true, data: await editorCaptions(prisma, getS3StorageConfig(), clip, parsed.data as EditorDraft) };
+    } catch (error) {
+      request.log.warn({ err: error }, 'Editor preview unavailable');
+      return reply.status(503).send({ success: false, error: 'The preview could not be prepared. Try again in a moment.' });
+    }
+  });
+
+  // One frame made by the worker with the export's full pipeline, for the paused preview: `t` in clip seconds and
+  // optionally the unsaved edits. 200 with the JPEG when it is ready, 202 while it is being made (ask again
+  // shortly), 422 when the export has no such frame.
+  app.post('/api/v1/clips/:id/editor/frame', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { t?: unknown; draft?: unknown };
+    const atSec = Number(body.t);
     if (!Number.isFinite(atSec) || atSec < 0) return reply.status(400).send({ success: false, error: 'Give the time of the frame in seconds.' });
+    const draft = body.draft === undefined || body.draft === null ? null : EditorDraftSchema.safeParse(body.draft);
+    if (draft && !draft.success) return reply.status(400).send({ success: false, error: 'The edits could not be read. Reload the editor.' });
     const clip = await prisma.clipJob.findFirst({ where: { id, workspaceId: ctx.workspaceId } });
     if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
     const storage = getS3StorageConfig();
     if (!storage) return reply.status(503).send({ success: false, error: 'Exact frames need file storage, which is not set up.' });
-    const frame = await requestEditorFrame(prisma, clip, atSec);
+    const frame = await requestEditorFrame(prisma, clip, atSec, draft?.success ? draft.data as EditorDraft : null);
     if (frame.status === 'FAILED') return reply.status(422).send({ success: false, error: frame.errorMessage ?? 'The frame could not be made.' });
     if (frame.status !== 'DONE' || !frame.objectKey) return reply.status(202).send({ success: true, data: { status: frame.status, atSec: frame.atSec } });
     try {

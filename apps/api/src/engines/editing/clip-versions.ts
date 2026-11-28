@@ -33,6 +33,8 @@ export interface VersionSpec {
   changes: string[];
   /** Crop box (fractions of the source picture); absent or null: the whole picture. */
   crop?: CropBox | null;
+  /** Parts cut out in the editor (clip seconds); absent or empty: nothing cut. */
+  cuts?: { startSec: number; endSec: number }[];
 }
 
 export function specOfClip(
@@ -133,6 +135,14 @@ export async function createClipVersion(
     crop: edits.crop !== undefined ? edits.crop : clip.cropJson ? JSON.parse(clip.cropJson) as CropBox : null,
   };
   const durationSec = spec.endSec - spec.startSec;
+  // Cuts carry over to the next version while the cut of the recording stays the same, like typed captions.
+  const base = await prisma.clipVersion.findUnique({ where: { clipId_version: { clipId: clip.id, version: clip.currentVersion } } });
+  const baseCuts = base && !edits.trim ? parseSpec(base).cuts ?? [] : [];
+  const cuts = edits.cuts ?? baseCuts;
+  if (cuts.some((cut) => cut.endSec > durationSec + 0.05)) throw new RangeError('A cut ends after the clip ends.');
+  if (cuts.some((cut, index) => index > 0 && cut.startSec < cuts[index - 1]!.endSec)) throw new RangeError('Cuts overlap. Put them in order without overlaps.');
+  if (cuts.reduce((sum, cut) => sum + cut.endSec - cut.startSec, 0) > durationSec - 1) throw new RangeError('Keep at least one second of the clip.');
+  if (cuts.length) spec.cuts = cuts;
   if (spec.startSec < clip.sourceOffsetSec) {
     throw new RangeError('The clip cannot start before the part of the recording it was made from.');
   }
@@ -144,7 +154,6 @@ export async function createClipVersion(
     throw new RangeError('Captions overlap. Put them in order without overlaps.');
   }
   // Typed captions carry over to the next version only while the cut stays the same.
-  const base = await prisma.clipVersion.findUnique({ where: { clipId_version: { clipId: clip.id, version: clip.currentVersion } } });
   const keptCaptions = !edits.trim && input.kind === 'EDIT' ? base?.captionsJson ?? null : null;
   const captionsJson = captions ? JSON.stringify(captions) : keptCaptions;
 
@@ -252,7 +261,10 @@ export async function renderClipVersion(prisma: PrismaClient, versionId: string,
   let directory: string | undefined;
   try {
     directory = await mkdtemp(join(tmpdir(), 'clip-network-'));
-    const media = await produceClipMedia(prisma, edited, storage, directory, stage, userCaptions ? { userCaptions } : {});
+    const media = await produceClipMedia(prisma, edited, storage, directory, stage, {
+      ...(userCaptions ? { userCaptions } : {}),
+      ...(spec.cuts?.length ? { cuts: spec.cuts } : {}),
+    });
     await stopHeartbeat();
     const compliancePassed = version.clip.compliancePassed;
     await prisma.$transaction(async (tx) => {

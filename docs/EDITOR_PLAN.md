@@ -129,7 +129,8 @@ that holds manual choices (placed effects, stickers, text and reframe points) be
 - Edit the text of a word (fixes captions only, never the audio).
 - Hide a word from the captions.
 - **"Full source" tab:** add earlier or later lines to extend the clip.
-- **Done when:** deleting a sentence removes it from the preview, and the export matches.
+- **Done when:** deleting a sentence removes it from the preview, and the export matches. Done 2026-11-28 apart
+  from the "Full source" tab (see BUILD_PLAN).
 
 ### M9.3 Live preview
 

@@ -878,6 +878,8 @@ model EditorFrame {
   frameKey     String   @unique
   /// Clip time of the frame (seconds from the clip's start, before any pauses are removed).
   atSec        Float
+  /// Unsaved editor edits to render the frame with (cuts, edited captions), as JSON; null: the current version.
+  draftJson    String?
   status       String   @default("QUEUED") // QUEUED, RUNNING, DONE, FAILED
   attempts     Int      @default(0)
   objectKey    String?

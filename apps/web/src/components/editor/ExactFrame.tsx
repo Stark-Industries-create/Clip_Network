@@ -13,10 +13,15 @@ type State = { kind: 'idle' } | { kind: 'making' } | { kind: 'shown'; url: strin
 
 /**
  * While the preview is paused, the frame the export would show at that moment, made by the server with the
- * export's own pipeline (`GET /clips/:id/editor/frame`). It covers the live preview until playback resumes
+ * export's own pipeline (`POST /clips/:id/editor/frame`), with the unsaved edits when there are any. It covers the live preview until playback resumes
  * or the time changes.
  */
-export function ExactFrame({ clipId, token, time, playing }: { clipId: string; token: string | null; time: number; playing: boolean }) {
+export function ExactFrame({ clipId, token, time, playing, draft = null }: {
+  clipId: string; token: string | null; time: number; playing: boolean;
+  /** Unsaved edits (cuts, edited captions) to make the frame with; null for the clip as it is. */
+  draft?: unknown;
+}) {
+  const draftJson = draft ? JSON.stringify(draft) : null;
   const [state, setState] = useState<State>({ kind: 'idle' });
   // Asked for at the frame the playhead rests on (30 fps), so tiny clock jitter does not ask again.
   const frame = Math.round(time * 30);
@@ -30,7 +35,10 @@ export function ExactFrame({ clipId, token, time, playing }: { clipId: string; t
       if (cancelled) return;
       let res: Response;
       try {
-        res = await fetch(`${API_BASE}/api/v1/clips/${clipId}/editor/frame?t=${(frame / 30).toFixed(3)}`, { headers: { Authorization: `Bearer ${token}` } });
+        res = await fetch(`${API_BASE}/api/v1/clips/${clipId}/editor/frame`, {
+          method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: `{"t":${(frame / 30).toFixed(3)},"draft":${draftJson ?? 'null'}}`,
+        });
       } catch {
         if (!cancelled) setState({ kind: 'failed', message: 'The exact frame could not be loaded.' });
         return;
@@ -58,7 +66,7 @@ export function ExactFrame({ clipId, token, time, playing }: { clipId: string; t
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       setState({ kind: 'idle' });
     };
-  }, [clipId, token, frame, playing]);
+  }, [clipId, token, frame, playing, draftJson]);
 
   if (state.kind === 'idle') return null;
   return (

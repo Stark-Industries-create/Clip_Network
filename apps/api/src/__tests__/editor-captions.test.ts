@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TimedSpeechCue } from '@clip-network/clip-engine';
+import { remapCues, subtractRanges, type TimedSpeechCue } from '@clip-network/clip-engine';
 import { DEFAULT_EDITING_STYLE_SPEC, type EditingStyleSpec } from '@clip-network/shared';
 import { buildEditorCaptionAss, type EditorCaptionInput } from '../engines/editing/editor-captions.js';
 import { captionAss, pauseCacheKey, placeCaptionsAtSeam, placeCaptionsOutsideScene, sectionCacheFolder } from '../engines/editing/render-clip.js';
@@ -87,5 +87,29 @@ describe('Editor preview captions', () => {
     const clip = { sourceSectionUrl: 'https://www.twitch.tv/videos/1', startSec: 100.25, endSec: 130.5 };
     expect(pauseCacheKey(clip, 0.3)).toBe(`${sectionCacheFolder(clip.sourceSectionUrl)}pauses/v1-100250-130500-t300.json`);
     expect(pauseCacheKey({ ...clip, sourceSectionUrl: null }, 0)).toBeNull();
+  });
+
+  it('take cut parts out of the kept parts, dropping slivers', () => {
+    expect(subtractRanges([{ startSec: 0, endSec: 10 }], [{ startSec: 2, endSec: 3 }, { startSec: 9.95, endSec: 10 }]))
+      .toEqual([{ startSec: 0, endSec: 2 }, { startSec: 3, endSec: 9.95 }]);
+    expect(subtractRanges([{ startSec: 0, endSec: 4 }, { startSec: 6, endSec: 10 }], [{ startSec: 3, endSec: 7 }]))
+      .toEqual([{ startSec: 0, endSec: 3 }, { startSec: 7, endSec: 10 }]);
+    expect(subtractRanges([{ startSec: 0, endSec: 10 }], [{ startSec: 0, endSec: 10 }])).toEqual([]);
+  });
+
+  it('move word timings onto the finished timeline with their captions, dropping cut words', () => {
+    const [first, second] = remapCues(cues, [{ startSec: 0, endSec: 1.0 }, { startSec: 1.6, endSec: 6 }]);
+    // "first" (1.1-1.6) is cut; "line" starts at 1.6, which is 1.0 on the finished timeline.
+    expect(first!.words!.map((w) => w.text)).toEqual(['this', 'is', 'the', 'line']);
+    expect(first!.text).toBe('this is the line');
+    expect(first!.words!.at(-1)).toMatchObject({ startSec: 1, endSec: 1.5 });
+    expect(second!.words![0]).toMatchObject({ text: 'and', startSec: 2.4, endSec: 2.7 });
+  });
+
+  it('drop captions wholly inside a removed range, even where a transition blends the parts', () => {
+    const parts = [{ startSec: 0, endSec: 2.5 }, { startSec: 4.7, endSec: 6 }];
+    // The second caption (3.0-4.6) is removed; with a 0.3 s blend it would otherwise squeeze into 2.2-2.5.
+    const out = remapCues(cues, parts, 0.3);
+    expect(out.map((cue) => cue.text)).toEqual(['this is the first line']);
   });
 });

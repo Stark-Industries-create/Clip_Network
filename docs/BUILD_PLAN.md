@@ -91,7 +91,10 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-28.
-- **M9.3 cuts and colour (2026-11-28, latest):** the live preview skips the pauses the export removes (with every
+- **M9.2 transcript editing (2026-11-28, latest):** cut words, fix or hide words, undo/redo, autosaved draft and
+  "Export clip" in the editor; the export matches the preview (same captions file and length on the Lacy test clip).
+  Two export bugs in caption timing after removed parts were fixed on the way. Details in M9 below.
+- **M9.3 cuts and colour (2026-11-28):** the live preview skips the pauses the export removes (with every
   layer on the export's timeline) and shows the style's colour through a lookup table made by FFmpeg. M9.3 is done
   apart from drawing transitions while playing. Details in M9 below.
 - **M9.3 overlays, bar and zooms (2026-11-28):** the live preview also draws the style's template graphics
@@ -1051,7 +1054,31 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       the exported version's; playing from 16.6 s jumped from 17.07 s to 18.76 s over the removed pause; at 2.5 s the
       preview's colour, zoom, captions and graphics read the same as the export frame (compared by eye, not measured);
       at export time 18.04 s the end card and bar match; no console errors.
-- [ ] M9.2 Transcript editing
+- [x] M9.2 Transcript editing (2026-11-28). In the editor's transcript: click a word to play from it, shift-click to
+      select a run, Delete (or "Cut") to cut it, "Restore" to bring it back; cut words stay struck through. "Fix word"
+      (Enter or double-click) corrects a word's text and "Hide from captions" leaves words out of the captions, both
+      without touching the audio. Undo and redo (buttons, Ctrl+Z / Ctrl+Shift+Z). Edits autosave as the draft
+      (`ClipDraft`); "Discard edits" goes back to the current version; "Export clip" makes a new version and opens it
+      when it is ready (about half a minute).
+      Cuts land in silence: from halfway into the pause before the first word to halfway into the pause after the
+      last, at most 0.4 s from the words (`lib/transcript-edits.ts`). They are stored in clip seconds.
+      **Server:** versions take `cuts` (and captions with per-word timings, `ClipCaptionCueSchema.words`); the render
+      removes them on top of any pause removal (`subtractRanges`), and a cut at either end now counts as a cut.
+      Cuts and typed captions carry over to later versions while the recording's cut stays the same.
+      `POST /clips/:id/editor/preview` builds the preview's layers for unsaved edits, and `POST /clips/:id/editor/frame`
+      makes exact frames with them (`EditorFrame.draftJson`, migration `20261212000000_editor_frame_drafts`, additive).
+      **Fixed on the way (exports):** `remapCues` moved captions onto the finished timeline but left their word timings
+      on the original one, so word-by-word captions after a removed pause were out of sync; and with a transition, a
+      caption wholly inside a removed range was squeezed into the 0.3 s blend instead of dropped. Both affected styles
+      that remove pauses before this step.
+      Tests: `transcript-edits.test.ts` (web, 5), cut and word remapping tests in `editor-captions.test.ts`, and a
+      route test for previews and exports with cuts in `clip-editor.test.ts`.
+      **Seen on the Lacy test clip (local stack):** cutting "He's the first coach in NFL history." struck it through,
+      shaded it on the timeline, saved the draft, and playback jumped from 8.6 s to 10.8 s; "Export clip" made version 7
+      in about 32 s and reopened the editor on it. After the crossfade fix (version 8), the exported captions file is
+      identical to the preview's, the sentence is gone from it, and the export is 17.345 s, the length the preview
+      showed; exact paused frames match the export (44.0 dB at 5 s; after the cut within one frame, 44.7 dB).
+      **Not done:** the "Full source" tab (extending the clip with earlier or later lines).
 - [ ] M9.4 Tool rail
 - [ ] M9.5 Timeline
 - [ ] M9.6 Export, reframe points, text overlays, word edits; optional 1:1, 4:5, 16:9

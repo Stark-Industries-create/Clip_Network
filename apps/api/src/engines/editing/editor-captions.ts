@@ -1,6 +1,6 @@
 import type { ClipJob, PrismaClient } from '@prisma/client';
 import {
-  alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, colorFilter, editedDuration, remapCues, remapShots, TRANSITION_SEC,
+  alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, colorFilter, editedDuration, remapCues, remapShots, subtractRanges, TRANSITION_SEC,
   type PunchIn, type TimedSpeechCue,
   type TimeRange,
 } from '@clip-network/clip-engine';
@@ -81,7 +81,24 @@ export function buildEditorCaptionAss(input: EditorCaptionInput): string {
 }
 
 /** Gathers the clip's style, creator settings, cached word timings and framing, then builds its captions file. */
-export async function editorCaptions(prisma: PrismaClient, storage: S3StorageConfig | null, clip: ClipJob): Promise<EditorCaptions> {
+/** Unsaved edits from the editor: parts cut out and edited captions (clip seconds). Absent fields keep the current version's. */
+export interface EditorDraft {
+  cuts?: TimeRange[];
+  captions?: TimedSpeechCue[] | null;
+}
+
+/** The current version's cuts and typed captions: what an export of the clip as it is now starts from. */
+export async function currentEdits(prisma: PrismaClient, clip: Pick<ClipJob, 'id' | 'currentVersion'>) {
+  const version = await prisma.clipVersion.findFirst({
+    where: { clipId: clip.id, version: clip.currentVersion }, select: { captionsJson: true, editSpecJson: true },
+  });
+  return {
+    cuts: version ? (JSON.parse(version.editSpecJson) as { cuts?: TimeRange[] }).cuts ?? [] : [],
+    captions: version?.captionsJson ? JSON.parse(version.captionsJson) as TimedSpeechCue[] : null,
+  };
+}
+
+export async function editorCaptions(prisma: PrismaClient, storage: S3StorageConfig | null, clip: ClipJob, draft: EditorDraft = {}): Promise<EditorCaptions> {
   const notes: string[] = [];
   let exact = true;
   const creator = await prisma.creatorAccount.findUnique({
@@ -103,10 +120,9 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   }
 
   // Typed captions of the current version win over the words heard in the audio, as in the render.
-  const version = await prisma.clipVersion.findFirst({
-    where: { clipId: clip.id, version: clip.currentVersion }, select: { captionsJson: true },
-  });
-  let cues: TimedSpeechCue[] | null = version?.captionsJson ? JSON.parse(version.captionsJson) as TimedSpeechCue[] : null;
+  const current = await currentEdits(prisma, clip);
+  const userCuts = draft.cuts ?? current.cuts;
+  let cues: TimedSpeechCue[] | null = draft.captions !== undefined ? draft.captions : current.captions;
   let framing: EditorCaptionInput['framing'] = null;
   const twoSpeaker = clip.layout === 'TWO_SPEAKER_SPLIT';
   const framingRuns = Boolean(clip.automationSourceKey || twoSpeaker) && !wide && !cropBox && clip.contentType !== 'GAMEPLAY' && !facecam;
@@ -143,8 +159,11 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
       : 'Colour is close while playing; paused frames are exact.');
   }
   // With pauses removed, the render times everything on the finished timeline: words and shots are moved onto it.
-  const parts = keptParts && keptParts.length > 1 ? keptParts : null;
-  const blendSec = parts ? transitionSec : 0;
+  // Parts cut in the editor come out on top of the pauses, as in the render; a cut at either end still counts.
+  const clipSec = Math.round((clip.endSec - clip.startSec) * 1000) / 1000;
+  const kept = userCuts.length ? subtractRanges(keptParts ?? [{ startSec: 0, endSec: clipSec }], userCuts) : keptParts;
+  const parts = kept && kept.length && (kept.length > 1 || kept[0]!.startSec > 0.001 || kept[0]!.endSec < clipSec - 0.001) ? kept : null;
+  const blendSec = parts && parts.length > 1 ? transitionSec : 0;
   const durationSec = parts ? editedDuration(parts, blendSec) : Math.round((clip.endSec - clip.startSec) * 1000) / 1000;
   const timedCues = cues && parts ? remapCues(cues, parts, blendSec) : cues;
   const timedFraming = framing && parts ? { ...framing, shots: remapShots(framing.shots, parts, blendSec) } : framing;

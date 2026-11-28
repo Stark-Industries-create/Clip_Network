@@ -12,7 +12,7 @@ import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
   containsDevanagari, DEVANAGARI_CAPTION_FONT, planSoundDesign, punchInFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
-  buildTemplateAss, editedDuration, mapTime, partOffsets, remapCues, remapShots, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
+  buildTemplateAss, editedDuration, mapTime, partOffsets, remapCues, remapShots, subtractRanges, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
   chooseStickers, STICKER_CODES, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import {
@@ -381,6 +381,8 @@ export interface RenderOverrides {
   still?: { atSec: number; file: string };
   /** The clip's cached section already on this machine (where it starts in the recording), used instead of downloading it. */
   section?: { path: string; startSec: number };
+  /** Parts a person cut out in the editor (clip seconds), removed on top of any pauses the style removes. */
+  cuts?: readonly TimeRange[];
 }
 
 /** The asked-for moment falls in a pause the export removes, so the finished clip has no such frame. */
@@ -673,8 +675,13 @@ export async function produceClipMedia(
     }
     step('pauses');
   }
-  const cut = parts.length > 1;
-  const blendSec = cut ? TRANSITION_SEC[transitionKind] : 0;
+  if (overrides.cuts?.length) {
+    parts = subtractRanges(parts, overrides.cuts);
+    if (!parts.length) throw new Error('Nothing is left of the clip after the cuts');
+  }
+  // A cut at the very start or end leaves one part that still needs remapping.
+  const cut = parts.length > 1 || parts[0]!.startSec > 0.001 || parts[0]!.endSec < clip.durationSec - 0.001;
+  const blendSec = parts.length > 1 ? TRANSITION_SEC[transitionKind] : 0;
   const finalDuration = cut ? editedDuration(parts, blendSec) : clip.durationSec;
   const onTimeline = (cues: readonly TimedSpeechCue[]) => (cut ? remapCues(cues, parts, blendSec) : [...cues]);
   if (cut) {
@@ -799,7 +806,12 @@ export async function produceClipMedia(
     warnOnce('Logo check', error);
   }
   if (brolls.length) notes.push(`Added ${brolls.length} cutaway shot${brolls.length === 1 ? '' : 's'} (${[...new Set(brolls.map((b) => b.source === 'STOCK' ? 'stock footage from Pexels' : 'your library'))].join(' and ')}).`);
-  if (cut) notes.push(`Removed ${parts.length - 1} pause${parts.length === 2 ? '' : 's'} (${Math.round((clip.durationSec - finalDuration) * 10) / 10} s).`);
+  if (cut) {
+    const seconds = Math.round((clip.durationSec - finalDuration) * 10) / 10;
+    notes.push(overrides.cuts?.length
+      ? `Removed ${look?.motion.removePauses ? 'pauses and the parts cut in the editor' : 'the parts cut in the editor'} (${seconds} s).`
+      : `Removed ${parts.length - 1} pause${parts.length === 2 ? '' : 's'} (${seconds} s).`);
+  }
   return { style, objectKey, thumbnailKey, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos, notes };
 }
 

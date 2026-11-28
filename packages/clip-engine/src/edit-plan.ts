@@ -118,13 +118,38 @@ export function mapTime(t: number, parts: readonly TimeRange[], transitionSec = 
 /** Caption cues on the finished timeline; cues that fall entirely inside a removed pause are dropped. */
 export function remapCues(cues: readonly TimedSpeechCue[], parts: readonly TimeRange[], transitionSec = 0): TimedSpeechCue[] {
   const out: TimedSpeechCue[] = [];
+  // Only what overlaps a kept part stays: with a transition, something wholly inside a removed range would
+  // otherwise land in the overlap where the parts blend.
+  const kept = (from: number, to: number) => parts.some((part) => to > part.startSec + 0.001 && from < part.endSec - 0.001);
   for (const cue of cues) {
+    if (!kept(cue.startSec, cue.endSec)) continue;
     const start = mapTime(cue.startSec, parts, transitionSec, 'next');
     const end = mapTime(cue.endSec, parts, transitionSec, 'previous');
     if (start === null || end === null || end - start < 0.05) continue;
-    out.push({ ...cue, startSec: start, endSec: end });
+    // Word timings move too (words inside a removed part are dropped), so word-by-word captions stay in sync.
+    const words = cue.words?.flatMap((word) => {
+      if (!kept(word.startSec, word.endSec)) return [];
+      const from = mapTime(word.startSec, parts, transitionSec, 'next');
+      const to = mapTime(word.endSec, parts, transitionSec, 'previous');
+      return from === null || to === null || to - from < 0.02 ? [] : [{ ...word, startSec: from, endSec: to }];
+    });
+    if (words && cue.words?.length && !words.length) continue;
+    out.push({ ...cue, startSec: start, endSec: end, ...(words ? { words, text: words.length === cue.words!.length ? cue.text : words.map((w) => w.text).join(' ') } : {}) });
   }
   return out;
+}
+
+/** The parts of `parts` left after removing `cuts` (both sorted, clip seconds); pieces under 0.1 s are dropped. */
+export function subtractRanges(parts: readonly TimeRange[], cuts: readonly TimeRange[]): TimeRange[] {
+  let kept = parts.map((part) => ({ ...part }));
+  for (const cut of cuts) {
+    kept = kept.flatMap((part) => {
+      if (cut.endSec <= part.startSec || cut.startSec >= part.endSec) return [part];
+      return [{ startSec: part.startSec, endSec: cut.startSec }, { startSec: cut.endSec, endSec: part.endSec }]
+        .filter((piece) => piece.endSec - piece.startSec >= 0.1);
+    });
+  }
+  return kept.map((part) => ({ startSec: round(part.startSec), endSec: round(part.endSec) }));
 }
 
 /** Speaker close-ups (and their follow points) on the finished timeline. */

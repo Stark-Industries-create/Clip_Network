@@ -3,16 +3,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, Loader2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Loader2, Pause, Play, Redo2, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { CaptionLayer, type ProgressBar, type Sticker } from '@/components/editor/CaptionLayer';
 import { ExactFrame } from '@/components/editor/ExactFrame';
 import { GradedVideo, Vignette } from '@/components/editor/GradedVideo';
+import { TranscriptPanel } from '@/components/editor/TranscriptPanel';
+import {
+  addCut, cutRangeFor, exportCaptions, flatWords, removeCut, withWordsHidden, withWordText,
+  type EditCue, type TimeRange, type TranscriptEdits,
+} from '@/lib/transcript-edits';
 
-interface Word { startSec: number; endSec: number; text: string }
-interface Cue { startSec: number; endSec: number; text: string; speaker?: string; words?: Word[] }
+type Cue = EditCue;
 interface Shot { start: number; end: number; center: number; path?: [number, number][] }
 interface Media {
   startSec: number; durationSec: number; proxyUrl: string; spriteUrl: string;
@@ -20,8 +24,9 @@ interface Media {
 }
 interface EditorData {
   clip: { id: string; title: string; startSec: number; endSec: number; durationSec: number; currentVersion: number; layout: string; transcript: string };
-  spec: { baseVersion: number; title?: string; layout?: string; style?: { id: string | null } };
+  spec: { baseVersion: number; title?: string; layout?: string; style?: { id: string | null }; cuts?: TimeRange[]; captions?: Cue[] };
   draft: { baseVersion: number; updatedAt: string; stale: boolean } | null;
+  currentCuts: TimeRange[];
   captions: Cue[] | null;
   shots: Shot[];
   media: Media | null;
@@ -64,10 +69,13 @@ function shotCenter(shots: readonly Shot[], t: number) {
   return path.at(-1)![1];
 }
 
+interface History { past: TranscriptEdits[]; present: TranscriptEdits; future: TranscriptEdits[] }
+type Export = { state: 'idle' } | { state: 'running'; version: number } | { state: 'failed'; message: string };
+
 /**
- * Full-screen clip editor (M9.1): the clip's transcript, a 9:16 preview that follows the same speaker
- * framing as the render, and a timeline with the filmstrip, waveform and words. Editing tools come in the
- * next steps; exporting still goes through "Make new version" on the clip page.
+ * Full-screen clip editor: the clip's transcript, editable as text (cut words, fix or hide words; M9.2), a 9:16
+ * preview drawn like the export (M9.3) and a timeline. Edits autosave as a draft; "Export clip" makes them a new
+ * version through the renderer.
  */
 export default function ClipEditorPage() {
   const { id } = useParams<{ id: string }>();
@@ -76,6 +84,9 @@ export default function ClipEditorPage() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const [captions, setCaptions] = useState<EditorCaptions | null>(null);
+  const [history, setHistory] = useState<History | null>(null);
+  const [exporting, setExporting] = useState<Export>({ state: 'idle' });
+  const [saved, setSaved] = useState<'saved' | 'saving' | 'failed' | null>(null);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -95,8 +106,9 @@ export default function ClipEditorPage() {
     const res = await apiRequest<EditorData>(`/api/v1/clips/${id}/editor`, { token });
     if (!res.ok || !res.json.data) { setState('error'); return; }
     setData(res.json.data);
-    void apiRequest<EditorCaptions>(`/api/v1/clips/${id}/editor/captions`, { token })
-      .then((caps) => setCaptions(caps.ok ? caps.json.data ?? null : null));
+    // The draft's edits when there is one, otherwise the current version's.
+    const spec = res.json.data.spec;
+    setHistory({ past: [], future: [], present: { cuts: spec.cuts ?? res.json.data.currentCuts, captions: spec.captions ?? res.json.data.captions ?? [] } });
     if (!res.json.data.media) {
       const media = await apiRequest<{ signedUrl: string | null }>(`/api/v1/clips/${id}/media-url`, { token });
       setFallbackUrl(media.ok ? media.json.data?.signedUrl ?? null : null);
@@ -152,10 +164,111 @@ export default function ClipEditorPage() {
     if (element.paused) void element.play().catch(() => undefined); else element.pause();
   };
 
-  const words = useMemo(() => (data?.captions ?? []).flatMap((cue) => cue.words?.length
-    ? cue.words
-    : [{ startSec: cue.startSec, endSec: cue.endSec, text: cue.text }]), [data]);
+  const edits = history?.present ?? null;
+  const words = useMemo(() => flatWords(edits?.captions ?? []), [edits]);
   const activeWord = words.findIndex((w) => time >= w.startSec && time < w.endSec);
+  const editable = permissions.includes('clip.edit') && !!data?.captions?.length;
+  // What differs from the current version: cuts, and captions only when a word was fixed or hidden.
+  const captionsEdited = !!data && !!edits && JSON.stringify(edits.captions) !== JSON.stringify(data.captions ?? []);
+  const cutsChanged = !!data && !!edits && JSON.stringify(edits.cuts) !== JSON.stringify(data.currentCuts);
+  const changed = captionsEdited || cutsChanged;
+  const draftBody = useMemo(() => (edits ? {
+    cuts: edits.cuts, ...(captionsEdited ? { captions: exportCaptions(edits.captions) } : {}),
+  } : null), [edits, captionsEdited]);
+  const draftKey = draftBody ? JSON.stringify(draftBody) : '';
+
+  const apply = useCallback((change: (present: TranscriptEdits) => TranscriptEdits) => {
+    setHistory((h) => (h ? { past: [...h.past.slice(-99), h.present], present: change(h.present), future: [] } : h));
+  }, []);
+  const undo = useCallback(() => setHistory((h) => (h && h.past.length
+    ? { past: h.past.slice(0, -1), present: h.past.at(-1)!, future: [h.present, ...h.future] } : h)), []);
+  const redo = useCallback(() => setHistory((h) => (h && h.future.length
+    ? { past: [...h.past, h.present], present: h.future[0]!, future: h.future.slice(1) } : h)), []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || (e.target as HTMLElement | null)?.tagName === 'INPUT') return;
+      if (e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+      if ((e.key.toLowerCase() === 'z' && e.shiftKey) || e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo]);
+
+  // The preview's layers for these edits, built by the server like the export (debounced while editing).
+  const previewed = useRef(false);
+  useEffect(() => {
+    if (!token || !draftBody) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void apiRequest<EditorCaptions>(`/api/v1/clips/${id}/editor/preview`, { token, method: 'POST', body: draftBody })
+        .then((caps) => { if (!cancelled && caps.ok && caps.json.data) { previewed.current = true; setCaptions(caps.json.data); } });
+    }, previewed.current ? 300 : 0);
+    return () => { cancelled = true; clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refetch when the edits change, not when the result arrives
+  }, [id, token, draftKey]);
+
+  // Autosave: the edits as a draft on the clip, or no draft once they match the current version again.
+  const firstSave = useRef(true);
+  useEffect(() => {
+    if (!token || !data || !edits || !permissions.includes('clip.edit')) return;
+    if (firstSave.current) { firstSave.current = false; return; }
+    const timer = setTimeout(() => {
+      setSaved('saving');
+      const request = changed
+        ? apiRequest(`/api/v1/clips/${id}/draft`, { token, method: 'PUT', body: {
+          baseVersion: data.clip.currentVersion,
+          spec: { ...data.spec, baseVersion: data.clip.currentVersion, cuts: edits.cuts, captions: captionsEdited ? edits.captions : undefined },
+        } })
+        : apiRequest(`/api/v1/clips/${id}/draft`, { token, method: 'DELETE' });
+      void request.then((res) => setSaved(res.ok ? 'saved' : 'failed'));
+    }, 800);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- save when the edits change
+  }, [id, token, draftKey]);
+
+  const cut = (from: number, to: number) => apply((p) => ({ ...p, cuts: addCut(p.cuts, cutRangeFor(words, from, to, duration)) }));
+  const restore = (from: number, to: number) => apply((p) => ({ ...p, cuts: removeCut(p.cuts, cutRangeFor(words, from, to, duration)) }));
+  const hide = (indices: number[]) => apply((p) => ({ ...p, captions: withWordsHidden(p.captions, indices.map((i) => words[i]!)) }));
+  const fixWord = (index: number, text: string) => apply((p) => ({ ...p, captions: withWordText(p.captions, words[index]!, text) }));
+
+  const exportClip = async () => {
+    if (!token || !data || !edits || !draftBody) return;
+    if (captionsEdited && !draftBody.captions?.length) {
+      setExporting({ state: 'failed', message: 'Keep at least one caption, or show a hidden word again.' });
+      return;
+    }
+    const res = await apiRequest<{ version: { version: number } }>(`/api/v1/clips/${id}/versions`, {
+      token, method: 'POST', body: { baseVersion: data.clip.currentVersion, edits: draftBody, notes: 'Edited in the clip editor.' },
+    });
+    if (!res.ok || !res.json.data) {
+      setExporting({ state: 'failed', message: typeof res.json.error === 'string' ? res.json.error : 'The clip could not be exported. Try again.' });
+      return;
+    }
+    setExporting({ state: 'running', version: res.json.data.version.version });
+  };
+  // While a version is being made: check on it until it is done, then open it (the draft is no longer needed).
+  useEffect(() => {
+    if (exporting.state !== 'running' || !token) return;
+    const timer = setInterval(() => {
+      void apiRequest<{ versions: { version: number; renderStatus: string; errorMessage?: string | null }[] }>(`/api/v1/clips/${id}/versions`, { token })
+        .then(async (res) => {
+          const row = res.json.data?.versions.find((v) => v.version === exporting.version);
+          if (row?.renderStatus === 'COMPLETED') {
+            clearInterval(timer);
+            await apiRequest(`/api/v1/clips/${id}/draft`, { token, method: 'DELETE' });
+            setExporting({ state: 'idle' });
+            firstSave.current = true;
+            previewed.current = false;
+            setCaptions(null);
+            void load();
+          } else if (row?.renderStatus === 'FAILED') {
+            clearInterval(timer);
+            setExporting({ state: 'failed', message: row.errorMessage ?? 'The export failed. Your edits are kept; try again.' });
+          }
+        });
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [exporting, id, token, load]);
 
   // The 9:16 window over the 16:9 source: follow the speaker's close-up, else show the whole scene.
   const center = media ? shotCenter(data?.shots ?? [], time) : null;
@@ -196,33 +309,43 @@ export default function ClipEditorPage() {
           <h1 className="truncate font-display text-sm font-semibold">{data.spec.title ?? clip.title}</h1>
           <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">Version {clip.currentVersion}</span>
         </div>
-        <p className="hidden text-xs text-muted-foreground md:block">
-          {permissions.includes('clip.edit') ? 'Editing tools are on the way. To change this clip now, use "Make new version" on the clip page.' : 'You can watch this clip; editing needs the editor role.'}
-        </p>
+        {permissions.includes('clip.edit') ? (
+          <div className="flex items-center gap-2">
+            <span className="hidden text-xs text-muted-foreground md:inline" aria-live="polite">
+              {exporting.state === 'running' ? `Making version ${exporting.version}… about half a minute`
+                : exporting.state === 'failed' ? exporting.message
+                  : saved === 'saving' ? 'Saving…' : saved === 'failed' ? 'Your edits could not be saved' : changed ? 'Edits saved as a draft' : ''}
+            </span>
+            <Button size="icon" variant="ghost" onClick={undo} disabled={!history?.past.length} aria-label="Undo"><Undo2 className="h-4 w-4" /></Button>
+            <Button size="icon" variant="ghost" onClick={redo} disabled={!history?.future.length} aria-label="Redo"><Redo2 className="h-4 w-4" /></Button>
+            <Button size="sm" variant="ghost" disabled={!changed || exporting.state === 'running'}
+              onClick={() => apply(() => ({ cuts: data.currentCuts, captions: data.captions ?? [] }))}>Discard edits</Button>
+            <Button size="sm" disabled={!changed || exporting.state === 'running'} onClick={() => void exportClip()}>
+              {exporting.state === 'running' && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Export clip
+            </Button>
+          </div>
+        ) : (
+          <p className="hidden text-xs text-muted-foreground md:block">You can watch this clip; editing needs the editor role.</p>
+        )}
       </header>
 
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[18rem_minmax(0,1fr)_16rem]">
         <aside className="hidden min-h-0 flex-col border-r border-border lg:flex">
           <h2 className="border-b border-border px-4 py-3 text-sm font-semibold">Transcript</h2>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-sm leading-7">
-            {words.length ? (
-              <p>
-                {words.map((w, i) => (
-                  <React.Fragment key={i}>
-                    <button type="button" onClick={() => seek(w.startSec)}
-                      className={`rounded px-0.5 transition-colors ${i === activeWord ? 'bg-primary text-primary-foreground' : 'hover:bg-secondary'}`}>
-                      {w.text}
-                    </button>{' '}
-                  </React.Fragment>
-                ))}
-              </p>
-            ) : (
-              <>
-                <p className="text-muted-foreground">{clip.transcript}</p>
-                <p className="mt-3 text-xs text-muted-foreground">Word timings appear here once this clip has been rendered again.</p>
-              </>
-            )}
-          </div>
+          {data.draft?.stale && (
+            <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
+              These edits were made on version {data.draft.baseVersion}; the clip has a newer version now. Check them, or discard them.
+            </p>
+          )}
+          {words.length ? (
+            <TranscriptPanel words={words} cuts={edits?.cuts ?? []} active={activeWord} editable={editable} onSeek={seek}
+              onCut={cut} onRestore={restore} onHide={hide} onEditText={fixWord} />
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-sm leading-7">
+              <p className="text-muted-foreground">{clip.transcript}</p>
+              <p className="mt-3 text-xs text-muted-foreground">Word timings appear here once this clip has been rendered again; editing by text needs them.</p>
+            </div>
+          )}
         </aside>
 
         <main className="flex min-h-0 flex-col items-center justify-center gap-3 p-4">
@@ -246,10 +369,10 @@ export default function ClipEditorPage() {
               <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-white/70">No video for this clip yet.</p>
             )}
             {/* The fallback video is the current version, which already has its captions burnt in. */}
-            {media && captions && <CaptionLayer ass={captions.ass} overlayAss={captions.overlayAss} exact={captions.exact} time={layerTime} cueTime={time} cues={data.captions ?? []}
+            {media && captions && <CaptionLayer ass={captions.ass} overlayAss={captions.overlayAss} exact={captions.exact} time={layerTime} cueTime={time} cues={edits ? exportCaptions(edits.captions) : []}
               stickers={captions.stickers} progressBar={captions.progressBar} />}
             {/* Paused: the export's own frame at this moment, made on the server. */}
-            {media && <ExactFrame clipId={clip.id} token={token} time={time} playing={playing} />}
+            {media && <ExactFrame clipId={clip.id} token={token} time={time} playing={playing} draft={changed ? draftBody : null} />}
           </div>
           {media && captions?.notes.map((note) => <p key={note} className="max-w-sm text-center text-xs text-muted-foreground">{note}</p>)}
           {!media && fallbackUrl && <p className="text-xs text-muted-foreground">Showing the current version: the original recording is not available for this clip.</p>}

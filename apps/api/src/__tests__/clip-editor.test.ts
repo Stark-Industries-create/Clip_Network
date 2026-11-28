@@ -160,17 +160,63 @@ describe('Clip editor data and drafts', () => {
     }
   });
 
+  it('previews unsaved cuts and edited captions on the export timeline, and exports them as a version', async () => {
+    const look = { ...DEFAULT_EDITING_STYLE_SPEC, templates: { hookTitle: false, lowerThird: false, endCard: null, progressBar: 'BOTTOM' as const } };
+    await prisma.clipJob.update({ where: { id: clipId }, data: { styleJson: JSON.stringify(look), outputMp4Path: 'clips/edit.mp4' } });
+    try {
+      const captions = [
+        { startSec: 0.5, endSec: 2, text: 'keep this part', words: [
+          { startSec: 0.5, endSec: 1, text: 'keep' }, { startSec: 1, endSec: 1.5, text: 'this' }, { startSec: 1.5, endSec: 2, text: 'part' }] },
+        { startSec: 5, endSec: 7, text: 'cut this sentence', words: [
+          { startSec: 5, endSec: 5.5, text: 'cut' }, { startSec: 5.5, endSec: 6.2, text: 'this' }, { startSec: 6.2, endSec: 7, text: 'sentence' }] },
+        { startSec: 9, endSec: 10, text: 'and end', words: [{ startSec: 9, endSec: 9.5, text: 'and' }, { startSec: 9.5, endSec: 10, text: 'end' }] },
+      ];
+      const preview = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/preview`, headers: owner,
+        payload: { cuts: [{ startSec: 4, endSec: 8 }], captions } });
+      expect(preview.statusCode).toBe(200);
+      const data = preview.json().data as { ass: string; keptParts: unknown; progressBar: { durationSec: number } };
+      expect(data.keptParts).toEqual([{ startSec: 0, endSec: 4 }, { startSec: 8, endSec: 25 }]);
+      // The cut sentence is gone, and the last line moved 4 s earlier with its words.
+      expect(data.ass).not.toMatch(/SENTENCE/i);
+      expect(data.ass).toMatch(/Dialogue: \d+,0:00:05\.00/);
+      expect(data.progressBar.durationSec).toBeCloseTo(21, 1);
+      expect((await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/preview`, headers: owner,
+        payload: { cuts: 'all' } })).statusCode).toBe(400);
+
+      // Exported as a version: the cuts and captions are kept with it.
+      const version = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/versions`, headers: owner,
+        payload: { baseVersion: 1, edits: { cuts: [{ startSec: 4, endSec: 8 }], captions: [captions[0], captions[2]] } } });
+      expect(version.json()).toMatchObject({ success: true });
+      const row = await prisma.clipVersion.findFirstOrThrow({ where: { clipId, version: 2 } });
+      expect(JSON.parse(row.editSpecJson).cuts).toEqual([{ startSec: 4, endSec: 8 }]);
+      expect(JSON.parse(row.captionsJson!)[0].words).toHaveLength(3);
+      const tooMuch = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/versions`, headers: owner,
+        payload: { baseVersion: 1, edits: { cuts: [{ startSec: 0, endSec: 24.5 }] } } });
+      expect(tooMuch.statusCode).toBeGreaterThanOrEqual(400);
+      await prisma.clipVersion.deleteMany({ where: { clipId, version: { gt: 1 } } });
+    } finally {
+      await prisma.clipJob.update({ where: { id: clipId }, data: { styleJson: null, outputMp4Path: null } });
+    }
+  });
+
   it('queues exact frames once, hands each to one worker, drops stale ones and refuses bad requests', async () => {
-    const noTime = await app.inject({ method: 'GET', url: `/api/v1/clips/${clipId}/editor/frame?t=abc`, headers: owner });
+    const noTime = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/frame`, headers: owner, payload: { t: 'abc' } });
     expect(noTime.statusCode).toBe(400);
     // Tests run without file storage, which frames need.
-    expect((await app.inject({ method: 'GET', url: `/api/v1/clips/${clipId}/editor/frame?t=1`, headers: owner })).statusCode).toBe(503);
+    expect((await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/frame`, headers: owner, payload: { t: 1 } })).statusCode).toBe(503);
+    expect((await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/frame`, headers: owner,
+      payload: { t: 1, draft: { cuts: [{ startSec: 2, endSec: 1 }] } } })).statusCode).toBe(400);
 
     const clip = await prisma.clipJob.findUniqueOrThrow({ where: { id: clipId } });
     const first = await requestEditorFrame(prisma, clip, 1.21);
     const again = await requestEditorFrame(prisma, clip, 1.2);
     expect(again.id).toBe(first.id);
     expect(first).toMatchObject({ status: 'QUEUED', atSec: 36 / 30 });
+    // The same moment with unsaved edits is a different frame.
+    const edited = await requestEditorFrame(prisma, clip, 1.2, { cuts: [{ startSec: 3, endSec: 4 }] });
+    expect(edited.id).not.toBe(first.id);
+    expect(JSON.parse(edited.draftJson!)).toEqual({ cuts: [{ startSec: 3, endSec: 4 }] });
+    await prisma.editorFrame.delete({ where: { id: edited.id } });
     const claimed = await claimEditorFrame(prisma);
     expect(claimed).toMatchObject({ id: first.id, status: 'RUNNING', attempts: 1 });
     expect(await claimEditorFrame(prisma)).toBeNull();

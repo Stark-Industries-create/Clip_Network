@@ -2,7 +2,9 @@ import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ClipJob, EditorFrame, PrismaClient } from '@prisma/client';
+import { createHash } from 'node:crypto';
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
+import { currentEdits, type EditorDraft } from './editor-captions.js';
 import {
   buildTenantClipObjectKey, createPresignedS3Url, listObjectKeys, type S3StorageConfig,
 } from '../../integrations/storage.js';
@@ -20,9 +22,13 @@ export const FRAME_LEASE_MS = 90_000;
 export const MAX_FRAME_ATTEMPTS = 2;
 const CUT_MESSAGE = new FrameCutError().message;
 
-/** One row per distinct frame of the clip as it is now: its version, its last change and the frame number. */
-export function editorFrameKey(clip: Pick<ClipJob, 'id' | 'currentVersion' | 'updatedAt'>, frame: number) {
-  return `${clip.id}:${clip.currentVersion}:${clip.updatedAt.getTime()}:${frame}`;
+/**
+ * One row per distinct frame: the clip as it is now (its version and last change), the unsaved edits it is
+ * shown with (a hash of them) and the frame number.
+ */
+export function editorFrameKey(clip: Pick<ClipJob, 'id' | 'currentVersion' | 'updatedAt'>, frame: number, draftJson: string | null = null) {
+  const edits = draftJson ? `:${createHash('sha256').update(draftJson).digest('hex').slice(0, 16)}` : '';
+  return `${clip.id}:${clip.currentVersion}:${clip.updatedAt.getTime()}${edits}:${frame}`;
 }
 
 /** The frame number (at 30 fps) for clip time `atSec`, inside the clip. */
@@ -35,9 +41,10 @@ export function frameNumber(atSec: number, durationSec: number) {
  * The editor's exact frame at clip time `atSec`: the stored one when it was made, otherwise queued for the
  * worker. A failed frame is tried again once; a moment the export cuts out is not.
  */
-export async function requestEditorFrame(prisma: PrismaClient, clip: ClipJob, atSec: number): Promise<EditorFrame> {
+export async function requestEditorFrame(prisma: PrismaClient, clip: ClipJob, atSec: number, draft: EditorDraft | null = null): Promise<EditorFrame> {
   const frame = frameNumber(atSec, clip.endSec - clip.startSec);
-  const frameKey = editorFrameKey(clip, frame);
+  const draftJson = draft && (draft.cuts !== undefined || draft.captions !== undefined) ? JSON.stringify(draft) : null;
+  const frameKey = editorFrameKey(clip, frame, draftJson);
   const existing = await prisma.editorFrame.findUnique({ where: { frameKey } });
   if (existing?.status === 'FAILED' && existing.errorMessage !== CUT_MESSAGE &&
     (existing.attempts < MAX_FRAME_ATTEMPTS || existing.updatedAt.getTime() < Date.now() - FRAME_EXPIRY_MS)) {
@@ -46,7 +53,7 @@ export async function requestEditorFrame(prisma: PrismaClient, clip: ClipJob, at
   if (existing) return existing;
   try {
     return await prisma.editorFrame.create({
-      data: { workspaceId: clip.workspaceId, clipId: clip.id, frameKey, atSec: frame / FRAME_RATE },
+      data: { workspaceId: clip.workspaceId, clipId: clip.id, frameKey, atSec: frame / FRAME_RATE, draftJson },
     });
   } catch {
     // Two requests for the same frame at once: the other one created it.
@@ -116,8 +123,11 @@ export async function makeEditorFrame(prisma: PrismaClient, storage: S3StorageCo
   try {
     const clip = await prisma.clipJob.findUnique({ where: { id: row.clipId } });
     if (!clip) throw new Error('That clip no longer exists.');
-    const version = await prisma.clipVersion.findFirst({ where: { clipId: clip.id, version: clip.currentVersion }, select: { captionsJson: true } });
-    const userCaptions = version?.captionsJson ? JSON.parse(version.captionsJson) as TimedSpeechCue[] : undefined;
+    // The unsaved edits the frame was asked with, over the current version's cuts and typed captions.
+    const current = await currentEdits(prisma, clip);
+    const draft = row.draftJson ? JSON.parse(row.draftJson) as EditorDraft : {};
+    const userCaptions: TimedSpeechCue[] | undefined = (draft.captions !== undefined ? draft.captions : current.captions) ?? undefined;
+    const cuts = draft.cuts ?? current.cuts;
     directory = await mkdtemp(join(tmpdir(), 'clip-network-frame-'));
     const section = await localSection(storage, clip);
     const stage: RenderStage = { message: DEFAULT_RENDER_FAILURE };
@@ -125,6 +135,7 @@ export async function makeEditorFrame(prisma: PrismaClient, storage: S3StorageCo
       still: { atSec: row.atSec, file: 'frame.jpg' },
       ...(section ? { section } : {}),
       ...(userCaptions ? { userCaptions } : {}),
+      ...(cuts.length ? { cuts } : {}),
     });
     const objectKey = buildTenantClipObjectKey(clip.workspaceId, clip.id, `editor-frame-${row.id}.jpg`);
     await putFile(storage, objectKey, join(directory, 'frame.jpg'), 'image/jpeg');
