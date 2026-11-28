@@ -1,13 +1,14 @@
 # Clip Network: current status
 
-Last reviewed 2026-11-26 against the code in this repository. This file replaces the older status,
+Last reviewed 2026-11-28 against the code in this repository. This file replaces the older status,
 audit and launch reports, which are kept for history in [docs/archive/](docs/archive/) and no longer
 describe the code accurately.
 
 ## What it is
 
 A multi-tenant SaaS that watches tagged creators' YouTube, Twitch and Kick channels, picks highlight
-moments from their recordings, renders 9:16 clips with word-synced captions and sound effects, and
+moments from their recordings, renders 9:16 clips (or 4:5, 1:1 and 16:9 from the clip editor) with
+word-synced captions and sound effects, and
 publishes them to linked social accounts (after human approval, or automatically when a workspace and
 the destination account both opt in).
 
@@ -69,6 +70,13 @@ then goes back to review and through the brand check again. Versions can be watc
 approval queue approves or rejects many clips at once, and clips show a still frame of the rendered
 video. Workspace roles now include Reviewer (approve, reject, ask for changes) and Editor (edit clips).
 
+The full clip editor (`/clips/:id/edit`, M9 in [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)) edits a clip by its
+transcript (cut words, fix or hide them), previews captions, graphics, colour and zooms as the export draws
+them (libass in the browser, and the export's own frame when paused), frames by hand, places text boxes,
+adds library music, trims and splits on a timeline, and exports in 9:16, 4:5, 1:1 or 16:9. Edits autosave
+as a draft; an export is a new version, shown beside the one it replaced. The clip grids and players take
+each version's shape.
+
 ## Scheduling
 
 Reviewers can approve a clip to post at a chosen time, and set or change each destination's caption and
@@ -102,8 +110,11 @@ Each clip keeps a copy of the style it was rendered with, so editing a style nev
 made. In the clip editor a person can switch the style or describe a change ("bigger captions, warmer
 colours"); the edit planner uses the ranking model when it is set up and a phrase list otherwise. Clips
 with no style render exactly as before. A render encodes the clip once (captions are timed from
-the clip's audio first) and logs how long each step took (`RENDER_STEPS` in the worker log). Background music, B-roll, transitions between segments, logo
-detection and picture-in-picture / two-speaker layouts are not built.
+the clip's audio first) and logs how long each step took (`RENDER_STEPS` in the worker log). Styles can
+also remove pauses with transitions between parts, add music from the workspace's library (ducked under
+speech), sound effects, stock or library cutaways, template graphics (hook title, lower third, end card,
+progress bar), colour emoji stickers and a LUT grade. Layouts: speaker framing, facecam split,
+picture-in-picture and two speakers stacked. A vision model, when set up, lists logos seen in the footage.
 
 ## Accounts, billing and integrations
 
@@ -118,7 +129,9 @@ actions (billing, members, API keys, social account management) need a signed-in
 
 ## Quality gates
 
-- `pnpm test`: **171 tests passing** (169 in `apps/api`, 2 in `packages/clip-engine`) on 2026-11-26.
+- `pnpm test`: **309 tests passing** (297 in `apps/api`, 10 in `apps/web`, 2 in `packages/clip-engine`)
+  on 2026-11-28. Build and typecheck pass; every migration applies to an empty PostgreSQL 16 with no drift
+  from `schema.postgresql.prisma` (checked locally the same way CI does).
 - CI (`.github/workflows/ci.yml`): build, typecheck, tests, gitleaks history scan, Docker builds of
   the api/worker/web images, and a Postgres job that applies every migration and fails when
   `schema.postgresql.prisma` has changes without a migration or drifts from `schema.prisma`.
@@ -131,3 +144,6 @@ actions (billing, members, API keys, social account management) need a signed-in
 - R2 keeps one copy of each object with no undelete: set `BACKUP_RCLONE_REMOTE` so the nightly backup
   copies media elsewhere. The R2 setup (bucket, token, CORS) is manual in the Cloudflare dashboard.
 - Rolling back a deploy does not undo database migrations; keep migrations additive.
+- Not yet run on a real server: the production stack has been walked on a local machine only. No live
+  R2, Stripe, Resend or error-monitoring account has been used, and each social platform's app review
+  (YouTube, TikTok, Meta, X) is still to be done before public onboarding.

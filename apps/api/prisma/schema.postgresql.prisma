@@ -343,6 +343,7 @@ model ClipJob {
   editingStyleId       String? // style the current version was rendered with
   styleJson            String? // that style's full settings at render time, so later style edits never change this clip
   archivedAt           DateTime? // put away from the library and approval queue; only settled clips can be archived
+  outputFormat         String        @default("VERTICAL_9_16") // shape of the current version's video (OUTPUT_FORMATS)
   cropJson             String? // part of the source picture used, as fractions {x,y,width,height}; null: the whole picture
   detectedLogosJson    String? // logos a vision model saw in the rendered clip [{name, atSec}]; null: not checked
   logosCheckedAt       DateTime?
