@@ -61,7 +61,8 @@ Three engines share one database; a separate worker process (`apps/api/src/worke
    tracking with follow paths, facecam/PiP/two-speaker layouts, or a person's crop box), re-times captions
    word by word from the clip's own audio, applies the editing style (captions, colour and LUT grade, zooms,
    pause removal and transitions, music with ducking, effects, cutaways, template graphics, voice clean-up,
-   -14 LUFS) and encodes 1080x1920 with FFmpeg; verifies, stores MP4 and thumbnail, runs the optional logo
+   -14 LUFS) and encodes 1080x1920 with FFmpeg (or 1080x1350, 1080x1080 or 1920x1080 for a version exported
+   in another shape from the editor); verifies, stores MP4 and thumbnail, runs the optional logo
    check, emits `clip.ready`.
 4. **Campaign engine** (`engines/campaign/service.ts`, every 5 s): checks each ready clip against its
    campaigns: Passed / Needs review / Failed with reasons; failed clips are disqualified unless allowed.
@@ -95,7 +96,7 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
   (1920x1080) as well as 9:16, chosen under Crop > Format. The frame size runs from the version spec through
   `produceClipMedia` to the renderer, with captions, graphics, stickers, zooms and layouts placed for each shape;
   the preview, the compare view, the clip grids, the clip page's player, the version player and the calendar take
-  each version's shape. Frame-diff tests per format pass, and a version
+  each version's shape (`ClipJob.outputFormat`, new migration). Frame-diff tests per format pass, and a version
   exported in each shape renders at that size (`renderClipVersion` test); not yet exported from the browser, as
   the local stub storage cannot list. Details in M9.
 - **M9.6 export, part 1 (2026-11-28):** a finished export opens beside the version it replaced, played together;
@@ -1193,8 +1194,8 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       exact still matches the video above 32 dB at two moments (one inside a zoom), captions change the picture;
       placement unit tests per format; versions made with `format` 16:9, 4:5 and 1:1 through `createClipVersion` and
       `renderClipVersion` upload MP4s of 1920x1080, 1080x1350 and 1080x1080, a later title-only edit keeps the
-      shape, and going back to 9:16 leaves no format in the spec (`editing-v3.test.ts`). Stills of all four shapes looked right by eye (captions in the band, hook
-      title, lower third, text box, progress bar). In the app, the Crop tab switches the preview box to 0.8, 1.0,
+      shape, and going back to 9:16 leaves no format in the spec (`editing-v3.test.ts`). Stills of all four
+      shapes looked right by eye (captions in the band, hook title, lower third, text box, progress bar). In the app, the Crop tab switches the preview box to 0.8, 1.0,
       1.78 and 0.5625 and the captions route returns each frame with the stored 9:16 captions refitted.
       **Not yet seen:** an export started from the browser in each shape (the local stub storage cannot list, so
       the editor had no proxy video or live caption layers there).
