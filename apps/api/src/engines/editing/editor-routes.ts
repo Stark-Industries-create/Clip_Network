@@ -68,7 +68,7 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
     const current = {
       baseVersion: clip.currentVersion, trim: { startSec: clip.startSec, endSec: clip.endSec }, cuts: edits.cuts,
       layout: clip.layout, crop: clip.cropJson ? JSON.parse(clip.cropJson) as unknown : null,
-      style: { id: clip.editingStyleId }, title: clip.title,
+      style: { id: clip.editingStyleId }, title: clip.title, format: edits.format,
     };
     return {
       success: true,
@@ -85,6 +85,8 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
         currentStyle,
         currentReframe: edits.reframe,
         currentTexts: edits.texts,
+        // The current version's shape (VERTICAL_9_16 for every clip until the editor exports another).
+        currentFormat: edits.format,
         // Word timings of the clip's own audio (clip-relative seconds), when a render cached them; typed or edited
         // captions of the current version instead when it has them.
         captions: cues,
@@ -96,7 +98,7 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
     };
   });
 
-  // The captions file the export burns in (ASS, clip seconds, 1080x1920), for the preview's libass renderer.
+  // The captions file the export burns in (ASS, clip seconds, on the clip's frame), for the preview's libass renderer.
   app.get('/api/v1/clips/:id/editor/captions', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;

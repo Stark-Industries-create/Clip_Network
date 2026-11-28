@@ -4,15 +4,16 @@ import { useEffect, useRef, useState } from 'react';
 import { Pause, Play, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { apiRequest } from '@/lib/saas-types';
+import { frameSizeOf } from '@clip-network/shared';
 
 /** What a version changed, in words (its spec lists the edit fields). */
 const CHANGE_LABELS: Record<string, string> = {
   trim: 'new length', cuts: 'parts cut', captions: 'caption fixes', style: 'look', editingStyleId: 'style', reframe: 'framing',
-  texts: 'text boxes', layout: 'layout', title: 'title', crop: 'crop', captionStyle: 'caption preset', instructions: 'instructions',
+  texts: 'text boxes', layout: 'layout', format: 'format', title: 'title', crop: 'crop', captionStyle: 'caption preset', instructions: 'instructions',
 };
 const describe = (changes: string[] | undefined) => [...new Set((changes ?? []).map((c) => CHANGE_LABELS[c] ?? 'other changes'))].join(', ');
 
-interface VersionRow { version: number; renderStatus: string; hasVideo: boolean; durationSec: number; spec?: { changes?: string[] } }
+interface VersionRow { version: number; renderStatus: string; hasVideo: boolean; durationSec: number; spec?: { changes?: string[]; format?: string } }
 
 /**
  * Two versions of the clip side by side, played together: after an export the new one opens beside the one it
@@ -54,14 +55,19 @@ export function CompareVersions({ clipId, token, current, onClose }: { clipId: s
     setPlaying(true);
   };
 
-  const side = (index: 0 | 1, version: number | null, choose: (v: number) => void) => (
+  const side = (index: 0 | 1, version: number | null, choose: (v: number) => void) => {
+    // Each version in its own shape (9:16 for versions from before formats).
+    const shape = frameSizeOf(versions.find((v) => v.version === version)?.spec?.format);
+    const landscape = shape.width > shape.height;
+    return (
     <figure className="flex min-w-0 flex-1 flex-col items-center gap-2">
       <select value={version ?? ''} onChange={(e) => choose(Number(e.target.value))} aria-label={index === 0 ? 'Version on the left' : 'Version on the right'}
         className="rounded-md border border-border bg-background px-2 py-1 text-xs">
         {version === null && <option value="">No earlier version</option>}
         {versions.map((v) => <option key={v.version} value={v.version}>Version {v.version}{v.version === current ? ' (current)' : ''} · {v.durationSec.toFixed(1)} s</option>)}
       </select>
-      <div className="relative w-full max-w-[min(42vh,100%)] overflow-hidden rounded-lg bg-black" style={{ aspectRatio: '9 / 16' }}>
+      <div className={`relative w-full overflow-hidden rounded-lg bg-black ${landscape ? 'max-w-full' : 'max-w-[min(42vh,100%)]'}`}
+        style={{ aspectRatio: `${shape.width} / ${shape.height}`, ...(landscape ? {} : { maxWidth: `min(${Math.round((75 * shape.width) / shape.height)}vh, 100%)` }) }}>
         {version !== null && urls[version] ? (
           <video ref={(el) => { players.current[index] = el; }} src={urls[version] ?? undefined} playsInline muted={index === 0} preload="auto"
             onEnded={() => setPlaying(false)} className="absolute inset-0 h-full w-full object-contain" />
@@ -75,7 +81,8 @@ export function CompareVersions({ clipId, token, current, onClose }: { clipId: s
         {describe(versions.find((v) => v.version === version)?.spec?.changes) || (version !== null ? `Version ${version}` : '')}
       </figcaption>
     </figure>
-  );
+    );
+  };
 
   return (
     <div role="dialog" aria-label="Compare versions" className="fixed inset-0 z-50 flex flex-col bg-background/95 p-4 backdrop-blur">

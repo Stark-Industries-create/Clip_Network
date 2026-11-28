@@ -9,11 +9,14 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { getS3StorageConfig } from '../integrations/storage.js';
 import { produceClipMedia } from '../engines/editing/render-clip.js';
+import { createClipVersion, renderClipVersion } from '../engines/editing/clip-versions.js';
 import {
-  buildTemplateAss, chooseBrollMoments, editedDuration, keywordsOf, mapTime, parseSilences, planJumpCuts, remapCues, remapShots,
+  buildTemplateAss, buildWordSyncedAss, chooseBrollMoments, editedDuration, keywordsOf, mapTime, parseSilences, planJumpCuts, remapCues, remapShots,
   renderVerticalShortWithSfx, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
 } from '@clip-network/clip-engine';
-import { applyStylePatch, ClipEditsSchema, DEFAULT_EDITING_STYLE_SPEC, evaluateCampaignRules as evaluateCampaign } from '@clip-network/shared';
+import {
+  applyStylePatch, ClipEditsSchema, DEFAULT_EDITING_STYLE_SPEC, evaluateCampaignRules as evaluateCampaign, type ClipEdits,
+} from '@clip-network/shared';
 
 const hasFfmpeg = (() => {
   try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; }
@@ -211,5 +214,53 @@ describe('Editing engine v3: jump cuts, transitions, media, templates, crop', ()
       expect(readFileSync(join(directory, 'templates.ass'), 'utf8')).toContain('}Pause test');
       expect(stored.some((path) => path.endsWith('.mp4'))).toBe(true);
     }, 180_000);
+
+    it('exports a version in each shape at that size, and keeps the shape for later versions', async () => {
+      // Runs after the test above: same database and stored source; uploads are kept so their size can be checked.
+      const uploads: Buffer[] = [];
+      vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (init?.method === 'PUT') {
+          if (url.pathname.endsWith('.mp4')) uploads.push(Buffer.from(await new Response(init.body as ConstructorParameters<typeof Response>[0]).arrayBuffer()));
+          return new Response(null, { status: 200 });
+        }
+        const bytes = readFileSync(join(media, 'source.mp4'));
+        return new Response(bytes, { headers: { 'content-length': String(bytes.length) } });
+      }));
+      const workspace = await prisma.workspace.findFirstOrThrow();
+      const creator = await prisma.creatorAccount.findFirstOrThrow();
+      let clip = await prisma.clipJob.create({ data: {
+        workspaceId: workspace.id, creatorId: creator.id, sourceUrl: 'u', title: 'Shapes', startSec: 0, endSec: 3, durationSec: 3,
+        transcript: 'Every shape gets its own frame.', layout: 'CENTER_CROP_9_16', captionStyle: 'CLEAN_MINIMAL',
+        // Captions as the first render wrote them, for the 9:16 frame: other shapes move them onto their own.
+        assScript: buildWordSyncedAss([{ startSec: 0.2, endSec: 2.8, text: 'Every shape gets its own frame.' }], 'CLEAN_MINIMAL'),
+        compliancePassed: true, complianceScore: 90, complianceReportJson: '{}', editingStyleId: 'plain', styleJson: null,
+        executionStatus: 'COMPLETED',
+      } });
+      const sizeOf = (bytes: Buffer) => {
+        writeFileSync(join(directory, 'upload.mp4'), bytes);
+        return execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', 'upload.mp4'],
+          { cwd: directory, encoding: 'utf8' }).trim();
+      };
+      const steps: { edits: ClipEdits; size: string }[] = [
+        { edits: { format: 'LANDSCAPE_16_9' }, size: '1920,1080' },
+        { edits: { format: 'PORTRAIT_4_5' }, size: '1080,1350' },
+        { edits: { format: 'SQUARE_1_1' }, size: '1080,1080' },
+        // A later edit that does not touch the shape keeps it.
+        { edits: { title: 'Shapes, retitled' }, size: '1080,1080' },
+        { edits: { format: 'VERTICAL_9_16' }, size: '1080,1920' },
+      ];
+      for (const step of steps) {
+        const version = await createClipVersion(prisma, { clip, baseVersion: clip.currentVersion, kind: 'EDIT', edits: step.edits });
+        await renderClipVersion(prisma, version.id, getS3StorageConfig()!);
+        const done = await prisma.clipVersion.findUniqueOrThrow({ where: { id: version.id } });
+        expect({ step: step.edits, status: done.renderStatus, error: done.errorMessage }).toEqual({ step: step.edits, status: 'COMPLETED', error: null });
+        expect({ step: step.edits, size: sizeOf(uploads.at(-1)!) }).toEqual({ step: step.edits, size: step.size });
+        clip = await prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
+      }
+      // 9:16 is the default and is not written into the spec.
+      const last = await prisma.clipVersion.findFirstOrThrow({ where: { clipId: clip.id }, orderBy: { version: 'desc' } });
+      expect(JSON.parse(last.editSpecJson).format).toBeUndefined();
+    }, 240_000);
   });
 });

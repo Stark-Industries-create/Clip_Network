@@ -1,4 +1,5 @@
 import type { CaptionStyleId } from '@clip-network/shared';
+import { atHeight, VERTICAL_FRAME, type FrameSize } from './frame.js';
 
 export interface TimedSpeechCue {
   startSec: number;
@@ -184,13 +185,14 @@ export function buildWordSyncedAss(
   cues: readonly TimedSpeechCue[],
   styleId: CaptionStyleId = 'HIGH_ENERGY',
   highlightWords = true,
+  frame: FrameSize = VERTICAL_FRAME,
 ): string {
-  const cfg = CAPTION_STYLES[styleId];
+  const cfg = { ...CAPTION_STYLES[styleId], marginV: atHeight(CAPTION_STYLES[styleId].marginV, frame) };
   const lines = [
     '[Script Info]',
     'ScriptType: v4.00+',
-    'PlayResX: 1080',
-    'PlayResY: 1920',
+    `PlayResX: ${frame.width}`,
+    `PlayResY: ${frame.height}`,
     'ScaledBorderAndShadow: yes',
     '',
     '[V4+ Styles]',

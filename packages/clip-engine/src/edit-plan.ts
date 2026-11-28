@@ -1,5 +1,6 @@
 import type { TemplateLook, Transition } from '@clip-network/shared';
 import type { TimedSpeechCue } from './caption-engine.js';
+import { atHeight, VERTICAL_FRAME, type FrameSize } from './frame.js';
 
 /**
  * Edit plans that change the clip's timeline: jump cuts (pauses removed), the transitions between the
@@ -239,7 +240,7 @@ export interface OverlayText {
   /** On the finished timeline. */
   startSec: number;
   endSec: number;
-  /** Centre on the 1080x1920 frame. */
+  /** Centre, in pixels of the clip's frame. */
   x: number;
   y: number;
   preset: 'PLAIN' | 'CARD' | 'LABEL';
@@ -251,7 +252,9 @@ const TEXT_STYLE: Record<OverlayText['preset'], string> = { PLAIN: 'TextPlain', 
 export function buildTemplateAss(
   templates: TemplateLook | undefined,
   input: { title: string; creatorName: string; durationSec: number; texts?: readonly OverlayText[] | undefined },
+  frame: FrameSize = VERTICAL_FRAME,
 ): string | null {
+  const midX = Math.round(frame.width / 2);
   const texts = (input.texts ?? []).filter((box) => assText(box.text) && box.endSec - box.startSec >= 0.1);
   if ((!templates || (!templates.hookTitle && !templates.lowerThird && !templates.endCard)) && !texts.length) return null;
   const events: string[] = [];
@@ -265,18 +268,18 @@ export function buildTemplateAss(
   if (templates?.hookTitle && assText(input.title)) {
     const end = Math.min(3, duration * 0.4);
     // Pops in from 80 % to full size, fades out.
-    events.push(`Dialogue: 2,${assTime(0.15)},${assTime(end)},TemplateCard,,0,0,0,,{\\an8\\pos(540,260)\\fad(150,250)\\fscx80\\fscy80\\t(0,220,\\fscx100\\fscy100)}${assText(input.title).slice(0, 70)}`);
+    events.push(`Dialogue: 2,${assTime(0.15)},${assTime(end)},TemplateCard,,0,0,0,,{\\an8\\pos(${midX},${atHeight(260, frame)})\\fad(150,250)\\fscx80\\fscy80\\t(0,220,\\fscx100\\fscy100)}${assText(input.title).slice(0, 70)}`);
   }
   if (templates?.lowerThird && assText(input.creatorName) && duration > 5) {
     // Slides in from the left edge, holds, fades out.
-    events.push(`Dialogue: 2,${assTime(1)},${assTime(Math.min(5, duration - 1))},TemplateLower,,0,0,0,,{\\an1\\move(-600,1380,60,1380,0,350)\\fad(0,300)}${assText(input.creatorName).slice(0, 40)}`);
+    events.push(`Dialogue: 2,${assTime(1)},${assTime(Math.min(5, duration - 1))},TemplateLower,,0,0,0,,{\\an1\\move(-600,${atHeight(1380, frame)},60,${atHeight(1380, frame)},0,350)\\fad(0,300)}${assText(input.creatorName).slice(0, 40)}`);
   }
   if (templates?.endCard && assText(templates.endCard) && duration > 6) {
-    events.push(`Dialogue: 2,${assTime(duration - 2.2)},${assTime(duration)},TemplateEnd,,0,0,0,,{\\an5\\pos(540,960)\\fad(250,0)\\fscx70\\fscy70\\t(0,300,\\fscx100\\fscy100)}${assText(templates.endCard).slice(0, 60)}`);
+    events.push(`Dialogue: 2,${assTime(duration - 2.2)},${assTime(duration)},TemplateEnd,,0,0,0,,{\\an5\\pos(${midX},${Math.round(frame.height / 2)})\\fad(250,0)\\fscx70\\fscy70\\t(0,300,\\fscx100\\fscy100)}${assText(templates.endCard).slice(0, 60)}`);
   }
   if (!events.length) return null;
   return [
-    '[Script Info]', 'ScriptType: v4.00+', 'PlayResX: 1080', 'PlayResY: 1920', 'WrapStyle: 0', 'ScaledBorderAndShadow: yes', '',
+    '[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${frame.width}`, `PlayResY: ${frame.height}`, 'WrapStyle: 0', 'ScaledBorderAndShadow: yes', '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     'Style: TemplateCard,DejaVu Sans,64,&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,-1,0,0,0,100,100,0,0,3,18,0,8,80,80,0,1',

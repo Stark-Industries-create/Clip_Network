@@ -537,6 +537,24 @@ export const CropBoxSchema = z.object({
 }).strict().refine((c) => c.x + c.width <= 1.0001 && c.y + c.height <= 1.0001, 'The crop must stay inside the picture.');
 export type CropBox = z.infer<typeof CropBoxSchema>;
 
+/**
+ * Shapes a clip can be exported in, and each one's frame in pixels. 9:16 is every clip's first shape; the others
+ * are made in the clip editor. Every frame's shorter side is 1080, so text and graphics keep their size.
+ */
+export const OUTPUT_FORMATS = ['VERTICAL_9_16', 'PORTRAIT_4_5', 'SQUARE_1_1', 'LANDSCAPE_16_9'] as const;
+export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
+export const OutputFormatSchema = z.enum(OUTPUT_FORMATS);
+export const OUTPUT_FRAME_SIZES: Readonly<Record<OutputFormat, { width: number; height: number }>> = {
+  VERTICAL_9_16: { width: 1080, height: 1920 },
+  PORTRAIT_4_5: { width: 1080, height: 1350 },
+  SQUARE_1_1: { width: 1080, height: 1080 },
+  LANDSCAPE_16_9: { width: 1920, height: 1080 },
+};
+/** The frame for a format; anything unknown or absent is the 9:16 frame. */
+export function frameSizeOf(format: string | null | undefined): { width: number; height: number } {
+  return OUTPUT_FRAME_SIZES[format as OutputFormat] ?? OUTPUT_FRAME_SIZES.VERTICAL_9_16;
+}
+
 // ============================================================================
 // Media library (music, sound effects, cutaway footage the workspace owns)
 // ============================================================================
@@ -571,13 +589,13 @@ export const CreateMediaAssetRequestSchema = z.object({
 
 /** How a text box looks: plain words with an outline, on a dark card, or on a light label. */
 export const TEXT_BOX_PRESETS = ['PLAIN', 'CARD', 'LABEL'] as const;
-/** A free text box on the clip (clip seconds, 1080x1920 frame; `x`, `y` is its centre). */
+/** A free text box on the clip (clip seconds, pixels of the clip's frame; `x`, `y` is its centre). */
 export const TextBoxSchema = z.object({
   id: z.string().min(1).max(40),
   text: z.string().trim().min(1).max(120),
   startSec: z.number().min(0),
   endSec: z.number().positive(),
-  x: z.number().min(0).max(1080),
+  x: z.number().min(0).max(1920),
   y: z.number().min(0).max(1920),
   preset: z.enum(TEXT_BOX_PRESETS),
   sizePx: z.number().int().min(24).max(140).optional(),
@@ -601,6 +619,8 @@ export const EditorDraftSchema = z.object({
   reframe: ReframeSchema.nullable().optional(),
   texts: z.array(TextBoxSchema).max(30).optional(),
   layout: LayoutModeSchema.optional(),
+  /** The shape being tried (absent: the current version's). */
+  format: OutputFormatSchema.optional(),
   /** The look being tried in the editor (null spec: the plain caption preset); `id` is the style it started from. */
   style: z.object({ id: z.string().min(1).max(100).nullable(), spec: EditingStyleSpecSchema.nullable() }).strict().optional(),
 }).strict();
@@ -615,6 +635,8 @@ export const ClipEditsSchema = z.object({
     .refine((t) => t.endSec - t.startSec <= CLIP_EDIT_MAX_SEC, `A clip can be at most ${CLIP_EDIT_MAX_SEC} seconds long.`)
     .optional(),
   layout: LayoutModeSchema.optional(),
+  /** The shape of the exported video (absent: the shape of the version it is made from). */
+  format: OutputFormatSchema.optional(),
   captionStyle: CaptionStyleIdSchema.optional(),
   /** Captions typed by a person, timed from the start of the clip. Replaces generated captions. */
   captions: z.array(ClipCaptionCueSchema).min(1).max(400).optional(),

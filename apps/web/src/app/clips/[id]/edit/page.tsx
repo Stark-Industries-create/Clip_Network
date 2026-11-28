@@ -17,7 +17,7 @@ import { CropPanel, TextPanel, withPoint, type Reframe } from '@/components/edit
 import { Timeline } from '@/components/editor/Timeline';
 import { CompareVersions } from '@/components/editor/CompareVersions';
 import { clipTimeOf, snapToPause } from '@/lib/timeline';
-import type { TextBox } from '@clip-network/shared';
+import { frameSizeOf, type OutputFormat, type TextBox } from '@clip-network/shared';
 
 /** Framing points moved onto a new start (`deltaSec` later when the clip starts earlier), kept inside the new length. */
 function shiftPoints(reframe: { points: { t: number; centerX: number }[] }, deltaSec: number, durationSec: number): Reframe {
@@ -39,13 +39,15 @@ interface EditorData {
   clip: { id: string; title: string; startSec: number; endSec: number; durationSec: number; currentVersion: number; layout: string; transcript: string };
   spec: {
     baseVersion: number; title?: string; layout?: string; style?: { id: string | null }; trim?: TimeRange; cuts?: TimeRange[]; captions?: Cue[];
-    look?: StyleChoice; reframe?: Reframe; texts?: TextBox[]; splits?: number[];
+    look?: StyleChoice; reframe?: Reframe; texts?: TextBox[]; splits?: number[]; format?: OutputFormat;
   };
   draft: { baseVersion: number; updatedAt: string; stale: boolean } | null;
   currentCuts: TimeRange[];
   currentStyle: StyleChoice;
   currentReframe: Reframe;
   currentTexts: TextBox[];
+  /** The current version's shape (absent on an older API: 9:16). */
+  currentFormat?: OutputFormat;
   captions: Cue[] | null;
   shots: Shot[];
   media: Media | null;
@@ -55,6 +57,8 @@ interface EditorCaptions {
   ass: string; exact: boolean; notes: string[]; stickers: Sticker[];
   overlayAss: string | null; progressBar: ProgressBar | null; punchIns: { startSec: number; endSec: number }[]; zoom: number;
   keptParts: { startSec: number; endSec: number }[] | null; blendSec: number; colour: { vignetteAngle: number | null; autoExposure: boolean } | null;
+  /** The export's frame in pixels (absent from an older API: 9:16). */
+  frame?: { width: number; height: number };
 }
 
 /**
@@ -90,7 +94,7 @@ function shotCenter(shots: readonly Shot[], t: number) {
 
 /** Everything the editor changes: the transcript edits and the look being tried. */
 /** `splits` divide the timeline into parts to select; they change nothing in the export on their own. */
-type Edits = TranscriptEdits & { style: StyleChoice; reframe: Reframe; texts: TextBox[]; layout: string; splits: number[] };
+type Edits = TranscriptEdits & { style: StyleChoice; reframe: Reframe; texts: TextBox[]; layout: string; splits: number[]; format: OutputFormat };
 
 /** Manual framing as one close-up over the clip, the window following the points (the render's `manualShot`). */
 function manualShot(points: readonly { t: number; centerX: number }[], durationSec: number): Shot {
@@ -101,8 +105,8 @@ interface History { past: Edits[]; present: Edits; future: Edits[] }
 type Export = { state: 'idle' } | { state: 'running'; version: number } | { state: 'failed'; message: string };
 
 /**
- * Full-screen clip editor: the clip's transcript, editable as text (cut words, fix or hide words; M9.2), a 9:16
- * preview drawn like the export (M9.3) and a timeline. Edits autosave as a draft; "Export clip" makes them a new
+ * Full-screen clip editor: the clip's transcript, editable as text (cut words, fix or hide words; M9.2), a
+ * preview in the export's shape (9:16, 4:5, 1:1 or 16:9) drawn like the export (M9.3) and a timeline. Edits autosave as a draft; "Export clip" makes them a new
  * version through the renderer.
  */
 export default function ClipEditorPage() {
@@ -136,6 +140,7 @@ export default function ClipEditorPage() {
   const video = useRef<HTMLVideoElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const [frameHeight, setFrameHeight] = useState(640);
+  const [frameBoxWidth, setFrameBoxWidth] = useState(360);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -160,6 +165,7 @@ export default function ClipEditorPage() {
       texts: spec.texts ?? loaded.currentTexts ?? [],
       layout: spec.layout ?? loaded.clip.layout,
       splits: spec.splits ?? [],
+      format: spec.format ?? loaded.currentFormat ?? 'VERTICAL_9_16',
     } });
     const tracks = await apiRequest<{ assets: { id: string; name: string }[] }>('/api/v1/media-assets?kind=MUSIC', { token });
     setMusic(tracks.ok && tracks.json.data ? tracks.json.data.assets.map((a) => ({ id: a.id, name: a.name })) : []);
@@ -177,7 +183,7 @@ export default function ClipEditorPage() {
   useEffect(() => {
     const element = frame.current;
     if (!element) return;
-    const observer = new ResizeObserver(() => setFrameHeight(element.clientHeight));
+    const observer = new ResizeObserver(() => { setFrameHeight(element.clientHeight); setFrameBoxWidth(element.clientWidth); });
     observer.observe(element);
     return () => observer.disconnect();
   }, [state]);
@@ -239,15 +245,17 @@ export default function ClipEditorPage() {
   const reframeChanged = !!data && !!edits && JSON.stringify(edits.reframe) !== JSON.stringify(data.currentReframe ?? null);
   const textsChanged = !!data && !!edits && JSON.stringify(edits.texts) !== JSON.stringify(data.currentTexts ?? []);
   const layoutChanged = !!data && !!edits && edits.layout !== data.clip.layout;
-  const changed = retrimmed || captionsEdited || cutsChanged || styleChanged || reframeChanged || textsChanged || layoutChanged;
+  const formatChanged = !!data && !!edits && edits.format !== (data.currentFormat ?? 'VERTICAL_9_16');
+  const changed = retrimmed || captionsEdited || cutsChanged || styleChanged || reframeChanged || textsChanged || layoutChanged || formatChanged;
   const draftBody = useMemo(() => (edits ? {
     ...(retrimmed ? { trim: edits.trim } : {}),
     ...(styleChanged ? { style: edits.style } : {}),
     ...(reframeChanged ? { reframe: edits.reframe } : {}),
     ...(textsChanged ? { texts: edits.texts } : {}),
     ...(layoutChanged ? { layout: edits.layout } : {}),
+    ...(formatChanged ? { format: edits.format } : {}),
     cuts: edits.cuts, ...(captionsEdited ? { captions: exportCaptions(edits.captions) } : {}),
-  } : null), [edits, captionsEdited, retrimmed, styleChanged, reframeChanged, textsChanged, layoutChanged]);
+  } : null), [edits, captionsEdited, retrimmed, styleChanged, reframeChanged, textsChanged, layoutChanged, formatChanged]);
   // A new start or end: cuts move with the start, and captions become the recording's lines until it is exported.
   const setTrim = (target: TimeRange | ((p: Edits) => TimeRange), key?: string) => apply((p) => {
     const next = typeof target === 'function' ? target(p) : target;
@@ -357,7 +365,7 @@ export default function ClipEditorPage() {
           baseVersion: data.clip.currentVersion,
           spec: { ...data.spec, baseVersion: data.clip.currentVersion, trim: edits.trim, cuts: edits.cuts, captions: captionsEdited ? edits.captions : undefined,
             look: styleChanged ? edits.style : undefined, reframe: reframeChanged ? edits.reframe : undefined,
-            texts: textsChanged ? edits.texts : undefined, layout: edits.layout, splits: edits.splits },
+            texts: textsChanged ? edits.texts : undefined, layout: edits.layout, splits: edits.splits, format: edits.format },
         } })
         : apiRequest(`/api/v1/clips/${id}/draft`, { token, method: 'DELETE' });
       void request.then((res) => setSaved(res.ok ? 'saved' : 'failed'));
@@ -418,16 +426,19 @@ export default function ClipEditorPage() {
     return () => clearInterval(timer);
   }, [exporting, id, token, load]);
 
-  // The 9:16 window over the 16:9 source: follow the speaker's close-up, else show the whole scene.
+  // The export's shape; the window over the 16:9 source follows the speaker's close-up, else shows the whole scene.
+  // 16:9 shows the recording as it is: no window.
+  const shape = frameSizeOf(edits?.format);
+  const landscape = shape.width > shape.height;
   // Speaker close-ups are timed from the current version's start; with a new start they move with it.
   const shift = original.startSec - trim.startSec;
   // Manual framing replaces the speaker close-ups, as in the render.
-  const manual = edits?.reframe && edits.layout === 'CENTER_CROP_9_16' ? edits.reframe : null;
+  const manual = edits?.reframe && edits.layout === 'CENTER_CROP_9_16' && !landscape ? edits.reframe : null;
   const shots = useMemo(() => (manual ? [manualShot(manual.points, duration)] : (data?.shots ?? []).map((s) => ({
     ...s, start: s.start + shift, end: s.end + shift, ...(s.path ? { path: s.path.map(([t, c]) => [t + shift, c] as [number, number]) } : {}),
   }))), [data, shift, manual, duration]);
-  const center = media ? shotCenter(shots, time) : null;
-  const frameWidth = (frameHeight * 9) / 16;
+  const center = media && !landscape ? shotCenter(shots, time) : null;
+  const frameWidth = frameBoxWidth;
   const sourceWidth = (frameHeight * 16) / 9;
   keptParts.current = captions?.keptParts ?? null;
   const layerTime = finishedTime(time, captions?.keptParts ?? null, captions?.blendSec ?? 0);
@@ -473,6 +484,7 @@ export default function ClipEditorPage() {
               onClick={() => apply(() => ({
                 trim: original, cuts: data.currentCuts, captions: data.captions ?? [], style: data.currentStyle,
                 reframe: data.currentReframe ?? null, texts: data.currentTexts ?? [], layout: data.clip.layout, splits: [],
+                format: data.currentFormat ?? 'VERTICAL_9_16',
               }))}>Discard edits</Button>
             <Button size="sm" disabled={!changed || exporting.state === 'running'} onClick={() => void exportClip()}>
               {exporting.state === 'running' && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Export clip
@@ -514,8 +526,9 @@ export default function ClipEditorPage() {
         </aside>
 
         <main className="flex min-h-0 flex-col items-center justify-center gap-3 p-4">
-          <div ref={frame} className={`relative h-full max-h-[70vh] min-h-[320px] touch-none select-none overflow-hidden rounded-xl bg-black ${manual && canEdit ? 'cursor-ew-resize' : ''}`}
-            style={{ aspectRatio: '9 / 16' }}
+          <div ref={frame} className={`relative touch-none select-none overflow-hidden rounded-xl bg-black ${landscape ? 'w-full' : 'h-full min-h-[320px]'} ${manual && canEdit ? 'cursor-ew-resize' : ''}`}
+            // The box takes the export's shape and fits the space: by height for tall shapes, by width for 16:9.
+            style={{ aspectRatio: `${shape.width} / ${shape.height}`, maxHeight: '70vh', maxWidth: `min(100%, ${(70 * shape.width) / shape.height}vh)` }}
             onPointerDown={(e) => {
               if (!canEdit || !edits) return;
               const handle = (e.target as HTMLElement).closest<HTMLElement>('[data-text-id]');
@@ -538,8 +551,8 @@ export default function ClipEditorPage() {
                 const centerX = Math.round(Math.min(1, Math.max(0, d.from[0] - dx / sourceWidth)) * 1000) / 1000;
                 apply((p) => ({ ...p, reframe: withPoint(p.reframe ?? { points: [] }, { t: Math.round(time * 10) / 10, centerX }) }), 'reframe.drag');
               } else {
-                const x = Math.round(Math.min(1080, Math.max(0, d.from[0] + (dx * 1080) / frameWidth)));
-                const y = Math.round(Math.min(1920, Math.max(0, d.from[1] + (dy * 1920) / frameHeight)));
+                const x = Math.round(Math.min(shape.width, Math.max(0, d.from[0] + (dx * shape.width) / frameWidth)));
+                const y = Math.round(Math.min(shape.height, Math.max(0, d.from[1] + (dy * shape.height) / frameHeight)));
                 apply((p) => ({ ...p, texts: p.texts.map((b) => (b.id === d.id ? { ...b, x, y } : b)) }), `text.${d.id}.drag`);
               }
             }}
@@ -565,14 +578,14 @@ export default function ClipEditorPage() {
             )}
             {/* The fallback video is the current version, which already has its captions burnt in. */}
             {media && captions && <CaptionLayer ass={captions.ass} overlayAss={captions.overlayAss} exact={captions.exact} time={layerTime} cueTime={time} cues={edits ? exportCaptions(edits.captions) : []}
-              stickers={captions.stickers} progressBar={captions.progressBar} />}
+              stickers={captions.stickers} progressBar={captions.progressBar} frame={captions.frame ?? shape} />}
             {/* Paused: the export's own frame at this moment, made on the server. */}
             {media && <ExactFrame clipId={clip.id} token={token} time={time} playing={playing} draft={changed ? draftBody : null} />}
             {/* Text boxes showing now, as handles to drag into place (libass draws the words themselves). */}
             {media && canEdit && edits?.texts.filter((box) => !box.hidden && time >= box.startSec && time <= box.endSec).map((box) => (
               <div key={box.id} data-text-id={box.id} title="Drag to move"
                 className={`absolute h-[7%] w-[40%] -translate-x-1/2 -translate-y-1/2 cursor-move rounded border-2 border-dashed ${selectedText === box.id ? 'border-primary' : 'border-white/50'}`}
-                style={{ left: `${(box.x / 1080) * 100}%`, top: `${(box.y / 1920) * 100}%` }} />
+                style={{ left: `${(Math.min(box.x, shape.width) / shape.width) * 100}%`, top: `${(Math.min(box.y, shape.height) / shape.height) * 100}%` }} />
             ))}
           </div>
           {media && captions?.notes.map((note) => <p key={note} className="max-w-sm text-center text-xs text-muted-foreground">{note}</p>)}
@@ -594,7 +607,8 @@ export default function ClipEditorPage() {
           </p>
           {edits && (
             <ToolRail style={edits.style} presets={presets} editable={canEdit} onChange={tryStyle} onSave={saveStyle} music={music}
-              crop={<CropPanel layout={edits.layout} onLayout={(layout) => apply((p) => ({ ...p, layout }), 'layout')}
+              crop={<CropPanel format={edits.format} onFormat={(format) => apply((p) => ({ ...p, format }), 'format')}
+                layout={edits.layout} onLayout={(layout) => apply((p) => ({ ...p, layout }), 'layout')}
                 reframe={edits.reframe} onReframe={(reframe, key) => apply((p) => ({ ...p, reframe }), key)}
                 time={time} center={center ?? 0.5} editable={canEdit} />}
               text={<TextPanel texts={edits.texts} onTexts={(texts, key) => apply((p) => ({ ...p, texts }), key)} selected={selectedText}

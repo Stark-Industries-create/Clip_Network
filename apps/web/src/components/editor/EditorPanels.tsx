@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
-import { TEXT_BOX_PRESETS, type TextBox } from '@clip-network/shared';
+import { OUTPUT_FORMATS, TEXT_BOX_PRESETS, type OutputFormat, type TextBox } from '@clip-network/shared';
 import { Button } from '@/components/ui/button';
 
 export interface ReframePoint { t: number; centerX: number }
@@ -13,30 +13,46 @@ export const LAYOUT_LABELS: Record<string, string> = {
   SPLIT_FACECAM_BOTTOM: 'Gameplay with the facecam below',
   PIP_FACECAM: 'Facecam in a corner',
 };
+export const FORMAT_LABELS: Record<OutputFormat, string> = {
+  VERTICAL_9_16: '9:16 vertical (Shorts, Reels, TikTok)',
+  PORTRAIT_4_5: '4:5 portrait (feed posts)',
+  SQUARE_1_1: '1:1 square',
+  LANDSCAPE_16_9: '16:9 landscape (YouTube)',
+};
 const PRESET_LABELS: Record<TextBox['preset'], string> = { PLAIN: 'Outlined words', CARD: 'Dark card', LABEL: 'Light label' };
 const stamp = (sec: number) => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(1).padStart(4, '0')}`;
 
 /**
- * Crop and reframe: the layout, and whether the 9:16 window follows the speakers or points set by hand (at
- * the playhead, or by dragging the picture in the preview); the window glides between points.
+ * Crop and reframe: the shape of the video, the layout, and whether the window follows the speakers or points
+ * set by hand (at the playhead, or by dragging the picture in the preview); the window glides between points.
+ * 16:9 shows the recording's own framing, so it has no layout or framing to choose.
  */
-export function CropPanel({ layout, onLayout, reframe, onReframe, time, center, editable }: {
+export function CropPanel({ format, onFormat, layout, onLayout, reframe, onReframe, time, center, editable }: {
+  format: OutputFormat; onFormat: (format: OutputFormat) => void;
   layout: string; onLayout: (layout: string) => void;
   reframe: Reframe; onReframe: (next: Reframe, key: string) => void;
   /** Clip time of the playhead, and where the window is now (0-1 of the source width). */
   time: number; center: number;
   editable: boolean;
 }) {
-  const following = layout === 'CENTER_CROP_9_16';
+  const landscape = format === 'LANDSCAPE_16_9';
+  const following = layout === 'CENTER_CROP_9_16' && !landscape;
   return (
     <fieldset disabled={!editable} className="space-y-4 disabled:opacity-60">
       <label className="block space-y-1">
+        <span className="text-muted-foreground">Format</span>
+        <select value={format} onChange={(e) => onFormat(e.target.value as OutputFormat)} className="w-full rounded-md border border-border bg-background px-2 py-1">
+          {OUTPUT_FORMATS.map((value) => <option key={value} value={value}>{FORMAT_LABELS[value]}</option>)}
+        </select>
+      </label>
+      {landscape && <p className="text-muted-foreground">16:9 keeps the recording as it was filmed: no crop, layout or speaker framing.</p>}
+      {!landscape && <label className="block space-y-1">
         <span className="text-muted-foreground">Layout</span>
         <select value={layout} onChange={(e) => onLayout(e.target.value)} className="w-full rounded-md border border-border bg-background px-2 py-1">
           {Object.entries(LAYOUT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
-      </label>
-      {!following && <p className="text-muted-foreground">This layout shows in paused frames; while playing, the preview keeps the speaker framing.</p>}
+      </label>}
+      {!following && !landscape && <p className="text-muted-foreground">This layout shows in paused frames; while playing, the preview keeps the speaker framing.</p>}
       {following && (
         <div className="space-y-2">
           <p className="font-semibold">Framing</p>

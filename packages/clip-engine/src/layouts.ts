@@ -1,6 +1,9 @@
+import { atHeight, even, letterboxHeight, VERTICAL_FRAME, type FrameSize } from './frame.js';
+
 /**
- * Layout filter graphs for the 1080x1920 picture. Each builder takes the concatenated clip `[in]` and
- * produces `[out]`; the renderer picks one from the layout, the facecam crop and the faces it found.
+ * Layout filter graphs, laid out on the 1080x1920 picture and scaled to other frames (`frame`). Each builder
+ * takes the concatenated clip `[in]` and produces `[out]`; the renderer picks one from the layout, the facecam
+ * crop and the faces it found.
  */
 
 export interface SpeakerShot {
@@ -74,43 +77,83 @@ export function trackingCenterExpr(shots: readonly SpeakerShot[], easeSec = TRAC
   return expr;
 }
 
-/** The blurred, darkened full-frame backdrop used behind fitted pictures. */
-const BACKDROP = 'scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=20:2,eq=brightness=-0.13,scale=1080:1920,setsar=1';
+/** The blurred, darkened backdrop (`width` x `height`) used behind fitted pictures, blurred at a quarter of its size. */
+export function backdropFilter(width: number, height: number) {
+  const w = even(width / 4);
+  const h = even(height / 4);
+  return `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},boxblur=20:2,eq=brightness=-0.13,scale=${width}:${height}`;
+}
+
+/** The picture scaled to cover the whole frame, cropped at the centre. */
+export function coverFilter(frame: FrameSize) {
+  return `scale=${frame.width}:${frame.height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${frame.width}:${frame.height}`;
+}
+
+/**
+ * The recording's own framing on a landscape frame: the whole picture fitted inside it (black bars only when
+ * the recording is not 16:9), with no crop, close-ups or backdrop.
+ */
+export function landscapeFilterParts(input: string, output: string, frame: FrameSize): string[] {
+  return [`[${input}]scale=${frame.width}:${frame.height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,` +
+    `pad=${frame.width}:${frame.height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1[${output}]`];
+}
+
+/**
+ * Facecam split: the scene letterboxed over a blurred copy of itself on top (1080x1152 on 9:16) and the facecam
+ * cut out below (1080x768). The facecam crop is in pixels of the scene fitted to 1920x1080.
+ */
+export function facecamSplitFilterParts(input: string, crop: FacecamCrop, output: string, frame: FrameSize = VERTICAL_FRAME): string[] {
+  const { width } = frame;
+  const topHeight = even(atHeight(1152, frame));
+  const bottomHeight = frame.height - topHeight;
+  return [
+    `[${input}]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,split=2[vtop_in][vbot_in]`,
+    '[vtop_in]split=2[scene][backdrop]',
+    `[scene]scale=${width}:${letterboxHeight(frame)}:flags=lanczos[scene_fit]`,
+    `[backdrop]${backdropFilter(width, topHeight)}[scene_background]`,
+    '[scene_background][scene_fit]overlay=0:(H-h)/2[vtop]',
+    `[vbot_in]crop=${crop.width}:${crop.height}:${crop.x}:${crop.y},scale=${width}:${bottomHeight}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${bottomHeight}[vbot]`,
+    `[vtop][vbot]vstack=inputs=2,setsar=1[${output}]`,
+  ];
+}
 
 /**
  * Picture-in-picture: the scene fills the frame and the facecam sits in a bordered box near the top right,
  * above where bottom captions are drawn.
  */
-export function pipFilterParts(input: string, crop: FacecamCrop, output: string): string[] {
+export function pipFilterParts(input: string, crop: FacecamCrop, output: string, frame: FrameSize = VERTICAL_FRAME): string[] {
   return [
     `[${input}]split=2[pip_scene][pip_cam]`,
-    '[pip_scene]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1[pip_bg]',
+    `[pip_scene]${coverFilter(frame)},setsar=1[pip_bg]`,
     // 400 px wide keeps a face readable on a phone without hiding much of the scene.
     `[pip_cam]crop=${crop.width}:${crop.height}:${crop.x}:${crop.y},scale=400:-2:flags=lanczos,` +
       'pad=iw+12:ih+12:6:6:color=white,setsar=1[pip_box]',
-    `[pip_bg][pip_box]overlay=W-w-48:160,setsar=1[${output}]`,
+    `[pip_bg][pip_box]overlay=W-w-48:${atHeight(160, frame)},setsar=1[${output}]`,
   ];
 }
 
-/** Height of each half in the two-speaker split. */
+/** Height of each half in the two-speaker split on the 9:16 frame. */
 export const SPLIT_HALF_HEIGHT = 960;
 
 /**
- * Two speakers stacked: the left face on top, the right face below, each in a 1080x960 close-up cut from
- * the scene scaled to 1440 px high (about 42% of a 16:9 frame's width per face). Faces sit a little above
- * the middle of a typical shot, so each window is centred at 45% of the height.
+ * Two speakers stacked: the left face on top, the right face below, each in a close-up half the frame high
+ * (1080x960 on 9:16) cut from the scene scaled to one and a half halves high (1440 px on 9:16, about 42% of a
+ * 16:9 frame's width per face). Faces sit a little above the middle of a typical shot, so each window is
+ * centred at 45% of the height.
  */
-export function twoSpeakerFilterParts(input: string, faces: readonly [number, number], output: string): string[] {
+export function twoSpeakerFilterParts(input: string, faces: readonly [number, number], output: string, frame: FrameSize = VERTICAL_FRAME): string[] {
   const [left, right] = [...faces].sort((a, b) => a - b) as [number, number];
-  const half = (label: string, center: number) =>
-    `[${label}_in]scale=-2:1440:flags=lanczos,crop=1080:${SPLIT_HALF_HEIGHT}:` +
+  const halfHeight = even(frame.height / 2);
+  const bottomHeight = frame.height - halfHeight;
+  const half = (label: string, center: number, height: number) =>
+    `[${label}_in]scale=-2:${even(halfHeight * 1.5)}:flags=lanczos,crop=${frame.width}:${height}:` +
     `'max(0,min(iw-ow,iw*${round(center)}-ow/2))':'max(0,min(ih-oh,ih*0.45-oh/2))',setsar=1[${label}]`;
   return [
     `[${input}]split=2[split_top_in][split_bottom_in]`,
-    half('split_top', left),
-    half('split_bottom', right),
+    half('split_top', left, halfHeight),
+    half('split_bottom', right, bottomHeight),
     // A thin dark seam keeps the two shots from reading as one picture.
-    `[split_top][split_bottom]vstack=inputs=2,drawbox=x=0:y=${SPLIT_HALF_HEIGHT - 3}:w=iw:h=6:color=black@0.85:t=fill,setsar=1[${output}]`,
+    `[split_top][split_bottom]vstack=inputs=2,drawbox=x=0:y=${halfHeight - 3}:w=iw:h=6:color=black@0.85:t=fill,setsar=1[${output}]`,
   ];
 }
 
@@ -118,16 +161,17 @@ export function twoSpeakerFilterParts(input: string, faces: readonly [number, nu
  * The scene letterboxed over a blurred copy of itself, with speaker close-ups cut in during `shots` and
  * gliding between faces when shots follow each other.
  */
-export function speakerTrackingFilterParts(input: string, shots: readonly SpeakerShot[], output: string): string[] {
+export function speakerTrackingFilterParts(input: string, shots: readonly SpeakerShot[], output: string, frame: FrameSize = VERTICAL_FRAME): string[] {
+  const { width, height } = frame;
   const parts = [
     shots.length ? `[${input}]split=3[scene][backdrop][focus]` : `[${input}]split=2[scene][backdrop]`,
-    '[scene]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1[scene_fit]',
-    `[backdrop]${BACKDROP}[scene_background]`,
+    `[scene]scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1[scene_fit]`,
+    `[backdrop]${backdropFilter(width, height)},setsar=1[scene_background]`,
     `[scene_background][scene_fit]overlay=(W-w)/2:(H-h)/2,setsar=1[${shots.length ? 'wide' : output}]`,
   ];
   if (shots.length) {
     const active = shots.map((shot) => `between(t,${round(shot.start)},${round(shot.end)})`).join('+');
-    parts.push(`[focus]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:` +
+    parts.push(`[focus]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}:` +
       `'max(0,min(iw-ow,iw*(${trackingCenterExpr(shots)})-ow/2))':(ih-oh)/2,setsar=1[portrait]`);
     parts.push(`[wide][portrait]overlay=enable='${active}'[${output}]`);
   }

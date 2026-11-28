@@ -1,5 +1,6 @@
 import type { AudioLook, CaptionLook, ColorLook, MotionLook } from '@clip-network/shared';
 import { LUT_FILE_NAME } from './luts.js';
+import { atHeight, VERTICAL_FRAME, type FrameSize } from './frame.js';
 import { containsDevanagari, DEVANAGARI_CAPTION_FONT, SENTENCE_END, timedWords, type TimedSpeechCue } from './caption-engine.js';
 
 /**
@@ -117,8 +118,9 @@ export function chooseStickers(cues: readonly TimedSpeechCue[], durationSec: num
 }
 
 export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLook,
-  options: { keywords?: readonly string[]; /** Colour emoji are drawn as stickers: leave the plain symbols out. */ stickers?: boolean } = {}) {
-  const position = POSITION[look.position];
+  options: { keywords?: readonly string[]; /** Colour emoji are drawn as stickers: leave the plain symbols out. */ stickers?: boolean } = {},
+  frame: FrameSize = VERTICAL_FRAME) {
+  const position = { ...POSITION[look.position], marginV: atHeight(POSITION[look.position].marginV, frame) };
   const box = look.background;
   // BorderStyle 3 draws an opaque box in the outline colour; the outline width becomes the box padding.
   const outlineColour = box ? assColour(look.backgroundColor, look.backgroundOpacity) : assColour(look.outlineColor);
@@ -130,7 +132,7 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
     100, 100, 0, 0, box ? 3 : 1, outline, box ? 0 : look.shadowPx, position.alignment, 64, 64, position.marginV, 1,
   ].join(',')}`;
   const lines = [
-    '[Script Info]', 'ScriptType: v4.00+', 'PlayResX: 1080', 'PlayResY: 1920', 'ScaledBorderAndShadow: yes', '',
+    '[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${frame.width}`, `PlayResY: ${frame.height}`, 'ScaledBorderAndShadow: yes', '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     styleLine('ClipCaption', look.font),
@@ -282,10 +284,10 @@ export function choosePunchIns(cues: readonly TimedSpeechCue[], durationSec: num
   return chosen.sort((a, b) => a.startSec - b.startSec);
 }
 
-/** A centred zoom during the punch-in windows on a 1080x1920 30 fps picture. */
-export function punchInFilter(punchIns: readonly PunchIn[], zoomPct: number): string | null {
+/** A centred zoom during the punch-in windows on a 30 fps picture the size of `frame`. */
+export function punchInFilter(punchIns: readonly PunchIn[], zoomPct: number, frame: FrameSize = VERTICAL_FRAME): string | null {
   if (!punchIns.length) return null;
   const zoom = (zoomPct / 100).toFixed(3);
   const active = punchIns.map((punch) => `between(it,${punch.startSec},${punch.endSec})`).join('+');
-  return `zoompan=z='if(${active},${zoom},1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30`;
+  return `zoompan=z='if(${active},${zoom},1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${frame.width}x${frame.height}:fps=30`;
 }

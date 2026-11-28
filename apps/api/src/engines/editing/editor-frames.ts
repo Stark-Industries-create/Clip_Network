@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { ClipJob, EditorFrame, PrismaClient } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
-import { PLAIN_STYLE_ID } from '@clip-network/shared';
+import { frameSizeOf, PLAIN_STYLE_ID } from '@clip-network/shared';
 import { currentEdits, type EditorDraft } from './editor-captions.js';
 import {
   buildTenantClipObjectKey, createPresignedS3Url, listObjectKeys, type S3StorageConfig,
@@ -140,7 +140,8 @@ export async function makeEditorFrame(prisma: PrismaClient, storage: S3StorageCo
       ? { ...laid, editingStyleId: asked.style.id, styleJson: JSON.stringify(asked.style.spec) }
       : { ...laid, editingStyleId: PLAIN_STYLE_ID, styleJson: null };
     // The unsaved edits the frame was asked with, over the current version's cuts and typed captions.
-    const current = retrimmed ? { cuts: [], captions: null, reframe: null, texts: [] } : await currentEdits(prisma, clip);
+    const saved = await currentEdits(prisma, clip);
+    const current = retrimmed ? { cuts: [], captions: null, reframe: null, texts: [], format: saved.format } : saved;
     const draft = asked;
     const userCaptions: TimedSpeechCue[] | undefined = (draft.captions !== undefined ? draft.captions : current.captions) ?? undefined;
     const cuts = draft.cuts ?? current.cuts;
@@ -156,6 +157,7 @@ export async function makeEditorFrame(prisma: PrismaClient, storage: S3StorageCo
       ...(cuts.length ? { cuts } : {}),
       ...(reframe ? { reframe } : {}),
       ...(texts.length ? { texts } : {}),
+      frame: frameSizeOf(draft.format ?? current.format),
     });
     const objectKey = buildTenantClipObjectKey(clip.workspaceId, clip.id, `editor-frame-${row.id}.jpg`);
     await putFile(storage, objectKey, join(directory, 'frame.jpg'), 'image/jpeg');

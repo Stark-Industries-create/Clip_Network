@@ -7,7 +7,8 @@ const run = promisify(execFile);
 import type { CaptionStyleId, LayoutMode, SfxPresetId } from '@clip-network/shared';
 import { buildAutoSfxCuesForCuts, buildSfxMixFilterGraph, type SfxCue } from './sfx-engine.js';
 import { buildWordSyncedAss, type TimedSpeechCue } from './caption-engine.js';
-import { pipFilterParts, speakerTrackingFilterParts, twoSpeakerFilterParts } from './layouts.js';
+import { coverFilter, facecamSplitFilterParts, landscapeFilterParts, pipFilterParts, speakerTrackingFilterParts, twoSpeakerFilterParts } from './layouts.js';
+import { isLandscape, VERTICAL_FRAME, type FrameSize } from './frame.js';
 
 export interface RenderVerticalClipOptions {
   sourceVideoPath: string;
@@ -16,6 +17,8 @@ export interface RenderVerticalClipOptions {
   cues: readonly TimedSpeechCue[];
   assScript?: string;
   layout: LayoutMode;
+  /** Size of the finished picture (1080x1920 when absent). On a landscape frame the layout is the recording's own framing. */
+  frame?: FrameSize | undefined;
   captionStyle: CaptionStyleId;
   enableSfx: boolean;
   sfxCues?: readonly SfxCue[] | undefined;
@@ -23,7 +26,7 @@ export interface RenderVerticalClipOptions {
   facecamCrop?: { x: number; y: number; width: number; height: number } | undefined;
   /** Horizontal centres (0-1) of the two faces for the two-speaker split, left to right. */
   speakerFaces?: readonly number[] | undefined;
-  /** Editing style: colour and zoom filters on the framed 1080x1920 picture, before captions are drawn. */
+  /** Editing style: colour and zoom filters on the framed picture, before captions are drawn. */
   videoFilter?: string | null | undefined;
   /** Editing style: denoise, EQ and compression on the dialogue, before effects and loudness. */
   voiceFilter?: string | null | undefined;
@@ -74,19 +77,20 @@ export function stickerFilterParts(input: string, output: string, stickers: read
   return parts;
 }
 
-/** Bar height in pixels on the 1080x1920 frame. */
+/** Bar height in pixels (the same on every frame). */
 const PROGRESS_BAR_PX = 12;
 
 /**
  * A filled bar sliding in from the left as the clip plays. `overlay` evaluates its position every frame;
  * `drawbox` on FFmpeg 5.1 (the production image) does not re-evaluate its width, so it cannot grow.
  */
-export function progressBarFilterParts(input: string, output: string, bar: { position: 'TOP' | 'BOTTOM'; color: string; durationSec: number }) {
+export function progressBarFilterParts(input: string, output: string, bar: { position: 'TOP' | 'BOTTOM'; color: string; durationSec: number },
+  frame: FrameSize = VERTICAL_FRAME) {
   if (!/^#[0-9a-fA-F]{6}$/.test(bar.color)) throw new Error('Progress bar colour must be #RRGGBB');
   const seconds = Math.max(0.1, bar.durationSec).toFixed(3);
-  const y = bar.position === 'TOP' ? 0 : 1920 - PROGRESS_BAR_PX;
+  const y = bar.position === 'TOP' ? 0 : frame.height - PROGRESS_BAR_PX;
   return [
-    `color=c=0x${bar.color.slice(1)}:s=1080x${PROGRESS_BAR_PX}:r=30,format=yuva420p,colorchannelmixer=aa=0.95[pbar]`,
+    `color=c=0x${bar.color.slice(1)}:s=${frame.width}x${PROGRESS_BAR_PX}:r=30,format=yuva420p,colorchannelmixer=aa=0.95[pbar]`,
     `[${input}][pbar]overlay=x=-W+W*t/${seconds}:y=${y}:shortest=1[${output}]`,
   ];
 }
@@ -141,7 +145,7 @@ export interface RenderedClipMetadata {
 }
 
 /**
- * Renders a 1080x1920 (9:16) vertical short with zero added logos, word-synced ASS karaoke
+ * Renders a short (1080x1920 9:16 unless `frame` says otherwise) with zero added logos, word-synced ASS karaoke
  * captions, optional split-screen facecam layout, procedural SFX, and -14 LUFS loudnorm.
  */
 export async function renderVerticalShortWithSfx(
@@ -151,7 +155,8 @@ export async function renderVerticalShortWithSfx(
   fs.mkdirSync(outDir, { recursive: true });
 
   const assPath = opts.outputMp4Path.replace(/\.mp4$/i, '.ass');
-  const assContent = opts.assScript ?? buildWordSyncedAss(opts.cues, opts.captionStyle);
+  const frame = opts.frame ?? VERTICAL_FRAME;
+  const assContent = opts.assScript ?? buildWordSyncedAss(opts.cues, opts.captionStyle, true, frame);
   fs.writeFileSync(assPath, assContent, 'utf8');
 
   const escapedAss = path.basename(assPath);
@@ -213,28 +218,20 @@ export async function renderVerticalShortWithSfx(
     ? `[${joined}]crop=trunc(iw*${crop.width.toFixed(4)}/2)*2:trunc(ih*${crop.height.toFixed(4)}/2)*2:trunc(iw*${crop.x.toFixed(4)}):trunc(ih*${crop.y.toFixed(4)}),setsar=1[vc]`
     : `[${joined}]null[vc]`);
 
-  if (opts.layout === 'SPLIT_FACECAM_BOTTOM' && opts.facecamCrop) {
-    const fc = opts.facecamCrop;
-    filterParts.push('[vc]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,split=2[vtop_in][vbot_in]');
-    filterParts.push('[vtop_in]split=2[scene][backdrop]');
-    filterParts.push('[scene]scale=1080:608:flags=lanczos[scene_fit]');
-    filterParts.push('[backdrop]scale=270:288:force_original_aspect_ratio=increase,crop=270:288,boxblur=20:2,eq=brightness=-0.13,scale=1080:1152[scene_background]');
-    filterParts.push('[scene_background][scene_fit]overlay=0:(H-h)/2[vtop]');
-    filterParts.push(
-      `[vbot_in]crop=${fc.width}:${fc.height}:${fc.x}:${fc.y},scale=1080:768:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:768[vbot]`,
-    );
-    filterParts.push('[vtop][vbot]vstack=inputs=2,setsar=1[vframed]');
+  if (isLandscape(frame)) {
+    // A landscape frame keeps the recording's own framing: no crop to a face, no split.
+    filterParts.push(...landscapeFilterParts('vc', 'vframed', frame));
+  } else if (opts.layout === 'SPLIT_FACECAM_BOTTOM' && opts.facecamCrop) {
+    filterParts.push(...facecamSplitFilterParts('vc', opts.facecamCrop, 'vframed', frame));
   } else if (opts.layout === 'PIP_FACECAM' && opts.facecamCrop) {
-    filterParts.push(...pipFilterParts('vc', opts.facecamCrop, 'vframed'));
+    filterParts.push(...pipFilterParts('vc', opts.facecamCrop, 'vframed', frame));
   } else if (opts.layout === 'TWO_SPEAKER_SPLIT' && opts.speakerFaces && opts.speakerFaces.length >= 2) {
-    filterParts.push(...twoSpeakerFilterParts('vc', [opts.speakerFaces[0]!, opts.speakerFaces[1]!], 'vframed'));
+    filterParts.push(...twoSpeakerFilterParts('vc', [opts.speakerFaces[0]!, opts.speakerFaces[1]!], 'vframed', frame));
   } else if (opts.layout !== 'CENTER_CROP_9_16' || opts.speakerShots) {
     // Preserve the scene when the creator has no verified facecam crop or the faces were not found.
-    filterParts.push(...speakerTrackingFilterParts('vc', opts.speakerShots ?? [], 'vframed'));
+    filterParts.push(...speakerTrackingFilterParts('vc', opts.speakerShots ?? [], 'vframed', frame));
   } else {
-    filterParts.push(
-      '[vc]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920:(iw-1080)/2:(ih-1920)/2,setsar=1[vframed]',
-    );
+    filterParts.push(`[vc]${coverFilter(frame)},setsar=1[vframed]`);
   }
   // Cutaway shots cover the framed picture (so the grade applies to them too); the voice keeps playing.
   let framed = 'vframed';
@@ -242,7 +239,7 @@ export async function renderVerticalShortWithSfx(
     const at = Math.max(0, broll.atSec).toFixed(3);
     const until = (Math.max(0, broll.atSec) + broll.durationSec).toFixed(3);
     filterParts.push(`movie=${safeFile(broll.file)},trim=duration=${broll.durationSec.toFixed(3)},setpts=PTS-STARTPTS+${at}/TB,` +
-      `scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,fps=30,format=yuv420p,setsar=1[broll${idx}]`);
+      `${coverFilter(frame)},fps=30,format=yuv420p,setsar=1[broll${idx}]`);
     filterParts.push(`[${framed}][broll${idx}]overlay=eof_action=pass:enable='between(t,${at},${until})'[vb${idx}]`);
     framed = `vb${idx}`;
   });
@@ -255,7 +252,7 @@ export async function renderVerticalShortWithSfx(
   filterParts.push(`[${framed}]fps=30${opts.videoFilter ? `,${opts.videoFilter},setsar=1${retime}` : ''},ass='${escapedAss}'${overlay}[${captioned}]`);
   const stickered = stickers.length ? (opts.progressBar ? 'vstickered' : 'vout') : captioned;
   if (stickers.length) filterParts.push(...stickerFilterParts(captioned, stickered, stickers));
-  if (opts.progressBar) filterParts.push(...progressBarFilterParts(stickered, 'vout', opts.progressBar));
+  if (opts.progressBar) filterParts.push(...progressBarFilterParts(stickered, 'vout', opts.progressBar, frame));
   if (opts.voiceFilter) filterParts.push(`[ac]${opts.voiceFilter}[avoice]`);
   let voice = opts.voiceFilter ? 'avoice' : 'ac';
   if (opts.music) {
@@ -332,7 +329,7 @@ export async function renderVerticalShortWithSfx(
   const video = streams.find((stream) => stream.codec_type === 'video');
   const audio = streams.find((stream) => stream.codec_type === 'audio');
   const durationSec = Number(video?.duration);
-  if (video?.width !== 1080 || video.height !== 1920 || !Number.isFinite(durationSec) ||
+  if (video?.width !== frame.width || video.height !== frame.height || !Number.isFinite(durationSec) ||
     durationSec <= 0 || Math.abs(durationSec - totalDur) > 0.25) {
     throw new Error('Rendered video does not match the requested clip');
   }

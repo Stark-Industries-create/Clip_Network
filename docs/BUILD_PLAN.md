@@ -91,8 +91,14 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-28.
-- **M9.6 export, part 1 (2026-11-28, latest):** a finished export opens beside the version it replaced, played together;
-  "Compare versions" any time. Other formats (1:1, 4:5, 16:9) are planned as part 2. Details in M9.
+- **M9.6 export, part 2 (2026-11-28, latest):** the editor exports 1:1 (1080x1080), 4:5 (1080x1350) and 16:9
+  (1920x1080) as well as 9:16, chosen under Crop > Format. The frame size runs from the version spec through
+  `produceClipMedia` to the renderer, with captions, graphics, stickers, zooms and layouts placed for each shape;
+  the preview and the compare view take each version's shape. Frame-diff tests per format pass, and a version
+  exported in each shape renders at that size (`renderClipVersion` test); not yet exported from the browser, as
+  the local stub storage cannot list. Details in M9.
+- **M9.6 export, part 1 (2026-11-28):** a finished export opens beside the version it replaced, played together;
+  "Compare versions" any time. Details in M9.
 - **M9.5 timeline (2026-11-28):** split, cut and restore parts, trim the ends, move and resize text boxes
   in time, zoom, keyboard shortcuts; every edit round-trips through the draft and the export. Details in M9.
 - **M9.4 tool rail, part 2 (2026-11-28):** framing by hand and layouts, free text boxes dragged into place
@@ -1168,9 +1174,30 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       version changed in words ("new length, parts cut, text boxes"). "Compare versions" in the editor's header opens it
       any time. **Seen on the Lacy test clip:** versions 11 and 12 side by side, playing together (2.46 s and 2.43 s after
       2.5 s) and labelled in words; the first build showed the internal field names, fixed.
-- [ ] M9.6 Export, part 2: 1:1, 4:5 and 16:9 output. Every part of the render is built for 1080x1920 today (layouts,
-      zoom punch-ins, stickers, progress bar, template graphics, caption files and their placements, the editor's
-      preview), so the frame size has to become a parameter throughout. Planned in EDITOR_PLAN ("M9.6 part 2").
+- [x] M9.6 Export, part 2 (2026-11-28): 1:1, 4:5 and 16:9 output beside 9:16. `OUTPUT_FORMATS` and `frameSizeOf`
+      (shared) name the shapes; every shape's shorter side is 1080, so text and graphics keep their pixel size and
+      positions move to the same share of the height (`atHeight`, clip-engine `frame.ts`). The format is part of
+      the version spec (`ClipEdits.format`, carried over to later versions, absent for 9:16) and reaches
+      `renderVerticalShortWithSfx` as `frame` through `produceClipMedia`, the exact-frame still and the editor's
+      captions route. Layouts (`layouts.ts`): facecam split, picture-in-picture, two-speaker split, speaker tracking
+      and the blurred backdrop are shares of the frame; 16:9 is the recording's own framing (no crop, close-ups or
+      backdrop; captions are neither lifted off a letterbox nor put on a seam). `PlayResX/Y` and margins follow the
+      frame in `buildStyledAss`, `buildWordSyncedAss` and `buildTemplateAss`; `placeCaptionsOutsideScene` uses the
+      band below the scene (`wideCaptionMarginV`: 420 on 9:16, 135 on 4:5, 24 on 1:1) and `placeCaptionsAtSeam`
+      the seam; stickers, the progress bar, text boxes (kept inside a shorter frame) and `zoompan` too. A captions
+      file kept from an earlier 9:16 render is moved onto the new frame (`refitAss`) instead of being stretched.
+      Editor: Format under Crop (16:9 hides layout and framing), a preview box in the export's shape, JASSUB at
+      the frame's size, drag maths per shape, and the compare view showing each version in its own shape.
+      **Checked:** frame-diff tests per format (`editor-frames.test.ts`): each export probes at its own size, the
+      exact still matches the video above 32 dB at two moments (one inside a zoom), captions change the picture;
+      placement unit tests per format; versions made with `format` 16:9, 4:5 and 1:1 through `createClipVersion` and
+      `renderClipVersion` upload MP4s of 1920x1080, 1080x1350 and 1080x1080, a later title-only edit keeps the
+      shape, and going back to 9:16 leaves no format in the spec (`editing-v3.test.ts`). Stills of all four shapes looked right by eye (captions in the band, hook
+      title, lower third, text box, progress bar). In the app, the Crop tab switches the preview box to 0.8, 1.0,
+      1.78 and 0.5625 and the captions route returns each frame with the stored 9:16 captions refitted.
+      **Not yet seen:** an export started from the browser in each shape (the local stub storage cannot list, so
+      the editor had no proxy video or live caption layers there); the clip grid and other players outside the
+      editor still assume 9:16.
 
 ## Decisions waiting on the product owner
 

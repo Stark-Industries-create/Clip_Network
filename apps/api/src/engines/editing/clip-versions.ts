@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ClipJob, ClipVersion, Prisma, PrismaClient } from '@prisma/client';
 import { alignTranscriptToSpeechWindows, buildWordSyncedAss, type TimedSpeechCue } from '@clip-network/clip-engine';
-import type { CaptionStyleId, ClipEdits, CropBox, EditingStyleSpec, ReviewAction, TextBox } from '@clip-network/shared';
+import { frameSizeOf, type CaptionStyleId, type ClipEdits, type CropBox, type EditingStyleSpec, type OutputFormat, type ReviewAction, type TextBox } from '@clip-network/shared';
 import { emitEngineEvent } from '../events.js';
 import type { S3StorageConfig } from '../../integrations/storage.js';
 import {
@@ -39,6 +39,8 @@ export interface VersionSpec {
   reframe?: { points: { t: number; centerX: number }[] } | null;
   /** Free text boxes from the editor (clip seconds). */
   texts?: TextBox[];
+  /** Shape of the video; absent: 9:16 (every version before formats existed). */
+  format?: OutputFormat;
 }
 
 export function specOfClip(
@@ -155,6 +157,9 @@ export async function createClipVersion(
   const texts = edits.texts ?? baseSpec?.texts ?? [];
   if (texts.some((box) => box.startSec > durationSec)) throw new RangeError('A text box starts after the clip ends.');
   if (texts.length) spec.texts = texts;
+  // The shape carries over to every later version, whatever else changes.
+  const format = edits.format ?? (base ? parseSpec(base).format : undefined);
+  if (format && format !== 'VERTICAL_9_16') spec.format = format;
   // A clip cut from a platform recording can reach further into it (the render fetches that part); an
   // uploaded clip only has the part it was made from.
   if (spec.startSec < clip.sourceOffsetSec && !clip.sourceSectionUrl) {
@@ -282,6 +287,8 @@ export async function renderClipVersion(prisma: PrismaClient, versionId: string,
       ...(spec.cuts?.length ? { cuts: spec.cuts } : {}),
       ...(spec.reframe ? { reframe: spec.reframe } : {}),
       ...(spec.texts?.length ? { texts: spec.texts } : {}),
+      // Only versions in another shape than 9:16 carry one.
+      ...(spec.format ? { frame: frameSizeOf(spec.format) } : {}),
     });
     await stopHeartbeat();
     const compliancePassed = version.clip.compliancePassed;

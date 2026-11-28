@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  buildStyledAss, colorFilter, punchInFilter, renderVerticalShortWithSfx, stillSegments, type RenderVerticalClipOptions,
+  buildStyledAss, buildTemplateAss, colorFilter, punchInFilter, refitAss, renderVerticalShortWithSfx, stillSegments, type RenderVerticalClipOptions,
 } from '@clip-network/clip-engine';
-import { DEFAULT_EDITING_STYLE_SPEC } from '@clip-network/shared';
+import { captionFrame, placeStickers, textsOnTimeline, wideCaptionMarginV } from '../engines/editing/render-clip.js';
+import { DEFAULT_EDITING_STYLE_SPEC, frameSizeOf, type OutputFormat } from '@clip-network/shared';
 import { editorFrameKey, frameNumber } from '../engines/editing/editor-frames.js';
 
 
@@ -80,4 +81,75 @@ describe('Editor exact frames', () => {
       rmSync(directory, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it('place captions, stickers and graphics for each shape', () => {
+    const square = frameSizeOf('SQUARE_1_1');
+    const landscape = frameSizeOf('LANDSCAPE_16_9');
+    // Unknown or absent formats are the 9:16 frame.
+    expect(frameSizeOf(undefined)).toEqual({ width: 1080, height: 1920 });
+    // Under the letterboxed scene: 420 on 9:16, in the band below the scene on the others, never off the frame.
+    expect(wideCaptionMarginV()).toBe(420);
+    expect(wideCaptionMarginV(frameSizeOf('PORTRAIT_4_5'))).toBe(135);
+    expect(wideCaptionMarginV(square)).toBe(24);
+    // A landscape frame is neither letterboxed nor split.
+    expect(captionFrame({ layout: 'TWO_SPEAKER_SPLIT', automationSourceKey: 'k' }, { cropped: false, facecam: false, speakerFaces: 2 }, landscape))
+      .toEqual({ split: false, letterboxed: false });
+    const ass = buildStyledAss([{ startSec: 0, endSec: 1, text: 'hello there' }], DEFAULT_EDITING_STYLE_SPEC.captions, {}, square);
+    expect(ass).toContain('PlayResX: 1080\nPlayResY: 1080');
+    // A 9:16 captions file kept from an earlier render moves onto the square frame without stretching.
+    const refitted = refitAss(buildStyledAss([{ startSec: 0, endSec: 1, text: 'hello there' }], DEFAULT_EDITING_STYLE_SPEC.captions), square);
+    expect(refitted).toBe(ass);
+    expect(placeStickers([{ startSec: 0.5, endSec: 1, text: 'fire' }], 3, 'BOTTOM', landscape)[0]).toMatchObject({ x: 875, y: 703 });
+    expect(buildTemplateAss({ hookTitle: true, lowerThird: false, endCard: null }, { title: 'Hook', creatorName: '', durationSec: 10 }, landscape))
+      .toContain('\\pos(960,146)');
+    // Text boxes placed on a taller shape stay inside a shorter one.
+    expect(textsOnTimeline([{ id: 't', text: 'x', startSec: 0, endSec: 2, x: 540, y: 1700, preset: 'PLAIN' }], null, 0, square)[0]).toMatchObject({ y: 1080 });
+  });
+
+  // M9.6 part 2: every shape renders at its own size, and the still matches the export in that shape too.
+  const FORMATS: { format: OutputFormat; extra: Partial<RenderVerticalClipOptions> }[] = [
+    // 16:9 keeps the recording's framing: the speaker close-up is ignored.
+    { format: 'LANDSCAPE_16_9', extra: { layout: 'CENTER_CROP_9_16', speakerShots: [{ start: 1, end: 2.5, center: 0.3 }] } },
+    { format: 'PORTRAIT_4_5', extra: { layout: 'SPLIT_FACECAM_BOTTOM', facecamCrop: { x: 1400, y: 700, width: 480, height: 360 } } },
+    { format: 'SQUARE_1_1', extra: { layout: 'TWO_SPEAKER_SPLIT', speakerFaces: [0.3, 0.7] } },
+  ];
+  for (const { format, extra } of FORMATS) {
+    it.skipIf(!hasFfmpeg)(`render ${format} at its own size with the still matching the export`, async () => {
+      const frame = frameSizeOf(format);
+      const directory = mkdtempSync(join(tmpdir(), `clip-network-format-${format}-`));
+      try {
+        const source = join(directory, 'source.mp4');
+        execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30:duration=4',
+          '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest', source]);
+        const look = { ...DEFAULT_EDITING_STYLE_SPEC.captions, animation: 'NONE' as const };
+        const options: RenderVerticalClipOptions = {
+          sourceVideoPath: source, outputMp4Path: join(directory, 'export.mp4'),
+          segments: [{ startSec: 0.2, endSec: 1.6 }, { startSec: 2, endSec: 3.8 }],
+          cues: [], captionStyle: 'HIGH_ENERGY', enableSfx: false, frame,
+          assScript: buildStyledAss([{ startSec: 0.2, endSec: 3, text: 'captions sit inside every shape' }], look, {}, frame),
+          progressBar: { position: 'BOTTOM', color: '#FFD400', durationSec: 3.2 },
+          videoFilter: punchInFilter([{ startSec: 1.8, endSec: 2.6 }], 118, frame),
+          layout: 'CENTER_CROP_9_16',
+          ...extra,
+        };
+        const result = await renderVerticalShortWithSfx(options);
+        expect(result.durationSec).toBeGreaterThan(3);
+        const probe = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', 'export.mp4'], { cwd: directory, encoding: 'utf8' });
+        expect(probe.trim()).toBe(`${frame.width},${frame.height}`);
+        for (const at of [0.6, 2.2]) {
+          await renderVerticalShortWithSfx({ ...options, still: { atSec: at, file: 'still.jpg' } });
+          execFileSync('ffmpeg', ['-y', '-v', 'error', '-ss', String(at), '-i', 'export.mp4', '-frames:v', '1', 'video.png'], { cwd: directory });
+          const size = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', 'still.jpg'], { cwd: directory, encoding: 'utf8' });
+          expect(size.trim()).toBe(`${frame.width},${frame.height}`);
+          expect({ at, same: Math.min(psnr(directory, 'still.jpg', 'video.png'), 99) }).toEqual({ at, same: expect.toSatisfy((db: number) => db > 32) });
+        }
+        // The captions are drawn on the picture: the same frame without them differs.
+        await renderVerticalShortWithSfx({ ...options, assScript: buildStyledAss([], look, {}, frame), still: { atSec: 0.6, file: 'bare.jpg' } });
+        await renderVerticalShortWithSfx({ ...options, still: { atSec: 0.6, file: 'still.jpg' } });
+        expect(psnr(directory, 'still.jpg', 'bare.jpg')).toBeLessThan(40);
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    }, 120_000);
+  }
 });

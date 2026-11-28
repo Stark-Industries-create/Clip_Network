@@ -2,9 +2,9 @@ import type { ClipJob, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, colorFilter, editedDuration, remapCues, remapShots, subtractRanges, TRANSITION_SEC,
   type PunchIn, type TimedSpeechCue,
-  type TimeRange,
+  type FrameSize, type TimeRange,
 } from '@clip-network/clip-engine';
-import { CreateCreatorRequestSchema, type CaptionStyleId, type EditingStyleSpec, type TextBox } from '@clip-network/shared';
+import { CreateCreatorRequestSchema, frameSizeOf, type CaptionStyleId, type EditingStyleSpec, type OutputFormat, type TextBox } from '@clip-network/shared';
 import type { S3StorageConfig } from '../../integrations/storage.js';
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -17,13 +17,16 @@ import {
 } from './render-clip.js';
 
 export interface EditorCaptions {
-  /** The ASS file the export burns in, in clip seconds on the uncut clip (1080x1920). */
+  /** The ASS file the export burns in, in clip seconds on the uncut clip, on the clip's frame. */
   ass: string;
+  /** Size of the exported picture (1080x1920 for 9:16), which the preview takes its shape from. */
+  frame: FrameSize;
+  format: OutputFormat;
   /** False when something the export decides only while rendering could change the captions. */
   exact: boolean;
   /** Plain-English reasons the preview may differ from the export. */
   notes: string[];
-  /** Colour emoji stickers the export draws over the captions (clip seconds, 1080x1920 frame). */
+  /** Colour emoji stickers the export draws over the captions (clip seconds, pixels of the clip's frame). */
   stickers: PlacedSticker[];
   /** The style's template graphics (hook title, lower third, end card) as their own ASS file, drawn above the captions. */
   overlayAss: string | null;
@@ -56,6 +59,8 @@ export interface EditorCaptionInput {
   framing: { shots: { start: number; end: number }[]; faces: number[] } | null;
   /** Length of the finished clip when pauses are removed (the timeline `cues` are on); the cut's length otherwise. */
   finishedSec?: number;
+  /** Size of the finished picture; 1080x1920 when absent. */
+  frame?: FrameSize;
 }
 
 /**
@@ -67,10 +72,10 @@ export function buildEditorCaptionAss(input: EditorCaptionInput): string {
   const { clip, framing } = input;
   const twoSpeaker = clip.layout === 'TWO_SPEAKER_SPLIT';
   const speakerFaces = framing?.faces ?? [];
-  const { split, letterboxed } = captionFrame(clip, { cropped: input.cropped, facecam: input.facecam, speakerFaces: speakerFaces.length });
+  const { split, letterboxed } = captionFrame(clip, { cropped: input.cropped, facecam: input.facecam, speakerFaces: speakerFaces.length }, input.frame);
   const scene: CaptionScene = {
     look: input.look, captionStyle: clip.captionStyle as CaptionStyleId, keywords: input.keywords, stickers: input.stickers,
-    split, letterboxed,
+    split, letterboxed, frame: input.frame,
     // The split shows both faces all the time, so it never cuts to one of them.
     speakerShots: framing && !(twoSpeaker && speakerFaces.length === 2) ? framing.shots : [],
   };
@@ -94,6 +99,8 @@ export interface EditorDraft {
   reframe?: { points: { t: number; centerX: number }[] } | null;
   texts?: TextBox[];
   layout?: string;
+  /** A shape being tried (absent: the current version's). */
+  format?: OutputFormat;
 }
 
 /** The current version's cuts and typed captions: what an export of the clip as it is now starts from. */
@@ -101,8 +108,11 @@ export async function currentEdits(prisma: PrismaClient, clip: Pick<ClipJob, 'id
   const version = await prisma.clipVersion.findFirst({
     where: { clipId: clip.id, version: clip.currentVersion }, select: { captionsJson: true, editSpecJson: true },
   });
-  const spec = version ? JSON.parse(version.editSpecJson) as { cuts?: TimeRange[]; reframe?: EditorDraft['reframe']; texts?: TextBox[] } : {};
+  const spec = version
+    ? JSON.parse(version.editSpecJson) as { cuts?: TimeRange[]; reframe?: EditorDraft['reframe']; texts?: TextBox[]; format?: OutputFormat }
+    : {};
   return {
+    format: spec.format ?? 'VERTICAL_9_16' as OutputFormat,
     reframe: spec.reframe ?? null,
     texts: spec.texts ?? [],
     cuts: spec.cuts ?? [],
@@ -140,7 +150,11 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
 
   // Typed captions of the current version win over the words heard in the audio, as in the render.
   // Typed captions and cuts of the current version belong to its own cut; a new length starts without them.
-  const current = retrimmed ? { cuts: [], captions: null, reframe: null, texts: [] } : await currentEdits(prisma, clip);
+  const saved = await currentEdits(prisma, clip);
+  // The shape stays with a new length; nothing else timed on the old cut does.
+  const current = retrimmed ? { cuts: [], captions: null, reframe: null, texts: [], format: saved.format } : saved;
+  const format = draft.format ?? current.format;
+  const frame = frameSizeOf(format);
   const reframe = draft.reframe !== undefined ? draft.reframe : current.reframe;
   const texts = draft.texts ?? current.texts;
   const userCuts = draft.cuts ?? current.cuts;
@@ -202,21 +216,21 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   const timedCues = cues && parts ? remapCues(cues, parts, blendSec) : cues;
   const timedFraming = framing && parts ? { ...framing, shots: remapShots(framing.shots, parts, blendSec) } : framing;
   const ass = buildEditorCaptionAss({
-    clip, look, keywords, stickers, cues: timedCues, cropped: cropBox !== null, facecam, framing: timedFraming, finishedSec: durationSec,
+    clip, look, keywords, stickers, cues: timedCues, cropped: cropBox !== null, facecam, framing: timedFraming, finishedSec: durationSec, frame,
   });
   // Stickers, zooms, template graphics and the progress bar come from the same sentences and functions as the
   // render; a missing sticker image is left out there too.
   const sentences = timedCues ?? spreadSentences(clip.transcript, durationSec);
   const placed = emojiDir && look ? await Promise.all(
-    placeStickers(sentences, durationSec, look.captions.position)
+    placeStickers(sentences, durationSec, look.captions.position, frame)
       .map(async (sticker) => (await access(join(emojiDir, `${sticker.code}.png`)).then(() => true, () => false) ? sticker : null)),
   ) : [];
   return {
-    ass, exact, notes,
+    ass, exact, notes, frame, format,
     stickers: placed.filter((sticker): sticker is PlacedSticker => sticker !== null),
     overlayAss: buildTemplateAss(look?.templates, {
-      title: clip.title, creatorName: creator?.displayName ?? '', durationSec, texts: textsOnTimeline(texts, parts, blendSec),
-    }),
+      title: clip.title, creatorName: creator?.displayName ?? '', durationSec, texts: textsOnTimeline(texts, parts, blendSec, frame),
+    }, frame),
     progressBar: look?.templates?.progressBar
       ? { position: look.templates.progressBar, color: look.captions.highlightColor, durationSec } : null,
     punchIns: look ? choosePunchIns(sentences, durationSec, look.motion, keywords) : [],

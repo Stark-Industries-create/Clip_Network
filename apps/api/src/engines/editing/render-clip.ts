@@ -13,7 +13,7 @@ import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
   containsDevanagari, DEVANAGARI_CAPTION_FONT, planSoundDesign, punchInFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, editedDuration, mapTime, partOffsets, remapCues, remapShots, subtractRanges, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
-  chooseStickers, STICKER_CODES, type OverlayText, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
+  chooseStickers, STICKER_CODES, atHeight, isLandscape, letterboxHeight, refitAss, VERTICAL_FRAME, type FrameSize, type OverlayText, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import {
   CreateCreatorRequestSchema, CropBoxSchema, type CaptionStyleId, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId, type TextBox,
@@ -103,7 +103,13 @@ export function hasCaptionFont(family: string, lang: string) {
   return fontChecks.get(key)!;
 }
 
-const WIDE_CAPTION_MARGIN_V = 420;
+/**
+ * Bottom margin of a caption under the letterboxed wide shot: 236 px below the scene, in the blurred band
+ * (420 on the 9:16 frame), and never closer than 24 px to the frame's edge.
+ */
+export function wideCaptionMarginV(frame: FrameSize = VERTICAL_FRAME) {
+  return Math.max(24, Math.round((frame.height - letterboxHeight(frame)) / 2) - 236);
+}
 const NEWLINE = '\n';
 
 function assSeconds(value: string) {
@@ -116,13 +122,14 @@ function assSeconds(value: string) {
  * caption shown while the wide shot is on screen is lifted off the faces into the blurred band below
  * (event-level MarginV). Captions during a speaker close-up keep the style's position.
  */
-export function placeCaptionsOutsideScene(ass: string, shots: readonly { start: number; end: number }[]) {
+export function placeCaptionsOutsideScene(ass: string, shots: readonly { start: number; end: number }[], frame: FrameSize = VERTICAL_FRAME) {
+  const marginV = wideCaptionMarginV(frame);
   return ass.split(NEWLINE).map((line) => {
     const match = /^Dialogue: (\d+),([^,]+),([^,]+),([^,]*),([^,]*),(\d+),(\d+),(\d+),/.exec(line);
     if (!match) return line;
     const middle = (assSeconds(match[2]!) + assSeconds(match[3]!)) / 2;
     if (shots.some(shot => middle >= shot.start && middle < shot.end)) return line;
-    return line.replace(match[0], `Dialogue: ${match[1]},${match[2]},${match[3]},${match[4]},${match[5]},${match[6]},${match[7]},${WIDE_CAPTION_MARGIN_V},`);
+    return line.replace(match[0], `Dialogue: ${match[1]},${match[2]},${match[3]},${match[4]},${match[5]},${match[6]},${match[7]},${marginV},`);
   }).join(NEWLINE);
 }
 
@@ -130,11 +137,12 @@ export function placeCaptionsOutsideScene(ass: string, shots: readonly { start: 
 const SEAM_CAPTION_MARGIN_V = 880;
 
 /** In the two-speaker split, bottom captions sit on the seam so they cover neither face. */
-export function placeCaptionsAtSeam(ass: string) {
+export function placeCaptionsAtSeam(ass: string, frame: FrameSize = VERTICAL_FRAME) {
+  const marginV = atHeight(SEAM_CAPTION_MARGIN_V, frame);
   return ass.split(NEWLINE).map((line) => {
     const match = /^Dialogue: (\d+),([^,]+),([^,]+),([^,]*),([^,]*),(\d+),(\d+),(\d+),/.exec(line);
     if (!match) return line;
-    return line.replace(match[0], `Dialogue: ${match[1]},${match[2]},${match[3]},${match[4]},${match[5]},${match[6]},${match[7]},${SEAM_CAPTION_MARGIN_V},`);
+    return line.replace(match[0], `Dialogue: ${match[1]},${match[2]},${match[3]},${match[4]},${match[5]},${match[6]},${match[7]},${marginV},`);
   }).join(NEWLINE);
 }
 
@@ -151,11 +159,17 @@ export interface CaptionScene {
   letterboxed: boolean;
   /** Speaker close-ups (clip seconds); a caption during one keeps the style's position. */
   speakerShots: readonly { start: number; end: number }[];
+  /** Size of the finished picture; 1080x1920 when absent. */
+  frame?: FrameSize | undefined;
 }
 
-/** Whether the frame is the two-speaker split, or a letterboxed wide shot (neither for a crop box or a facecam split). */
+/**
+ * Whether the frame is the two-speaker split, or a letterboxed wide shot (neither for a crop box or a facecam
+ * split). A landscape frame shows the recording as it is: neither.
+ */
 export function captionFrame(clip: Pick<ClipJob, 'layout' | 'automationSourceKey'>,
-  framing: { cropped: boolean; facecam: boolean; speakerFaces: number }) {
+  framing: { cropped: boolean; facecam: boolean; speakerFaces: number }, frame: FrameSize = VERTICAL_FRAME) {
+  if (isLandscape(frame)) return { split: false, letterboxed: false };
   const split = clip.layout === 'TWO_SPEAKER_SPLIT' && framing.speakerFaces === 2;
   const letterboxed = !framing.cropped && !framing.facecam && !split &&
     (clip.layout !== 'CENTER_CROP_9_16' || clip.automationSourceKey !== null);
@@ -163,15 +177,17 @@ export function captionFrame(clip: Pick<ClipJob, 'layout' | 'automationSourceKey
 }
 
 /** Moves bottom captions off the faces. Top and middle positions are a deliberate choice of the style and stay. */
-export function placeClipCaptions(ass: string, scene: Pick<CaptionScene, 'look' | 'split' | 'letterboxed' | 'speakerShots'>) {
+export function placeClipCaptions(ass: string, scene: Pick<CaptionScene, 'look' | 'split' | 'letterboxed' | 'speakerShots' | 'frame'>) {
   const bottom = !scene.look || scene.look.captions.position === 'BOTTOM';
-  return scene.split && bottom ? placeCaptionsAtSeam(ass)
-    : scene.letterboxed && bottom ? placeCaptionsOutsideScene(ass, scene.speakerShots) : ass;
+  // A captions file kept from an earlier render may be written for another frame.
+  const fitted = refitAss(ass, scene.frame ?? VERTICAL_FRAME);
+  return scene.split && bottom ? placeCaptionsAtSeam(fitted, scene.frame)
+    : scene.letterboxed && bottom ? placeCaptionsOutsideScene(fitted, scene.speakerShots, scene.frame) : fitted;
 }
 
 /** The captions file a render burns in for these cues (clip seconds), placed for the scene. */
 export function clipCaptionAss(cues: readonly TimedSpeechCue[], scene: CaptionScene) {
-  return placeClipCaptions(captionAss(cues, scene.look, scene.captionStyle, scene.keywords, scene.stickers), scene);
+  return placeClipCaptions(captionAss(cues, scene.look, scene.captionStyle, scene.keywords, scene.stickers, scene.frame), scene);
 }
 
 /** The framing script's answer; older builds printed only the shot list. */
@@ -387,6 +403,8 @@ export interface RenderOverrides {
   reframe?: { points: readonly { t: number; centerX: number }[] } | null;
   /** Free text boxes from the editor (clip seconds), drawn with the template graphics. */
   texts?: readonly TextBox[];
+  /** Size of the finished picture (another shape than 9:16 is made in the editor); 1080x1920 when absent. */
+  frame?: FrameSize;
 }
 
 /**
@@ -402,13 +420,17 @@ export function manualShot(points: readonly { t: number; centerX: number }[], du
 }
 
 /** Text boxes on the finished timeline (hidden ones and those wholly inside a removed part left out). */
-export function textsOnTimeline(texts: readonly TextBox[], parts: readonly TimeRange[] | null, blendSec: number): OverlayText[] {
+export function textsOnTimeline(texts: readonly TextBox[], parts: readonly TimeRange[] | null, blendSec: number,
+  frame: FrameSize = VERTICAL_FRAME): OverlayText[] {
   return texts.flatMap((box) => {
     if (box.hidden) return [];
     const startSec = parts ? mapTime(box.startSec, parts, blendSec, 'next') : box.startSec;
     const endSec = parts ? mapTime(box.endSec, parts, blendSec, 'previous') : box.endSec;
     if (startSec === null || endSec === null || endSec - startSec < 0.1) return [];
-    return [{ text: box.text, startSec, endSec, x: box.x, y: box.y, preset: box.preset, sizePx: box.sizePx }];
+    // A box placed on another shape stays inside this frame.
+    const x = Math.min(frame.width, box.x);
+    const y = Math.min(frame.height, box.y);
+    return [{ text: box.text, startSec, endSec, x, y, preset: box.preset, sizePx: box.sizePx }];
   });
 }
 
@@ -439,8 +461,8 @@ export function spreadSentences(transcript: string, durationSec: number): TimedS
  * (the automatic final-caption path used to turn it off by mistake).
  */
 export function captionAss(cues: readonly TimedSpeechCue[], look: EditingStyleSpec | null, captionStyle: CaptionStyleId,
-  keywords: readonly string[] = [], stickers = false) {
-  return look ? buildStyledAss(cues, look.captions, { keywords, stickers }) : buildWordSyncedAss(cues, captionStyle);
+  keywords: readonly string[] = [], stickers = false, frame: FrameSize = VERTICAL_FRAME) {
+  return look ? buildStyledAss(cues, look.captions, { keywords, stickers }, frame) : buildWordSyncedAss(cues, captionStyle, true, frame);
 }
 
 /** Effects bundled in the worker image (Kenney, CC0) used for these kinds when the workspace has none of its own. */
@@ -468,17 +490,18 @@ async function bundledSfxSamples(directory: string, own: Partial<Record<SfxPrese
 
 /** Where stickers sit: just above bottom captions, below top ones, above middle ones; centred, 170 px. */
 const STICKER_PX = 170;
-function stickerTop(position: 'TOP' | 'MIDDLE' | 'BOTTOM') {
-  return position === 'TOP' ? 430 : position === 'MIDDLE' ? 690 : 1250;
+function stickerTop(position: 'TOP' | 'MIDDLE' | 'BOTTOM', frame: FrameSize) {
+  return atHeight(position === 'TOP' ? 430 : position === 'MIDDLE' ? 690 : 1250, frame);
 }
 
-/** A sticker on the 1080x1920 frame: which emoji, when (finished timeline) and where. */
+/** A sticker on the clip's frame: which emoji, when (finished timeline) and where. */
 export interface PlacedSticker { code: string; atSec: number; durationSec: number; x: number; y: number; sizePx: number }
 
 /** The stickers a render draws for these sentences, centred above the style's caption position. Shared with the editor. */
-export function placeStickers(sentences: readonly TimedSpeechCue[], durationSec: number, position: 'TOP' | 'MIDDLE' | 'BOTTOM'): PlacedSticker[] {
+export function placeStickers(sentences: readonly TimedSpeechCue[], durationSec: number, position: 'TOP' | 'MIDDLE' | 'BOTTOM',
+  frame: FrameSize = VERTICAL_FRAME): PlacedSticker[] {
   return chooseStickers(sentences, durationSec)
-    .map((sticker) => ({ ...sticker, x: (1080 - STICKER_PX) / 2, y: stickerTop(position), sizePx: STICKER_PX }));
+    .map((sticker) => ({ ...sticker, x: (frame.width - STICKER_PX) / 2, y: stickerTop(position, frame), sizePx: STICKER_PX }));
 }
 
 /** The emoji files available for stickers (`CLIP_EMOJI_DIR`), or null when colour emoji are not bundled. */
@@ -653,11 +676,12 @@ export async function produceClipMedia(
   const captionModel = !overrides.userCaptions && clip.automationSourceKey &&
     (process.env['CLIP_FINAL_CAPTION_MODEL']?.trim() || process.env['YOUTUBE_WHISPER_MODEL']?.trim());
   const captionStyle = clip.captionStyle as CaptionStyleId;
-  const { split, letterboxed } = captionFrame(clip, { cropped: cropBox !== null, facecam: facecamCrop !== undefined, speakerFaces: speakerFaces.length });
+  const frame = overrides.frame ?? VERTICAL_FRAME;
+  const { split, letterboxed } = captionFrame(clip, { cropped: cropBox !== null, facecam: facecamCrop !== undefined, speakerFaces: speakerFaces.length }, frame);
   // Colour emoji as stickers when the style asks for emoji and the worker has them; plain symbols otherwise.
   const emojiDir = look?.captions.enabled && look.captions.emoji ? await stickerDirectory() : null;
   // The editor builds its preview captions from the same scene (editor-captions.ts).
-  const scene: CaptionScene = { look, captionStyle, keywords, stickers: emojiDir !== null, split, letterboxed, speakerShots };
+  const scene: CaptionScene = { look, captionStyle, keywords, stickers: emojiDir !== null, split, letterboxed, speakerShots, frame };
   const place = (ass: string) => placeClipCaptions(ass, scene);
   const captionsFor = (cues: readonly TimedSpeechCue[]) => clipCaptionAss(cues, scene);
   let captionUpdate: { assScript: string; transcript: string } | undefined = overrides.userCaptions
@@ -758,15 +782,15 @@ export async function produceClipMedia(
   // Template graphics and the editor's text boxes share one ASS layer above the captions.
   const overlay = buildTemplateAss(look?.templates, {
     title: clip.title, creatorName: creator?.displayName ?? '', durationSec: finalDuration,
-    texts: textsOnTimeline(overrides.texts ?? [], cut ? parts : null, blendSec),
-  });
+    texts: textsOnTimeline(overrides.texts ?? [], cut ? parts : null, blendSec, frame),
+  }, frame);
   if (overlay) {
     await writeFile(join(directory, TEMPLATE_ASS_FILE), overlay, 'utf8');
     templateFile = TEMPLATE_ASS_FILE;
   }
   const stickers: StickerOverlay[] = [];
   if (emojiDir && look) {
-    for (const sticker of placeStickers(sentences, finalDuration, look.captions.position)) {
+    for (const sticker of placeStickers(sentences, finalDuration, look.captions.position, frame)) {
       const file = `sticker-${sticker.code}.png`;
       try {
         await copyFile(join(emojiDir, `${sticker.code}.png`), join(directory, file));
@@ -775,7 +799,7 @@ export async function produceClipMedia(
     }
   }
   const videoFilter = look
-    ? [colorFilter(look.color), punchInFilter(punchIns, look.motion.punchInZoomPct)].filter(Boolean).join(',') || null
+    ? [colorFilter(look.color), punchInFilter(punchIns, look.motion.punchInZoomPct, frame)].filter(Boolean).join(',') || null
     : null;
   // The grade's LUT file sits next to the captions file; FFmpeg runs in this folder.
   if (look?.color.lut) await writeFile(join(directory, LUT_FILE_NAME), buildLutCube(look.color.lut, look.color.lutStrength ?? 100));
@@ -786,6 +810,7 @@ export async function produceClipMedia(
     cues: plainCues,
     assScript: captionUpdate?.assScript ?? (look ? captionsFor(plainCues) : place(clip.assScript)),
     layout: (cropBox ? 'CENTER_CROP_9_16' : clip.layout) as LayoutMode,
+    frame,
     captionStyle: clip.captionStyle as CaptionStyleId,
     enableSfx: look ? clip.enableSfx && look.audio.sfx !== 'OFF' : clip.enableSfx,
     ...(sfxCues ? { sfxCues } : {}),
@@ -817,7 +842,7 @@ export async function produceClipMedia(
   const metadata = JSON.parse(probe.stdout) as { streams: { codec_type: string; width?: number; height?: number }[]; format: { duration: string } };
   const outputDuration = Number(metadata.format.duration);
   if (!Number.isFinite(outputDuration) || Math.abs(outputDuration - finalDuration) > 0.25 ||
-    !metadata.streams.some(stream => stream.codec_type === 'video' && stream.width === 1080 && stream.height === 1920) ||
+    !metadata.streams.some(stream => stream.codec_type === 'video' && stream.width === frame.width && stream.height === frame.height) ||
     !metadata.streams.some(stream => stream.codec_type === 'audio')) throw new Error('Invalid rendered streams or duration');
   await promisify(execFile)('ffmpeg', ['-v', 'error', '-xerror', '-i', output, '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-'], { timeout: 120_000 });
 

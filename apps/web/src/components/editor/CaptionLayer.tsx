@@ -5,12 +5,13 @@ import { API_BASE } from '@/lib/saas-types';
 
 interface Word { startSec: number; endSec: number; text: string }
 interface Cue { startSec: number; endSec: number; text: string; words?: Word[] }
-/** A colour emoji sticker on the 1080x1920 frame, as the export draws it. */
+/** A colour emoji sticker on the export's frame, as the export draws it. */
 export interface Sticker { code: string; atSec: number; durationSec: number; x: number; y: number; sizePx: number }
 type JassubInstance = InstanceType<typeof import('jassub').default>;
 
-/** The export's frame: the captions file is laid out for it, and libass scales it to the preview. */
-const FRAME = { width: 1080, height: 1920 };
+/** The export's frame (9:16 unless the clip has another shape): the captions file is laid out for it, and libass scales it to the preview. */
+export interface FrameSize { width: number; height: number }
+const VERTICAL_FRAME: FrameSize = { width: 1080, height: 1920 };
 const RENDERER = '/caption-renderer';
 const FONTS = '/caption-fonts';
 /** The renderer's fonts (Debian fonts-dejavu-core and fonts-noto-core), served as files beside the app. */
@@ -44,7 +45,7 @@ type TrackMode = 'loading' | 'libass' | 'plain';
  * One ASS file drawn by libass (JASSUB, WebAssembly) on its own canvas inside `holder`, at clip time `time`.
  * 'plain' means libass could not run here (no WebAssembly, workers or OffscreenCanvas, or it failed to start).
  */
-function useLibassTrack(ass: string | null, time: number) {
+function useLibassTrack(ass: string | null, time: number, frame: FrameSize) {
   const holder = useRef<HTMLDivElement>(null);
   const renderer = useRef<JassubInstance | null>(null);
   const [mode, setMode] = useState<TrackMode>('loading');
@@ -99,16 +100,16 @@ function useLibassTrack(ass: string | null, time: number) {
 
   useEffect(() => {
     if (mode !== 'libass') return;
-    void renderer.current?.manualRender({ mediaTime: time, width: FRAME.width, height: FRAME.height, expectedDisplayTime: 0 })
+    void renderer.current?.manualRender({ mediaTime: time, width: frame.width, height: frame.height, expectedDisplayTime: 0 })
       .catch(() => undefined);
-  }, [time, mode]);
+  }, [time, mode, frame.width, frame.height]);
 
   return { holder, mode, fontsMissing };
 }
 
 export interface ProgressBar { position: 'TOP' | 'BOTTOM'; color: string; durationSec: number }
 
-/** Bar height on the 1080x1920 frame, as in the render. */
+/** Bar height in pixels of the export's frame, as in the render (the same on every shape). */
 const PROGRESS_BAR_PX = 12;
 
 /**
@@ -117,13 +118,16 @@ const PROGRESS_BAR_PX = 12;
  * bar. Without WebAssembly or workers the captions become a plain line of the spoken words, labelled as an
  * approximation, and the template graphics are left out.
  */
-export function CaptionLayer({ ass, overlayAss = null, exact, time, cueTime = time, cues, stickers = [], progressBar = null }: {
+export function CaptionLayer({ ass, overlayAss = null, exact, time, cueTime = time, cues, stickers = [], progressBar = null, frame = VERTICAL_FRAME }: {
   /** `time` is on the export's (finished) timeline; `cueTime` on the timeline of `cues`, the clip's own words. */
   ass: string; overlayAss?: string | null; exact: boolean; time: number; cueTime?: number; cues: readonly Cue[];
   stickers?: readonly Sticker[]; progressBar?: ProgressBar | null;
+  /** The export's frame in pixels; the layer fills a box of the same shape. */
+  frame?: FrameSize;
 }) {
-  const captions = useLibassTrack(ass, time);
-  const overlay = useLibassTrack(overlayAss, time);
+  const captions = useLibassTrack(ass, time, frame);
+  const overlay = useLibassTrack(overlayAss, time, frame);
+  const FRAME = frame;
   const mode = captions.mode;
   const cue = mode === 'plain' ? cues.find((c) => cueTime >= c.startSec && cueTime < c.endSec) : undefined;
   const label = mode === 'plain' ? 'Approximate preview'
