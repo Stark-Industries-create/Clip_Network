@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { ClipRecordingConfirm } from '@/components/clips/ClipRecordingConfirm';
 import { humanize } from '@/lib/humanize';
 import { usePolling } from '@/lib/use-polling';
 
@@ -67,26 +68,14 @@ const waitingForApproval = (r: Recording) =>
  * progress), and recent recordings with their length, transcript and clips.
  */
 export default function LivestreamsPage() {
-  const { token, notify, permissions } = useAuth();
+  const { token, permissions } = useAuth();
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [creatorFilter, setCreatorFilter] = useState('ALL');
-  const [queueing, setQueueing] = useState<string | null>(null);
+  // The recording whose "Clip this recording" panel is open (what it uses from the plan, then confirm).
+  const [confirming, setConfirming] = useState<string | null>(null);
   // Queueing a recording is MEMBER work; members can also edit clips.
   const canQueue = permissions.includes('clip.edit');
-
-  async function clipRecording(r: Recording) {
-    if (!token || queueing) return;
-    setQueueing(r.id);
-    const res = await apiRequest(`/api/v1/monitor/videos/${r.id}/clip`, { method: 'POST', token });
-    setQueueing(null);
-    if (res.ok) {
-      notify('Queued. The recording is checked for moments next; clips appear here and in the approval queue.', 'success');
-      await load();
-    } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not queue this recording. Try again.', 'error');
-    }
-  }
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -152,12 +141,14 @@ export default function LivestreamsPage() {
                         </Link>
                       </Button>
                     )}
-                    {canQueue && r.detectionStatus === 'SKIPPED' && r.clips.length === 0 && (
-                      <Button size="sm" disabled={queueing !== null} onClick={() => void clipRecording(r)}>
-                        {queueing === r.id ? 'Queueing…' : 'Clip this recording'}
-                      </Button>
+                    {canQueue && r.detectionStatus === 'SKIPPED' && r.clips.length === 0 && confirming !== r.id && (
+                      <Button size="sm" onClick={() => setConfirming(r.id)}>Clip this recording</Button>
                     )}
                   </div>
+                  {confirming === r.id && (
+                    <ClipRecordingConfirm videoId={r.id} creatorId={r.creator.id} onCancel={() => setConfirming(null)}
+                      onDone={async () => { setConfirming(null); await load(); }} />
+                  )}
                 </div>
               </li>
             );

@@ -103,6 +103,8 @@ export interface ClipJob {
   layout: string;
   /** Shape of the current version's video (VERTICAL_9_16, PORTRAIT_4_5, SQUARE_1_1, LANDSCAPE_16_9). */
   outputFormat?: string;
+  /** What is said in the clip. */
+  transcript?: string;
   captionStyle: string;
   /** Editing style the current version was made with; "plain" or null means the caption style only. */
   editingStyleId?: string | null;

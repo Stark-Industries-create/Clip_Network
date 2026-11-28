@@ -97,7 +97,7 @@ export async function getPipelineStatus(prisma: PrismaClient, workspaceId: strin
         id: true, title: true, thumbnailUrl: true, detectionStatus: true, automationError: true, planHold: true,
         analysisStartedAt: true, nextAutomationAttemptAt: true, detectedAt: true,
         creator: { select: { id: true, displayName: true, avatarUrl: true, autoMonitorEnabled: true } },
-        clips: { select: { executionStatus: true } },
+        clips: { select: { executionStatus: true, approvalStatus: true } },
       },
     }),
     prisma.workerHeartbeat.findFirst({ orderBy: { seenAt: 'desc' } }),
@@ -106,6 +106,8 @@ export async function getPipelineStatus(prisma: PrismaClient, workspaceId: strin
   const items = videos.flatMap((video) => {
     const total = video.clips.length;
     const finished = video.clips.filter((clip) => !['QUEUED', 'RUNNING', 'PENDING'].includes(clip.executionStatus)).length;
+    // Rendered and not rejected: in the Approval Queue (or already approved) while the rest are still made.
+    const ready = video.clips.filter((clip) => clip.executionStatus === 'COMPLETED' && !['REJECTED', 'DISQUALIFIED'].includes(clip.approvalStatus)).length;
     let stage: PipelineStage;
     if (video.planHold) stage = 'HELD_BY_PLAN';
     else if (!video.creator.autoMonitorEnabled) stage = 'PAUSED';
@@ -122,7 +124,7 @@ export async function getPipelineStatus(prisma: PrismaClient, workspaceId: strin
       creator: { id: video.creator.id, displayName: video.creator.displayName, avatarUrl: video.creator.avatarUrl },
       stage, detail: video.automationError, since: (video.analysisStartedAt ?? video.detectedAt).toISOString(),
       nextAttemptAt: stage === 'RETRYING' ? video.nextAutomationAttemptAt?.toISOString() ?? null : null,
-      clipsTotal: total, clipsFinished: finished,
+      clipsTotal: total, clipsFinished: finished, clipsReady: ready,
     }];
   });
 

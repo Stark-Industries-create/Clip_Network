@@ -45,6 +45,7 @@ import {
   getS3StorageConfig,
 } from '../../integrations/storage.js';
 import { ensureCurrentBillingPeriod, rechargeClipQuota, refundClipQuota } from '../../billing-period.js';
+import { clipEstimate } from './clip-estimate.js';
 import { isCreatorPlatformUrl, resolveSourceConnectorWorkspace } from '../../integrations/source-connector.js';
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { campaignHashtagsForClip, evaluateClipCampaigns, syncCreatorDefaultCampaign } from '../campaign/service.js';
@@ -1248,6 +1249,16 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         clipPerformance: { ...clipPerformance, postsTracked: latest.length },
       },
     };
+  });
+
+  /** What clipping a recording by hand would use from this month's plan, shown before it is queued. */
+  app.get('/api/v1/monitor/videos/:videoId/clip-estimate', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { videoId } = request.params as { videoId: string };
+    const estimate = await clipEstimate(prisma, ctx.workspaceId, videoId);
+    if (!estimate) return reply.status(404).send({ success: false, error: 'That recording no longer exists.' });
+    return { success: true, data: estimate };
   });
 
   /** Asks the worker to analyze a recording it skipped (only the newest is clipped automatically). */

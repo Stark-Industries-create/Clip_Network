@@ -1,0 +1,185 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import { AlertTriangle, CheckCircle2, Loader2, Pencil, Play, XCircle } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Thumbnail } from '@/components/ui/profile-photo';
+import { ComplianceBadge } from '@/components/campaigns/ComplianceBits';
+import { apiRequest, type ClipJob } from '@/lib/saas-types';
+import { aspectOf, isLandscapeFormat, ratioLabel } from '@/lib/formats';
+import { clock, grade, headlines, scoreTone } from '@/lib/clip-scores';
+import { cn } from '@/lib/utils';
+
+/** Where a clip can post (`GET /api/v1/clips/destinations`), with its milestones. */
+export interface ClipDestinations {
+  clipId: string;
+  destinations: {
+    socialAccountId: string; platform: string; platformName: string; handle: string;
+    state: 'CAN_POST' | 'BLOCKED' | 'SCHEDULED' | 'POSTED' | 'FAILED' | 'CANCELLED';
+    reason: string | null; warning: string | null;
+  }[];
+  canPost: number;
+  total: number;
+  readyAt: string | null;
+  approvedAt: string | null;
+  firstPostedAt: string | null;
+}
+
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null);
+
+/**
+ * The clip itself, in its shape: a still frame that plays in place when pressed (the signed video link is
+ * fetched only then), so a reviewer can watch without leaving the queue.
+ */
+export function ClipPreview({ clip, token, className }: { clip: ClipJob; token: string | null; className?: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [state, setState] = useState<'idle' | 'loading' | 'missing'>('idle');
+  const playable = clip.executionStatus === 'COMPLETED';
+  async function play() {
+    if (!token || state === 'loading') return;
+    setState('loading');
+    const res = await apiRequest<{ signedUrl: string | null }>(`/api/v1/clips/${clip.id}/media-url`, { token });
+    const signed = res.ok ? res.json.data?.signedUrl ?? null : null;
+    setUrl(signed);
+    setState(signed ? 'idle' : 'missing');
+  }
+  return (
+    <div className={cn('relative shrink-0 overflow-hidden rounded-lg bg-black', className)} style={{ aspectRatio: aspectOf(clip.outputFormat) }}>
+      {url ? (
+        <video src={url} controls autoPlay playsInline className="h-full w-full object-contain" />
+      ) : (
+        <button type="button" onClick={() => void play()} disabled={!playable} aria-label={`Play ${clip.title}`} className="group block h-full w-full">
+          <Thumbnail src={clip.thumbnailUrl ?? clip.sourceVideo?.thumbnailUrl} className="h-full w-full rounded-none object-cover" />
+          {playable && (
+            <span className="absolute inset-0 flex items-center justify-center bg-black/10 opacity-80 transition-opacity group-hover:opacity-100">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-black shadow">
+                {state === 'loading' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="ml-0.5 h-4 w-4 fill-current" />}
+              </span>
+            </span>
+          )}
+          <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-black/75 px-1 font-mono text-[10px] text-white">{clock(clip.durationSec)}</span>
+        </button>
+      )}
+      {state === 'missing' && <p className="absolute inset-x-0 top-1 text-center text-[10px] text-white/80">No video yet</p>}
+    </div>
+  );
+}
+
+/** The three states a reviewer needs apart: the clip plays, its file is ready, and where it can post. */
+function States({ clip, where }: { clip: ClipJob; where: ClipDestinations | undefined }) {
+  const ready = clip.executionStatus === 'COMPLETED';
+  const blocked = where?.destinations.filter((d) => d.state === 'BLOCKED' || d.state === 'FAILED') ?? [];
+  const warnings = where?.destinations.filter((d) => d.warning) ?? [];
+  const pill = (ok: boolean | null, text: string) => (
+    <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]',
+      ok === null ? 'border-border text-muted-foreground' : ok ? 'border-emerald-500/40 text-emerald-400' : 'border-warning/50 text-warning')}>
+      {ok ? <CheckCircle2 className="h-3 w-3" aria-hidden="true" /> : ok === false ? <AlertTriangle className="h-3 w-3" aria-hidden="true" /> : null}{text}
+    </span>
+  );
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap gap-1.5" aria-label="Clip state">
+        {pill(ready, ready ? 'Plays' : 'Rendering')}
+        {pill(ready, ready ? 'File ready' : 'File not ready')}
+        {!where ? pill(null, 'Checking accounts…')
+          : where.total === 0 ? pill(false, 'No account to post to')
+            : pill(where.canPost === where.total, `Can post to ${where.canPost} of ${where.total} ${where.total === 1 ? 'account' : 'accounts'}`)}
+      </div>
+      {where?.total === 0 && (
+        <p className="text-[11px] text-muted-foreground">No posting rule is turned on for this creator. <Link href="/routes" className="underline">Set posting rules</Link></p>
+      )}
+      {blocked.map((d) => (
+        <p key={d.socialAccountId} className="text-[11px] text-warning">{d.platformName} {d.handle}: {d.reason}</p>
+      ))}
+      {warnings.filter((d) => !blocked.includes(d)).map((d) => (
+        <p key={`w-${d.socialAccountId}`} className="text-[11px] text-muted-foreground">{d.platformName} {d.handle}: {d.warning}</p>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One clip in the Approval Queue: the clip to watch first, then where it comes from, why it was picked and
+ * how it scored, its brand checks and where it can post. The transcript, the score breakdown and when each
+ * step happened open on demand.
+ */
+export function ReviewCard({ clip, token, where, canReview, canEdit, selected, onSelect, busy, onDecide }: {
+  clip: ClipJob; token: string | null; where: ClipDestinations | undefined;
+  canReview: boolean; canEdit: boolean; selected: boolean; onSelect: () => void; busy: boolean;
+  onDecide: (decision: 'APPROVED' | 'REJECTED') => void;
+}) {
+  const score = clip.highlight ? Math.round(clip.highlight.totalScore) : null;
+  const grades = headlines(clip.highlight?.scores, clip.highlight?.reasons);
+  const fromRecording = clip.sourceVideo && clip.startSec !== undefined && clip.endSec !== undefined;
+  const landscape = isLandscapeFormat(clip.outputFormat);
+  return (
+    <article className="flex flex-wrap gap-4 p-4 sm:flex-nowrap">
+      {canReview && (
+        <input type="checkbox" className="mt-1 shrink-0" aria-label={`Select ${clip.title}`} checked={selected}
+          disabled={busy || !clip.compliancePassed} onChange={onSelect} />
+      )}
+      {/* self-start keeps the clip's shape instead of stretching to the row; wide clips take the full width on phones. */}
+      <ClipPreview clip={clip} token={token} className={cn('self-start', landscape ? 'w-full sm:w-48' : 'w-24 sm:w-28')} />
+      <div className="min-w-0 flex-1 space-y-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <Link href={`/clips/${clip.id}`} className="line-clamp-2 font-medium hover:text-primary">{clip.title}</Link>
+          {score !== null
+            ? <span className={cn('font-display text-xl font-bold tabular-nums', scoreTone(score))} title="How strong the moment is (0-100)">{score}</span>
+            : <span className="text-xs text-muted-foreground">Made by hand</span>}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {clip.creator?.displayName ?? 'Creator'}
+          {fromRecording && <> · {clock(clip.startSec!)}–{clock(clip.endSec!)} in <span className="text-foreground">{clip.sourceVideo!.title}</span></>}
+          {' · '}{Math.round(clip.durationSec)} s{clip.outputFormat && clip.outputFormat !== 'VERTICAL_9_16' ? ` · ${ratioLabel(clip.outputFormat)}` : ''}
+        </p>
+        {clip.highlight?.reason && <p className="line-clamp-2 text-sm"><span className="text-muted-foreground">Why: </span>{clip.highlight.reason}</p>}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {clip.campaignStatus && <ComplianceBadge status={clip.campaignStatus} className="px-2 py-0 text-[10px]" />}
+          <span className="text-muted-foreground" title="How well the clip follows the creator's rules (required topics, words to avoid)">
+            Creator rules {clip.complianceScore}/100{clip.compliancePassed ? '' : ' · failed'}
+          </span>
+          {clip.approvalStatus === 'NEEDS_REVIEW' && <span className="text-warning">Flagged</span>}
+        </div>
+        {clip.qualityIssue && <p className="text-xs text-warning">Check before approving: {clip.qualityIssue}</p>}
+        <States clip={clip} where={where} />
+        <details className="text-xs">
+          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Transcript, scores and timeline</summary>
+          <div className="mt-2 space-y-3">
+            {grades.length > 0 && (
+              <dl className="grid gap-1 sm:grid-cols-2">
+                {grades.map((g) => (
+                  <div key={g.key} className="rounded-md bg-secondary/50 px-2 py-1">
+                    <dt className="flex justify-between"><span>{g.label}</span><span className={cn('font-semibold', scoreTone(g.score))}>{grade(g.score)}</span></dt>
+                    <dd className="text-muted-foreground">{g.reason ?? g.help}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {clip.transcript && <p className="max-h-32 overflow-y-auto leading-relaxed text-muted-foreground">{clip.transcript}</p>}
+            <p className="text-muted-foreground">
+              Ready {when(where?.readyAt ?? null) ?? '—'} · Approved {when(where?.approvedAt ?? null) ?? '—'} · First posted {when(where?.firstPostedAt ?? null) ?? '—'}
+            </p>
+          </div>
+        </details>
+      </div>
+      <div className="flex w-full shrink-0 gap-2 sm:w-auto sm:flex-col">
+        {canReview && (
+          <>
+            <Button size="sm" disabled={!clip.compliancePassed || busy} onClick={() => onDecide('APPROVED')}>
+              <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Approve
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => onDecide('REJECTED')}>
+              <XCircle className="mr-1 h-3.5 w-3.5" /> Reject
+            </Button>
+          </>
+        )}
+        {canEdit && (
+          <Button size="sm" variant="ghost" asChild>
+            <Link href={`/clips/${clip.id}/edit`}><Pencil className="mr-1 h-3.5 w-3.5" /> Edit</Link>
+          </Button>
+        )}
+      </div>
+    </article>
+  );
+}

@@ -1,21 +1,44 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, Eye, XCircle } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import { CheckCircle2, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { AutopilotButton } from '@/components/AutopilotButton';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type ClipJob } from '@/lib/saas-types';
-import { ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
 import { PipelineList } from '@/components/PipelineStatus';
-import { ComplianceBadge } from '@/components/campaigns/ComplianceBits';
+import { ReviewCard, type ClipDestinations } from '@/components/clips/ReviewCard';
 
+interface Speed {
+  firstClipMinutes: number | null; firstClipCount: number;
+  approveMinutes: number | null; approveCount: number;
+  postMinutes: number | null; postCount: number;
+}
+
+/** Minutes as the largest unit that reads well: 40 min, 3.5 h, 2 days. */
+function duration(minutes: number) {
+  if (minutes < 1) return 'under a minute';
+  if (minutes < 90) return `${Math.round(minutes)} min`;
+  if (minutes < 48 * 60) return `${Math.round(minutes / 6) / 10} h`;
+  return `${Math.round(minutes / 144) / 10} days`;
+}
+
+// useSearchParams needs a Suspense boundary for the static build.
 export default function ApprovalsQueuePage() {
+  return <Suspense fallback={null}><ApprovalsQueue /></Suspense>;
+}
+
+function ApprovalsQueue() {
   const { token, notify, permissions } = useAuth();
   const canReview = permissions.includes('clip.review');
+  const canEdit = permissions.includes('clip.edit');
+  // `?recording=<id>` (from "Review" on a recording still being clipped) shows only that recording's clips.
+  const recording = useSearchParams().get('recording');
+  const [destinations, setDestinations] = useState<Record<string, ClipDestinations>>({});
+  const [speed, setSpeed] = useState<Speed | null>(null);
   const [clips, setClips] = useState<ClipJob[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -28,17 +51,31 @@ export default function ApprovalsQueuePage() {
     const res = await apiRequest<ClipJob[]>('/api/v1/clips', { token });
     if (res.ok && res.json.data) {
       // Flagged clips (a quality issue such as a cut-off sentence) also wait for a person.
-      const waiting = res.json.data.filter((c) => c.executionStatus === 'COMPLETED' && ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(c.approvalStatus));
+      const waiting = res.json.data.filter((c) => c.executionStatus === 'COMPLETED' && ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(c.approvalStatus)
+        && (!recording || c.sourceVideo?.id === recording));
       setClips(waiting);
+      // Where each clip can post, checked the way the publishing step will (50 at a time).
+      const found: Record<string, ClipDestinations> = {};
+      for (let i = 0; i < waiting.length; i += 50) {
+        const ids = waiting.slice(i, i + 50).map((c) => c.id).join(',');
+        const where = await apiRequest<ClipDestinations[]>(`/api/v1/clips/destinations?ids=${ids}`, { token });
+        for (const row of where.ok && where.json.data ? where.json.data : []) found[row.clipId] = row;
+      }
+      setDestinations(found);
       // Keep only selections that are still waiting.
       setSelected((prev) => new Set([...prev].filter((id) => waiting.some((c) => c.id === id))));
     }
     setLoadState(res.ok && res.json.data ? 'ready' : 'error');
-  }, [token]);
+  }, [token, recording]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!token) return;
+    void apiRequest<Speed>('/api/v1/pipeline/speed', { token }).then((res) => setSpeed(res.ok ? res.json.data ?? null : null));
+  }, [token]);
 
   async function decide(id: string, decision: 'APPROVED' | 'REJECTED') {
     if (!token || deciding) return;
@@ -97,7 +134,13 @@ export default function ApprovalsQueuePage() {
       breadcrumb="OPERATIONS / APPROVAL QUEUE"
       actions={<AutopilotButton />}
     >
-      <PipelineList className="mb-6" />
+      <PipelineList className="mb-6" reviewLinks />
+      {recording && (
+        <p className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+          <span>Showing clips from one recording{clips[0]?.sourceVideo ? `: ${clips[0].sourceVideo.title}` : ''}.</span>
+          <Link href="/approvals" className="text-primary hover:underline">Show all</Link>
+        </p>
+      )}
       {loadState === 'error' && (
         <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
           <span>Could not load clips waiting for approval.</span>
@@ -140,47 +183,20 @@ export default function ApprovalsQueuePage() {
             </div>
           )}
           {clips.map((c) => (
-            <div key={c.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
-              {canReview && (
-                <input type="checkbox" aria-label={`Select ${c.title}`} checked={selected.has(c.id)}
-                  disabled={bulkBusy || !c.compliancePassed} onChange={() => toggle(c.id)} />
-              )}
-              <Link href={`/clips/${c.id}`} className="flex min-w-0 flex-1 items-center gap-4">
-                <div className="relative shrink-0">
-                  <Thumbnail src={c.thumbnailUrl ?? c.sourceVideo?.thumbnailUrl} className="h-[72px] w-32" />
-                  <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1 font-mono text-[10px] text-white">{Math.round(c.durationSec)}s</span>
-                </div>
-                <div className="min-w-0 space-y-1">
-                  <div className="line-clamp-2 text-sm font-medium hover:text-primary">{c.title}</div>
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <ProfilePhoto src={c.creator?.avatarUrl} name={c.creator?.displayName ?? 'Creator'} size={18} />
-                    <span>{c.creator?.displayName ?? 'Creator'}</span>
-                    <span>·</span>
-                    <span>Score {c.complianceScore}/100</span>
-                    {c.campaignStatus && <ComplianceBadge status={c.campaignStatus} className="px-2 py-0 text-[10px]" />}
-                  </div>
-                  {c.qualityIssue && <div className="text-xs text-warning">Check before approving: {c.qualityIssue}</div>}
-                </div>
-              </Link>
-              <div className="flex items-center gap-2">
-                <Badge variant="outline">{c.approvalStatus === 'NEEDS_REVIEW' ? 'Flagged' : c.compliancePassed ? 'Passed checks' : 'Failed checks'}</Badge>
-                <Button size="sm" variant="ghost" asChild>
-                  <Link href={`/clips/${c.id}`}><Eye className="mr-1 h-3.5 w-3.5" /> Open</Link>
-                </Button>
-                {canReview && (
-                  <>
-                    <Button size="sm" disabled={!c.compliancePassed || deciding !== null || bulkBusy} onClick={() => decide(c.id, 'APPROVED')}>
-                      <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Approve
-                    </Button>
-                    <Button size="sm" variant="outline" disabled={deciding !== null || bulkBusy} onClick={() => decide(c.id, 'REJECTED')}>
-                      <XCircle className="mr-1 h-3.5 w-3.5" /> Reject
-                    </Button>
-                  </>
-                )}
-              </div>
-            </div>
+            <ReviewCard key={c.id} clip={c} token={token} where={destinations[c.id]} canReview={canReview} canEdit={canEdit}
+              selected={selected.has(c.id)} onSelect={() => toggle(c.id)} busy={deciding !== null || bulkBusy}
+              onDecide={(decision) => void decide(c.id, decision)} />
           ))}
         </div>
+      )}
+      {speed && (speed.firstClipCount > 0 || speed.approveCount > 0) && (
+        <p className="mt-4 text-xs text-muted-foreground">
+          Last 30 days, typical times:
+          {speed.firstClipMinutes !== null && <> first clip {duration(speed.firstClipMinutes)} after a recording is found ({speed.firstClipCount})</>}
+          {speed.approveMinutes !== null && <> · approved {duration(speed.approveMinutes)} after it is ready ({speed.approveCount})</>}
+          {speed.postMinutes !== null && <> · first post live {duration(speed.postMinutes)} after approval ({speed.postCount})</>}
+          .
+        </p>
       )}
     </AppShell>
   );

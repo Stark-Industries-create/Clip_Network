@@ -92,7 +92,13 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-28.
-- **M9.6 export, part 2 (2026-11-28, latest):** the editor exports 1:1 (1080x1080), 4:5 (1080x1350) and 16:9
+- **M10 review surface (2026-11-28, latest):** from the OpusClip UI audit. The Approval Queue says "2 clips
+  ready · making 3 more" per recording with "Review 2" (filters the queue to it); each clip card plays in place
+  in its shape and shows its place in the recording, why it was picked, its highlight score, brand and rules
+  checks, and three states (plays, file ready, can post to N of M accounts, with each blocked account's reason);
+  transcript, grades and timeline open on demand; typical step times for the last 30 days sit under the queue.
+  "Clip this recording" first shows what it uses from the plan. Details in M10.
+- **M9.6 export, part 2 (2026-11-28):** the editor exports 1:1 (1080x1080), 4:5 (1080x1350) and 16:9
   (1920x1080) as well as 9:16, chosen under Crop > Format. The frame size runs from the version spec through
   `produceClipMedia` to the renderer, with captions, graphics, stickers, zooms and layouts placed for each shape;
   the preview, the compare view, the clip grids, the clip page's player, the version player and the calendar take
@@ -1208,6 +1214,46 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       version test above also checks the clip's format after each step; in the app, a recording's grid drew a
       16:9 and a 1:1 tile among 9:16 ones, and a 16:9 clip's player measured 647x364. Library cards with a clip
       thumbnail were not seen (the local stub storage serves none).
+
+## M10 — Review surface (from the OpusClip UI audit, 2026-11-28)
+
+The audit's four suggestions, checked against the app and built:
+
+- [x] **First clips reviewable while the rest render.** Clips already entered the queue one by one; nothing
+      said more were coming. `getPipelineStatus` counts each recording's clips that are rendered and not
+      rejected (`clipsReady`); `PipelineList` says "n clips ready · making m more" and, on the Approval Queue
+      (`reviewLinks`), a "Review n" link opens the queue filtered to that recording (`/approvals?recording=`).
+- [x] **A card a reviewer can judge from.** `components/clips/ReviewCard.tsx`: the clip plays in place in its
+      shape (the signed link is fetched only on play), with its time range in the recording, length, shape,
+      why it was picked and its highlight score (the number on the old card was the creator-rules score; it is
+      now labelled "Creator rules"), the campaign verdict and any quality warning. "Transcript, scores and
+      timeline" opens the Hook/Flow/Value/Trend grades with their reasons, the transcript and when it was
+      ready, approved and first posted. Score helpers moved to `lib/clip-scores.ts` (shared with
+      `RecordingClipGrid`).
+- [x] **Review, file and posting as separate states.** `engines/distribution/destinations.ts`
+      (`GET /api/v1/clips/destinations?ids=`) runs the publishing step's own checks per routed account before
+      approval: rules score against the account's minimum, account signed in, campaign platforms, platform
+      length limits; posts already scheduled, made or failed show as such, and a 16:9 clip on a short-form
+      platform gets a warning. Cards show "Plays", "File ready" and "Can post to N of M accounts" with each
+      blocked account's reason, or a link to posting rules when none is on. Milestones need no migration
+      (`completedAt`, `approvedAt`, `publishedAt`, `firstClipReadyAt` already exist): `GET /api/v1/pipeline/speed`
+      gives 30-day medians of found to first clip, ready to approved and approved to first post, shown under
+      the queue.
+- [x] **Scope and plan usage before clipping by hand.** `engines/editing/clip-estimate.ts`
+      (`GET /api/v1/monitor/videos/:id/clip-estimate`) applies the worker's own limits (clips left, longest
+      recording, analysis hours left, already-charged recordings) to the recording's length; Livestreams and
+      the video page open `ClipRecordingConfirm` with the title, length, hours it uses and clips left, and a
+      link to the creator's settings for clip length, style and posting. **Not built:** a processing range. The
+      analysis is of the whole recording and is shared between workspaces, so a partial range would change
+      charging and sharing; the panel says the whole recording is checked.
+- **Checked:** `review-surface.test.ts` (destination rules, medians, estimate verdicts); typecheck, 315 tests
+  and the web production build. In the app (local stack, scratch data restored afterwards): a recording showed
+  "1 clip ready · making 1 more" with "Review 1", which filtered the queue to its clip; cards showed a scored
+  clip's "Why" line and 84, a 16:9 clip in its shape, "Can post to 1 of 1 account" and "No account to post to"
+  with the posting-rules link (its only rule was off); the details opened; at 375 px the card fits with no
+  sideways scroll. The clip panel showed "Uses about 1.5 of the 188.2 analysis hours left this month" for a
+  90-minute recording and the unknown-length wording for another; Cancel closed it. **Not seen:** playing a
+  clip in a card (the local stub storage serves no video), the speed line (no approvals in the last 30 days).
 
 ## Decisions waiting on the product owner
 

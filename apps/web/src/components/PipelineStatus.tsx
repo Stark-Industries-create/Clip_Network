@@ -14,6 +14,8 @@ export type PipelineItem = {
   creator: { id: string; displayName: string; avatarUrl: string | null };
   stage: Stage; detail: string | null; since: string; nextAttemptAt: string | null;
   clipsTotal: number; clipsFinished: number;
+  /** Rendered and in review (or approved) while the rest are still being made. */
+  clipsReady?: number;
 };
 type PipelineStatus = { items: PipelineItem[]; working: number; held: number; workerOnline: boolean; workerSeenAt: string | null };
 
@@ -72,7 +74,14 @@ export function describeStage(item: PipelineItem, workerOnline: boolean) {
     case 'QUEUED': return workerOnline ? 'Queued. Starting shortly.' : 'Clipping is briefly paused. It resumes on its own.';
     case 'FINDING_MOMENTS': return `Finding the best moments (${minutesSince(item.since)})`;
     case 'RETRYING': return item.detail ?? 'Hit a problem. Retrying automatically.';
-    case 'RENDERING': return `Making clips: ${item.clipsFinished} of ${item.clipsTotal} done`;
+    case 'RENDERING': {
+      // The first clips can be reviewed while the rest are made: say so instead of a bare count.
+      const ready = item.clipsReady ?? 0;
+      const left = item.clipsTotal - item.clipsFinished;
+      return ready > 0
+        ? `${ready} ${ready === 1 ? 'clip' : 'clips'} ready · making ${left} more`
+        : `Making clips: ${item.clipsFinished} of ${item.clipsTotal} done`;
+    }
     case 'HELD_BY_PLAN': return item.detail ?? 'Over this plan’s limit. Upgrade to continue.';
     case 'PAUSED': return 'Auto clipping is off for this creator.';
   }
@@ -100,7 +109,8 @@ function Steps({ stage }: { stage: Stage }) {
   );
 }
 
-function ItemRow({ item, workerOnline }: { item: PipelineItem; workerOnline: boolean }) {
+function ItemRow({ item, workerOnline, reviewLink }: { item: PipelineItem; workerOnline: boolean; reviewLink?: boolean }) {
+  const ready = item.clipsReady ?? 0;
   return (
     <li className="flex gap-3 p-3">
       <Link href={`/clips/new/video/${item.videoId}`} className="shrink-0">
@@ -118,12 +128,18 @@ function ItemRow({ item, workerOnline }: { item: PipelineItem; workerOnline: boo
         </p>
         {item.stage !== 'HELD_BY_PLAN' && item.stage !== 'PAUSED' && <Steps stage={item.stage} />}
       </div>
+      {reviewLink && ready > 0 && (
+        <Link href={`/approvals?recording=${encodeURIComponent(item.videoId)}`}
+          className="shrink-0 self-center rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground">
+          Review {ready}
+        </Link>
+      )}
     </li>
   );
 }
 
 /** Everything between "found on the channel" and "ready for review", for the Approval Queue and Dashboard. */
-export function PipelineList({ className }: { className?: string }) {
+export function PipelineList({ className, reviewLinks }: { className?: string; /** "Review n" on recordings whose first clips are ready. */ reviewLinks?: boolean }) {
   const status = usePipelineStatus();
   if (!status) return null;
   const working = status.items.filter((item) => item.stage !== 'HELD_BY_PLAN' && item.stage !== 'PAUSED');
@@ -145,7 +161,7 @@ export function PipelineList({ className }: { className?: string }) {
       )}
       {working.length > 0 && (
         <ul className="divide-y divide-border">
-          {working.map((item) => <ItemRow key={item.videoId} item={item} workerOnline={status.workerOnline} />)}
+          {working.map((item) => <ItemRow key={item.videoId} item={item} workerOnline={status.workerOnline} reviewLink={reviewLinks} />)}
         </ul>
       )}
       {held.length > 0 && (

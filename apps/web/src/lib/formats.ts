@@ -15,6 +15,14 @@ export function playerStyle(format: string | null | undefined, maxHeightVh: numb
   return { aspectRatio: `${width} / ${height}`, maxHeight: `${maxHeightVh}vh`, maxWidth: `min(100%, ${(maxHeightVh * width) / height}vh)` };
 }
 
+/** The shape as a ratio, such as "4:5"; 9:16 when unknown. */
+export function ratioLabel(format: string | null | undefined) {
+  const { width, height } = frameSizeOf(format);
+  const divisor = (a: number, b: number): number => (b ? divisor(b, a % b) : a);
+  const d = divisor(width, height);
+  return `${width / d}:${height / d}`;
+}
+
 /** Wider than tall (16:9). */
 export function isLandscapeFormat(format: string | null | undefined) {
   const { width, height } = frameSizeOf(format);

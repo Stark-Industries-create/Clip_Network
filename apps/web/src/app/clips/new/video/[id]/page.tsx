@@ -12,6 +12,7 @@ import { PlatformIcon, ProfilePhoto, Thumbnail } from '@/components/ui/profile-p
 import { humanize } from '@/lib/humanize';
 import { usePolling } from '@/lib/use-polling';
 import { apiRequest } from '@/lib/saas-types';
+import { ClipRecordingConfirm } from '@/components/clips/ClipRecordingConfirm';
 
 type Details = {
   video: {
@@ -52,10 +53,10 @@ function Stat({ label, value }: { label: string; value: string }) {
 /** One detected recording: the platform's player, its public stats, and the clips cut from it. */
 export default function VideoDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { token, notify } = useAuth();
+  const { token } = useAuth();
   const [data, setData] = useState<Details | null>(null);
   const [error, setError] = useState('');
-  const [queuing, setQueuing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [host, setHost] = useState('');
 
   const load = useCallback(async () => {
@@ -67,16 +68,6 @@ export default function VideoDetailPage() {
 
   useEffect(() => { setHost(window.location.hostname); void load(); }, [load]);
   usePolling(load, 10_000, Boolean(data && ACTIVE.includes(data.video.detectionStatus)));
-
-  async function clipIt() {
-    if (!token) return;
-    setQueuing(true);
-    const res = await apiRequest(`/api/v1/monitor/videos/${id}/clip`, { method: 'POST', token });
-    setQueuing(false);
-    if (res.ok) notify('Queued. Clips appear here when this video is done.', 'success');
-    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not queue this video.', 'error');
-    await load();
-  }
 
   const stats = data?.stats;
   const duration = stats?.durationSec ?? (data?.video.durationSec || null);
@@ -91,15 +82,19 @@ export default function VideoDetailPage() {
           <Button size="sm" variant="ghost" asChild>
             <Link href={`/clips/new/creator/${data.creator.id}`}><ArrowLeft className="mr-1.5 h-3.5 w-3.5" /> {data.creator.displayName}</Link>
           </Button>
-          {data.video.detectionStatus === 'SKIPPED' && data.clips.length === 0 && (
-            <Button size="sm" disabled={queuing} onClick={() => void clipIt()}>
-              <Scissors className="mr-1.5 h-3.5 w-3.5" /> {queuing ? 'Queuing…' : 'Find clips in this video'}
+          {data.video.detectionStatus === 'SKIPPED' && data.clips.length === 0 && !confirming && (
+            <Button size="sm" onClick={() => setConfirming(true)}>
+              <Scissors className="mr-1.5 h-3.5 w-3.5" /> Find clips in this video
             </Button>
           )}
         </div>
       )}
     >
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {data && confirming && (
+        <ClipRecordingConfirm className="mb-4 max-w-xl" videoId={id} creatorId={data.creator.id} onCancel={() => setConfirming(false)}
+          onDone={async () => { setConfirming(false); await load(); }} />
+      )}
       {!data && !error && <p role="status" className="text-xs text-muted-foreground">Loading video…</p>}
       {data && (
         <div className="grid gap-6 lg:grid-cols-12">

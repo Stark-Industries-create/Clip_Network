@@ -21,6 +21,7 @@ import { analyticsCsv, buildAnalytics } from './analytics.js';
 import { REVOKE_HELP, revokeStoredToken } from '../../integrations/token-revoke.js';
 import { SOCIAL_PLATFORM_NAMES, validatePostForPlatform } from '../../integrations/publishing.js';
 import { getPipelineOutcomes, getPipelineStatus } from './pipeline.js';
+import { clipDestinations, pipelineSpeed } from './destinations.js';
 import { SAFE_SOCIAL_ACCOUNT, scheduleProblem, type ExecutePublishPost, type LogAudit } from '../shared.js';
 
 /**
@@ -539,6 +540,22 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;
     return { success: true, data: await getPipelineStatus(prisma, ctx.workspaceId) };
+  });
+
+  /** How fast each step went over the last 30 days: recording found to first clip, ready to approved, approved to posted. */
+  app.get('/api/v1/pipeline/speed', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    return { success: true, data: await pipelineSpeed(prisma, ctx.workspaceId) };
+  });
+
+  /** For each clip (`ids`, up to 50): every account it posts to, whether it can post there and why not. */
+  app.get('/api/v1/clips/destinations', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { ids } = request.query as { ids?: string };
+    const clipIds = (ids ?? '').split(',').map((id) => id.trim()).filter((id) => /^[\w-]{1,64}$/.test(id));
+    return { success: true, data: clipIds.length ? await clipDestinations(prisma, ctx.workspaceId, clipIds) : [] };
   });
 
   /** Outcome of recordings that just finished: clips ready for review, or why none were made. */
