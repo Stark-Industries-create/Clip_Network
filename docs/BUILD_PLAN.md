@@ -94,7 +94,8 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 - **M9.6 export, part 2 (2026-11-28, latest):** the editor exports 1:1 (1080x1080), 4:5 (1080x1350) and 16:9
   (1920x1080) as well as 9:16, chosen under Crop > Format. The frame size runs from the version spec through
   `produceClipMedia` to the renderer, with captions, graphics, stickers, zooms and layouts placed for each shape;
-  the preview and the compare view take each version's shape. Frame-diff tests per format pass, and a version
+  the preview, the compare view, the clip grids, the clip page's player, the version player and the calendar take
+  each version's shape. Frame-diff tests per format pass, and a version
   exported in each shape renders at that size (`renderClipVersion` test); not yet exported from the browser, as
   the local stub storage cannot list. Details in M9.
 - **M9.6 export, part 1 (2026-11-28):** a finished export opens beside the version it replaced, played together;
@@ -1196,8 +1197,16 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       title, lower third, text box, progress bar). In the app, the Crop tab switches the preview box to 0.8, 1.0,
       1.78 and 0.5625 and the captions route returns each frame with the stored 9:16 captions refitted.
       **Not yet seen:** an export started from the browser in each shape (the local stub storage cannot list, so
-      the editor had no proxy video or live caption layers there); the clip grid and other players outside the
-      editor still assume 9:16.
+      the editor had no proxy video or live caption layers there).
+      **Clip grid and players (same day):** the clip keeps its current version's shape (`ClipJob.outputFormat`,
+      migration `20261213000000_clip_output_format`, default 9:16), set when a version becomes current. The
+      recording's clip grid and list size each tile by it (`lib/formats.ts`; tiles of every shape share the row's
+      top edge), the library cards show the clip's own thumbnail whole in its shape on black, the clip page's
+      player and the version player fit the whole frame without bars, and the calendar's thumbnail follows it.
+      The campaign check's video size comes from the format instead of a fixed 1080x1920. **Checked:** the
+      version test above also checks the clip's format after each step; in the app, a recording's grid drew a
+      16:9 and a 1:1 tile among 9:16 ones, and a 16:9 clip's player measured 647x364. Library cards with a clip
+      thumbnail were not seen (the local stub storage serves none).
 
 ## Decisions waiting on the product owner
 

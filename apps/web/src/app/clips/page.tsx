@@ -12,6 +12,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type ClipJob } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { aspectOf } from '@/lib/formats';
 import { RecordingClipGrid } from '@/components/clips/RecordingClipGrid';
 
 // useSearchParams needs a Suspense boundary for the static build.
@@ -154,7 +155,16 @@ function ClipLibrary() {
                 className="group rounded-lg border border-border bg-card overflow-hidden hover:border-primary/60 transition-colors flex flex-col justify-between"
               >
                 <div className="relative aspect-video border-b border-border bg-muted">
-                  <Thumbnail src={c.thumbnailUrl ?? c.sourceVideo?.thumbnailUrl} className="h-full w-full rounded-none" />
+                  {c.thumbnailUrl ? (
+                    // The clip's own frame, whole and in its shape (9:16, 4:5, 1:1 or 16:9), centred on black.
+                    <div className="flex h-full items-center justify-center bg-black">
+                      <div className="h-full max-w-full" style={{ aspectRatio: aspectOf(c.outputFormat) }}>
+                        <Thumbnail src={c.thumbnailUrl} className="h-full w-full rounded-none" />
+                      </div>
+                    </div>
+                  ) : (
+                    <Thumbnail src={c.sourceVideo?.thumbnailUrl} className="h-full w-full rounded-none" />
+                  )}
                   <span className="absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white">
                     {Math.round(c.durationSec)}s
                   </span>

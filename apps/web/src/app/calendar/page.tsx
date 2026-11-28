@@ -10,6 +10,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { PostEditor, timeZoneName } from '@/components/publishing/PostEditor';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { aspectOf, isLandscapeFormat } from '@/lib/formats';
 
 interface CalendarItem {
   id: string;
@@ -25,7 +26,7 @@ interface CalendarItem {
   onYouTube?: boolean;
   /** Platform holding the post until its time (it publishes it itself). */
   heldBy?: string | null;
-  clip: { id: string; title: string; durationSec: number; approvalStatus: string; creatorName: string; thumbnailUrl: string | null };
+  clip: { id: string; title: string; durationSec: number; approvalStatus: string; creatorName: string; thumbnailUrl: string | null; outputFormat?: string };
   account: { id: string; platform: string; accountName: string; accountHandle: string; avatarUrl: string | null };
 }
 
@@ -246,7 +247,8 @@ export default function PublishingCalendarPage() {
               </div>
               {selected.clip.thumbnailUrl && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={selected.clip.thumbnailUrl} alt="" className="aspect-[9/16] w-24 rounded object-cover" />
+                <img src={selected.clip.thumbnailUrl} alt="" className={`${isLandscapeFormat(selected.clip.outputFormat) ? 'w-40' : 'w-24'} rounded object-cover`}
+                  style={{ aspectRatio: aspectOf(selected.clip.outputFormat) }} />
               )}
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <Badge variant="outline">{selected.heldBy ? `On ${selected.heldBy}, goes live at this time` : humanize(selected.status)}</Badge>

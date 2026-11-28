@@ -7,6 +7,7 @@ import { Thumbnail } from '@/components/ui/profile-photo';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type ClipJob } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { aspectOf, isLandscapeFormat } from '@/lib/formats';
 import { type ScoreDimension } from '@/lib/scoring';
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
@@ -115,8 +116,9 @@ export function RecordingClipGrid({ clips, onChanged }: { clips: ClipJob[]; onCh
   const awaiting = (clip: ClipJob) => clip.executionStatus === 'COMPLETED' && ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(clip.approvalStatus) && !clip.archivedAt;
   const iconButton = 'inline-flex h-9 items-center gap-2 rounded-lg bg-secondary px-3 text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/70 disabled:opacity-40';
 
+  // Each clip in its current version's shape (9:16 unless it was exported in another).
   const media = (clip: ClipJob, className: string) => (
-    <div className={`relative overflow-hidden rounded-xl border border-border bg-muted ${className}`}>
+    <div className={`relative overflow-hidden rounded-xl border border-border bg-muted ${className}`} style={{ aspectRatio: aspectOf(clip.outputFormat) }}>
       {playing?.id === clip.id ? (
         <video src={playing.url} controls autoPlay playsInline className="h-full w-full bg-black object-contain" />
       ) : (
@@ -169,7 +171,8 @@ export function RecordingClipGrid({ clips, onChanged }: { clips: ClipJob[]; onCh
             const score = clip.highlight ? Math.round(clip.highlight.totalScore) : null;
             return (
               <li key={clip.id} className="flex flex-col gap-2">
-                {media(clip, 'aspect-[9/16]')}
+                {/* Clips of every shape share the row's top edge; shorter ones leave space below. */}
+                {media(clip, 'w-full')}
                 <div className="flex items-center justify-between gap-2">
                   <span className={`font-display text-2xl font-bold tabular-nums ${score === null ? 'text-muted-foreground' : scoreTone(score)}`}>{score ?? '–'}</span>
                   <div className="flex items-center gap-1">
@@ -221,7 +224,7 @@ export function RecordingClipGrid({ clips, onChanged }: { clips: ClipJob[]; onCh
                   )}
                 </div>
 
-                {media(clip, 'aspect-[9/16] w-full max-w-[13rem]')}
+                {media(clip, `w-full self-start ${isLandscapeFormat(clip.outputFormat) ? '' : 'max-w-[13rem]'}`)}
 
                 {/* Title, state and actions */}
                 <div className="flex min-w-0 flex-col gap-3">

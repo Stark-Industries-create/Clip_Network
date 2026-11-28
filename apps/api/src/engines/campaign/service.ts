@@ -3,6 +3,7 @@ import {
   CAMPAIGN_RULE_LABELS,
   combineCampaignResults,
   evaluateCampaignRules,
+  frameSizeOf,
   type CampaignRuleType,
   type ComplianceCheck,
   type ComplianceStatus,
@@ -21,8 +22,6 @@ type Db = PrismaClient | Prisma.TransactionClient;
 
 /** Clip Network's renderer adds no logo or watermark (engines/editing/render-clip.ts, packages/clip-engine). */
 const RENDERER_ADDS_LOGOS = false;
-/** Every completed render is checked to be exactly this size before it is stored (render-clip.ts). */
-const RENDER_SIZE = { width: 1080, height: 1920 };
 /** Posts this engine blocked carry this message, so it only ever unblocks its own. */
 export const CAMPAIGN_BLOCK_MESSAGE = 'This clip doesn\'t meet its campaign rules. Open the clip to see why.';
 
@@ -239,7 +238,8 @@ export async function evaluateClipCampaigns(prisma: PrismaClient, clipId: string
         title: clip.title, transcript: clip.transcript, segments, hashtags: [...new Set([...baseTags, ...required])],
         durationSec: clip.durationSec, addsLogos: RENDERER_ADDS_LOGOS,
         footageLogos: clip.detectedLogosJson ? JSON.parse(clip.detectedLogosJson) as { name: string; atSec: number }[] : null,
-        ...(clip.outputMp4Path ? RENDER_SIZE : {}),
+        // Every completed render is checked to be exactly its format's size before it is stored (render-clip.ts).
+        ...(clip.outputMp4Path ? frameSizeOf(clip.outputFormat) : {}),
         duplicateOf: campaign.rules.some((r) => r.type === 'DUPLICATE_CONTENT' && r.enabled)
           ? await findDuplicate(prisma, clip, campaign.creators.map((c) => c.creatorId)) : null,
       },

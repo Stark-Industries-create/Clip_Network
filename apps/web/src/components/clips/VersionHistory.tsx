@@ -7,12 +7,13 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { playerStyle } from '@/lib/formats';
 
 export interface ClipVersionRow {
   id: string;
   version: number;
   kind: 'ORIGINAL' | 'EDIT' | 'REGENERATE';
-  spec: { title: string; startSec: number; endSec: number; layout: string; captionStyle: string; changes: string[] };
+  spec: { title: string; startSec: number; endSec: number; layout: string; captionStyle: string; changes: string[]; format?: string };
   renderStatus: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED';
   errorMessage: string | null;
   hasVideo: boolean;
@@ -87,7 +88,8 @@ export function VersionHistory({ clipId, currentVersion, versions }: {
             <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => setCompare(null)}>Close</Button>
           </div>
           {compare.url
-            ? <video className="max-h-[50vh] w-full rounded bg-black" controls playsInline src={compare.url} />
+            ? <video className="mx-auto block w-full rounded bg-black" controls playsInline src={compare.url}
+              style={playerStyle(versions.find((v) => v.version === compare.version)?.spec.format, 50)} />
             : <p className="text-xs text-muted-foreground">This version's video is not available.</p>}
         </div>
       )}

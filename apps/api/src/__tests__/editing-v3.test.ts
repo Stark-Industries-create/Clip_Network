@@ -15,7 +15,7 @@ import {
   renderVerticalShortWithSfx, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
 } from '@clip-network/clip-engine';
 import {
-  applyStylePatch, ClipEditsSchema, DEFAULT_EDITING_STYLE_SPEC, evaluateCampaignRules as evaluateCampaign, type ClipEdits,
+  applyStylePatch, ClipEditsSchema, DEFAULT_EDITING_STYLE_SPEC, evaluateCampaignRules as evaluateCampaign, frameSizeOf, type ClipEdits,
 } from '@clip-network/shared';
 
 const hasFfmpeg = (() => {
@@ -257,6 +257,8 @@ describe('Editing engine v3: jump cuts, transitions, media, templates, crop', ()
         expect({ step: step.edits, status: done.renderStatus, error: done.errorMessage }).toEqual({ step: step.edits, status: 'COMPLETED', error: null });
         expect({ step: step.edits, size: sizeOf(uploads.at(-1)!) }).toEqual({ step: step.edits, size: step.size });
         clip = await prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
+        // The clip carries the shape of the version it shows, for the grid and players.
+        expect(frameSizeOf(clip.outputFormat)).toEqual({ width: Number(step.size.split(',')[0]), height: Number(step.size.split(',')[1]) });
       }
       // 9:16 is the default and is not written into the spec.
       const last = await prisma.clipVersion.findFirstOrThrow({ where: { clipId: clip.id }, orderBy: { version: 'desc' } });

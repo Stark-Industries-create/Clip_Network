@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "ClipJob" ADD COLUMN "outputFormat" TEXT NOT NULL DEFAULT 'VERTICAL_9_16';

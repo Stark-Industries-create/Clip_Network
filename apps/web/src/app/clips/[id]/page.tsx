@@ -10,6 +10,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest, type ClipJob, type PublishPost } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
+import { playerStyle } from '@/lib/formats';
 import { humanize } from '@/lib/humanize';
 import { BrandCheckPanel } from '@/components/campaigns/BrandCheckPanel';
 import { ClipEditor } from '@/components/clips/ClipEditor';
@@ -224,7 +225,8 @@ export default function ClipReviewStudioPage() {
               </div>
             )}
             {mediaInfo?.signedUrl && (
-              <video className="max-h-[70vh] w-full rounded-lg bg-black" controls playsInline src={mediaInfo.signedUrl}>
+              // The player takes the current version's shape (9:16, 4:5, 1:1 or 16:9).
+              <video className="mx-auto block w-full rounded-lg bg-black" style={playerStyle(clip.outputFormat, 70)} controls playsInline src={mediaInfo.signedUrl}>
                 {/* Off by default: captions are already burned into the video. The track gives screen
                     readers, transcript tools and viewers who prefer player-styled captions the same text. */}
                 {captionTrack && (

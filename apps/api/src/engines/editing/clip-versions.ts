@@ -303,6 +303,8 @@ export async function renderClipVersion(prisma: PrismaClient, versionId: string,
         where: { id: version.clipId, currentVersion: { lt: version.version } },
         data: {
           title: edited.title, startSec: edited.startSec, endSec: edited.endSec, durationSec: media.durationSec, cropJson: edited.cropJson,
+          // The grid and players take the video's shape from the clip.
+          outputFormat: spec.format ?? 'VERTICAL_9_16',
           sourceOffsetSec: edited.sourceOffsetSec,
           detectedLogosJson: media.footageLogos ? JSON.stringify(media.footageLogos) : null,
           logosCheckedAt: media.footageLogos ? new Date() : null,

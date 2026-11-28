@@ -503,7 +503,7 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
         ],
       },
       include: {
-        clipJob: { select: { id: true, title: true, durationSec: true, thumbnailKey: true, approvalStatus: true, creator: { select: { displayName: true } } } },
+        clipJob: { select: { id: true, title: true, durationSec: true, thumbnailKey: true, outputFormat: true, approvalStatus: true, creator: { select: { displayName: true } } } },
         socialAccount: { select: { id: true, platform: true, accountName: true, accountHandle: true, avatarUrl: true } },
       },
       orderBy: [{ scheduledFor: 'asc' }, { publishedAt: 'asc' }],
@@ -521,7 +521,7 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
         heldBy: schedulingPlatform(p),
         clip: {
           id: p.clipJob.id, title: p.clipJob.title, durationSec: p.clipJob.durationSec, approvalStatus: p.clipJob.approvalStatus,
-          creatorName: p.clipJob.creator.displayName,
+          creatorName: p.clipJob.creator.displayName, outputFormat: p.clipJob.outputFormat,
           thumbnailUrl: storage && p.clipJob.thumbnailKey
             ? createPresignedS3Url({ config: storage, method: 'GET', objectKey: p.clipJob.thumbnailKey, expiresSec: 3600 }) : null,
         },
