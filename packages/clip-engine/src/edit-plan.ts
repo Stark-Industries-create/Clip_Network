@@ -234,20 +234,44 @@ export const TEMPLATE_ASS_FILE = 'templates.ass';
  * the opening seconds, a lower third with the creator's name and a closing card. Returns null when the
  * style asks for none.
  */
-export function buildTemplateAss(templates: TemplateLook | undefined, input: { title: string; creatorName: string; durationSec: number }): string | null {
-  if (!templates || (!templates.hookTitle && !templates.lowerThird && !templates.endCard)) return null;
+export interface OverlayText {
+  text: string;
+  /** On the finished timeline. */
+  startSec: number;
+  endSec: number;
+  /** Centre on the 1080x1920 frame. */
+  x: number;
+  y: number;
+  preset: 'PLAIN' | 'CARD' | 'LABEL';
+  sizePx?: number | undefined;
+}
+
+const TEXT_STYLE: Record<OverlayText['preset'], string> = { PLAIN: 'TextPlain', CARD: 'TextCard', LABEL: 'TextLabel' };
+
+export function buildTemplateAss(
+  templates: TemplateLook | undefined,
+  input: { title: string; creatorName: string; durationSec: number; texts?: readonly OverlayText[] | undefined },
+): string | null {
+  const texts = (input.texts ?? []).filter((box) => assText(box.text) && box.endSec - box.startSec >= 0.1);
+  if ((!templates || (!templates.hookTitle && !templates.lowerThird && !templates.endCard)) && !texts.length) return null;
   const events: string[] = [];
   const duration = input.durationSec;
-  if (templates.hookTitle && assText(input.title)) {
+  // Free text boxes from the editor, centred where they were placed, fading in and out.
+  for (const box of texts) {
+    const size = box.sizePx ? `\\fs${Math.round(box.sizePx)}` : '';
+    events.push(`Dialogue: 3,${assTime(box.startSec)},${assTime(Math.min(duration, box.endSec))},${TEXT_STYLE[box.preset]},,0,0,0,,` +
+      `{\\an5\\pos(${Math.round(box.x)},${Math.round(box.y)})\\fad(120,120)${size}}${assText(box.text).slice(0, 120)}`);
+  }
+  if (templates?.hookTitle && assText(input.title)) {
     const end = Math.min(3, duration * 0.4);
     // Pops in from 80 % to full size, fades out.
     events.push(`Dialogue: 2,${assTime(0.15)},${assTime(end)},TemplateCard,,0,0,0,,{\\an8\\pos(540,260)\\fad(150,250)\\fscx80\\fscy80\\t(0,220,\\fscx100\\fscy100)}${assText(input.title).slice(0, 70)}`);
   }
-  if (templates.lowerThird && assText(input.creatorName) && duration > 5) {
+  if (templates?.lowerThird && assText(input.creatorName) && duration > 5) {
     // Slides in from the left edge, holds, fades out.
     events.push(`Dialogue: 2,${assTime(1)},${assTime(Math.min(5, duration - 1))},TemplateLower,,0,0,0,,{\\an1\\move(-600,1380,60,1380,0,350)\\fad(0,300)}${assText(input.creatorName).slice(0, 40)}`);
   }
-  if (templates.endCard && assText(templates.endCard) && duration > 6) {
+  if (templates?.endCard && assText(templates.endCard) && duration > 6) {
     events.push(`Dialogue: 2,${assTime(duration - 2.2)},${assTime(duration)},TemplateEnd,,0,0,0,,{\\an5\\pos(540,960)\\fad(250,0)\\fscx70\\fscy70\\t(0,300,\\fscx100\\fscy100)}${assText(templates.endCard).slice(0, 60)}`);
   }
   if (!events.length) return null;
@@ -258,6 +282,9 @@ export function buildTemplateAss(templates: TemplateLook | undefined, input: { t
     'Style: TemplateCard,DejaVu Sans,64,&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,-1,0,0,0,100,100,0,0,3,18,0,8,80,80,0,1',
     'Style: TemplateLower,DejaVu Sans,44,&H00111111,&H00111111,&H00FFFFFF,&H0000D4FF,-1,0,0,0,100,100,0,0,3,14,0,1,60,60,0,1',
     'Style: TemplateEnd,DejaVu Sans,78,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,3,24,0,5,80,80,0,1',
+    'Style: TextPlain,DejaVu Sans,64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,5,40,40,0,1',
+    'Style: TextCard,DejaVu Sans,58,&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,-1,0,0,0,100,100,0,0,3,16,0,5,40,40,0,1',
+    'Style: TextLabel,DejaVu Sans,52,&H00111111,&H00111111,&H00FFFFFF,&H00FFFFFF,-1,0,0,0,100,100,0,0,3,14,0,5,40,40,0,1',
     '', '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
     ...events, '',
   ].join('\n');

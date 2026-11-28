@@ -83,6 +83,8 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
         // The current version's cuts (clip seconds) and look: what "no changes" means for the editor.
         currentCuts: edits.cuts,
         currentStyle,
+        currentReframe: edits.reframe,
+        currentTexts: edits.texts,
         // Word timings of the clip's own audio (clip-relative seconds), when a render cached them; typed or edited
         // captions of the current version instead when it has them.
         captions: cues,

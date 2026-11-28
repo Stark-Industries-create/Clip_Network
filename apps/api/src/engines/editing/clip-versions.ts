@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ClipJob, ClipVersion, Prisma, PrismaClient } from '@prisma/client';
 import { alignTranscriptToSpeechWindows, buildWordSyncedAss, type TimedSpeechCue } from '@clip-network/clip-engine';
-import type { CaptionStyleId, ClipEdits, CropBox, EditingStyleSpec, ReviewAction } from '@clip-network/shared';
+import type { CaptionStyleId, ClipEdits, CropBox, EditingStyleSpec, ReviewAction, TextBox } from '@clip-network/shared';
 import { emitEngineEvent } from '../events.js';
 import type { S3StorageConfig } from '../../integrations/storage.js';
 import {
@@ -35,6 +35,10 @@ export interface VersionSpec {
   crop?: CropBox | null;
   /** Parts cut out in the editor (clip seconds); absent or empty: nothing cut. */
   cuts?: { startSec: number; endSec: number }[];
+  /** Manual framing from the editor (clip seconds); absent or null: speakers followed automatically. */
+  reframe?: { points: { t: number; centerX: number }[] } | null;
+  /** Free text boxes from the editor (clip seconds). */
+  texts?: TextBox[];
 }
 
 export function specOfClip(
@@ -143,6 +147,14 @@ export async function createClipVersion(
   if (cuts.some((cut, index) => index > 0 && cut.startSec < cuts[index - 1]!.endSec)) throw new RangeError('Cuts overlap. Put them in order without overlaps.');
   if (cuts.reduce((sum, cut) => sum + cut.endSec - cut.startSec, 0) > durationSec - 1) throw new RangeError('Keep at least one second of the clip.');
   if (cuts.length) spec.cuts = cuts;
+  // Framing and text boxes are timed in clip seconds, so they also carry over only while the cut stays the same.
+  const baseSpec = base && !edits.trim ? parseSpec(base) : null;
+  const reframe = edits.reframe !== undefined ? edits.reframe : baseSpec?.reframe ?? null;
+  if (reframe?.points.some((point) => point.t > durationSec + 0.05)) throw new RangeError('A framing point is after the clip ends.');
+  if (reframe) spec.reframe = reframe;
+  const texts = edits.texts ?? baseSpec?.texts ?? [];
+  if (texts.some((box) => box.startSec > durationSec)) throw new RangeError('A text box starts after the clip ends.');
+  if (texts.length) spec.texts = texts;
   // A clip cut from a platform recording can reach further into it (the render fetches that part); an
   // uploaded clip only has the part it was made from.
   if (spec.startSec < clip.sourceOffsetSec && !clip.sourceSectionUrl) {
@@ -268,6 +280,8 @@ export async function renderClipVersion(prisma: PrismaClient, versionId: string,
     const media = await produceClipMedia(prisma, edited, storage, directory, stage, {
       ...(userCaptions ? { userCaptions } : {}),
       ...(spec.cuts?.length ? { cuts: spec.cuts } : {}),
+      ...(spec.reframe ? { reframe: spec.reframe } : {}),
+      ...(spec.texts?.length ? { texts: spec.texts } : {}),
     });
     await stopHeartbeat();
     const compliancePassed = version.clip.compliancePassed;

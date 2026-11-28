@@ -4,7 +4,7 @@ import {
   type PunchIn, type TimedSpeechCue,
   type TimeRange,
 } from '@clip-network/clip-engine';
-import { CreateCreatorRequestSchema, type CaptionStyleId, type EditingStyleSpec } from '@clip-network/shared';
+import { CreateCreatorRequestSchema, type CaptionStyleId, type EditingStyleSpec, type TextBox } from '@clip-network/shared';
 import type { S3StorageConfig } from '../../integrations/storage.js';
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -12,7 +12,7 @@ import { cachedCutJson } from './editor-assets.js';
 import { readTranscript } from './source-automation.js';
 import { styleForClip } from './editing-styles.js';
 import {
-  captionFrame, clipCaptionAss, cropOf, parseSpeakerFraming, placeClipCaptions, placeStickers, spreadSentences, stickerDirectory,
+  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, spreadSentences, stickerDirectory, textsOnTimeline,
   type CaptionScene, type PlacedSticker,
 } from './render-clip.js';
 
@@ -90,6 +90,10 @@ export interface EditorDraft {
   captions?: TimedSpeechCue[] | null;
   /** A look being tried in the editor (spec null: the plain caption preset). */
   style?: { id: string | null; spec: EditingStyleSpec | null };
+  /** Manual framing (null: speakers followed automatically). */
+  reframe?: { points: { t: number; centerX: number }[] } | null;
+  texts?: TextBox[];
+  layout?: string;
 }
 
 /** The current version's cuts and typed captions: what an export of the clip as it is now starts from. */
@@ -97,8 +101,11 @@ export async function currentEdits(prisma: PrismaClient, clip: Pick<ClipJob, 'id
   const version = await prisma.clipVersion.findFirst({
     where: { clipId: clip.id, version: clip.currentVersion }, select: { captionsJson: true, editSpecJson: true },
   });
+  const spec = version ? JSON.parse(version.editSpecJson) as { cuts?: TimeRange[]; reframe?: EditorDraft['reframe']; texts?: TextBox[] } : {};
   return {
-    cuts: version ? (JSON.parse(version.editSpecJson) as { cuts?: TimeRange[] }).cuts ?? [] : [],
+    reframe: spec.reframe ?? null,
+    texts: spec.texts ?? [],
+    cuts: spec.cuts ?? [],
     captions: version?.captionsJson ? JSON.parse(version.captionsJson) as TimedSpeechCue[] : null,
   };
 }
@@ -108,9 +115,11 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   let exact = true;
   // A new length is a new cut of the recording, as a version with a new trim renders it.
   const retrimmed = draft.trim !== undefined && (draft.trim.startSec !== original.startSec || draft.trim.endSec !== original.endSec);
-  const clip: ClipJob = retrimmed
-    ? { ...original, startSec: draft.trim!.startSec, endSec: draft.trim!.endSec, durationSec: Math.round((draft.trim!.endSec - draft.trim!.startSec) * 1000) / 1000 }
-    : original;
+  const clip: ClipJob = {
+    ...original,
+    ...(retrimmed ? { startSec: draft.trim!.startSec, endSec: draft.trim!.endSec, durationSec: Math.round((draft.trim!.endSec - draft.trim!.startSec) * 1000) / 1000 } : {}),
+    ...(draft.layout ? { layout: draft.layout } : {}),
+  };
   const creator = await prisma.creatorAccount.findUnique({
     where: { id: clip.creatorId, workspaceId: clip.workspaceId },
     select: { facecamCropJson: true, requiredTopicsJson: true, editingStyleId: true, displayName: true },
@@ -131,12 +140,16 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
 
   // Typed captions of the current version win over the words heard in the audio, as in the render.
   // Typed captions and cuts of the current version belong to its own cut; a new length starts without them.
-  const current = retrimmed ? { cuts: [], captions: null } : await currentEdits(prisma, clip);
+  const current = retrimmed ? { cuts: [], captions: null, reframe: null, texts: [] } : await currentEdits(prisma, clip);
+  const reframe = draft.reframe !== undefined ? draft.reframe : current.reframe;
+  const texts = draft.texts ?? current.texts;
   const userCuts = draft.cuts ?? current.cuts;
   let cues: TimedSpeechCue[] | null = draft.captions !== undefined ? draft.captions : current.captions;
   let framing: EditorCaptionInput['framing'] = null;
   const twoSpeaker = clip.layout === 'TWO_SPEAKER_SPLIT';
-  const framingRuns = Boolean(clip.automationSourceKey || twoSpeaker) && !wide && !cropBox && clip.contentType !== 'GAMEPLAY' && !facecam;
+  // Manual framing replaces speaker framing, as in the render.
+  const manual = reframe?.points.length && !cropBox && !facecam ? manualShot(reframe.points, Math.round((clip.endSec - clip.startSec) * 1000) / 1000) : null;
+  const framingRuns = !manual && Boolean(clip.automationSourceKey || twoSpeaker) && !wide && !cropBox && clip.contentType !== 'GAMEPLAY' && !facecam;
   if (storage) {
     if (!cues && clip.automationSourceKey) cues = await cachedCutJson<TimedSpeechCue[]>(storage, clip, 'captions');
     // A new length not exported yet: the recording's own lines stand in, without word timings.
@@ -157,6 +170,7 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     exact = false;
     notes.push('Word timings are made when the clip is exported, so these captions are spread over the clip.');
   }
+  if (manual) framing = { shots: [manual], faces: [] };
   if (framingRuns && !framing) {
     exact = false;
     notes.push('Speaker framing is worked out when the clip is exported, so the caption position may differ.');
@@ -200,7 +214,9 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   return {
     ass, exact, notes,
     stickers: placed.filter((sticker): sticker is PlacedSticker => sticker !== null),
-    overlayAss: look ? buildTemplateAss(look.templates, { title: clip.title, creatorName: creator?.displayName ?? '', durationSec }) : null,
+    overlayAss: buildTemplateAss(look?.templates, {
+      title: clip.title, creatorName: creator?.displayName ?? '', durationSec, texts: textsOnTimeline(texts, parts, blendSec),
+    }),
     progressBar: look?.templates?.progressBar
       ? { position: look.templates.progressBar, color: look.captions.highlightColor, durationSec } : null,
     punchIns: look ? choosePunchIns(sentences, durationSec, look.motion, keywords) : [],

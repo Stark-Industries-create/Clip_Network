@@ -11,17 +11,23 @@ import { Button } from '@/components/ui/button';
 export interface StyleChoice { id: string | null; spec: EditingStyleSpec | null }
 export interface StyleOption { id: string; name: string; description?: string | null; spec: EditingStyleSpec }
 
-type Tab = 'captions' | 'elements' | 'colour' | 'audio';
+type Tab = 'captions' | 'elements' | 'text' | 'crop' | 'colour' | 'audio';
+const TABS: Tab[] = ['captions', 'elements', 'text', 'crop', 'colour', 'audio'];
 
 /**
  * The editor's tools for the clip's look: caption presets and type, graphics and motion, colour and sound. Every
  * change is part of the draft (undoable) and shows in the preview; "Save as style" keeps the look for other clips.
  * `onChange` gets a key naming what changed, so dragging one slider counts as one change.
  */
-export function ToolRail({ style, presets, editable, onChange, onSave }: {
+export function ToolRail({ style, presets, editable, onChange, onSave, crop, text, music }: {
   style: StyleChoice;
   presets: StyleOption[];
   editable: boolean;
+  /** The Crop and Text tabs, drawn by the page (they edit framing and text boxes, not the look). */
+  crop: ReactNode;
+  text: ReactNode;
+  /** Music tracks in the workspace's library. */
+  music: { id: string; name: string }[];
   onChange: (next: StyleChoice, key: string) => void;
   onSave: (name: string) => Promise<string | null>;
 }) {
@@ -35,10 +41,10 @@ export function ToolRail({ style, presets, editable, onChange, onSave }: {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-xs">
-      <div className="grid grid-cols-4 border-b border-border text-[11px] font-semibold" role="tablist">
-        {(['captions', 'elements', 'colour', 'audio'] as const).map((name) => (
+      <div className="grid grid-cols-3 border-b border-border text-[11px] font-semibold" role="tablist">
+        {TABS.map((name) => (
           <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}
-            className={`px-1 py-3 capitalize ${tab === name ? 'border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}>{name}</button>
+            className={`px-1 py-2 capitalize ${tab === name ? 'border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}>{name}</button>
         ))}
       </div>
       <fieldset disabled={!editable} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 disabled:opacity-60">
@@ -140,10 +146,23 @@ export function ToolRail({ style, presets, editable, onChange, onSave }: {
             <Toggle label="Remove background noise" checked={spec.audio.denoise} onChange={(v) => set('audio.denoise', { ...spec, audio: { ...spec.audio, denoise: v } })} />
             <Toggle label="Clearer voice" checked={spec.audio.voiceEq} onChange={(v) => set('audio.voiceEq', { ...spec, audio: { ...spec.audio, voiceEq: v } })} />
             <Toggle label="Even out loud and quiet speech" checked={spec.audio.compress} onChange={(v) => set('audio.compress', { ...spec, audio: { ...spec.audio, compress: v } })} />
+            <Select label="Music from your library" value={spec.audio.musicTrackId ?? 'NONE'}
+              options={[['NONE', music.length ? 'No music' : 'No music in the library yet'], ...music.map((m) => [m.id, m.name] as [string, string])]}
+              onChange={(v) => set('audio.musicTrackId', { ...spec, audio: { ...spec.audio, musicTrackId: v === 'NONE' ? null : v } })} />
+            {spec.audio.musicTrackId && (
+              <>
+                <Range label="Music level (dB)" min={-30} max={-6} value={spec.audio.musicVolumeDb ?? -18}
+                  onChange={(v) => set('audio.musicVolumeDb', { ...spec, audio: { ...spec.audio, musicVolumeDb: v } })} />
+                <Toggle label="Quieter while someone speaks" checked={spec.audio.duckMusic ?? true}
+                  onChange={(v) => set('audio.duckMusic', { ...spec, audio: { ...spec.audio, duckMusic: v } })} />
+              </>
+            )}
             <p className="text-muted-foreground">Sound changes are heard in the export; the preview plays the recording&apos;s own sound.</p>
           </Section>
         )}
-        {tab !== 'captions' && !spec && <p className="text-muted-foreground">Plain captions have no graphics, colour or sound settings. Pick a style on the Captions tab.</p>}
+        {tab === 'text' && text}
+        {tab === 'crop' && crop}
+        {tab !== 'captions' && tab !== 'text' && tab !== 'crop' && !spec && <p className="text-muted-foreground">Plain captions have no graphics, colour or sound settings. Pick a style on the Captions tab.</p>}
       </fieldset>
       {editable && spec && (
         <form className="space-y-1.5 border-t border-border p-3" onSubmit={(e) => {

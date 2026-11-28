@@ -44,8 +44,7 @@ export function frameNumber(atSec: number, durationSec: number) {
  */
 export async function requestEditorFrame(prisma: PrismaClient, clip: ClipJob, atSec: number, draft: EditorDraft | null = null): Promise<EditorFrame> {
   const frame = frameNumber(atSec, draft?.trim ? draft.trim.endSec - draft.trim.startSec : clip.endSec - clip.startSec);
-  const draftJson = draft && (draft.cuts !== undefined || draft.captions !== undefined || draft.trim !== undefined || draft.style !== undefined)
-    ? JSON.stringify(draft) : null;
+  const draftJson = draft && Object.values(draft).some((value) => value !== undefined) ? JSON.stringify(draft) : null;
   const frameKey = editorFrameKey(clip, frame, draftJson);
   const existing = await prisma.editorFrame.findUnique({ where: { frameKey } });
   if (existing?.status === 'FAILED' && existing.errorMessage !== CUT_MESSAGE &&
@@ -136,14 +135,17 @@ export async function makeEditorFrame(prisma: PrismaClient, storage: S3StorageCo
       }
       : stored;
     // A look being tried: rendered as a version with that look would be.
-    const clip = asked.style === undefined ? trimmed : asked.style.spec
-      ? { ...trimmed, editingStyleId: asked.style.id, styleJson: JSON.stringify(asked.style.spec) }
-      : { ...trimmed, editingStyleId: PLAIN_STYLE_ID, styleJson: null };
+    const laid = asked.layout ? { ...trimmed, layout: asked.layout } : trimmed;
+    const clip = asked.style === undefined ? laid : asked.style.spec
+      ? { ...laid, editingStyleId: asked.style.id, styleJson: JSON.stringify(asked.style.spec) }
+      : { ...laid, editingStyleId: PLAIN_STYLE_ID, styleJson: null };
     // The unsaved edits the frame was asked with, over the current version's cuts and typed captions.
-    const current = retrimmed ? { cuts: [], captions: null } : await currentEdits(prisma, clip);
+    const current = retrimmed ? { cuts: [], captions: null, reframe: null, texts: [] } : await currentEdits(prisma, clip);
     const draft = asked;
     const userCaptions: TimedSpeechCue[] | undefined = (draft.captions !== undefined ? draft.captions : current.captions) ?? undefined;
     const cuts = draft.cuts ?? current.cuts;
+    const reframe = draft.reframe !== undefined ? draft.reframe : current.reframe;
+    const texts = draft.texts ?? current.texts;
     directory = await mkdtemp(join(tmpdir(), 'clip-network-frame-'));
     const section = await localSection(storage, clip);
     const stage: RenderStage = { message: DEFAULT_RENDER_FAILURE };
@@ -152,6 +154,8 @@ export async function makeEditorFrame(prisma: PrismaClient, storage: S3StorageCo
       ...(section ? { section } : {}),
       ...(userCaptions ? { userCaptions } : {}),
       ...(cuts.length ? { cuts } : {}),
+      ...(reframe ? { reframe } : {}),
+      ...(texts.length ? { texts } : {}),
     });
     const objectKey = buildTenantClipObjectKey(clip.workspaceId, clip.id, `editor-frame-${row.id}.jpg`);
     await putFile(storage, objectKey, join(directory, 'frame.jpg'), 'image/jpeg');

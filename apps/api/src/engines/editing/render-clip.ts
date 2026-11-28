@@ -13,10 +13,10 @@ import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
   containsDevanagari, DEVANAGARI_CAPTION_FONT, planSoundDesign, punchInFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, editedDuration, mapTime, partOffsets, remapCues, remapShots, subtractRanges, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
-  chooseStickers, STICKER_CODES, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
+  chooseStickers, STICKER_CODES, type OverlayText, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import {
-  CreateCreatorRequestSchema, CropBoxSchema, type CaptionStyleId, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId,
+  CreateCreatorRequestSchema, CropBoxSchema, type CaptionStyleId, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId, type TextBox,
 } from '@clip-network/shared';
 import { checkFootageLogos, fetchBroll, fetchLibraryAudio, planPauseCuts, type BrollInsert } from './media-plan.js';
 import type { SeenLogo } from '../../integrations/logo-vision.js';
@@ -383,6 +383,33 @@ export interface RenderOverrides {
   section?: { path: string; startSec: number };
   /** Parts a person cut out in the editor (clip seconds), removed on top of any pauses the style removes. */
   cuts?: readonly TimeRange[];
+  /** Manual framing from the editor (clip seconds): replaces speaker framing. */
+  reframe?: { points: readonly { t: number; centerX: number }[] } | null;
+  /** Free text boxes from the editor (clip seconds), drawn with the template graphics. */
+  texts?: readonly TextBox[];
+}
+
+/**
+ * Manual framing as one close-up over the whole clip: the window's centre follows the points (straight lines
+ * between them, held before the first and after the last), the same maths as speaker close-ups.
+ */
+export function manualShot(points: readonly { t: number; centerX: number }[], durationSec: number): FramingShot {
+  const sorted = [...points].sort((a, b) => a.t - b.t);
+  return {
+    start: 0, end: durationSec, center: sorted[0]!.centerX,
+    ...(sorted.length >= 2 ? { path: sorted.map((p) => [p.t, p.centerX] as [number, number]) } : {}),
+  };
+}
+
+/** Text boxes on the finished timeline (hidden ones and those wholly inside a removed part left out). */
+export function textsOnTimeline(texts: readonly TextBox[], parts: readonly TimeRange[] | null, blendSec: number): OverlayText[] {
+  return texts.flatMap((box) => {
+    if (box.hidden) return [];
+    const startSec = parts ? mapTime(box.startSec, parts, blendSec, 'next') : box.startSec;
+    const endSec = parts ? mapTime(box.endSec, parts, blendSec, 'previous') : box.endSec;
+    if (startSec === null || endSec === null || endSec - startSec < 0.1) return [];
+    return [{ text: box.text, startSec, endSec, x: box.x, y: box.y, preset: box.preset, sizePx: box.sizePx }];
+  });
 }
 
 /** The asked-for moment falls in a pause the export removes, so the finished clip has no such frame. */
@@ -593,7 +620,10 @@ export async function produceClipMedia(
   const speakerShots: FramingShot[] = [];
   let speakerFaces: number[] = [];
   const twoSpeaker = clip.layout === 'TWO_SPEAKER_SPLIT';
-  if ((clip.automationSourceKey || twoSpeaker) && !wide && !cropBox && clip.contentType !== 'GAMEPLAY' && !facecamCrop && process.env.FACECAM_YUNET_MODEL) {
+  // Manual framing from the editor replaces speaker framing.
+  const manual = overrides.reframe?.points.length && !cropBox && !facecamCrop ? manualShot(overrides.reframe.points, clip.durationSec) : null;
+  if (manual) speakerShots.push(manual);
+  if (!manual && (clip.automationSourceKey || twoSpeaker) && !wide && !cropBox && clip.contentType !== 'GAMEPLAY' && !facecamCrop && process.env.FACECAM_YUNET_MODEL) {
     const script = fileURLToPath(new URL('../../../scripts/speaker-framing.py', import.meta.url));
     try {
       // The same cut of the same recording with the same voices always frames the same way.
@@ -723,12 +753,16 @@ export async function produceClipMedia(
     const found = await fetchBroll(prisma, clip, look.motion.broll ?? 0, sentences, finalDuration, directory, storage, downloadSource);
     brolls = found.inserts;
     notes.push(...[...library.skipped, ...found.skipped].map((what) => `Left out ${what}.`));
-    const templates = buildTemplateAss(look.templates, { title: clip.title, creatorName: creator?.displayName ?? '', durationSec: finalDuration });
-    if (templates) {
-      await writeFile(join(directory, TEMPLATE_ASS_FILE), templates, 'utf8');
-      templateFile = TEMPLATE_ASS_FILE;
-    }
     step('media');
+  }
+  // Template graphics and the editor's text boxes share one ASS layer above the captions.
+  const overlay = buildTemplateAss(look?.templates, {
+    title: clip.title, creatorName: creator?.displayName ?? '', durationSec: finalDuration,
+    texts: textsOnTimeline(overrides.texts ?? [], cut ? parts : null, blendSec),
+  });
+  if (overlay) {
+    await writeFile(join(directory, TEMPLATE_ASS_FILE), overlay, 'utf8');
+    templateFile = TEMPLATE_ASS_FILE;
   }
   const stickers: StickerOverlay[] = [];
   if (emojiDir && look) {
@@ -756,7 +790,7 @@ export async function produceClipMedia(
     enableSfx: look ? clip.enableSfx && look.audio.sfx !== 'OFF' : clip.enableSfx,
     ...(sfxCues ? { sfxCues } : {}),
     facecamCrop,
-    ...(clip.automationSourceKey || (twoSpeaker && !split) ? { speakerShots } : {}),
+    ...(clip.automationSourceKey || (twoSpeaker && !split) || manual ? { speakerShots } : {}),
     ...(split ? { speakerFaces } : {}),
     videoFilter,
     voiceFilter: look ? voiceFilter(look.audio) : null,

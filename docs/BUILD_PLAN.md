@@ -91,7 +91,9 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-28.
-- **M9.4 tool rail, part 1 (2026-11-28, latest):** the editor's look tools (caption presets and type, graphics,
+- **M9.4 tool rail, part 2 (2026-11-28, latest):** framing by hand and layouts, free text boxes dragged into place
+  (also the layers list) and library music, previewed and exported alike. Details in M9 below.
+- **M9.4 tool rail, part 1 (2026-11-28):** the editor's look tools (caption presets and type, graphics,
   zooms and cuts, colour, sound, save as style), previewed live and in exact frames, exported as tuned. Details in M9.
 - **M9.2 Full source tab (2026-11-28):** clips can be extended up to a minute either side from the
   recording's lines in the editor, previewed and exported. M9.2 is complete. Details in M9 below.
@@ -1118,8 +1120,27 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       with word-by-word highlights and dropped pause removal, live; dragging the size to 79 showed in the preview and in
       the exact paused frame; one undo took the whole drag back and redo restored it; "Export clip" made version 10, and
       its captions file is identical to the preview's (Noto Sans 79, top, on a box), kept as News explainer.
-- [ ] M9.4 Tool rail, part 2: crop and reframe (auto, manual points, layouts), free text boxes, layers, music from
-      the library and manual sticker and sound lists (need renderer work, planned with M9.6)
+- [x] M9.4 Tool rail, part 2 (2026-11-28). New tabs in the rail (`EditorPanels.tsx`):
+      **Crop:** the layout, and framing that follows the speakers or is set by hand: points at the playhead or by
+      dragging the picture left and right in the preview; the window glides between points. The renderer takes the
+      points as one close-up over the clip (`manualShot`, the same straight-line path as speaker close-ups) instead of
+      running speaker framing. Other layouts show in paused frames; the live preview keeps the speaker framing (said).
+      **Text:** free text boxes (words, three looks, size, start and end) added at the playhead and dragged into place
+      in the preview; the list is also the layers list (show or hide, move up or down, delete). They are drawn by
+      libass with the template graphics (`buildTemplateAss` gained `texts`; `textsOnTimeline` moves them onto the
+      finished timeline), so preview and export use the same file.
+      **Audio:** music from the workspace's library, its level and ducking.
+      Framing points and text boxes are in clip seconds, move with a new start, and carry over to later versions of the
+      same cut. Drafts, previews, exact frames and versions take `reframe`, `texts` and `layout`.
+      Tests: `manualShot` and `textsOnTimeline` (with a cut), and a route test for previews and exports with text,
+      framing and a layout.
+      **Seen on the Lacy test clip (local stack):** adding "Big news" at 3.0 s and dragging it down set it to y 1049 and
+      the live preview drew it there; "Set by hand" and dragging the picture made a point at 4.0 s (centre 0.441) and
+      the preview followed it; "Export clip" made version 11 with the text box and the framing, and exact paused frames
+      match the export at 45.0 and 43.8 dB. **Fixed on the way:** dragging in the preview selected the picture like
+      text (the paused frame turned lime); the preview no longer selects.
+- [ ] M9.4 remaining: stickers and sound effects placed by hand (their times would need converting back from the
+      finished timeline) and zoom on framing points
 - [ ] M9.5 Timeline
 - [ ] M9.6 Export, reframe points, text overlays, word edits; optional 1:1, 4:5, 16:9
 

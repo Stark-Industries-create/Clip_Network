@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { remapCues, subtractRanges, type TimedSpeechCue } from '@clip-network/clip-engine';
 import { DEFAULT_EDITING_STYLE_SPEC, type EditingStyleSpec } from '@clip-network/shared';
 import { buildEditorCaptionAss, type EditorCaptionInput } from '../engines/editing/editor-captions.js';
-import { captionAss, pauseCacheKey, placeCaptionsAtSeam, placeCaptionsOutsideScene, sectionCacheFolder } from '../engines/editing/render-clip.js';
+import { captionAss, manualShot, pauseCacheKey, textsOnTimeline, placeCaptionsAtSeam, placeCaptionsOutsideScene, sectionCacheFolder } from '../engines/editing/render-clip.js';
 
 const cues: TimedSpeechCue[] = [
   { startSec: 0.4, endSec: 2.1, text: 'this is the first line', words: [
@@ -111,5 +111,18 @@ describe('Editor preview captions', () => {
     // The second caption (3.0-4.6) is removed; with a 0.3 s blend it would otherwise squeeze into 2.2-2.5.
     const out = remapCues(cues, parts, 0.3);
     expect(out.map((cue) => cue.text)).toEqual(['this is the first line']);
+  });
+
+  it('frame by hand with one close-up over the clip that follows the points, and time text boxes like the render', () => {
+    expect(manualShot([{ t: 4, centerX: 0.7 }, { t: 1, centerX: 0.2 }], 10)).toEqual({ start: 0, end: 10, center: 0.2, path: [[1, 0.2], [4, 0.7]] });
+    expect(manualShot([{ t: 2, centerX: 0.4 }], 10)).toEqual({ start: 0, end: 10, center: 0.4 });
+    const boxes = [
+      { id: 'a', text: 'Hello', startSec: 1, endSec: 3, x: 540, y: 300, preset: 'CARD' as const },
+      { id: 'b', text: 'Gone', startSec: 4.2, endSec: 4.8, x: 540, y: 300, preset: 'PLAIN' as const },
+      { id: 'c', text: 'Hidden', startSec: 1, endSec: 3, x: 540, y: 300, preset: 'PLAIN' as const, hidden: true },
+    ];
+    // With 4-5 s removed, the second box (inside the cut) is left out and nothing after moves.
+    expect(textsOnTimeline(boxes, [{ startSec: 0, endSec: 4 }, { startSec: 5, endSec: 10 }], 0))
+      .toEqual([{ text: 'Hello', startSec: 1, endSec: 3, x: 540, y: 300, preset: 'CARD', sizePx: undefined }]);
   });
 });

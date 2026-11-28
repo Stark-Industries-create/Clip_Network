@@ -569,6 +569,26 @@ export const CreateMediaAssetRequestSchema = z.object({
   rightsConfirmed: z.literal(true),
 }).strict();
 
+/** How a text box looks: plain words with an outline, on a dark card, or on a light label. */
+export const TEXT_BOX_PRESETS = ['PLAIN', 'CARD', 'LABEL'] as const;
+/** A free text box on the clip (clip seconds, 1080x1920 frame; `x`, `y` is its centre). */
+export const TextBoxSchema = z.object({
+  id: z.string().min(1).max(40),
+  text: z.string().trim().min(1).max(120),
+  startSec: z.number().min(0),
+  endSec: z.number().positive(),
+  x: z.number().min(0).max(1080),
+  y: z.number().min(0).max(1920),
+  preset: z.enum(TEXT_BOX_PRESETS),
+  sizePx: z.number().int().min(24).max(140).optional(),
+  hidden: z.boolean().optional(),
+}).strict().refine((box) => box.endSec - box.startSec >= 0.1, 'A text box must show for at least 0.1 seconds.');
+export type TextBox = z.infer<typeof TextBoxSchema>;
+
+/** Manual framing: where the 9:16 window's centre is (0-1 of the source width) at moments of the clip; it glides between them. */
+export const ReframePointSchema = z.object({ t: z.number().min(0), centerX: z.number().min(0).max(1) }).strict();
+export const ReframeSchema = z.object({ points: z.array(ReframePointSchema).min(1).max(60) }).strict();
+
 /** Unsaved edits the clip editor sends for a preview or an exact frame: cuts and edited captions (clip seconds). */
 export const EditorDraftSchema = z.object({
   /** A new start and end in the recording (seconds); cuts and captions are then relative to the new start. */
@@ -577,6 +597,10 @@ export const EditorDraftSchema = z.object({
     .optional(),
   cuts: z.array(ClipCutSchema).max(200).optional(),
   captions: z.array(ClipCaptionCueSchema).max(400).nullable().optional(),
+  /** Manual framing; null goes back to following the speakers automatically. */
+  reframe: ReframeSchema.nullable().optional(),
+  texts: z.array(TextBoxSchema).max(30).optional(),
+  layout: LayoutModeSchema.optional(),
   /** The look being tried in the editor (null spec: the plain caption preset); `id` is the style it started from. */
   style: z.object({ id: z.string().min(1).max(100).nullable(), spec: EditingStyleSpecSchema.nullable() }).strict().optional(),
 }).strict();
@@ -596,6 +620,10 @@ export const ClipEditsSchema = z.object({
   captions: z.array(ClipCaptionCueSchema).min(1).max(400).optional(),
   /** Parts of the clip to leave out (clip seconds, in order, not overlapping); an empty list keeps everything. */
   cuts: z.array(ClipCutSchema).max(200).optional(),
+  /** Manual framing (null: follow the speakers automatically). */
+  reframe: ReframeSchema.nullable().optional(),
+  /** Free text boxes (clip seconds). */
+  texts: z.array(TextBoxSchema).max(30).optional(),
   /** A look tuned in the editor, copied into the version (null: the plain caption preset). */
   style: EditingStyleSpecSchema.nullable().optional(),
   title: z.string().trim().min(2).max(200).optional(),

@@ -240,6 +240,30 @@ describe('Clip editor data and drafts', () => {
     }
   });
 
+  it('previews and exports text boxes, manual framing and a layout', async () => {
+    const texts = [{ id: 't1', text: 'Big news', startSec: 2, endSec: 5, x: 540, y: 400, preset: 'CARD', sizePx: 72 }];
+    const reframe = { points: [{ t: 0, centerX: 0.3 }, { t: 10, centerX: 0.7 }] };
+    const preview = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/preview`, headers: owner,
+      payload: { texts, reframe, layout: 'CENTER_CROP_9_16' } });
+    expect(preview.statusCode).toBe(200);
+    const overlayLine = (preview.json().data.overlayAss as string).split('\n').find((line) => line.includes('Big news'));
+    expect(overlayLine).toContain('Dialogue: 3,0:00:02.00,0:00:05.00,TextCard,');
+    expect(overlayLine).toContain('pos(540,400)');
+    expect((await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/preview`, headers: owner,
+      payload: { reframe: { points: [{ t: 1, centerX: 2 }] } } })).statusCode).toBe(400);
+    await prisma.clipJob.update({ where: { id: clipId }, data: { outputMp4Path: 'clips/edit.mp4' } });
+    try {
+      const version = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/versions`, headers: owner,
+        payload: { baseVersion: 1, edits: { texts, reframe, layout: 'CENTER_CROP_9_16' } } });
+      expect(version.json()).toMatchObject({ success: true });
+      const row = await prisma.clipVersion.findFirstOrThrow({ where: { clipId, version: 2 } });
+      expect(JSON.parse(row.editSpecJson)).toMatchObject({ texts, reframe, layout: 'CENTER_CROP_9_16' });
+      await prisma.clipVersion.deleteMany({ where: { clipId, version: { gt: 1 } } });
+    } finally {
+      await prisma.clipJob.update({ where: { id: clipId }, data: { outputMp4Path: null } });
+    }
+  });
+
   it('queues exact frames once, hands each to one worker, drops stale ones and refuses bad requests', async () => {
     const noTime = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/frame`, headers: owner, payload: { t: 'abc' } });
     expect(noTime.statusCode).toBe(400);
