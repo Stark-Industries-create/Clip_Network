@@ -570,6 +570,10 @@ export const CreateMediaAssetRequestSchema = z.object({
 
 /** Unsaved edits the clip editor sends for a preview or an exact frame: cuts and edited captions (clip seconds). */
 export const EditorDraftSchema = z.object({
+  /** A new start and end in the recording (seconds); cuts and captions are then relative to the new start. */
+  trim: z.object({ startSec: z.number().min(0), endSec: z.number().positive() }).strict()
+    .refine((t) => t.endSec - t.startSec >= CLIP_EDIT_MIN_SEC && t.endSec - t.startSec <= CLIP_EDIT_MAX_SEC, 'That length is not allowed.')
+    .optional(),
   cuts: z.array(ClipCutSchema).max(200).optional(),
   captions: z.array(ClipCaptionCueSchema).max(400).nullable().optional(),
 }).strict();

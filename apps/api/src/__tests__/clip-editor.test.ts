@@ -199,6 +199,19 @@ describe('Clip editor data and drafts', () => {
     }
   });
 
+  it('lists the recording around the clip and previews a new length', async () => {
+    // Without file storage there is no editor video, so nothing beyond the clip itself is offered.
+    const source = await app.inject({ method: 'GET', url: `/api/v1/clips/${clipId}/editor/source`, headers: owner });
+    expect(source.json().data).toMatchObject({ lines: [], earliestSec: 100, latestSec: 125, previewFrom: 100, previewTo: 125, minSec: 3, maxSec: 180 });
+    const longer = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/preview`, headers: owner,
+      payload: { trim: { startSec: 95, endSec: 125 }, cuts: [{ startSec: 1, endSec: 2 }] } });
+    expect(longer.statusCode).toBe(200);
+    expect(longer.json().data.keptParts).toEqual([{ startSec: 0, endSec: 1 }, { startSec: 2, endSec: 30 }]);
+    const tooLong = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/preview`, headers: owner,
+      payload: { trim: { startSec: 0, endSec: 400 } } });
+    expect(tooLong.statusCode).toBe(400);
+  });
+
   it('queues exact frames once, hands each to one worker, drops stale ones and refuses bad requests', async () => {
     const noTime = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/frame`, headers: owner, payload: { t: 'abc' } });
     expect(noTime.statusCode).toBe(400);

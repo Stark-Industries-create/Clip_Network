@@ -11,8 +11,9 @@ import { CaptionLayer, type ProgressBar, type Sticker } from '@/components/edito
 import { ExactFrame } from '@/components/editor/ExactFrame';
 import { GradedVideo, Vignette } from '@/components/editor/GradedVideo';
 import { TranscriptPanel } from '@/components/editor/TranscriptPanel';
+import { SourcePanel, type SourceInfo } from '@/components/editor/SourcePanel';
 import {
-  addCut, cutRangeFor, exportCaptions, flatWords, removeCut, withWordsHidden, withWordText,
+  addCut, cutRangeFor, exportCaptions, flatWords, linesAsCaptions, removeCut, shiftCuts, withWordsHidden, withWordText,
   type EditCue, type TimeRange, type TranscriptEdits,
 } from '@/lib/transcript-edits';
 
@@ -24,7 +25,7 @@ interface Media {
 }
 interface EditorData {
   clip: { id: string; title: string; startSec: number; endSec: number; durationSec: number; currentVersion: number; layout: string; transcript: string };
-  spec: { baseVersion: number; title?: string; layout?: string; style?: { id: string | null }; cuts?: TimeRange[]; captions?: Cue[] };
+  spec: { baseVersion: number; title?: string; layout?: string; style?: { id: string | null }; trim?: TimeRange; cuts?: TimeRange[]; captions?: Cue[] };
   draft: { baseVersion: number; updatedAt: string; stale: boolean } | null;
   currentCuts: TimeRange[];
   captions: Cue[] | null;
@@ -87,6 +88,8 @@ export default function ClipEditorPage() {
   const [history, setHistory] = useState<History | null>(null);
   const [exporting, setExporting] = useState<Export>({ state: 'idle' });
   const [saved, setSaved] = useState<'saved' | 'saving' | 'failed' | null>(null);
+  const [source, setSource] = useState<SourceInfo | null>(null);
+  const [tab, setTab] = useState<'transcript' | 'source'>('transcript');
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -105,10 +108,20 @@ export default function ClipEditorPage() {
     setState('loading');
     const res = await apiRequest<EditorData>(`/api/v1/clips/${id}/editor`, { token });
     if (!res.ok || !res.json.data) { setState('error'); return; }
+    // The recording's lines around the clip, for the "Full source" tab and a draft with a new length.
+    const sourceRes = await apiRequest<SourceInfo>(`/api/v1/clips/${id}/editor/source`, { token });
+    const sourceInfo = sourceRes.ok && sourceRes.json.data ? sourceRes.json.data : { lines: [], earliestSec: 0, latestSec: 0, previewFrom: 0, previewTo: 0, minSec: 3, maxSec: 180 };
+    setSource(sourceInfo);
     setData(res.json.data);
     // The draft's edits when there is one, otherwise the current version's.
-    const spec = res.json.data.spec;
-    setHistory({ past: [], future: [], present: { cuts: spec.cuts ?? res.json.data.currentCuts, captions: spec.captions ?? res.json.data.captions ?? [] } });
+    const loaded = res.json.data;
+    const spec = loaded.spec;
+    const trim = spec.trim ?? { startSec: loaded.clip.startSec, endSec: loaded.clip.endSec };
+    const retrimmed = trim.startSec !== loaded.clip.startSec || trim.endSec !== loaded.clip.endSec;
+    setHistory({ past: [], future: [], present: {
+      trim, cuts: spec.cuts ?? loaded.currentCuts,
+      captions: spec.captions ?? (retrimmed ? linesAsCaptions(sourceInfo.lines, trim) : loaded.captions ?? []),
+    } });
     if (!res.json.data.media) {
       const media = await apiRequest<{ signedUrl: string | null }>(`/api/v1/clips/${id}/media-url`, { token });
       setFallbackUrl(media.ok ? media.json.data?.signedUrl ?? null : null);
@@ -127,9 +140,13 @@ export default function ClipEditorPage() {
 
   const clip = data?.clip;
   const media = data?.media ?? null;
-  const duration = clip ? clip.endSec - clip.startSec : 0;
+  // Where the clip starts and ends in the recording: the draft's new length, or the current version's.
+  const original = useMemo(() => (clip ? { startSec: clip.startSec, endSec: clip.endSec } : { startSec: 0, endSec: 0 }), [clip]);
+  const trim = history?.present.trim ?? original;
+  const retrimmed = trim.startSec !== original.startSec || trim.endSec !== original.endSec;
+  const duration = trim.endSec - trim.startSec;
   // Proxy time <-> clip time. The fallback (the current version) already starts at the clip's start.
-  const offset = media && clip ? clip.startSec - media.startSec : 0;
+  const offset = media && clip ? trim.startSec - media.startSec : 0;
 
   // Keep playback inside the clip (looping) and the clock in clip time.
   useEffect(() => {
@@ -167,14 +184,27 @@ export default function ClipEditorPage() {
   const edits = history?.present ?? null;
   const words = useMemo(() => flatWords(edits?.captions ?? []), [edits]);
   const activeWord = words.findIndex((w) => time >= w.startSec && time < w.endSec);
-  const editable = permissions.includes('clip.edit') && !!data?.captions?.length;
-  // What differs from the current version: cuts, and captions only when a word was fixed or hidden.
-  const captionsEdited = !!data && !!edits && JSON.stringify(edits.captions) !== JSON.stringify(data.captions ?? []);
+  const canEdit = permissions.includes('clip.edit');
+  const editable = canEdit && words.length > 0;
+  // With a new length the words are only timed when it is exported, so caption fixes wait until then.
+  const fixable = editable && !retrimmed && !!data?.captions?.length;
+  // What differs from the current version: the length, cuts, and captions only when a word was fixed or hidden.
+  const captionsEdited = !!data && !!edits && !retrimmed && JSON.stringify(edits.captions) !== JSON.stringify(data.captions ?? []);
   const cutsChanged = !!data && !!edits && JSON.stringify(edits.cuts) !== JSON.stringify(data.currentCuts);
-  const changed = captionsEdited || cutsChanged;
+  const changed = retrimmed || captionsEdited || cutsChanged;
   const draftBody = useMemo(() => (edits ? {
+    ...(retrimmed ? { trim: edits.trim } : {}),
     cuts: edits.cuts, ...(captionsEdited ? { captions: exportCaptions(edits.captions) } : {}),
-  } : null), [edits, captionsEdited]);
+  } : null), [edits, captionsEdited, retrimmed]);
+  // A new start or end: cuts move with the start, and captions become the recording's lines until it is exported.
+  const setTrim = (next: TimeRange) => apply((p) => {
+    const back = next.startSec === original.startSec && next.endSec === original.endSec;
+    return {
+      trim: next,
+      cuts: shiftCuts(p.cuts, p.trim.startSec - next.startSec, next.endSec - next.startSec),
+      captions: back ? data?.captions ?? [] : linesAsCaptions(source?.lines ?? [], next),
+    };
+  });
   const draftKey = draftBody ? JSON.stringify(draftBody) : '';
 
   const apply = useCallback((change: (present: TranscriptEdits) => TranscriptEdits) => {
@@ -217,7 +247,7 @@ export default function ClipEditorPage() {
       const request = changed
         ? apiRequest(`/api/v1/clips/${id}/draft`, { token, method: 'PUT', body: {
           baseVersion: data.clip.currentVersion,
-          spec: { ...data.spec, baseVersion: data.clip.currentVersion, cuts: edits.cuts, captions: captionsEdited ? edits.captions : undefined },
+          spec: { ...data.spec, baseVersion: data.clip.currentVersion, trim: edits.trim, cuts: edits.cuts, captions: captionsEdited ? edits.captions : undefined },
         } })
         : apiRequest(`/api/v1/clips/${id}/draft`, { token, method: 'DELETE' });
       void request.then((res) => setSaved(res.ok ? 'saved' : 'failed'));
@@ -271,7 +301,12 @@ export default function ClipEditorPage() {
   }, [exporting, id, token, load]);
 
   // The 9:16 window over the 16:9 source: follow the speaker's close-up, else show the whole scene.
-  const center = media ? shotCenter(data?.shots ?? [], time) : null;
+  // Speaker close-ups are timed from the current version's start; with a new start they move with it.
+  const shift = original.startSec - trim.startSec;
+  const shots = useMemo(() => (data?.shots ?? []).map((s) => ({
+    ...s, start: s.start + shift, end: s.end + shift, ...(s.path ? { path: s.path.map(([t, c]) => [t + shift, c] as [number, number]) } : {}),
+  })), [data, shift]);
+  const center = media ? shotCenter(shots, time) : null;
   const frameWidth = (frameHeight * 9) / 16;
   const sourceWidth = (frameHeight * 16) / 9;
   keptParts.current = captions?.keptParts ?? null;
@@ -319,7 +354,7 @@ export default function ClipEditorPage() {
             <Button size="icon" variant="ghost" onClick={undo} disabled={!history?.past.length} aria-label="Undo"><Undo2 className="h-4 w-4" /></Button>
             <Button size="icon" variant="ghost" onClick={redo} disabled={!history?.future.length} aria-label="Redo"><Redo2 className="h-4 w-4" /></Button>
             <Button size="sm" variant="ghost" disabled={!changed || exporting.state === 'running'}
-              onClick={() => apply(() => ({ cuts: data.currentCuts, captions: data.captions ?? [] }))}>Discard edits</Button>
+              onClick={() => apply(() => ({ trim: original, cuts: data.currentCuts, captions: data.captions ?? [] }))}>Discard edits</Button>
             <Button size="sm" disabled={!changed || exporting.state === 'running'} onClick={() => void exportClip()}>
               {exporting.state === 'running' && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Export clip
             </Button>
@@ -331,14 +366,25 @@ export default function ClipEditorPage() {
 
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[18rem_minmax(0,1fr)_16rem]">
         <aside className="hidden min-h-0 flex-col border-r border-border lg:flex">
-          <h2 className="border-b border-border px-4 py-3 text-sm font-semibold">Transcript</h2>
+          <div className="flex border-b border-border text-sm font-semibold" role="tablist">
+            {(['transcript', 'source'] as const).map((name) => (
+              <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}
+                className={`flex-1 px-4 py-3 ${tab === name ? 'border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}>
+                {name === 'transcript' ? 'Transcript' : 'Full source'}
+              </button>
+            ))}
+          </div>
+          {tab === 'source' && (
+            <SourcePanel source={source} trim={trim} original={original} editable={canEdit && !!media} onTrim={setTrim}
+              onSeek={(sec) => seek(sec - trim.startSec)} />
+          )}
           {data.draft?.stale && (
             <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
               These edits were made on version {data.draft.baseVersion}; the clip has a newer version now. Check them, or discard them.
             </p>
           )}
-          {words.length ? (
-            <TranscriptPanel words={words} cuts={edits?.cuts ?? []} active={activeWord} editable={editable} onSeek={seek}
+          {tab === 'source' ? null : words.length ? (
+            <TranscriptPanel words={words} cuts={edits?.cuts ?? []} active={activeWord} editable={editable} fixable={fixable} onSeek={seek}
               onCut={cut} onRestore={restore} onHide={hide} onEditText={fixWord} />
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-sm leading-7">

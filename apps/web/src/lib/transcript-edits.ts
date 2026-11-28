@@ -3,7 +3,12 @@
 export interface TimeRange { startSec: number; endSec: number }
 export interface EditWord { startSec: number; endSec: number; text: string; hidden?: boolean }
 export interface EditCue { startSec: number; endSec: number; text: string; speaker?: string; words?: EditWord[] }
-export interface TranscriptEdits { cuts: TimeRange[]; captions: EditCue[] }
+export interface TranscriptEdits {
+  /** Where the clip starts and ends in the recording (seconds); cuts and captions are relative to its start. */
+  trim: TimeRange;
+  cuts: TimeRange[];
+  captions: EditCue[];
+}
 
 /** A word in reading order, with where it lives (a cue without word timings counts as one word). */
 export interface FlatWord { cue: number; word: number | null; startSec: number; endSec: number; text: string; hidden: boolean }
@@ -93,4 +98,25 @@ export function exportCaptions(captions: readonly EditCue[]) {
     if (!words.length) return [];
     return [{ startSec: cue.startSec, endSec: cue.endSec, text: words.map((w) => w.text).join(' ').slice(0, 300), words }];
   });
+}
+
+/**
+ * Cuts moved onto a new start in the recording: `deltaSec` is how far the start moved (earlier is positive),
+ * and anything outside the new length is dropped or trimmed.
+ */
+export function shiftCuts(cuts: readonly TimeRange[], deltaSec: number, durationSec: number): TimeRange[] {
+  return cuts
+    .map((cut) => ({ startSec: round(Math.max(0, cut.startSec + deltaSec)), endSec: round(Math.min(durationSec, cut.endSec + deltaSec)) }))
+    .filter((cut) => cut.endSec - cut.startSec >= 0.05);
+}
+
+/** Recording lines (recording seconds) as captions of a clip starting at `startSec`, without word timings. */
+export function linesAsCaptions(lines: readonly (TimeRange & { text: string })[], trim: TimeRange): EditCue[] {
+  return lines
+    .filter((line) => line.endSec > trim.startSec && line.startSec < trim.endSec)
+    .map((line) => ({
+      startSec: round(Math.max(0, line.startSec - trim.startSec)),
+      endSec: round(Math.min(trim.endSec, line.endSec) - trim.startSec),
+      text: line.text,
+    }));
 }

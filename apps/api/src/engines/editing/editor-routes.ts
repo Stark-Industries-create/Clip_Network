@@ -7,12 +7,15 @@ import { requireAuth, requirePermission } from '../../auth.js';
 import { getS3StorageConfig } from '../../integrations/storage.js';
 import type { LogAudit } from '../shared.js';
 import { cachedCutJson, editorMedia } from './editor-assets.js';
-import { currentEdits, editorCaptions, type EditorDraft } from './editor-captions.js';
-import { EditorDraftSchema } from '@clip-network/shared';
+import { currentEdits, editorCaptions, sourceLines, type EditorDraft } from './editor-captions.js';
+import { CLIP_EDIT_MAX_SEC, CLIP_EDIT_MIN_SEC, EditorDraftSchema } from '@clip-network/shared';
 import { readEditorFrame, requestEditorFrame } from './editor-frames.js';
 import { stickerDirectory } from './render-clip.js';
 import { colourLookupPng } from './editor-colour.js';
 import { styleForClip } from './editing-styles.js';
+
+/** How far the "Full source" tab reaches either side of a clip cut from a platform recording. */
+const SOURCE_REACH_SEC = 60;
 
 /** A draft is the editor's whole edit document; this keeps one from growing without bound. */
 const MAX_DRAFT_BYTES = 200_000;
@@ -100,6 +103,35 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
     } catch (error) {
       request.log.warn({ err: error }, 'Editor captions unavailable');
       return reply.status(503).send({ success: false, error: 'The captions could not be prepared. Try again in a moment.' });
+    }
+  });
+
+  // The recording's lines around the clip, for extending it: up to a minute either side for a clip cut from a
+  // platform recording (the render fetches that part), otherwise only the part it was made from. `previewFrom`
+  // and `previewTo` say how much of it the editor's video covers.
+  app.get('/api/v1/clips/:id/editor/source', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { id } = request.params as { id: string };
+    const clip = await prisma.clipJob.findFirst({ where: { id, workspaceId: ctx.workspaceId } });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    const storage = getS3StorageConfig();
+    const browserStorage = getS3StorageConfig(true);
+    const limits = { minSec: CLIP_EDIT_MIN_SEC, maxSec: CLIP_EDIT_MAX_SEC };
+    try {
+      const media = storage && browserStorage ? await editorMedia(storage, browserStorage, clip) : null;
+      if (!media) {
+        return { success: true, data: { lines: [], earliestSec: clip.startSec, latestSec: clip.endSec, previewFrom: clip.startSec, previewTo: clip.endSec, ...limits } };
+      }
+      const previewFrom = media.startSec;
+      const previewTo = media.startSec + media.durationSec;
+      const earliestSec = clip.sourceSectionUrl ? Math.max(0, clip.startSec - SOURCE_REACH_SEC) : Math.max(clip.sourceOffsetSec, previewFrom);
+      const latestSec = clip.sourceSectionUrl ? clip.endSec + SOURCE_REACH_SEC : previewTo;
+      const lines = await sourceLines(prisma, storage, clip, earliestSec, latestSec);
+      return { success: true, data: { lines, earliestSec, latestSec: Math.min(latestSec, lines.at(-1)?.endSec ?? latestSec), previewFrom, previewTo, ...limits } };
+    } catch (error) {
+      request.log.warn({ err: error }, 'Recording transcript unavailable');
+      return reply.status(503).send({ success: false, error: 'The transcript of the recording could not be loaded. Try again in a moment.' });
     }
   });
 

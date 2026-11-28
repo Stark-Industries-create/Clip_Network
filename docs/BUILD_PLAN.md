@@ -91,7 +91,9 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-28.
-- **M9.2 transcript editing (2026-11-28, latest):** cut words, fix or hide words, undo/redo, autosaved draft and
+- **M9.2 Full source tab (2026-11-28, latest):** clips can be extended up to a minute either side from the
+  recording's lines in the editor, previewed and exported. M9.2 is complete. Details in M9 below.
+- **M9.2 transcript editing (2026-11-28):** cut words, fix or hide words, undo/redo, autosaved draft and
   "Export clip" in the editor; the export matches the preview (same captions file and length on the Lacy test clip).
   Two export bugs in caption timing after removed parts were fixed on the way. Details in M9 below.
 - **M9.3 cuts and colour (2026-11-28):** the live preview skips the pauses the export removes (with every
@@ -1078,7 +1080,26 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       in about 32 s and reopened the editor on it. After the crossfade fix (version 8), the exported captions file is
       identical to the preview's, the sentence is gone from it, and the export is 17.345 s, the length the preview
       showed; exact paused frames match the export (44.0 dB at 5 s; after the cut within one frame, 44.7 dB).
-      **Not done:** the "Full source" tab (extending the clip with earlier or later lines).
+      **Not done:** the "Full source" tab (extending the clip with earlier or later lines); done the same day, below.
+- [x] M9.2 "Full source" tab (2026-11-28). Beside the transcript, a tab lists the recording's lines up to a minute
+      either side of the clip (`GET /clips/:id/editor/source`, from the transcript the recording was analysed with),
+      with the clip's own lines marked. "Start here" and "End here" set a new length (refused outside 3–180 s, with the
+      reason). Cuts move with the new start; caption fixes start again after the new length is exported, as its
+      words are only timed then, and the panel says so. Lines outside the editor's video are marked "after export".
+      The draft, previews and exact frames take the new length (`EditorDraft.trim`): the preview uses the recording's
+      lines as captions until export (labelled), and the worker fetches the part of the recording a frame needs.
+      Versions of a clip cut from a platform recording may now start before the part it was made from; the render
+      fetches the wider section, and the clip remembers its new starting point (`sourceOffsetSec`). Uploaded clips
+      keep the old limit. Exact frames now wait up to two minutes (fetching a new part of the recording takes time)
+      and say when a frame is still on its way instead of "could not be made".
+      Tests: line shifting and recording lines as captions (web), a route test for the source list and previews with
+      a new length.
+      **Seen on the Lacy test clip (local stack):** the tab listed 93 lines (16:32–18:55); "Start here" on "Now he's
+      getting all the heat." made the draft 28.7 s, with the earlier cut moved along; the exact frame in the added part
+      took over 45 s the first time (fetching that part of the recording), which the editor first reported as a failure
+      (fixed above); "Export clip" made version 9 starting at 17:26.6: the wider section was fetched and cached, the
+      editor's video was rebuilt to cover it, captions got word timings, the cut carried over and the draft was
+      cleared; exact frames in the added part match the export at 44.3 and 45.6 dB.
 - [ ] M9.4 Tool rail
 - [ ] M9.5 Timeline
 - [ ] M9.6 Export, reframe points, text overlays, word edits; optional 1:1, 4:5, 16:9

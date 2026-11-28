@@ -9,6 +9,7 @@ import type { S3StorageConfig } from '../../integrations/storage.js';
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cachedCutJson } from './editor-assets.js';
+import { readTranscript } from './source-automation.js';
 import { styleForClip } from './editing-styles.js';
 import {
   captionFrame, clipCaptionAss, cropOf, parseSpeakerFraming, placeClipCaptions, placeStickers, spreadSentences, stickerDirectory,
@@ -83,6 +84,8 @@ export function buildEditorCaptionAss(input: EditorCaptionInput): string {
 /** Gathers the clip's style, creator settings, cached word timings and framing, then builds its captions file. */
 /** Unsaved edits from the editor: parts cut out and edited captions (clip seconds). Absent fields keep the current version's. */
 export interface EditorDraft {
+  /** A new start and end in the recording; the current version's cuts and captions then no longer apply. */
+  trim?: { startSec: number; endSec: number };
   cuts?: TimeRange[];
   captions?: TimedSpeechCue[] | null;
 }
@@ -98,9 +101,14 @@ export async function currentEdits(prisma: PrismaClient, clip: Pick<ClipJob, 'id
   };
 }
 
-export async function editorCaptions(prisma: PrismaClient, storage: S3StorageConfig | null, clip: ClipJob, draft: EditorDraft = {}): Promise<EditorCaptions> {
+export async function editorCaptions(prisma: PrismaClient, storage: S3StorageConfig | null, original: ClipJob, draft: EditorDraft = {}): Promise<EditorCaptions> {
   const notes: string[] = [];
   let exact = true;
+  // A new length is a new cut of the recording, as a version with a new trim renders it.
+  const retrimmed = draft.trim !== undefined && (draft.trim.startSec !== original.startSec || draft.trim.endSec !== original.endSec);
+  const clip: ClipJob = retrimmed
+    ? { ...original, startSec: draft.trim!.startSec, endSec: draft.trim!.endSec, durationSec: Math.round((draft.trim!.endSec - draft.trim!.startSec) * 1000) / 1000 }
+    : original;
   const creator = await prisma.creatorAccount.findUnique({
     where: { id: clip.creatorId, workspaceId: clip.workspaceId },
     select: { facecamCropJson: true, requiredTopicsJson: true, editingStyleId: true, displayName: true },
@@ -120,7 +128,8 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   }
 
   // Typed captions of the current version win over the words heard in the audio, as in the render.
-  const current = await currentEdits(prisma, clip);
+  // Typed captions and cuts of the current version belong to its own cut; a new length starts without them.
+  const current = retrimmed ? { cuts: [], captions: null } : await currentEdits(prisma, clip);
   const userCuts = draft.cuts ?? current.cuts;
   let cues: TimedSpeechCue[] | null = draft.captions !== undefined ? draft.captions : current.captions;
   let framing: EditorCaptionInput['framing'] = null;
@@ -128,6 +137,15 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   const framingRuns = Boolean(clip.automationSourceKey || twoSpeaker) && !wide && !cropBox && clip.contentType !== 'GAMEPLAY' && !facecam;
   if (storage) {
     if (!cues && clip.automationSourceKey) cues = await cachedCutJson<TimedSpeechCue[]>(storage, clip, 'captions');
+    // A new length not exported yet: the recording's own lines stand in, without word timings.
+    if (!cues && retrimmed) {
+      const lines = await sourceLines(prisma, storage, clip, clip.startSec, clip.endSec);
+      if (lines.length) {
+        cues = lines.map((line) => ({ startSec: line.startSec - clip.startSec, endSec: line.endSec - clip.startSec, text: line.text }));
+        exact = false;
+        notes.push('Captions for the new length come from the transcript of the recording until it is exported, which times them word by word.');
+      }
+    }
     if (framingRuns) {
       const cached = await cachedCutJson<{ stdout: string }>(storage, clip, 'framing');
       if (cached) framing = parseSpeakerFraming(cached.stdout);
@@ -210,4 +228,18 @@ export function splitColourFilter(filter: string | null) {
 function previewColour(look: EditingStyleSpec) {
   const { pixel, vignetteAngle, autoExposure } = splitColourFilter(colorFilter(look.color));
   return pixel || vignetteAngle || autoExposure ? { vignetteAngle, autoExposure } : null;
+}
+
+/**
+ * The recording's transcript lines between `fromSec` and `toSec` (recording seconds, clipped to that range),
+ * from the transcript the recording was analysed with. Empty when the clip has no such transcript.
+ */
+export async function sourceLines(prisma: PrismaClient, storage: S3StorageConfig | null, clip: Pick<ClipJob, 'sourceVideoId'>, fromSec: number, toSec: number) {
+  if (!storage || !clip.sourceVideoId) return [];
+  const row = await prisma.transcript.findUnique({ where: { channelVideoId: clip.sourceVideoId }, select: { objectKey: true } });
+  if (!row) return [];
+  const transcript = await readTranscript(storage, row.objectKey);
+  return (transcript?.cues ?? [])
+    .filter((cue) => cue.endSec > fromSec && cue.startSec < toSec && cue.text.trim())
+    .map((cue) => ({ startSec: Math.max(fromSec, cue.startSec), endSec: Math.min(toSec, cue.endSec), text: cue.text.trim() }));
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addCut, cutRangeFor, exportCaptions, flatWords, isCut, removeCut, withWordsHidden, withWordText, type EditCue,
+  addCut, cutRangeFor, exportCaptions, flatWords, isCut, linesAsCaptions, removeCut, shiftCuts, withWordsHidden, withWordText, type EditCue,
 } from './transcript-edits';
 
 const captions: EditCue[] = [
@@ -48,6 +48,19 @@ describe('Transcript edits', () => {
     expect(exportCaptions(hidden)).toEqual([
       { startSec: 0.5, endSec: 2, text: 'keep this part', words: captions[0]!.words },
       { startSec: 6, endSec: 7, text: 'no word timings' },
+    ]);
+  });
+
+  it('moves cuts onto a new start and keeps them inside the new length', () => {
+    // The clip now starts 5 s earlier: cuts move 5 s later; one that falls past the new end is trimmed.
+    expect(shiftCuts([{ startSec: 2, endSec: 3 }, { startSec: 18, endSec: 22 }], 5, 25)).toEqual([{ startSec: 7, endSec: 8 }, { startSec: 23, endSec: 25 }]);
+    expect(shiftCuts([{ startSec: 2, endSec: 3 }], -4, 20)).toEqual([]);
+  });
+
+  it('turns recording lines into captions of the clip', () => {
+    const lines = [{ startSec: 98, endSec: 101, text: 'before and in' }, { startSec: 104, endSec: 106, text: 'inside' }, { startSec: 130, endSec: 131, text: 'after' }];
+    expect(linesAsCaptions(lines, { startSec: 100, endSec: 120 })).toEqual([
+      { startSec: 0, endSec: 1, text: 'before and in' }, { startSec: 4, endSec: 6, text: 'inside' },
     ]);
   });
 });

@@ -10,11 +10,13 @@ import { isCut, type FlatWord, type TimeRange } from '@/lib/transcript-edits';
  * (Delete), restore it, hide it from the captions or fix its spelling (Enter or double-click). Cut words stay
  * visible, struck through, so they can be restored.
  */
-export function TranscriptPanel({ words, cuts, active, editable, onSeek, onCut, onRestore, onHide, onEditText }: {
+export function TranscriptPanel({ words, cuts, active, editable, fixable = editable, onSeek, onCut, onRestore, onHide, onEditText }: {
   words: readonly FlatWord[];
   cuts: readonly TimeRange[];
   active: number;
   editable: boolean;
+  /** Whether words may be fixed or hidden (not while a new length waits for its word timings). */
+  fixable?: boolean;
   onSeek: (sec: number) => void;
   onCut: (from: number, to: number) => void;
   onRestore: (from: number, to: number) => void;
@@ -39,7 +41,7 @@ export function TranscriptPanel({ words, cuts, active, editable, onSeek, onCut, 
   const allHidden = selected.length > 0 && selected.every((w) => w.hidden);
 
   const startEditing = (index: number) => {
-    if (!editable) return;
+    if (!fixable) return;
     setEditing(index);
     setDraft(words[index]!.text);
   };
@@ -59,11 +61,11 @@ export function TranscriptPanel({ words, cuts, active, editable, onSeek, onCut, 
           <Button size="sm" variant="secondary" disabled={!selected.length} onClick={cutOrRestore}>
             {allCut ? <RotateCcw className="mr-1 h-3.5 w-3.5" /> : <Scissors className="mr-1 h-3.5 w-3.5" />}{allCut ? 'Restore' : 'Cut'}
           </Button>
-          <Button size="sm" variant="ghost" disabled={!selected.length || selected.some((w) => w.word === null)}
+          <Button size="sm" variant="ghost" disabled={!fixable || !selected.length || selected.some((w) => w.word === null)}
             onClick={() => from !== null && to !== null && onHide(Array.from({ length: to - from + 1 }, (_, i) => from + i))}>
             <EyeOff className="mr-1 h-3.5 w-3.5" />{allHidden ? 'Show in captions' : 'Hide from captions'}
           </Button>
-          <Button size="sm" variant="ghost" disabled={selected.length !== 1} onClick={() => from !== null && startEditing(from)}>
+          <Button size="sm" variant="ghost" disabled={!fixable || selected.length !== 1} onClick={() => from !== null && startEditing(from)}>
             <Pencil className="mr-1 h-3.5 w-3.5" />Fix word
           </Button>
         </div>

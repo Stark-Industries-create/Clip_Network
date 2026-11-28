@@ -143,7 +143,9 @@ export async function createClipVersion(
   if (cuts.some((cut, index) => index > 0 && cut.startSec < cuts[index - 1]!.endSec)) throw new RangeError('Cuts overlap. Put them in order without overlaps.');
   if (cuts.reduce((sum, cut) => sum + cut.endSec - cut.startSec, 0) > durationSec - 1) throw new RangeError('Keep at least one second of the clip.');
   if (cuts.length) spec.cuts = cuts;
-  if (spec.startSec < clip.sourceOffsetSec) {
+  // A clip cut from a platform recording can reach further into it (the render fetches that part); an
+  // uploaded clip only has the part it was made from.
+  if (spec.startSec < clip.sourceOffsetSec && !clip.sourceSectionUrl) {
     throw new RangeError('The clip cannot start before the part of the recording it was made from.');
   }
   const captions = edits.captions;
@@ -205,6 +207,8 @@ export function clipForVersion(clip: ClipJob, spec: VersionSpec): ClipJob {
     ...clip,
     title: spec.title, startSec: spec.startSec, endSec: spec.endSec, durationSec,
     layout: spec.layout, captionStyle: spec.captionStyle,
+    // Starting earlier than the clip's part of the recording: the render fetches a section from the new start.
+    ...(clip.sourceSectionUrl && spec.startSec < clip.sourceOffsetSec ? { sourceOffsetSec: spec.startSec } : {}),
     // Versions from before crop boxes keep whatever the clip has.
     ...(spec.crop !== undefined ? { cropJson: spec.crop ? JSON.stringify(spec.crop) : null } : {}),
     // Versions from before editing styles keep whatever the clip has.
@@ -278,6 +282,7 @@ export async function renderClipVersion(prisma: PrismaClient, versionId: string,
         where: { id: version.clipId, currentVersion: { lt: version.version } },
         data: {
           title: edited.title, startSec: edited.startSec, endSec: edited.endSec, durationSec: media.durationSec, cropJson: edited.cropJson,
+          sourceOffsetSec: edited.sourceOffsetSec,
           detectedLogosJson: media.footageLogos ? JSON.stringify(media.footageLogos) : null,
           logosCheckedAt: media.footageLogos ? new Date() : null,
           layout: edited.layout, captionStyle: edited.captionStyle, sfxCuesJson: edited.sfxCuesJson,

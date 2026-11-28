@@ -42,8 +42,8 @@ export function frameNumber(atSec: number, durationSec: number) {
  * worker. A failed frame is tried again once; a moment the export cuts out is not.
  */
 export async function requestEditorFrame(prisma: PrismaClient, clip: ClipJob, atSec: number, draft: EditorDraft | null = null): Promise<EditorFrame> {
-  const frame = frameNumber(atSec, clip.endSec - clip.startSec);
-  const draftJson = draft && (draft.cuts !== undefined || draft.captions !== undefined) ? JSON.stringify(draft) : null;
+  const frame = frameNumber(atSec, draft?.trim ? draft.trim.endSec - draft.trim.startSec : clip.endSec - clip.startSec);
+  const draftJson = draft && (draft.cuts !== undefined || draft.captions !== undefined || draft.trim !== undefined) ? JSON.stringify(draft) : null;
   const frameKey = editorFrameKey(clip, frame, draftJson);
   const existing = await prisma.editorFrame.findUnique({ where: { frameKey } });
   if (existing?.status === 'FAILED' && existing.errorMessage !== CUT_MESSAGE &&
@@ -121,11 +121,21 @@ async function localSection(storage: S3StorageConfig, clip: ClipJob) {
 export async function makeEditorFrame(prisma: PrismaClient, storage: S3StorageConfig, row: EditorFrame) {
   let directory: string | undefined;
   try {
-    const clip = await prisma.clipJob.findUnique({ where: { id: row.clipId } });
-    if (!clip) throw new Error('That clip no longer exists.');
+    const stored = await prisma.clipJob.findUnique({ where: { id: row.clipId } });
+    if (!stored) throw new Error('That clip no longer exists.');
+    const asked = row.draftJson ? JSON.parse(row.draftJson) as EditorDraft : {};
+    // A new length is a new cut of the recording, rendered as a version with that trim would be.
+    const retrimmed = asked.trim !== undefined && (asked.trim.startSec !== stored.startSec || asked.trim.endSec !== stored.endSec);
+    const clip = retrimmed
+      ? {
+        ...stored, startSec: asked.trim!.startSec, endSec: asked.trim!.endSec, durationSec: Math.round((asked.trim!.endSec - asked.trim!.startSec) * 1000) / 1000,
+        // Earlier than the clip's part of the recording: that part is fetched, as an export would.
+        sourceOffsetSec: Math.min(stored.sourceOffsetSec, asked.trim!.startSec),
+      }
+      : stored;
     // The unsaved edits the frame was asked with, over the current version's cuts and typed captions.
-    const current = await currentEdits(prisma, clip);
-    const draft = row.draftJson ? JSON.parse(row.draftJson) as EditorDraft : {};
+    const current = retrimmed ? { cuts: [], captions: null } : await currentEdits(prisma, clip);
+    const draft = asked;
     const userCaptions: TimedSpeechCue[] | undefined = (draft.captions !== undefined ? draft.captions : current.captions) ?? undefined;
     const cuts = draft.cuts ?? current.cuts;
     directory = await mkdtemp(join(tmpdir(), 'clip-network-frame-'));

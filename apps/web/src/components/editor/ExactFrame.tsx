@@ -7,7 +7,8 @@ import { API_BASE } from '@/lib/saas-types';
 /** Wait this long after a pause or a seek before asking for a frame, so scrubbing does not queue every moment. */
 const SETTLE_MS = 350;
 const POLL_MS = 600;
-const GIVE_UP_MS = 45_000;
+/** A new length may need its part of the recording fetched first, which can take a minute or more. */
+const GIVE_UP_MS = 120_000;
 
 type State = { kind: 'idle' } | { kind: 'making' } | { kind: 'shown'; url: string } | { kind: 'failed'; message: string };
 
@@ -55,6 +56,10 @@ export function ExactFrame({ clipId, token, time, playing, draft = null }: {
         setState({ kind: 'making' });
         await new Promise((resolve) => setTimeout(resolve, POLL_MS));
         return ask();
+      }
+      if (res.status === 202) {
+        if (!cancelled) setState({ kind: 'failed', message: 'The exact frame is taking longer than usual. Pause here again to see it.' });
+        return;
       }
       const body = await res.json().catch(() => ({})) as { error?: unknown };
       if (!cancelled) setState({ kind: 'failed', message: typeof body.error === 'string' ? body.error : 'The exact frame could not be made.' });
