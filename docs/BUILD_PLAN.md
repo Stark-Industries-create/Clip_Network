@@ -92,7 +92,11 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-28.
-- **M10 review surface (2026-11-28, latest):** from the OpusClip UI audit. The Approval Queue says "2 clips
+- **M11 end-to-end UX audit (2026-11-28, latest):** sign-up to first clip is now register, two onboarding
+  screens (paste a channel; where clips post and who approves) and the dashboard. Posting rules are made
+  automatically when there is only one answer, Autopilot chosen in onboarding really turns on, and false
+  claims, internal jargon and decorative "AI" styling were removed. Bigger merges are listed as open. Details in M11.
+- **M10 review surface (2026-11-28):** from the OpusClip UI audit. The Approval Queue says "2 clips
   ready · making 3 more" per recording with "Review 2" (filters the queue to it); each clip card plays in place
   in its shape and shows its place in the recording, why it was picked, its highlight score, brand and rules
   checks, and three states (plays, file ready, can post to N of M accounts, with each blocked account's reason);
@@ -1254,6 +1258,65 @@ The audit's four suggestions, checked against the app and built:
   sideways scroll. The clip panel showed "Uses about 1.5 of the 188.2 analysis hours left this month" for a
   90-minute recording and the unknown-length wording for another; Cancel closed it. **Not seen:** playing a
   clip in a card (the local stub storage serves no video), the speed line (no approvals in the last 30 days).
+
+## M11 — End-to-end UX audit (2026-11-28)
+
+Three read-only passes (copy, visuals, user flow) over the web app and the API's user-facing strings, then
+fixes. The flow pass counted about 8 page loads, ~17 actions and 2 trips outside the app from sign-up to a
+posted clip on the best path, and ~11 loads with 3 dead ends after a Skip.
+
+- [x] **Onboarding is two screens.** `app/onboarding/page.tsx`: (1) paste a channel link (platform and name come
+      from `parseChannelLink`; a link pasted on the home page before sign-up is prefilled, which it was not
+      before; "already added" counts as done), (2) where clips post plus one choice "I approve each clip /
+      Autopilot after 2 hours / Autopilot at once". Gone: the repeated workspace name, platform picker,
+      display name, topics and language fields, the YouTube-only scan switch and its error toast after
+      finishing. Autopilot uses the same endpoint as the Approval queue button; before, the switch only set
+      `autoPublishEnabled`, so nothing posted on its own although the user was told it would. After a
+      platform sign-in started from onboarding, the user lands back on Home.
+- [x] **Posting rules made automatically when unambiguous** (`engines/distribution/default-routes.ts`): an
+      account connected while the workspace has one creator posts that creator's clips; the first creator
+      added posts to every connected account. Several creators and accounts are left to the person (the
+      checklist shows "Choose which creator posts where" only then). Defaults match the Posting rules page
+      (minimum 75, no hashtags); the onboarding-only client rule (70, `#clips #shorts`) is gone.
+- [x] **Auto-post follows Autopilot.** A newly connected account posts on its own when Autopilot is on; signing
+      in to an existing account again keeps its setting (it was reset to off on every reconnect).
+- [x] **Setup checklist: 3 steps** (paste a channel, which focuses the box above it; connect an account;
+      approve the first clip). Home keeps one paste box; the duplicated "Scan Channels" buttons, the "Generate
+      from Replay" link and the quick links that repeated the sidebar are gone; recordings show plain states
+      and "n clips" instead of raw seconds, categories and post badges.
+- [x] **Dead ends:** Approval queue says "No clips yet" (with a link) for a new workspace instead of "All caught
+      up"; approving says how many accounts it posts to; "Approve and post" everywhere; a failed brand check
+      links to why. Publishing queue no longer offers "Publish" for clips nobody approved ("Approve first").
+      Posting rules: links to add a creator or connect an account when either list is empty, delete asks
+      once more, and saving says how many recent clips were added to the account.
+- [x] **Claims and wording:** home page H1 says what the product does; one primary action in the hero; the
+      fake stat strip and made-up chat demo are gone; style count (10), destinations (Facebook Reels added),
+      Autopilot in the FAQ and the default minimum (75) are now true. Plan features list only real
+      differences (no single sign-on, "priority processing" or "dedicated support"). Page titles match the
+      sidebar in sentence case; "Log out"; raw values humanised (plan, role, layouts with the editor's names,
+      clip states, failed brand check, practice posts); "render", "worker", "engine", "tagged", "ranking
+      model", "Review Studio" and "Banned Keywords" replaced; API messages for roles, platform names, clips
+      still being made and server errors reworded.
+- [x] **Visuals:** the unused `LandingAndAuth.tsx` and `OnboardingFlow.tsx` (gradient text, glass cards,
+      blobs) deleted; score colours and review pills use the `success`/`warning` tokens (emerald/amber failed
+      contrast in light mode); charts use the primary token instead of hard-coded lime (invisible in light
+      mode); decorative Sparkles/Rocket icons and the phone-bezel glow removed; usage bar turns warning/red
+      near the limit; the theme toggle has a label.
+- **Checked:** typecheck, 319 tests (new `default-routes.test.ts`), web production build. In the app (local
+  stack): a channel pasted on the home page carried through sign-up into onboarding as "Twitch channel:
+  …"; finishing with "Autopilot after 2 hours" stored Autopilot on at 2 hours and landed on Home with the
+  3-step checklist; a new workspace's Approval queue says "No clips yet". **Not seen:** a platform sign-in from
+  onboarding (no platform keys locally), the automatic posting rule after a real account connects (covered by
+  tests).
+- [ ] **Open, larger merges the flow pass proposed** (not done here; each changes navigation):
+      Posting rules folded into Social accounts and the creator page; New clip, creator recordings and
+      Sources folded into Livestreams; Clip history into Clips and Publishing queue into Calendar as views;
+      one Autopilot control instead of the workspace checkbox and per-account switch; register without the
+      confirm-password and workspace-name fields; one settings tab set.
+- [ ] **Open visual cleanups:** the radius scale (`rounded-xl` is smaller than `rounded-lg` because only
+      lg/md/sm are overridden), the `Card` primitive used in 12 places against 118 hand-rolled panels,
+      `font-mono` on prose (135 uses), 10 px labels (40 uses), the editor timeline's rainbow track colours, and
+      Title Case buttons on settings pages.
 
 ## Decisions waiting on the product owner
 

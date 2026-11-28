@@ -67,21 +67,18 @@ export default function SocialAccountsPage() {
         return;
       }
       setSelection(null);
-      // Onboarding asked to route its creator's clips to the account connected here.
-      let routeCreatorId: string | null = null;
+      // The server makes the posting rule itself when there is only one creator to post from.
+      const rules = (res.json.data as { postingRulesAdded?: number } | undefined)?.postingRulesAdded ?? 0;
+      const name = res.json.data?.accountName ?? res.json.data?.accountHandle ?? 'account';
+      notify(rules ? `Connected ${name}. Your creator's clips post here.` : `Connected ${name}.`, 'success');
+      // Onboarding sends the user home once the account is connected.
+      let next: string | null = null;
       try {
-        routeCreatorId = window.sessionStorage.getItem('clipnetwork.routeCreatorId');
-        window.sessionStorage.removeItem('clipnetwork.routeCreatorId');
+        next = window.sessionStorage.getItem('clipnetwork.afterConnect');
+        window.sessionStorage.removeItem('clipnetwork.afterConnect');
       } catch { /* optional */ }
-      const connectedId = (res.json.data as { id?: string } | undefined)?.id;
-      if (routeCreatorId && connectedId) {
-        await apiRequest('/api/v1/routes', {
-          method: 'POST', token,
-          body: { creatorId: routeCreatorId, socialAccountId: connectedId, minComplianceScore: 70, hashtags: ['clips', 'shorts'] },
-        });
-      }
+      if (next === '/dashboard') { window.location.assign('/dashboard'); return; }
       await load();
-      notify(`Connected ${res.json.data?.accountName ?? res.json.data?.accountHandle ?? 'account'}.`, 'success');
     } catch {
       notify('Could not finish connecting the account. Try connecting again.', 'error');
     } finally {
@@ -182,7 +179,7 @@ export default function SocialAccountsPage() {
 
   return (
     <AppShell
-      title="Social Accounts"
+      title="Social accounts"
       subtitle="Connect the accounts your clips are posted to. You sign in on each platform; we never see your password."
       breadcrumb="DISTRIBUTION / SOCIAL ACCOUNTS"
       actions={
@@ -330,7 +327,7 @@ export default function SocialAccountsPage() {
                         <Link href="/admin/integrations">Add {label} keys in Integrations</Link>
                       </Button>
                     ) : (
-                      <p className="mt-auto text-xs text-muted-foreground">Coming soon</p>
+                      <p className="mt-auto text-xs text-muted-foreground">Not set up yet. Ask your workspace admin.</p>
                     )
                   ) : (
                     <Button size="sm" variant={linked ? 'outline' : 'default'} className="mt-auto" disabled={directBusy || available === null}

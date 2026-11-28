@@ -198,7 +198,7 @@ export function RecordingClipGrid({ clips, onChanged }: { clips: ClipJob[]; onCh
                       </button>
                     )}
                     {clip.approvalStatus === 'APPROVED' && (
-                      <span className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-xs text-emerald-400"><Check className="h-3.5 w-3.5" /> Approved</span>
+                      <span className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-xs text-success"><Check className="h-3.5 w-3.5" /> Approved</span>
                     )}
                     <Link href={`/clips/${clip.id}#where-it-posts`} className={iconButton}><CalendarClock className="h-3.5 w-3.5" /> Schedule</Link>
                     <Link href={`/clips/${clip.id}`} className={iconButton}><Pencil className="h-3.5 w-3.5" /> Edit</Link>

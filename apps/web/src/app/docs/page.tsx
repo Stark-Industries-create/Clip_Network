@@ -73,7 +73,7 @@ export default function DocsPage() {
             <h2 className="font-display text-xl font-semibold">Approval Before Posting</h2>
             <p className="text-muted-foreground">
               Automatic posting is off for every social account you connect. Clips that pass your brand
-              rules wait in the <span className="text-foreground">Approval Queue</span> until an Owner,
+              rules wait in the <span className="text-foreground">Approval queue</span> until an Owner,
               Admin or Member of your team approves or rejects them. You can turn on automatic posting
               for an account later if you want approved clips to go out without a manual step.
             </p>
@@ -130,8 +130,8 @@ export default function DocsPage() {
   -H "X-Api-Key: cn_live_YOUR_WORKSPACE_KEY" \\
   -d '{
     "creatorId": "CREATOR_UUID",
-    "sourceUrl": "https://www.twitch.tv/videos/2933767012",
-    "title": "Lacy GTA 6 Marathon Highlight",
+    "sourceUrl": "https://www.twitch.tv/videos/123456789",
+    "title": "Stream highlight",
     "startSec": 120,
     "endSec": 145,
     "transcriptText": "We are live on the GTA 6 marathon tonight!",

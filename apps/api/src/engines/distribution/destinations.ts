@@ -63,7 +63,7 @@ export function destinationFor(input: DestinationInput): Destination {
   const reasons: string[] = [];
   if (!clip.compliancePassed) reasons.push('The clip failed the creator\'s rules check.');
   else if (clip.complianceScore < route.minComplianceScore) {
-    reasons.push(`Rules score ${clip.complianceScore} is below this account's minimum of ${route.minComplianceScore}.`);
+    reasons.push(`Brand-check score ${clip.complianceScore} is below this account's minimum of ${route.minComplianceScore}.`);
   }
   if (account.status === 'NEEDS_RECONNECT') reasons.push(`Sign in to ${platformName} again.`);
   if (allowed && !allowed.has(account.platform)) reasons.push(`A campaign keeps this creator's clips off ${platformName}.`);

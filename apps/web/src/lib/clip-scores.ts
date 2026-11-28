@@ -5,8 +5,8 @@ export const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.rou
 
 /** Green for strong moments, amber for middling, muted for the rest. */
 export function scoreTone(score: number) {
-  if (score >= 80) return 'text-emerald-400';
-  if (score >= 60) return 'text-amber-400';
+  if (score >= 80) return 'text-success';
+  if (score >= 60) return 'text-warning';
   return 'text-muted-foreground';
 }
 

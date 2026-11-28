@@ -126,7 +126,7 @@ export default function ClipChoiceSettingsPage() {
             )}
             <p className="text-xs text-muted-foreground">
               Saved setting: clips of {profile.lengths.minSec}–{Math.max(profile.lengths.maxSec, profile.lengths.questionMaxSec)} seconds, aiming for about {profile.lengths.targetSec}.
-              {' '}Moments longer than a minute are chosen by our own rules rather than the ranking model.
+              {' '}Moments longer than a minute are chosen by our own rules rather than by AI.
             </p>
           </section>
 
@@ -139,7 +139,7 @@ export default function ClipChoiceSettingsPage() {
               </p>
               {!profile.llmRanking && (
                 <p className="mt-1 text-xs text-warning">
-                  The ranking model is not set up, so only length, topic and campaign fit can be scored. The other qualities count once it is.
+                  AI ranking is not set up, so only length, topic and campaign fit can be scored. The other qualities count once it is.
                 </p>
               )}
             </div>
@@ -150,7 +150,7 @@ export default function ClipChoiceSettingsPage() {
                     <Label htmlFor={`w-${dimension}`}>{SCORE_DIMENSION_LABELS[dimension].label}</Label>
                     <p className="text-[11px] text-muted-foreground">
                       {SCORE_DIMENSION_LABELS[dimension].help}
-                      {!profile.llmRanking && MODEL_SCORED_DIMENSIONS.includes(dimension) ? ' Needs the ranking model.' : ''}
+                      {!profile.llmRanking && MODEL_SCORED_DIMENSIONS.includes(dimension) ? ' Needs AI ranking.' : ''}
                     </p>
                   </div>
                   <input id={`w-${dimension}`} type="range" min={0} max={5} step={1} value={weights[dimension]}

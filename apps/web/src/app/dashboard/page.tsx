@@ -4,7 +4,7 @@ import { SetupChecklist } from '@/components/SetupChecklist';
 import { QuickStart } from '@/components/QuickStart';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, CheckSquare, Plus, Radio, RefreshCw, Send, Users } from 'lucide-react';
+import { ArrowRight, Plus } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -61,13 +61,17 @@ interface AnalyticsOverview {
   insights: Array<{ title: string; detail: string; category: string }>;
 }
 
+/** Where a recording is, in the words the Livestreams page uses. */
+const RECORDING_STATE: Record<string, string> = {
+  LIVE: 'Live now', FINALIZING: 'Just ended', DETECTED: 'Waiting', PROCESSING: 'Making clips', CLIPPED: 'Clips ready', SKIPPED: 'Not clipped',
+};
+
 export default function DashboardPage() {
-  const { token, workspace, refreshSession, notify } = useAuth();
+  const { token, workspace, notify } = useAuth();
   const [analytics, setAnalytics] = useState<AnalyticsOverview | null>(null);
   const [videos, setVideos] = useState<DetectedVideo[]>([]);
   const [clips, setClips] = useState<ClipJob[]>([]);
   const [posts, setPosts] = useState<PublishPost[]>([]);
-  const [scanning, setScanning] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
 
   const load = useCallback(async () => {
@@ -117,7 +121,7 @@ export default function DashboardPage() {
 
   async function retryRecording(id: string) {
     const res = await apiRequest('/api/v1/monitor/videos/' + id + '/queue', { method: 'POST', token });
-    notify(res.ok ? 'Recording queued for analysis.' : (
+    notify(res.ok ? 'Looking for clips in this recording again.' : (
       typeof res.json.error === 'string' ? res.json.error : 'Check the recording connection and retry.'
     ), res.ok ? 'success' : 'error');
     await load();
@@ -130,45 +134,18 @@ export default function DashboardPage() {
     await load();
   }
 
-  async function handleScanChannels() {
-    if (!token) return;
-    setScanning(true);
-    const res = await apiRequest<ChannelScanResult>('/api/v1/monitor/scan', {
-      method: 'POST',
-      token,
-      body: {},
-    });
-    setScanning(false);
-    if (res.ok && res.json.data) {
-      await refreshSession();
-      await load();
-      notify(describeChannelScan(res.json.data), res.json.data.creatorsScanned ? 'success' : 'error');
-    } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not scan channels. Retry.', 'error');
-    }
-  }
+
 
   return (
     <AppShell
-      title="Dashboard"
-      subtitle={`New uploads, clips and posts for ${workspace?.name ?? 'your workspace'}`}
-      breadcrumb="WORKSPACE / DASHBOARD"
+      title="Home"
+      subtitle={`Recordings, clips and posts for ${workspace?.name ?? 'your workspace'}`}
       actions={
-        <div className="flex items-center gap-2">
-          <Button size="sm" variant="outline" onClick={handleScanChannels} disabled={scanning}>
-            {scanning ? (
-              <RefreshCw className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Radio className="mr-1.5 h-3.5 w-3.5 text-primary" />
-            )}
-            {scanning ? 'Scanning...' : 'Scan Channels'}
-          </Button>
-          <Button size="sm" asChild>
-            <Link href="/clips/new">
-              <Plus className="mr-1.5 h-3.5 w-3.5" /> New clip
-            </Link>
-          </Button>
-        </div>
+        <Button size="sm" variant="outline" asChild>
+          <Link href="/clips/new">
+            <Plus className="mr-1.5 h-3.5 w-3.5" /> New clip
+          </Link>
+        </Button>
       }
     >
       <div className="space-y-6">
@@ -187,22 +164,22 @@ export default function DashboardPage() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
             {
-              label: 'Detected Uploads',
+              label: 'Recordings found',
               value: analytics?.totals.detectedVideosCount ?? 0,
-              sub: 'Monitored creator channels',
+              sub: 'On your creators\' channels',
             },
             {
               label: 'Clips made',
               value: analytics?.totals.totalClips ?? clips.length,
-              sub: `${analytics?.totals.pendingCount ?? 0} awaiting approval`,
+              sub: `${analytics?.totals.pendingCount ?? 0} waiting for approval`,
             },
             {
-              label: 'Published Posts',
+              label: 'Posts published',
               value: analytics?.totals.publishedCount ?? 0,
               sub: `${posts.length} scheduled posts`,
             },
             {
-              label: 'Tracked Post Views',
+              label: 'Views',
               // Only numbers read from the platforms count; a dash until there are some.
               value: analytics?.totals.totalViews == null ? '—' : analytics.totals.totalViews.toLocaleString(),
               sub: analytics?.totals.totalViews == null ? 'Shown once posts have platform numbers' : 'From platform numbers',
@@ -211,7 +188,7 @@ export default function DashboardPage() {
             <div key={k.label} className="rounded-lg border border-border bg-card p-5 space-y-1">
               <div className="text-xs text-muted-foreground">{k.label}</div>
               <div className="font-display text-2xl font-semibold tabular-nums">{k.value}</div>
-              <div className="text-[11px] font-mono text-muted-foreground">{k.sub}</div>
+              <div className="text-[11px] text-muted-foreground">{k.sub}</div>
             </div>
           ))}
         </div>
@@ -221,8 +198,8 @@ export default function DashboardPage() {
           <div className="lg:col-span-7 rounded-lg border border-border bg-card p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="font-display text-sm font-semibold">Posted Video Views &amp; Engagement</h2>
-                <p className="text-[11px] text-muted-foreground font-mono">
+                <h2 className="font-display text-sm font-semibold">Views and engagement</h2>
+                <p className="text-[11px] text-muted-foreground">
                   {analytics?.scope === 'LIVE_PLATFORM_METRICS' ? 'Live platform data'
                     : analytics?.scope === 'MIXED_TELEMETRY' ? 'Live platform data (test posts left out)'
                       : 'No platform data yet'}
@@ -242,8 +219,8 @@ export default function DashboardPage() {
                   <AreaChart data={analytics?.timeSeries ?? []}>
                     <defs>
                       <linearGradient id="dashViewsGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#D4FF00" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#D4FF00" stopOpacity={0.02} />
+                        <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.35} />
+                        <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0.02} />
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
@@ -259,7 +236,7 @@ export default function DashboardPage() {
                     <Area
                       type="monotone"
                       dataKey="views"
-                      stroke="#D4FF00"
+                      stroke="hsl(var(--primary))"
                       strokeWidth={2}
                       fillOpacity={1}
                       fill="url(#dashViewsGrad)"
@@ -286,19 +263,10 @@ export default function DashboardPage() {
 
         {/* Detected Channel Uploads Feed + Quick Actions */}
         <div className="grid gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-8 rounded-lg border border-border bg-card overflow-hidden">
+          <div className="lg:col-span-12 rounded-lg border border-border bg-card overflow-hidden">
             <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-              <h2 className="font-display text-sm font-semibold">
-                New Channel Videos ({videos.length})
-              </h2>
-              <Link href="/sources" className="text-xs text-primary hover:underline">Generate from Replay</Link>
-              <button
-                type="button"
-                onClick={handleScanChannels}
-                className="text-xs text-primary hover:underline"
-              >
-                Scan for new uploads
-              </button>
+              <h2 className="font-display text-sm font-semibold">Recent recordings</h2>
+              <Link href="/livestreams" className="text-xs text-primary hover:underline">See all</Link>
             </div>
             {failingChannels.length > 0 && (
               <div role="alert" className="border-b border-border bg-destructive/10 px-5 py-3 text-xs space-y-1">
@@ -312,9 +280,9 @@ export default function DashboardPage() {
             )}
             {videos.length === 0 ? (
               <div className="p-8 text-center space-y-2">
-                <p className="text-sm font-medium">No channel uploads scanned yet</p>
+                <p className="text-sm font-medium">No recordings yet</p>
                 <p className="text-xs text-muted-foreground">
-                  Add a creator channel and click &ldquo;Scan Channels&rdquo; to find the latest videos and start making clips automatically.
+                  Paste a channel in the box above. Its newest broadcast shows here, and clips are made from it automatically.
                 </p>
               </div>
             ) : (
@@ -323,13 +291,13 @@ export default function DashboardPage() {
                   <div key={v.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-xs">
                     <div className="min-w-0">
                       <div className="font-medium truncate">{v.title}</div>
-                      <div className="font-mono text-[11px] text-muted-foreground">
-                        {v.creator?.displayName} ({humanize(v.creator?.platform)}) • Detected {new Date(v.detectedAt).toLocaleTimeString()}
+                      <div className="text-[11px] text-muted-foreground">
+                        {v.creator?.displayName} · {humanize(v.creator?.platform)} · found {new Date(v.detectedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Badge variant={v.detectionStatus === 'CLIPPED' ? 'default' : 'outline'}>
-                        {humanize(v.detectionStatus)}
+                      <Badge variant={v.detectionStatus === 'CLIPPED' ? 'success' : 'outline'}>
+                        {RECORDING_STATE[v.detectionStatus] ?? humanize(v.detectionStatus)}
                       </Badge>
                       {v.automationError && (<>
                         <span role="status">{v.automationError}</span>
@@ -340,22 +308,11 @@ export default function DashboardPage() {
                         <Button size="sm" variant="outline" onClick={() => void retryChannel(v.creator!.id)}>Retry channel</Button>
                         <Button size="sm" variant="ghost" asChild><Link href="/creators">Reconnect</Link></Button>
                       </>)}
-                      {v.clips?.map(clip => (
-                        <div key={clip.id} className="flex flex-wrap items-center gap-1">
-                          <Button size="sm" variant="ghost" asChild>
-                            <Link href={`/clips/${clip.id}`}>
-                              {Math.floor(clip.startSec)}s{clip.contentType ? ` · ${clip.contentType.toLowerCase()}` : ''} · {clip.approvalStatus === 'NEEDS_REVIEW' ? 'needs review' : humanize(clip.executionStatus).toLowerCase()}
-                            </Link>
-                          </Button>
-                          {(clip.qualityIssue || clip.errorMessage) && <span className="text-muted-foreground">{clip.errorMessage ?? clip.qualityIssue}</span>}
-                          {clip.publishPosts?.map(post => (
-                            <Badge key={post.id} variant={post.status.startsWith('PUBLISHED') ? 'default' : post.status === 'FAILED' ? 'destructive' : 'outline'}
-                              title={post.errorMessage ?? undefined}>
-                              {humanize(post.platform)} {humanize(post.status).toLowerCase()}
-                            </Badge>
-                          ))}
-                        </div>
-                      ))}
+                      {v.clips && v.clips.length > 0 && (
+                        <Button size="sm" variant="ghost" asChild>
+                          <Link href={`/clips?recording=${v.id}`}>{v.clips.length} {v.clips.length === 1 ? 'clip' : 'clips'}</Link>
+                        </Button>
+                      )}
                       {!v.clips?.length && v.clipJobId && (
                         <Button size="sm" variant="ghost" asChild>
                           <Link href={`/clips/${v.clipJobId}`}>Review →</Link>
@@ -368,25 +325,6 @@ export default function DashboardPage() {
             )}
           </div>
 
-          <div className="lg:col-span-4 space-y-3">
-            {[
-              { href: '/creators', label: 'Creator Channels', desc: 'Manage monitored streams', icon: Users },
-              { href: '/approvals', label: 'Approval Queue', desc: `${analytics?.totals.pendingCount ?? 0} pending review`, icon: CheckSquare },
-              { href: '/publishing', label: 'Publishing Queue', desc: `${posts.length} scheduled posts`, icon: Send },
-            ].map((q) => (
-              <Link
-                key={q.href}
-                href={q.href}
-                className="rounded-lg border border-border bg-card p-4 hover:border-primary/60 transition-colors flex items-center justify-between"
-              >
-                <div>
-                  <div className="text-xs font-medium">{q.label}</div>
-                  <div className="text-[11px] text-muted-foreground">{q.desc}</div>
-                </div>
-                <q.icon className="h-4 w-4 text-primary" />
-              </Link>
-            ))}
-          </div>
         </div>
       </div>
     </AppShell>

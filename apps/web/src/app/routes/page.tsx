@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { ArrowRight, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,8 +21,10 @@ export default function RoutesPage() {
   const [creatorId, setCreatorId] = useState('');
   const [socialAccountId, setSocialAccountId] = useState('');
   const [minScore, setMinScore] = useState(75);
-  const [hashtags, setHashtags] = useState('clips, viral');
+  const [hashtags, setHashtags] = useState('');
   const [busy, setBusy] = useState(false);
+  // The rule whose delete button was pressed once; a second press deletes it.
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
 
   const load = useCallback(async () => {
@@ -65,7 +68,9 @@ export default function RoutesPage() {
     });
     if (res.ok) {
       await load();
-      notify('Posting rule saved.', 'success');
+      // A new rule also takes the creator's clips of the last 14 days; approved ones post now.
+      const sent = (res.json.data as { backfilledPosts?: number } | undefined)?.backfilledPosts ?? 0;
+      notify(sent ? `Posting rule saved. ${sent} recent ${sent === 1 ? 'clip was' : 'clips were'} added to this account.` : 'Posting rule saved.', 'success');
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save this rule. It may already exist.', 'error');
     }
@@ -85,6 +90,8 @@ export default function RoutesPage() {
 
   async function deleteRoute(id: string) {
     if (!token || busy) return;
+    if (confirmDelete !== id) { setConfirmDelete(id); return; }
+    setConfirmDelete(null);
     setBusy(true);
     const res = await apiRequest(`/api/v1/routes/${id}`, { method: 'DELETE', token });
     if (res.ok) {
@@ -100,7 +107,6 @@ export default function RoutesPage() {
     <AppShell
       title="Posting rules"
       subtitle="Choose which account each creator's clips post to."
-      breadcrumb="DISTRIBUTION / POSTING RULES"
     >
       {loadFailed && (
         <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
@@ -121,11 +127,12 @@ export default function RoutesPage() {
               value={creatorId}
               onChange={(e) => setCreatorId(e.target.value)}
             >
-              <option value="">Select creator</option>
+              <option value="">{creators.length ? 'Select creator' : 'No creators yet'}</option>
               {creators.map((c) => (
                 <option key={c.id} value={c.id}>{c.displayName} (@{c.handle})</option>
               ))}
             </select>
+            {!creators.length && <Link href="/dashboard" className="text-xs text-primary hover:underline">Add a creator first</Link>}
           </div>
           <div className="space-y-1">
             <Label>Post to account</Label>
@@ -134,11 +141,12 @@ export default function RoutesPage() {
               value={socialAccountId}
               onChange={(e) => setSocialAccountId(e.target.value)}
             >
-              <option value="">Select social account</option>
+              <option value="">{accounts.length ? 'Select social account' : 'No accounts connected yet'}</option>
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>{a.accountHandle} ({humanize(a.platform)})</option>
               ))}
             </select>
+            {!accounts.length && <Link href="/social-accounts" className="text-xs text-primary hover:underline">Connect an account first</Link>}
           </div>
           <div className="space-y-1">
             <Label>Minimum brand-check score (0–100)</Label>
@@ -161,7 +169,7 @@ export default function RoutesPage() {
 
         <div className="lg:col-span-8 rounded-lg border border-border bg-card overflow-hidden">
           <div className="border-b border-border px-5 py-3.5 text-sm font-display font-semibold">
-            Active posting rules ({routes.length})
+            Posting rules ({routes.length})
           </div>
           {routes.length === 0 ? (
             <div className="p-8 text-center text-xs text-muted-foreground">
@@ -178,14 +186,18 @@ export default function RoutesPage() {
                     <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
                     <span className="font-medium">{r.socialAccount?.accountHandle}</span>
                     <span className="text-[11px] text-muted-foreground">
-                      ({r.socialAccount?.autoPublishApproved ? 'Posts automatically' : 'You approve each post'})
+                      ({r.socialAccount?.autoPublishApproved ? 'Auto-post on for this account' : 'Posts after approval'})
                     </span>
                   </div>
                   <div className="flex items-center gap-3">
                     <Switch checked={r.enabled} disabled={busy} aria-label="Rule on or off" onCheckedChange={(v) => void toggleRoute(r.id, v)} />
-                    <Button size="icon" variant="ghost" className="h-8 w-8" disabled={busy} aria-label="Delete rule" onClick={() => void deleteRoute(r.id)}>
-                      <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                    </Button>
+                    {confirmDelete === r.id ? (
+                      <Button size="sm" variant="destructive" disabled={busy} onClick={() => void deleteRoute(r.id)}>Confirm delete</Button>
+                    ) : (
+                      <Button size="icon" variant="ghost" className="h-8 w-8" disabled={busy} aria-label="Delete rule" onClick={() => void deleteRoute(r.id)}>
+                        <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                      </Button>
+                    )}
                   </div>
                 </div>
               ))}

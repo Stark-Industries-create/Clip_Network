@@ -142,7 +142,7 @@ export default function PublishingCalendarPage() {
   const today = new Date();
 
   return (
-    <AppShell title="Publishing Calendar" subtitle={`When each clip posts, in your time zone (${timeZoneName()}).`} breadcrumb="DISTRIBUTION / CALENDAR">
+    <AppShell title="Calendar" subtitle={`When each clip posts, in your time zone (${timeZoneName()}).`} breadcrumb="DISTRIBUTION / CALENDAR">
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" aria-label="Previous" onClick={() => step(-1)}><ChevronLeft className="h-4 w-4" /></Button>
         <Button size="sm" variant="outline" onClick={() => setAnchor(new Date())}>Today</Button>
@@ -178,7 +178,7 @@ export default function PublishingCalendarPage() {
       {state === 'ready' && items.length === 0 && (
         <p className="mb-4 text-sm text-muted-foreground">
           Nothing is scheduled or posted in this {view}. Approve a clip with a posting time, or set a time on a post in the{' '}
-          <Link className="text-primary underline" href="/approvals">Approval Queue</Link>.
+          <Link className="text-primary underline" href="/approvals">Approval queue</Link>.
         </p>
       )}
 

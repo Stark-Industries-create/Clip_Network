@@ -13,7 +13,7 @@ import { apiRequest, type SaasUser, type SaasWorkspace } from '@/lib/saas-types'
 
 export default function LoginPage() {
   const router = useRouter();
-  const { setSession, notify } = useAuth();
+  const { setSession } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
@@ -43,7 +43,7 @@ export default function LoginPage() {
       return;
     }
     await setSession(res.json.data);
-    notify('Signed in successfully.', 'success');
+
     router.push(res.json.data.user.onboardingCompleted ? '/dashboard' : '/onboarding');
   }
 
@@ -59,7 +59,7 @@ export default function LoginPage() {
         </Link>
 
         <div className="space-y-4 max-w-sm">
-          <div className="font-mono text-xs uppercase text-primary">Turn streams into clips and post them everywhere</div>
+          <div className="text-sm text-muted-foreground">Turn streams into clips and post them to TikTok, Shorts, Reels and X</div>
           <h2 className="font-display text-3xl font-semibold tracking-tight leading-tight">
             One place to clip, check, and post to every platform.
           </h2>

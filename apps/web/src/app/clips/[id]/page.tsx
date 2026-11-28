@@ -111,7 +111,7 @@ export default function ClipReviewStudioPage() {
     setBusy(false);
     if (res.ok) {
       await load();
-      notify(res.status === 202 ? 'Clip queued for rendering.' : (action === 'cancel' ? 'Clip cancelled.' : 'Trying again.'), 'info');
+      notify(res.status === 202 ? 'Making the clip. This page updates when it is ready.' : (action === 'cancel' ? 'Clip cancelled.' : 'Trying again.'), 'info');
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Something went wrong. Try again.', 'error');
     }
@@ -156,7 +156,7 @@ export default function ClipReviewStudioPage() {
       const render = await apiRequest(`/api/v1/clips/${id}/retry`, { method: 'POST', token });
       await load();
       if (!render.ok) throw new Error(typeof render.json.error === 'string' ? render.json.error : 'Could not start making the clip. Try again.');
-      notify('Rendering started. This page updates when the clip is ready.', 'success');
+      notify('Making the clip. This page updates when it is ready.', 'success');
     } catch (error) {
       notify(error instanceof Error && error.message ? error.message : 'Upload failed. Check your connection and try again.', 'error');
     } finally {
@@ -166,7 +166,7 @@ export default function ClipReviewStudioPage() {
 
   return (
     <AppShell
-      title={clip?.title ?? 'Clip Review Studio'}
+      title={clip?.title ?? 'Clip'}
       subtitle={clip ? `${clip.creator?.displayName ?? 'Creator'} • ${clip.durationSec.toFixed(1)}s • ${humanize(clip.layout)}` : undefined}
       breadcrumb="OPERATIONS / REVIEW STUDIO"
       actions={
@@ -236,11 +236,11 @@ export default function ClipReviewStudioPage() {
             )}
             {!clip.automationSourceKey && mediaInfo?.storageMode === 'S3_LIVE' && !mediaInfo.signedUrl && (
               <div className="space-y-3 rounded-lg border border-border bg-card p-4">
-                <label className="block text-sm" htmlFor="source-mp4">Source MP4 (up to 250 MB)</label>
+                <label className="block text-sm" htmlFor="source-mp4">Original video (MP4, up to 250 MB)</label>
                 <input id="source-mp4" type="file" accept="video/mp4,.mp4" disabled={busy}
                   onChange={(event) => setSourceFile(event.target.files?.[0] ?? null)} />
                 <Button disabled={busy || !sourceFile || sourceFile.size > 250 * 1024 * 1024}
-                  onClick={() => void uploadAndRender()}>Upload and render</Button>
+                  onClick={() => void uploadAndRender()}>Upload and make clip</Button>
               </div>
             )}
             <div className="rounded-lg border border-border bg-card p-5 space-y-3 text-sm">
@@ -259,7 +259,7 @@ export default function ClipReviewStudioPage() {
                   <h2 className="font-display text-sm font-semibold">Why this moment</h2>
                   <span className="text-xs text-muted-foreground">
                     {HIGHLIGHT_CATEGORY_LABELS[clip.highlight.category] ?? 'Other'} · score {Math.round(clip.highlight.totalScore)}/100 ·{' '}
-                    {clip.highlight.rankedBy === 'LLM' ? 'picked by the ranking model' : 'picked by our rules'}
+                    {clip.highlight.rankedBy === 'LLM' ? 'picked by AI' : 'picked by our rules'}
                   </span>
                 </div>
                 {clip.highlight.reason && <p className="text-xs text-muted-foreground">“{clip.highlight.reason}”</p>}

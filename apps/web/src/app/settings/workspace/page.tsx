@@ -60,8 +60,8 @@ export default function WorkspaceSettingsPage() {
 
   return (
     <AppShell
-      title="Workspace Settings"
-      subtitle="Manage workspace identity, team access, profile, and notifications."
+      title="Settings"
+      subtitle="Workspace name, automatic posting and deleting the workspace."
       breadcrumb="SETTINGS / WORKSPACE"
     >
       <div className="space-y-6">

@@ -142,8 +142,7 @@ export function PublicFooter() {
               <span className="font-display text-sm font-semibold">Clip Network</span>
             </Link>
             <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
-              Creator-content distribution operating system. Turn streams into compliant short-form
-              clips and distribute approved content from one workspace.
+              Turns streams into captioned short clips and posts the ones you approve.
             </p>
           </div>
 

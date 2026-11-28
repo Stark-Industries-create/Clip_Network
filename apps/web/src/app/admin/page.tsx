@@ -188,7 +188,7 @@ export default function AdminControlCenterOverviewPage() {
                       }}
                     />
                     <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    <Bar dataKey="mrrUsd" name="MRR (USD)" fill="#D4FF00" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="mrrUsd" name="MRR (USD)" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
                     <Bar dataKey="estCogsUsd" name="Est. COGS (USD)" fill="#F43F5E" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -220,7 +220,7 @@ export default function AdminControlCenterOverviewPage() {
                           fontSize: '12px',
                         }}
                       />
-                      <Bar dataKey="count" name="Events" fill="#D4FF00" radius={[0, 4, 4, 0]} />
+                      <Bar dataKey="count" name="Events" fill="hsl(var(--primary))" radius={[0, 4, 4, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 )}

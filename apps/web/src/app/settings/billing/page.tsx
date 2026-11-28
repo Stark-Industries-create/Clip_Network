@@ -10,7 +10,7 @@ export default function SettingsBillingPage() {
 
   return (
     <AppShell
-      title="Billing & Subscription"
+      title="Billing & plans"
       subtitle="Choose a plan, pay securely with Stripe and see your invoices."
       breadcrumb="SETTINGS / BILLING"
     >

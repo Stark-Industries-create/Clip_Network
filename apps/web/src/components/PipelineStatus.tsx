@@ -138,7 +138,7 @@ function ItemRow({ item, workerOnline, reviewLink }: { item: PipelineItem; worke
   );
 }
 
-/** Everything between "found on the channel" and "ready for review", for the Approval Queue and Dashboard. */
+/** Everything between "found on the channel" and "ready for review", for the Approval queue and Dashboard. */
 export function PipelineList({ className, reviewLinks }: { className?: string; /** "Review n" on recordings whose first clips are ready. */ reviewLinks?: boolean }) {
   const status = usePipelineStatus();
   if (!status) return null;
@@ -152,11 +152,11 @@ export function PipelineList({ className, reviewLinks }: { className?: string; /
           {working.length > 0 && <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />}
           {working.length ? `Making clips from ${working.length} ${working.length === 1 ? 'video' : 'videos'}` : 'Waiting on your plan'}
         </h2>
-        <span className="text-[11px] text-muted-foreground">Clips appear in the Approval Queue as soon as they are ready.</span>
+        <span className="text-[11px] text-muted-foreground">Clips appear in the Approval queue as soon as they are ready.</span>
       </div>
       {!status.workerOnline && working.length > 0 && (
         <p className="flex items-center gap-2 border-b border-border bg-warning/10 px-4 py-2 text-xs text-warning">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> The clipping engine is offline, so these are waiting. They continue as soon as it is back.
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Clip making is paused on our side. These continue on their own; you don't need to do anything.
         </p>
       )}
       {working.length > 0 && (
@@ -203,7 +203,7 @@ export function PipelineIndicator() {
       for (const result of res.ok && res.json.data ? res.json.data : []) {
         const title = result.title.length > 60 ? `${result.title.slice(0, 57)}…` : result.title;
         if (result.outcome === 'CLIPS_READY') {
-          notify(`${result.clipsReady} new ${result.clipsReady === 1 ? 'clip' : 'clips'} from "${title}" ${result.clipsReady === 1 ? 'is' : 'are'} ready in the Approval Queue.`, 'success');
+          notify(`${result.clipsReady} new ${result.clipsReady === 1 ? 'clip' : 'clips'} from "${title}" ${result.clipsReady === 1 ? 'is' : 'are'} ready in the Approval queue.`, 'success');
         } else if (result.outcome === 'NO_CLIPS' || result.outcome === 'HELD_BY_PLAN') {
           notify(`No clips from "${title}". ${result.reason ?? 'Nothing in it passed the creator’s rules.'}`, 'info');
         }
@@ -241,7 +241,7 @@ export function PipelineIndicator() {
           className="absolute right-0 z-40 mt-2 w-[min(24rem,calc(100vw-2rem))] max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-card shadow-lg">
           <PipelineList className="rounded-none border-0" />
           <div className="border-t border-border px-4 py-2 text-right">
-            <Link href="/approvals" className="text-xs text-primary hover:underline" onClick={() => setOpen(false)}>Open Approval Queue</Link>
+            <Link href="/approvals" className="text-xs text-primary hover:underline" onClick={() => setOpen(false)}>Open Approval queue</Link>
           </div>
         </div>
       )}

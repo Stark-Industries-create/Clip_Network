@@ -183,7 +183,7 @@ export default function AnalyticsPage() {
 
   return (
     <AppShell
-      title="Analytics & Post Insights"
+      title="Analytics"
       subtitle="How your posted clips are performing."
       breadcrumb="INSIGHTS / ANALYTICS"
       actions={
@@ -301,8 +301,8 @@ export default function AnalyticsPage() {
                     <AreaChart data={data.timeSeries}>
                       <defs>
                         <linearGradient id="viewsArea" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#D4FF00" stopOpacity={0.35} />
-                          <stop offset="95%" stopColor="#D4FF00" stopOpacity={0.02} />
+                          <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.35} />
+                          <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0.02} />
                         </linearGradient>
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
@@ -310,7 +310,7 @@ export default function AnalyticsPage() {
                       <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
                       <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', fontSize: '12px' }} />
                       <Legend wrapperStyle={{ fontSize: '11px' }} />
-                      <Area type="monotone" dataKey="views" name="Views" stroke="#D4FF00" strokeWidth={2} fill="url(#viewsArea)" />
+                      <Area type="monotone" dataKey="views" name="Views" stroke="hsl(var(--primary))" strokeWidth={2} fill="url(#viewsArea)" />
                       <Area type="monotone" dataKey="likes" name="Likes" stroke="#38BDF8" strokeWidth={2} fillOpacity={0.08} fill="#38BDF8" />
                     </AreaChart>
                   </ResponsiveContainer>
@@ -332,7 +332,7 @@ export default function AnalyticsPage() {
                       <XAxis dataKey="platform" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
                       <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
                       <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', fontSize: '12px' }} />
-                      <Bar dataKey="views" name="Views" fill="#D4FF00" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="views" name="Views" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
                       <Bar dataKey="likes" name="Likes" fill="#38BDF8" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>

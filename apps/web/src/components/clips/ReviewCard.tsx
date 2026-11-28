@@ -73,7 +73,7 @@ function States({ clip, where }: { clip: ClipJob; where: ClipDestinations | unde
   const warnings = where?.destinations.filter((d) => d.warning) ?? [];
   const pill = (ok: boolean | null, text: string) => (
     <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]',
-      ok === null ? 'border-border text-muted-foreground' : ok ? 'border-emerald-500/40 text-emerald-400' : 'border-warning/50 text-warning')}>
+      ok === null ? 'border-border text-muted-foreground' : ok ? 'border-success/40 text-success' : 'border-warning/50 text-warning')}>
       {ok ? <CheckCircle2 className="h-3 w-3" aria-hidden="true" /> : ok === false ? <AlertTriangle className="h-3 w-3" aria-hidden="true" /> : null}{text}
     </span>
   );
@@ -100,7 +100,7 @@ function States({ clip, where }: { clip: ClipJob; where: ClipDestinations | unde
 }
 
 /**
- * One clip in the Approval Queue: the clip to watch first, then where it comes from, why it was picked and
+ * One clip in the Approval queue: the clip to watch first, then where it comes from, why it was picked and
  * how it scored, its brand checks and where it can post. The transcript, the score breakdown and when each
  * step happened open on demand.
  */
@@ -136,9 +136,10 @@ export function ReviewCard({ clip, token, where, canReview, canEdit, selected, o
         {clip.highlight?.reason && <p className="line-clamp-2 text-sm"><span className="text-muted-foreground">Why: </span>{clip.highlight.reason}</p>}
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {clip.campaignStatus && <ComplianceBadge status={clip.campaignStatus} className="px-2 py-0 text-[10px]" />}
-          <span className="text-muted-foreground" title="How well the clip follows the creator's rules (required topics, words to avoid)">
-            Creator rules {clip.complianceScore}/100{clip.compliancePassed ? '' : ' · failed'}
+          <span className="text-muted-foreground" title="How well the clip follows the creator's rules: topics it must mention and banned words">
+            Brand check {clip.complianceScore}/100{clip.compliancePassed ? '' : ' · failed'}
           </span>
+          {!clip.compliancePassed && <Link href={`/clips/${clip.id}`} className="text-primary hover:underline">See why</Link>}
           {clip.approvalStatus === 'NEEDS_REVIEW' && <span className="text-warning">Flagged</span>}
         </div>
         {clip.qualityIssue && <p className="text-xs text-warning">Check before approving: {clip.qualityIssue}</p>}
@@ -166,8 +167,8 @@ export function ReviewCard({ clip, token, where, canReview, canEdit, selected, o
       <div className="flex w-full shrink-0 gap-2 sm:w-auto sm:flex-col">
         {canReview && (
           <>
-            <Button size="sm" disabled={!clip.compliancePassed || busy} onClick={() => onDecide('APPROVED')}>
-              <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Approve
+            <Button size="sm" variant="secondary" disabled={!clip.compliancePassed || busy} onClick={() => onDecide('APPROVED')}>
+              <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Approve and post
             </Button>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => onDecide('REJECTED')}>
               <XCircle className="mr-1 h-3.5 w-3.5" /> Reject

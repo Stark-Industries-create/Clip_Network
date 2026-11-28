@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Check, Loader2, Radio, Sparkles } from 'lucide-react';
+import { Check, Loader2, Radio } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StylePreview } from '@/components/styles/StylePreview';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -154,7 +154,7 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
       </div>
 
       <h3 id="setup-title" className="mt-5 flex items-center gap-2 font-display text-sm font-semibold">
-        <Sparkles className="h-4 w-4 text-primary" /> While that runs: how should {creator.displayName}&apos;s clips look?
+        While that runs: how should {creator.displayName}&apos;s clips look?
       </h3>
       <p className="mt-1 text-xs text-muted-foreground">
         Saved to {creator.displayName}. Used for this broadcast&apos;s clips that are not made yet, and for every broadcast after it.

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Link2, Loader2, Sparkles } from 'lucide-react';
+import { Link2, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
@@ -90,6 +90,12 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
       const created = await apiRequest<SetupCreator>('/api/v1/creators', {
         method: 'POST', token, body: { handle: parsed.handle, displayName: parsed.handle, platform: parsed.platform, channelUrl: parsed.channelUrl },
       });
+      // Already in the workspace: say so and carry on, the channel is being watched either way.
+      if (created.status === 409 && created.json.data) {
+        notify(`${created.json.data.displayName} is already being watched.`, 'info');
+        setLink('');
+        return;
+      }
       if (!created.ok || !created.json.data) {
         throw new Error(typeof created.json.error === 'string' ? created.json.error : 'Could not add this channel. Check the link and try again.');
       }
@@ -113,7 +119,7 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
   return (
     <section aria-labelledby="quick-start-title" className="rounded-xl border border-border bg-card p-5">
       <h2 id="quick-start-title" className="flex items-center gap-2 font-display text-base font-semibold">
-        <Sparkles className="h-4 w-4 text-primary" /> Clip a creator
+        Clip a creator
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">Paste a channel link. Its newest broadcast is clipped right away, and every new broadcast after it, automatically.</p>
       <form onSubmit={(e) => void start(e)} className="mt-3 flex flex-col gap-2 sm:flex-row">

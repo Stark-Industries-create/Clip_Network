@@ -39,6 +39,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PipelineIndicator } from '@/components/PipelineStatus';
 import { NotificationBell } from '@/components/NotificationBell';
+import { humanize } from '@/lib/humanize';
 import { useAuth } from '@/components/providers/AuthProvider';
 
 interface AppShellProps {
@@ -123,9 +124,10 @@ export function AppShell({
     {
       label: 'Post',
       items: [
-        { href: '/approvals', label: 'Approvals', icon: CheckSquare },
+        { href: '/approvals', label: 'Approval queue', icon: CheckSquare },
         { href: '/calendar', label: 'Calendar', icon: CalendarDays },
         { href: '/social-accounts', label: 'Social accounts', icon: Link2 },
+        { href: '/routes', label: 'Posting rules', icon: GitBranch },
         { href: '/analytics', label: 'Analytics', icon: BarChart3 },
       ],
     },
@@ -142,7 +144,6 @@ export function AppShell({
       items: [
         { href: '/clips/new/manual', label: 'Cut a clip by hand', icon: Plus },
         { href: '/publishing', label: 'Publishing queue', icon: Send },
-        { href: '/routes', label: 'Posting rules', icon: GitBranch },
         { href: '/campaigns', label: 'Campaigns', icon: ShieldCheck },
         { href: '/settings/clips', label: 'Clip choice', icon: SlidersHorizontal },
         { href: '/activity', label: 'Clip history', icon: Activity },
@@ -188,8 +189,8 @@ export function AppShell({
           <div className="rounded-md border border-border bg-background/70 p-2.5 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="truncate text-xs font-medium">{workspace.name}</span>
-              <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-mono">
-                {workspace.planTier}
+              <Badge variant="outline" className="px-1.5 py-0 text-[11px]">
+                {humanize(workspace.planTier)}
               </Badge>
             </div>
             <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono tabular-nums">
@@ -197,14 +198,14 @@ export function AppShell({
               <span>{pct}%</span>
             </div>
             <div className="h-1 w-full overflow-hidden rounded-full bg-secondary">
-              <div className="h-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+              <div className={`h-full transition-all ${pct >= 100 ? 'bg-destructive' : pct >= 80 ? 'bg-warning' : 'bg-primary'}`} style={{ width: `${pct}%` }} />
             </div>
             {pct >= 80 && workspace.planTier !== 'ENTERPRISE' && (
               <Link
                 href="/settings/billing"
-                className="block pt-1 text-[11px] font-medium text-primary hover:underline"
+                className="block pt-1 text-[11px] font-medium text-warning hover:underline"
               >
-                Approaching limit — Upgrade plan →
+                {Math.max(0, workspace.monthlyClipLimit - workspace.clipsUsedThisPeriod)} clips left this month · Upgrade
               </Link>
             )}
           </div>
@@ -259,10 +260,11 @@ export function AppShell({
           <div className="min-w-0">
             <div className="truncate text-xs font-medium">{user.name}</div>
             <div className="truncate text-[11px] text-muted-foreground">
-              {user.email} • {workspaceRole}
+              {user.email} · {humanize(workspaceRole)}
             </div>
           </div>
-          <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={toggleTheme}>
+          <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
             {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </Button>
         </div>
@@ -275,7 +277,7 @@ export function AppShell({
             router.push('/login');
           }}
         >
-          <LogOut className="mr-2 h-3.5 w-3.5" /> Sign Out
+          <LogOut className="mr-2 h-3.5 w-3.5" /> Log out
         </Button>
       </div>
     </div>

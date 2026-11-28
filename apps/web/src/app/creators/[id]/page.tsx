@@ -225,7 +225,7 @@ export default function CreatorDetailPage() {
               <Input value={topics} onChange={(e) => setTopics(e.target.value)} />
             </div>
             <div className="space-y-1">
-              <Label>Banned Keywords</Label>
+              <Label>Banned words</Label>
               <Input value={banned} onChange={(e) => setBanned(e.target.value)} />
             </div>
             <div className="flex items-center justify-between pt-1">
@@ -243,7 +243,7 @@ export default function CreatorDetailPage() {
             <div className="rounded-lg border border-border bg-card p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-sm font-semibold">Where clips are posted ({creator.routes.length})</h2>
-                <Link href="/routes" className="text-xs text-primary hover:underline">Manage routing rules</Link>
+                <Link href="/routes" className="text-xs text-primary hover:underline">Manage posting rules</Link>
               </div>
               {creator.routes.length === 0 ? (
                 <p className="text-xs text-muted-foreground">This creator's clips are not set to post to any account yet.</p>

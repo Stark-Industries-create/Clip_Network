@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { ExternalLink, RotateCcw, Send } from 'lucide-react';
 import { PlatformIcon } from '@/components/ui/profile-photo';
 import { Button } from '@/components/ui/button';
@@ -80,7 +81,7 @@ export default function PublishingQueuePage() {
 
   return (
     <AppShell
-      title="Publishing Queue"
+      title="Publishing queue"
       subtitle="Every post to your connected accounts, with its status. Failed posts can be retried."
       breadcrumb="OPERATIONS / PUBLISHING"
       actions={<AutopilotButton />}
@@ -147,7 +148,11 @@ export default function PublishingQueuePage() {
                     ) : p.status === 'SUBMITTED' ? 'Processing on the platform' : '—'}
                   </td>
                   <td className="p-3.5 text-right">
-                    {p.status === 'AWAITING_APPROVAL' && (!p.clipJob?.executionStatus || p.clipJob.executionStatus === 'COMPLETED') && (
+                    {p.status === 'AWAITING_APPROVAL' && p.clipJob?.approvalStatus !== undefined && p.clipJob.approvalStatus !== 'APPROVED' && (
+                      <Button size="sm" variant="outline" asChild><Link href="/approvals">Approve first</Link></Button>
+                    )}
+                    {p.status === 'AWAITING_APPROVAL' && (p.clipJob?.approvalStatus === undefined || p.clipJob.approvalStatus === 'APPROVED')
+                      && (!p.clipJob?.executionStatus || p.clipJob.executionStatus === 'COMPLETED') && (
                       <Button size="sm" disabled={publishingId !== null} onClick={() => publishNow(p.id, p.platform === 'TIKTOK' && p.executionMode === 'LIVE_OAUTH')}>
                         <Send className="mr-1.5 h-3 w-3" /> {p.platform === 'TIKTOK' && p.executionMode === 'LIVE_OAUTH' ? 'Send to TikTok inbox' : 'Publish'}
                       </Button>

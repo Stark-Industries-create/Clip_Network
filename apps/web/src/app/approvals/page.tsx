@@ -40,6 +40,8 @@ function ApprovalsQueue() {
   const [destinations, setDestinations] = useState<Record<string, ClipDestinations>>({});
   const [speed, setSpeed] = useState<Speed | null>(null);
   const [clips, setClips] = useState<ClipJob[]>([]);
+  // Whether the workspace has made any clip yet: "All caught up" only means something once it has.
+  const [anyClips, setAnyClips] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [confirmBulkReject, setConfirmBulkReject] = useState(false);
@@ -54,6 +56,7 @@ function ApprovalsQueue() {
       const waiting = res.json.data.filter((c) => c.executionStatus === 'COMPLETED' && ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(c.approvalStatus)
         && (!recording || c.sourceVideo?.id === recording));
       setClips(waiting);
+      setAnyClips(res.json.data.length > 0);
       // Where each clip can post, checked the way the publishing step will (50 at a time).
       const found: Record<string, ClipDestinations> = {};
       for (let i = 0; i < waiting.length; i += 50) {
@@ -80,13 +83,15 @@ function ApprovalsQueue() {
   async function decide(id: string, decision: 'APPROVED' | 'REJECTED') {
     if (!token || deciding) return;
     setDeciding(id);
-    const res = await apiRequest(`/api/v1/clips/${id}/decision`, {
+    const res = await apiRequest<{ publishedPosts?: unknown[] }>(`/api/v1/clips/${id}/decision`, {
       method: 'POST',
       token,
       body: { decision },
     });
     if (res.ok) {
-      notify(`Clip ${decision === 'APPROVED' ? 'approved' : 'rejected'}.`, 'success');
+      const posts = res.json.data?.publishedPosts?.length ?? 0;
+      notify(decision === 'REJECTED' ? 'Clip rejected.'
+        : posts ? `Approved. Posting to ${posts} ${posts === 1 ? 'account' : 'accounts'}.` : 'Approved. Add a posting rule to send it to your accounts.', 'success');
     } else {
       // e.g. someone else already decided on this clip; reload so the list matches reality.
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save your decision. Try again.', 'error');
@@ -129,7 +134,7 @@ function ApprovalsQueue() {
 
   return (
     <AppShell
-      title="Approval Queue"
+      title="Approval queue"
       subtitle="Check each clip before it is posted to your accounts."
       breadcrumb="OPERATIONS / APPROVAL QUEUE"
       actions={<AutopilotButton />}
@@ -151,8 +156,18 @@ function ApprovalsQueue() {
         <p role="status" className="text-sm text-muted-foreground">Loading clips waiting for approval…</p>
       ) : loadState === 'ready' && (
         <div className="rounded-lg border border-dashed border-border p-12 text-center space-y-2">
-          <p className="text-sm font-medium">All caught up</p>
-          <p className="text-xs text-muted-foreground">No clips are waiting for your approval.</p>
+          {anyClips ? (
+            <>
+              <p className="text-sm font-medium">All caught up</p>
+              <p className="text-xs text-muted-foreground">No clips are waiting for your approval.</p>
+            </>
+          ) : (
+            <>
+              <p className="text-sm font-medium">No clips yet</p>
+              <p className="text-xs text-muted-foreground">Clips appear here as soon as the first ones from your creators&apos; broadcasts are made.</p>
+              <Button size="sm" variant="secondary" asChild><Link href="/livestreams">See broadcasts</Link></Button>
+            </>
+          )}
         </div>
       ) : (
         <div className="divide-y divide-border rounded-lg border border-border bg-card">

@@ -9,7 +9,7 @@ export default function SupportPage() {
   const { token, notify } = useAuth();
   return (
     <AppShell
-      title="Support & Help"
+      title="Support"
       subtitle="Send us a question or report a problem. We reply by email."
       breadcrumb="WORKSPACE / SUPPORT"
     >

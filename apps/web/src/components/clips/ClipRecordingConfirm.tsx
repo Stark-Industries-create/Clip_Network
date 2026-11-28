@@ -53,7 +53,7 @@ export function ClipRecordingConfirm({ videoId, creatorId, onDone, onCancel, cla
     const res = await apiRequest(`/api/v1/monitor/videos/${encodeURIComponent(videoId)}/clip`, { method: 'POST', token });
     setQueueing(false);
     if (res.ok) {
-      notify('Queued. Its first clips appear in the Approval Queue as soon as they are ready.', 'success');
+      notify('Queued. Its first clips appear in the Approval queue as soon as they are ready.', 'success');
       await onDone();
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not queue this recording. Try again.', 'error');

@@ -87,7 +87,7 @@ describe('Error monitoring', () => {
     capture();
     const res = await app.inject({ method: 'GET', url: '/api/v1/test-crash/abc?token=secret', headers: { 'x-workspace-id': 'ws-1' } });
     expect(res.statusCode).toBe(500);
-    expect(res.json().error).toBe('An unexpected internal error occurred. Please retry or contact support.');
+    expect(res.json().error).toBe('Something went wrong on our side. Try again, or contact support if it keeps happening.');
     await settle();
     expect(sent).toHaveLength(1);
     expect(sent[0]!.url).toBe('https://errors.example.com/api/42/envelope/');

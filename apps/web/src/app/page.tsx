@@ -36,17 +36,17 @@ const WORKFLOW_STEPS = [
   {
     num: '03',
     title: 'Generate clips',
-    desc: 'We cut the best moments into vertical 9:16 clips with captions that follow the speech and sound effects on every cut.',
+    desc: 'We cut the best moments into short clips with captions that follow the speech and sound effects on every cut. Vertical by default; square, 4:5 and wide from the editor.',
   },
   {
     num: '04',
     title: 'Review and approve',
-    desc: 'Watch each clip, check its brand-safety score, and fix captions in the Review Studio before anything goes out.',
+    desc: 'Watch each clip, check its brand-check score, and fix captions or trim it in the editor before anything goes out.',
   },
   {
     num: '05',
-    title: 'Distribute everywhere',
-    desc: 'Approved clips post to your Instagram, TikTok, YouTube Shorts, and X accounts, once each, with no duplicates.',
+    title: 'Post to your accounts',
+    desc: 'Approved clips post to your TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X accounts, once each, with no duplicates.',
   },
 ];
 
@@ -57,22 +57,22 @@ const FAQS = [
   },
   {
     q: 'Which creator platforms are supported?',
-    a: 'We clip streams and videos from Twitch, YouTube, and Kick. Clips can post to Instagram Reels, TikTok, YouTube Shorts, and X.',
+    a: 'We clip streams and videos from Twitch, YouTube, and Kick. Clips can post to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X.',
   },
   {
     q: 'How are clips generated?',
-    a: 'We transcribe the stream, find the moments worth sharing, and turn them into vertical clips. Captions follow every word in one of four styles, and sound effects land on the cuts. You can follow each clip’s progress from your dashboard.',
+    a: 'We transcribe the stream, find the moments worth sharing, and turn them into vertical clips. Captions follow every word in one of 10 editing styles, and sound effects land on the cuts. You can follow each clip’s progress from your dashboard.',
   },
   {
     q: 'Can I review clips before publishing?',
-    a: 'Yes. Every social account requires approval by default. Clips wait in your approval queue until someone on your team approves them.',
+    a: 'Yes. By default every clip waits in your Approval queue until someone on your team approves it. If you turn on Autopilot, clips that pass your checks are approved for you, at once or after a wait you choose; clips flagged for a problem always wait for a person.',
   },
   {
     q: 'Does automatic publishing require connected social accounts?',
-    a: 'Yes. Auto-posting is off until you turn it on for a specific account, and it only posts clips that pass your brand-safety checks. You connect each account by signing in on the platform itself, and you can disconnect it at any time.',
+    a: 'Yes. Autopilot is off until you turn it on, and it only posts clips that pass your brand checks. You connect each account by signing in on the platform itself, and you can disconnect it at any time.',
   },
   {
-    q: 'How do brand-safety checks work?',
+    q: 'How do brand checks work?',
     a: 'Every clip is checked against your required campaign topics, banned words, clickbait patterns, and no-logo rule. Clips that fail are held back and never posted.',
   },
   {
@@ -133,47 +133,22 @@ export default function LandingPage() {
           <div className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6 lg:py-24">
             <div className="grid gap-12 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-6 space-y-6">
-                <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs text-muted-foreground">
-                  <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                  <span>Stream clipping and posting for creators and agencies</span>
-                </div>
-
                 <h1 className="font-display text-4xl font-semibold tracking-tight sm:text-5xl lg:text-[54px] leading-[1.05]">
-                  One stream. Infinite shorts. Zero distribution chaos.
+                  Turn every stream into short clips, and post the ones you approve.
                 </h1>
 
                 <p className="max-w-xl text-base leading-relaxed text-muted-foreground">
-                  Turn streams into captioned short clips that follow your campaign rules, then post
-                  the ones you approve to every major social platform from one place.
-                </p>
+                  Paste a Twitch, YouTube or Kick channel. We find the best moments, caption them word by word,
+                  check them against your rules and post them to TikTok, YouTube Shorts, Instagram Reels, Facebook
+                  Reels and X.</p>
 
                 <HomePasteBox />
 
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <Button size="lg" className="h-11 px-6 font-medium" asChild>
-                    <Link href="/register">
-                      Start Clipping Free <ArrowRight className="ml-2 h-4 w-4" />
-                    </Link>
-                  </Button>
-                  <Button size="lg" variant="outline" className="h-11 px-6" asChild>
-                    <Link href="/product">Explore the Platform</Link>
-                  </Button>
-                </div>
-
-                <div className="grid grid-cols-3 gap-4 border-t border-border pt-6 text-xs">
-                  <div>
-                    <div className="font-mono font-semibold text-foreground">10 Styles</div>
-                    <div className="text-muted-foreground mt-0.5">Captions timed to every word</div>
-                  </div>
-                  <div>
-                    <div className="font-mono font-semibold text-foreground">Sound design</div>
-                    <div className="text-muted-foreground mt-0.5">Placed between the words</div>
-                  </div>
-                  <div>
-                    <div className="font-mono font-semibold text-foreground">You approve</div>
-                    <div className="text-muted-foreground mt-0.5">Nothing posts without a yes</div>
-                  </div>
-                </div>
+                <p className="text-sm text-muted-foreground">
+                  Free for 10 clips a month, no card needed.{' '}
+                  <Link href="/register" className="text-foreground underline-offset-4 hover:underline">Create a free workspace</Link>
+                  {' '}or <Link href="/product" className="text-foreground underline-offset-4 hover:underline">see how it works</Link>.
+                </p>
               </div>
 
               {/* A real clip made by Clip Network */}
@@ -208,7 +183,7 @@ export default function LandingPage() {
                   Post clips to
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {['Instagram Reels', 'TikTok', 'YouTube Shorts', 'X'].map((p) => (
+                  {['TikTok', 'YouTube Shorts', 'Instagram Reels', 'Facebook Reels', 'X'].map((p) => (
                     <span
                       key={p}
                       className="rounded border border-border bg-background px-3 py-1.5 text-xs font-medium"
@@ -242,7 +217,7 @@ export default function LandingPage() {
           <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6 space-y-12">
             <div className="max-w-2xl space-y-3">
               <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-                Why Clip Network Exists
+                Why Clip Network exists
               </div>
               <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
                 Clipping is easy. Posting everywhere is not.
@@ -343,16 +318,11 @@ export default function LandingPage() {
                     Captions that keep up with the speaker.
                   </h3>
                   <p className="text-sm text-muted-foreground max-w-xl">
-                    Choose from <span className="font-medium text-foreground">High energy</span>,{' '}
-                    <span className="font-medium text-foreground">Bold creator</span>,{' '}
-                    <span className="font-medium text-foreground">Clean minimal</span>, and{' '}
-                    <span className="font-medium text-foreground">Podcast</span> caption styles, with
-                    a facecam split or a centered vertical layout.
+                    Pick one of 10 editing styles per creator, such as <span className="font-medium text-foreground">High energy</span>,{' '}
+                    <span className="font-medium text-foreground">Clean minimal</span> or{' '}
+                    <span className="font-medium text-foreground">Podcast premium</span>, with speaker framing, a facecam
+                    split, picture-in-picture or two speakers stacked.
                   </p>
-                </div>
-                <div className="rounded border border-border bg-background p-4 font-mono text-[11px] text-muted-foreground space-y-1">
-                  <div>We are live on the GTA 6 marathon</div>
-                  <div>tonight and chat is going wild!</div>
                 </div>
               </div>
 
@@ -420,7 +390,7 @@ export default function LandingPage() {
                   <span>Brand Safety</span>
                 </div>
                 <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
-                  Automation without losing control.
+                  Nothing posts until it passes your checks.
                 </h2>
                 <p className="text-sm leading-relaxed text-muted-foreground">
                   Brand campaigns and creator networks can’t afford a bad upload. Clip Network
@@ -448,14 +418,14 @@ export default function LandingPage() {
                 <div className="space-y-3 text-xs">
                   <div className="flex items-center justify-between rounded border border-border p-3">
                     <span className="font-mono">1. Brand-safety check</span>
-                    <Badge variant="outline">Score 70+ and no rule broken</Badge>
+                    <Badge variant="outline">Score at or above your minimum (75 by default), no rule broken</Badge>
                   </div>
                   <div className="flex items-center justify-between rounded border border-border p-3">
                     <span className="font-mono">2. Approval queue</span>
                     <Badge variant="secondary">Waiting for approval (default)</Badge>
                   </div>
                   <div className="flex items-center justify-between rounded border border-primary/60 bg-primary/5 p-3">
-                    <span className="font-mono">3. You approve (or auto-post is on)</span>
+                    <span className="font-mono">3. You approve (or Autopilot does)</span>
                     <Badge>Approved → Ready to post</Badge>
                   </div>
                 </div>
@@ -468,7 +438,7 @@ export default function LandingPage() {
         <section className="border-b border-border">
           <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6 space-y-10">
             <h2 className="font-display text-3xl font-semibold tracking-tight">
-              Built for every layer of the clipping economy.
+              Who uses Clip Network
             </h2>
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
               {[
@@ -507,7 +477,7 @@ export default function LandingPage() {
                   Pricing
                 </div>
                 <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
-                  Simple monthly plans. No surprises.
+                  Start free. Pay monthly when you need more clips.
                 </h2>
               </div>
               <Button variant="outline" asChild>

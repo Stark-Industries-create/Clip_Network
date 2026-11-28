@@ -8,7 +8,7 @@ const spaceGrotesk = Space_Grotesk({ subsets: ['latin'], variable: '--font-displ
 const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono' });
 
 export const metadata: Metadata = {
-  title: 'Clip Network — Turn streams into clips and post them everywhere',
+  title: 'Clip Network — Turn streams into short clips and post them',
   description:
     'Turn Twitch, YouTube, and Kick streams into captioned short clips with sound effects, then post the ones you approve to every major social platform from one place.',
 

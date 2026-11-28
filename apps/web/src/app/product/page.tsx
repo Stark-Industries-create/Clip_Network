@@ -33,7 +33,7 @@ const PIPELINE_STAGES = [
     name: 'Captions timed to every word',
     tech: 'Sound effects on every cut',
     detail:
-      'Captions pop up in time with each spoken word, in one of four creator-ready styles. Sound effects such as whooshes, pops, risers and booms are added on cuts to keep viewers watching.',
+      'Captions pop up in time with each spoken word, in one of 10 editing styles. Sound effects such as whooshes, pops, risers and booms are added on cuts to keep viewers watching.',
   },
   {
     step: '05',
@@ -47,7 +47,7 @@ const PIPELINE_STAGES = [
     name: 'Approval before posting',
     tech: 'A person signs off on every clip',
     detail:
-      'Clips wait in your Approval Queue until someone on your team checks the captions and the brand-check result, then approves or rejects them.',
+      'Clips wait in your Approval queue until someone on your team checks the captions and the brand-check result, then approves or rejects them.',
   },
   {
     step: '07',

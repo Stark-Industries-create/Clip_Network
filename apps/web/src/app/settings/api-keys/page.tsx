@@ -64,7 +64,7 @@ export default function ApiKeysPage() {
 
   return (
     <AppShell
-      title="API Keys"
+      title="API keys"
       subtitle="For developers: let your own tools and scripts use Clip Network with an X-Api-Key header."
       breadcrumb="SETTINGS / API KEYS"
     >

@@ -104,7 +104,7 @@ export default function SourcesPage() {
 
   const [detected, setDetected] = useState('');
   return (
-    <AppShell title="Generate from Replay" subtitle="Upload a stream replay and its transcript, and we'll make clips from it." breadcrumb="OPERATIONS / REPLAYS">
+    <AppShell title="Upload a recording" subtitle="Upload a stream replay and its transcript, and we'll make clips from it." breadcrumb="OPERATIONS / REPLAYS">
       <form onSubmit={generate} className="grid max-w-2xl gap-4 rounded-lg border bg-card p-5">
         <label>Detected replay
           <select name="sourceId" value={detected} onChange={(event) => setDetected(event.target.value)} className="block w-full rounded border bg-background p-2">

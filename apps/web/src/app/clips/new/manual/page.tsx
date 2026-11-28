@@ -72,7 +72,7 @@ export default function NewClipPage() {
     setBusy(false);
     if (res.ok && res.json.data) {
       await refreshSession();
-      notify('Clip created. Opening Review Studio.', 'success');
+      notify('Clip created. Opening it now.', 'success');
       router.push(`/clips/${res.json.data.clip.id}`);
     } else if (res.status === 402) {
       notify("You've used all your clips for this month. Upgrade your plan to make more.", 'error');
@@ -84,7 +84,7 @@ export default function NewClipPage() {
 
   return (
     <AppShell
-      title="Cut a Clip by Hand"
+      title="Cut a clip by hand"
       subtitle="Pick a moment; we add captions and sound effects and check your brand rules."
       breadcrumb="OPERATIONS / NEW CLIP / BY HAND"
     >
@@ -95,26 +95,26 @@ export default function NewClipPage() {
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label>Source Creator</Label>
+              <Label>Creator</Label>
               <select
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={creatorId}
                 onChange={(e) => setCreatorId(e.target.value)}
               >
-                {creators.length === 0 && <option value="">No creators tagged yet</option>}
+                {creators.length === 0 && <option value="">No creators added yet</option>}
                 {creators.map((c) => (
                   <option key={c.id} value={c.id}>{c.displayName} (@{c.handle} • {humanize(c.platform)})</option>
                 ))}
               </select>
             </div>
             <div className="space-y-1">
-              <Label>Stream / VOD URL</Label>
+              <Label>Video link</Label>
               <Input required type="url" placeholder="https://www.youtube.com/watch?v=…" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} />
             </div>
           </div>
 
           <div className="space-y-1">
-            <Label>Clip Hook / Title</Label>
+            <Label>Title</Label>
             <Input required placeholder="What happens in this moment" value={title} onChange={(e) => setTitle(e.target.value)} />
           </div>
 
@@ -143,7 +143,7 @@ export default function NewClipPage() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label>Caption Style Preset</Label>
+              <Label>Caption style</Label>
               <select
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs font-mono"
                 value={captionStyle}
@@ -153,7 +153,7 @@ export default function NewClipPage() {
               </select>
             </div>
             <div className="space-y-1">
-              <Label>Vertical Framing Layout</Label>
+              <Label>Layout</Label>
               <select
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs font-mono"
                 value={layout}
@@ -190,7 +190,7 @@ export default function NewClipPage() {
               <span className="font-mono">{selectedCreator?.requiredTopics.join(', ') || 'Any'}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Quota Impact</span>
+              <span className="text-muted-foreground">Uses from your plan</span>
               <span className="font-mono">
                 +1 clip ({(workspace?.clipsUsedThisPeriod ?? 0) + 1}/{workspace?.monthlyClipLimit ?? 10})
               </span>
@@ -198,7 +198,7 @@ export default function NewClipPage() {
           </div>
           {creators.length === 0 && (
             <Button variant="outline" size="sm" className="w-full" asChild>
-              <Link href="/creators">Tag Your First Creator →</Link>
+              <Link href="/creators">Add your first creator</Link>
             </Button>
           )}
         </div>

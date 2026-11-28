@@ -46,6 +46,10 @@ import {
 } from '../../integrations/storage.js';
 import { ensureCurrentBillingPeriod, rechargeClipQuota, refundClipQuota } from '../../billing-period.js';
 import { clipEstimate } from './clip-estimate.js';
+import { linkNewCreator } from '../distribution/default-routes.js';
+
+/** Platform names as people write them, for messages. */
+const PLATFORM_NAMES: Record<string, string> = { TWITCH: 'Twitch', YOUTUBE: 'YouTube', KICK: 'Kick' };
 import { isCreatorPlatformUrl, resolveSourceConnectorWorkspace } from '../../integrations/source-connector.js';
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { campaignHashtagsForClip, evaluateClipCampaigns, syncCreatorDefaultCampaign } from '../campaign/service.js';
@@ -127,7 +131,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       return reply.status(402).send({
         success: false,
         errorCode: 'PLAN_LIMIT_REACHED',
-        error: `Your ${plan.name} plan allows up to ${plan.maxCreators} tagged creators. Upgrade to add more.`,
+        error: `Your ${plan.name} plan allows up to ${plan.maxCreators} creators. Upgrade to add more.`,
       });
     }
 
@@ -141,13 +145,13 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       });
     }
     if (!isCreatorPlatformUrl(d.platform, d.channelUrl)) {
-      return reply.status(400).send({ success: false, errorCode: 'CHANNEL_URL_PLATFORM', error: `Use a ${d.platform.toLowerCase()} channel URL for this creator.` });
+      return reply.status(400).send({ success: false, errorCode: 'CHANNEL_URL_PLATFORM', error: `Use a ${PLATFORM_NAMES[d.platform] ?? d.platform} channel link for this creator.` });
     }
     const duplicate = await prisma.creatorAccount.findFirst({
       where: { workspaceId: ctx.workspaceId, handle: d.handle.toLowerCase() }, select: { id: true },
     });
     if (duplicate) {
-      return reply.status(409).send({ success: false, errorCode: 'CREATOR_EXISTS', error: 'This creator is already tagged in your workspace.', data: duplicate });
+      return reply.status(409).send({ success: false, errorCode: 'CREATOR_EXISTS', error: 'This creator is already in your workspace.', data: duplicate });
     }
     const created = await withChannelPhoto(prisma, await prisma.creatorAccount.create({
       data: {
@@ -168,6 +172,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       },
     }));
     await syncCreatorDefaultCampaign(prisma, created);
+    // First-time setup: the first creator posts to every account already connected.
+    await linkNewCreator(prisma, ctx.workspaceId, created.id);
     await logAudit(
       'CREATOR_TAGGED',
       'CreatorAccount',
@@ -252,7 +258,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       return reply.status(400).send({ success: false, error: 'That editing style no longer exists. Pick another one.' });
     }
     if (body.channelUrl !== undefined && (!(await assertPublicUrl(body.channelUrl)).safe ||!isCreatorPlatformUrl(existing.platform, body.channelUrl))) {
-      return reply.status(400).send({ success: false, errorCode: 'CHANNEL_URL_PLATFORM', error: `Use a ${existing.platform.toLowerCase()} channel URL for this creator.` });
+      return reply.status(400).send({ success: false, errorCode: 'CHANNEL_URL_PLATFORM', error: `Use a ${PLATFORM_NAMES[existing.platform] ?? existing.platform} channel link for this creator.` });
     }
     if (body.spokenLanguage !== undefined && !SpokenLanguageSchema.safeParse(body.spokenLanguage).success) {
       return reply.status(400).send({ success: false, error: 'Use auto or a language code such as en, ne or hi.' });
@@ -626,7 +632,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
     }
     if (clip.executionStatus === 'RUNNING') {
-      return reply.status(409).send({ success: false, error: 'Wait for the current render to finish.' });
+      return reply.status(409).send({ success: false, error: 'This clip is still being made. Try again when it is ready.' });
     }
     const logs = JSON.parse(clip.executionLogsJson) as string[];
     logs.push(`[${new Date().toISOString()}] CANCELLED by user ${ctx.email}`);
@@ -647,7 +653,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       });
       return tx.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
     });
-    if (!updated) return reply.status(409).send({ success: false, error: 'A render is in progress.' });
+    if (!updated) return reply.status(409).send({ success: false, error: 'This clip is still being made. Try again when it is ready.' });
     return { success: true, data: { ...updated, executionLogs: logs } };
   });
 
@@ -926,7 +932,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
     if (clip.archivedAt) return reply.status(409).send({ success: false, error: ARCHIVED_MESSAGE });
     if (clip.executionStatus !== 'COMPLETED' || !clip.outputMp4Path) {
-      return reply.status(409).send({ success: false, error: 'Wait until the clip has finished rendering before changing it.' });
+      return reply.status(409).send({ success: false, error: 'This clip is still being made. Change it once it is ready.' });
     }
     // A chosen style is copied into the version, so editing the style later never changes this clip.
     let style: { id: string; spec: EditingStyleSpec | null } | undefined;
@@ -1280,7 +1286,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (token === undefined) return (await requireAuth(prisma, request, reply, 'ADMIN'))?.workspaceId ?? null;
     const workspaceId = typeof token === 'string' ? resolveSourceConnectorWorkspace(token) : null;
     if (!workspaceId) {
-      void reply.status(401).send({ success: false, error: 'Invalid source connector credential.' });
+      void reply.status(401).send({ success: false, error: 'This channel connection is not valid any more. Connect it again.' });
     }
     return workspaceId;
   }
@@ -1299,7 +1305,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (!creator) return reply.status(404).send({ success: false, error: 'That creator no longer exists.' });
 
     if (!isCreatorPlatformUrl(creator.platform, videoUrl)) {
-      return reply.status(400).send({ success: false, error: 'Source URL must match the tagged creator platform.' });
+      return reply.status(400).send({ success: false, error: 'This link is not from the creator\'s channel platform.' });
     }
 
     const recordingStatus = parsed.data.recordingStatus ?? 'REPLAY';
@@ -1336,7 +1342,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       },
       select: { id: true, creatorId: true },
     });
-    if (!video) return reply.status(404).send({ success: false, error: 'No pending source video found.' });
+    if (!video) return reply.status(404).send({ success: false, error: 'That recording is no longer available.' });
     const storage = getS3StorageConfig(!request.headers['x-source-connector-token']);
     if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });
     const prefix = buildSourceBundlePrefix(workspaceId, video.creatorId, video.id);
@@ -1367,7 +1373,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const video = await prisma.channelVideo.findFirst({
       where: { id: videoId, workspaceId, creator: { autoMonitorEnabled: true } },
     });
-    if (!video) return reply.status(404).send({ success: false, error: 'Monitored source not found.' });
+    if (!video) return reply.status(404).send({ success: false, error: 'That recording is no longer available.' });
     if (video.clipJobId) return { success: true, data: video };
     const storage = getS3StorageConfig();
     if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });

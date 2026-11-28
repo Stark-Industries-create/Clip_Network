@@ -82,7 +82,7 @@ export default function RegisterPage() {
         </Link>
 
         <div className="space-y-4 max-w-sm">
-          <div className="font-mono text-xs uppercase text-primary">Free plan included</div>
+          <div className="text-sm text-muted-foreground">Free plan included</div>
           <h2 className="font-display text-3xl font-semibold tracking-tight leading-tight">
             Set up your clipping workspace in 60 seconds.
           </h2>

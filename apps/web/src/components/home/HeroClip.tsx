@@ -47,7 +47,7 @@ export function HeroClip() {
 
   return (
     <figure className="mx-auto w-full max-w-[300px]">
-      <div className="relative aspect-[9/16] overflow-hidden rounded-[2rem] border-[6px] border-zinc-900 bg-black shadow-2xl shadow-primary/10 ring-1 ring-border">
+      <div className="relative aspect-[9/16] overflow-hidden rounded-xl border border-border bg-black">
         <video
           ref={video}
           className="h-full w-full object-cover"

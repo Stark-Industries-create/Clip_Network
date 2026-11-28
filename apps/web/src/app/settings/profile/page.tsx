@@ -55,7 +55,7 @@ export default function ProfileSettingsPage() {
 
   return (
     <AppShell
-      title="Personal Profile"
+      title="Profile"
       subtitle="Update your name and password."
       breadcrumb="SETTINGS / PROFILE"
     >

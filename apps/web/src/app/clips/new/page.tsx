@@ -34,7 +34,7 @@ export default function IngestCreatorsPage() {
   return (
     <AppShell
       title="New clip"
-      subtitle="Pick a tagged creator to see every recording found on their channel."
+      subtitle="Pick a creator to see every recording found on their channel."
       breadcrumb="OPERATIONS / NEW CLIP"
       actions={
         <Button size="sm" variant="outline" asChild>
@@ -52,7 +52,7 @@ export default function IngestCreatorsPage() {
         <p role="status" className="text-xs text-muted-foreground">Loading creators…</p>
       ) : creators.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-12 text-center space-y-3">
-          <p className="text-sm font-medium">No creators tagged yet</p>
+          <p className="text-sm font-medium">No creators added yet</p>
           <p className="text-xs text-muted-foreground">Tag a YouTube, Twitch or Kick channel and its recordings appear here.</p>
           <Button size="sm" asChild><Link href="/creators"><Plus className="mr-1.5 h-3.5 w-3.5" /> Tag a creator</Link></Button>
         </div>

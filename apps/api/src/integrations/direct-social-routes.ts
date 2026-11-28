@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
 import { decryptSecret, encryptSecret } from '@clip-network/shared/crypto';
 import { generateOpaqueToken, requireAuth, sha256Hex } from '../auth.js';
+import { autopilotOn, linkNewAccount } from '../engines/distribution/default-routes.js';
 import { directAuthUrl, directPlatform, encodeDirectCredential, exchangeDirectCode, getDirectConfig, isDirectProvider, type DirectAccount } from './direct-social.js';
 
 const DIRECT_PROVIDERS = ['youtube', 'tiktok', 'instagram', 'facebook', 'x'] as const;
@@ -97,15 +98,18 @@ export function registerDirectSocialRoutes(app: FastifyInstance, prisma: PrismaC
         accountName: (selected.name || handle).slice(0, 100), directAccountId: selected.credential.id,
         avatarUrl: selected.avatarUrl ?? null,
         integrationMode: 'LIVE_OAUTH', encryptedToken: encodeDirectCredential(selected.credential),
-        autoPublishApproved: false,
       };
       const select = { id: true, accountName: true, accountHandle: true, avatarUrl: true, integrationMode: true } as const;
-      if (existing) return tx.socialAccount.update({ where: { id: existing.id }, data, select });
+      // Signing in again keeps the account's own choice about posting on its own.
+      if (existing) return { account: await tx.socialAccount.update({ where: { id: existing.id }, data, select }), created: false };
       if (await tx.socialAccount.count({ where: { workspaceId: ctx.workspaceId } }) >= limit) return 'limit';
-      return tx.socialAccount.create({ data: { ...where, ...data }, select });
+      // A new account follows Autopilot: when the workspace posts on its own, so does this account.
+      return { account: await tx.socialAccount.create({ data: { ...where, ...data, autoPublishApproved: autopilotOn(workspace) }, select }), created: true };
     });
     if (saved === 'expired') return reply.code(409).send({ success: false, error: 'This connection link expired. Start connecting the account again.' });
-    if (saved === 'limit') return reply.code(402).send({ success: false, error: 'Your social account limit has been reached.' });
-    return { success: true, data: saved };
+    if (saved === 'limit') return reply.code(402).send({ success: false, error: 'You have connected as many accounts as your plan allows. Upgrade, or disconnect an account you no longer use.' });
+    // With one creator in the workspace there is only one sensible posting rule: make it.
+    const linked = saved.created ? await linkNewAccount(prisma, ctx.workspaceId, saved.account.id) : 0;
+    return { success: true, data: { ...saved.account, postingRulesAdded: linked } };
   });
 }

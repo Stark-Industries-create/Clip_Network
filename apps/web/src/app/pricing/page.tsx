@@ -45,7 +45,7 @@ export default function PricingPage() {
             Plans
           </div>
           <h1 className="font-display text-4xl sm:text-5xl font-semibold tracking-tight">
-            Simple monthly pricing. Start free, upgrade when you grow.
+            Start free. Pay monthly when you need more clips.
           </h1>
           <p className="text-sm leading-relaxed text-muted-foreground">
             Every workspace starts on Free with 10 clips a month. Upgrade any time for more clips,
@@ -168,7 +168,7 @@ export default function PricingPage() {
         <div className="rounded-lg border border-border bg-card p-5 flex flex-wrap items-start gap-3 text-xs text-muted-foreground">
           <ShieldCheck className="h-4 w-4 text-primary shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <div className="font-medium text-foreground">Billing Transparency</div>
+            <div className="font-medium text-foreground">How billing works</div>
             <p>
               Monthly billing, paid securely through Stripe. Your plan changes only after Stripe
               confirms the payment, and you can cancel any time from Billing.

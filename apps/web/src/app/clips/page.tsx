@@ -65,7 +65,7 @@ function ClipLibrary() {
 
   return (
     <AppShell
-      title="Clip Library"
+      title="Clips"
       subtitle="Browse your clips and open one to review it."
       breadcrumb="OPERATIONS / CLIP LIBRARY"
       actions={

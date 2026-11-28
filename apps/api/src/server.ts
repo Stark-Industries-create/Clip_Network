@@ -129,7 +129,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       return reply.status(500).send({
         success: false,
         errorCode: 'INTERNAL_SERVER_ERROR',
-        error: 'An unexpected internal error occurred. Please retry or contact support.',
+        error: 'Something went wrong on our side. Try again, or contact support if it keeps happening.',
       });
     }
     // Non-500 errors that reach here come from Fastify itself (FST_ERR_* body, content-type, size

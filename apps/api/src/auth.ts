@@ -270,7 +270,7 @@ export async function requireAuth(
       void reply.status(403).send({
         success: false,
         errorCode: 'API_KEY_ROLE_LIMIT',
-        error: `API keys act with at most MEMBER access. This action needs ${minRole}; sign in to do it.`,
+        error: 'API keys can only do what a Member can. Sign in as an Owner or Admin to do this.',
       });
       return null;
     }

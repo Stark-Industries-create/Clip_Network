@@ -182,7 +182,7 @@ export default function CreatorsPage() {
               <Input id="creator-required-topics" value={requiredTopics} onChange={(e) => setRequiredTopics(e.target.value)} />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="creator-banned-keywords">Banned Keywords (comma-separated)</Label>
+              <Label htmlFor="creator-banned-keywords">Banned words (comma-separated)</Label>
               <Input id="creator-banned-keywords" value={bannedKeywords} onChange={(e) => setBannedKeywords(e.target.value)} />
             </div>
             <div className="space-y-1">
@@ -259,7 +259,7 @@ export default function CreatorsPage() {
                   <th className="p-3.5">Creator</th>
                   <th className="p-3.5">Platform</th>
                   <th className="p-3.5">Required Topics</th>
-                  <th className="p-3.5">Banned Keywords</th>
+                  <th className="p-3.5">Banned words</th>
                   <th className="p-3.5">Defaults</th>
                   <th className="p-3.5">Auto clipping</th>
                   <th className="p-3.5 text-right">Details</th>
