@@ -10,6 +10,8 @@ import { cachedCutJson, editorMedia } from './editor-assets.js';
 import { editorCaptions } from './editor-captions.js';
 import { readEditorFrame, requestEditorFrame } from './editor-frames.js';
 import { stickerDirectory } from './render-clip.js';
+import { colourLookupPng } from './editor-colour.js';
+import { styleForClip } from './editing-styles.js';
 
 /** A draft is the editor's whole edit document; this keeps one from growing without bound. */
 const MAX_DRAFT_BYTES = 200_000;
@@ -124,6 +126,25 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
     const dir = await stickerDirectory();
     if (!code || !STICKER_CODES.includes(code) || !dir) return reply.status(404).send({ success: false, error: 'No such sticker.' });
     return reply.header('Cache-Control', 'public, max-age=86400').type('image/png').send(await readFile(join(dir, `${code}.png`)));
+  });
+
+  // The clip's colour as a lookup table made by FFmpeg from the render's own filters, for the preview's colour layer.
+  app.get('/api/v1/clips/:id/editor/colour.png', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { id } = request.params as { id: string };
+    const clip = await prisma.clipJob.findFirst({ where: { id, workspaceId: ctx.workspaceId } });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    const creator = await prisma.creatorAccount.findUnique({ where: { id: clip.creatorId }, select: { editingStyleId: true } });
+    const look = (await styleForClip(prisma, clip, creator?.editingStyleId)).spec;
+    const lookup = look ? colourLookupPng(look.color) : null;
+    if (!lookup) return reply.status(404).send({ success: false, error: 'This clip keeps its original colour.' });
+    try {
+      return reply.header('Cache-Control', 'private, max-age=600').type('image/png').send(await lookup);
+    } catch (error) {
+      request.log.warn({ err: error }, 'Colour lookup unavailable');
+      return reply.status(503).send({ success: false, error: 'The colour preview could not be prepared.' });
+    }
   });
 
   app.put('/api/v1/clips/:id/draft', async (request, reply) => {

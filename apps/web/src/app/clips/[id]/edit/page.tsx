@@ -9,6 +9,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { CaptionLayer, type ProgressBar, type Sticker } from '@/components/editor/CaptionLayer';
 import { ExactFrame } from '@/components/editor/ExactFrame';
+import { GradedVideo, Vignette } from '@/components/editor/GradedVideo';
 
 interface Word { startSec: number; endSec: number; text: string }
 interface Cue { startSec: number; endSec: number; text: string; speaker?: string; words?: Word[] }
@@ -29,6 +30,21 @@ interface EditorData {
 interface EditorCaptions {
   ass: string; exact: boolean; notes: string[]; stickers: Sticker[];
   overlayAss: string | null; progressBar: ProgressBar | null; punchIns: { startSec: number; endSec: number }[]; zoom: number;
+  keptParts: { startSec: number; endSec: number }[] | null; blendSec: number; colour: { vignetteAngle: number | null; autoExposure: boolean } | null;
+}
+
+/**
+ * Clip time on the finished timeline when the export removes pauses (the render's `mapTime`, snapping a time
+ * inside a removed pause to the next kept part): captions, stickers, zooms, graphics and the bar are timed on it.
+ */
+function finishedTime(t: number, parts: readonly { startSec: number; endSec: number }[] | null, blendSec: number) {
+  if (!parts?.length) return t;
+  let at = 0;
+  for (const part of parts) {
+    if (t <= part.endSec) return at + Math.max(0, t - part.startSec);
+    at += part.endSec - part.startSec - blendSec;
+  }
+  return at + blendSec;
 }
 
 const clock = (sec: number) => `${Math.floor(Math.max(0, sec) / 60)}:${(Math.max(0, sec) % 60).toFixed(1).padStart(4, '0')}`;
@@ -63,6 +79,12 @@ export default function ClipEditorPage() {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
+  // Colour needs the video shared with WebGL (CORS); storage that refuses gets plain playback instead.
+  const [corsVideo, setCorsVideo] = useState(true);
+  const [colourOff, setColourOff] = useState(false);
+  const stopColour = useCallback(() => setColourOff(true), []);
+  // Parts of the clip the export keeps when it removes pauses; playback skips the rest.
+  const keptParts = useRef<{ startSec: number; endSec: number }[] | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const [frameHeight, setFrameHeight] = useState(640);
@@ -104,7 +126,14 @@ export default function ClipEditorPage() {
       const element = video.current;
       if (element) {
         const t = element.currentTime - offset;
-        if (t >= duration - 0.02 && !element.paused) element.currentTime = offset;
+        const parts = keptParts.current;
+        if (parts && !element.paused) {
+          // Jump over a removed pause to the next kept part; after the last one, back to the first.
+          if (!parts.some((p) => t >= p.startSec - 0.01 && t < p.endSec)) {
+            const next = parts.find((p) => p.startSec > t);
+            element.currentTime = offset + (next ?? parts[0]!).startSec;
+          }
+        } else if (t >= duration - 0.02 && !element.paused) element.currentTime = offset;
         setTime(Math.max(0, Math.min(duration, t)));
       }
       frameId = requestAnimationFrame(tick);
@@ -132,7 +161,14 @@ export default function ClipEditorPage() {
   const center = media ? shotCenter(data?.shots ?? [], time) : null;
   const frameWidth = (frameHeight * 9) / 16;
   const sourceWidth = (frameHeight * 16) / 9;
-  const zoom = captions?.punchIns.some((p) => time >= p.startSec && time <= p.endSec) ? captions.zoom : 1;
+  keptParts.current = captions?.keptParts ?? null;
+  const cutGaps = (captions?.keptParts ?? []).flatMap((part, i, all) => {
+    const from = i === 0 ? 0 : all[i - 1]!.endSec;
+    const gaps = part.startSec - from > 0.01 ? [{ startSec: from, endSec: part.startSec }] : [];
+    return i === all.length - 1 && duration - part.endSec > 0.01 ? [...gaps, { startSec: part.endSec, endSec: duration }] : gaps;
+  });
+  const layerTime = finishedTime(time, captions?.keptParts ?? null, captions?.blendSec ?? 0);
+  const zoom = captions?.punchIns.some((p) => layerTime >= p.startSec && layerTime <= p.endSec) ? captions.zoom : 1;
   const left = center === null ? 0 : Math.min(0, Math.max(frameWidth - sourceWidth, frameWidth / 2 - center * sourceWidth));
 
   if (state === 'loading') {
@@ -194,10 +230,14 @@ export default function ClipEditorPage() {
             {media ? (
               // The style's punch-ins zoom the framed picture from its centre, under the captions (zoompan in the render).
               <div className="absolute inset-0" style={zoom === 1 ? undefined : { transform: `scale(${zoom})` }}>
-                <video ref={video} src={media.proxyUrl} muted={muted} playsInline preload="auto"
+                <video ref={video} src={media.proxyUrl} muted={muted} playsInline preload="auto" crossOrigin={corsVideo ? 'anonymous' : undefined}
+                  onError={() => { if (corsVideo) { setCorsVideo(false); setColourOff(true); } }}
                   onLoadedMetadata={() => seek(0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
                   className={center === null ? 'absolute inset-0 h-full w-full object-contain' : 'absolute top-0 h-full max-w-none'}
                   style={center === null ? undefined : { width: sourceWidth, left }} />
+                {/* The style's colour (before the zoom, under the captions, as in the render). */}
+                {captions?.colour && !colourOff && corsVideo && <GradedVideo video={video} clipId={clip.id} token={token} onUnavailable={stopColour} />}
+                {captions?.colour?.vignetteAngle ? <Vignette angle={captions.colour.vignetteAngle} /> : null}
               </div>
             ) : fallbackUrl ? (
               <video ref={video} src={fallbackUrl} muted={muted} playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover"
@@ -206,7 +246,7 @@ export default function ClipEditorPage() {
               <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-white/70">No video for this clip yet.</p>
             )}
             {/* The fallback video is the current version, which already has its captions burnt in. */}
-            {media && captions && <CaptionLayer ass={captions.ass} overlayAss={captions.overlayAss} exact={captions.exact} time={time} cues={data.captions ?? []}
+            {media && captions && <CaptionLayer ass={captions.ass} overlayAss={captions.overlayAss} exact={captions.exact} time={layerTime} cueTime={time} cues={data.captions ?? []}
               stickers={captions.stickers} progressBar={captions.progressBar} />}
             {/* Paused: the export's own frame at this moment, made on the server. */}
             {media && <ExactFrame clipId={clip.id} token={token} time={time} playing={playing} />}
@@ -257,6 +297,11 @@ export default function ClipEditorPage() {
                 style={{ left: `${(w.startSec / duration) * 100}%`, width: `${Math.max(0.2, ((w.endSec - w.startSec) / duration) * 100)}%` }} />
             ))}
           </div>
+          {/* Pauses the export removes, shaded over the timeline. */}
+          {cutGaps.map((gap) => (
+            <span key={gap.startSec} title="Removed in the export" className="pointer-events-none absolute inset-y-0 bg-background/70 [background-image:repeating-linear-gradient(135deg,transparent_0_4px,hsl(var(--muted-foreground)/0.35)_4px_6px)]"
+              style={{ left: `${(gap.startSec / duration) * 100}%`, width: `${((gap.endSec - gap.startSec) / duration) * 100}%` }} />
+          ))}
           <span className="pointer-events-none absolute -top-1 bottom-0 w-0.5 bg-primary" style={{ left: `${(time / Math.max(0.01, duration)) * 100}%` }} aria-hidden />
         </div>
       </footer>

@@ -92,10 +92,13 @@ async function buildEditorMedia(storage: S3StorageConfig, sectionKey: string, ba
   }
 }
 
-/** A cached JSON result for this clip's own cut (its captions or its framing), when a render stored one. */
-export async function cachedCutJson<T>(storage: S3StorageConfig, clip: ClipJob, kind: 'captions' | 'framing'): Promise<T | null> {
+/**
+ * A cached JSON result for this clip's own cut (its captions, framing or kept parts), when a render stored one.
+ * `variant` narrows it to one kind of result, such as the pause plan for one transition length (`t300`).
+ */
+export async function cachedCutJson<T>(storage: S3StorageConfig, clip: ClipJob, kind: 'captions' | 'framing' | 'pauses', variant = ''): Promise<T | null> {
   if (!clip.sourceSectionUrl) return null;
-  const prefix = `${sectionCacheFolder(clip.sourceSectionUrl)}${kind}/v1-${Math.round(clip.startSec * 1000)}-${Math.round(clip.endSec * 1000)}-`;
+  const prefix = `${sectionCacheFolder(clip.sourceSectionUrl)}${kind}/v1-${Math.round(clip.startSec * 1000)}-${Math.round(clip.endSec * 1000)}-${variant}`;
   const key = (await listObjectKeys(storage, prefix)).sort().at(-1);
   if (!key) return null;
   const response = await fetch(createPresignedS3Url({ config: storage, method: 'GET', objectKey: key }), { signal: AbortSignal.timeout(10_000) });

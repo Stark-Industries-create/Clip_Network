@@ -117,14 +117,15 @@ const PROGRESS_BAR_PX = 12;
  * bar. Without WebAssembly or workers the captions become a plain line of the spoken words, labelled as an
  * approximation, and the template graphics are left out.
  */
-export function CaptionLayer({ ass, overlayAss = null, exact, time, cues, stickers = [], progressBar = null }: {
-  ass: string; overlayAss?: string | null; exact: boolean; time: number; cues: readonly Cue[];
+export function CaptionLayer({ ass, overlayAss = null, exact, time, cueTime = time, cues, stickers = [], progressBar = null }: {
+  /** `time` is on the export's (finished) timeline; `cueTime` on the timeline of `cues`, the clip's own words. */
+  ass: string; overlayAss?: string | null; exact: boolean; time: number; cueTime?: number; cues: readonly Cue[];
   stickers?: readonly Sticker[]; progressBar?: ProgressBar | null;
 }) {
   const captions = useLibassTrack(ass, time);
   const overlay = useLibassTrack(overlayAss, time);
   const mode = captions.mode;
-  const cue = mode === 'plain' ? cues.find((c) => time >= c.startSec && time < c.endSec) : undefined;
+  const cue = mode === 'plain' ? cues.find((c) => cueTime >= c.startSec && cueTime < c.endSec) : undefined;
   const label = mode === 'plain' ? 'Approximate preview'
     : mode === 'libass' && captions.fontsMissing ? 'Approximate preview: caption fonts unavailable'
       : mode === 'libass' && !exact ? 'Captions may differ from the export' : null;
@@ -134,7 +135,7 @@ export function CaptionLayer({ ass, overlayAss = null, exact, time, cues, sticke
         {cue && (
           <p className="absolute inset-x-[6%] bottom-[22%] text-center text-lg font-extrabold leading-tight text-white [text-shadow:0_0_4px_#000,0_2px_2px_#000]">
             {(cue.words?.length ? cue.words : [{ ...cue }]).map((w, i) => (
-              <span key={i} className={time >= w.startSec && time < w.endSec ? 'text-yellow-300' : undefined}>{w.text} </span>
+              <span key={i} className={cueTime >= w.startSec && cueTime < w.endSec ? 'text-yellow-300' : undefined}>{w.text} </span>
             ))}
           </p>
         )}

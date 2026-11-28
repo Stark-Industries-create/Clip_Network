@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
 import { DEFAULT_EDITING_STYLE_SPEC, type EditingStyleSpec } from '@clip-network/shared';
 import { buildEditorCaptionAss, type EditorCaptionInput } from '../engines/editing/editor-captions.js';
-import { captionAss, placeCaptionsAtSeam, placeCaptionsOutsideScene } from '../engines/editing/render-clip.js';
+import { captionAss, pauseCacheKey, placeCaptionsAtSeam, placeCaptionsOutsideScene, sectionCacheFolder } from '../engines/editing/render-clip.js';
 
 const cues: TimedSpeechCue[] = [
   { startSec: 0.4, endSec: 2.1, text: 'this is the first line', words: [
@@ -81,5 +81,11 @@ describe('Editor preview captions', () => {
     const value = input({ look: null, cues: null });
     value.clip = { ...value.clip, assScript: stored };
     expect(buildEditorCaptionAss(value)).toBe(placeCaptionsOutsideScene(stored, shots));
+  });
+
+  it('find the export pause plan where the render keeps it, per transition length', () => {
+    const clip = { sourceSectionUrl: 'https://www.twitch.tv/videos/1', startSec: 100.25, endSec: 130.5 };
+    expect(pauseCacheKey(clip, 0.3)).toBe(`${sectionCacheFolder(clip.sourceSectionUrl)}pauses/v1-100250-130500-t300.json`);
+    expect(pauseCacheKey({ ...clip, sourceSectionUrl: null }, 0)).toBeNull();
   });
 });

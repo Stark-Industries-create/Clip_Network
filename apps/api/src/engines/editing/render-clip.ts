@@ -232,6 +232,12 @@ async function downloadSection(url: string, fromSec: number, toSec: number, dire
  */
 const SECTION_CACHE_PREFIX = 'shared/sections';
 
+/** Where the kept parts of a cut (pauses removed, for a transition this long) are cached; null without a section. */
+export function pauseCacheKey(clip: Pick<ClipJob, 'sourceSectionUrl' | 'startSec' | 'endSec'>, transitionSec: number) {
+  return clip.sourceSectionUrl ? `${sectionCacheFolder(clip.sourceSectionUrl)}pauses/v1-${Math.round(clip.startSec * 1000)}-${
+    Math.round(clip.endSec * 1000)}-t${Math.round(transitionSec * 1000)}.json` : null;
+}
+
 export function sectionCacheFolder(url: string) {
   return `${SECTION_CACHE_PREFIX}/${createHash('sha256').update(url).digest('hex').slice(0, 32)}/`;
 }
@@ -656,7 +662,11 @@ export async function produceClipMedia(
   let parts: TimeRange[] = [{ startSec: 0, endSec: clip.durationSec }];
   if (look?.motion.removePauses) {
     try {
-      parts = await planPauseCuts(directory, segment, clip.durationSec, TRANSITION_SEC[transitionKind]);
+      // The same cut of the same recording has the same pauses; the editor reads this plan to skip them too.
+      const { value, cached } = await cachedResult(storage, pauseCacheKey(clip, TRANSITION_SEC[transitionKind]),
+        () => planPauseCuts(directory, segment, clip.durationSec, TRANSITION_SEC[transitionKind]));
+      if (cached) reused.push('pauses');
+      parts = value;
     } catch (error) {
       warnOnce('Pause detection', error);
       notes.push('Pauses were not removed: the audio could not be checked.');

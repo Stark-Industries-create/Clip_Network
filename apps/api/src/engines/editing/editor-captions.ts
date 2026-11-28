@@ -1,6 +1,8 @@
 import type { ClipJob, PrismaClient } from '@prisma/client';
 import {
-  alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, type PunchIn, type TimedSpeechCue,
+  alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, colorFilter, editedDuration, remapCues, remapShots, TRANSITION_SEC,
+  type PunchIn, type TimedSpeechCue,
+  type TimeRange,
 } from '@clip-network/clip-engine';
 import { CreateCreatorRequestSchema, type CaptionStyleId, type EditingStyleSpec } from '@clip-network/shared';
 import type { S3StorageConfig } from '../../integrations/storage.js';
@@ -29,6 +31,14 @@ export interface EditorCaptions {
   /** Zoom punch-ins on the picture (clip seconds), and how far each zooms (1.15 is 115 %). */
   punchIns: PunchIn[];
   zoom: number;
+  /**
+   * With pause removal: the parts of the clip the export keeps (clip seconds) and the transition overlapping each
+   * join; null when nothing is removed or not known yet. Every time above is then on the finished timeline.
+   */
+  keptParts: TimeRange[] | null;
+  blendSec: number;
+  /** The style's colour, for the preview's colour layer; null when the export does not change colour. */
+  colour: { vignetteAngle: number | null; autoExposure: boolean } | null;
 }
 
 /** Everything the caption file depends on, as the render would see it. Pure, so it can be checked in tests. */
@@ -41,14 +51,16 @@ export interface EditorCaptionInput {
   cues: readonly TimedSpeechCue[] | null;
   cropped: boolean;
   facecam: boolean;
-  /** The framing script's cached answer, when framing ran for this clip. */
+  /** The framing script's cached answer, when framing ran for this clip (on the same timeline as `cues`). */
   framing: { shots: { start: number; end: number }[]; faces: number[] } | null;
+  /** Length of the finished clip when pauses are removed (the timeline `cues` are on); the cut's length otherwise. */
+  finishedSec?: number;
 }
 
 /**
  * The captions `produceClipMedia` burns into this clip: the same scene (style, layout, speaker framing) and
- * the same functions (`clipCaptionAss`, `placeClipCaptions`). Pause removal is not applied: the editor plays
- * the uncut clip, so its captions stay on the uncut timeline.
+ * the same functions (`clipCaptionAss`, `placeClipCaptions`). With pauses removed, the cues and shots given are
+ * already on the finished timeline, as in the render.
  */
 export function buildEditorCaptionAss(input: EditorCaptionInput): string {
   const { clip, framing } = input;
@@ -62,7 +74,7 @@ export function buildEditorCaptionAss(input: EditorCaptionInput): string {
     speakerShots: framing && !(twoSpeaker && speakerFaces.length === 2) ? framing.shots : [],
   };
   if (input.cues) return clipCaptionAss(input.cues, scene);
-  const durationSec = Math.round((clip.endSec - clip.startSec) * 1000) / 1000;
+  const durationSec = input.finishedSec ?? Math.round((clip.endSec - clip.startSec) * 1000) / 1000;
   return input.look
     ? clipCaptionAss(alignTranscriptToSpeechWindows(clip.transcript, [{ startSec: 0, endSec: durationSec }]), scene)
     : placeClipCaptions(clip.assScript, scene);
@@ -115,12 +127,33 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   }
   const emojiDir = look?.captions.enabled && look.captions.emoji ? await stickerDirectory() : null;
   const stickers = emojiDir !== null;
-  if (look?.motion.removePauses) notes.push('Pauses are removed in the export; the preview plays the clip without cuts.');
-  const ass = buildEditorCaptionAss({ clip, look, keywords, stickers, cues, cropped: cropBox !== null, facecam, framing });
+  // The export's pause plan, cached by its last render: the preview skips the same parts.
+  let keptParts: TimeRange[] | null = null;
+  const transitionSec = TRANSITION_SEC[look?.motion.transition ?? 'CUT'];
+  if (look?.motion.removePauses) {
+    keptParts = storage ? await cachedCutJson<TimeRange[]>(storage, clip, 'pauses', `t${Math.round(transitionSec * 1000)}`) : null;
+    notes.push(keptParts
+      ? 'Pauses the export removes are skipped while playing; the joins between parts show in paused frames.'
+      : 'Pauses are found while exporting, so the preview still plays them; paused frames show the export.');
+  }
+  const colour = look ? previewColour(look) : null;
+  if (colour) {
+    notes.push(colour.autoExposure
+      ? 'Colour is close while playing (the automatic exposure is left out); paused frames are exact.'
+      : 'Colour is close while playing; paused frames are exact.');
+  }
+  // With pauses removed, the render times everything on the finished timeline: words and shots are moved onto it.
+  const parts = keptParts && keptParts.length > 1 ? keptParts : null;
+  const blendSec = parts ? transitionSec : 0;
+  const durationSec = parts ? editedDuration(parts, blendSec) : Math.round((clip.endSec - clip.startSec) * 1000) / 1000;
+  const timedCues = cues && parts ? remapCues(cues, parts, blendSec) : cues;
+  const timedFraming = framing && parts ? { ...framing, shots: remapShots(framing.shots, parts, blendSec) } : framing;
+  const ass = buildEditorCaptionAss({
+    clip, look, keywords, stickers, cues: timedCues, cropped: cropBox !== null, facecam, framing: timedFraming, finishedSec: durationSec,
+  });
   // Stickers, zooms, template graphics and the progress bar come from the same sentences and functions as the
-  // render (on the uncut clip); a missing sticker image is left out there too.
-  const durationSec = Math.round((clip.endSec - clip.startSec) * 1000) / 1000;
-  const sentences = cues ?? spreadSentences(clip.transcript, durationSec);
+  // render; a missing sticker image is left out there too.
+  const sentences = timedCues ?? spreadSentences(clip.transcript, durationSec);
   const placed = emojiDir && look ? await Promise.all(
     placeStickers(sentences, durationSec, look.captions.position)
       .map(async (sticker) => (await access(join(emojiDir, `${sticker.code}.png`)).then(() => true, () => false) ? sticker : null)),
@@ -133,5 +166,29 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
       ? { position: look.templates.progressBar, color: look.captions.highlightColor, durationSec } : null,
     punchIns: look ? choosePunchIns(sentences, durationSec, look.motion, keywords) : [],
     zoom: look ? look.motion.punchInZoomPct / 100 : 1,
+    keptParts: parts,
+    blendSec,
+    colour,
   };
+}
+
+/**
+ * The style's colour filter split for the preview: the parts that change each pixel on its own (baked into a
+ * lookup table by FFmpeg, see `colourLookupPng`), the vignette (drawn by the preview) and automatic exposure
+ * (`normalize`, which adapts to each frame and so is left out).
+ */
+export function splitColourFilter(filter: string | null) {
+  const parts = (filter ?? '').split(',').filter(Boolean);
+  const vignette = parts.find((part) => part.startsWith('vignette='));
+  const angle = vignette ? Number(/angle=([\d.]+)/.exec(vignette)?.[1]) : NaN;
+  return {
+    pixel: parts.filter((part) => !part.startsWith('vignette=') && !part.startsWith('normalize=')).join(',') || null,
+    vignetteAngle: Number.isFinite(angle) && angle > 0 ? angle : null,
+    autoExposure: parts.some((part) => part.startsWith('normalize=')),
+  };
+}
+
+function previewColour(look: EditingStyleSpec) {
+  const { pixel, vignetteAngle, autoExposure } = splitColourFilter(colorFilter(look.color));
+  return pixel || vignetteAngle || autoExposure ? { vignetteAngle, autoExposure } : null;
 }

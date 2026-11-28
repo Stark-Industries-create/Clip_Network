@@ -91,8 +91,11 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-28.
-- **M9.3 overlays, bar and zooms (2026-11-28, latest):** the live preview also draws the style's template graphics
-  (by libass), the progress bar and the punch-in zooms like the export. Left in M9.3: cut skipping and colour.
+- **M9.3 cuts and colour (2026-11-28, latest):** the live preview skips the pauses the export removes (with every
+  layer on the export's timeline) and shows the style's colour through a lookup table made by FFmpeg. M9.3 is done
+  apart from drawing transitions while playing. Details in M9 below.
+- **M9.3 overlays, bar and zooms (2026-11-28):** the live preview also draws the style's template graphics
+  (by libass), the progress bar and the punch-in zooms like the export.
 - **M9.3 stickers and frame fixes (2026-11-27):** the live preview now draws the export's emoji stickers
   (the API has the same images as the worker), and exact frames stay right with zoom punch-ins. Details in M9 below.
 - **M9.3 exact paused frame (2026-11-27):** pausing the editor shows the frame the export would show,
@@ -1027,8 +1030,27 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       (eyes at about 60 % of the frame height in both) and a bar about 11 % across, as the export frame; at 22 s the
       end card matches; no console errors. Version 3 first failed to store its MP4 because MinIO had stopped after a
       Docker restart; started again, version 4 rendered.
-- [ ] M9.3 rest: cut skipping and colour (LUT as a WebGL shader) in the live
-      preview (see EDITOR_PLAN decision 3)
+- [x] M9.3 Cut skipping and colour in the live preview (2026-11-28).
+      **Cuts:** renders now cache their pause plan beside the section (`pauses/v1-<start>-<end>-t<transition ms>.json`,
+      `pauseCacheKey`); `GET /clips/:id/editor/captions` returns the kept parts and the transition, and then builds
+      the captions, stickers, punch-ins, template graphics and bar on the finished timeline exactly as the render does
+      (`remapCues`, `remapShots`, `editedDuration`). The preview converts clip time to finished time for those layers,
+      jumps over removed pauses while playing and shades them on the timeline. The transitions at the joins are not
+      drawn while playing (paused frames show them). Clips rendered before the plan was cached play their pauses
+      until their next export, and say so.
+      **Colour:** `GET /clips/:id/editor/colour.png` runs the style's own per-pixel colour filters (profile and LUT
+      grade, through BT.709 video levels at full chroma) over an identity table with FFmpeg and returns it as a
+      64-level lookup table; the preview draws the playing proxy through it with WebGL (`GradedVideo.tsx`) and adds
+      FFmpeg's natural vignette (cos^4) as a gradient. The Natural profile's automatic exposure adapts to each frame
+      and is left out. Labelled "Colour is close while playing; paused frames are exact". The proxy now loads with
+      CORS so WebGL may read it; if storage refuses, it plays as before without colour.
+      Tests: `editor-colour.test.ts` (filter split, table layout, a black-and-white grade stays grey, a near-neutral
+      filter stays near identity) and the pause cache key.
+      **Seen on the Lacy test clip (version 6: pauses removed with fades, Film colour with a teal-orange grade, local
+      stack):** the API's kept parts match the export (19.8 s of 22.9 s); the editor's captions file is identical to
+      the exported version's; playing from 16.6 s jumped from 17.07 s to 18.76 s over the removed pause; at 2.5 s the
+      preview's colour, zoom, captions and graphics read the same as the export frame (compared by eye, not measured);
+      at export time 18.04 s the end card and bar match; no console errors.
 - [ ] M9.2 Transcript editing
 - [ ] M9.4 Tool rail
 - [ ] M9.5 Timeline
