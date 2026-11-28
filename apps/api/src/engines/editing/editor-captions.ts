@@ -88,6 +88,8 @@ export interface EditorDraft {
   trim?: { startSec: number; endSec: number };
   cuts?: TimeRange[];
   captions?: TimedSpeechCue[] | null;
+  /** A look being tried in the editor (spec null: the plain caption preset). */
+  style?: { id: string | null; spec: EditingStyleSpec | null };
 }
 
 /** The current version's cuts and typed captions: what an export of the clip as it is now starts from. */
@@ -113,7 +115,7 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     where: { id: clip.creatorId, workspaceId: clip.workspaceId },
     select: { facecamCropJson: true, requiredTopicsJson: true, editingStyleId: true, displayName: true },
   });
-  const look = (await styleForClip(prisma, clip, creator?.editingStyleId)).spec;
+  const look = draft.style !== undefined ? draft.style.spec : (await styleForClip(prisma, clip, creator?.editingStyleId)).spec;
   const keywords = creator ? JSON.parse(creator.requiredTopicsJson) as string[] : [];
   const cropBox = cropOf(clip);
   const configuredCrop = creator?.facecamCropJson

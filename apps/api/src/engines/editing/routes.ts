@@ -936,6 +936,11 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       if (!found) return reply.status(400).send({ success: false, error: 'That editing style no longer exists. Pick another one.' });
       style = { id: found.id, spec: found.spec };
     }
+    // A look tuned in the editor: copied as it is, kept under the style it started from.
+    if (input.edits.style !== undefined) {
+      const base = style?.id ?? (clip.editingStyleId && clip.editingStyleId !== PLAIN_STYLE_ID ? clip.editingStyleId : DEFAULT_EDITING_STYLE_ID);
+      style = input.edits.style ? { id: base === PLAIN_STYLE_ID ? DEFAULT_EDITING_STYLE_ID : base, spec: input.edits.style } : { id: PLAIN_STYLE_ID, spec: null };
+    }
     let instructions: { text: string; changes: string[] } | undefined;
     if (input.instructions) {
       // Instructions adjust the chosen style, else the clip's own, else the workspace default, else High energy.

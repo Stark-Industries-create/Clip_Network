@@ -43,13 +43,18 @@ function texture(gl: WebGLRenderingContext) {
 
 /**
  * The style's colour on the playing proxy: each video frame is drawn through the colour table the server made
- * by running the render's own per-pixel filters (`GET /clips/:id/editor/colour.png`). The canvas sits exactly
- * over the picture inside the <video> box. Without WebGL or the table it draws nothing and the plain video shows.
+ * by running the render's own per-pixel filters (`POST /clips/:id/editor/colour.png`, with the colour being tried).
+ * The canvas sits exactly over the picture inside the <video> box. Without WebGL or the table it draws nothing and
+ * the plain video shows.
  */
-export function GradedVideo({ video, clipId, token, onUnavailable }: {
-  video: RefObject<HTMLVideoElement | null>; clipId: string; token: string | null; onUnavailable: () => void;
+export function GradedVideo({ video, clipId, token, color, onUnavailable }: {
+  video: RefObject<HTMLVideoElement | null>; clipId: string; token: string | null;
+  /** The colour being tried (the style's `color`); null for the clip's own. */
+  color: unknown;
+  onUnavailable: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const colorJson = color ? JSON.stringify(color) : null;
 
   useEffect(() => {
     const element = canvas.current;
@@ -60,7 +65,12 @@ export function GradedVideo({ video, clipId, token, onUnavailable }: {
       try {
         const gl = element.getContext('webgl', { premultipliedAlpha: false, preserveDrawingBuffer: false });
         if (!gl) throw new Error('WebGL unavailable');
-        const res = await fetch(`${API_BASE}/api/v1/clips/${clipId}/editor/colour.png`, { headers: { Authorization: `Bearer ${token}` } });
+        const res = await fetch(`${API_BASE}/api/v1/clips/${clipId}/editor/colour.png`, {
+          method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(colorJson ? { color: JSON.parse(colorJson) as unknown } : {}),
+        });
+        // No per-pixel colour in this look (only a vignette, say): nothing to draw, which is not a failure.
+        if (res.status === 404) return;
         if (!res.ok) throw new Error(`Colour table ${res.status}`);
         const table = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
         if (cancelled) return;
@@ -120,7 +130,7 @@ export function GradedVideo({ video, clipId, token, onUnavailable }: {
       }
     })();
     return () => { cancelled = true; cancelAnimationFrame(frameId); };
-  }, [clipId, token, video, onUnavailable]);
+  }, [clipId, token, video, onUnavailable, colorJson]);
 
   return <canvas ref={canvas} hidden className="pointer-events-none absolute" aria-hidden />;
 }

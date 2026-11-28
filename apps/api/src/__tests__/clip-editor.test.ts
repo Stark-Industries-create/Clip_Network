@@ -212,6 +212,34 @@ describe('Clip editor data and drafts', () => {
     expect(tooLong.statusCode).toBe(400);
   });
 
+  it('previews a look being tried and exports it as the style of the version', async () => {
+    const look = { ...DEFAULT_EDITING_STYLE_SPEC, captions: { ...DEFAULT_EDITING_STYLE_SPEC.captions, position: 'TOP' as const },
+      templates: { hookTitle: true, lowerThird: false, endCard: 'See you', progressBar: 'TOP' as const } };
+    const preview = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/preview`, headers: owner,
+      payload: { style: { id: 'builtin:high-energy', spec: look } } });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json().data.overlayAss).toContain('See you');
+    expect(preview.json().data.progressBar).toMatchObject({ position: 'TOP' });
+    const plain = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/preview`, headers: owner,
+      payload: { style: { id: 'plain', spec: null } } });
+    expect(plain.json().data).toMatchObject({ overlayAss: null, progressBar: null, colour: null });
+    expect((await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/colour.png`, headers: owner,
+      payload: { color: { profile: 'NOPE', intensity: 5 } } })).statusCode).toBe(400);
+
+    await prisma.clipJob.update({ where: { id: clipId }, data: { outputMp4Path: 'clips/edit.mp4' } });
+    try {
+      const version = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/versions`, headers: owner,
+        payload: { baseVersion: 1, edits: { style: look, editingStyleId: 'builtin:comedy' } } });
+      expect(version.json()).toMatchObject({ success: true });
+      const row = await prisma.clipVersion.findFirstOrThrow({ where: { clipId, version: 2 } });
+      // The tuned look is copied into the version, kept under the style it started from.
+      expect(JSON.parse(row.editSpecJson)).toMatchObject({ editingStyleId: 'builtin:comedy', style: look });
+      await prisma.clipVersion.deleteMany({ where: { clipId, version: { gt: 1 } } });
+    } finally {
+      await prisma.clipJob.update({ where: { id: clipId }, data: { outputMp4Path: null } });
+    }
+  });
+
   it('queues exact frames once, hands each to one worker, drops stale ones and refuses bad requests', async () => {
     const noTime = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/frame`, headers: owner, payload: { t: 'abc' } });
     expect(noTime.statusCode).toBe(400);

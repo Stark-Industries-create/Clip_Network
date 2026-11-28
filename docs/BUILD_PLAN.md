@@ -91,7 +91,9 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-28.
-- **M9.2 Full source tab (2026-11-28, latest):** clips can be extended up to a minute either side from the
+- **M9.4 tool rail, part 1 (2026-11-28, latest):** the editor's look tools (caption presets and type, graphics,
+  zooms and cuts, colour, sound, save as style), previewed live and in exact frames, exported as tuned. Details in M9.
+- **M9.2 Full source tab (2026-11-28):** clips can be extended up to a minute either side from the
   recording's lines in the editor, previewed and exported. M9.2 is complete. Details in M9 below.
 - **M9.2 transcript editing (2026-11-28):** cut words, fix or hide words, undo/redo, autosaved draft and
   "Export clip" in the editor; the export matches the preview (same captions file and length on the Lacy test clip).
@@ -1100,7 +1102,24 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       (fixed above); "Export clip" made version 9 starting at 17:26.6: the wider section was fetched and cached, the
       editor's video was rebuilt to cover it, captions got word timings, the cut carried over and the draft was
       cleared; exact frames in the added part match the export at 44.3 and 45.6 dB.
-- [ ] M9.4 Tool rail
+- [x] M9.4 Tool rail, part 1: the look (2026-11-28). The editor's right column is a tool rail (`ToolRail.tsx`) with
+      Captions (built-in and saved styles, plain captions, show or hide, font, size, bold, capitals, words per line,
+      lines, position, text, highlight and outline colours, outline, shadow, box and its opacity, animation, key-word
+      highlights, emoji), Elements (title card, creator name, closing card, progress bar, zoom punch-ins, pause removal
+      and the transition between parts), Colour (look, strength, grade, grade strength) and Audio (sound effects,
+      noise removal, clearer voice, evening out speech; heard in the export, labelled). "Save this look as a style"
+      adds it to the workspace's styles. Every change is part of the draft, undoable, with a slider drag counted as
+      one change.
+      **Server:** drafts, previews and exact frames take the look being tried (`EditorDraft.style`); the colour table
+      is `POST /clips/:id/editor/colour.png` with the colour being tried; versions take a tuned look (`edits.style`),
+      copied into the version under the style it started from; the editor gets the clip's current look.
+      Tests: a route test for previewing a look, plain captions, a refused colour and exporting a tuned look.
+      **Seen on the Lacy test clip (local stack):** choosing News explainer moved the captions to the top in Noto Sans
+      with word-by-word highlights and dropped pause removal, live; dragging the size to 79 showed in the preview and in
+      the exact paused frame; one undo took the whole drag back and redo restored it; "Export clip" made version 10, and
+      its captions file is identical to the preview's (Noto Sans 79, top, on a box), kept as News explainer.
+- [ ] M9.4 Tool rail, part 2: crop and reframe (auto, manual points, layouts), free text boxes, layers, music from
+      the library and manual sticker and sound lists (need renderer work, planned with M9.6)
 - [ ] M9.5 Timeline
 - [ ] M9.6 Export, reframe points, text overlays, word edits; optional 1:1, 4:5, 16:9
 

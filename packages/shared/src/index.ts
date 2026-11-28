@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { GENERIC_CLICKBAIT_PATTERNS } from './campaigns.js';
+import { ColorLookSchema, EditingStyleSpecSchema } from './editing-style.js';
 
 export * from './campaigns.js';
 export * from './scoring.js';
@@ -576,7 +577,12 @@ export const EditorDraftSchema = z.object({
     .optional(),
   cuts: z.array(ClipCutSchema).max(200).optional(),
   captions: z.array(ClipCaptionCueSchema).max(400).nullable().optional(),
+  /** The look being tried in the editor (null spec: the plain caption preset); `id` is the style it started from. */
+  style: z.object({ id: z.string().min(1).max(100).nullable(), spec: EditingStyleSpecSchema.nullable() }).strict().optional(),
 }).strict();
+
+/** The colour the editor's preview shows while a look is being tried. */
+export const EditorColourRequestSchema = z.object({ color: ColorLookSchema.optional() }).strict();
 
 export const ClipEditsSchema = z.object({
   /** New start and end in the source recording, in seconds. */
@@ -590,6 +596,8 @@ export const ClipEditsSchema = z.object({
   captions: z.array(ClipCaptionCueSchema).min(1).max(400).optional(),
   /** Parts of the clip to leave out (clip seconds, in order, not overlapping); an empty list keeps everything. */
   cuts: z.array(ClipCutSchema).max(200).optional(),
+  /** A look tuned in the editor, copied into the version (null: the plain caption preset). */
+  style: EditingStyleSpecSchema.nullable().optional(),
   title: z.string().trim().min(2).max(200).optional(),
   /** A built-in or saved editing style; null goes back to the plain caption preset. */
   editingStyleId: z.string().min(1).max(100).nullable().optional(),

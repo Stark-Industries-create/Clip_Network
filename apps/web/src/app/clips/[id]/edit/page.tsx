@@ -12,6 +12,7 @@ import { ExactFrame } from '@/components/editor/ExactFrame';
 import { GradedVideo, Vignette } from '@/components/editor/GradedVideo';
 import { TranscriptPanel } from '@/components/editor/TranscriptPanel';
 import { SourcePanel, type SourceInfo } from '@/components/editor/SourcePanel';
+import { ToolRail, type StyleChoice, type StyleOption } from '@/components/editor/ToolRail';
 import {
   addCut, cutRangeFor, exportCaptions, flatWords, linesAsCaptions, removeCut, shiftCuts, withWordsHidden, withWordText,
   type EditCue, type TimeRange, type TranscriptEdits,
@@ -25,9 +26,10 @@ interface Media {
 }
 interface EditorData {
   clip: { id: string; title: string; startSec: number; endSec: number; durationSec: number; currentVersion: number; layout: string; transcript: string };
-  spec: { baseVersion: number; title?: string; layout?: string; style?: { id: string | null }; trim?: TimeRange; cuts?: TimeRange[]; captions?: Cue[] };
+  spec: { baseVersion: number; title?: string; layout?: string; style?: { id: string | null }; trim?: TimeRange; cuts?: TimeRange[]; captions?: Cue[]; look?: StyleChoice };
   draft: { baseVersion: number; updatedAt: string; stale: boolean } | null;
   currentCuts: TimeRange[];
+  currentStyle: StyleChoice;
   captions: Cue[] | null;
   shots: Shot[];
   media: Media | null;
@@ -70,7 +72,9 @@ function shotCenter(shots: readonly Shot[], t: number) {
   return path.at(-1)![1];
 }
 
-interface History { past: TranscriptEdits[]; present: TranscriptEdits; future: TranscriptEdits[] }
+/** Everything the editor changes: the transcript edits and the look being tried. */
+type Edits = TranscriptEdits & { style: StyleChoice };
+interface History { past: Edits[]; present: Edits; future: Edits[] }
 type Export = { state: 'idle' } | { state: 'running'; version: number } | { state: 'failed'; message: string };
 
 /**
@@ -90,6 +94,7 @@ export default function ClipEditorPage() {
   const [saved, setSaved] = useState<'saved' | 'saving' | 'failed' | null>(null);
   const [source, setSource] = useState<SourceInfo | null>(null);
   const [tab, setTab] = useState<'transcript' | 'source'>('transcript');
+  const [presets, setPresets] = useState<StyleOption[]>([]);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -121,7 +126,11 @@ export default function ClipEditorPage() {
     setHistory({ past: [], future: [], present: {
       trim, cuts: spec.cuts ?? loaded.currentCuts,
       captions: spec.captions ?? (retrimmed ? linesAsCaptions(sourceInfo.lines, trim) : loaded.captions ?? []),
+      style: spec.look ?? loaded.currentStyle,
     } });
+    // The styles to choose from: built-in ones and the workspace's own.
+    const styles = await apiRequest<{ builtIn: StyleOption[]; custom: StyleOption[] }>('/api/v1/editing-styles', { token });
+    setPresets(styles.ok && styles.json.data ? [...styles.json.data.builtIn, ...styles.json.data.custom] : []);
     if (!res.json.data.media) {
       const media = await apiRequest<{ signedUrl: string | null }>(`/api/v1/clips/${id}/media-url`, { token });
       setFallbackUrl(media.ok ? media.json.data?.signedUrl ?? null : null);
@@ -191,15 +200,18 @@ export default function ClipEditorPage() {
   // What differs from the current version: the length, cuts, and captions only when a word was fixed or hidden.
   const captionsEdited = !!data && !!edits && !retrimmed && JSON.stringify(edits.captions) !== JSON.stringify(data.captions ?? []);
   const cutsChanged = !!data && !!edits && JSON.stringify(edits.cuts) !== JSON.stringify(data.currentCuts);
-  const changed = retrimmed || captionsEdited || cutsChanged;
+  const styleChanged = !!data && !!edits && JSON.stringify(edits.style) !== JSON.stringify(data.currentStyle);
+  const changed = retrimmed || captionsEdited || cutsChanged || styleChanged;
   const draftBody = useMemo(() => (edits ? {
     ...(retrimmed ? { trim: edits.trim } : {}),
+    ...(styleChanged ? { style: edits.style } : {}),
     cuts: edits.cuts, ...(captionsEdited ? { captions: exportCaptions(edits.captions) } : {}),
-  } : null), [edits, captionsEdited, retrimmed]);
+  } : null), [edits, captionsEdited, retrimmed, styleChanged]);
   // A new start or end: cuts move with the start, and captions become the recording's lines until it is exported.
   const setTrim = (next: TimeRange) => apply((p) => {
     const back = next.startSec === original.startSec && next.endSec === original.endSec;
     return {
+      ...p,
       trim: next,
       cuts: shiftCuts(p.cuts, p.trim.startSec - next.startSec, next.endSec - next.startSec),
       captions: back ? data?.captions ?? [] : linesAsCaptions(source?.lines ?? [], next),
@@ -207,9 +219,29 @@ export default function ClipEditorPage() {
   });
   const draftKey = draftBody ? JSON.stringify(draftBody) : '';
 
-  const apply = useCallback((change: (present: TranscriptEdits) => TranscriptEdits) => {
-    setHistory((h) => (h ? { past: [...h.past.slice(-99), h.present], present: change(h.present), future: [] } : h));
+  // Changes to the same setting within a moment (dragging a slider) count as one change for undo.
+  const lastChange = useRef<{ key: string; at: number } | null>(null);
+  const apply = useCallback((change: (present: Edits) => Edits, key?: string) => {
+    const now = Date.now();
+    const merge = !!key && lastChange.current?.key === key && now - lastChange.current.at < 1000;
+    lastChange.current = key ? { key, at: now } : null;
+    setHistory((h) => (h ? merge
+      ? { ...h, present: change(h.present), future: [] }
+      : { past: [...h.past.slice(-99), h.present], present: change(h.present), future: [] } : h));
   }, []);
+  const tryStyle = (next: StyleChoice, key: string) => apply((p) => ({ ...p, style: next }), key);
+  const saveStyle = async (name: string) => {
+    const spec = edits?.style.spec;
+    if (!token || !spec) return 'Pick a style first.';
+    const res = await apiRequest<{ id: string; name: string }>('/api/v1/editing-styles', {
+      token, method: 'POST', body: { name, description: 'Made in the clip editor.', spec },
+    });
+    if (!res.ok || !res.json.data) return typeof res.json.error === 'string' ? res.json.error : 'The style could not be saved.';
+    const saved = res.json.data;
+    setPresets((list) => [...list, { id: saved.id, name: saved.name, spec }]);
+    apply((p) => ({ ...p, style: { id: saved.id, spec: p.style.spec } }));
+    return null;
+  };
   const undo = useCallback(() => setHistory((h) => (h && h.past.length
     ? { past: h.past.slice(0, -1), present: h.past.at(-1)!, future: [h.present, ...h.future] } : h)), []);
   const redo = useCallback(() => setHistory((h) => (h && h.future.length
@@ -247,7 +279,8 @@ export default function ClipEditorPage() {
       const request = changed
         ? apiRequest(`/api/v1/clips/${id}/draft`, { token, method: 'PUT', body: {
           baseVersion: data.clip.currentVersion,
-          spec: { ...data.spec, baseVersion: data.clip.currentVersion, trim: edits.trim, cuts: edits.cuts, captions: captionsEdited ? edits.captions : undefined },
+          spec: { ...data.spec, baseVersion: data.clip.currentVersion, trim: edits.trim, cuts: edits.cuts, captions: captionsEdited ? edits.captions : undefined,
+            look: styleChanged ? edits.style : undefined },
         } })
         : apiRequest(`/api/v1/clips/${id}/draft`, { token, method: 'DELETE' });
       void request.then((res) => setSaved(res.ok ? 'saved' : 'failed'));
@@ -268,7 +301,14 @@ export default function ClipEditorPage() {
       return;
     }
     const res = await apiRequest<{ version: { version: number } }>(`/api/v1/clips/${id}/versions`, {
-      token, method: 'POST', body: { baseVersion: data.clip.currentVersion, edits: draftBody, notes: 'Edited in the clip editor.' },
+      token, method: 'POST', body: {
+        baseVersion: data.clip.currentVersion, notes: 'Edited in the clip editor.',
+        // The version takes the tuned look itself, under the style it started from.
+        edits: { ...draftBody, ...(styleChanged ? {
+          style: edits.style.spec,
+          ...(edits.style.id && edits.style.id !== data.currentStyle.id ? { editingStyleId: edits.style.spec ? edits.style.id : null } : {}),
+        } : { style: undefined }) },
+      },
     });
     if (!res.ok || !res.json.data) {
       setExporting({ state: 'failed', message: typeof res.json.error === 'string' ? res.json.error : 'The clip could not be exported. Try again.' });
@@ -354,7 +394,7 @@ export default function ClipEditorPage() {
             <Button size="icon" variant="ghost" onClick={undo} disabled={!history?.past.length} aria-label="Undo"><Undo2 className="h-4 w-4" /></Button>
             <Button size="icon" variant="ghost" onClick={redo} disabled={!history?.future.length} aria-label="Redo"><Redo2 className="h-4 w-4" /></Button>
             <Button size="sm" variant="ghost" disabled={!changed || exporting.state === 'running'}
-              onClick={() => apply(() => ({ trim: original, cuts: data.currentCuts, captions: data.captions ?? [] }))}>Discard edits</Button>
+              onClick={() => apply(() => ({ trim: original, cuts: data.currentCuts, captions: data.captions ?? [], style: data.currentStyle }))}>Discard edits</Button>
             <Button size="sm" disabled={!changed || exporting.state === 'running'} onClick={() => void exportClip()}>
               {exporting.state === 'running' && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Export clip
             </Button>
@@ -405,7 +445,7 @@ export default function ClipEditorPage() {
                   className={center === null ? 'absolute inset-0 h-full w-full object-contain' : 'absolute top-0 h-full max-w-none'}
                   style={center === null ? undefined : { width: sourceWidth, left }} />
                 {/* The style's colour (before the zoom, under the captions, as in the render). */}
-                {captions?.colour && !colourOff && corsVideo && <GradedVideo video={video} clipId={clip.id} token={token} onUnavailable={stopColour} />}
+                {captions?.colour && !colourOff && corsVideo && <GradedVideo video={video} clipId={clip.id} token={token} color={edits?.style.spec?.color ?? null} onUnavailable={stopColour} />}
                 {captions?.colour?.vignetteAngle ? <Vignette angle={captions.colour.vignetteAngle} /> : null}
               </div>
             ) : fallbackUrl ? (
@@ -433,14 +473,11 @@ export default function ClipEditorPage() {
           </div>
         </main>
 
-        <aside className="hidden border-l border-border p-4 text-xs lg:block">
-          <h2 className="mb-3 text-sm font-semibold">This clip</h2>
-          <dl className="space-y-2">
-            <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Length</dt><dd>{duration.toFixed(1)} s</dd></div>
-            <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Speaker close-ups</dt><dd>{data.shots.length}</dd></div>
-            <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Timed words</dt><dd>{words.length || 'Not yet'}</dd></div>
-            <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Saved draft</dt><dd>{data.draft ? 'Yes' : 'None'}</dd></div>
-          </dl>
+        <aside className="hidden min-h-0 flex-col border-l border-border lg:flex">
+          <p className="border-b border-border px-3 py-2 text-xs text-muted-foreground">
+            {duration.toFixed(1)} s · {data.shots.length} speaker close-ups · {words.length || 'no'} timed words
+          </p>
+          {edits && <ToolRail style={edits.style} presets={presets} editable={canEdit} onChange={tryStyle} onSave={saveStyle} />}
         </aside>
       </div>
 

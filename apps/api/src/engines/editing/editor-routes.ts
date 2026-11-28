@@ -8,7 +8,7 @@ import { getS3StorageConfig } from '../../integrations/storage.js';
 import type { LogAudit } from '../shared.js';
 import { cachedCutJson, editorMedia } from './editor-assets.js';
 import { currentEdits, editorCaptions, sourceLines, type EditorDraft } from './editor-captions.js';
-import { CLIP_EDIT_MAX_SEC, CLIP_EDIT_MIN_SEC, EditorDraftSchema } from '@clip-network/shared';
+import { CLIP_EDIT_MAX_SEC, CLIP_EDIT_MIN_SEC, EditorColourRequestSchema, EditorDraftSchema } from '@clip-network/shared';
 import { readEditorFrame, requestEditorFrame } from './editor-frames.js';
 import { stickerDirectory } from './render-clip.js';
 import { colourLookupPng } from './editor-colour.js';
@@ -62,6 +62,8 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
     }
     // Captions typed or edited in the current version win over the words heard in the audio.
     const edits = await currentEdits(prisma, clip);
+    const creatorStyle = await prisma.creatorAccount.findUnique({ where: { id: clip.creatorId }, select: { editingStyleId: true } });
+    const currentStyle = await styleForClip(prisma, clip, creatorStyle?.editingStyleId);
     if (edits.captions) cues = edits.captions;
     const current = {
       baseVersion: clip.currentVersion, trim: { startSec: clip.startSec, endSec: clip.endSec }, cuts: edits.cuts,
@@ -78,8 +80,9 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
         },
         spec: draft ? JSON.parse(draft.specJson) as unknown : current,
         draft: draft ? { baseVersion: draft.baseVersion, updatedAt: draft.updatedAt, stale: draft.baseVersion !== clip.currentVersion } : null,
-        // The current version's cuts (clip seconds): what "no changes" means for the editor.
+        // The current version's cuts (clip seconds) and look: what "no changes" means for the editor.
         currentCuts: edits.cuts,
+        currentStyle,
         // Word timings of the clip's own audio (clip-relative seconds), when a render cached them; typed or edited
         // captions of the current version instead when it has them.
         captions: cues,
@@ -189,15 +192,18 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
   });
 
   // The clip's colour as a lookup table made by FFmpeg from the render's own filters, for the preview's colour layer.
-  app.get('/api/v1/clips/:id/editor/colour.png', async (request, reply) => {
+  // The colour being tried in the editor can be sent as `{ color }`; without it, the clip's own.
+  app.post('/api/v1/clips/:id/editor/colour.png', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;
     const { id } = request.params as { id: string };
+    const parsed = EditorColourRequestSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.status(400).send({ success: false, error: 'The colour could not be read.' });
     const clip = await prisma.clipJob.findFirst({ where: { id, workspaceId: ctx.workspaceId } });
     if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
     const creator = await prisma.creatorAccount.findUnique({ where: { id: clip.creatorId }, select: { editingStyleId: true } });
-    const look = (await styleForClip(prisma, clip, creator?.editingStyleId)).spec;
-    const lookup = look ? colourLookupPng(look.color) : null;
+    const color = parsed.data.color ?? (await styleForClip(prisma, clip, creator?.editingStyleId)).spec?.color;
+    const lookup = color ? colourLookupPng(color) : null;
     if (!lookup) return reply.status(404).send({ success: false, error: 'This clip keeps its original colour.' });
     try {
       return reply.header('Cache-Control', 'private, max-age=600').type('image/png').send(await lookup);

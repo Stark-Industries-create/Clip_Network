@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { ClipJob, EditorFrame, PrismaClient } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
+import { PLAIN_STYLE_ID } from '@clip-network/shared';
 import { currentEdits, type EditorDraft } from './editor-captions.js';
 import {
   buildTenantClipObjectKey, createPresignedS3Url, listObjectKeys, type S3StorageConfig,
@@ -43,7 +44,8 @@ export function frameNumber(atSec: number, durationSec: number) {
  */
 export async function requestEditorFrame(prisma: PrismaClient, clip: ClipJob, atSec: number, draft: EditorDraft | null = null): Promise<EditorFrame> {
   const frame = frameNumber(atSec, draft?.trim ? draft.trim.endSec - draft.trim.startSec : clip.endSec - clip.startSec);
-  const draftJson = draft && (draft.cuts !== undefined || draft.captions !== undefined || draft.trim !== undefined) ? JSON.stringify(draft) : null;
+  const draftJson = draft && (draft.cuts !== undefined || draft.captions !== undefined || draft.trim !== undefined || draft.style !== undefined)
+    ? JSON.stringify(draft) : null;
   const frameKey = editorFrameKey(clip, frame, draftJson);
   const existing = await prisma.editorFrame.findUnique({ where: { frameKey } });
   if (existing?.status === 'FAILED' && existing.errorMessage !== CUT_MESSAGE &&
@@ -126,13 +128,17 @@ export async function makeEditorFrame(prisma: PrismaClient, storage: S3StorageCo
     const asked = row.draftJson ? JSON.parse(row.draftJson) as EditorDraft : {};
     // A new length is a new cut of the recording, rendered as a version with that trim would be.
     const retrimmed = asked.trim !== undefined && (asked.trim.startSec !== stored.startSec || asked.trim.endSec !== stored.endSec);
-    const clip = retrimmed
+    const trimmed = retrimmed
       ? {
         ...stored, startSec: asked.trim!.startSec, endSec: asked.trim!.endSec, durationSec: Math.round((asked.trim!.endSec - asked.trim!.startSec) * 1000) / 1000,
         // Earlier than the clip's part of the recording: that part is fetched, as an export would.
         sourceOffsetSec: Math.min(stored.sourceOffsetSec, asked.trim!.startSec),
       }
       : stored;
+    // A look being tried: rendered as a version with that look would be.
+    const clip = asked.style === undefined ? trimmed : asked.style.spec
+      ? { ...trimmed, editingStyleId: asked.style.id, styleJson: JSON.stringify(asked.style.spec) }
+      : { ...trimmed, editingStyleId: PLAIN_STYLE_ID, styleJson: null };
     // The unsaved edits the frame was asked with, over the current version's cuts and typed captions.
     const current = retrimmed ? { cuts: [], captions: null } : await currentEdits(prisma, clip);
     const draft = asked;
