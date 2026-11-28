@@ -14,6 +14,8 @@ import { TranscriptPanel } from '@/components/editor/TranscriptPanel';
 import { SourcePanel, type SourceInfo } from '@/components/editor/SourcePanel';
 import { ToolRail, type StyleChoice, type StyleOption } from '@/components/editor/ToolRail';
 import { CropPanel, TextPanel, withPoint, type Reframe } from '@/components/editor/EditorPanels';
+import { Timeline } from '@/components/editor/Timeline';
+import { clipTimeOf, snapToPause } from '@/lib/timeline';
 import type { TextBox } from '@clip-network/shared';
 
 /** Framing points moved onto a new start (`deltaSec` later when the clip starts earlier), kept inside the new length. */
@@ -36,7 +38,7 @@ interface EditorData {
   clip: { id: string; title: string; startSec: number; endSec: number; durationSec: number; currentVersion: number; layout: string; transcript: string };
   spec: {
     baseVersion: number; title?: string; layout?: string; style?: { id: string | null }; trim?: TimeRange; cuts?: TimeRange[]; captions?: Cue[];
-    look?: StyleChoice; reframe?: Reframe; texts?: TextBox[];
+    look?: StyleChoice; reframe?: Reframe; texts?: TextBox[]; splits?: number[];
   };
   draft: { baseVersion: number; updatedAt: string; stale: boolean } | null;
   currentCuts: TimeRange[];
@@ -86,7 +88,8 @@ function shotCenter(shots: readonly Shot[], t: number) {
 }
 
 /** Everything the editor changes: the transcript edits and the look being tried. */
-type Edits = TranscriptEdits & { style: StyleChoice; reframe: Reframe; texts: TextBox[]; layout: string };
+/** `splits` divide the timeline into parts to select; they change nothing in the export on their own. */
+type Edits = TranscriptEdits & { style: StyleChoice; reframe: Reframe; texts: TextBox[]; layout: string; splits: number[] };
 
 /** Manual framing as one close-up over the clip, the window following the points (the render's `manualShot`). */
 function manualShot(points: readonly { t: number; centerX: number }[], durationSec: number): Shot {
@@ -153,6 +156,7 @@ export default function ClipEditorPage() {
       reframe: spec.reframe !== undefined ? spec.reframe : loaded.currentReframe ?? null,
       texts: spec.texts ?? loaded.currentTexts ?? [],
       layout: spec.layout ?? loaded.clip.layout,
+      splits: spec.splits ?? [],
     } });
     const tracks = await apiRequest<{ assets: { id: string; name: string }[] }>('/api/v1/media-assets?kind=MUSIC', { token });
     setMusic(tracks.ok && tracks.json.data ? tracks.json.data.assets.map((a) => ({ id: a.id, name: a.name })) : []);
@@ -242,11 +246,13 @@ export default function ClipEditorPage() {
     cuts: edits.cuts, ...(captionsEdited ? { captions: exportCaptions(edits.captions) } : {}),
   } : null), [edits, captionsEdited, retrimmed, styleChanged, reframeChanged, textsChanged, layoutChanged]);
   // A new start or end: cuts move with the start, and captions become the recording's lines until it is exported.
-  const setTrim = (next: TimeRange) => apply((p) => {
+  const setTrim = (target: TimeRange | ((p: Edits) => TimeRange), key?: string) => apply((p) => {
+    const next = typeof target === 'function' ? target(p) : target;
     const back = next.startSec === original.startSec && next.endSec === original.endSec;
     return {
       ...p,
       trim: next,
+      splits: p.splits.map((s) => Math.round((s + p.trim.startSec - next.startSec) * 1000) / 1000).filter((s) => s > 0 && s < next.endSec - next.startSec),
       cuts: shiftCuts(p.cuts, p.trim.startSec - next.startSec, next.endSec - next.startSec),
       // Framing points and text boxes are timed from the start too; what falls outside the new length goes.
       reframe: p.reframe && shiftPoints(p.reframe, p.trim.startSec - next.startSec, next.endSec - next.startSec),
@@ -257,7 +263,22 @@ export default function ClipEditorPage() {
       }),
       captions: back ? data?.captions ?? [] : linesAsCaptions(source?.lines ?? [], next),
     };
-  });
+  }, key);
+  // Dragging a trim handle: the edge moves by `deltaSec`, within the recording the editor can reach and the
+  // lengths clips allow.
+  const trimBy = (edge: 'start' | 'end', deltaSec: number, key: string) => setTrim((p) => {
+    const min = source?.minSec ?? 3;
+    const max = source?.maxSec ?? 180;
+    const earliest = Math.min(source?.earliestSec ?? p.trim.startSec, p.trim.startSec);
+    const latest = Math.max(source?.latestSec ?? p.trim.endSec, p.trim.endSec);
+    const r = (v: number) => Math.round(v * 100) / 100;
+    if (edge === 'start') {
+      const startSec = Math.min(p.trim.endSec - min, Math.max(earliest, p.trim.endSec - max, p.trim.startSec + deltaSec));
+      return { startSec: r(startSec), endSec: p.trim.endSec };
+    }
+    const endSec = Math.max(p.trim.startSec + min, Math.min(latest, p.trim.startSec + max, p.trim.endSec + deltaSec));
+    return { startSec: p.trim.startSec, endSec: r(endSec) };
+  }, key);
   const draftKey = draftBody ? JSON.stringify(draftBody) : '';
 
   // Changes to the same setting within a moment (dragging a slider) count as one change for undo.
@@ -289,7 +310,18 @@ export default function ClipEditorPage() {
     ? { past: [...h.past, h.present], present: h.future[0]!, future: h.future.slice(1) } : h)), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || (e.target as HTMLElement | null)?.tagName === 'INPUT') return;
+      const target = e.target as HTMLElement | null;
+      const typing = !!target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
+      // Space plays or pauses; J, K and L step back, pause and play (anywhere but in a text field).
+      if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const element = video.current;
+        const key = e.key.toLowerCase();
+        if (e.key === ' ') { e.preventDefault(); if (element) { if (element.paused) void element.play().catch(() => undefined); else element.pause(); } }
+        if (key === 'k') element?.pause();
+        if (key === 'l') void element?.play().catch(() => undefined);
+        if (key === 'j' && element) element.currentTime = Math.max(0, element.currentTime - 2);
+      }
+      if (!(e.ctrlKey || e.metaKey) || typing) return;
       if (e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
       if ((e.key.toLowerCase() === 'z' && e.shiftKey) || e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
     };
@@ -322,7 +354,7 @@ export default function ClipEditorPage() {
           baseVersion: data.clip.currentVersion,
           spec: { ...data.spec, baseVersion: data.clip.currentVersion, trim: edits.trim, cuts: edits.cuts, captions: captionsEdited ? edits.captions : undefined,
             look: styleChanged ? edits.style : undefined, reframe: reframeChanged ? edits.reframe : undefined,
-            texts: textsChanged ? edits.texts : undefined, layout: edits.layout },
+            texts: textsChanged ? edits.texts : undefined, layout: edits.layout, splits: edits.splits },
         } })
         : apiRequest(`/api/v1/clips/${id}/draft`, { token, method: 'DELETE' });
       void request.then((res) => setSaved(res.ok ? 'saved' : 'failed'));
@@ -394,11 +426,6 @@ export default function ClipEditorPage() {
   const frameWidth = (frameHeight * 9) / 16;
   const sourceWidth = (frameHeight * 16) / 9;
   keptParts.current = captions?.keptParts ?? null;
-  const cutGaps = (captions?.keptParts ?? []).flatMap((part, i, all) => {
-    const from = i === 0 ? 0 : all[i - 1]!.endSec;
-    const gaps = part.startSec - from > 0.01 ? [{ startSec: from, endSec: part.startSec }] : [];
-    return i === all.length - 1 && duration - part.endSec > 0.01 ? [...gaps, { startSec: part.endSec, endSec: duration }] : gaps;
-  });
   const layerTime = finishedTime(time, captions?.keptParts ?? null, captions?.blendSec ?? 0);
   const zoom = captions?.punchIns.some((p) => layerTime >= p.startSec && layerTime <= p.endSec) ? captions.zoom : 1;
   const left = center === null ? 0 : Math.min(0, Math.max(frameWidth - sourceWidth, frameWidth / 2 - center * sourceWidth));
@@ -415,8 +442,6 @@ export default function ClipEditorPage() {
     );
   }
 
-  const thumbs = media ? Math.max(1, Math.round(media.spriteCount * (duration / media.durationSec))) : 0;
-  const peaks = media ? media.peaks.slice(Math.floor(offset / media.peakStepSec), Math.ceil((offset + duration) / media.peakStepSec)) : [];
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
@@ -440,7 +465,7 @@ export default function ClipEditorPage() {
             <Button size="sm" variant="ghost" disabled={!changed || exporting.state === 'running'}
               onClick={() => apply(() => ({
                 trim: original, cuts: data.currentCuts, captions: data.captions ?? [], style: data.currentStyle,
-                reframe: data.currentReframe ?? null, texts: data.currentTexts ?? [], layout: data.clip.layout,
+                reframe: data.currentReframe ?? null, texts: data.currentTexts ?? [], layout: data.clip.layout, splits: [],
               }))}>Discard edits</Button>
             <Button size="sm" disabled={!changed || exporting.state === 'running'} onClick={() => void exportClip()}>
               {exporting.state === 'running' && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Export clip
@@ -571,35 +596,19 @@ export default function ClipEditorPage() {
         </aside>
       </div>
 
-      <footer className="shrink-0 border-t border-border px-4 py-3">
-        <div className="relative cursor-pointer select-none space-y-1" role="slider" tabIndex={0} aria-label="Timeline"
-          aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(time)}
-          onClick={(e) => { const box = e.currentTarget.getBoundingClientRect(); seek(((e.clientX - box.left) / box.width) * duration); }}
-          onKeyDown={(e) => { if (e.key === 'ArrowRight') seek(time + 1); if (e.key === 'ArrowLeft') seek(time - 1); if (e.key === ' ') { e.preventDefault(); toggle(); } }}>
-          {media && (
-            <div className="h-12 overflow-hidden rounded-md bg-muted" aria-hidden
-              style={{
-                backgroundImage: `url(${media.spriteUrl})`,
-                backgroundSize: `${(media.spriteCount / thumbs) * 100}% 100%`,
-                backgroundPosition: `${media.spriteCount > thumbs ? ((offset / media.durationSec) * media.spriteCount / (media.spriteCount - thumbs)) * 100 : 0}% 0`,
-              }} />
-          )}
-          <div className="flex h-6 items-end gap-px" aria-hidden>
-            {peaks.map((p, i) => <span key={i} className="flex-1 rounded-sm bg-primary/60" style={{ height: `${Math.max(4, p * 100)}%` }} />)}
-          </div>
-          <div className="relative h-5 overflow-hidden rounded bg-secondary/60" aria-hidden>
-            {words.map((w, i) => (
-              <span key={i} className={`absolute bottom-0.5 top-0.5 rounded-sm ${i === activeWord ? 'bg-primary' : 'bg-foreground/25'}`}
-                style={{ left: `${(w.startSec / duration) * 100}%`, width: `${Math.max(0.2, ((w.endSec - w.startSec) / duration) * 100)}%` }} />
-            ))}
-          </div>
-          {/* Pauses the export removes, shaded over the timeline. */}
-          {cutGaps.map((gap) => (
-            <span key={gap.startSec} title="Removed in the export" className="pointer-events-none absolute inset-y-0 bg-background/70 [background-image:repeating-linear-gradient(135deg,transparent_0_4px,hsl(var(--muted-foreground)/0.35)_4px_6px)]"
-              style={{ left: `${(gap.startSec / duration) * 100}%`, width: `${((gap.endSec - gap.startSec) / duration) * 100}%` }} />
-          ))}
-          <span className="pointer-events-none absolute -top-1 bottom-0 w-0.5 bg-primary" style={{ left: `${(time / Math.max(0.01, duration)) * 100}%` }} aria-hidden />
-        </div>
+      <footer className="shrink-0 border-t border-border px-4 py-2">
+        <Timeline duration={duration} time={time} onSeek={seek} media={media} offset={offset}
+          words={words} activeWord={activeWord} cuts={edits?.cuts ?? []} splits={edits?.splits ?? []}
+          onSplit={() => apply((p) => ({ ...p, splits: [...p.splits, snapToPause(time, words)].sort((a, b) => a - b) }))}
+          onSegment={(segment) => apply((p) => ({ ...p, cuts: segment.cut ? removeCut(p.cuts, segment) : addCut(p.cuts, segment) }))}
+          texts={edits?.texts ?? []} selectedText={selectedText} onSelectText={setSelectedText}
+          onTextTime={(textId, startSec, endSec, key) => apply((p) => ({ ...p, texts: p.texts.map((b) => (b.id === textId ? { ...b, startSec, endSec } : b)) }), key)}
+          stickers={(captions?.stickers ?? []).map((st) => clipTimeOf(st.atSec, captions?.keptParts ?? null, captions?.blendSec ?? 0))}
+          zooms={(captions?.punchIns ?? []).map((z) => ({
+            startSec: clipTimeOf(z.startSec, captions?.keptParts ?? null, captions?.blendSec ?? 0),
+            endSec: clipTimeOf(z.endSec, captions?.keptParts ?? null, captions?.blendSec ?? 0),
+          }))}
+          music={!!edits?.style.spec?.audio.musicTrackId} onTrim={trimBy} editable={canEdit && !!media} />
       </footer>
     </div>
   );

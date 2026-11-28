@@ -91,7 +91,9 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 ## Current state (update this section when you stop)
 
 - **Last updated:** 2026-11-28.
-- **M9.4 tool rail, part 2 (2026-11-28, latest):** framing by hand and layouts, free text boxes dragged into place
+- **M9.5 timeline (2026-11-28, latest):** split, cut and restore parts, trim the ends, move and resize text boxes
+  in time, zoom, keyboard shortcuts; every edit round-trips through the draft and the export. Details in M9.
+- **M9.4 tool rail, part 2 (2026-11-28):** framing by hand and layouts, free text boxes dragged into place
   (also the layers list) and library music, previewed and exported alike. Details in M9 below.
 - **M9.4 tool rail, part 1 (2026-11-28):** the editor's look tools (caption presets and type, graphics,
   zooms and cuts, colour, sound, save as style), previewed live and in exact frames, exported as tuned. Details in M9.
@@ -1141,7 +1143,22 @@ proxy) to M9.6 (export and more formats), in the order 1, 3, 2, 4, 5, 6.
       text (the paused frame turned lime); the preview no longer selects.
 - [ ] M9.4 remaining: stickers and sound effects placed by hand (their times would need converting back from the
       finished timeline) and zoom on framing points
-- [ ] M9.5 Timeline
+- [x] M9.5 Timeline (2026-11-28). The editor's footer is a timeline (`Timeline.tsx`, maths in `lib/timeline.ts`):
+      filmstrip divided into parts (cut parts struck out), caption words, overlays (text boxes as bars, emoji stickers
+      and zoom punch-ins as markers, converted back from the export's timeline with `clipTimeOf`) and sound (waveform
+      and a music bar), with the playhead and 1× to 16× zoom. Click to play from a moment; S (or "Split") splits at the
+      playhead, snapped into the nearest pause between words; click a part and press Delete to cut it, again to
+      restore; drag the handles at both ends to trim (within the recording the editor reaches and 3–180 s); drag text
+      bars to move them in time, or their edges to resize. Space plays or pauses, J steps back 2 s, K pauses, L plays;
+      Ctrl+Z and Ctrl+Shift+Z undo and redo; a drag counts as one change. Splits are kept in the draft; every other
+      timeline edit is a cut, a new length or a text box time, so it exports through the existing edit document.
+      Tests: `timeline.test.ts` (parts, snapping, export time back to clip time).
+      **Seen on the Lacy test clip (local stack):** S at 23.0 s split the filmstrip; selecting 16.6–23.0 s and Delete cut
+      it (merged with the cut next to it, 14.41–23.0 s, and the transcript struck the same words); dragging the end
+      handle shortened the clip to 26.6 s; dragging the "Big news" bar moved it to 4.37–7.37 s; the draft held all of it
+      and "Export clip" made version 12 with that end, cut and text timing: the export is 17.98 s (26.56 s less the 8.59 s
+      cut) and an exact paused frame matches it at 45.3 dB. One split landed at 0.15 s because S was pressed before a
+      seek had settled (a test artefact, harmless: splits change nothing on their own).
 - [ ] M9.6 Export, reframe points, text overlays, word edits; optional 1:1, 4:5, 16:9
 
 ## Decisions waiting on the product owner
