@@ -95,8 +95,9 @@ export default function NewClipPage() {
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label>Creator</Label>
+              <Label htmlFor="manual-creator">Creator</Label>
               <select
+                id="manual-creator"
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={creatorId}
                 onChange={(e) => setCreatorId(e.target.value)}
@@ -108,30 +109,31 @@ export default function NewClipPage() {
               </select>
             </div>
             <div className="space-y-1">
-              <Label>Video link</Label>
-              <Input required type="url" placeholder="https://www.youtube.com/watch?v=…" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} />
+              <Label htmlFor="manual-source-url">Video link</Label>
+              <Input id="manual-source-url" required type="url" placeholder="https://www.youtube.com/watch?v=…" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} />
             </div>
           </div>
 
           <div className="space-y-1">
-            <Label>Title</Label>
-            <Input required placeholder="What happens in this moment" value={title} onChange={(e) => setTitle(e.target.value)} />
+            <Label htmlFor="manual-title">Title</Label>
+            <Input id="manual-title" required placeholder="What happens in this moment" value={title} onChange={(e) => setTitle(e.target.value)} />
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label>Start Time (sec)</Label>
-              <Input type="number" min={0} value={startSec} onChange={(e) => setStartSec(Number(e.target.value))} />
+              <Label htmlFor="manual-start">Start time (seconds)</Label>
+              <Input id="manual-start" type="number" min={0} value={startSec} onChange={(e) => setStartSec(Number(e.target.value))} />
             </div>
             <div className="space-y-1">
-              <Label>End Time (sec)</Label>
-              <Input type="number" min={1} value={endSec} onChange={(e) => setEndSec(Number(e.target.value))} />
+              <Label htmlFor="manual-end">End time (seconds)</Label>
+              <Input id="manual-end" type="number" min={1} value={endSec} onChange={(e) => setEndSec(Number(e.target.value))} />
             </div>
           </div>
 
           <div className="space-y-1">
-            <Label>What is said in the clip</Label>
+            <Label htmlFor="manual-transcript">What is said in the clip</Label>
             <textarea
+              id="manual-transcript"
               required
               rows={3}
               placeholder="What is said during the clip, used for captions and your brand rules"
@@ -143,9 +145,10 @@ export default function NewClipPage() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label>Caption style</Label>
+              <Label htmlFor="manual-caption-style">Caption style</Label>
               <select
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs font-mono"
+                id="manual-caption-style"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs"
                 value={captionStyle}
                 onChange={(e) => setCaptionStyle(e.target.value as (typeof CAPTION_PRESETS)[number])}
               >
@@ -153,9 +156,10 @@ export default function NewClipPage() {
               </select>
             </div>
             <div className="space-y-1">
-              <Label>Layout</Label>
+              <Label htmlFor="manual-layout">Layout</Label>
               <select
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs font-mono"
+                id="manual-layout"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs"
                 value={layout}
                 onChange={(e) => setLayout(e.target.value as (typeof LAYOUT_PRESETS)[number])}
               >
@@ -186,12 +190,12 @@ export default function NewClipPage() {
               <span className="font-medium">{selectedCreator ? selectedCreator.displayName : 'None'}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Required Topics</span>
-              <span className="font-mono">{selectedCreator?.requiredTopics.join(', ') || 'Any'}</span>
+              <span className="text-muted-foreground">Required topics</span>
+              <span>{selectedCreator?.requiredTopics.join(', ') || 'Any'}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Uses from your plan</span>
-              <span className="font-mono">
+              <span className="tabular-nums">
                 +1 clip ({(workspace?.clipsUsedThisPeriod ?? 0) + 1}/{workspace?.monthlyClipLimit ?? 10})
               </span>
             </div>

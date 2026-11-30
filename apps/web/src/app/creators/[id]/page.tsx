@@ -152,7 +152,7 @@ export default function CreatorDetailPage() {
 
   return (
     <AppShell
-      title={creator ? `${creator.displayName} (@${creator.handle})` : 'Creator Details'}
+      title={creator ? `${creator.displayName} (@${creator.handle})` : 'Creator'}
       subtitle={creator ? `${PLATFORM_LABELS[creator.platform] ?? humanize(creator.platform)} • ${creator.channelUrl}` : undefined}
       breadcrumb="DISTRIBUTION / CREATORS / DETAIL"
       actions={
@@ -166,7 +166,7 @@ export default function CreatorDetailPage() {
             </Button>
           ) : (
             <Button size="sm" variant="destructive" disabled={deleting} onClick={handleDelete}>
-              {deleting ? 'Deleting…' : 'Confirm Delete'}
+              {deleting ? 'Deleting…' : 'Delete creator'}
             </Button>
           )}
         </div>
@@ -208,16 +208,17 @@ export default function CreatorDetailPage() {
               </div>
             )}
             <div className="space-y-1">
-              <Label>Display Name</Label>
-              <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+              <Label htmlFor="creator-edit-display-name">Display name</Label>
+              <Input id="creator-edit-display-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
             </div>
             <div className="space-y-1">
-              <Label>Channel URL</Label>
-              <Input type="url" value={channelUrl} onChange={(e) => setChannelUrl(e.target.value)} />
+              <Label htmlFor="creator-edit-channel-url">Channel URL</Label>
+              <Input id="creator-edit-channel-url" type="url" value={channelUrl} onChange={(e) => setChannelUrl(e.target.value)} />
             </div>
             <div className="space-y-1">
-              <Label>Spoken Language</Label>
+              <Label htmlFor="creator-edit-language">Spoken language</Label>
               <select
+                id="creator-edit-language"
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={spokenLanguage}
                 onChange={(e) => setSpokenLanguage(e.target.value)}
@@ -242,12 +243,12 @@ export default function CreatorDetailPage() {
               <p className="text-xs text-muted-foreground">Used for this creator&apos;s new clips. Clips already made keep their look.</p>
             </div>
             <div className="space-y-1">
-              <Label>Required Topics</Label>
-              <Input value={topics} onChange={(e) => setTopics(e.target.value)} />
+              <Label htmlFor="creator-edit-topics">Required topics</Label>
+              <Input id="creator-edit-topics" value={topics} onChange={(e) => setTopics(e.target.value)} />
             </div>
             <div className="space-y-1">
-              <Label>Banned words</Label>
-              <Input value={banned} onChange={(e) => setBanned(e.target.value)} />
+              <Label htmlFor="creator-edit-banned">Banned words</Label>
+              <Input id="creator-edit-banned" value={banned} onChange={(e) => setBanned(e.target.value)} />
             </div>
             <div className="flex items-center justify-between pt-1">
               <Label htmlFor="disallow-logos">Keep logos out of clips</Label>
@@ -257,7 +258,7 @@ export default function CreatorDetailPage() {
               <Label htmlFor="auto-monitor">Watch channel for new videos</Label>
               <Switch id="auto-monitor" checked={autoMonitorEnabled} onCheckedChange={setAutoMonitorEnabled} />
             </div>
-            <Button type="submit" size="sm" disabled={saving}>{saving ? 'Saving…' : 'Save Changes'}</Button>
+            <Button type="submit" size="sm" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</Button>
           </form>
 
           <div className="lg:col-span-7 space-y-6">
@@ -296,7 +297,7 @@ export default function CreatorDetailPage() {
                       className="flex items-center justify-between py-2.5 text-xs hover:text-primary"
                     >
                       <span className="font-medium">{c.title}</span>
-                      <Badge variant="outline" className="text-[10px]">
+                      <Badge variant="outline" className="text-[11px]">
                         {c.complianceScore}/100 • {humanize(c.approvalStatus)}
                       </Badge>
                     </Link>

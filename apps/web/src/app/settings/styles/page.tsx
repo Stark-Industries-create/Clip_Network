@@ -236,7 +236,7 @@ export default function EditingStylesPage() {
               <div className="grid gap-6 lg:grid-cols-2">
                 <fieldset className="space-y-2">
                   <legend className="mb-1 font-display text-sm font-semibold">Captions</legend>
-                  <Row label="Show captions"><Switch checked={draft.spec.captions.enabled} onCheckedChange={(v) => setCaptions({ enabled: v })} /></Row>
+                  <Row label="Show captions"><Switch aria-label="Show captions" checked={draft.spec.captions.enabled} onCheckedChange={(v) => setCaptions({ enabled: v })} /></Row>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <Label htmlFor="cap-font">Font</Label>
@@ -289,15 +289,15 @@ export default function EditingStylesPage() {
                       </div>
                     ))}
                   </div>
-                  <Row label="Bold"><Switch checked={draft.spec.captions.bold} onCheckedChange={(v) => setCaptions({ bold: v })} /></Row>
-                  <Row label="Capital letters"><Switch checked={draft.spec.captions.uppercase} onCheckedChange={(v) => setCaptions({ uppercase: v })} /></Row>
+                  <Row label="Bold"><Switch aria-label="Bold" checked={draft.spec.captions.bold} onCheckedChange={(v) => setCaptions({ bold: v })} /></Row>
+                  <Row label="Capital letters"><Switch aria-label="Capital letters" checked={draft.spec.captions.uppercase} onCheckedChange={(v) => setCaptions({ uppercase: v })} /></Row>
                   <Row label="Highlight key words" help="Numbers, the creator's topics and long words.">
-                    <Switch checked={draft.spec.captions.keywordHighlight} onCheckedChange={(v) => setCaptions({ keywordHighlight: v })} />
+                    <Switch aria-label="Highlight key words" checked={draft.spec.captions.keywordHighlight} onCheckedChange={(v) => setCaptions({ keywordHighlight: v })} />
                   </Row>
                   <Row label="Symbols after some words" help="For example ★ after “amazing” or $ after “money”.">
-                    <Switch checked={draft.spec.captions.emoji} onCheckedChange={(v) => setCaptions({ emoji: v })} />
+                    <Switch aria-label="Symbols after some words" checked={draft.spec.captions.emoji} onCheckedChange={(v) => setCaptions({ emoji: v })} />
                   </Row>
-                  <Row label="Box behind captions"><Switch checked={draft.spec.captions.background} onCheckedChange={(v) => setCaptions({ background: v })} /></Row>
+                  <Row label="Box behind captions"><Switch aria-label="Box behind captions" checked={draft.spec.captions.background} onCheckedChange={(v) => setCaptions({ background: v })} /></Row>
                   {draft.spec.captions.background && (
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
@@ -317,9 +317,9 @@ export default function EditingStylesPage() {
                 <div className="space-y-6">
                   <fieldset className="space-y-2">
                     <legend className="mb-1 font-display text-sm font-semibold">Sound</legend>
-                    <Row label="Remove background noise" help="Fans, hum and hiss."><Switch checked={draft.spec.audio.denoise} onCheckedChange={(v) => setSpec('audio', { denoise: v })} /></Row>
-                    <Row label="Clearer voice" help="Cuts rumble and lifts speech."><Switch checked={draft.spec.audio.voiceEq} onCheckedChange={(v) => setSpec('audio', { voiceEq: v })} /></Row>
-                    <Row label="Even out loud and quiet speech"><Switch checked={draft.spec.audio.compress} onCheckedChange={(v) => setSpec('audio', { compress: v })} /></Row>
+                    <Row label="Remove background noise" help="Fans, hum and hiss."><Switch aria-label="Remove background noise" checked={draft.spec.audio.denoise} onCheckedChange={(v) => setSpec('audio', { denoise: v })} /></Row>
+                    <Row label="Clearer voice" help="Cuts rumble and lifts speech."><Switch aria-label="Clearer voice" checked={draft.spec.audio.voiceEq} onCheckedChange={(v) => setSpec('audio', { voiceEq: v })} /></Row>
+                    <Row label="Even out loud and quiet speech"><Switch aria-label="Even out loud and quiet speech" checked={draft.spec.audio.compress} onCheckedChange={(v) => setSpec('audio', { compress: v })} /></Row>
                     <div className="space-y-1">
                       <Label htmlFor="sfx">Sound effects</Label>
                       <select id="sfx" className={selectClass} value={draft.spec.audio.sfx}
@@ -346,7 +346,7 @@ export default function EditingStylesPage() {
                           disabled={!draft.spec.audio.musicTrackId} onChange={(e) => setSpec('audio', { musicVolumeDb: Number(e.target.value) })} />
                       </div>
                       <Row label="Quieter while someone speaks">
-                        <Switch checked={draft.spec.audio.duckMusic ?? true} disabled={!draft.spec.audio.musicTrackId}
+                        <Switch aria-label="Quieter while someone speaks" checked={draft.spec.audio.duckMusic ?? true} disabled={!draft.spec.audio.musicTrackId}
                           onCheckedChange={(v) => setSpec('audio', { duckMusic: v })} />
                       </Row>
                     </div>
@@ -406,7 +406,7 @@ export default function EditingStylesPage() {
                   <fieldset className="space-y-2">
                     <legend className="mb-1 font-display text-sm font-semibold">Pauses and cuts</legend>
                     <Row label="Remove pauses" help="Cuts out silences longer than about half a second.">
-                      <Switch checked={draft.spec.motion.removePauses ?? false} onCheckedChange={(v) => setSpec('motion', { removePauses: v })} />
+                      <Switch aria-label="Remove pauses" checked={draft.spec.motion.removePauses ?? false} onCheckedChange={(v) => setSpec('motion', { removePauses: v })} />
                     </Row>
                     <div className="space-y-1">
                       <Label htmlFor="transition">Between cuts</Label>
@@ -433,11 +433,11 @@ export default function EditingStylesPage() {
                   <fieldset className="space-y-2">
                     <legend className="mb-1 font-display text-sm font-semibold">Graphics</legend>
                     <Row label="Title card" help="The clip's title over the first seconds.">
-                      <Switch checked={draft.spec.templates?.hookTitle ?? false}
+                      <Switch aria-label="Title card" checked={draft.spec.templates?.hookTitle ?? false}
                         onCheckedChange={(v) => setSpec('templates', { ...NO_TEMPLATES, ...draft.spec.templates, hookTitle: v })} />
                     </Row>
                     <Row label="Name tag" help="The creator's name slides in near the start.">
-                      <Switch checked={draft.spec.templates?.lowerThird ?? false}
+                      <Switch aria-label="Name tag" checked={draft.spec.templates?.lowerThird ?? false}
                         onCheckedChange={(v) => setSpec('templates', { ...NO_TEMPLATES, ...draft.spec.templates, lowerThird: v })} />
                     </Row>
                     <Row label="Progress bar" help="A thin bar in the highlight colour that fills as the clip plays.">

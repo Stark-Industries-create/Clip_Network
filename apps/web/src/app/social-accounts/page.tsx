@@ -256,11 +256,11 @@ export default function SocialAccountsPage() {
                         <div className="truncate text-xs text-muted-foreground">{provider?.label ?? humanize(a.platform)} · {a.accountHandle}</div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           {signedIn
-                            ? <Badge variant="secondary" className="text-[10px]">Connected</Badge>
-                            : <Badge variant="destructive" className="text-[10px]">{a.status === 'NEEDS_RECONNECT' ? 'Sign in again' : 'Needs sign-in'}</Badge>}
-                          {a.isDefault && <Badge variant="outline" className="text-[10px]">Default</Badge>}
+                            ? <Badge variant="secondary" className="text-[11px]">Connected</Badge>
+                            : <Badge variant="destructive" className="text-[11px]">{a.status === 'NEEDS_RECONNECT' ? 'Sign in again' : 'Needs sign-in'}</Badge>}
+                          {a.isDefault && <Badge variant="outline" className="text-[11px]">Default</Badge>}
                           {a.lastPublishedAt && (
-                            <span className="text-[10px] text-muted-foreground">Last post {new Date(a.lastPublishedAt).toLocaleDateString()}</span>
+                            <span className="text-[11px] text-muted-foreground">Last post {new Date(a.lastPublishedAt).toLocaleDateString()}</span>
                           )}
                         </div>
                       </div>
@@ -335,7 +335,7 @@ export default function SocialAccountsPage() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-sm font-medium">
                         {label}
-                        {linked > 0 && <Badge variant="secondary" className="text-[10px]">{linked} connected</Badge>}
+                        {linked > 0 && <Badge variant="secondary" className="text-[11px]">{linked} connected</Badge>}
                       </div>
                       <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>
                     </div>

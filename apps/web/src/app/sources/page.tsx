@@ -126,7 +126,7 @@ export default function SourcesPage() {
         <label>Video file (MP4, up to 250 MB)<Input required name="video" type="file" accept="video/mp4,.mp4" /></label>
         <label>Transcript file (.json, up to 1 MB)<Input required name="transcript" type="file" accept="application/json,.json" /></label>
         <p className="text-sm text-muted-foreground">The transcript tells us what&apos;s said and when, so captions line up with your video. Times should match the video you upload. To pick exact moments, add a highlight start and end time to the file.</p>
-        <Button disabled={busy} type="submit">{busy ? 'Uploading…' : 'Generate Clip'}</Button>
+        <Button disabled={busy} type="submit">{busy ? 'Uploading…' : 'Make clips'}</Button>
         <p role="status" className="text-sm">{notice}</p>
       </form>
       <h2 className="mb-2 mt-6 font-semibold">Your replays</h2>

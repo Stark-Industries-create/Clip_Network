@@ -70,7 +70,7 @@ export default function LoginPage() {
 
         </div>
 
-        <div className="text-[11px] font-mono text-muted-foreground">
+        <div className="text-[11px] text-muted-foreground">
           © {new Date().getFullYear()} Clip Network
         </div>
       </div>

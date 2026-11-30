@@ -135,7 +135,7 @@ export function ReviewCard({ clip, token, where, canReview, canEdit, selected, o
         </p>
         {clip.highlight?.reason && <p className="line-clamp-2 text-sm"><span className="text-muted-foreground">Why: </span>{clip.highlight.reason}</p>}
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          {clip.campaignStatus && <ComplianceBadge status={clip.campaignStatus} className="px-2 py-0 text-[10px]" />}
+          {clip.campaignStatus && <ComplianceBadge status={clip.campaignStatus} className="px-2 py-0 text-[11px]" />}
           <span className="text-muted-foreground" title="How well the clip follows the creator's rules: topics it must mention and banned words">
             Brand check {clip.complianceScore}/100{clip.compliancePassed ? '' : ' · failed'}
           </span>

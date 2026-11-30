@@ -264,7 +264,7 @@ export default function AnalyticsPage() {
             <span>
               <strong className="text-foreground">Where these numbers come from:</strong> {data.disclaimer}
             </span>
-            <Badge variant="outline" className="text-[10px]">{describeScope(data.scope)}</Badge>
+            <Badge variant="outline" className="text-[11px]">{describeScope(data.scope)}</Badge>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
@@ -344,7 +344,7 @@ export default function AnalyticsPage() {
           <div className="grid gap-4 md:grid-cols-3">
             {data.insights.map((ins) => (
               <div key={ins.title} className="rounded-lg border border-border bg-card p-5 space-y-1.5">
-                <div className="font-mono text-[10px] text-primary">{humanize(ins.category)}</div>
+                <div className="text-[11px] text-primary">{humanize(ins.category)}</div>
                 <div className="font-display text-sm font-semibold">{ins.title}</div>
                 <p className="text-xs leading-relaxed text-muted-foreground">{ins.detail}</p>
               </div>
@@ -362,7 +362,7 @@ export default function AnalyticsPage() {
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-border font-mono text-muted-foreground">
+                  <thead className="border-b border-border text-muted-foreground">
                     <tr>
                       <th className="p-3.5">Clip</th>
                       <th className="p-3.5">Account</th>
@@ -378,14 +378,14 @@ export default function AnalyticsPage() {
                     {data.topPosts.map((p) => (
                       <tr key={p.postId} className={p.source === 'SAMPLE' ? 'text-muted-foreground' : undefined}>
                         <td className="p-3.5 font-medium">{p.title}</td>
-                        <td className="p-3.5 font-mono text-muted-foreground">{p.accountHandle} ({humanize(p.platform)})</td>
+                        <td className="p-3.5 text-muted-foreground">{p.accountHandle} ({humanize(p.platform)})</td>
                         <td className="p-3.5 font-mono text-muted-foreground">{p.publishedAt ? p.publishedAt.slice(0, 10) : '—'}</td>
                         <td className="p-3.5 font-mono font-semibold">{show(p.views)}</td>
                         <td className="p-3.5 font-mono">{show(p.likes)}</td>
                         <td className="p-3.5 font-mono">{show(p.comments)}</td>
                         <td className="p-3.5 font-mono">{show(p.shares)}</td>
                         <td className="p-3.5">
-                          <Badge variant="outline" className="font-mono text-[10px]" title={p.metricsError ?? undefined}>{SOURCE_LABEL[p.source]}</Badge>
+                          <Badge variant="outline" className="text-[11px]" title={p.metricsError ?? undefined}>{SOURCE_LABEL[p.source]}</Badge>
                           {p.metricsError && <span className="mt-1 block text-[11px] text-muted-foreground">{p.metricsError}</span>}
                         </td>
                       </tr>

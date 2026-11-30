@@ -71,7 +71,7 @@ export default function ProductPage() {
       <PublicNavbar />
       <main className="mx-auto max-w-[1100px] px-4 py-16 sm:px-6 space-y-14">
         <div className="max-w-2xl space-y-3">
-          <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+          <div className="text-xs uppercase tracking-wider text-muted-foreground">
             How it works
           </div>
           <h1 className="font-display text-4xl sm:text-5xl font-semibold tracking-tight">
@@ -87,11 +87,11 @@ export default function ProductPage() {
           {PIPELINE_STAGES.map((stage) => (
             <div key={stage.step} className="grid gap-4 py-7 md:grid-cols-12">
               <div className="md:col-span-4 space-y-1">
-                <div className="font-mono text-xs text-primary">STEP {stage.step}</div>
+                <div className="text-xs text-primary">STEP {stage.step}</div>
                 <h2 className="font-display text-xl font-semibold">{stage.name}</h2>
               </div>
               <div className="md:col-span-8 space-y-2">
-                <div className="font-mono text-xs text-muted-foreground">{stage.tech}</div>
+                <div className="text-xs text-muted-foreground">{stage.tech}</div>
                 <p className="text-sm leading-relaxed text-muted-foreground">{stage.detail}</p>
               </div>
             </div>

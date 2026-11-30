@@ -81,11 +81,11 @@ function ResetPasswordForm() {
             <Input id="npw" type="password" required minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="ncpw">Confirm Password</Label>
+            <Label htmlFor="ncpw">Confirm password</Label>
             <Input id="ncpw" type="password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
           </div>
           <Button type="submit" className="w-full" disabled={busy}>
-            {busy ? 'Updating...' : 'Update Password'}
+            {busy ? 'Updating…' : 'Update password'}
           </Button>
         </form>
       )}

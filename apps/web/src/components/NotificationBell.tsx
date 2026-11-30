@@ -144,7 +144,7 @@ export function NotificationBell() {
                             {!item.readAt && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-label="Unread" />}
                           </span>
                           <span className="mt-0.5 line-clamp-2 block text-[11px] text-muted-foreground">{item.body}</span>
-                          <span className="mt-1 block text-[10px] text-muted-foreground">{ago(item.createdAt)}</span>
+                          <span className="mt-1 block text-[11px] text-muted-foreground">{ago(item.createdAt)}</span>
                         </span>
                       </button>
                     </li>

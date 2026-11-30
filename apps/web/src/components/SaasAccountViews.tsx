@@ -176,7 +176,7 @@ export function BillingView({
         <CardContent className="space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="text-muted-foreground">Monthly clip quota</span>
-            <span className="font-mono font-medium">
+            <span className="tabular-nums font-medium">
               {workspace.clipsUsedThisPeriod} / {workspace.monthlyClipLimit} clips ({pct}%)
             </span>
           </div>
@@ -385,12 +385,12 @@ export function SettingsAndKeysView({
         <CardContent>
           <form onSubmit={saveProfile} className="space-y-3">
             <div className="space-y-1">
-              <Label>Full Name</Label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} />
+              <Label htmlFor="account-full-name">Full Name</Label>
+              <Input id="account-full-name" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
             <div className="space-y-1">
-              <Label>Workspace Name</Label>
-              <Input value={wsName} onChange={(e) => setWsName(e.target.value)} />
+              <Label htmlFor="account-workspace-name">Workspace Name</Label>
+              <Input id="account-workspace-name" value={wsName} onChange={(e) => setWsName(e.target.value)} />
             </div>
             <Button type="submit" size="sm" disabled={busyAction !== null}>
               {busyAction === 'profile' ? 'Saving…' : 'Save Changes'}
@@ -403,12 +403,14 @@ export function SettingsAndKeysView({
             <div className="text-sm font-medium">Change Password</div>
             <Input
               type="password"
+              aria-label="Current password"
               placeholder="Current password"
               value={curPw}
               onChange={(e) => setCurPw(e.target.value)}
             />
             <Input
               type="password"
+              aria-label="New password"
               placeholder="New password (8+ chars, letter + number)"
               value={newPw}
               onChange={(e) => setNewPw(e.target.value)}
@@ -432,6 +434,7 @@ export function SettingsAndKeysView({
         <CardContent className="space-y-4">
           <form onSubmit={createKey} className="flex gap-2">
             <Input
+              aria-label="API key name"
               placeholder="e.g. My clip tool"
               value={keyName}
               onChange={(e) => setKeyName(e.target.value)}
@@ -548,6 +551,7 @@ export function SupportAndDocsView({
           <form onSubmit={submitTicket} className="space-y-3">
             <Input
               required
+              aria-label="Subject"
               placeholder="Subject"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
@@ -556,6 +560,7 @@ export function SupportAndDocsView({
               required
               minLength={10}
               rows={3}
+              aria-label="Message"
               placeholder="Describe your question or issue..."
               value={message}
               onChange={(e) => setMessage(e.target.value)}

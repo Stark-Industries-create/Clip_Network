@@ -127,9 +127,9 @@ export function Timeline(props: {
           {/* Overlays: text boxes as bars to move or resize, sticker and zoom markers. */}
           <div className="relative h-5 rounded bg-secondary/40">
             {props.zooms.map((z) => (
-              <span key={`z${z.startSec}`} title="Zoom punch-in" className="absolute inset-y-1 rounded-sm bg-sky-400/40" style={{ left: pct(z.startSec), width: pct(z.endSec - z.startSec) }} />
+              <span key={`z${z.startSec}`} title="Zoom punch-in" className="absolute inset-y-1 rounded-sm bg-foreground/25" style={{ left: pct(z.startSec), width: pct(z.endSec - z.startSec) }} />
             ))}
-            {props.stickers.map((at) => <span key={`s${at}`} title="Emoji sticker" className="absolute top-0 h-5 w-1 rounded bg-amber-400" style={{ left: pct(at) }} />)}
+            {props.stickers.map((at) => <span key={`s${at}`} title="Emoji sticker" className="absolute top-0 h-5 w-1 rounded bg-warning" style={{ left: pct(at) }} />)}
             {props.texts.map((box) => (
               <span key={box.id} data-stop title={box.text}
                 onPointerDown={(e) => {
@@ -141,14 +141,14 @@ export function Timeline(props: {
                   drag.current = { kind: 'text', id: box.id, mode, x0: e.clientX, from: [box.startSec, box.endSec] };
                   inner.current?.setPointerCapture(e.pointerId);
                 }}
-                className={`absolute inset-y-0.5 cursor-grab overflow-hidden whitespace-nowrap rounded px-1 text-[10px] leading-4 ${props.selectedText === box.id ? 'bg-primary text-primary-foreground' : 'bg-violet-500/70 text-white'} ${box.hidden ? 'opacity-40' : ''}`}
+                className={`absolute inset-y-0.5 cursor-grab overflow-hidden whitespace-nowrap rounded px-1 text-[10px] leading-4 ${props.selectedText === box.id ? 'bg-primary text-primary-foreground' : 'bg-foreground/60 text-background'} ${box.hidden ? 'opacity-40' : ''}`}
                 style={{ left: pct(box.startSec), width: pct(box.endSec - box.startSec) }}>{box.text}</span>
             ))}
           </div>
           {/* Sound: the recording's waveform and the music bar. */}
           <div className="relative flex h-6 items-end gap-px" aria-hidden>
             {peaks.map((p, i) => <span key={i} className="flex-1 rounded-sm bg-primary/60" style={{ height: `${Math.max(4, p * 100)}%` }} />)}
-            {props.music && <span className="absolute inset-x-0 top-0 h-1 rounded bg-emerald-400/70" title="Music" />}
+            {props.music && <span className="absolute inset-x-0 top-0 h-1 rounded bg-success/70" title="Music" />}
           </div>
           <span className="pointer-events-none absolute -top-1 bottom-0 w-0.5 bg-primary" style={{ left: pct(time) }} aria-hidden />
         </div>

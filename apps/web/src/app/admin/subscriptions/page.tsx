@@ -58,7 +58,7 @@ export default function AdminSubscriptionsPage() {
       <AdminSubnav />
 
       {!data ? (
-        <p className="text-xs font-mono text-muted-foreground">Loading revenue ledger...</p>
+        <p className="text-xs text-muted-foreground">Loading revenue ledger...</p>
       ) : (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -81,7 +81,7 @@ export default function AdminSubscriptionsPage() {
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-border font-mono text-muted-foreground">
+                <thead className="border-b border-border text-muted-foreground">
                   <tr>
                     <th className="p-3.5">Plan Tier</th>
                     <th className="p-3.5">Workspaces (Active/Total)</th>
@@ -116,7 +116,7 @@ export default function AdminSubscriptionsPage() {
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-border font-mono text-muted-foreground">
+                  <thead className="border-b border-border text-muted-foreground">
                     <tr>
                       <th className="p-3.5">Workspace</th>
                       <th className="p-3.5">Plan</th>
@@ -130,9 +130,9 @@ export default function AdminSubscriptionsPage() {
                     {data.invoices.map((inv) => (
                       <tr key={inv.id}>
                         <td className="p-3.5 font-medium">{inv.workspace?.name ?? '—'}</td>
-                        <td className="p-3.5 font-mono">{inv.planTier}</td>
+                        <td className="p-3.5">{inv.planTier}</td>
                         <td className="p-3.5 font-mono">${(inv.amountCents / 100).toFixed(2)} {inv.currency}</td>
-                        <td className="p-3.5 font-mono text-[11px]">{inv.providerMode}</td>
+                        <td className="p-3.5 text-[11px]">{inv.providerMode}</td>
                         <td className="p-3.5">
                           <Badge variant={inv.status === 'PAID' ? 'default' : 'destructive'}>{inv.status}</Badge>
                         </td>

@@ -66,7 +66,7 @@ export default function AdminSupportPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="space-y-0.5">
                   <div className="font-semibold text-sm">{t.subject}</div>
-                  <div className="font-mono text-[11px] text-muted-foreground">
+                  <div className="text-[11px] text-muted-foreground">
                     {t.user?.name} ({t.user?.email}) • {t.workspace?.name} [{t.workspace?.planTier}]
                   </div>
                 </div>

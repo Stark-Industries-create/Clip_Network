@@ -164,7 +164,7 @@ export default function LandingPage() {
           <div className="mx-auto max-w-[1280px] px-4 py-10 sm:px-6">
             <div className="grid gap-6 md:grid-cols-2 md:divide-x divide-border">
               <div className="space-y-2.5">
-                <div className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+                <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
                   Clip streams from
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -179,7 +179,7 @@ export default function LandingPage() {
                 </div>
               </div>
               <div className="md:pl-8 space-y-2.5">
-                <div className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+                <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
                   Post clips to
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -201,7 +201,7 @@ export default function LandingPage() {
         <section id="styles" className="border-b border-border">
           <div className="mx-auto max-w-[1280px] space-y-8 px-4 py-16 sm:px-6">
             <div className="max-w-2xl space-y-3">
-              <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">Editing styles</div>
+              <div className="text-xs uppercase tracking-wider text-muted-foreground">Editing styles</div>
               <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">One moment, your look.</h2>
               <p className="text-base leading-relaxed text-muted-foreground">
                 The same 6 seconds, edited in six of the ten built-in styles. Point at one to play it. Pick one per
@@ -216,7 +216,7 @@ export default function LandingPage() {
         <section className="border-b border-border">
           <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6 space-y-12">
             <div className="max-w-2xl space-y-3">
-              <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+              <div className="text-xs uppercase tracking-wider text-muted-foreground">
                 Why Clip Network exists
               </div>
               <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
@@ -253,11 +253,11 @@ export default function LandingPage() {
                     <h3 className="font-display text-lg font-semibold">{row.problem}</h3>
                   </div>
                   <div className="md:col-span-4 text-sm text-muted-foreground leading-relaxed">
-                    <div className="text-[11px] font-mono uppercase text-destructive mb-1">The problem</div>
+                    <div className="text-[11px] uppercase text-destructive mb-1">The problem</div>
                     {row.issue}
                   </div>
                   <div className="md:col-span-4 text-sm leading-relaxed">
-                    <div className="text-[11px] font-mono uppercase text-primary mb-1">Clip Network</div>
+                    <div className="text-[11px] uppercase text-primary mb-1">Clip Network</div>
                     {row.solution}
                   </div>
                 </div>
@@ -271,7 +271,7 @@ export default function LandingPage() {
           <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6 space-y-12">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="space-y-2 max-w-xl">
-                <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+                <div className="text-xs uppercase tracking-wider text-muted-foreground">
                   How it works
                 </div>
                 <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
@@ -299,7 +299,7 @@ export default function LandingPage() {
         <section id="features" className="border-b border-border">
           <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6 space-y-12">
             <div className="max-w-2xl space-y-2">
-              <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+              <div className="text-xs uppercase tracking-wider text-muted-foreground">
                 Features
               </div>
               <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
@@ -310,7 +310,7 @@ export default function LandingPage() {
             <div className="grid gap-6 lg:grid-cols-12">
               <div className="lg:col-span-7 rounded-lg border border-border bg-card p-6 sm:p-8 flex flex-col justify-between space-y-6">
                 <div className="space-y-2">
-                  <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     <Film className="h-3.5 w-3.5 text-primary" />
                     <span>CAPTIONS &amp; VERTICAL FRAMING</span>
                   </div>
@@ -327,7 +327,7 @@ export default function LandingPage() {
               </div>
 
               <div className="lg:col-span-5 rounded-lg border border-border bg-card p-6 sm:p-8 space-y-5">
-                <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Volume2 className="h-3.5 w-3.5 text-primary" />
                   <span>SOUND EFFECTS</span>
                 </div>
@@ -342,7 +342,7 @@ export default function LandingPage() {
                   {['Whoosh', 'Pop', 'Riser', 'Boom', 'Chime', 'Glitch'].map((sfx) => (
                     <span
                       key={sfx}
-                      className="rounded border border-border bg-background px-2.5 py-1 font-mono text-[11px]"
+                      className="rounded border border-border bg-background px-2.5 py-1 text-[11px]"
                     >
                       {sfx}
                     </span>
@@ -352,7 +352,7 @@ export default function LandingPage() {
 
               <div className="lg:col-span-4 rounded-lg border border-border bg-card p-6 space-y-3">
                 <Sliders className="h-4 w-4 text-primary" />
-                <h3 className="font-display text-lg font-semibold">Creator Management</h3>
+                <h3 className="font-display text-lg font-semibold">Creator management</h3>
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Keep each creator’s channels, default layout, caption style, and campaign rules
                   in one place, separate for every client.
@@ -385,9 +385,9 @@ export default function LandingPage() {
           <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6">
             <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-6 space-y-4">
-                <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-primary">
+                <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-primary">
                   <ShieldCheck className="h-4 w-4" />
-                  <span>Brand Safety</span>
+                  <span>Brand safety</span>
                 </div>
                 <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
                   Nothing posts until it passes your checks.
@@ -412,20 +412,20 @@ export default function LandingPage() {
               </div>
 
               <div className="lg:col-span-6 rounded-lg border border-border bg-background p-6 space-y-4">
-                <div className="text-xs font-mono uppercase text-muted-foreground">
+                <div className="text-xs uppercase text-muted-foreground">
                   What happens to each clip
                 </div>
                 <div className="space-y-3 text-xs">
                   <div className="flex items-center justify-between rounded border border-border p-3">
-                    <span className="font-mono">1. Brand-safety check</span>
+                    <span>1. Brand-safety check</span>
                     <Badge variant="outline">Score at or above your minimum (75 by default), no rule broken</Badge>
                   </div>
                   <div className="flex items-center justify-between rounded border border-border p-3">
-                    <span className="font-mono">2. Approval queue</span>
+                    <span>2. Approval queue</span>
                     <Badge variant="secondary">Waiting for approval (default)</Badge>
                   </div>
                   <div className="flex items-center justify-between rounded border border-primary/60 bg-primary/5 p-3">
-                    <span className="font-mono">3. You approve (or Autopilot does)</span>
+                    <span>3. You approve (or Autopilot does)</span>
                     <Badge>Approved → Ready to post</Badge>
                   </div>
                 </div>
@@ -443,15 +443,15 @@ export default function LandingPage() {
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
               {[
                 {
-                  role: 'Solo Clippers',
+                  role: 'Solo clippers',
                   value: 'Turn long streams into captioned shorts with sound effects for your fan pages, without hours of editing.',
                 },
                 {
-                  role: 'Creator Agencies',
+                  role: 'Creator agencies',
                   value: 'Give each client its own workspace, control who can do what, set posting rules per creator, and review clips in batches.',
                 },
                 {
-                  role: 'Campaign Managers',
+                  role: 'Campaign managers',
                   value: 'Make sure sponsor talking points are covered and banned words and logos are kept out before clips post.',
                 },
                 {
@@ -473,7 +473,7 @@ export default function LandingPage() {
           <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6 space-y-10">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="space-y-2">
-                <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+                <div className="text-xs uppercase tracking-wider text-muted-foreground">
                   Pricing
                 </div>
                 <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
@@ -481,7 +481,7 @@ export default function LandingPage() {
                 </h2>
               </div>
               <Button variant="outline" asChild>
-                <Link href="/pricing">Compare Plans</Link>
+                <Link href="/pricing">Compare plans</Link>
               </Button>
             </div>
 
@@ -505,7 +505,7 @@ export default function LandingPage() {
                       <span className="text-xs text-muted-foreground"> / month</span>
                     </div>
                     <p className="text-xs text-muted-foreground">{p.tagline}</p>
-                    <div className="border-t border-border pt-3 space-y-1.5 text-xs font-mono">
+                    <div className="border-t border-border pt-3 space-y-1.5 text-xs tabular-nums">
                       <div>{p.monthlyClipLimit.toLocaleString()} clips / month</div>
                       <div>{p.maxCreators} creators • {p.maxSocialAccounts} social accounts</div>
                       <div>{p.apiKeysAllowed} API key{p.apiKeysAllowed === 1 ? '' : 's'}</div>
@@ -536,7 +536,7 @@ export default function LandingPage() {
         <section className="border-b border-border">
           <div className="mx-auto max-w-[960px] px-4 py-20 sm:px-6 space-y-8">
             <div className="space-y-2">
-              <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">FAQ</div>
+              <div className="text-xs uppercase tracking-wider text-muted-foreground">FAQ</div>
               <h2 className="font-display text-3xl font-semibold tracking-tight">
                 Questions about clips, brand safety, and billing.
               </h2>

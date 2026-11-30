@@ -59,7 +59,7 @@ export default function ForgotPasswordPage() {
               </div>
               {devToken && (
                 <div className="rounded border border-primary/50 bg-primary/5 p-3 space-y-2 text-xs">
-                  <div className="font-mono text-[11px] text-primary">Test mode: reset code</div>
+                  <div className="text-[11px] text-primary">Test mode: reset code</div>
                   <code className="block break-all font-mono text-[11px]">{devToken}</code>
                   <Button size="sm" className="w-full" asChild>
                     <Link href={`/reset-password?token=${encodeURIComponent(devToken)}`}>

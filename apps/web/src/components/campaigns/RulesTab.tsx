@@ -282,7 +282,7 @@ function TestRulesPanel({ rules }: { rules: CampaignRule[] }) {
         <div className="space-y-3 border-t border-border pt-3">
           <div className="flex items-center justify-between">
             <ComplianceBadge status={result.status} />
-            <span className="font-mono text-xs text-muted-foreground">Score {result.score}/100</span>
+            <span className="tabular-nums text-xs text-muted-foreground">Score {result.score}/100</span>
           </div>
           <ul className="space-y-2">
             {result.checks.map((check) => <CheckRow key={check.ruleId} check={check} />)}

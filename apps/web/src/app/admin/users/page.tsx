@@ -94,7 +94,7 @@ export default function AdminUsersPage() {
 
         <div className="overflow-x-auto rounded-lg border border-border bg-card">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-border font-mono text-muted-foreground">
+            <thead className="border-b border-border text-muted-foreground">
               <tr>
                 <th className="p-3.5">User</th>
                 <th className="p-3.5">Role</th>
@@ -110,8 +110,8 @@ export default function AdminUsersPage() {
                     <div className="font-medium">{u.name}</div>
                     <div className="text-muted-foreground">{u.email}</div>
                   </td>
-                  <td className="p-3.5 font-mono">{u.systemRole}</td>
-                  <td className="p-3.5 font-mono text-[11px] text-muted-foreground">
+                  <td className="p-3.5">{u.systemRole}</td>
+                  <td className="p-3.5 text-[11px] text-muted-foreground">
                     {u.emailVerifiedAt ? 'Verified' : 'Unverified'} •{' '}
                     {u.onboardingCompleted ? 'Onboarded' : 'Pending'}
                   </td>

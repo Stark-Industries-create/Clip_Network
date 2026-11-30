@@ -52,7 +52,7 @@ export function ClipHistoryTable({
           </div>
         ) : (
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-border font-mono text-muted-foreground">
+            <thead className="border-b border-border text-muted-foreground">
               <tr>
                 <th className="p-3.5">Clip</th>
                 <th className="p-3.5">Creator</th>

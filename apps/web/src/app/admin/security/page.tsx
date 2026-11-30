@@ -89,7 +89,7 @@ export default function AdminSecurityPage() {
                     <div className="font-medium">
                       {s.user.name} <span className="text-muted-foreground">({s.user.email})</span>
                     </div>
-                    <div className="font-mono text-[10px] text-muted-foreground">
+                    <div className="text-[11px] tabular-nums text-muted-foreground">
                       IP: {s.ipAddress ?? '—'} • Expires {new Date(s.expiresAt).toLocaleDateString()}
                     </div>
                   </div>
@@ -113,7 +113,7 @@ export default function AdminSecurityPage() {
                   <div key={k.id} className="flex items-center justify-between px-5 py-3 text-xs">
                     <div>
                       <div className="font-medium">{k.name} ({k.workspace?.name})</div>
-                      <div className="font-mono text-[10px] text-muted-foreground">{k.keyPrefix}••••</div>
+                      <div className="font-mono text-[11px] text-muted-foreground">{k.keyPrefix}••••</div>
                     </div>
                     <Badge variant={k.revokedAt ? 'outline' : 'default'}>
                       {k.revokedAt ? 'Revoked' : 'Active'}
@@ -140,7 +140,7 @@ export default function AdminSecurityPage() {
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-border font-mono text-muted-foreground">
+              <thead className="border-b border-border text-muted-foreground">
                 <tr>
                   <th className="p-3">Action</th>
                   <th className="p-3">Entity</th>

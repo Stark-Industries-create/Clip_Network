@@ -1324,10 +1324,18 @@ posted clip on the best path, and ~11 loads with 3 dead ends after a Skip.
       highlighted on each) and the shorter register form.
 - [ ] **Open, held:** New clip, creator recordings and Sources folded into Livestreams. Held because the
       replay-first flow (M12) is reshaping the same pages.
-- [ ] **Open visual cleanups:** the radius scale (`rounded-xl` is smaller than `rounded-lg` because only
-      lg/md/sm are overridden), the `Card` primitive used in 12 places against 118 hand-rolled panels,
-      `font-mono` on prose (135 uses), 10 px labels (40 uses) and the editor timeline's rainbow track colours.
-      Title Case buttons on settings and billing were fixed with the merges.
+- [x] **Visual cleanups (2026-11-30).** Radius scale: `xl`/`2xl`/`3xl` grow from the base radius, so
+      `rounded-xl` is no longer smaller than `rounded-lg`. `font-mono` removed from prose (129 to 61 lines; it
+      stays on numbers, IDs, keys, timestamps and code) with `tabular-nums` where numbers line up. Readable
+      10 px text raised to 11 px (36 to 14; the rest are fixed-size overlays on thumbnails and the timeline).
+      Every form control has a paired label or an `aria-label`. The editor timeline uses theme tokens instead
+      of sky/violet/amber/emerald. Remaining Title Case labels and buttons are sentence case, and the help
+      guide describes the current flow (Autopilot, rules on Social accounts, history on Clips, plan hours).
+      Checked: web typecheck, tests and build; clips, hand-cut, creators and docs pages in the app.
+- [ ] **Open, left on purpose:** the `Card` primitive against the hand-rolled panels (converting them
+      changes padding everywhere for no user-visible gain); files with uncommitted replay work (dashboard,
+      onboarding, clip page, creator setup panel, quick start, editor panels) still have a few mono and
+      10 px uses for that work to pick up.
 
 ## Decisions waiting on the product owner
 

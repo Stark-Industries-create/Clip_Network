@@ -74,6 +74,7 @@ export default function ApiKeysPage() {
         <div className="lg:col-span-7 rounded-lg border border-border bg-card p-6 space-y-5">
           <form onSubmit={onCreate} className="flex gap-2">
             <Input
+              aria-label="Key name"
               placeholder="Key name (e.g. Twitch Webhook Bot)"
               value={name}
               onChange={(e) => setName(e.target.value)}

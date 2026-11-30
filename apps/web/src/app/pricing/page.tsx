@@ -41,7 +41,7 @@ export default function PricingPage() {
       <PublicNavbar />
       <main className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6 space-y-16">
         <div className="max-w-2xl space-y-3">
-          <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+          <div className="text-xs uppercase tracking-wider text-muted-foreground">
             Plans
           </div>
           <h1 className="font-display text-4xl sm:text-5xl font-semibold tracking-tight">
@@ -67,7 +67,7 @@ export default function PricingPage() {
                   <div className="flex items-center justify-between">
                     <span className="font-display text-lg font-semibold">{p.name}</span>
                     {isCurrent ? (
-                      <Badge variant="secondary">Current Plan</Badge>
+                      <Badge variant="secondary">Current plan</Badge>
                     ) : p.highlighted ? (
                       <Badge>Recommended</Badge>
                     ) : null}
@@ -78,7 +78,7 @@ export default function PricingPage() {
                   </div>
                   <p className="text-xs text-muted-foreground">{p.tagline}</p>
 
-                  <div className="border-y border-border py-3 space-y-1.5 text-xs font-mono tabular-nums">
+                  <div className="border-y border-border py-3 space-y-1.5 text-xs tabular-nums">
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Monthly clips</span>
                       <span>{p.monthlyClipLimit.toLocaleString()}</span>
@@ -131,7 +131,7 @@ export default function PricingPage() {
           <h2 className="font-display text-2xl font-semibold">Compare plans</h2>
           <div className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-border bg-card font-mono text-muted-foreground">
+              <thead className="border-b border-border bg-card text-muted-foreground">
                 <tr>
                   <th className="p-3.5">What you get</th>
                   {plans.map((p) => (

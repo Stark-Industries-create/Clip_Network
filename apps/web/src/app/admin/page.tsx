@@ -107,7 +107,7 @@ export default function AdminControlCenterOverviewPage() {
       <AdminSubnav />
 
       {!data ? (
-        <p className="text-xs font-mono text-muted-foreground">Loading platform telemetry...</p>
+        <p className="text-xs text-muted-foreground">Loading platform telemetry...</p>
       ) : (
         <div className="space-y-6">
           {/* Top-Level Executive KPI Grid */}
@@ -157,7 +157,7 @@ export default function AdminControlCenterOverviewPage() {
               <div key={k.label} className="rounded-lg border border-border bg-card p-4 space-y-1">
                 <div className="text-[11px] text-muted-foreground">{k.label}</div>
                 <div className="font-display text-2xl font-semibold tabular-nums">{k.value}</div>
-                <div className="font-mono text-[10px] text-muted-foreground">{k.sub}</div>
+                <div className="text-[11px] tabular-nums text-muted-foreground">{k.sub}</div>
               </div>
             ))}
           </div>
@@ -244,7 +244,7 @@ export default function AdminControlCenterOverviewPage() {
                       <div className="font-medium">{intg.name}</div>
                       <div className="text-[11px] text-muted-foreground">{intg.detail}</div>
                     </div>
-                    <Badge variant={intg.live ? 'default' : 'outline'} className="font-mono text-[10px]">
+                    <Badge variant={intg.live ? 'default' : 'outline'} className="text-[11px]">
                       {intg.mode}
                     </Badge>
                   </div>
@@ -271,13 +271,13 @@ export default function AdminControlCenterOverviewPage() {
                     <div key={w.workspaceId} className="flex items-center justify-between px-5 py-3 text-xs">
                       <div>
                         <div className="font-medium">{w.workspaceName}</div>
-                        <div className="font-mono text-[11px] text-muted-foreground">
+                        <div className="text-[11px] text-muted-foreground">
                           {w.ownerEmail} • {w.planTier} ({w.clipsUsed}/{w.monthlyLimit} clips)
                         </div>
                       </div>
                       <Badge
                         variant={w.signal === 'QUOTA_PRESSURE' ? 'secondary' : 'destructive'}
-                        className="font-mono text-[10px]"
+                        className="text-[11px]"
                       >
                         {w.signal}
                       </Badge>

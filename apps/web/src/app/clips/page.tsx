@@ -214,10 +214,10 @@ function ClipLibrary() {
                     <span className="truncate">{c.creator?.displayName ?? 'Creator'}</span>
                   </span>
                   <div className="flex items-center gap-1.5">
-                    <Badge variant={c.compliancePassed ? 'secondary' : 'destructive'} className="font-mono text-[10px]">
+                    <Badge variant={c.compliancePassed ? 'secondary' : 'destructive'} className="font-mono text-[11px]">
                       {c.complianceScore}/100
                     </Badge>
-                    <Badge variant="outline" className="font-mono text-[10px]">
+                    <Badge variant="outline" className="text-[11px]">
                       {c.archivedAt ? 'Archived' : humanize(c.approvalStatus)}
                     </Badge>
                   </div>
@@ -228,9 +228,9 @@ function ClipLibrary() {
         ) : (
           <div className="overflow-x-auto rounded-lg border border-border bg-card">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-border font-mono text-muted-foreground">
+              <thead className="border-b border-border text-muted-foreground">
                 <tr>
-                  <th className="p-3.5">Clip Title</th>
+                  <th className="p-3.5">Clip title</th>
                   <th className="p-3.5">Creator</th>
                   <th className="p-3.5">Duration</th>
                   <th className="p-3.5">Brand check</th>
@@ -251,7 +251,7 @@ function ClipLibrary() {
                     <td className="p-3.5 font-mono">{c.durationSec.toFixed(1)}s</td>
                     <td className="p-3.5 font-mono">{c.complianceScore}/100</td>
                     <td className="p-3.5"><Badge variant="outline">{c.archivedAt ? 'Archived' : humanize(c.approvalStatus)}</Badge></td>
-                    <td className="p-3.5 font-mono text-muted-foreground">{humanize(c.executionStatus)}</td>
+                    <td className="p-3.5 text-muted-foreground">{humanize(c.executionStatus)}</td>
                   </tr>
                 ))}
               </tbody>

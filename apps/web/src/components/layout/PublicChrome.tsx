@@ -110,7 +110,7 @@ export function PublicNavbar() {
           <div className="flex gap-2 pt-2 border-t border-border">
             {user ? (
               <Button className="w-full" size="sm" asChild>
-                <Link href="/dashboard">Open Workspace</Link>
+                <Link href="/dashboard">Open workspace</Link>
               </Button>
             ) : (
               <>
@@ -118,7 +118,7 @@ export function PublicNavbar() {
                   <Link href="/login">Log in</Link>
                 </Button>
                 <Button className="flex-1" size="sm" asChild>
-                  <Link href="/register">Start Free</Link>
+                  <Link href="/register">Start free</Link>
                 </Button>
               </>
             )}
@@ -168,8 +168,8 @@ export function PublicFooter() {
             <div className="font-medium text-foreground">Account</div>
             <ul className="space-y-2 text-muted-foreground">
               <li><Link href="/login" className="hover:text-foreground">Log in</Link></li>
-              <li><Link href="/register" className="hover:text-foreground">Create Workspace</Link></li>
-              <li><Link href="/forgot-password" className="hover:text-foreground">Reset Password</Link></li>
+              <li><Link href="/register" className="hover:text-foreground">Create workspace</Link></li>
+              <li><Link href="/forgot-password" className="hover:text-foreground">Reset password</Link></li>
             </ul>
           </div>
         </div>

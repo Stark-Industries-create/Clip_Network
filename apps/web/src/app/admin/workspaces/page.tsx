@@ -77,7 +77,7 @@ export default function AdminWorkspacesPage() {
         />
         <div className="overflow-x-auto rounded-lg border border-border bg-card">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-border font-mono text-muted-foreground">
+            <thead className="border-b border-border text-muted-foreground">
               <tr>
                 <th className="p-3.5">Workspace</th>
                 <th className="p-3.5">Owner</th>
@@ -92,10 +92,10 @@ export default function AdminWorkspacesPage() {
                 <tr key={w.id}>
                   <td className="p-3.5">
                     <div className="font-medium">{w.name}</div>
-                    <div className="font-mono text-[10px] text-muted-foreground">{w.slug}</div>
+                    <div className="font-mono text-[11px] text-muted-foreground">{w.slug}</div>
                   </td>
                   <td className="p-3.5 text-muted-foreground">{w.ownerEmail}</td>
-                  <td className="p-3.5 font-mono text-[11px] text-muted-foreground">
+                  <td className="p-3.5 text-[11px] text-muted-foreground">
                     {w.counts.creators} cr • {w.counts.clips} clips • {w.counts.publishPosts} posts
                   </td>
                   <td className="p-3.5 font-mono">
@@ -109,7 +109,7 @@ export default function AdminWorkspacesPage() {
                   <td className="p-3.5 text-right">
                     <select
                       aria-label={`Plan for ${w.name}`}
-                      className="h-8 rounded border border-input bg-background px-2 font-mono text-[11px]"
+                      className="h-8 rounded border border-input bg-background px-2 text-[11px]"
                       value={w.planTier}
                       onChange={(e) => overridePlan(w.id, e.target.value)}
                     >

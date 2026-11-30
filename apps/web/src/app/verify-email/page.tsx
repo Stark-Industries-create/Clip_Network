@@ -81,7 +81,7 @@ function VerifyEmailContent() {
           {verified || user?.emailVerified ? (
             <div className="space-y-4 text-center">
               <CheckCircle2 className="mx-auto h-8 w-8 text-primary" />
-              <h1 className="font-display text-xl font-semibold">Email Verified</h1>
+              <h1 className="font-display text-xl font-semibold">Email verified</h1>
               <p className="text-xs text-muted-foreground">
                 Your email address is verified and your workspace is ready.
               </p>
@@ -121,7 +121,7 @@ function VerifyEmailContent() {
                   />
                 </div>
                 <Button type="submit" className="w-full" disabled={busy}>
-                  {busy ? 'Verifying...' : 'Verify Email'}
+                  {busy ? 'Verifying…' : 'Verify email'}
                 </Button>
               </form>
 

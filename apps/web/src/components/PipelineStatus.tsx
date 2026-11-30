@@ -102,7 +102,7 @@ function Steps({ stage }: { stage: Stage }) {
       {STEPS.map((label, index) => (
         <li key={label} className="flex flex-1 flex-col gap-1" aria-current={index === current ? 'step' : undefined}>
           <span className={cn('h-1 rounded-full', index < current ? 'bg-primary' : index === current ? 'bg-primary animate-pulse' : 'bg-muted')} />
-          <span className={cn('text-[10px]', index === current ? 'text-foreground' : 'text-muted-foreground')}>{label}</span>
+          <span className={cn('text-[11px]', index === current ? 'text-foreground' : 'text-muted-foreground')}>{label}</span>
         </li>
       ))}
     </ol>

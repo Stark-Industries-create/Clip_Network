@@ -158,7 +158,7 @@ export default function AdminOperationsPage() {
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-border font-mono text-muted-foreground">
+                  <thead className="border-b border-border text-muted-foreground">
                     <tr>
                       <th className="p-3.5">Job</th>
                       <th className="p-3.5">Workspace</th>
@@ -175,7 +175,7 @@ export default function AdminOperationsPage() {
                         <tr key={key} className="align-top">
                           <td className="p-3.5">
                             <div className="font-medium">{job.title}</div>
-                            <div className="font-mono text-[10px] text-muted-foreground">{KIND_LABEL[job.kind]}</div>
+                            <div className="text-[11px] text-muted-foreground">{KIND_LABEL[job.kind]}</div>
                           </td>
                           <td className="p-3.5 text-muted-foreground">{job.workspaceName}</td>
                           <td className="p-3.5"><Badge variant="outline" className={STATE_TONE[job.state]}>{STATES.find((s) => s.id === job.state)?.label}</Badge></td>

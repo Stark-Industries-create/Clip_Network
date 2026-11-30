@@ -118,8 +118,9 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
       <form onSubmit={onSubmit} className="mt-4 grid gap-3 sm:grid-cols-2">
         {group.fields.map((field) => (
           <div key={field.key} className="space-y-1">
-            <Label>{field.label}</Label>
+            <Label htmlFor={`integration-${group.id}-${field.key}`}>{field.label}</Label>
             <Input
+              id={`integration-${group.id}-${field.key}`}
               type={field.secret ? 'password' : 'text'}
               autoComplete="off"
               spellCheck={false}

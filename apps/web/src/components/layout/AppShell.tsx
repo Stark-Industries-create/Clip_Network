@@ -85,7 +85,7 @@ export function AppShell({
   if (booting || !user || !workspace) {
     return (
       <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
-        <span className="text-xs font-mono text-muted-foreground">Loading workspace...</span>
+        <span className="text-xs text-muted-foreground">Loading workspace...</span>
       </div>
     );
   }
@@ -187,7 +187,7 @@ export function AppShell({
                 {humanize(workspace.planTier)}
               </Badge>
             </div>
-            <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono tabular-nums">
+            <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
               <span>{workspace.clipsUsedThisPeriod} / {workspace.monthlyClipLimit} clips</span>
               <span>{pct}%</span>
             </div>

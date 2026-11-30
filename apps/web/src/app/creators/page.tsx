@@ -134,7 +134,7 @@ export default function CreatorsPage() {
       breadcrumb="DISTRIBUTION / CREATORS"
       actions={
         <Button size="sm" onClick={() => setShowAdd((s) => !s)}>
-          <Plus className="mr-1.5 h-3.5 w-3.5" /> {showAdd ? 'Close Form' : 'Add Creator'}
+          <Plus className="mr-1.5 h-3.5 w-3.5" /> {showAdd ? 'Close' : 'Add creator'}
         </Button>
       }
     >
@@ -158,12 +158,13 @@ export default function CreatorsPage() {
               {handleError && <p id="creator-handle-error" className="text-xs text-destructive">{handleError}</p>}
             </div>
             <div className="space-y-1">
-              <Label>Display Name</Label>
-              <Input required placeholder="Lacy" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+              <Label htmlFor="creator-display-name">Display name</Label>
+              <Input id="creator-display-name" required placeholder="Lacy" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
             </div>
             <div className="space-y-1">
-              <Label>Source Platform</Label>
+              <Label htmlFor="creator-platform">Platform</Label>
               <select
+                id="creator-platform"
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value as 'TWITCH' | 'YOUTUBE' | 'KICK')}
@@ -174,8 +175,8 @@ export default function CreatorsPage() {
               </select>
             </div>
             <div className="space-y-1">
-              <Label>Channel URL</Label>
-              <Input placeholder="https://www.twitch.tv/lacy" value={channelUrl} onChange={(e) => setChannelUrl(e.target.value)} />
+              <Label htmlFor="creator-channel-url">Channel URL</Label>
+              <Input id="creator-channel-url" placeholder="https://www.twitch.tv/lacy" value={channelUrl} onChange={(e) => setChannelUrl(e.target.value)} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="creator-required-topics">Required Topics (comma-separated)</Label>
@@ -250,7 +251,7 @@ export default function CreatorsPage() {
               <p className="text-xs text-muted-foreground">
                 Add a Twitch, YouTube, or Kick creator to start making clips from their streams.
               </p>
-              <Button size="sm" onClick={() => setShowAdd(true)}>Add Creator</Button>
+              <Button size="sm" onClick={() => setShowAdd(true)}>Add creator</Button>
             </div>
           ) : (
             <table className="w-full text-left text-xs">
@@ -258,7 +259,7 @@ export default function CreatorsPage() {
                 <tr>
                   <th className="p-3.5">Creator</th>
                   <th className="p-3.5">Platform</th>
-                  <th className="p-3.5">Required Topics</th>
+                  <th className="p-3.5">Required topics</th>
                   <th className="p-3.5">Banned words</th>
                   <th className="p-3.5">Defaults</th>
                   <th className="p-3.5">Auto clipping</th>
@@ -273,7 +274,7 @@ export default function CreatorsPage() {
                         <ProfilePhoto src={c.avatarUrl} name={c.displayName} size={36} />
                         <div className="min-w-0">
                           <div className="font-medium text-foreground">{c.displayName}</div>
-                          <div className="font-mono text-muted-foreground">@{c.handle}</div>
+                          <div className="text-muted-foreground">@{c.handle}</div>
                         </div>
                       </div>
                     </td>
