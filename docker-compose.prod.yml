@@ -18,6 +18,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       POSTGRES_DB: ${POSTGRES_DB:-clipnetwork}
     shm_size: 256mb
+    # Every API and worker process holds a fixed pool (DATABASE_POOL_SIZE, apps/api/src/db.ts): keep
+    # API replicas x 10 + workers x (WORKER_CONCURRENCY x 2 + 4) under this, with a few spare for migrations.
+    command: ["postgres", "-c", "max_connections=${POSTGRES_MAX_CONNECTIONS:-200}"]
     # On both networks: the API, web and nginx use "default"; the worker reaches only Postgres on "worker".
     networks:
       - default
@@ -45,6 +48,10 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: ${API_MEM_LIMIT:-1g}
+    # One Node process uses one core (about 2,000 signed-in requests/s measured); add replicas for more. nginx
+    # spreads requests over them, and each runs the same idempotent `migrate deploy` (Prisma takes a lock).
+    deploy:
+      replicas: ${API_REPLICAS:-1}
     command: ["sh", "-ec", "cd /app/apps/api && node node_modules/prisma/build/index.js migrate deploy --schema=prisma/schema.postgresql.prisma && exec node dist/index.js"]
     environment:
       NODE_ENV: production

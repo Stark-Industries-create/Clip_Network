@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from './db.js';
 import { startBackgroundMonitorScheduler } from './integrations/scheduler.js';
 import { scanWorkspaceChannels } from './engines/editing/channel-monitor.js';
 
@@ -32,7 +32,7 @@ import { loadPlatformSettings, refreshPlatformSettings } from './platform-settin
 
 assertProductionConfig('worker');
 installProcessErrorHandlers('worker');
-const prisma = new PrismaClient();
+const prisma = createPrismaClient('worker');
 // Integration credentials saved by a super admin (social logins, email) override the environment.
 await loadPlatformSettings(prisma);
 setInterval(() => void refreshPlatformSettings(prisma), 30_000).unref();

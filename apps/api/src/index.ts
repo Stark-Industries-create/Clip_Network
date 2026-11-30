@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from './db.js';
 import { buildServer } from './server.js';
 import { startBackgroundMonitorScheduler } from './integrations/scheduler.js';
 
@@ -11,7 +11,7 @@ import { installProcessErrorHandlers } from './services/error-monitor.js';
 
 assertProductionConfig('api');
 installProcessErrorHandlers('api');
-const prisma = new PrismaClient();
+const prisma = createPrismaClient('api');
 const app = buildServer(prisma);
 
 const port = Number(process.env['PORT'] ?? 4100);

@@ -160,6 +160,71 @@ export class SlidingWindowRateLimiter {
   }
 }
 
+/** Session lookups are cached this long (`AUTH_CACHE_MS`, 0-60000, default 3000; 0 turns the cache off). */
+export function authCacheMs(env: NodeJS.ProcessEnv = process.env) {
+  const value = Number(env['AUTH_CACHE_MS'] ?? 3000);
+  return Number.isInteger(value) && value >= 0 && value <= 60_000 ? value : 3000;
+}
+
+function loadSession(prisma: PrismaClient, tokenHash: string) {
+  return prisma.session.findUnique({
+    where: { tokenHash },
+    include: { user: { include: { memberships: { orderBy: { createdAt: 'asc' } } } } },
+  });
+}
+type LoadedSession = Awaited<ReturnType<typeof loadSession>>;
+
+/**
+ * Every signed-in request checked its session with three queries (session, user, memberships), and a page load
+ * sends several requests with the same session at once. Lookups are shared for AUTH_CACHE_MS: requests in flight
+ * together make one lookup, and later ones reuse it. Any write through Prisma to a session, user or membership
+ * clears the cache in this process at once (sign-out, password reset, suspension, role change, 2FA); another API
+ * replica sees such a change within AUTH_CACHE_MS at most. A generation number keeps a lookup that started before
+ * a write from being stored after it.
+ */
+const sessionCache = new Map<string, { expires: number; generation: number; value: Promise<LoadedSession> }>();
+let cacheGeneration = 0;
+const watchedClients = new WeakSet<object>();
+const AUTH_MODELS = new Set(['Session', 'User', 'WorkspaceMember']);
+const READ_ACTIONS = new Set(['findUnique', 'findUniqueOrThrow', 'findFirst', 'findFirstOrThrow', 'findMany', 'count', 'aggregate', 'groupBy']);
+
+export function clearAuthCache() {
+  cacheGeneration++;
+  sessionCache.clear();
+}
+
+/** Clears the session cache on every write to the tables a session check reads. Installed once per client. */
+export function watchAuthWrites(prisma: PrismaClient) {
+  const client = prisma as unknown as { $use?: (middleware: (params: { model?: string; action: string }, next: (params: unknown) => Promise<unknown>) => Promise<unknown>) => void };
+  if (watchedClients.has(prisma) || typeof client.$use !== 'function') return;
+  watchedClients.add(prisma);
+  client.$use(async (params, next) => {
+    // Deleting a workspace removes its memberships by cascade, which Prisma does not report as membership writes.
+    const write = !!params.model && ((AUTH_MODELS.has(params.model) && !READ_ACTIONS.has(params.action))
+      || (params.model === 'Workspace' && params.action.startsWith('delete')));
+    if (write) clearAuthCache();
+    const result = await next(params);
+    if (write) clearAuthCache();
+    return result;
+  });
+}
+
+function cachedSession(prisma: PrismaClient, tokenHash: string): Promise<LoadedSession> {
+  const ttl = authCacheMs();
+  if (!ttl) return loadSession(prisma, tokenHash);
+  watchAuthWrites(prisma);
+  const now = Date.now();
+  const hit = sessionCache.get(tokenHash);
+  if (hit && hit.expires > now && hit.generation === cacheGeneration) return hit.value;
+  if (sessionCache.size > 50_000) sessionCache.clear();
+  const generation = cacheGeneration;
+  const value = loadSession(prisma, tokenHash);
+  sessionCache.set(tokenHash, { expires: now + ttl, generation, value });
+  // A failed lookup is not kept.
+  value.catch(() => { if (sessionCache.get(tokenHash)?.value === value) sessionCache.delete(tokenHash); });
+  return value;
+}
+
 export async function resolveAuthContext(
   prisma: PrismaClient,
   request: FastifyRequest,
@@ -194,10 +259,13 @@ export async function resolveAuthContext(
     });
     if (!membership) return null;
 
-    await prisma.apiKey.update({
-      where: { id: keyRecord.id },
-      data: { lastUsedAt: new Date() },
-    });
+    // Once a minute at most: a write on every API call made each integration request a database write.
+    if (!keyRecord.lastUsedAt || Date.now() - keyRecord.lastUsedAt.getTime() > 60_000) {
+      await prisma.apiKey.update({
+        where: { id: keyRecord.id },
+        data: { lastUsedAt: new Date() },
+      });
+    }
 
     return {
       userId: keyRecord.user.id,
@@ -224,18 +292,7 @@ export async function resolveAuthContext(
     const rawToken = bearerToken ?? cookieToken ?? '';
     if (!rawToken) return null;
     const tokenHash = sha256Hex(rawToken);
-    const session = await prisma.session.findUnique({
-      where: { tokenHash },
-      include: {
-        user: {
-          include: {
-            memberships: {
-              orderBy: { createdAt: 'asc' },
-            },
-          },
-        },
-      },
-    });
+    const session = await cachedSession(prisma, tokenHash);
 
     if (!session || session.expiresAt.getTime() < Date.now()) {
       return null;

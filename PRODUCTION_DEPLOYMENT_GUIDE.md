@@ -346,6 +346,46 @@ Production API and worker startup reject malformed PostgreSQL, S3, encryption, a
 
 Use `/api/livez` for process liveness and `/api/readyz` for database and migration readiness. The worker Docker health check uses a timestamp written after a successful polling cycle. Alert on unhealthy worker status and persistent provider failures. Shutdown stops new polls and lets the current workspace job finish before disconnecting.
 
+## Scaling the API and the database
+
+Measured in the Docker stack on one 16-core machine (load generator, Postgres and the API sharing it), signed-in
+requests (`/api/v1/auth/me`, `/api/v1/clips`) with 50 connections per API process:
+
+| | Before | After |
+|---|---|---|
+| 1 API process | 1,911 / 2,662 req/s | 2,750 / 4,592 req/s |
+| 4 API processes | 3,443 req/s | 6,348 req/s (p99 under 50 ms, no failures) |
+
+What changed and why:
+- **Session cache** (`AUTH_CACHE_MS`, default 3000): each signed-in request checked its session with three queries,
+  and a page load sends several requests with one session at once. Lookups are shared for 3 s; any write to
+  sessions, users, memberships or a workspace delete clears the cache in that process at once, and other API
+  replicas see a sign-out, suspension or role change within 3 s at most. `AUTH_CACHE_MS=0` turns it off.
+- **Fixed connection pools** (`DATABASE_POOL_SIZE`; API 10, worker WORKER_CONCURRENCY x 2 + 4): Prisma's default
+  is 2 x the host's CPUs + 1 per process, so one API and one worker already held 35 of Postgres's 100
+  connections and a few more replicas would have failed with "too many clients". Postgres now allows
+  `POSTGRES_MAX_CONNECTIONS` (default 200). Keep API replicas x 10 + workers x their pool below it.
+- **API replicas** (`API_REPLICAS`, default 1): one Node process uses about one core. nginx spreads requests over
+  the replicas; the API keeps no state of its own (sessions, rate limits and settings are in Postgres).
+- API keys record their last use at most once a minute instead of writing on every request.
+
+**Plan to millions of users.** The API is not what costs most: rendering does. A clip takes about 200 CPU-seconds
+(analysis share plus render), so 30 million clips a month is about 1.7 million CPU-hours, roughly 2,300 cores
+busy all month on CPU, or far fewer GPU workers. Signed-in traffic from a million registered users (about 10,000
+at once, a request every 5-10 s each) is 1,000-2,000 requests/s, which one machine above already serves.
+1. **Now (one machine):** API_REPLICAS = cores / 4, job workers on the rest; Postgres 200 connections.
+2. **Tens of thousands of customers:** Postgres on its own host (or managed), API replicas on two or more hosts
+   behind a load balancer, workers on their own hosts (GPU workers for whisper), PgBouncer in transaction mode
+   once API and worker pools add up to more than about 300 connections.
+3. **Hundreds of thousands:** a read replica for the read-heavy screens (analytics, clip lists, admin), a CDN in
+   front of R2 for clip playback, and the session cache in a shared store (Redis) if 3 s of revocation delay
+   across replicas is too long.
+4. **Millions:** split workspaces across database shards (every query is already scoped by workspace), and move
+   the job queue from row polling to a queue service once the scan itself shows up in Postgres CPU.
+
+Rewriting the API in Rust would not change these numbers: the cost per request is database queries and Prisma's
+query engine (already Rust), and the heavy work (ffmpeg, whisper.cpp, downloads) is already native code.
+
 ## Scaling workers
 
 There is no separate job table: each recording, clip, version and post row is its own queue item, and every worker replica reads the same Postgres.

@@ -1435,6 +1435,17 @@ web, nginx) was rebuilt from the working tree and walked in a browser as a new c
 - [ ] **Still slowest:** the refine step on the CPU (59-85 s of a YouTube analysis; the GPU worker runs whisper
       4x faster).
 
+## API and database scale (2026-11-30)
+
+- [x] **Measured and fixed.** One 16-core machine, signed-in requests: 1 API process 1,911 to 2,750 req/s
+      (`/auth/me`) and 2,662 to 4,592 (`/clips`); 4 API processes 3,443 to 6,348 req/s, p99 under 50 ms. A session
+      cache (`AUTH_CACHE_MS`, cleared on every auth write in-process, at most 3 s stale across replicas), fixed
+      connection pools (`DATABASE_POOL_SIZE`, `apps/api/src/db.ts`; Prisma's default had one API and one worker on
+      35 of 100 connections), `POSTGRES_MAX_CONNECTIONS` 200, `API_REPLICAS`, API-key last use written once a
+      minute. Tests: `auth-cache.test.ts`. Staged plan to millions in PRODUCTION_DEPLOYMENT_GUIDE.md.
+- [ ] **Next:** property tests for every fixed bug and the implicit rules (quotas, plan limits, leases, billing
+      states); a measured dead-code pass; PgBouncer and a read replica when a second host is added.
+
 ## Decisions waiting on the product owner
 
 - Default approval policy for new campaigns (currently MANUAL) and whether clips may belong to several
