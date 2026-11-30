@@ -2,14 +2,15 @@ import { autoApproveClips, logSafeError } from '../engines/distribution/pipeline
 import { readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { PrismaClient } from '@prisma/client';
-import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
+import type { Prisma, PrismaClient } from '@prisma/client';
+import { effectivePlan } from '../billing-period.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import { claimDueMetricPost, dueMetricPosts, dueMetricsWhere, refreshPostMetrics } from '../engines/distribution/post-metrics.js';
 import { autoPublishAllowed, dueScheduledPosts, publishClipPost } from '../engines/distribution/publish-clip.js';
 import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS, renderStoredClip } from '../engines/editing/render-clip.js';
 import { analyzeSource, readyClips, readyPosts, readySources, type RecordingAnalyzer } from '../engines/editing/source-automation.js';
 import { readyVersions, renderClipVersion } from '../engines/editing/clip-versions.js';
+import { recordDuration } from './stage-stats.js';
 
 export type TaskKind = 'PUBLISH' | 'RENDER' | 'ANALYZE' | 'METRICS';
 
@@ -67,62 +68,112 @@ export function releaseTask(task: Pick<PoolTask, 'workspaceId' | 'subjectId'>) {
   if (!remaining?.size) inFlight.delete(task.workspaceId);
 }
 
-/** Workspaces that have any ready work, least recently served first (never served goes first). */
-export async function workspacesWithWork(prisma: PrismaClient, queues: ReadonlySet<WorkerQueue> = new Set(WORKER_QUEUES)) {
-  const now = new Date();
-  // Only look for work this process takes.
-  const none = Promise.resolve([] as { workspaceId: string }[]);
-  const [sources, clips, posts, metrics, versions, scheduled] = await Promise.all([
-    !queues.has('analysis') ? none : prisma.channelVideo.findMany({
-      where: { clipJobId: null, detectionStatus: 'DETECTED', creator: { autoMonitorEnabled: true },
-        OR: [{ nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: now } }] },
-      distinct: ['workspaceId'], select: { workspaceId: true }, take: 1000,
-    }),
-    !queues.has('render') ? none : prisma.clipJob.findMany({
-      where: { automationSourceKey: { not: null }, creator: { autoMonitorEnabled: true },
-        OR: [{ executionStatus: 'QUEUED' }, {
-          executionStatus: 'RUNNING', updatedAt: { lt: new Date(now.getTime() - RENDER_LEASE_MS) }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS },
-        }] },
-      distinct: ['workspaceId'], select: { workspaceId: true }, take: 1000,
-    }),
-    !queues.has('publish') ? none : prisma.publishPost.findMany({
-      where: { status: 'AWAITING_APPROVAL', socialAccount: { autoPublishApproved: true }, workspace: { autoPublishEnabled: true },
-        clipJob: { automationSourceKey: { not: null }, executionStatus: 'COMPLETED', approvalStatus: 'APPROVED' } },
-      distinct: ['workspaceId'], select: { workspaceId: true }, take: 1000,
-    }),
-    !queues.has('metrics') ? none : prisma.publishPost.findMany({ where: dueMetricsWhere(now), distinct: ['workspaceId'], select: { workspaceId: true }, take: 1000 }),
+/** How many workspaces one scan page holds (`WORKER_SCAN_BATCH`, 10-1000, default 200). */
+export function scanBatch() {
+  const value = Number(process.env['WORKER_SCAN_BATCH'] ?? 200);
+  return Number.isInteger(value) && value >= 10 && value <= 1000 ? value : 200;
+}
+/** Pages one pick may walk when every workspace on a page is at its plan's job limit. */
+const MAX_SCAN_PAGES = 20;
+
+/** "Has ready work of this kind" as workspace filters, only for the queues this process takes. */
+function readyWorkFilters(queues: ReadonlySet<WorkerQueue>, now: Date): Prisma.WorkspaceWhereInput[] {
+  const stale = new Date(now.getTime() - RENDER_LEASE_MS);
+  const filters: Prisma.WorkspaceWhereInput[] = [];
+  if (queues.has('analysis')) {
+    filters.push({ channelVideos: { some: { clipJobId: null, detectionStatus: 'DETECTED', creator: { autoMonitorEnabled: true },
+      OR: [{ nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: now } }] } } });
+  }
+  if (queues.has('render')) {
+    filters.push({ clips: { some: { automationSourceKey: { not: null }, creator: { autoMonitorEnabled: true },
+      OR: [{ executionStatus: 'QUEUED' }, { executionStatus: 'RUNNING', updatedAt: { lt: stale }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } }] } } });
     // Edited versions of any clip (automatic or manual) are rendered here.
-    !queues.has('render') ? none : prisma.clipVersion.findMany({
-      where: { OR: [{ renderStatus: 'QUEUED' }, {
-        renderStatus: 'RUNNING', updatedAt: { lt: new Date(now.getTime() - RENDER_LEASE_MS) }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS },
-      }] },
-      distinct: ['workspaceId'], select: { workspaceId: true }, take: 1000,
-    }),
+    filters.push({ clipVersions: { some: { OR: [{ renderStatus: 'QUEUED' }, {
+      renderStatus: 'RUNNING', updatedAt: { lt: stale }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } }] } } });
+  }
+  if (queues.has('publish')) {
+    filters.push({ autoPublishEnabled: true, publishPosts: { some: { status: 'AWAITING_APPROVAL', socialAccount: { autoPublishApproved: true },
+      clipJob: { automationSourceKey: { not: null }, executionStatus: 'COMPLETED', approvalStatus: 'APPROVED' } } } });
     // Posts a person scheduled whose time has come (and retries of posts that failed safely).
-    !queues.has('publish') ? none : prisma.publishPost.findMany({
-      where: { status: 'SCHEDULED', scheduledFor: { lte: now }, externalPostId: null, clipJob: { approvalStatus: 'APPROVED' } },
-      distinct: ['workspaceId'], select: { workspaceId: true }, take: 1000,
-    }),
-  ]);
-  const ids = [...new Set([...sources, ...clips, ...posts, ...metrics, ...versions, ...scheduled].map(row => row.workspaceId))];
-  if (!ids.length) return [];
-  const workspaces = await prisma.workspace.findMany({
-    // A workspace being deleted does no more work.
-    where: { id: { in: ids }, subscriptionStatus: { not: 'CANCELLED' }, deletionScheduledAt: null },
-    select: { id: true, planTier: true, lastServedAt: true },
-  });
-  return workspaces.sort((a, b) => (a.lastServedAt?.getTime() ?? 0) - (b.lastServedAt?.getTime() ?? 0));
+    filters.push({ publishPosts: { some: scheduledDueWhere(now) } });
+  }
+  if (queues.has('metrics')) filters.push({ publishPosts: { some: dueMetricsWhere(now) } });
+  return filters;
 }
 
-/** IDs of jobs a workspace runs right now according to the database (analysis and render leases), across every process. */
-async function runningJobIds(prisma: PrismaClient, workspaceId: string) {
+function scheduledDueWhere(now: Date): Prisma.PublishPostWhereInput {
+  return { status: 'SCHEDULED', scheduledFor: { lte: now }, externalPostId: null, clipJob: { approvalStatus: 'APPROVED' } };
+}
+
+/**
+ * Workspaces that have any ready work, least recently served first (never served goes first), one page at
+ * a time. One indexed query with EXISTS filters, so the cost does not grow with the number of ready rows, and
+ * paging means no workspace is ever out of reach (the old scan read at most 1000 workspaces per kind, in no
+ * order, so with more than that some were never served).
+ */
+export async function workspacesWithWork(prisma: PrismaClient, queues: ReadonlySet<WorkerQueue> = new Set(WORKER_QUEUES),
+  page: { take?: number; skip?: number } = {}) {
+  // Only look for work this process takes.
+  const OR = readyWorkFilters(queues, new Date());
+  if (!OR.length) return [];
+  return prisma.workspace.findMany({
+    // A workspace being deleted does no more work.
+    where: { subscriptionStatus: { not: 'CANCELLED' }, deletionScheduledAt: null, OR },
+    select: { id: true, planTier: true, subscriptionStatus: true, lastServedAt: true },
+    orderBy: [{ lastServedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
+    take: page.take ?? scanBatch(), skip: page.skip ?? 0,
+  });
+}
+
+/** IDs of jobs each workspace runs right now according to the database (analysis and render leases), across every process. */
+async function runningJobIdsFor(prisma: PrismaClient, workspaceIds: readonly string[]) {
   const now = new Date();
+  const fresh = new Date(now.getTime() - RENDER_LEASE_MS);
+  const workspaceId = { in: [...workspaceIds] };
+  const select = { id: true, workspaceId: true } as const;
   const [analyses, renders, versionRenders] = await Promise.all([
-    prisma.channelVideo.findMany({ where: { workspaceId, analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } }, select: { id: true } }),
-    prisma.clipJob.findMany({ where: { workspaceId, executionStatus: 'RUNNING', updatedAt: { gt: new Date(now.getTime() - RENDER_LEASE_MS) } }, select: { id: true } }),
-    prisma.clipVersion.findMany({ where: { workspaceId, renderStatus: 'RUNNING', updatedAt: { gt: new Date(now.getTime() - RENDER_LEASE_MS) } }, select: { id: true } }),
+    prisma.channelVideo.findMany({ where: { workspaceId, analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } }, select }),
+    prisma.clipJob.findMany({ where: { workspaceId, executionStatus: 'RUNNING', updatedAt: { gt: fresh } }, select }),
+    prisma.clipVersion.findMany({ where: { workspaceId, renderStatus: 'RUNNING', updatedAt: { gt: fresh } }, select }),
   ]);
-  return new Set([...analyses, ...renders, ...versionRenders].map((row) => row.id));
+  const byWorkspace = new Map<string, Set<string>>(workspaceIds.map((id) => [id, new Set<string>()]));
+  for (const row of [...analyses, ...renders, ...versionRenders]) byWorkspace.get(row.workspaceId)?.add(row.id);
+  return byWorkspace;
+}
+
+async function runningJobIds(prisma: PrismaClient, workspaceId: string) {
+  return (await runningJobIdsFor(prisma, [workspaceId])).get(workspaceId)!;
+}
+
+/**
+ * How long a workspace's turn lasts (`WORKER_TURN_MS`, default 1500). Between counting a workspace's running
+ * jobs and the picked task's own database claim there are a few queries; another replica must not count in
+ * that gap, or two replicas could both see a free slot and run one job more than the plan allows.
+ */
+export function turnMs() {
+  const value = Number(process.env['WORKER_TURN_MS'] ?? 1500);
+  return Number.isFinite(value) && value >= 0 && value <= 60_000 ? value : 1500;
+}
+/** The `lastServedAt` this process last wrote per workspace: holding it lets this process keep its turn. */
+const turnTokens = new Map<string, number>();
+
+/**
+ * Take a workspace's turn across every worker replica: an atomic compare-and-set on `lastServedAt`, which
+ * succeeds only if nobody else served the workspace in the last `turnMs`, or if the last write was this
+ * process's own. While the turn is held, the job count read next cannot be raced by another replica.
+ */
+export async function takeTurn(prisma: PrismaClient, workspaceId: string, now = new Date()) {
+  const mine = turnTokens.get(workspaceId);
+  const taken = await prisma.workspace.updateMany({
+    where: { id: workspaceId, OR: [
+      { lastServedAt: null }, { lastServedAt: { lt: new Date(now.getTime() - turnMs()) } },
+      ...(mine !== undefined ? [{ lastServedAt: new Date(mine) }] : []),
+    ] },
+    data: { lastServedAt: now },
+  });
+  if (taken.count) turnTokens.set(workspaceId, now.getTime());
+  else turnTokens.delete(workspaceId);
+  return taken.count > 0;
 }
 
 /** Database jobs plus this process's reserved tasks; a job in both is counted once. */
@@ -149,18 +200,38 @@ export async function runningJobs(prisma: PrismaClient, workspaceId: string) {
  */
 export async function nextTask({ prisma, storage, analyzer, queues = new Set(WORKER_QUEUES) }: PoolDeps): Promise<PoolTask | null> {
   const takes = (kind: TaskKind) => queues.has(QUEUE_OF[kind]);
-  for (const workspace of await workspacesWithWork(prisma, queues)) {
-    const plan = SAAS_PLANS[workspace.planTier as PlanTier] ?? SAAS_PLANS.FREE;
+  const batch = scanBatch();
+  for (let page = 0; page < MAX_SCAN_PAGES; page++) {
+    const workspaces = await workspacesWithWork(prisma, queues, { take: batch, skip: page * batch });
+    const task = await pickFromPage(workspaces);
+    if (task || workspaces.length < batch) return task;
+  }
+  return null;
+
+  async function pickFromPage(workspaces: Awaited<ReturnType<typeof workspacesWithWork>>): Promise<PoolTask | null> {
+  if (!workspaces.length) return null;
+  const ids = workspaces.map((workspace) => workspace.id);
+  // One query per kind for the whole page instead of several per workspace.
+  const [runningByWorkspace, scheduledRows] = await Promise.all([
+    runningJobIdsFor(prisma, ids),
+    takes('PUBLISH') ? prisma.publishPost.findMany({ where: { workspaceId: { in: ids }, ...scheduledDueWhere(new Date()) },
+      distinct: ['workspaceId'], select: { workspaceId: true } }) : Promise.resolve([] as { workspaceId: string }[]),
+  ]);
+  const hasScheduled = new Set(scheduledRows.map((row) => row.workspaceId));
+  for (const workspace of workspaces) {
+    // Past due beyond the grace period runs at Free concurrency (see billing-period.ts).
+    const { plan } = await effectivePlan(prisma, workspace);
     // A time a person picked comes first, whatever Autopilot is set to. Posting is short network work, so
     // a due post does not wait behind the plan's job limit (a long recording analysis would hold it for
     // many minutes on plans that run one job at a time).
-    const due = takes('PUBLISH') ? (await dueScheduledPosts(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id)) : undefined;
+    const due = takes('PUBLISH') && hasScheduled.has(workspace.id)
+      ? (await dueScheduledPosts(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id)) : undefined;
     if (due) {
       reserve(workspace.id, due.id);
       await prisma.workspace.updateMany({ where: { id: workspace.id }, data: { lastServedAt: new Date() } });
       return { workspaceId: workspace.id, kind: 'PUBLISH', subjectId: due.id, run: () => publishClipPost(prisma, due.id, workspace.id, false, true) };
     }
-    if (await runningJobs(prisma, workspace.id) >= plan.workerConcurrency) continue;
+    if (countRunning(runningByWorkspace.get(workspace.id) ?? new Set(), workspace.id) >= plan.workerConcurrency) continue;
     const pick = async (): Promise<Omit<PoolTask, 'workspaceId'> | null> => {
       if (takes('PUBLISH') && await autoPublishAllowed(prisma, workspace.id)) {
         // Autopilot approves clips whose review window has passed, so they post without waiting for the next tick.
@@ -192,20 +263,16 @@ export async function nextTask({ prisma, storage, analyzer, queues = new Set(WOR
     };
     const task = await pick();
     if (!task) continue;
-    // A fresh database view, then check and reserve with no await in between.
+    // Take the workspace's turn across replicas first (atomic), then a fresh database view, then check and
+    // reserve with no await in between. The task's own claim follows within the turn.
+    if (!await takeTurn(prisma, workspace.id)) continue;
     const dbRunning = await runningJobIds(prisma, workspace.id);
     if (claimedSubjects.has(task.subjectId) || countRunning(dbRunning, workspace.id) >= plan.workerConcurrency) continue;
     reserve(workspace.id, task.subjectId);
-    const reserved: PoolTask = { ...task, workspaceId: workspace.id };
-    try {
-      await prisma.workspace.update({ where: { id: workspace.id }, data: { lastServedAt: new Date() } });
-    } catch (error) {
-      releaseTask(reserved);
-      throw error;
-    }
-    return reserved;
+    return { ...task, workspaceId: workspace.id };
   }
   return null;
+  }
 }
 
 /** Temporary work directories older than this are left over from a crashed or killed worker. */
@@ -275,13 +342,15 @@ export function startWorkerPool(deps: PoolDeps & {
         console.error('Worker could not pick a task', logSafeError(error));
       }
       if (!task) {
-        if (!stopping) await sleep(deps.idleMs ?? 5000);
+        // Jittered (75-125 %), so the idle slots of many replicas do not all poll the database at the same moment.
+        if (!stopping) await sleep((deps.idleMs ?? 5000) * (0.75 + Math.random() * 0.5));
         continue;
       }
       active++;
       const started = Date.now();
       try {
         await task.run();
+        recordDuration(`task.${task.kind}`, Date.now() - started);
         deps.log?.({ event: 'TASK_DONE', slot: index, kind: task.kind, workspaceId: task.workspaceId, ms: Date.now() - started });
       } catch (error) {
         console.error('Worker task failed', task.kind, task.subjectId, logSafeError(error));

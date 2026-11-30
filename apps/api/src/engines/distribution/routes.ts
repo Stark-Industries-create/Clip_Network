@@ -6,12 +6,11 @@ import {
   CreateRouteRuleRequestSchema,
   UpdatePublishPostRequestSchema,
   CreateSocialAccountRequestSchema,
-  SAAS_PLANS,
   ToggleAutoPublishRequestSchema,
-  type PlanTier,
 } from '@clip-network/shared';
 import { encryptSecret } from '@clip-network/shared/crypto';
 import { requireAuth, requirePermission } from '../../auth.js';
+import { effectivePlan, planLimitError } from '../../billing-period.js';
 import { changePlatformSchedule, ensureRoutePosts, refreshAccount, schedulingPlatform } from './publish-clip.js';
 import { fetchDirectProfile, readDirectCredential } from '../../integrations/direct-social.js';
 import { createPresignedS3Url, getS3StorageConfig } from '../../integrations/storage.js';
@@ -80,13 +79,14 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
       return reply.status(400).send({ success: false, error: parsed.error.flatten() });
     }
     const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
-    const plan = SAAS_PLANS[(workspace?.planTier as PlanTier) ?? 'FREE'];
+    const effective = await effectivePlan(prisma, workspace);
+    const { plan } = effective;
     const currentCount = await prisma.socialAccount.count({ where: { workspaceId: ctx.workspaceId } });
     if (currentCount >= plan.maxSocialAccounts) {
       return reply.status(402).send({
         success: false,
         errorCode: 'PLAN_LIMIT_REACHED',
-        error: `Your ${plan.name} plan allows up to ${plan.maxSocialAccounts} linked social accounts.`,
+        error: planLimitError(effective, `Your ${plan.name} plan allows up to ${plan.maxSocialAccounts} linked social accounts.`),
       });
     }
 

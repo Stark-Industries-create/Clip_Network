@@ -37,7 +37,7 @@ export function ExactFrame({ clipId, token, time, playing, draft = null }: {
       let res: Response;
       try {
         res = await fetch(`${API_BASE}/api/v1/clips/${clipId}/editor/frame`, {
-          method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
           body: `{"t":${(frame / 30).toFixed(3)},"draft":${draftJson ?? 'null'}}`,
         });
       } catch {

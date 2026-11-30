@@ -174,7 +174,7 @@ to deploy until `S3_ENDPOINT` points at R2, so the app never starts against an e
    `docker volume rm <project>_minio_data` (and `<project>_redis_data` if present).
 
 ## Environment Cutover Steps
-1. `setup-vps.sh` writes `.env.production` from `deploy/env.production.example`. Add production secrets there or in Control Center > Integrations. Use a Stripe live secret key, the signing secret for the live webhook endpoint, and live price IDs for all paid plans. Configure Resend with a verified sender and at least one publishing provider: production OAuth credentials for a direct social provider, or `POSTIZ_API_KEY` with connected destinations.
+1. `setup-vps.sh` writes `.env.production` from `deploy/env.production.example`. Add production secrets there or in Control Center > Integrations. Use a Stripe live secret key, the signing secret for the live webhook endpoint, and live price IDs for all paid plans. To charge sales tax, enable Stripe Tax in the Stripe dashboard, then set `STRIPE_AUTOMATIC_TAX=true` (default off): checkout then calculates tax and collects the billing address and tax ID. Configure Resend with a verified sender and at least one publishing provider: production OAuth credentials for a direct social provider, or `POSTIZ_API_KEY` with connected destinations.
 2. Storage is Cloudflare R2 ([File storage](#file-storage-cloudflare-r2)): a private bucket, a bucket-scoped token, and a CORS rule for `PUBLIC_APP_URL`. Caddy forwards web and API traffic to nginx on `127.0.0.1:8080`, and platform media links (`S3_PUBLIC_ENDPOINT`) to R2.
    - A fresh PostgreSQL database gets every checked-in migration on the first deploy. For an existing database, back up and verify it matches the baseline before using `prisma migrate resolve --applied 20261123000000_baseline --schema=prisma/schema.postgresql.prisma`.
    - Review existing `SUPER_ADMIN` accounts and revoke roles and sessions for any account whose ownership you cannot establish.
@@ -308,7 +308,20 @@ For a live test with the local Docker Compose file, supply S3 settings and set `
 
 ### Error monitoring
 
-Set `ERROR_MONITOR_DSN` (or enter it in Admin > Integrations > Error monitoring) to a Sentry or GlitchTip DSN. The API reports unexpected server errors with their route, the worker reports failed background passes and crashes, and the web app's error pages report browser crashes through `POST /api/v1/client-errors` (no sign-in, 20 reports per 10 minutes per caller). Before anything is sent, email addresses, IP addresses, tokens, keys, passwords, URL query strings and long numbers are removed; people appear only as a salted hash of their user id, and request bodies, headers and cookies are never sent. The same error is sent at most once a minute per process, and at most 30 errors a minute. Set `APP_RELEASE` to the deployed commit to group errors by release. Without a DSN nothing is sent.
+Set `ERROR_MONITOR_DSN` (or enter it in Admin > Integrations > Error monitoring) to a Sentry or GlitchTip DSN. The API reports unexpected server errors with their route, the worker reports failed background passes and crashes, and the web app's error pages report browser crashes through `POST /api/v1/client-errors` (no sign-in, 20 reports per 10 minutes per caller). Before anything is sent, email addresses, IP addresses, tokens, keys, passwords, URL query strings and long numbers are removed; people appear only as a salted hash of their user id, and request bodies, headers and cookies are never sent. The same error is sent at most once a minute per process, and at most 30 errors a minute. Set `APP_RELEASE` to the deployed commit to group errors by release. Without a DSN nothing is sent, and the API and worker print a loud `WARNING ... ERROR_MONITOR_DSN is not set` at startup in production (a warning, not a failure; ignore it only if the DSN is entered in Admin > Integrations).
+
+### Uptime alerting
+
+- **API**: point an external uptime monitor (Better Stack, UptimeRobot, healthchecks.io HTTP check) at `https://<your domain>/api/readyz` every 1-3 minutes and alert on anything but HTTP 200. It goes through Caddy and nginx to the API and checks the database and migrations, so a dead proxy, API or database all alert.
+- **Worker**: create a heartbeat check (healthchecks.io "check", Better Stack "heartbeat") with a 5-minute period and about 15 minutes of grace, and set its ping URL as `HEALTHCHECK_PING_URL`. The worker requests it every `HEALTHCHECK_PING_INTERVAL_MS` (default 300000) only while its loop has written a recent heartbeat and the database answers, so a stuck, crashed or disconnected worker stops pinging and the monitor alerts. Changes of state are logged as `UPTIME_PING`.
+
+### Media retention
+
+Storage otherwise only shrinks when a workspace is deleted. Once a day an upkeep worker deletes: rejected clips' files after `MEDIA_RETENTION_REJECTED_DAYS` (30); superseded clip versions after `MEDIA_RETENTION_SUPERSEDED_DAYS` (30; the current version and any version that was posted are kept); cached recording sections (`shared/sections/`) and intermediate analysis files (`windows/*.json`, `progress.json` under `shared/recordings/`) after `MEDIA_RETENTION_SOURCE_DAYS` (7); and clips of Free workspaces that were never approved after `MEDIA_RETENTION_FREE_UNAPPROVED_DAYS` (90). Clips with a post that went out are never touched, and transcripts and uploaded recordings are kept. A clip whose files are removed keeps its details and shows "Media removed" instead of a player. `0` turns a category off; `MEDIA_RETENTION_ENABLED=false` turns the job off. Each pass is batched and logged as `MEDIA_RETENTION` (counts, bytes freed, clip ids).
+
+### Worker network isolation
+
+In `docker-compose.prod.yml` the worker (and `worker-render`) runs on its own `worker` network shared only with Postgres. It runs yt-dlp and ffmpeg on outside media, so it cannot reach the API, web app or nginx; it never calls them (it uses the database, R2 and the platforms on the internet). Recording links are limited to youtube.com, youtu.be, twitch.tv and kick.com (and the configured S3 host) before they are stored.
 
 - Facebook Reels scheduled more than 20 minutes ahead on a directly connected Page are uploaded up to 2 hours early with Facebook's own publish time, so they go live even if the worker is down then. Moving one on the calendar changes the time on Facebook; cancelling deletes the unpublished Reel.
 
@@ -317,3 +330,49 @@ Set `ERROR_MONITOR_DSN` (or enter it in Admin > Integrations > Error monitoring)
 Production API and worker startup reject malformed PostgreSQL, S3, encryption, and enabled-provider settings. Configure public HTTPS origins for the application and S3. The API requires Resend credentials for signup and recovery. Production checkout requires Stripe, and the sandbox billing webhook is disabled in production. Configure an API connector ingress token of at least 32 characters and pass a monitor interval of at least 30 seconds to the worker.
 
 Use `/api/livez` for process liveness and `/api/readyz` for database and migration readiness. The worker Docker health check uses a timestamp written after a successful polling cycle. Alert on unhealthy worker status and persistent provider failures. Shutdown stops new polls and lets the current workspace job finish before disconnecting.
+
+## Scaling workers
+
+There is no separate job table: each recording, clip, version and post row is its own queue item, and every worker replica reads the same Postgres.
+
+**How replicas stay safe.**
+- Every task claims its row atomically: an `updateMany` compare-and-set with a lease (`nextAutomationAttemptAt` for analyses, `updatedAt` for renders). The lease is renewed by a heartbeat every 30 s and expires after 3 minutes, so a killed replica's work is picked up again by another one.
+- A render is retried at most 3 times (`renderAttempts`); after that it fails and the monthly clip is given back. A failed analysis is tried again 10 minutes later.
+- Plan job limits (`workerConcurrency`) are counted across all replicas from those leases. Before counting, a replica takes the workspace's turn: a compare-and-set on `Workspace.lastServedAt` that only one replica can win within `WORKER_TURN_MS` (default 1500 ms). This closes the gap between counting a workspace's running jobs and the new task's claim. Keep replica clocks in sync with NTP: clock skew larger than `WORKER_TURN_MS` weakens this guard.
+- Workspaces are served least recently served first, and serving one moves it to the back. A workspace with a big backlog gets one job per turn, so it cannot starve others. Inside a workspace, posting comes before rendering, which comes before starting a new analysis. That is the backpressure: no new analysis starts while that workspace has clips waiting to render.
+- The scan finds workspaces with ready work in one indexed query (`EXISTS` per kind, migration `20261216100000_worker_queue_indexes`) and reads `WORKER_SCAN_BATCH` (default 200) at a time. It moves to the next page when every workspace on a page is at its plan limit, so no workspace is out of reach. Idle slots poll every 5 s with ±25 % jitter.
+
+**Running more replicas.** Keep the single `worker` service: it runs upkeep (discovery, notifications, retention), which must run once. Add job-only replicas:
+
+```bash
+docker compose -f docker-compose.prod.yml --profile job-workers up -d --scale worker-jobs=4
+# or render-only capacity:
+docker compose -f docker-compose.prod.yml --profile render-workers up -d --scale worker-render=2
+```
+
+Replicas on other hosts need the same `.env.production` (database, R2) and must reach Postgres.
+
+**Sizing.** These numbers were measured in the Docker worker on 8 vCPU with whisper `base` on the CPU:
+
+| Work | Cost | Wall time |
+|---|---|---|
+| Recording with YouTube captions (analysis) | Mostly network. Audio is fetched in parallel 10 MB ranges of the smallest audio format (`AUDIO_DOWNLOAD_CONNECTIONS`, default 8). | 5.5 h broadcast: meta 3 s, audio 2.4-2.8 s (yt-dlp took 29-30 s, or 145 s in a busy hour), decode of a 10-min part 0.7 s. Most of what remains is captions (~5 s) and speaker labels (~9 s per 10 min). |
+| Recording without captions (Twitch, Kick) | Whisper on every core (`WHISPER_SCAN_THREADS`). | Measured 96x real time on a 7.9 h Twitch VOD, where audio was 209 s of 294 s. That audio now comes through yt-dlp with `-N 8` concurrent HLS fragments. |
+| Render of a ~22 s clip | About 1 core-minute. Word timing uses `WHISPER_THREADS` = cores / `WORKER_CONCURRENCY`. | 28-62 s: section download 5-10 s (cached per recording range in `shared/sections`), framing 6-9 s, word timing 18-27 s (skipped when analysis already timed the words), encode 14-27 s. |
+
+As a rule of thumb, plan 2 vCPU and 1.5 GB RAM per concurrent render, and 4 or more vCPU per concurrent caption-less analysis. Set `WORKER_CONCURRENCY` to about vCPU / 2 per replica. A replica with 8 vCPU and `WORKER_CONCURRENCY=4` renders roughly 4 clips a minute.
+
+**Speed knobs** (all optional):
+- `CLIP_VIDEO_ENCODER=h264_nvenc` or `h264_qsv` encodes on a GPU. The worker needs the device passed through. A failed hardware encode falls back to libx264.
+- `CLIP_X264_PRESET`: default `veryfast`.
+- `CLIP_FFMPEG_THREADS`: encoder threads per render.
+- `WHISPER_AUDIO_CTX=auto` times clip captions 2-3x faster. On 4 clips it took 4.8-9.1 s instead of 9.3-20.8 s with the same words, but word starts moved 30-100 ms on average and up to 1.2 s on one word, so it is off by default.
+
+**When to add workers.** Each worker logs `QUEUE_METRICS` once a minute: active tasks and stage p50/p95 for `analysis.*`, `render.*` and `task.*`. The upkeep worker's line also carries the queue snapshot. The same snapshot is on `GET /api/v1/admin/queue` (super admin):
+- Waiting count and oldest wait per kind.
+- Running jobs.
+- Replicas that reported in the last 5 minutes, and their active tasks.
+- Last-hour render and analysis p50/p95 and median real-time factor.
+- An `advice` line.
+
+Add replicas when `oldestWaitSec` stays above 5-15 minutes while active tasks equal replicas × `WORKER_CONCURRENCY`. If tasks are not at that limit, the waiting work is held back by plan limits, not by capacity.

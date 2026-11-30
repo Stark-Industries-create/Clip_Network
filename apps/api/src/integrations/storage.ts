@@ -152,6 +152,40 @@ export async function deletePrefix(config: S3StorageConfig, prefix: string, fetc
   return deleted;
 }
 
+export interface StoredObject { key: string; lastModified: Date; size: number }
+
+/** Objects under a prefix with their age and size (S3 ListObjectsV2), for retention passes. */
+export async function listObjects(config: S3StorageConfig, prefix: string, fetcher: typeof fetch = fetch, maxKeys = 100_000) {
+  const objects: StoredObject[] = [];
+  let token: string | undefined;
+  do {
+    const url = createPresignedS3Url({
+      config, method: 'GET', objectKey: '',
+      query: { 'list-type': '2', prefix, 'max-keys': '1000', ...(token ? { 'continuation-token': token } : {}) },
+    });
+    const res = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) throw new Error(`Storage listing failed with HTTP ${res.status}`);
+    const xml = await res.text();
+    for (const match of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+      const body = match[1]!;
+      const key = /<Key>([^<]*)<\/Key>/.exec(body)?.[1];
+      if (key === undefined) continue;
+      const modified = new Date(/<LastModified>([^<]*)<\/LastModified>/.exec(body)?.[1] ?? '');
+      objects.push({ key: decodeXml(key), lastModified: Number.isNaN(modified.getTime()) ? new Date() : modified,
+        size: Number(/<Size>(\d+)<\/Size>/.exec(body)?.[1] ?? 0) });
+    }
+    token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? decodeXml(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml)?.[1] ?? '') || undefined : undefined;
+  } while (token && objects.length < maxKeys);
+  return objects;
+}
+
+/** Deletes one object; a missing object counts as gone. */
+export async function deleteObject(config: S3StorageConfig, objectKey: string, fetcher: typeof fetch = fetch) {
+  const res = await fetcher(createPresignedS3Url({ config, method: 'DELETE', objectKey: objectKey.split('/').map(encodeURIComponent).join('/') }),
+    { method: 'DELETE', redirect: 'error', signal: AbortSignal.timeout(30_000) });
+  if (!res.ok && res.status !== 404) throw new Error(`Storage delete failed with HTTP ${res.status}`);
+}
+
 function decodeXml(value: string) {
   return value.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 }

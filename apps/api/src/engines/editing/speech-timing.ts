@@ -203,6 +203,23 @@ export function whisperProcessPlan(budget = scanThreadBudget()) {
   return { processes, threads: Math.max(1, Math.floor(budget / processes)) };
 }
 
+/**
+ * `WHISPER_AUDIO_CTX=auto` decodes each clip-caption speech interval with an audio context sized to it instead
+ * of whisper's full 30 s window. Measured on 22 s clips of a YouTube broadcast in the worker container (base
+ * model, 2 processes x 2 threads): 9.3-20.8 s down to 4.8-9.1 s, the same words (87-98 % token match, the rest
+ * mostly capitalisation and numbers), but word starts moved 31-104 ms on average and up to 1.2 s on one word.
+ * Off by default for that reason; turn it on where caption speed matters more than exact word highlighting.
+ */
+export function audioContextMode() {
+  return process.env['WHISPER_AUDIO_CTX']?.trim().toLowerCase() === 'auto' ? 'auto' : 'off';
+}
+
+/** whisper.cpp audio context (50 per second, plus 64 spare, in steps of 64) for audio this long, at most 1500. Pure. */
+export function audioContextFor(seconds: number) {
+  const needed = Math.ceil((Math.max(0, seconds) * 50 + 64) / 64) * 64;
+  return Math.min(1500, needed);
+}
+
 /** `items` in `count` consecutive groups whose sizes differ by at most one. */
 export function splitEvenly<T>(items: readonly T[], count: number): T[][] {
   const groups = Math.max(1, Math.min(count, items.length));
@@ -305,9 +322,15 @@ export async function transcribeSpeech(directory: string, filename: string, mode
       // A job's share of the cores: renders of several clips run at once, and each taking every core made
       // all of them slower (two parallel renders on 8 cores: captions 23-38 s instead of 12-17 s).
       const plan = whisperProcessPlan(extra.threads ?? whisperThreads());
-      const groups = splitEvenly(inputs, Math.min(plan.processes, inputs.length));
+      // With a short audio context, files of similar length share a process so each gets a tight context.
+      const lengthOf = (input: string) => intervals[inputs.indexOf(input)]!.end - intervals[inputs.indexOf(input)]!.start + 1;
+      const shortContext = audioContextMode() === 'auto';
+      const ordered = shortContext ? [...inputs].sort((a, b) => lengthOf(a) - lengthOf(b)) : inputs;
+      const groups = splitEvenly(ordered, Math.min(plan.processes, inputs.length));
       const groupArgs = ['-m', resolve(model), '-t', String(plan.threads), '-ng', '-l', language];
-      await runPool(groups, groups.length, (group) => run(cli, [...groupArgs, '-ml', '1', '-sow', '-oj', '-np', ...group],
+      await runPool(groups, groups.length, (group) => run(cli, [...groupArgs,
+        ...(shortContext ? ['-ac', String(audioContextFor(Math.max(...group.map(lengthOf))))] : []),
+        '-ml', '1', '-sow', '-oj', '-np', ...group],
         { ...options, timeout: Math.max(options.timeout, Math.min(30 * 60_000, 60_000 + group.length * 20_000)) }));
       for (const [index, input] of inputs.entries()) {
         const result = JSON.parse(await readFile(join(directory, input + '.json'), 'utf8')) as {

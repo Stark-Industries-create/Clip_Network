@@ -22,6 +22,9 @@ import { ensureDefaultCampaigns, runCampaignEngine } from './engines/campaign/se
 import { pruneEngineEvents } from './engines/events.js';
 import { runNotificationPass } from './services/notifications.js';
 import { runDeletionPass } from './services/data-deletion.js';
+import { queueMetrics, stageSummary } from './services/queue-metrics.js';
+import { startMediaRetention } from './services/media-retention.js';
+import { startUptimePings } from './services/uptime-ping.js';
 import { installProcessErrorHandlers, reportError } from './services/error-monitor.js';
 
 import { assertProductionConfig } from './production-config.js';
@@ -128,6 +131,18 @@ async function auditFromWorker(action: string, entityType: string, entityId: str
 }
 const pruneTimer = setInterval(() => { if (upkeep) void pruneEngineEvents(prisma).catch(() => undefined); }, 6 * 3_600_000);
 pruneTimer.unref();
+// Queue health once a minute: every worker logs its own stage times; upkeep workers add the shared queue snapshot
+// (depth, oldest wait, running jobs, replicas). The same snapshot is on GET /api/v1/admin/queue.
+const queueMetricsTimer = setInterval(() => {
+  void (upkeep ? queueMetrics(prisma) : Promise.resolve(null))
+    .then((queue) => log({ event: 'QUEUE_METRICS', activeTasks: pool?.activeTasks() ?? 0, concurrency, ...(queue ? { queue } : {}), stages: stageSummary() }))
+    .catch((error) => console.error('Queue metrics failed', logSafeError(error)));
+}, 60_000);
+queueMetricsTimer.unref();
+// Media retention (daily, upkeep workers only) and the external uptime heartbeat (HEALTHCHECK_PING_URL).
+// Both timers are unref'd; shutdown exits the process.
+if (upkeep) startMediaRetention({ prisma, storage, log, onError: (error) => void reportError(error, 'worker', { where: 'media-retention' }) });
+startUptimePings(prisma, log);
 
 // Discovery is cheap (listings only), so it runs for every workspace on an interval. Upkeep workers only;
 // the others still report that they are alive.

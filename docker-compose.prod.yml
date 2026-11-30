@@ -18,6 +18,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       POSTGRES_DB: ${POSTGRES_DB:-clipnetwork}
     shm_size: 256mb
+    # On both networks: the API, web and nginx use "default"; the worker reaches only Postgres on "worker".
+    networks:
+      - default
+      - worker
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -126,6 +130,11 @@ services:
     pids_limit: 1024
     command: ["node", "apps/api/dist/worker.js"]
     stop_grace_period: 10m
+    # Isolation: the worker runs yt-dlp and ffmpeg on outside media, so it gets its own network with Postgres
+    # and nothing else. It never calls the API, web or nginx over HTTP (it talks to the database, R2 and the
+    # platforms on the internet), so they are unreachable from it. depends_on below is start order only.
+    networks:
+      - worker
     healthcheck:
       test: ["CMD", "node", "-e", "const fs=require('node:fs'); const m=fs.statSync('/tmp/clip-network-worker-heartbeat').mtimeMs; if(Date.now()-m>Math.max(600000,3*Number(process.env.CHANNEL_MONITOR_INTERVAL_MS||300000))) process.exit(1)"]
       interval: 30s
@@ -185,9 +194,26 @@ services:
       ANALYSIS_TRANSCRIBE_SHARE: ${ANALYSIS_TRANSCRIBE_SHARE:-1}
       # Empty means all work. Set publish,analysis,metrics,upkeep here when extra render workers run.
       WORKER_QUEUES: ${WORKER_QUEUES:-}
+      # Scale-out and speed knobs (PRODUCTION_DEPLOYMENT_GUIDE.md, "Scaling workers"). Empty keeps the defaults.
+      WORKER_TURN_MS: ${WORKER_TURN_MS:-}
+      WORKER_SCAN_BATCH: ${WORKER_SCAN_BATCH:-}
+      AUDIO_DOWNLOAD_CONNECTIONS: ${AUDIO_DOWNLOAD_CONNECTIONS:-}
+      CLIP_VIDEO_ENCODER: ${CLIP_VIDEO_ENCODER:-}
+      CLIP_X264_PRESET: ${CLIP_X264_PRESET:-}
+      CLIP_FFMPEG_THREADS: ${CLIP_FFMPEG_THREADS:-}
+      WHISPER_AUDIO_CTX: ${WHISPER_AUDIO_CTX:-}
       DISCOVERY_CONCURRENCY: ${DISCOVERY_CONCURRENCY:-4}
       AUTO_PUBLISH_DISABLED: ${AUTO_PUBLISH_DISABLED:-false}
       CHANNEL_MONITOR_INTERVAL_MS: ${CHANNEL_MONITOR_INTERVAL_MS:-300000}
+      # Heartbeat to an external uptime monitor (healthchecks.io, Better Stack); pinged only while healthy.
+      HEALTHCHECK_PING_URL: ${HEALTHCHECK_PING_URL:-}
+      HEALTHCHECK_PING_INTERVAL_MS: ${HEALTHCHECK_PING_INTERVAL_MS:-300000}
+      # Media retention in days (0 turns a category off); see "Media retention" in the deployment guide.
+      MEDIA_RETENTION_ENABLED: ${MEDIA_RETENTION_ENABLED:-true}
+      MEDIA_RETENTION_REJECTED_DAYS: ${MEDIA_RETENTION_REJECTED_DAYS:-30}
+      MEDIA_RETENTION_SUPERSEDED_DAYS: ${MEDIA_RETENTION_SUPERSEDED_DAYS:-30}
+      MEDIA_RETENTION_SOURCE_DAYS: ${MEDIA_RETENTION_SOURCE_DAYS:-7}
+      MEDIA_RETENTION_FREE_UNAPPROVED_DAYS: ${MEDIA_RETENTION_FREE_UNAPPROVED_DAYS:-90}
     depends_on:
       postgres:
         condition: service_healthy
@@ -206,6 +232,23 @@ services:
     environment:
       WORKER_QUEUES: render
       WORKER_CONCURRENCY: ${RENDER_WORKER_CONCURRENCY:-1}
+
+  # Horizontal scale-out for many workspaces: N identical job workers (analysis, renders, posts, metrics) next
+  # to the one `worker` that also runs upkeep (discovery, notifications, retention: those must run once).
+  #   docker compose -f docker-compose.prod.yml --profile job-workers up -d --scale worker-jobs=4
+  # Replicas claim rows atomically (lease + compare-and-set), take per-workspace turns through the database,
+  # and count plan job limits across every replica, so any number can run against one Postgres.
+  worker-jobs:
+    extends:
+      service: worker
+    profiles: ["job-workers"]
+    mem_limit: ${JOB_WORKER_MEM_LIMIT:-${WORKER_MEM_LIMIT:-6g}}
+    cpus: ${JOB_WORKER_CPUS:-${WORKER_CPUS:-8}}
+    deploy:
+      replicas: ${JOB_WORKER_REPLICAS:-1}
+    environment:
+      WORKER_QUEUES: publish,render,analysis,metrics
+      WORKER_CONCURRENCY: ${JOB_WORKER_CONCURRENCY:-${WORKER_CONCURRENCY:-2}}
 
   web:
     image: clip-network-web:latest
@@ -254,6 +297,11 @@ services:
         condition: service_healthy
       api:
         condition: service_healthy
+
+networks:
+  default:
+  # Worker isolation (see the worker service). Not "internal": the worker needs the internet for R2 and the platforms.
+  worker:
 
 volumes:
   postgres_data:

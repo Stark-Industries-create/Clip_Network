@@ -53,7 +53,7 @@ export function ReportTab({ campaign }: { campaign: CampaignDetail }) {
     setDownloading(true);
     try {
       const res = await fetch(`${API_BASE}/api/v1/campaigns/${campaign.id}/report${reportQuery(from, to, true)}`, {
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: 'include',
       });
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: unknown };

@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient, Workspace } from '@prisma/client';
-import { SAAS_PLANS } from '@clip-network/shared';
+import { SAAS_PLANS, type PlanTier, type SaasPlanDefinition } from '@clip-network/shared';
 
 /**
  * Returns the UTC start of the current calendar month (YYYY-MM-01T00:00:00.000Z).
@@ -21,7 +21,7 @@ export const PAST_DUE_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
  * When the current run of failed payments started: the first FAILED invoice after the latest PAID one.
  * Null when no failed payment is on record (for example PAST_DUE set by hand or by a subscription update).
  */
-export async function findPastDueSince(prisma: PrismaClient, workspaceId: string): Promise<Date | null> {
+export async function findPastDueSince(prisma: PrismaClient | Prisma.TransactionClient, workspaceId: string): Promise<Date | null> {
   const lastPaid = await prisma.subscriptionInvoice.findFirst({
     where: { workspaceId, status: 'PAID' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true },
   });
@@ -42,15 +42,60 @@ export function applyBillingStanding<W extends Pick<Workspace, 'planTier' | 'sub
   pastDueSince: Date | null,
   now = new Date(),
 ): W {
-  const lapsed = workspace.subscriptionStatus === 'CANCELLED' ||
-    (workspace.subscriptionStatus === 'PAST_DUE' && pastDueSince !== null &&
-      now.getTime() - pastDueSince.getTime() > PAST_DUE_GRACE_MS);
+  const lapsed = isBillingLapsed(workspace.subscriptionStatus, pastDueSince, now);
   if (!lapsed || workspace.planTier === SAAS_PLANS.FREE.id) return workspace;
   return {
     ...workspace,
     planTier: SAAS_PLANS.FREE.id,
     monthlyClipLimit: Math.min(workspace.monthlyClipLimit, SAAS_PLANS.FREE.monthlyClipLimit),
   };
+}
+
+function isBillingLapsed(subscriptionStatus: string, pastDueSince: Date | null, now: Date) {
+  return subscriptionStatus === 'CANCELLED' ||
+    (subscriptionStatus === 'PAST_DUE' && pastDueSince !== null &&
+      now.getTime() - pastDueSince.getTime() > PAST_DUE_GRACE_MS);
+}
+
+/** Shown when a cap blocks a new creator, social account or API key because the plan is held to Free. */
+export const OVERDUE_FREE_LIMITS_MESSAGE = 'Your payment is overdue, so your workspace is on Free limits until it is paid.';
+
+export interface EffectivePlan {
+  plan: SaasPlanDefinition;
+  /** True when a paid plan is held to Free limits (cancelled, or past due beyond the grace period). */
+  restricted: boolean;
+}
+
+/**
+ * The plan whose caps (creators, social accounts, API keys, worker concurrency) apply now, using the
+ * same standing rules as applyBillingStanding. Caps only block new items: nothing over a cap is removed.
+ */
+export function effectivePlanFor(
+  workspace: Pick<Workspace, 'planTier' | 'subscriptionStatus'>,
+  pastDueSince: Date | null,
+  now = new Date(),
+): EffectivePlan {
+  const stored = SAAS_PLANS[workspace.planTier as PlanTier] ?? SAAS_PLANS.FREE;
+  if (stored.id === SAAS_PLANS.FREE.id || !isBillingLapsed(workspace.subscriptionStatus, pastDueSince, now)) {
+    return { plan: stored, restricted: false };
+  }
+  return { plan: SAAS_PLANS.FREE, restricted: true };
+}
+
+/** effectivePlanFor, looking up when the payments started failing (only for a PAST_DUE workspace). */
+export async function effectivePlan(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  workspace: Pick<Workspace, 'id' | 'planTier' | 'subscriptionStatus'> | null,
+  now = new Date(),
+): Promise<EffectivePlan> {
+  if (!workspace) return { plan: SAAS_PLANS.FREE, restricted: false };
+  const pastDueSince = workspace.subscriptionStatus === 'PAST_DUE' ? await findPastDueSince(prisma, workspace.id) : null;
+  return effectivePlanFor(workspace, pastDueSince, now);
+}
+
+/** The error for a reached cap: the overdue notice when Free limits are in force, otherwise the plan's own message. */
+export function planLimitError(effective: EffectivePlan, planMessage: string): string {
+  return effective.restricted ? OVERDUE_FREE_LIMITS_MESSAGE : planMessage;
 }
 
 /**

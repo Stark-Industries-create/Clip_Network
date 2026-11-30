@@ -82,4 +82,9 @@ export function assertProductionConfig(service: Service, env = process.env) {
   }
 
   if (invalid.length) throw new Error(`Invalid production ${service} settings: ${[...new Set(invalid)].join(', ')}`);
+  // Not fatal (a super admin can also enter the DSN in Admin > Integrations), but loud: without it crashes are only in the logs.
+  if (!value('ERROR_MONITOR_DSN')) {
+    console.warn(`${'!'.repeat(72)}\nWARNING (${service}): ERROR_MONITOR_DSN is not set. Crashes and failed background passes are NOT ` +
+      `reported anywhere but this log.\nSet it in .env.production (or Admin > Integrations > Error monitoring) before launch.\n${'!'.repeat(72)}`);
+  }
 }

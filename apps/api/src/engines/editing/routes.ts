@@ -9,14 +9,12 @@ import {
   evaluateClipCompliance,
   IngestStreamRequestSchema,
   RegisterSourceVideoSchema,
-  SAAS_PLANS,
   SpokenLanguageSchema,
   type ClipEdits,
   clipLengthsFor,
   DEFAULT_SCORE_WEIGHTS,
   type ScoreWeights,
   UpdateScoringProfileRequestSchema,
-  type PlanTier,
   DEFAULT_EDITING_STYLE_ID,
   DEFAULT_EDITING_STYLE_SPEC,
   PLAIN_STYLE_ID,
@@ -44,7 +42,7 @@ import {
   createPresignedS3Url,
   getS3StorageConfig,
 } from '../../integrations/storage.js';
-import { ensureCurrentBillingPeriod, rechargeClipQuota, refundClipQuota } from '../../billing-period.js';
+import { effectivePlan, ensureCurrentBillingPeriod, planLimitError, rechargeClipQuota, refundClipQuota } from '../../billing-period.js';
 import { clipEstimate } from './clip-estimate.js';
 import { linkNewCreator } from '../distribution/default-routes.js';
 
@@ -125,13 +123,14 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       return reply.status(400).send({ success: false, error: parsed.error.flatten() });
     }
     const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
-    const plan = SAAS_PLANS[(workspace?.planTier as PlanTier) ?? 'FREE'];
+    const effective = await effectivePlan(prisma, workspace);
+    const { plan } = effective;
     const currentCount = await prisma.creatorAccount.count({ where: { workspaceId: ctx.workspaceId } });
     if (currentCount >= plan.maxCreators) {
       return reply.status(402).send({
         success: false,
         errorCode: 'PLAN_LIMIT_REACHED',
-        error: `Your ${plan.name} plan allows up to ${plan.maxCreators} creators. Upgrade to add more.`,
+        error: planLimitError(effective, `Your ${plan.name} plan allows up to ${plan.maxCreators} creators. Upgrade to add more.`),
       });
     }
 

@@ -13,6 +13,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import type { SystemRole, WorkspaceRole } from '@clip-network/shared';
 import { roleCan, type Permission } from './permissions.js';
+import { readCookie, SESSION_COOKIE } from './session-cookie.js';
 
 // Operators and editors see everything a viewer sees and nothing that needs MEMBER; what they may do
 // beyond that is listed per permission in permissions.ts.
@@ -37,6 +38,19 @@ export interface AuthContext {
   workspaceRole: WorkspaceRole;
   authMethod: 'SESSION' | 'API_KEY';
   sessionId?: string;
+  /** Two-step sign-in (TOTP) is turned on for this user. */
+  twoFactorEnabled?: boolean;
+}
+
+/**
+ * Super admins must have two-step sign-in turned on. REQUIRE_ADMIN_2FA=false turns the rule off,
+ * 'true' turns it on anywhere; otherwise it applies in production only.
+ */
+export function adminTwoFactorRequired(): boolean {
+  const flag = process.env['REQUIRE_ADMIN_2FA']?.trim().toLowerCase();
+  if (flag === 'false') return false;
+  if (flag === 'true') return true;
+  return process.env['NODE_ENV'] === 'production';
 }
 
 export function sha256Hex(input: string): string {
@@ -200,9 +214,14 @@ export async function resolveAuthContext(
     };
   }
 
-  // 2. Session Bearer Token Authentication
-  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-    const rawToken = authHeader.slice('Bearer '.length).trim();
+  // 2. Session token: Authorization: Bearer (API clients, tests) or the httpOnly session cookie
+  // (browsers). An Authorization header always wins, so a cookie never mixes with an explicit credential.
+  const bearerToken = typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+    ? authHeader.slice('Bearer '.length).trim()
+    : undefined;
+  const cookieToken = typeof authHeader === 'string' ? undefined : readCookie(request, SESSION_COOKIE);
+  if (bearerToken !== undefined || cookieToken) {
+    const rawToken = bearerToken ?? cookieToken ?? '';
     if (!rawToken) return null;
     const tokenHash = sha256Hex(rawToken);
     const session = await prisma.session.findUnique({
@@ -243,6 +262,7 @@ export async function resolveAuthContext(
       workspaceRole: membership.role as WorkspaceRole,
       authMethod: 'SESSION',
       sessionId: session.id,
+      twoFactorEnabled: Boolean(session.user.totpEnabledAt),
     };
   }
 
@@ -305,6 +325,14 @@ export async function requireSuperAdmin(
       success: false,
       errorCode: 'FORBIDDEN_ADMIN_ONLY',
       error: 'Platform SUPER_ADMIN role is required.',
+    });
+    return null;
+  }
+  if (adminTwoFactorRequired() && !ctx.twoFactorEnabled) {
+    void reply.status(403).send({
+      success: false,
+      errorCode: 'ADMIN_2FA_REQUIRED',
+      error: 'Turn on two-step sign-in in Settings > Profile before using admin tools.',
     });
     return null;
   }
@@ -403,6 +431,35 @@ export async function assertPublicUrl(
     return { safe: false, reason: 'We couldn\'t reach that link. Check it and try again.' };
   }
   return basic;
+}
+
+/**
+ * Hosts the worker may download recordings from (yt-dlp, ffmpeg). Anything else is refused before it is
+ * stored, so a pasted link can never make the worker fetch an internal or arbitrary address.
+ */
+export const SOURCE_PLATFORM_HOSTS: readonly string[] = [
+  'youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be',
+  'twitch.tv', 'www.twitch.tv', 'm.twitch.tv',
+  'kick.com', 'www.kick.com',
+];
+
+/** The object store's own hosts (S3_ENDPOINT and its browser/public variants), where uploaded sources live. */
+export function storageSourceHosts(env: NodeJS.ProcessEnv = process.env): string[] {
+  return ['S3_ENDPOINT', 'S3_BROWSER_ENDPOINT', 'S3_PUBLIC_ENDPOINT'].flatMap((name) => {
+    try { return env[name]?.trim() ? [new URL(env[name]!.trim()).hostname.toLowerCase()] : []; } catch { return []; }
+  });
+}
+
+/**
+ * True for an https link (no credentials, no port) on a known platform host or the workspace's own
+ * object store. Use before storing or downloading any recording URL.
+ */
+export function isAllowedSourceUrl(rawUrl: string, extraHosts: readonly string[] = storageSourceHosts()): boolean {
+  let url: URL;
+  try { url = new URL(rawUrl); } catch { return false; }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return false;
+  const host = url.hostname.toLowerCase();
+  return SOURCE_PLATFORM_HOSTS.includes(host) || extraHosts.includes(host);
 }
 
 const ROLE_DENIED_MESSAGE = "Your role in this workspace can't do this. Ask a workspace admin to change your role.";

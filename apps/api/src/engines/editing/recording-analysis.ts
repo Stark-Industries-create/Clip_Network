@@ -12,6 +12,8 @@ import { detectSpokenLanguage, diarizeCues, readSilences, snapWordsToPauses, tra
 import { runPool } from '../../services/run-pool.js';
 import { extendForContext, withFlow } from './clip-context.js';
 import { readRecordingSignals } from './youtube-source.js';
+import { AUDIO_SOURCE_PRINTS, downloadAudioRanges, fallbackAudioArgs, parseAudioSource } from './fast-audio.js';
+import { recordStages } from '../../services/stage-stats.js';
 
 /** A pause this long in caption audio is treated as the end of a sentence. */
 const CAPTION_SENTENCE_PAUSE_SEC = 0.45;
@@ -48,6 +50,8 @@ export interface AnalysisCost {
   /** Windows transcribed, windows left out as near-silent, and parallel whisper processes used. */
   windowsTranscribed?: number;
   windowsSkipped?: number;
+  /** The audio came in parallel byte ranges (fast-audio.ts) rather than through yt-dlp. */
+  audioRanged?: boolean;
   whisperProcesses?: number;
   /** Wall time per step in milliseconds (meta, captions, audio, signals, transcribe, diarize, rank, refine, write). */
   stepsMs?: Record<string, number>;
@@ -352,8 +356,10 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     const windowMs: number[] = [];
     const args = ytDlpArgs(request.platform);
     const { stdout } = await run(python, [...args, '--skip-download', '--print', '%(duration)j', '--print', '%(live_status)j',
-      '--print', '%(heatmap)j', request.videoUrl], { timeout: 60_000, maxBuffer: 1024 * 1024 });
-    const [durationJson, statusJson, heatmapJson] = stdout.trim().split(/\r?\n/);
+      // The same call picks the small audio format and prints its media URL (fast-audio.ts): no second extraction.
+      '--print', '%(heatmap)j', ...AUDIO_SOURCE_PRINTS, request.videoUrl], { timeout: 60_000, maxBuffer: 1024 * 1024 });
+    const [durationJson, statusJson, heatmapJson, ...audioLines] = stdout.trim().split(/\r?\n/);
+    const audioSource = parseAudioSource(audioLines);
     const durationSec = Number(JSON.parse(durationJson || 'null'));
     const status: unknown = JSON.parse(statusJson || 'null');
     if (['is_live', 'is_upcoming', 'post_live'].includes(String(status))) return { status: 'NOT_READY', reason: 'The broadcast is still live or processing.' };
@@ -441,9 +447,24 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       }
       timer.step('captions');
 
-      // 2. Audio only. A 3-hour stream is about 150-200 MB, against several GB of video.
-      await run(python, [...args, '--no-progress', '-f', 'ba[ext=m4a]/ba/b', '-x', '--audio-format', 'm4a',
-        '-o', 'audio.%(ext)s', request.videoUrl], { cwd: directory, timeout: Math.max(300_000, durationSec * 400), maxBuffer: 1024 * 1024, signal });
+      // 2. Audio only. The smallest speech-grade format in parallel 10 MB ranges (fast-audio.ts): 3.7 s instead of
+      // 30-145 s for a 5.5-hour broadcast. yt-dlp (fragments in parallel) when that is not possible or fails.
+      let ranged = false;
+      if (audioSource) {
+        try {
+          await downloadAudioRanges(audioSource, join(directory, `audio.src.${audioSource.ext}`), { signal });
+          ranged = true;
+        } catch (error) {
+          if (signal.aborted) throw error;
+          console.warn('Ranged audio download failed; using yt-dlp', error instanceof Error ? error.message : 'unknown');
+          await rm(join(directory, `audio.src.${audioSource.ext}`), { force: true });
+        }
+      }
+      if (!ranged) {
+        await run(python, [...args, ...fallbackAudioArgs(), '-x',
+          '-o', 'audio.%(ext)s', request.videoUrl], { cwd: directory, timeout: Math.max(300_000, durationSec * 400), maxBuffer: 1024 * 1024, signal });
+      }
+      cost.audioRanged = ranged;
       const downloaded = (await readdir(directory)).find(name => name.startsWith('audio.'));
       if (!downloaded) throw new Error('Audio download produced no file');
       cost.audioBytes = (await stat(join(directory, downloaded))).size;
@@ -651,6 +672,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         ...manifest, source: cost.transcriptSource, mediaUrl: request.videoUrl, highlights, cost,
       }));
       timer.step('write');
+      recordStages('analysis', timer.steps);
       console.info(JSON.stringify({
         level: 'info', event: 'ANALYSIS_STEPS', platform: request.platform, durationSec, source: cost.transcriptSource,
         rankedBy: cost.rankedBy, realtimeFactor: realtimeFactor(durationSec, Date.now() - started), ms: timer.steps,

@@ -25,6 +25,9 @@ services:
     networks:
       default:
         aliases: [minio.localhost]
+      # The worker runs on its own network (docker-compose.prod.yml); it reaches the object store there too.
+      worker:
+        aliases: [minio.localhost]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/live"]
       interval: 5s

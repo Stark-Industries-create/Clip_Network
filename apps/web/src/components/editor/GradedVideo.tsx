@@ -66,7 +66,7 @@ export function GradedVideo({ video, clipId, token, color, onUnavailable }: {
         const gl = element.getContext('webgl', { premultipliedAlpha: false, preserveDrawingBuffer: false });
         if (!gl) throw new Error('WebGL unavailable');
         const res = await fetch(`${API_BASE}/api/v1/clips/${clipId}/editor/colour.png`, {
-          method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(colorJson ? { color: JSON.parse(colorJson) as unknown } : {}),
         });
         // No per-pixel colour in this look (only a vignette, say): nothing to draw, which is not a failure.

@@ -56,7 +56,7 @@ export default function ClipReviewStudioPage() {
     if (!token || !id || !signedUrl) return;
     let url: string | null = null;
     let active = true;
-    void fetch(`${API_BASE}/api/v1/clips/${id}/captions.vtt`, { headers: { Authorization: `Bearer ${token}` } })
+    void fetch(`${API_BASE}/api/v1/clips/${id}/captions.vtt`, { credentials: 'include' })
       .then(async (res) => {
         if (!active || !res.ok) return;
         const lang = res.headers.get('X-Caption-Language') ?? 'und';
@@ -218,6 +218,12 @@ export default function ClipReviewStudioPage() {
         <p role="alert" className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
           This clip could not be made{clip.errorMessage ? `: ${clip.errorMessage}` : '.'}
           {clip.automationSourceKey ? ' Use Retry to try again.' : ''}
+        </p>
+      )}
+      {/* Media retention deleted this clip's video (errorMessage starts with "Media removed"); its details stay. */}
+      {clip?.executionStatus === 'COMPLETED' && clip.errorMessage?.startsWith('Media removed') && (
+        <p role="status" className="mb-4 rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
+          {clip.errorMessage}. The clip&apos;s details are kept; its video is no longer stored.
         </p>
       )}
       {!clip ? !loadError && (

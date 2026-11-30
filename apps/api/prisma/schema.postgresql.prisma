@@ -29,6 +29,13 @@ model User {
   // Account deletion was asked for: signed out everywhere; deleted for good at this time unless the
   // person signs in again before it.
   deletionScheduledAt    DateTime?
+  // Two-step sign-in (TOTP). The secret is AES-GCM encrypted; set but not enabled while setup is pending.
+  totpSecretEncrypted    String?
+  totpEnabledAt          DateTime?
+  // Last accepted 30 s step, so a code cannot be used twice.
+  totpLastUsedStep       Int?
+  // JSON array of SHA-256 hashes of unused recovery codes.
+  totpRecoveryCodesJson  String?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 
@@ -107,6 +114,7 @@ model Workspace {
   mediaAssets          MediaAsset[]
   clipDrafts ClipDraft[]
   editorFrames EditorFrame[]
+  @@index([lastServedAt]) // worker queue polling (20261216100000_worker_queue_indexes)
 }
 
 model WorkspaceMember {
@@ -363,6 +371,8 @@ model ClipJob {
   @@index([creatorId])
   draft ClipDraft?
   editorFrames EditorFrame[]
+  @@index([executionStatus, updatedAt]) // worker queue polling (20261216100000_worker_queue_indexes)
+  @@index([workspaceId, executionStatus]) // worker queue polling (20261216100000_worker_queue_indexes)
 }
 
 model PublishPost {
@@ -398,6 +408,8 @@ model PublishPost {
 
   @@index([workspaceId])
   @@index([status, scheduledFor])
+  @@index([workspaceId, status]) // worker queue polling (20261216100000_worker_queue_indexes)
+  @@index([status, publishedAt]) // worker queue polling (20261216100000_worker_queue_indexes)
 }
 
 model ChannelVideo {
@@ -435,6 +447,8 @@ model ChannelVideo {
   @@unique([creatorId, externalVideoId])
   @@index([workspaceId])
   @@index([creatorId])
+  @@index([detectionStatus, nextAutomationAttemptAt]) // worker queue polling (20261216100000_worker_queue_indexes)
+  @@index([workspaceId, detectionStatus]) // worker queue polling (20261216100000_worker_queue_indexes)
 }
 
 model PostMetricSnapshot {
@@ -703,6 +717,7 @@ model ClipVersion {
 
   @@unique([clipId, version])
   @@index([workspaceId, renderStatus])
+  @@index([renderStatus, updatedAt]) // worker queue polling (20261216100000_worker_queue_indexes)
 }
 
 // Every review decision and edit, with who made it and why.

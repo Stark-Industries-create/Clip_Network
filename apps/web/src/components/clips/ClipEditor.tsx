@@ -184,7 +184,7 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
     if (!token) return;
     setCaptionsError(false);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/clips/${clip.id}/captions.vtt`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch(`${API_BASE}/api/v1/clips/${clip.id}/captions.vtt`, { credentials: 'include' });
       if (!res.ok) throw new Error('captions');
       const parsed = parseVtt(await res.text());
       setCues(parsed.length ? parsed : [{ startSec: 0, endSec: Math.min(3, length), text: '' }]);

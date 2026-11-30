@@ -25,6 +25,7 @@ import { emitEngineEvent } from '../events.js';
 import { refundClipQuota } from '../../billing-period.js';
 import { buildTenantClipObjectKey, createPresignedS3Url, listObjectKeys, type S3StorageConfig } from '../../integrations/storage.js';
 import { transcribeSpeech } from './speech-timing.js';
+import { recordStages } from '../../services/stage-stats.js';
 
 export const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
 /**
@@ -859,6 +860,7 @@ export async function produceClipMedia(
   await putFile(storage, objectKey, output, 'video/mp4');
   const thumbnailKey = await storeThumbnail(clip, storage, directory, outputDuration);
   step('upload');
+  recordStages('render', timings);
   console.info(JSON.stringify({
     level: 'info', event: 'RENDER_STEPS', clipId: clip.id, durationSec: clip.durationSec, ms: timings, sectionCache, reused,
     sfx: (sfxCues ?? []).map((cue) => `${cue.preset}@${cue.atSec}`),

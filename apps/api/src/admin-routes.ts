@@ -12,6 +12,7 @@ import { isLiveEmailConfigured } from './integrations/email.js';
 import { getS3StorageConfig } from './integrations/storage.js';
 import { resumePlanHolds } from './engines/distribution/pipeline.js';
 import { JOB_KINDS, JOB_STATES, listJobs, runJobAction, type JobKind, type JobState } from './services/admin-jobs.js';
+import { queueMetrics } from './services/queue-metrics.js';
 
 const ESTIMATED_COGS_PER_CLIP_USD = 0.013;
 
@@ -343,6 +344,13 @@ export function registerSuperAdminControlCenterRoutes(
     if (kind && !(JOB_KINDS as readonly string[]).includes(kind)) return reply.status(400).send({ success: false, error: 'Choose a job type from the list.' });
     if (state && !(JOB_STATES as readonly string[]).includes(state)) return reply.status(400).send({ success: false, error: 'Choose a state from the list.' });
     return { success: true, data: await listJobs(prisma, { ...(kind ? { kind: kind as JobKind } : {}), ...(state ? { state: state as JobState } : {}) }) };
+  });
+
+  // Queue health: depth and oldest wait per kind, running jobs, worker replicas, last-hour durations, advice.
+  app.get('/api/v1/admin/queue', async (request, reply) => {
+    const ctx = await requireSuperAdmin(prisma, request, reply);
+    if (!ctx) return;
+    return { success: true, data: await queueMetrics(prisma) };
   });
 
   app.post('/api/v1/admin/jobs/:kind/:id/:action', async (request, reply) => {

@@ -4,6 +4,8 @@ import type { FastifyInstance } from 'fastify';
 import { SAAS_PLANS } from '@clip-network/shared';
 import { generateOpaqueToken, hashPassword, sha256Hex } from '../auth.js';
 import { cancelAccountDeletion, ensureOwnWorkspace } from '../services/data-deletion.js';
+import { exposeTokenInBody, setSessionCookie } from '../session-cookie.js';
+import { createLoginChallenge } from '../two-factor.js';
 
 type Deps = {
   logAudit: (action: string, entityType: string, entityId: string, details: unknown, workspaceId?: string, userId?: string) => Promise<void>;
@@ -101,8 +103,9 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
     }
 
     const sessionToken = generateOpaqueToken(32);
+    const sessionTtlMs = 30 * 24 * 60 * 60 * 1000;
     const sessionData = {
-      tokenHash: sha256Hex(sessionToken), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      tokenHash: sha256Hex(sessionToken), expiresAt: new Date(Date.now() + sessionTtlMs),
       ipAddress: request.ip, userAgent: request.headers['user-agent'] ?? null,
     };
     const withWorkspaces = { memberships: { include: { workspace: true }, orderBy: { createdAt: 'asc' as const } } };
@@ -116,18 +119,28 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
         prisma.session.deleteMany({ where: { userId: existing.id } }),
         prisma.user.update({
           where: { id: existing.id },
-          data: { emailVerifiedAt: new Date(), emailVerificationToken: null, passwordHash: hashPassword(generateOpaqueToken(32)) },
+          // Their two-step sign-in goes too, or it would lock the real owner out.
+          data: {
+            emailVerifiedAt: new Date(), emailVerificationToken: null, passwordHash: hashPassword(generateOpaqueToken(32)),
+            totpSecretEncrypted: null, totpEnabledAt: null, totpLastUsedStep: null, totpRecoveryCodesJson: null,
+          },
           include: withWorkspaces,
         }),
       ]))[1];
+      // Two-step sign-in: Google stands in for the password; a code is still needed (/auth/2fa/login).
+      if (user.totpEnabledAt) {
+        return { success: true, data: { twoFactorRequired: true,
+          challengeToken: createLoginChallenge(user.id, { ttlMs: sessionTtlMs, persistent: true, method: 'GOOGLE' }) } };
+      }
       await prisma.session.create({ data: { userId: user.id, ...sessionData } });
+      setSessionCookie(reply, sessionToken, sessionTtlMs);
       // Signing in again during the grace period keeps an account that was going to be deleted.
       const accountDeletionCancelled = await cancelAccountDeletion(prisma, user.id);
       if (accountDeletionCancelled) await deps.logAudit('ACCOUNT_DELETION_CANCELLED', 'User', user.id, { by: 'sign-in' }, undefined, user.id);
       const freshWorkspace = await ensureOwnWorkspace(prisma, user, deps.logAudit);
       const workspace = freshWorkspace ?? user.memberships[0]?.workspace ?? null;
       await deps.logAudit('USER_LOGGED_IN', 'User', user.id, { method: 'GOOGLE' }, workspace?.id, user.id);
-      return { success: true, data: { token: sessionToken, created: false, accountDeletionCancelled, newWorkspaceCreated: Boolean(freshWorkspace), user: {
+      return { success: true, data: { ...(exposeTokenInBody(request) ? { token: sessionToken } : {}), created: false, accountDeletionCancelled, newWorkspaceCreated: Boolean(freshWorkspace), user: {
         id: user.id, email: user.email, name: user.name, systemRole: user.systemRole, emailVerified: true,
         onboardingCompleted: user.onboardingCompleted, onboardingStep: user.onboardingStep,
       }, workspace } };
@@ -152,7 +165,8 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
     });
     await deps.logAudit('USER_REGISTERED', 'User', result.user.id, { method: 'GOOGLE', workspaceId: result.workspace.id }, result.workspace.id, result.user.id);
     await deps.trackConversion('REGISTER_COMPLETED', result.workspace.id, { method: 'GOOGLE' });
-    return reply.code(201).send({ success: true, data: { token: sessionToken, created: true, user: {
+    setSessionCookie(reply, sessionToken, sessionTtlMs);
+    return reply.code(201).send({ success: true, data: { ...(exposeTokenInBody(request) ? { token: sessionToken } : {}), created: true, user: {
       id: result.user.id, email: result.user.email, name: result.user.name, systemRole: result.user.systemRole, emailVerified: true,
       onboardingCompleted: false, onboardingStep: 1,
     }, workspace: result.workspace } });

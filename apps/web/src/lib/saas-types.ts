@@ -214,6 +214,12 @@ export function describeChannelScan(scan: ChannelScanResult) {
   return messages.join(' ') || 'Add a monitored YouTube channel to scan for uploads.';
 }
 
+/**
+ * What `useAuth().token` holds while signed in. The session itself is an httpOnly cookie the page
+ * cannot read; this marker only says "signed in" to code that checks `token` before calling the API.
+ */
+export const COOKIE_SESSION = 'cookie-session';
+
 export async function apiRequest<T = unknown>(
   path: string,
   options: {
@@ -225,13 +231,15 @@ export async function apiRequest<T = unknown>(
 ): Promise<{ ok: boolean; status: number; json: { success?: boolean; data?: T; error?: unknown; errorCode?: string } }> {
   const headers: Record<string, string> = {
     ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-    ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+    // The browser session is an httpOnly cookie; a real bearer token is only sent when one is passed.
+    ...(options.token && options.token !== COOKIE_SESSION ? { Authorization: `Bearer ${options.token}` } : {}),
     ...(options.extraHeaders ?? {}),
   };
   let res: Response;
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method: options.method ?? 'GET',
+      credentials: 'include',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });

@@ -1363,10 +1363,35 @@ web, nginx) was rebuilt from the working tree and walked in a browser as a new c
       Meta app review, a paid X API tier. Until then, sell only the platforms that are approved.
 - [ ] **Legal:** lawyer-reviewed Terms, Privacy and Refund pages with the legal entity, governing law,
       processors and retention; set `NEXT_PUBLIC_LEGAL_EMAIL`.
-- [ ] **Should fix before launch:** Stripe Tax; creator, social-account and concurrency caps are not yet
-      reduced for past-due workspaces; session token in localStorage with `'unsafe-inline'` scripts (move to
-      an httpOnly cookie or nonces); 2FA for super admins; per-user data export; media retention rules for R2;
-      uptime alerting on `/api/readyz`; worker on its own network without access to private ranges.
+- [x] **Should-fix items (2026-11-30):**
+      - Stripe Tax behind `STRIPE_AUTOMATIC_TAX`.
+      - Past-due workspaces also get Free caps on creators, social accounts, API keys and parallel jobs
+        (`effectivePlan` in billing-period.ts).
+      - Browser sessions are an httpOnly `cn_session` cookie with an Origin check on unsafe requests; old
+        localStorage tokens are swapped for a cookie on load.
+      - Two-step sign-in (TOTP, recovery codes), required for super admins in production.
+      - `GET /api/v1/account/export` and a "Download my data" button.
+      - A daily media retention job (rejected and superseded clips 30 days, cached sections 7 days, unapproved
+        Free clips 90 days).
+      - `HEALTHCHECK_PING_URL` worker heartbeat, a production warning without `ERROR_MONITOR_DSN`.
+      - Source downloads limited to YouTube, Twitch, Kick and the workspace's storage; the worker on its own
+        network.
+- [x] **Clipping engine at scale (2026-11-30).**
+      - Analysis audio comes from the smallest speech format in parallel 10 MB ranges (`fast-audio.ts`). Live
+        run on a 10-minute part of a 5-hour YouTube replay: audio 145 s to 6 s, analysis 80 s (7.5x real
+        time), first clip ready about 2.5 minutes after the paste.
+      - Plan job limits hold across worker replicas (a workspace turn claimed atomically on `lastServedAt`),
+        least-recently-served scheduling in pages so thousands of workspaces are all reached, jittered idle
+        polling, eight queue indexes (`20261216100000_worker_queue_indexes`).
+      - `worker-jobs` replicas (`--scale worker-jobs=N`), `GET /api/v1/admin/queue` and a `QUEUE_METRICS` log
+        line with per-stage p50/p95; sizing in PRODUCTION_DEPLOYMENT_GUIDE.md "Scaling workers".
+      - Hardware encoding behind `CLIP_VIDEO_ENCODER` (falls back to libx264).
+- [ ] **Engine, next:** a GPU worker for whisper (the "refine" word timing, 59 s of the 80 s analysis, and
+      word timing for caption-less Twitch clips); a faster video section download (35 s for a 32 s clip);
+      failed analyses retry every 10 minutes with no attempt cap (needs an attempts column); store per-stage
+      times for the admin queue view.
+- [ ] **Still open:** CSP nonces so `'unsafe-inline'` can go; a dedicated screen when an admin without 2FA
+      opens admin tools.
 
 ## Decisions waiting on the product owner
 

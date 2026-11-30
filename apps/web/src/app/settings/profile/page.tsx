@@ -1,21 +1,58 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AppShell } from '@/components/layout/AppShell';
 import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { apiRequest } from '@/lib/saas-types';
+import { API_BASE, apiRequest } from '@/lib/saas-types';
 import { AccountDeletion } from '@/components/settings/DangerZone';
+import { TwoFactorSettings } from '@/components/settings/TwoFactorSettings';
 
 export default function ProfileSettingsPage() {
   const { token, user, refreshSession, notify } = useAuth();
   const [name, setName] = useState(user?.name ?? '');
+  // The user arrives after sign-in finishes loading, so fill the name in once it does.
+  const userName = user?.name;
+  useEffect(() => {
+    if (userName) setName(userName);
+  }, [userName]);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  const [busy, setBusy] = useState<'profile' | 'password' | null>(null);
+  const [busy, setBusy] = useState<'profile' | 'password' | 'export' | null>(null);
+
+  // A file download, which apiRequest (JSON only) cannot do: the same sign-in, sent as the bearer token
+  // when there is one and as the session cookie otherwise.
+  async function downloadData() {
+    if (busy) return;
+    setBusy('export');
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/account/export`, {
+        // The browser session is the httpOnly cookie; `token` is only a signed-in marker now.
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: unknown };
+        notify(typeof json.error === 'string' ? json.error : 'Could not prepare your data. Try again.', 'error');
+        return;
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `clip-network-data-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1_000);
+      notify('Your data is downloading.', 'success');
+    } catch {
+      notify('Could not reach Clip Network. Check your connection and retry.', 'error');
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -91,6 +128,19 @@ export default function ProfileSettingsPage() {
             {busy === 'password' ? 'Updating…' : 'Update password'}
           </Button>
         </form>
+
+        <section className="rounded-lg border border-border bg-card p-6 space-y-3">
+          <h2 className="font-display text-sm font-semibold">Your data</h2>
+          <p className="text-sm text-muted-foreground">
+            Download a copy of your profile and, for workspaces you own or manage, their settings, creators, campaigns,
+            clip details, posts and invoices. Videos are not included; download them from each clip.
+          </p>
+          <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={() => void downloadData()}>
+            {busy === 'export' ? 'Preparing…' : 'Download my data'}
+          </Button>
+        </section>
+
+        <TwoFactorSettings />
 
         <AccountDeletion />
       </div>

@@ -1,6 +1,6 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
-import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
+import { effectivePlan, OVERDUE_FREE_LIMITS_MESSAGE, planLimitError } from '../billing-period.js';
 import { encryptSecret } from '@clip-network/shared/crypto';
 import { generateOpaqueToken, requireAuth, sha256Hex } from '../auth.js';
 
@@ -54,12 +54,13 @@ export function registerInstagramRoutes(app: FastifyInstance, prisma: PrismaClie
     if (!config) return reply.code(503).send({ success: false, error: 'Instagram isn\'t available yet. You can connect it later in Social Accounts.' });
 
     const workspace = await prisma.workspace.findUniqueOrThrow({ where: { id: ctx.workspaceId } });
-    const limit = SAAS_PLANS[workspace.planTier as PlanTier]?.maxSocialAccounts ?? SAAS_PLANS.FREE.maxSocialAccounts;
+    const effective = await effectivePlan(prisma, workspace);
+    const limit = effective.plan.maxSocialAccounts;
     const count = await prisma.socialAccount.count({ where: { workspaceId: ctx.workspaceId } });
     if (count >= limit && !await prisma.socialAccount.findFirst({
       where: { workspaceId: ctx.workspaceId, platform, integrationMode: 'SANDBOX_SIMULATED', encryptedToken: null },
       select: { id: true },
-    })) return reply.code(402).send({ success: false, error: 'Your plan’s social account limit has been reached.' });
+    })) return reply.code(402).send({ success: false, error: planLimitError(effective, 'Your plan’s social account limit has been reached.') });
 
     const state = generateOpaqueToken(32);
     const stateHash = sha256Hex(state);
@@ -135,7 +136,8 @@ export function registerInstagramRoutes(app: FastifyInstance, prisma: PrismaClie
         });
         if (!consumed.count) return 'expired';
         const workspace = await tx.workspace.findUniqueOrThrow({ where: { id: ctx.workspaceId } });
-        const limit = SAAS_PLANS[workspace.planTier as PlanTier]?.maxSocialAccounts ?? SAAS_PLANS.FREE.maxSocialAccounts;
+        const effective = await effectivePlan(tx, workspace);
+        const limit = effective.plan.maxSocialAccounts;
         const where = { workspaceId: ctx.workspaceId, platform, accountHandle: handle };
         const existing = await tx.socialAccount.findFirst({ where });
         const data = {
@@ -147,10 +149,11 @@ export function registerInstagramRoutes(app: FastifyInstance, prisma: PrismaClie
           if (existing.integrationMode !== 'SANDBOX_SIMULATED' || existing.encryptedToken) return 'duplicate';
           return tx.socialAccount.update({ where: { id: existing.id }, data, select });
         }
-        if (await tx.socialAccount.count({ where: { workspaceId: ctx.workspaceId } }) >= limit) return 'limit';
+        if (await tx.socialAccount.count({ where: { workspaceId: ctx.workspaceId } }) >= limit) return effective.restricted ? 'overdue' : 'limit';
         return tx.socialAccount.create({ data: { ...where, ...data }, select });
       });
       if (result === 'limit') return reply.code(402).send({ success: false, error: 'Your social account limit has been reached.' });
+      if (result === 'overdue') return reply.code(402).send({ success: false, error: OVERDUE_FREE_LIMITS_MESSAGE });
       if (result === 'expired') return reply.code(409).send({ success: false, error: 'Instagram authorization expired or was already completed.' });
       if (result === 'duplicate') return reply.code(409).send({ success: false, error: 'This Instagram handle is already listed in your workspace.' });
       return { success: true, data: result };

@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { TwoFactorStep } from '@/components/auth/TwoFactorStep';
 import { apiRequest, type SaasUser, type SaasWorkspace } from '@/lib/saas-types';
 
 /** Google returns here after sign-in; the code is exchanged by the API and a session starts. */
@@ -11,6 +12,8 @@ export default function GoogleCallbackPage() {
   const router = useRouter();
   const { setSession, notify } = useAuth();
   const [error, setError] = useState('');
+  // The account has two-step sign-in: Google replaced the password, a code is still needed.
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const started = useRef(false);
 
   useEffect(() => {
@@ -25,10 +28,15 @@ export default function GoogleCallbackPage() {
       return;
     }
     void (async () => {
-      const res = await apiRequest<{ token: string; created: boolean; user: SaasUser; workspace: SaasWorkspace }>(
-        '/api/v1/auth/google/complete', { method: 'POST', body: { state, code } }).catch(() => null);
+      const res = await apiRequest<{
+        created: boolean; user: SaasUser; workspace: SaasWorkspace; twoFactorRequired?: boolean; challengeToken?: string;
+      }>('/api/v1/auth/google/complete', { method: 'POST', body: { state, code } }).catch(() => null);
       if (!res?.ok || !res.json.data) {
         setError(typeof res?.json.error === 'string' ? res.json.error : 'Google sign-in failed. Try again.');
+        return;
+      }
+      if (res.json.data.twoFactorRequired && res.json.data.challengeToken) {
+        setChallengeToken(res.json.data.challengeToken);
         return;
       }
       await setSession(res.json.data);
@@ -41,7 +49,19 @@ export default function GoogleCallbackPage() {
     <main className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
       <title>Signing in · Clip Network</title>
       <div className="max-w-sm space-y-3 text-center">
-        {error ? (
+        {challengeToken && !error ? (
+          <div className="text-left">
+            <TwoFactorStep
+              challengeToken={challengeToken}
+              onSignedIn={async (data) => {
+                await setSession(data);
+                notify('Signed in with Google.', 'success');
+                router.replace(data.user.onboardingCompleted ? '/dashboard' : '/onboarding');
+              }}
+              onCancel={() => setError('That sign-in expired or was cancelled. Sign in again.')}
+            />
+          </div>
+        ) : error ? (
           <>
             <h1 className="font-display text-xl font-semibold">Could not sign in</h1>
             <p role="alert" className="text-sm text-muted-foreground">{error}</p>

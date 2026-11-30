@@ -3,12 +3,34 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   apiRequest,
+  COOKIE_SESSION,
   type PlanDef,
   type SaasUser,
   type SaasWorkspace,
 } from '@/lib/saas-types';
 
-const TOKEN_STORAGE_KEY = 'clip_network_session_token';
+/** Where the session token used to be kept; read once to move it into the httpOnly cookie, then removed. */
+const LEGACY_TOKEN_STORAGE_KEY = 'clip_network_session_token';
+/** Not a credential: only says a session cookie probably exists, so boot retries while the API is down. */
+const SIGNED_IN_HINT_KEY = 'clip_network_signed_in';
+
+function readStorage(key: string) {
+  try {
+    return typeof window !== 'undefined' ? localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string | null) {
+  try {
+    if (typeof window === 'undefined') return;
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // Storage blocked: the cookie session still works.
+  }
+}
 const THEME_STORAGE_KEY = 'clip_network_theme';
 
 export interface ToastNotice {
@@ -19,6 +41,10 @@ export interface ToastNotice {
 
 interface AuthContextValue {
   booting: boolean;
+  /**
+   * COOKIE_SESSION while signed in, null otherwise. The real session token lives in an httpOnly cookie
+   * that page scripts cannot read; apiRequest sends it automatically.
+   */
   token: string | null;
   user: SaasUser | null;
   workspace: SaasWorkspace | null;
@@ -31,7 +57,8 @@ interface AuthContextValue {
   toggleTheme: () => void;
   notify: (message: string, tone?: 'info' | 'success' | 'error') => void;
   setSession: (payload: {
-    token: string;
+    /** Ignored: browsers get the session as a cookie. Kept so existing callers compile. */
+    token?: string;
     user: SaasUser;
     workspace: SaasWorkspace;
     devVerificationToken?: string;
@@ -86,18 +113,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   /** Loads the signed-in user. Returns false only when the server could not be reached or failed. */
-  const hydrateMe = useCallback(async (authToken: string) => {
+  const hydrateMe = useCallback(async () => {
     const res = await apiRequest<{
       user: SaasUser;
       workspace: SaasWorkspace;
       workspaceRole: string;
       permissions?: string[];
-    }>('/api/v1/auth/me', { token: authToken });
+    }>('/api/v1/auth/me');
     if (!res.ok || !res.json.data) {
       // Only the server rejecting the session signs the user out. A network error or a restart during a
       // deploy (status 0 or 5xx) keeps the session so the app can recover once the API is back.
       if (res.status !== 401 && res.status !== 403) return false;
-      if (typeof window !== 'undefined') localStorage.removeItem(TOKEN_STORAGE_KEY);
+      writeStorage(SIGNED_IN_HINT_KEY, null);
       setToken(null);
       setUser(null);
       setWorkspace(null);
@@ -105,6 +132,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPermissions([]);
       return true;
     }
+    writeStorage(SIGNED_IN_HINT_KEY, '1');
+    setToken(COOKIE_SESSION);
     setUser(res.json.data.user);
     setWorkspace(res.json.data.workspace);
     setWorkspaceRole(res.json.data.workspaceRole);
@@ -119,14 +148,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (active && plansRes.ok && plansRes.json.data) {
         setPlans(plansRes.json.data);
       }
-      const savedToken =
-        typeof window !== 'undefined' ? localStorage.getItem(TOKEN_STORAGE_KEY) : null;
-      if (savedToken) {
-        if (active) setToken(savedToken);
+      // Migration: a token left in localStorage by an older version is swapped once for the httpOnly
+      // cookie (the old token stops working) and removed from storage either way.
+      const legacyToken = readStorage(LEGACY_TOKEN_STORAGE_KEY);
+      if (legacyToken) {
+        writeStorage(LEGACY_TOKEN_STORAGE_KEY, null);
+        const moved = await apiRequest('/api/v1/auth/session-cookie', { method: 'POST', token: legacyToken });
+        if (moved.ok) writeStorage(SIGNED_IN_HINT_KEY, '1');
+      }
+      if (readStorage(SIGNED_IN_HINT_KEY)) {
         // While the API is unreachable, keep the loading screen and retry instead of signing out.
-        for (let delay = 2_000; active && !(await hydrateMe(savedToken)); delay = Math.min(delay * 2, 30_000)) {
+        for (let delay = 2_000; active && !(await hydrateMe()); delay = Math.min(delay * 2, 30_000)) {
           await new Promise((resolve) => setTimeout(resolve, delay));
         }
+      } else {
+        // No hint (new visitor, or storage cleared): one check whether a session cookie exists.
+        await hydrateMe();
       }
       if (active) setBooting(false);
     }
@@ -138,23 +175,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const setSession = useCallback(
     async (payload: {
-      token: string;
+      token?: string;
       user: SaasUser;
       workspace: SaasWorkspace;
       devVerificationToken?: string;
       accountDeletionCancelled?: boolean;
       newWorkspaceCreated?: boolean;
     }) => {
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(TOKEN_STORAGE_KEY, payload.token);
-      }
-      setToken(payload.token);
+      // The API already set the session cookie on the sign-in response.
+      writeStorage(SIGNED_IN_HINT_KEY, '1');
+      setToken(COOKIE_SESSION);
       setUser(payload.user);
       setWorkspace(payload.workspace);
       if (payload.devVerificationToken) {
         setDevVerificationToken(payload.devVerificationToken);
       }
-      await hydrateMe(payload.token);
+      await hydrateMe();
       if (payload.accountDeletionCancelled) notify('Welcome back. Signing in cancelled the deletion of your account.', 'success');
       if (payload.newWorkspaceCreated) notify('You were not in any workspace any more, so we made you a new, empty one.', 'info');
     },
@@ -162,22 +198,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshSession = useCallback(async () => {
-    if (token) await hydrateMe(token);
+    if (token) await hydrateMe();
   }, [token, hydrateMe]);
 
   const logout = useCallback(async () => {
-    if (token) {
-      await apiRequest('/api/v1/auth/logout', { method: 'POST', token });
-    }
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
+    // Always asks the API: it revokes the session and clears the httpOnly cookie, which only it can do.
+    await apiRequest('/api/v1/auth/logout', { method: 'POST' });
+    writeStorage(SIGNED_IN_HINT_KEY, null);
+    writeStorage(LEGACY_TOKEN_STORAGE_KEY, null);
     setToken(null);
     setUser(null);
     setWorkspace(null);
     setWorkspaceRole(null);
+    setPermissions([]);
     setDevVerificationToken(null);
-  }, [token]);
+  }, []);
 
   return (
     <AuthContext.Provider

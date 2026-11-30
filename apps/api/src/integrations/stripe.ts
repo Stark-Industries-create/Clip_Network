@@ -132,10 +132,18 @@ export async function createStripeCheckoutSession(params: {
     customerId = customer.id;
   }
 
+  // Stripe Tax must be enabled in the Stripe dashboard before this is switched on.
+  const automaticTax = process.env['STRIPE_AUTOMATIC_TAX']?.trim().toLowerCase() === 'true';
   const session = await stripe.checkout.sessions.create({
     mode: 'subscription',
     customer: customerId,
     line_items: [{ price: priceId, quantity: 1 }],
+    ...(automaticTax ? {
+      automatic_tax: { enabled: true },
+      tax_id_collection: { enabled: true },
+      billing_address_collection: 'required' as const,
+      ...(customerId ? { customer_update: { address: 'auto' as const, name: 'auto' as const } } : {}),
+    } : {}),
     success_url: `${params.publicAppUrl}/settings/billing?checkout=success`,
     cancel_url: `${params.publicAppUrl}/settings/billing?checkout=cancelled`,
     metadata: {

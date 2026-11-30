@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
-import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
+import { effectivePlan, OVERDUE_FREE_LIMITS_MESSAGE } from '../billing-period.js';
 import { decryptSecret, encryptSecret } from '@clip-network/shared/crypto';
 import { generateOpaqueToken, requireAuth, sha256Hex } from '../auth.js';
 import { autopilotOn, linkNewAccount } from '../engines/distribution/default-routes.js';
@@ -89,7 +89,8 @@ export function registerDirectSocialRoutes(app: FastifyInstance, prisma: PrismaC
       const workspace = await tx.workspace.update({ where: { id: ctx.workspaceId }, data: { updatedAt: new Date() } });
       const used = await tx.directSocialConnection.deleteMany({ where: { ...pending, expiresAt: { gt: new Date() } } });
       if (!used.count) return 'expired';
-      const limit = SAAS_PLANS[workspace.planTier as PlanTier]?.maxSocialAccounts ?? SAAS_PLANS.FREE.maxSocialAccounts;
+      const effective = await effectivePlan(tx, workspace);
+      const limit = effective.plan.maxSocialAccounts;
       const where = { workspaceId: ctx.workspaceId, platform, accountHandle: handle };
       const existing = await tx.socialAccount.findFirst({
         where: { workspaceId: ctx.workspaceId, platform, directAccountId: selected.credential.id },
@@ -102,12 +103,13 @@ export function registerDirectSocialRoutes(app: FastifyInstance, prisma: PrismaC
       const select = { id: true, accountName: true, accountHandle: true, avatarUrl: true, integrationMode: true } as const;
       // Signing in again keeps the account's own choice about posting on its own.
       if (existing) return { account: await tx.socialAccount.update({ where: { id: existing.id }, data, select }), created: false };
-      if (await tx.socialAccount.count({ where: { workspaceId: ctx.workspaceId } }) >= limit) return 'limit';
+      if (await tx.socialAccount.count({ where: { workspaceId: ctx.workspaceId } }) >= limit) return effective.restricted ? 'overdue' : 'limit';
       // A new account follows Autopilot: when the workspace posts on its own, so does this account.
       return { account: await tx.socialAccount.create({ data: { ...where, ...data, autoPublishApproved: autopilotOn(workspace) }, select }), created: true };
     });
     if (saved === 'expired') return reply.code(409).send({ success: false, error: 'This connection link expired. Start connecting the account again.' });
     if (saved === 'limit') return reply.code(402).send({ success: false, error: 'You have connected as many accounts as your plan allows. Upgrade, or disconnect an account you no longer use.' });
+    if (saved === 'overdue') return reply.code(402).send({ success: false, error: OVERDUE_FREE_LIMITS_MESSAGE });
     // With one creator in the workspace there is only one sensible posting rule: make it.
     const linked = saved.created ? await linkNewAccount(prisma, ctx.workspaceId, saved.account.id) : 0;
     return { success: true, data: { ...saved.account, postingRulesAdded: linked } };

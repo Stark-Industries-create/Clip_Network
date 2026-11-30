@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
+import { isAllowedSourceUrl } from '../auth.js';
 
 export interface SourceConnectorConfig {
   workspaceId: string;
@@ -16,8 +17,9 @@ const platformHosts: Readonly<Record<string, readonly string[]>> = {
 export function isCreatorPlatformUrl(platform: string, rawUrl: string): boolean {
   try {
     const url = new URL(rawUrl);
+    // The shared download allowlist (auth.ts) is the backstop: a platform host must be on it too.
     return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
-      (platformHosts[platform]?.includes(url.hostname) ?? false);
+      (platformHosts[platform]?.includes(url.hostname) ?? false) && isAllowedSourceUrl(rawUrl, []);
   } catch {
     return false;
   }

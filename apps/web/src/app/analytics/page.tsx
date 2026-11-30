@@ -152,7 +152,7 @@ export default function AnalyticsPage() {
     if (!token || downloading) return;
     setDownloading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/analytics/export${queryString(applied)}`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch(`${API_BASE}/api/v1/analytics/export${queryString(applied)}`, { credentials: 'include' });
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: unknown };
         throw new Error(typeof json.error === 'string' ? json.error : 'Could not download the numbers. Try again.');

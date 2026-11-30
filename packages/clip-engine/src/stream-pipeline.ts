@@ -145,6 +145,22 @@ export interface RenderedClipMetadata {
 }
 
 /**
+ * Video encoder arguments for the final render. `CLIP_VIDEO_ENCODER`: libx264 (default), h264_nvenc (NVIDIA)
+ * or h264_qsv (Intel Quick Sync); a hardware encode that fails falls back to libx264. `CLIP_X264_PRESET`
+ * (ultrafast..medium, default veryfast: about half the time of fast at the same CRF, slightly larger files)
+ * and `CLIP_FFMPEG_THREADS` (encoder threads; default all cores) tune the CPU encoder.
+ */
+export function videoEncoderArgs(encoder = process.env['CLIP_VIDEO_ENCODER']?.trim() || 'libx264') {
+  if (encoder === 'h264_nvenc') return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '21', '-b:v', '0', '-pix_fmt', 'yuv420p'];
+  if (encoder === 'h264_qsv') return ['-c:v', 'h264_qsv', '-preset', 'faster', '-global_quality', '21', '-pix_fmt', 'nv12'];
+  const wanted = process.env['CLIP_X264_PRESET']?.trim() ?? '';
+  const preset = /^(ultrafast|superfast|veryfast|faster|fast|medium)$/.test(wanted) ? wanted : 'veryfast';
+  const threads = Number(process.env['CLIP_FFMPEG_THREADS']);
+  return ['-c:v', 'libx264', '-preset', preset, '-crf', '20', '-pix_fmt', 'yuv420p',
+    ...(Number.isInteger(threads) && threads >= 1 && threads <= 64 ? ['-threads', String(threads)] : [])];
+}
+
+/**
  * Renders a short (1080x1920 9:16 unless `frame` says otherwise) with zero added logos, word-synced ASS karaoke
  * captions, optional split-screen facecam layout, procedural SFX, and -14 LUFS loudnorm.
  */
@@ -292,7 +308,7 @@ export async function renderVerticalShortWithSfx(
     return { outputMp4Path: '', durationSec: 0, sizeBytes: 0, sfxAppliedCount: sfxGraph.appliedCueCount, captionCueCount: opts.cues.length };
   }
 
-  await run(
+  const encode = (encoder: string[]) => run(
     'ffmpeg',
     [
       '-y',
@@ -303,11 +319,7 @@ export async function renderVerticalShortWithSfx(
       '-filter_complex', filterParts.join(';'),
       '-map', '[vout]',
       '-map', `[${sfxGraph.outputLabel}]`,
-      '-c:v', 'libx264',
-      // veryfast encodes in about half the time of fast at the same quality setting; files are slightly larger.
-      '-preset', 'veryfast',
-      '-crf', '20',
-      '-pix_fmt', 'yuv420p',
+      ...encoder,
       '-c:a', 'aac',
       '-b:a', '192k',
       '-ar', '48000',
@@ -316,6 +328,14 @@ export async function renderVerticalShortWithSfx(
     ],
     { cwd: outDir, timeout: 120_000, maxBuffer: 1024 * 1024 },
   );
+  const encoder = videoEncoderArgs();
+  try {
+    await encode(encoder);
+  } catch (error) {
+    // A hardware encoder that is missing or busy must not fail the clip: encode it on the CPU instead.
+    if (encoder[1] === 'libx264') throw error;
+    await encode(videoEncoderArgs('libx264'));
+  }
 
   const stat = fs.statSync(opts.outputMp4Path);
   const totalDur = durations.reduce((a, b) => a + b, 0) - overlapSec;

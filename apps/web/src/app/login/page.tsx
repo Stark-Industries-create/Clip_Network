@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { GoogleSignInButton } from '@/components/GoogleSignInButton';
+import { TwoFactorStep, type SignedInPayload } from '@/components/auth/TwoFactorStep';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type SaasUser, type SaasWorkspace } from '@/lib/saas-types';
 
@@ -20,15 +21,23 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set when the password was right and the account has two-step sign-in: the code step comes next.
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+
+  async function finishSignIn(data: SignedInPayload) {
+    await setSession(data);
+    router.push(data.user.onboardingCompleted ? '/dashboard' : '/onboarding');
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     const res = await apiRequest<{
-      token: string;
       user: SaasUser;
       workspace: SaasWorkspace;
+      twoFactorRequired?: boolean;
+      challengeToken?: string;
     }>('/api/v1/auth/login', {
       method: 'POST',
       body: { email, password, rememberMe },
@@ -42,9 +51,12 @@ export default function LoginPage() {
       );
       return;
     }
-    await setSession(res.json.data);
-
-    router.push(res.json.data.user.onboardingCompleted ? '/dashboard' : '/onboarding');
+    if (res.json.data.twoFactorRequired && res.json.data.challengeToken) {
+      setPassword('');
+      setChallengeToken(res.json.data.challengeToken);
+      return;
+    }
+    await finishSignIn(res.json.data);
   }
 
   return (
@@ -100,6 +112,13 @@ export default function LoginPage() {
             </div>
           )}
 
+          {challengeToken ? (
+            <TwoFactorStep
+              challengeToken={challengeToken}
+              onSignedIn={finishSignIn}
+              onCancel={() => { setChallengeToken(null); setError('That sign-in expired or was cancelled. Sign in again.'); }}
+            />
+          ) : (<>
           <GoogleSignInButton />
           <form onSubmit={onSubmit} className="space-y-4">
             <div className="space-y-1.5">
@@ -156,6 +175,7 @@ export default function LoginPage() {
               {busy ? 'Signing in...' : 'Log in'}
             </Button>
           </form>
+          </>)}
 
           <p className="text-center text-xs text-muted-foreground">
             Don&apos;t have a workspace?{' '}

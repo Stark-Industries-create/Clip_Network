@@ -46,7 +46,7 @@ import {
 import { isLiveEmailConfigured, sendTransactionalEmail } from './integrations/email.js';
 import { publishClipPost } from './engines/distribution/publish-clip.js';
 import { getS3StorageConfig } from './integrations/storage.js';
-import { ensureCurrentBillingPeriod, getUtcBillingMonthStart } from './billing-period.js';
+import { effectivePlan, ensureCurrentBillingPeriod, getUtcBillingMonthStart, planLimitError } from './billing-period.js';
 
 import { registerDirectSocialRoutes } from './integrations/direct-social-routes.js';
 import { registerInstagramRoutes } from './integrations/instagram-connect.js';
@@ -56,6 +56,7 @@ import { permissionsFor } from './permissions.js';
 import { registerEditingRoutes } from './engines/editing/routes.js';
 import { registerNotificationRoutes } from './notification-routes.js';
 import { registerDeletionRoutes } from './deletion-routes.js';
+import { registerAccountExportRoutes } from './account-export-routes.js';
 import { registerClientErrorRoutes } from './client-error-routes.js';
 import { reportError } from './services/error-monitor.js';
 import { cancelAccountDeletion, ensureOwnWorkspace } from './services/data-deletion.js';
@@ -69,6 +70,8 @@ import { registerSuperAdminControlCenterRoutes } from './admin-routes.js';
 import { refreshPlatformSettings } from './platform-settings.js';
 import { registerAdminIntegrationRoutes } from './admin-integrations.js';
 import { autoApproveClips } from './engines/distribution/pipeline.js';
+import { clearSessionCookie, exposeTokenInBody, registerCookieCsrfGuard, setSessionCookie } from './session-cookie.js';
+import { createLoginChallenge, registerTwoFactorRoutes } from './two-factor.js';
 
 function slugifyWorkspace(name: string): string {
   const base = name
@@ -156,7 +159,11 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     ],
     // Lets the web player label the caption track with the creator's spoken language.
     exposedHeaders: ['X-Caption-Language'],
+    // The browser session is an httpOnly cookie, sent only to the allowed origins above.
+    credentials: true,
   });
+  // Cookie-authenticated writes must come from the app's own origin (CSRF).
+  registerCookieCsrfGuard(app, allowedOrigins);
 
   // Preserve exact raw bytes for Stripe webhook HMAC verification while parsing JSON normally
   app.addContentTypeParser(
@@ -425,11 +432,13 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       actionUrl: `${publicAppUrl}/verify-email?token=${encodeURIComponent(verificationToken)}`,
     });
     await trackConversion('REGISTER_COMPLETED', result.workspace.id);
+    setSessionCookie(reply, sessionToken, 7 * 24 * 60 * 60 * 1000);
 
     return reply.status(201).send({
       success: true,
       data: {
-        token: sessionToken,
+        // Browsers get the httpOnly cookie only; API clients (no Origin) also get the token.
+        ...(exposeTokenInBody(request) ? { token: sessionToken } : {}),
         user: {
           id: result.user.id,
           email: result.user.email,
@@ -522,11 +531,24 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       });
     }
 
+    const ttlMs = (d.rememberMe ? 30 : 1) * 24 * 60 * 60 * 1000;
+    // Two-step sign-in: the password alone starts no session; /auth/2fa/login finishes with a code.
+    if (user.totpEnabledAt) {
+      return {
+        success: true,
+        data: {
+          twoFactorRequired: true,
+          challengeToken: createLoginChallenge(user.id, { ttlMs, persistent: d.rememberMe, method: 'PASSWORD' }),
+        },
+      };
+    }
+
     // Signing in again during the grace period keeps an account that was going to be deleted.
     const deletionCancelled = await cancelAccountDeletion(prisma, user.id);
     if (deletionCancelled) await logAudit('ACCOUNT_DELETION_CANCELLED', 'User', user.id, { by: 'sign-in' }, undefined, user.id);
     const sessionToken = generateOpaqueToken(32);
-    const ttlMs = (d.rememberMe ? 30 : 1) * 24 * 60 * 60 * 1000;
+    // "Keep me signed in" off: a browser-session cookie; on: a cookie that lasts as long as the session.
+    setSessionCookie(reply, sessionToken, d.rememberMe ? ttlMs : null);
     await prisma.session.create({
       data: {
         userId: user.id,
@@ -552,7 +574,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     return {
       success: true,
       data: {
-        token: sessionToken,
+        ...(exposeTokenInBody(request) ? { token: sessionToken } : {}),
         accountDeletionCancelled: deletionCancelled,
         user: {
           id: user.id,
@@ -570,12 +592,43 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
   });
 
   app.post('/api/v1/auth/logout', async (request, reply) => {
+    // The cookie goes whether or not the session is still valid.
+    clearSessionCookie(reply);
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;
     if (ctx.sessionId) {
       await prisma.session.deleteMany({ where: { id: ctx.sessionId } });
     }
     await logAudit('USER_LOGGED_OUT', 'User', ctx.userId, {}, ctx.workspaceId, ctx.userId);
+    return { success: true };
+  });
+
+  // One-time move for browsers that kept the session token in localStorage before sessions became
+  // httpOnly cookies: the old token is swapped for a new session in the cookie and stops working.
+  app.post('/api/v1/auth/session-cookie', async (request, reply) => {
+    if (await rateLimited(reply, [[authRateLimiter, `session-cookie:${request.ip}`]])) return;
+    const authHeader = request.headers.authorization;
+    if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+      return reply.status(400).send({ success: false, errorCode: 'BEARER_REQUIRED', error: 'Nothing to move.' });
+    }
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const old = ctx.sessionId ? await prisma.session.findUnique({ where: { id: ctx.sessionId } }) : null;
+    if (!old) return reply.status(401).send({ success: false, errorCode: 'UNAUTHORIZED', error: 'Your session expired. Sign in again.' });
+    const sessionToken = generateOpaqueToken(32);
+    await prisma.$transaction([
+      prisma.session.create({
+        data: {
+          userId: old.userId,
+          tokenHash: sha256Hex(sessionToken),
+          expiresAt: old.expiresAt,
+          ipAddress: request.ip,
+          userAgent: request.headers['user-agent'] ?? null,
+        },
+      }),
+      prisma.session.delete({ where: { id: old.id } }),
+    ]);
+    setSessionCookie(reply, sessionToken, old.expiresAt.getTime() - Date.now());
     return { success: true };
   });
 
@@ -855,10 +908,12 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     logAudit, trackConversion, slugifyWorkspace,
     allowRequest: async (key) => (await authRateLimiter.check(key)).allowed,
   });
+  registerTwoFactorRoutes(app, prisma, { logAudit });
   // Editing engine: creators, channel monitor, clips (apps/api/src/engines/editing/routes.ts).
   registerEditingRoutes(app, prisma, { logAudit, trackConversion, executePublishPost, kickCampaignEngine });
   registerNotificationRoutes(app, prisma);
   registerDeletionRoutes(app, prisma, { logAudit });
+  registerAccountExportRoutes(app, prisma, { logAudit });
   registerClientErrorRoutes(app);
   registerEditingStyleRoutes(app, prisma, { logAudit });
   registerMediaRoutes(app, prisma, { logAudit });
@@ -1380,7 +1435,8 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       return reply.status(400).send({ success: false, error: parsed.error.flatten() });
     }
     const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
-    const plan = SAAS_PLANS[(workspace?.planTier as PlanTier) ?? 'FREE'];
+    const effective = await effectivePlan(prisma, workspace);
+    const { plan } = effective;
     const activeCount = await prisma.apiKey.count({
       where: { workspaceId: ctx.workspaceId, revokedAt: null },
     });
@@ -1388,7 +1444,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       return reply.status(402).send({
         success: false,
         errorCode: 'PLAN_LIMIT_REACHED',
-        error: `Your ${plan.name} plan allows up to ${plan.apiKeysAllowed} active API key(s).`,
+        error: planLimitError(effective, `Your ${plan.name} plan allows up to ${plan.apiKeysAllowed} active API key(s).`),
       });
     }
 

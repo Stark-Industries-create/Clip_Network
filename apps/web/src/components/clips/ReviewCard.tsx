@@ -61,7 +61,10 @@ export function ClipPreview({ clip, token, className }: { clip: ClipJob; token: 
           <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-black/75 px-1 font-mono text-[10px] text-white">{clock(clip.durationSec)}</span>
         </button>
       )}
-      {state === 'missing' && <p className="absolute inset-x-0 top-1 text-center text-[10px] text-white/80">No video yet</p>}
+      {state === 'missing' && <p className="absolute inset-x-0 top-1 text-center text-[10px] text-white/80">
+        {/* Media retention clears the video and says so in errorMessage. */}
+        {(clip as { errorMessage?: string | null }).errorMessage?.startsWith('Media removed') ? 'Media removed' : 'No video yet'}
+      </p>}
     </div>
   );
 }
