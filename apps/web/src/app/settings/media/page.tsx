@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Trash2, Upload } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
+import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -101,6 +102,7 @@ export default function MediaLibraryPage() {
 
   return (
     <AppShell title="Media library" subtitle="Music, sound effects and cutaway footage your workspace may use in its clips." breadcrumb="SETTINGS / MEDIA LIBRARY">
+      <SettingsTabs />
       <div className="space-y-5">
         <div role="tablist" className="flex flex-wrap gap-2">
           {KINDS.map((item) => (

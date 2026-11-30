@@ -153,7 +153,7 @@ export function BillingView({
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
             <CardTitle className="font-display text-lg flex items-center gap-2">
-              <CreditCard className="h-4 w-4 text-primary" /> Current Subscription &amp; Usage
+              <CreditCard className="h-4 w-4 text-primary" /> Current plan and usage
             </CardTitle>
             <CardDescription>
               Status: <span className="font-semibold">{humanize(workspace.subscriptionStatus)}</span>
@@ -168,14 +168,14 @@ export function BillingView({
             )}
             {workspace.planTier !== 'FREE' && (
               <Button variant="outline" size="sm" onClick={cancelSubscription} disabled={busy}>
-                Cancel Plan
+                Cancel plan
               </Button>
             )}
           </div>
         </CardHeader>
         <CardContent className="space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">Monthly Clip Quota</span>
+            <span className="text-muted-foreground">Monthly clip quota</span>
             <span className="font-mono font-medium">
               {workspace.clipsUsedThisPeriod} / {workspace.monthlyClipLimit} clips ({pct}%)
             </span>
@@ -233,7 +233,7 @@ export function BillingView({
                   disabled={isCurrent || busy}
                   onClick={() => initiateCheckout(p.id)}
                 >
-                  {isCurrent ? 'Active Plan' : `Switch to ${p.name}`}
+                  {isCurrent ? 'Current plan' : `Switch to ${p.name}`}
                 </Button>
               </CardContent>
             </Card>
@@ -243,7 +243,7 @@ export function BillingView({
 
       <Card className="border-border/70 bg-card/80">
         <CardHeader>
-          <CardTitle className="font-display text-base">Invoice History</CardTitle>
+          <CardTitle className="font-display text-base">Invoice history</CardTitle>
         </CardHeader>
         <CardContent>
           {invoices.length === 0 ? (

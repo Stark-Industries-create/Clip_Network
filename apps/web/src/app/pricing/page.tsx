@@ -114,7 +114,7 @@ export default function PricingPage() {
                   onClick={() => handleSelectPlan(p)}
                 >
                   {isCurrent
-                    ? 'Active Plan'
+                    ? 'Current plan'
                     : busyPlan === p.id
                       ? 'Opening Checkout...'
                       : user

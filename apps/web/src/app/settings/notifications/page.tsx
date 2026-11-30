@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { AppShell } from '@/components/layout/AppShell';
+import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 
@@ -55,6 +56,7 @@ export default function NotificationsSettingsPage() {
       subtitle="Choose which emails you get about approvals, failures, billing and account security."
       breadcrumb="SETTINGS / NOTIFICATIONS"
     >
+      <SettingsTabs />
       <div className="max-w-2xl rounded-lg border border-border bg-card p-6 space-y-4">
         {loadState === 'error' && (
           <div role="alert" className="flex items-center gap-3 text-sm">
@@ -91,7 +93,7 @@ export default function NotificationsSettingsPage() {
 
         <div className="pt-2 flex justify-end">
           <Button size="sm" onClick={savePrefs} disabled={busy || loadState !== 'ready'}>
-            {busy ? 'Saving...' : 'Save Preferences'}
+            {busy ? 'Saving...' : 'Save changes'}
           </Button>
         </div>
       </div>

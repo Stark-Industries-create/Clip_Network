@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
+import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
@@ -132,6 +133,7 @@ export default function TeamSettingsPage() {
       subtitle="Invite teammates and choose what each person can do."
       breadcrumb="SETTINGS / TEAM"
     >
+      <SettingsTabs />
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7 space-y-6">
           {loadState === 'error' && (
@@ -211,22 +213,23 @@ export default function TeamSettingsPage() {
           {canManage && (
             <form onSubmit={sendInvite} className="rounded-lg border border-border bg-card p-5 space-y-3.5">
               <h2 className="font-display text-sm font-semibold flex items-center gap-2">
-                <UserPlus className="h-4 w-4 text-primary" /> Invite Team Member
+                <UserPlus className="h-4 w-4 text-primary" /> Invite a teammate
               </h2>
               <div className="space-y-1">
-                <Label>Teammate Email</Label>
+                <Label htmlFor="invite-email">Teammate email</Label>
                 <Input
+                  id="invite-email"
                   type="email"
                   required
                   placeholder="editor@agency.com"
-                  aria-label="Teammate email"
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
                 />
               </div>
               <div className="space-y-1">
-                <Label>Assigned Role</Label>
+                <Label htmlFor="invite-role">Role</Label>
                 <select
+                  id="invite-role"
                   className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs"
                   value={inviteRole}
                   onChange={(e) => setInviteRole(e.target.value as 'ADMIN' | 'MEMBER' | 'OPERATOR' | 'EDITOR' | 'VIEWER')}
@@ -254,7 +257,7 @@ export default function TeamSettingsPage() {
           )}
 
           <form onSubmit={acceptInvite} className="rounded-lg border border-border bg-card p-5 space-y-3">
-            <h2 className="font-display text-sm font-semibold">Accept an Invitation</h2>
+            <h2 className="font-display text-sm font-semibold">Accept an invitation</h2>
             <Input
               placeholder="Paste your invite code"
               aria-label="Invite code"
@@ -262,7 +265,7 @@ export default function TeamSettingsPage() {
               onChange={(e) => setAcceptToken(e.target.value)}
             />
             <Button type="submit" variant="outline" size="sm" className="w-full" disabled={busy}>
-              Accept Invitation
+              Accept invitation
             </Button>
           </form>
 

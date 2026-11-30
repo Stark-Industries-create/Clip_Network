@@ -87,7 +87,7 @@ function States({ clip, where }: { clip: ClipJob; where: ClipDestinations | unde
             : pill(where.canPost === where.total, `Can post to ${where.canPost} of ${where.total} ${where.total === 1 ? 'account' : 'accounts'}`)}
       </div>
       {where?.total === 0 && (
-        <p className="text-[11px] text-muted-foreground">No posting rule is turned on for this creator. <Link href="/routes" className="underline">Set posting rules</Link></p>
+        <p className="text-[11px] text-muted-foreground">No posting rule is turned on for this creator. <Link href="/social-accounts" className="underline">Set posting rules</Link></p>
       )}
       {blocked.map((d) => (
         <p key={d.socialAccountId} className="text-[11px] text-warning">{d.platformName} {d.handle}: {d.reason}</p>

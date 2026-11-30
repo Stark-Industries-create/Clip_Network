@@ -11,8 +11,9 @@ import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { PlatformIcon, ProfilePhoto } from '@/components/ui/profile-photo';
 import { AppShell } from '@/components/layout/AppShell';
+import { PostingRuleEditor } from '@/components/PostingRuleEditor';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { apiRequest, type ClipJob, type Creator, type RouteRule } from '@/lib/saas-types';
+import { apiRequest, type ClipJob, type Creator, type RouteRule, type SocialAccount } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import type { EditingStyle, EditingStyleList } from '@/lib/editing-style';
 
@@ -43,6 +44,8 @@ export default function CreatorDetailPage() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [rules, setRules] = useState<RouteRule[] | null>(null);
+  const [accounts, setAccounts] = useState<SocialAccount[] | null>(null);
 
   const load = useCallback(async () => {
     if (!token || !id) return;
@@ -64,6 +67,24 @@ export default function CreatorDetailPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Posting rules come from the rules list so each one carries its hashtags.
+  const loadRules = useCallback(async () => {
+    if (!token || !id) return;
+    const [ruleList, accountList] = await Promise.all([
+      apiRequest<RouteRule[]>('/api/v1/routes', { token }),
+      apiRequest<SocialAccount[]>('/api/v1/social-accounts', { token }),
+    ]);
+    if (ruleList.ok && ruleList.json.data) setRules(ruleList.json.data.filter((r) => r.creatorId === id));
+    if (accountList.ok && accountList.json.data) setAccounts(accountList.json.data);
+  }, [token, id]);
+
+  useEffect(() => {
+    void loadRules();
+  }, [loadRules]);
+
+  const creatorRules = rules ?? creator?.routes ?? [];
+  const ruleAccountIds = new Set(creatorRules.map((r) => r.socialAccountId));
 
   useEffect(() => {
     if (!token) return;
@@ -241,22 +262,25 @@ export default function CreatorDetailPage() {
 
           <div className="lg:col-span-7 space-y-6">
             <div className="rounded-lg border border-border bg-card p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-sm font-semibold">Where clips are posted ({creator.routes.length})</h2>
-                <Link href="/routes" className="text-xs text-primary hover:underline">Manage posting rules</Link>
-              </div>
-              {creator.routes.length === 0 ? (
-                <p className="text-xs text-muted-foreground">This creator's clips are not set to post to any account yet.</p>
-              ) : (
-                <div className="space-y-2">
-                  {creator.routes.map((r) => (
-                    <div key={r.id} className="flex items-center justify-between rounded border border-border px-3 py-2 text-xs">
-                      <span>{r.socialAccount?.accountHandle} ({humanize(r.socialAccount?.platform)})</span>
-                      <Badge variant="outline">Minimum score {r.minComplianceScore}</Badge>
-                    </div>
-                  ))}
-                </div>
+              <h2 className="font-display text-sm font-semibold">Where clips are posted ({creatorRules.length})</h2>
+              {creatorRules.length === 0 && (
+                <p className="text-xs text-muted-foreground">This creator&apos;s clips are not set to post to any account yet.</p>
               )}
+              <PostingRuleEditor
+                rules={creatorRules}
+                ruleLabel={(r) => {
+                  const account = r.socialAccount ?? accounts?.find((a) => a.id === r.socialAccountId);
+                  return account ? `${account.accountHandle} (${humanize(account.platform)})` : 'Account';
+                }}
+                options={(accounts ?? []).filter((a) => !ruleAccountIds.has(a.id))
+                  .map((a) => ({ id: a.id, label: `${a.accountHandle} (${humanize(a.platform)})` }))}
+                addLabel="Add account"
+                pair={(socialAccountId) => ({ creatorId: id, socialAccountId })}
+                empty={accounts === null ? null : (
+                  <Link href="/social-accounts" className="text-xs text-primary hover:underline">Connect a social account</Link>
+                )}
+                onChanged={async () => { await Promise.all([loadRules(), load()]); }}
+              />
             </div>
 
             <div className="rounded-lg border border-border bg-card p-5 space-y-3">

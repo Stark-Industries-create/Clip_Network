@@ -2,15 +2,16 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, ExternalLink, GitBranch, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon, ProfilePhoto } from '@/components/ui/profile-photo';
+import { PostingRuleEditor } from '@/components/PostingRuleEditor';
 import { humanize } from '@/lib/humanize';
-import { apiRequest, type SocialAccount } from '@/lib/saas-types';
+import { apiRequest, type Creator, type RouteRule, type SocialAccount } from '@/lib/saas-types';
 
 const providers = [
   { id: 'youtube', platform: 'YOUTUBE_SHORTS', label: 'YouTube', note: 'Posts Shorts. Choose public, unlisted or private per channel.', tint: 'bg-red-500/15 text-red-500' },
@@ -33,15 +34,21 @@ export default function SocialAccountsPage() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [checking, setChecking] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [routes, setRoutes] = useState<RouteRule[]>([]);
+  const [creators, setCreators] = useState<Creator[] | null>(null);
 
   const load = useCallback(async () => {
     if (!token) return;
-    const [list, status, automation] = await Promise.all([
+    const [list, status, automation, ruleList, creatorList] = await Promise.all([
       apiRequest<SocialAccount[]>('/api/v1/social-accounts', { token }),
       apiRequest<{ id: string; ready: boolean }[]>('/api/v1/social-accounts/providers', { token }),
       apiRequest<{ autoPublishEnabled: boolean }>('/api/v1/workspace/automation', { token }),
+      apiRequest<RouteRule[]>('/api/v1/routes', { token }),
+      apiRequest<Creator[]>('/api/v1/creators', { token }),
     ]);
-    setLoadFailed(!(list.ok && list.json.data));
+    setLoadFailed(!(list.ok && list.json.data) || !ruleList.ok || !creatorList.ok);
+    if (ruleList.ok && ruleList.json.data) setRoutes(ruleList.json.data);
+    if (creatorList.ok && creatorList.json.data) setCreators(creatorList.json.data);
     setAccounts((prev) => (list.ok && list.json.data ? list.json.data : prev ?? []));
     setReady(status.ok && status.json.data ? Object.fromEntries(status.json.data.map((p) => [p.id, p.ready])) : {});
     if (automation.ok && automation.json.data) setWorkspaceAutoPublish(automation.json.data.autoPublishEnabled);
@@ -128,8 +135,8 @@ export default function SocialAccountsPage() {
       body: { autoPublishApproved: nextVal },
     });
     await load();
-    if (res.ok) notify(`Automatic posting ${nextVal ? 'on' : 'off'} for this account.`, 'info');
-    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change automatic posting.', 'error');
+    if (res.ok) notify(nextVal ? 'Account included in Autopilot.' : 'Account left out of Autopilot. Its clips wait for you.', 'info');
+    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change Autopilot for this account.', 'error');
   }
 
   async function changeVisibility(account: SocialAccount, visibility: string) {
@@ -182,11 +189,6 @@ export default function SocialAccountsPage() {
       title="Social accounts"
       subtitle="Connect the accounts your clips are posted to. You sign in on each platform; we never see your password."
       breadcrumb="DISTRIBUTION / SOCIAL ACCOUNTS"
-      actions={
-        <Button size="sm" variant="outline" asChild>
-          <Link href="/routes"><GitBranch className="mr-1.5 h-3.5 w-3.5" /> Posting rules</Link>
-        </Button>
-      }
     >
       <div className="space-y-8">
         {selection && (
@@ -216,7 +218,7 @@ export default function SocialAccountsPage() {
           {workspaceAutoPublish === false && accounts?.some((a) => a.autoPublishApproved) && (
             <p className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Automatic posting is off for the whole workspace, so clips still wait for approval.{' '}
+              <span>Autopilot is off, so clips still wait for approval.{' '}
                 <Link href="/settings/workspace" className="underline">Turn it on in Workspace settings</Link>.</span>
             </p>
           )}
@@ -238,6 +240,8 @@ export default function SocialAccountsPage() {
               {accounts.map((a) => {
                 const provider = providerFor(a.platform);
                 const signedIn = a.integrationMode === 'LIVE_OAUTH' && a.status !== 'NEEDS_RECONNECT';
+                const accountRules = routes.filter((r) => r.socialAccountId === a.id);
+                const ruleCreatorIds = new Set(accountRules.map((r) => r.creatorId));
                 return (
                   <li key={a.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
                     <div className="flex min-w-0 items-center gap-3">
@@ -273,8 +277,9 @@ export default function SocialAccountsPage() {
                           </select>
                         </label>
                       )}
-                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span>Post automatically</span>
+                      <label className="flex items-center gap-2 text-xs text-muted-foreground"
+                        title="When off, Autopilot never posts to this account; its clips wait for you to post them.">
+                        <span>Include in Autopilot</span>
                         <Switch checked={a.autoPublishApproved} disabled={!signedIn} onCheckedChange={(v) => void toggleAuto(a.id, v)} />
                       </label>
                       {a.integrationMode === 'LIVE_OAUTH' && (
@@ -293,6 +298,20 @@ export default function SocialAccountsPage() {
                       <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Disconnect ${a.accountName}`} disabled={removing !== null} onClick={() => void disconnect(a)}>
                         <Trash2 className="h-3.5 w-3.5 text-destructive" />
                       </Button>
+                    </div>
+                    <div className="flex basis-full flex-wrap items-center gap-2 border-t border-border pt-3">
+                      <span className="text-xs text-muted-foreground">Posts clips from</span>
+                      <PostingRuleEditor
+                        rules={accountRules}
+                        ruleLabel={(r) => r.creator?.displayName ?? creators?.find((c) => c.id === r.creatorId)?.displayName ?? 'Creator'}
+                        options={(creators ?? []).filter((c) => !ruleCreatorIds.has(c.id)).map((c) => ({ id: c.id, label: c.displayName }))}
+                        addLabel="Add creator"
+                        pair={(creatorId) => ({ creatorId, socialAccountId: a.id })}
+                        empty={creators === null ? null : (
+                          <Link href="/creators" className="text-xs text-primary hover:underline">Add a creator first</Link>
+                        )}
+                        onChanged={load}
+                      />
                     </div>
                   </li>
                 );

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { AppShell } from '@/components/layout/AppShell';
+import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 
@@ -65,10 +66,11 @@ export default function SettingsUsagePage() {
       breadcrumb="SETTINGS / USAGE"
       actions={
         <Button size="sm" asChild>
-          <Link href="/settings/billing">Upgrade Plan</Link>
+          <Link href="/settings/billing">Upgrade plan</Link>
         </Button>
       }
     >
+      <SettingsTabs />
       <div className="grid gap-4 md:grid-cols-2">
         {meters.map((m) => {
           const pct = Math.min(100, Math.round((m.used / Math.max(1, m.limit)) * 100));

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
+import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest, type ApiKeyItem } from '@/lib/saas-types';
 
@@ -68,6 +69,7 @@ export default function ApiKeysPage() {
       subtitle="For developers: let your own tools and scripts use Clip Network with an X-Api-Key header."
       breadcrumb="SETTINGS / API KEYS"
     >
+      <SettingsTabs />
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7 rounded-lg border border-border bg-card p-6 space-y-5">
           <form onSubmit={onCreate} className="flex gap-2">
@@ -77,7 +79,7 @@ export default function ApiKeysPage() {
               onChange={(e) => setName(e.target.value)}
             />
             <Button type="submit" disabled={busy}>
-              <KeyRound className="mr-1.5 h-3.5 w-3.5" /> {busy ? 'Generating…' : 'Generate Key'}
+              <KeyRound className="mr-1.5 h-3.5 w-3.5" /> {busy ? 'Generating…' : 'Generate key'}
             </Button>
           </form>
 
@@ -140,7 +142,7 @@ export default function ApiKeysPage() {
         </div>
 
         <div className="lg:col-span-5 rounded-lg border border-border bg-card p-6 space-y-3 h-fit">
-          <h2 className="font-display text-sm font-semibold">Usage Example</h2>
+          <h2 className="font-display text-sm font-semibold">Usage example</h2>
           <pre className="overflow-x-auto rounded border border-border bg-background p-3.5 font-mono text-[11px]">
 {`curl -X GET ${API_BASE}/api/v1/dashboard/summary \\
   -H "X-Api-Key: cn_live_YOUR_KEY"`}

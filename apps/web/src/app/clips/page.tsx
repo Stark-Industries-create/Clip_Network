@@ -2,8 +2,8 @@
 
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { Grid2x2, List, Plus, Search } from 'lucide-react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Grid2x2, History, List, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -14,6 +14,10 @@ import { apiRequest, type ClipJob } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { aspectOf } from '@/lib/formats';
 import { RecordingClipGrid } from '@/components/clips/RecordingClipGrid';
+import { ClipHistoryTable } from '@/components/clips/ClipHistoryTable';
+
+type ClipView = 'grid' | 'list' | 'history';
+const viewFromParam = (v: string | null): ClipView => (v === 'list' || v === 'history' ? v : 'grid');
 
 // useSearchParams needs a Suspense boundary for the static build.
 export default function ClipLibraryPage() {
@@ -23,12 +27,29 @@ export default function ClipLibraryPage() {
 function ClipLibrary() {
   const { token } = useAuth();
   const [clips, setClips] = useState<ClipJob[]>([]);
-  const [view, setView] = useState<'grid' | 'list'>('grid');
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  // `?view=history` (or `list`) opens that view; switching views keeps the address in step.
+  const viewParam = searchParams.get('view');
+  const [view, setViewState] = useState<ClipView>(() => viewFromParam(viewParam));
+  useEffect(() => {
+    setViewState(viewFromParam(viewParam));
+  }, [viewParam]);
+  const setView = (next: ClipView) => {
+    setViewState(next);
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === 'grid') params.delete('view');
+    else params.set('view', next);
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   // `?recording=<id>` (from the Livestreams page) shows only the clips made from that recording.
-  const recording = useSearchParams().get('recording');
+  const recording = searchParams.get('recording');
+  const history = view === 'history';
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -75,26 +96,28 @@ function ClipLibrary() {
       }
     >
       <div className="space-y-5">
-        {recording && (
+        {recording && !history && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span>Showing clips from one recording{filtered[0]?.sourceVideo ? `: ${filtered[0].sourceVideo.title}` : ''}.</span>
             <Link href="/clips" className="underline">Show all clips</Link>
           </div>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative w-full sm:w-72">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-            <Input
-              placeholder="Search clips or creators..."
-              aria-label="Search clips or creators"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-9 h-9 text-xs"
-            />
-          </div>
+        <div className={`flex flex-wrap items-center gap-3 ${history ? 'justify-end' : 'justify-between'}`}>
+          {!history && (
+            <div className="relative w-full sm:w-72">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                placeholder="Search clips or creators..."
+                aria-label="Search clips or creators"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="pl-9 h-9 text-xs"
+              />
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
-            {['ALL', 'AWAITING_APPROVAL', 'DRAFT', 'APPROVED', 'REJECTED', 'DISQUALIFIED', 'ARCHIVED'].map((st) => (
+            {!history && ['ALL', 'AWAITING_APPROVAL', 'DRAFT', 'APPROVED', 'REJECTED', 'DISQUALIFIED', 'ARCHIVED'].map((st) => (
               <Button
                 key={st}
                 size="sm"
@@ -122,10 +145,23 @@ function ClipLibrary() {
               >
                 <List className="h-3.5 w-3.5" />
               </button>
+              <button
+                type="button"
+                onClick={() => setView('history')}
+                className={`p-2 ${view === 'history' ? 'bg-secondary text-foreground' : 'text-muted-foreground'}`}
+                aria-label="History view"
+                title="History: every clip with its status and brand-check score"
+              >
+                <History className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
         </div>
 
+        {history ? (
+          <ClipHistoryTable clips={clips} loadState={loadState} onRetry={() => void load()} />
+        ) : (
+        <>
         {loadState === 'error' && (
           <div role="alert" className="flex items-center gap-3 text-sm">
             <span>Could not load your clips.</span>
@@ -221,6 +257,8 @@ function ClipLibrary() {
               </tbody>
             </table>
           </div>
+        )}
+        </>
         )}
       </div>
     </AppShell>

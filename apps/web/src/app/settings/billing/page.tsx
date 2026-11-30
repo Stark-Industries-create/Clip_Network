@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { AppShell } from '@/components/layout/AppShell';
+import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { BillingView } from '@/components/SaasAccountViews';
 
@@ -14,6 +15,7 @@ export default function SettingsBillingPage() {
       subtitle="Choose a plan, pay securely with Stripe and see your invoices."
       breadcrumb="SETTINGS / BILLING"
     >
+      <SettingsTabs />
       {token && workspace && (
         <BillingView
           token={token}

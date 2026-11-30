@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
+import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -85,6 +86,7 @@ export default function ClipChoiceSettingsPage() {
 
   return (
     <AppShell title="Clip choice" subtitle="How long automatic clips are, and what makes a moment worth clipping." breadcrumb="SETTINGS / CLIP CHOICE">
+      <SettingsTabs />
       {state === 'loading' && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
       {state === 'error' && (
         <div role="alert" className="flex items-center gap-3 text-sm">

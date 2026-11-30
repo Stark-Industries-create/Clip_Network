@@ -1,0 +1,147 @@
+'use client';
+
+import React, { useState } from 'react';
+import { X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import { useAuth } from '@/components/providers/AuthProvider';
+import { apiRequest, type RouteRule } from '@/lib/saas-types';
+
+interface Option { id: string; label: string }
+
+interface Props {
+  /** The posting rules to show, already narrowed to one account or one creator. */
+  rules: RouteRule[];
+  /** Name shown on each rule's chip (the creator on an account, the account on a creator). */
+  ruleLabel: (rule: RouteRule) => string;
+  /** What can still be added: creators or accounts without a rule here yet. */
+  options: Option[];
+  /** Select placeholder, e.g. "Add creator". */
+  addLabel: string;
+  /** Builds the creator and account ids for a new rule from the chosen option. */
+  pair: (optionId: string) => { creatorId: string; socialAccountId: string };
+  /** Shown when there are no rules and nothing to add. */
+  empty?: React.ReactNode;
+  onChanged: () => void | Promise<void>;
+}
+
+/** Chips for "which creators post to which account", with add, on/off, remove and the minimum score. */
+export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, empty, onChanged }: Props) {
+  const { token, notify } = useAuth();
+  const [busy, setBusy] = useState(false);
+  // The rule whose remove button was pressed once; a second press removes it.
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [openSettings, setOpenSettings] = useState<string | null>(null);
+  const [score, setScore] = useState(75);
+
+  const error = (res: { json: { error?: unknown } }, fallback: string) =>
+    notify(typeof res.json.error === 'string' ? res.json.error : fallback, 'error');
+
+  async function add(optionId: string) {
+    if (!token || !optionId || busy) return;
+    setBusy(true);
+    const res = await apiRequest('/api/v1/routes', {
+      method: 'POST',
+      token,
+      body: { ...pair(optionId), minComplianceScore: 75, hashtags: [] },
+    });
+    if (res.ok) {
+      await onChanged();
+      // A new rule also takes the creator's clips of the last 14 days; approved ones post now.
+      const sent = (res.json.data as { backfilledPosts?: number } | undefined)?.backfilledPosts ?? 0;
+      notify(sent ? `Posting rule saved. ${sent} recent ${sent === 1 ? 'clip was' : 'clips were'} added to this account.` : 'Posting rule saved.', 'success');
+    } else {
+      error(res, 'Could not save this rule. It may already exist.');
+    }
+    setBusy(false);
+  }
+
+  async function patch(rule: RouteRule, body: { enabled?: boolean; minComplianceScore?: number }, done: string) {
+    if (!token || busy) return;
+    setBusy(true);
+    const res = await apiRequest(`/api/v1/routes/${rule.id}`, { method: 'PATCH', token, body });
+    if (res.ok) {
+      const sent = (res.json.data as { backfilledPosts?: number } | undefined)?.backfilledPosts ?? 0;
+      notify(sent ? `${done} ${sent} recent ${sent === 1 ? 'clip was' : 'clips were'} added to this account.` : done, 'info');
+    } else {
+      error(res, 'Could not update this rule. Try again.');
+    }
+    await onChanged();
+    setBusy(false);
+  }
+
+  async function remove(rule: RouteRule) {
+    if (!token || busy) return;
+    if (confirmRemove !== rule.id) { setConfirmRemove(rule.id); return; }
+    setConfirmRemove(null);
+    setBusy(true);
+    const res = await apiRequest(`/api/v1/routes/${rule.id}`, { method: 'DELETE', token });
+    if (res.ok) notify('Posting rule removed.', 'info');
+    else error(res, 'Could not remove this rule. Try again.');
+    await onChanged();
+    setBusy(false);
+  }
+
+  function toggleSettings(rule: RouteRule) {
+    setScore(rule.minComplianceScore);
+    setOpenSettings(openSettings === rule.id ? null : rule.id);
+  }
+
+  if (!rules.length && !options.length) return <>{empty ?? null}</>;
+
+  return (
+    <div className="flex flex-wrap items-start gap-2">
+      {rules.map((r) => (
+        <div key={r.id} className={`rounded-md border border-border bg-background px-2 py-1 text-xs ${r.enabled ? '' : 'text-muted-foreground'}`}>
+          <div className="flex items-center gap-2">
+            <Switch checked={r.enabled} disabled={busy}
+              aria-label={`Post clips for ${ruleLabel(r)}`}
+              onCheckedChange={(v) => void patch(r, { enabled: v }, v ? 'Posting rule turned on.' : 'Posting rule turned off.')} />
+            <span className="font-medium">{ruleLabel(r)}</span>
+            <button type="button" className="text-[11px] text-muted-foreground hover:text-primary hover:underline"
+              aria-expanded={openSettings === r.id} onClick={() => toggleSettings(r)}>
+              Rule settings
+            </button>
+            {confirmRemove === r.id ? (
+              <Button size="sm" variant="destructive" className="h-6 px-2 text-[11px]" disabled={busy} onClick={() => void remove(r)}>
+                Confirm remove
+              </Button>
+            ) : (
+              <button type="button" disabled={busy} aria-label={`Remove ${ruleLabel(r)}`}
+                className="rounded p-0.5 text-muted-foreground hover:text-destructive disabled:opacity-50" onClick={() => void remove(r)}>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          {openSettings === r.id && (
+            <form className="mt-2 space-y-2 border-t border-border pt-2"
+              onSubmit={(e) => { e.preventDefault(); void patch(r, { minComplianceScore: score }, 'Minimum score saved.'); }}>
+              <label className="flex items-center gap-2">
+                <span className="text-muted-foreground">Minimum brand-check score</span>
+                <Input type="number" min={0} max={100} value={score} className="h-7 w-16 px-2 text-xs"
+                  onChange={(e) => setScore(Math.max(0, Math.min(100, Number(e.target.value))))} />
+                <Button type="submit" size="sm" variant="outline" className="h-7 px-2 text-[11px]" disabled={busy || score === r.minComplianceScore}>Save</Button>
+              </label>
+              <p className="text-[11px] text-muted-foreground">
+                Hashtags: {r.hashtags?.length ? r.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ') : 'none'}
+              </p>
+            </form>
+          )}
+        </div>
+      ))}
+      {options.length > 0 && (
+        <select
+          aria-label={addLabel}
+          className="h-7 rounded-md border border-input bg-background px-2 text-xs"
+          value=""
+          disabled={busy}
+          onChange={(e) => void add(e.target.value)}
+        >
+          <option value="">{addLabel}</option>
+          {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+        </select>
+      )}
+    </div>
+  );
+}

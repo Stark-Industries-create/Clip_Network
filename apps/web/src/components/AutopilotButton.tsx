@@ -6,10 +6,12 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 
-type Automation = {
+export type Automation = {
   autoPublishEnabled: boolean;
   autoApproveAfterHours: number | null;
   connectedAccounts: number;
+  /** Signed-in accounts included in Autopilot. */
+  autoPostingAccounts: number;
   autoPublishGloballyDisabled: boolean;
 };
 
@@ -22,11 +24,12 @@ const WHEN = [
 ];
 
 /**
- * Autopilot on/off for the header of the Approval and Publishing queues. On: compliant clips are
- * approved (at once, or only when nobody reviewed them in time) and posted to connected accounts.
- * Clips flagged for a quality issue always wait for a person.
+ * Autopilot on/off: the one control for automatic posting. On: clips that pass the workspace's
+ * checks are approved (at once, or only when nobody reviewed them in time) and posted to every
+ * connected account that is included in Autopilot. Clips flagged for a quality issue always wait
+ * for a person. Accounts can be left out on the Social accounts page.
  */
-export function AutopilotButton() {
+export function AutopilotButton({ onChange }: { onChange?: (automation: Automation) => void } = {}) {
   const { token, notify, workspaceRole } = useAuth();
   const [automation, setAutomation] = useState<Automation | null>(null);
   const [busy, setBusy] = useState(false);
@@ -47,6 +50,7 @@ export function AutopilotButton() {
     setBusy(false);
     if (res.ok && res.json.data) {
       setAutomation(res.json.data);
+      onChange?.(res.json.data);
       notify(message, 'success');
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change Autopilot.', 'error');
@@ -58,9 +62,9 @@ export function AutopilotButton() {
   const hours = automation.autoApproveAfterHours ?? 2;
   const blocked = !canManage || automation.autoPublishGloballyDisabled;
   const title = blocked
-    ? (canManage ? 'Automatic posting is paused for now. Clips wait for your approval.' : 'Only workspace owners and admins can change Autopilot.')
-    : on ? 'Clips that pass your rules are approved and posted for you. Flagged clips still wait for you.'
-      : 'Turn on to approve and post clips automatically while you are away.';
+    ? (canManage ? 'Automatic posting is paused for now. Every clip waits for your approval.' : 'Only workspace owners and admins can change Autopilot.')
+    : on ? 'Autopilot is on: clips that pass your checks are approved and posted to your connected accounts. Flagged clips still wait for you. To leave an account out, turn it off on Social accounts.'
+      : 'Autopilot is off: every clip waits for approval. Turn it on to approve clips that pass your checks and post them to your connected accounts. You can leave accounts out on Social accounts.';
 
   return (
     <div className="flex items-center gap-2">
@@ -83,10 +87,11 @@ export function AutopilotButton() {
         aria-pressed={on}
         onClick={() => void (on
           ? save({ autoPublishEnabled: false, autoApproveAfterHours: null }, 'Autopilot off. Clips wait for your approval.')
-          : save({ autoPublishEnabled: true, autoApproveAfterHours: hours, postToAllAccounts: true },
+          // Include every account only when none is included, so accounts someone left out stay out.
+          : save({ autoPublishEnabled: true, autoApproveAfterHours: hours, postToAllAccounts: automation.autoPostingAccounts === 0 },
             automation.connectedAccounts
               ? 'Autopilot on. Clips are approved and posted for you; flagged clips still wait.'
-              : 'Autopilot on, but no account is connected yet. Connect one in Social Accounts.'))}
+              : 'Autopilot on, but no account is connected yet. Connect one in Social accounts.'))}
       >
         <Plane className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
         Autopilot {on ? 'on' : 'off'}

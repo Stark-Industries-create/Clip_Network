@@ -311,7 +311,7 @@ export default function ClipReviewStudioPage() {
               {clip.publishPosts.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
                   This clip has nowhere to post yet. Add a posting rule for this creator in{' '}
-                  <a className="text-primary underline" href="/routes">Posting rules</a>.
+                  <a className="text-primary underline" href="/social-accounts">Social accounts</a>.
                 </p>
               ) : (
                 <div className="space-y-2">

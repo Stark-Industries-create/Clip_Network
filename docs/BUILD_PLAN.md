@@ -95,7 +95,8 @@ whisper):** a 26-minute recording took over an hour. Causes and fixes:
 - **M11 end-to-end UX audit (2026-11-28, latest):** sign-up to first clip is now register, two onboarding
   screens (paste a channel; where clips post and who approves) and the dashboard. Posting rules are made
   automatically when there is only one answer, Autopilot chosen in onboarding really turns on, and false
-  claims, internal jargon and decorative "AI" styling were removed. Bigger merges are listed as open. Details in M11.
+  claims, internal jargon and decorative "AI" styling were removed. The page merges followed on 2026-11-30
+  (Livestreams merge held). Details in M11.
 - **M10 review surface (2026-11-28):** from the OpusClip UI audit. The Approval Queue says "2 clips
   ready · making 3 more" per recording with "Review 2" (filters the queue to it); each clip card plays in place
   in its shape and shows its place in the recording, why it was picked, its highlight score, brand and rules
@@ -1308,15 +1309,25 @@ posted clip on the best path, and ~11 loads with 3 dead ends after a Skip.
   3-step checklist; a new workspace's Approval queue says "No clips yet". **Not seen:** a platform sign-in from
   onboarding (no platform keys locally), the automatic posting rule after a real account connects (covered by
   tests).
-- [ ] **Open, larger merges the flow pass proposed** (not done here; each changes navigation):
-      Posting rules folded into Social accounts and the creator page; New clip, creator recordings and
-      Sources folded into Livestreams; Clip history into Clips and Publishing queue into Calendar as views;
-      one Autopilot control instead of the workspace checkbox and per-account switch; register without the
-      confirm-password and workspace-name fields; one settings tab set.
+- [x] **Page merges (2026-11-30).** Posting rules live on Social accounts ("Posts clips from" per account,
+      shared `PostingRuleEditor` with on/off, minimum score and remove) and on the creator page; `/routes`
+      redirects to Social accounts. Clip history is a third view on Clips (`?view=history`, `/activity`
+      redirects) and the publishing table a List view on Calendar (`?view=list`, `/publishing` redirects).
+      One Autopilot control: the workspace checkbox is gone, Workspace settings shows Autopilot's state and
+      the button, and each account has an "Include in Autopilot" switch; turning Autopilot on re-includes
+      every account only when none is included, so accounts left out stay out. Register asks for name, email
+      and password only (the workspace is named after the person). Every settings page shares one tab row
+      (`SettingsTabs`), and the sidebar dropped Posting rules, Publishing queue, Clip history and the settings
+      pages (Campaigns moved to Brand; More is hand cut, upload a recording, Settings, Support, Docs).
+      Workspace settings now fills in the workspace name on a direct load. Checked: typecheck, 337 tests,
+      web build; in the app the redirects, the account rules, both new views, the settings tabs (Settings
+      highlighted on each) and the shorter register form.
+- [ ] **Open, held:** New clip, creator recordings and Sources folded into Livestreams. Held because the
+      replay-first flow (M12) is reshaping the same pages.
 - [ ] **Open visual cleanups:** the radius scale (`rounded-xl` is smaller than `rounded-lg` because only
       lg/md/sm are overridden), the `Card` primitive used in 12 places against 118 hand-rolled panels,
-      `font-mono` on prose (135 uses), 10 px labels (40 uses), the editor timeline's rainbow track colours, and
-      Title Case buttons on settings pages.
+      `font-mono` on prose (135 uses), 10 px labels (40 uses) and the editor timeline's rainbow track colours.
+      Title Case buttons on settings and billing were fixed with the merges.
 
 ## Decisions waiting on the product owner
 

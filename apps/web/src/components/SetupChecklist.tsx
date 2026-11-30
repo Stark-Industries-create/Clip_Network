@@ -36,7 +36,7 @@ export function SetupChecklist({ clipsReady, approved }: { clipsReady: number; a
   const steps = [
     { done: counts.creators > 0, label: 'Paste a channel to clip', detail: 'Use the box above: a Twitch, YouTube or Kick channel link.', href: '#quick-start-link', action: 'Paste a channel' },
     { done: counts.accounts > 0, label: 'Connect where clips post', detail: 'TikTok, YouTube Shorts, Instagram Reels, Facebook Reels or X.', href: '/social-accounts', action: 'Connect an account' },
-    ...(needsRules ? [{ done: false, label: 'Choose which creator posts where', detail: 'You have several creators or accounts, so pick which clips go to which account.', href: '/routes', action: 'Set posting rules' }] : []),
+    ...(needsRules ? [{ done: false, label: 'Choose which creator posts where', detail: 'You have several creators or accounts, so pick which clips go to which account.', href: '/social-accounts', action: 'Set posting rules' }] : []),
     {
       done: approved > 0, label: 'Approve your first clip',
       detail: clipsReady > 0 ? 'Approved clips post to every account the creator posts to.' : 'Clips appear in the Approval queue as soon as the first ones are made.',

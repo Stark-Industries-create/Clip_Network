@@ -11,8 +11,6 @@ import {
   Clapperboard,
   CreditCard,
   Film,
-  Gauge,
-  GitBranch,
   KeyRound,
   LayoutDashboard,
   LifeBuoy,
@@ -21,16 +19,15 @@ import {
   Menu,
   Moon,
   Plus,
-  Send,
   Settings,
   ShieldAlert,
   ShieldCheck,
   Sun,
+  Upload,
   Users,
   X,
   CalendarDays,
   Radio,
-  SlidersHorizontal,
   Palette,
   Music,
   ChevronDown,
@@ -106,7 +103,10 @@ export function AppShell({
     pathname === href ||
     (href !== '/dashboard' && href !== '/admin' && pathname.startsWith(href) &&
       // "/clips" owns clip pages, but not the hand-cut page that has its own entry.
-      !(href === '/clips' && pathname.startsWith('/clips/new/manual')));
+      !(href === '/clips' && pathname.startsWith('/clips/new/manual'))) ||
+    // "Settings" owns every settings tab except the two brand pages with their own entries.
+    (href === '/settings/workspace' && pathname.startsWith('/settings/') &&
+      !pathname.startsWith('/settings/styles') && !pathname.startsWith('/settings/media'));
 
   // Few everyday items, grouped by the workflow (find clips, review and post, keep them on brand); the
   // rest sits under a closed "More" group so new people are not overwhelmed. It opens on its own when the
@@ -127,7 +127,6 @@ export function AppShell({
         { href: '/approvals', label: 'Approval queue', icon: CheckSquare },
         { href: '/calendar', label: 'Calendar', icon: CalendarDays },
         { href: '/social-accounts', label: 'Social accounts', icon: Link2 },
-        { href: '/routes', label: 'Posting rules', icon: GitBranch },
         { href: '/analytics', label: 'Analytics', icon: BarChart3 },
       ],
     },
@@ -136,6 +135,7 @@ export function AppShell({
       items: [
         { href: '/settings/styles', label: 'Editing styles', icon: Palette },
         { href: '/settings/media', label: 'Media library', icon: Music },
+        { href: '/campaigns', label: 'Campaigns', icon: ShieldCheck },
       ],
     },
     {
@@ -143,13 +143,7 @@ export function AppShell({
       collapsible: true,
       items: [
         { href: '/clips/new/manual', label: 'Cut a clip by hand', icon: Plus },
-        { href: '/publishing', label: 'Publishing queue', icon: Send },
-        { href: '/campaigns', label: 'Campaigns', icon: ShieldCheck },
-        { href: '/settings/clips', label: 'Clip choice', icon: SlidersHorizontal },
-        { href: '/activity', label: 'Clip history', icon: Activity },
-        { href: '/settings/billing', label: 'Billing & plans', icon: CreditCard },
-        { href: '/settings/usage', label: 'Usage', icon: Gauge },
-        { href: '/settings/api-keys', label: 'API keys', icon: KeyRound },
+        { href: '/sources', label: 'Upload a recording', icon: Upload },
         { href: '/settings/workspace', label: 'Settings', icon: Settings },
         { href: '/support', label: 'Support', icon: LifeBuoy },
         { href: '/docs', label: 'Documentation', icon: BookOpen },

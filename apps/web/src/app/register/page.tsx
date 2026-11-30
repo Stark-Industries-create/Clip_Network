@@ -16,9 +16,7 @@ export default function RegisterPage() {
   const { setSession, notify } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [workspaceName, setWorkspaceName] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
@@ -28,16 +26,11 @@ export default function RegisterPage() {
   const hasMinLen = password.length >= 8;
   const hasLetter = /[A-Za-z]/.test(password);
   const hasNumber = /[0-9]/.test(password);
-  const pwMatches = password.length > 0 && password === confirmPassword;
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!hasMinLen || !hasLetter || !hasNumber) {
       setError('Password must be at least 8 characters and include a letter and a number.');
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError('Passwords do not match.');
       return;
     }
     setBusy(true);
@@ -53,7 +46,6 @@ export default function RegisterPage() {
         name,
         email,
         password,
-        workspaceName: workspaceName.trim() || undefined,
         termsAccepted,
       },
     });
@@ -117,40 +109,28 @@ export default function RegisterPage() {
           <form onSubmit={onSubmit} className="space-y-3.5">
             <fieldset disabled={!hydrated} className="space-y-3 min-w-0">
               <div className="space-y-1">
-                <Label htmlFor="name">Full Name</Label>
-                <Input id="name" required placeholder="Alex Founder" value={name} onChange={(e) => setName(e.target.value)} />
+                <Label htmlFor="name">Full name</Label>
+                <Input id="name" required autoComplete="name" placeholder="Alex Founder" value={name} onChange={(e) => setName(e.target.value)} />
               </div>
 
               <div className="space-y-1">
-                <Label htmlFor="email">Work Email</Label>
-                <Input id="email" type="email" required placeholder="alex@agency.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor="ws">Workspace Name (optional)</Label>
-                <Input id="ws" placeholder="Viral Clips Agency" value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} />
+                <Label htmlFor="email">Email</Label>
+                <Input id="email" type="email" required autoComplete="email" placeholder="alex@agency.com" value={email} onChange={(e) => setEmail(e.target.value)} />
               </div>
 
               <div className="space-y-1">
                 <Label htmlFor="pw">Password</Label>
-                <Input id="pw" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-                <div className="flex flex-wrap gap-3 pt-1 text-[11px] font-mono">
+                <Input id="pw" type="password" required autoComplete="new-password" aria-describedby="pw-hints" value={password} onChange={(e) => setPassword(e.target.value)} />
+                <div id="pw-hints" className="flex flex-wrap gap-3 pt-1 text-[11px] font-mono">
                   <span className={hasMinLen ? 'text-primary' : 'text-muted-foreground'}>8+ characters</span>
                   <span className={hasLetter ? 'text-primary' : 'text-muted-foreground'}>1 letter</span>
                   <span className={hasNumber ? 'text-primary' : 'text-muted-foreground'}>1 number</span>
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <Label htmlFor="cpw">Confirm Password</Label>
-                <Input id="cpw" type="password" required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
-                {confirmPassword.length > 0 && !pwMatches && (
-                  <p className="text-[11px] text-destructive">Passwords do not match.</p>
-                )}
-              </div>
-
-              <label className="flex items-start gap-2 text-xs text-muted-foreground pt-1">
+              <label htmlFor="terms" className="flex items-start gap-2 text-xs text-muted-foreground pt-1">
                 <input
+                  id="terms"
                   type="checkbox"
                   checked={termsAccepted}
                   onChange={(e) => setTermsAccepted(e.target.checked)}
@@ -163,7 +143,7 @@ export default function RegisterPage() {
               </label>
 
               <Button type="submit" className="w-full" disabled={busy || !termsAccepted}>
-                {busy ? 'Creating workspace...' : 'Create Account'}
+                {busy ? 'Creating account…' : 'Create account'}
               </Button>
               {!termsAccepted && (
                 <p className="text-center text-[11px] text-muted-foreground">

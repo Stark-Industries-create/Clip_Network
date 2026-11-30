@@ -1,13 +1,16 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
+import { AutopilotButton } from '@/components/AutopilotButton';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PostEditor, timeZoneName } from '@/components/publishing/PostEditor';
+import { PostList } from '@/components/publishing/PostList';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { aspectOf, isLandscapeFormat } from '@/lib/formats';
@@ -30,7 +33,9 @@ interface CalendarItem {
   account: { id: string; platform: string; accountName: string; accountHandle: string; avatarUrl: string | null };
 }
 
-type View = 'month' | 'week';
+type View = 'month' | 'week' | 'list';
+const viewFromParam = (v: string | null): View => (v === 'week' || v === 'list' ? v : 'month');
+const VIEW_LABELS: Record<View, string> = { month: 'Month', week: 'Week', list: 'List' };
 
 const DAY_MS = 86_400_000;
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -54,12 +59,33 @@ function statusTone(status: string) {
 /**
  * Publishing calendar: every post placed at the time it went out or is set to go out, by month or week.
  * Drag a post that has not gone out to another day to move it (same time of day); click it to change
- * its caption or time, or cancel it.
+ * its caption or time, or cancel it. The list view (`?view=list`) shows every post in a table, with
+ * publish and retry actions.
  */
+// useSearchParams needs a Suspense boundary for the static build.
 export default function PublishingCalendarPage() {
+  return <Suspense fallback={null}><PublishingCalendar /></Suspense>;
+}
+
+function PublishingCalendar() {
   const { token, notify, permissions } = useAuth();
   const canSchedule = permissions.includes('post.schedule');
-  const [view, setView] = useState<View>('month');
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const viewParam = searchParams.get('view');
+  const [view, setViewState] = useState<View>(() => viewFromParam(viewParam));
+  useEffect(() => {
+    setViewState(viewFromParam(viewParam));
+  }, [viewParam]);
+  const setView = (next: View) => {
+    setViewState(next);
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === 'month') params.delete('view');
+    else params.set('view', next);
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
   const [anchor, setAnchor] = useState(() => new Date());
   const [items, setItems] = useState<CalendarItem[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -96,7 +122,8 @@ export default function PublishingCalendarPage() {
     }
   }, [token, days, accountId, campaignId]);
 
-  useEffect(() => { void load(); }, [load]);
+  // The list view loads its own posts.
+  useEffect(() => { if (view !== 'list') void load(); }, [load, view]);
   useEffect(() => {
     if (!token) return;
     void apiRequest<{ id: string; accountName: string; platform: string }[]>('/api/v1/social-accounts', { token })
@@ -142,31 +169,47 @@ export default function PublishingCalendarPage() {
   const today = new Date();
 
   return (
-    <AppShell title="Calendar" subtitle={`When each clip posts, in your time zone (${timeZoneName()}).`} breadcrumb="DISTRIBUTION / CALENDAR">
+    <AppShell
+      title="Calendar"
+      subtitle="Every post to your accounts: when it goes out and what happened."
+      breadcrumb="DISTRIBUTION / CALENDAR"
+      actions={<AutopilotButton />}
+    >
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" aria-label="Previous" onClick={() => step(-1)}><ChevronLeft className="h-4 w-4" /></Button>
-        <Button size="sm" variant="outline" onClick={() => setAnchor(new Date())}>Today</Button>
-        <Button size="sm" variant="outline" aria-label="Next" onClick={() => step(1)}><ChevronRight className="h-4 w-4" /></Button>
-        <h2 className="ml-2 font-display text-base font-semibold">{title}</h2>
+        {view !== 'list' && (
+          <>
+            <Button size="sm" variant="outline" aria-label="Previous" onClick={() => step(-1)}><ChevronLeft className="h-4 w-4" /></Button>
+            <Button size="sm" variant="outline" onClick={() => setAnchor(new Date())}>Today</Button>
+            <Button size="sm" variant="outline" aria-label="Next" onClick={() => step(1)}><ChevronRight className="h-4 w-4" /></Button>
+            <h2 className="ml-2 font-display text-base font-semibold">{title}</h2>
+          </>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <select aria-label="Account" className="h-9 rounded-md border border-border bg-background px-2 text-xs" value={accountId}
-            onChange={(e) => setAccountId(e.target.value)}>
-            <option value="">All accounts</option>
-            {accounts.map((a) => <option key={a.id} value={a.id}>{a.accountName} ({humanize(a.platform)})</option>)}
-          </select>
-          <select aria-label="Campaign" className="h-9 rounded-md border border-border bg-background px-2 text-xs" value={campaignId}
-            onChange={(e) => setCampaignId(e.target.value)}>
-            <option value="">All campaigns</option>
-            {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          {view !== 'list' && (
+            <>
+              <select aria-label="Account" className="h-9 rounded-md border border-border bg-background px-2 text-xs" value={accountId}
+                onChange={(e) => setAccountId(e.target.value)}>
+                <option value="">All accounts</option>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.accountName} ({humanize(a.platform)})</option>)}
+              </select>
+              <select aria-label="Campaign" className="h-9 rounded-md border border-border bg-background px-2 text-xs" value={campaignId}
+                onChange={(e) => setCampaignId(e.target.value)}>
+                <option value="">All campaigns</option>
+                {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </>
+          )}
           <div className="flex rounded-md border border-border" role="group" aria-label="View">
-            {(['month', 'week'] as const).map((v) => (
+            {(['month', 'week', 'list'] as const).map((v) => (
               <Button key={v} size="sm" variant={view === v ? 'default' : 'ghost'} className="rounded-none first:rounded-l-md last:rounded-r-md"
-                aria-pressed={view === v} onClick={() => setView(v)}>{v === 'month' ? 'Month' : 'Week'}</Button>
+                aria-pressed={view === v} onClick={() => setView(v)}>{VIEW_LABELS[v]}</Button>
             ))}
           </div>
         </div>
       </div>
+
+      {view === 'list' ? <PostList /> : (
+      <>
 
       {state === 'error' && (
         <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
@@ -229,6 +272,7 @@ export default function PublishingCalendarPage() {
             })}
           </div>
           <p className="mt-2 text-[11px] text-muted-foreground">
+            Times are in your time zone ({timeZoneName()}).{' '}
             {canSchedule ? 'Drag a post that has not gone out to another day to move it.' : 'Your role can view the calendar but not move posts.'}
           </p>
         </div>
@@ -263,6 +307,8 @@ export default function PublishingCalendarPage() {
           )}
         </aside>
       </div>
+      </>
+      )}
     </AppShell>
   );
 }
