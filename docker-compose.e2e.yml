@@ -10,7 +10,8 @@
 # - Plain HTTP on http://127.0.0.1:8080 (nginx), with no Caddy in front: TRUST_PROXY_HOPS=1.
 # - NODE_ENV=development for the API and worker: the production checks require HTTPS, and development
 #   mode returns email verification and invite tokens so a test can sign up without an inbox.
-# - The CSP's upgrade-insecure-requests is left out, so the browser keeps plain HTTP to MinIO.
+# - The page CSP (apps/web/src/lib/csp.ts) leaves out upgrade-insecure-requests by itself, because the app's
+#   URL is plain http, and names the http MinIO origin for media and thumbnails.
 # Never use this file on a server.
 services:
   minio:
@@ -52,18 +53,7 @@ services:
     environment:
       NODE_ENV: development
 
-  nginx:
-    # Same template as production, minus upgrade-insecure-requests (no TLS in this test stack). The
-    # production template mount is read-only, so the edited copy goes to its own template directory.
+  # Only with --profile gpu-workers.
+  worker-gpu:
     environment:
-      NGINX_ENVSUBST_TEMPLATE_DIR: /tmp/e2e-templates
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        mkdir -p /tmp/e2e-templates
-        # media-src and img-src (clip thumbnails) allow https: only (R2); the local stand-in is http, so it
-        # is named explicitly.
-        sed -e 's/; upgrade-insecure-requests//' -e "s|media-src 'self' blob: https:|media-src 'self' blob: https: \$${STORAGE_ORIGIN}|" \
-          -e "s|img-src 'self' data: blob: https:|img-src 'self' data: blob: https: \$${STORAGE_ORIGIN}|" \
-          /etc/nginx/templates/default.conf.template > /tmp/e2e-templates/default.conf.template
-        exec /docker-entrypoint.sh nginx -g 'daemon off;'
+      NODE_ENV: development

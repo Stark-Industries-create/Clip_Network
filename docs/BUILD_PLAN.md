@@ -1386,12 +1386,27 @@ web, nginx) was rebuilt from the working tree and walked in a browser as a new c
       - `worker-jobs` replicas (`--scale worker-jobs=N`), `GET /api/v1/admin/queue` and a `QUEUE_METRICS` log
         line with per-stage p50/p95; sizing in PRODUCTION_DEPLOYMENT_GUIDE.md "Scaling workers".
       - Hardware encoding behind `CLIP_VIDEO_ENCODER` (falls back to libx264).
-- [ ] **Engine, next:** a GPU worker for whisper (the "refine" word timing, 59 s of the 80 s analysis, and
-      word timing for caption-less Twitch clips); a faster video section download (35 s for a 32 s clip);
-      failed analyses retry every 10 minutes with no attempt cap (needs an attempts column); store per-stage
-      times for the admin queue view.
-- [ ] **Still open:** CSP nonces so `'unsafe-inline'` can go; a dedicated screen when an admin without 2FA
-      opens admin tools.
+- [x] **Engine follow-ups (2026-11-30).**
+      - YouTube clip sections are fetched as only the fragments they need (the MP4 `sidx` index), in
+        parallel ranges (`fast-section.ts`): 32 s of an 11-hour broadcast in 4.3 s instead of 37 s, the same
+        frames. Twitch and Kick keep yt-dlp.
+      - A `worker-gpu` service (`inference-gpu` image, whisper.cpp with CUDA, NVENC encoding). RTX 3050, 4
+        cores, 21-minute caption-less Twitch replay: whisper 23 s instead of 49 s on 8 CPU cores, analysis
+        36 s instead of 79 s. Flash attention off (`-nfa`): with it whisper skipped phrases.
+      - Failed analyses retry after 10, 20, 40, 80 minutes and stop after `ANALYSIS_MAX_FAILURES` (default 5)
+        with the reason shown; "Find clips" starts over (`automationFailures`, migration
+        `20261217000000_failure_cap_stage_times`).
+      - Each worker stores its stage times on its heartbeat; `GET /api/v1/admin/queue` shows them merged
+        (`stages`) and per worker (`stagesByWorker`).
+- [x] **Security follow-ups (2026-11-30).**
+      - Page CSP with a fresh script nonce per request (`apps/web/src/middleware.ts`, `src/lib/csp.ts`):
+        no `'unsafe-inline'` for scripts. nginx passes it through and gives `/api/` `default-src 'none'`.
+        Checked in the Docker stack: login, dashboard and the editor (WebAssembly captions) run with no CSP
+        errors.
+      - A super admin without two-step sign-in sees a setup screen on every admin page instead of failing
+        requests, sets it up there and continues (`apps/web/src/app/admin/layout.tsx`).
+- [ ] **Still open:** a GPU host to run `worker-gpu` on (the CUDA build is about 25 minutes); Twitch and Kick
+      sections still come through yt-dlp.
 
 ## Decisions waiting on the product owner
 

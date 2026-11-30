@@ -25,6 +25,7 @@ import { emitEngineEvent } from '../events.js';
 import { refundClipQuota } from '../../billing-period.js';
 import { buildTenantClipObjectKey, createPresignedS3Url, listObjectKeys, type S3StorageConfig } from '../../integrations/storage.js';
 import { transcribeSpeech } from './speech-timing.js';
+import { downloadMp4Section, isYouTubeMediaUrl, sectionMuxArgs } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
 
 export const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
@@ -224,8 +225,48 @@ async function writeTurns(directory: string, turnsJson: string) {
  * Download only [fromSec, toSec] of a platform recording, re-timed so it starts at zero, as
  * `source.mp4`. This is the only video a caption-first clip ever downloads.
  */
+/** The format choice for sections: direct HTTPS formats first (see downloadSection). */
+const SECTION_FORMAT = 'bv*[height<=1080][ext=mp4][vcodec^=avc1][protocol^=http]+ba[ext=m4a][protocol^=http]/' +
+  'bv*[height<=1080][protocol^=http]+ba[protocol^=http]/' +
+  'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b';
+
+/**
+ * A YouTube section from only the fragments it needs, in parallel ranges (fast-section.ts): about 6 s where
+ * yt-dlp took 37 s. Returns false when the formats are not indexed MP4 on YouTube's CDN; yt-dlp is used then.
+ */
+async function downloadSectionRanges(url: string, fromSec: number, toSec: number, directory: string) {
+  const { stdout } = await promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
+    '-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--no-warnings', '--js-runtimes', 'node',
+    '-f', SECTION_FORMAT, '-g', url,
+  ], { timeout: 60_000, maxBuffer: 1024 * 1024 });
+  const [videoUrl, audioUrl, extra] = stdout.trim().split(/\r?\n/);
+  if (!videoUrl || !audioUrl || extra || !isYouTubeMediaUrl(videoUrl) || !isYouTubeMediaUrl(audioUrl)) return false;
+  const video = { path: join(directory, 'section.video.mp4'), startSec: 0 };
+  const audio = { path: join(directory, 'section.audio.m4a'), startSec: 0 };
+  [video.startSec, audio.startSec] = await Promise.all([
+    downloadMp4Section(videoUrl, fromSec, toSec, video.path),
+    downloadMp4Section(audioUrl, fromSec, toSec, audio.path),
+  ]);
+  await promisify(execFile)('ffmpeg', sectionMuxArgs(video, audio, fromSec, toSec, 'source.mp4'),
+    { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
+  await Promise.all([rm(video.path, { force: true }), rm(audio.path, { force: true })]);
+  return true;
+}
+
 async function downloadSection(url: string, fromSec: number, toSec: number, directory: string) {
   const youtube = /(^|\.)youtube\.com$|^youtu\.be$/.test(new URL(url).hostname);
+  if (youtube) {
+    try {
+      if (await downloadSectionRanges(url, fromSec, toSec, directory)) {
+        if ((await stat(join(directory, 'source.mp4'))).size > MAX_SOURCE_BYTES) throw new Error('Recording section is too large');
+        return;
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message === 'Recording section is too large') throw error;
+      console.warn('Ranged section download failed; using yt-dlp', error instanceof Error ? error.message.slice(0, 200) : 'unknown');
+      await rm(join(directory, 'source.mp4'), { force: true });
+    }
+  }
   await promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
     '-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--retries', '2', '--no-warnings',
     '--no-progress', ...(youtube ? ['--js-runtimes', 'node'] : []),
@@ -235,9 +276,7 @@ async function downloadSection(url: string, fromSec: number, toSec: number, dire
     // Direct HTTPS formats first: cutting a section deep into YouTube's HLS-only formats (such as 616) makes
     // ffmpeg walk the playlist and time out (42 min into a 5.5 h replay: over 4 min, against 33 s over HTTPS).
     // Twitch and Kick only offer HLS, so those fall through to the original choices.
-    '-f', 'bv*[height<=1080][ext=mp4][vcodec^=avc1][protocol^=http]+ba[ext=m4a][protocol^=http]/' +
-      'bv*[height<=1080][protocol^=http]+ba[protocol^=http]/' +
-      'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b',
+    '-f', SECTION_FORMAT,
     '--merge-output-format', 'mp4', '-o', 'section.%(ext)s', url,
   ], { cwd: directory, timeout: 300_000, maxBuffer: 1024 * 1024 });
   // One normalization pass, as for analysis chunks, so audio and video clocks both start at zero.

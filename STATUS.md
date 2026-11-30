@@ -139,8 +139,8 @@ actions (billing, members, API keys, social account management) need a signed-in
 
 ## Known limits
 
-- The Content-Security-Policy allows inline scripts (`'unsafe-inline'`), which Next.js needs without
-  nonces; it still blocks third-party scripts, framing and plugin content.
+- The Content-Security-Policy allows inline styles (`'unsafe-inline'` in `style-src`) for React style
+  props; scripts need the per-request nonce.
 - R2 keeps one copy of each object with no undelete: set `BACKUP_RCLONE_REMOTE` so the nightly backup
   copies media elsewhere. The R2 setup (bucket, token, CORS) is manual in the Cloudflare dashboard.
 - Rolling back a deploy does not undo database migrations; keep migrations additive.

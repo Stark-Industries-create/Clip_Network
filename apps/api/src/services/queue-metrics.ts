@@ -1,6 +1,7 @@
+import { hostname } from 'node:os';
 import type { PrismaClient } from '@prisma/client';
 import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS } from '../engines/editing/render-clip.js';
-import { percentile } from './stage-stats.js';
+import { percentile, stageSummary } from './stage-stats.js';
 
 export { percentile, recordDuration, recordStages, resetStageSamples, stageSummary } from './stage-stats.js';
 
@@ -41,7 +42,7 @@ export async function queueMetrics(prisma: PrismaClient, now = new Date()) {
     prisma.channelVideo.count({ where: { analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } } }),
     prisma.clipJob.count({ where: { executionStatus: 'RUNNING', updatedAt: { gt: stale } } }),
     prisma.clipVersion.count({ where: { renderStatus: 'RUNNING', updatedAt: { gt: stale } } }),
-    prisma.workerHeartbeat.findMany({ where: { seenAt: { gt: new Date(now.getTime() - 5 * 60_000) } }, select: { activeTasks: true } }),
+    prisma.workerHeartbeat.findMany({ where: { seenAt: { gt: new Date(now.getTime() - 5 * 60_000) } }, select: { id: true, activeTasks: true, stagesJson: true } }),
     prisma.clipJob.findMany({ where: { completedAt: { gt: hourAgo }, automationSourceKey: { not: null }, durationMs: { gt: 0 } }, select: { durationMs: true }, take: 2000 }),
     prisma.channelVideo.findMany({ where: { analysisFinishedAt: { gt: hourAgo }, analysisMs: { not: null } }, select: { analysisMs: true, realtimeFactor: true }, take: 2000 }),
   ]);
@@ -69,6 +70,9 @@ export async function queueMetrics(prisma: PrismaClient, now = new Date()) {
         medianRealtimeFactor: percentile([...factors].sort((a, b) => a - b), 50),
       },
     },
+    /** Per-stage times from every worker that reported in the last 5 minutes (their last ~200 runs each). */
+    stages: mergeStageSummaries(heartbeats.map((row) => parseStages(row.stagesJson))),
+    stagesByWorker: Object.fromEntries(heartbeats.map((row) => [row.id, parseStages(row.stagesJson)])),
     /** Plain advice from the numbers above. */
     advice: queueAdvice(oldestWaitSec, analysisCount + renderCount + versionCount, workers.replicas),
   };
@@ -80,4 +84,44 @@ export function queueAdvice(oldestWaitSec: number, waitingJobs: number, replicas
   if (waitingJobs && oldestWaitSec > 15 * 60) return 'Work has waited over 15 minutes: add worker replicas (or raise WORKER_CONCURRENCY if CPU allows).';
   if (waitingJobs && oldestWaitSec > 5 * 60) return 'Queue is building up: watch it, and add a replica if it keeps growing.';
   return 'Healthy.';
+}
+
+type StageSummary = Record<string, { n: number; p50: number | null; p95: number | null }>;
+
+/** Saves this worker's stage times on its heartbeat row, so the API (another process) can show them. */
+export async function recordWorkerStages(prisma: PrismaClient, stages: StageSummary = stageSummary()) {
+  const id = hostname().slice(0, 100) || 'worker';
+  await prisma.workerHeartbeat.updateMany({ where: { id }, data: { stagesJson: JSON.stringify(stages) } });
+}
+
+function parseStages(json: string | null): StageSummary {
+  if (!json) return {};
+  try {
+    const value = JSON.parse(json) as unknown;
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as StageSummary : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * One summary from many workers' summaries. Pure, for tests. p50 is the run-weighted mean of the workers'
+ * medians and p95 the slowest worker's p95: close enough to size workers without shipping every sample.
+ */
+export function mergeStageSummaries(summaries: readonly StageSummary[]): StageSummary {
+  const out: StageSummary = {};
+  const names = [...new Set(summaries.flatMap((summary) => Object.keys(summary)))].sort();
+  for (const name of names) {
+    const rows = summaries.map((summary) => summary[name]).filter((row): row is StageSummary[string] => !!row && row.n > 0);
+    const n = rows.reduce((sum, row) => sum + row.n, 0);
+    const withP50 = rows.filter((row) => typeof row.p50 === 'number');
+    const weight = withP50.reduce((sum, row) => sum + row.n, 0);
+    const p95s = rows.map((row) => row.p95).filter((value): value is number => typeof value === 'number');
+    out[name] = {
+      n,
+      p50: weight ? Math.round(withP50.reduce((sum, row) => sum + row.p50! * row.n, 0) / weight) : null,
+      p95: p95s.length ? Math.max(...p95s) : null,
+    };
+  }
+  return out;
 }

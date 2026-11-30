@@ -22,7 +22,7 @@ import { ensureDefaultCampaigns, runCampaignEngine } from './engines/campaign/se
 import { pruneEngineEvents } from './engines/events.js';
 import { runNotificationPass } from './services/notifications.js';
 import { runDeletionPass } from './services/data-deletion.js';
-import { queueMetrics, stageSummary } from './services/queue-metrics.js';
+import { queueMetrics, recordWorkerStages, stageSummary } from './services/queue-metrics.js';
 import { startMediaRetention } from './services/media-retention.js';
 import { startUptimePings } from './services/uptime-ping.js';
 import { installProcessErrorHandlers, reportError } from './services/error-monitor.js';
@@ -137,6 +137,8 @@ const queueMetricsTimer = setInterval(() => {
   void (upkeep ? queueMetrics(prisma) : Promise.resolve(null))
     .then((queue) => log({ event: 'QUEUE_METRICS', activeTasks: pool?.activeTasks() ?? 0, concurrency, ...(queue ? { queue } : {}), stages: stageSummary() }))
     .catch((error) => console.error('Queue metrics failed', logSafeError(error)));
+  // The same stage times on this worker's heartbeat row, for the admin queue view.
+  void recordWorkerStages(prisma).catch((error) => console.error('Stage times could not be saved', logSafeError(error)));
 }, 60_000);
 queueMetricsTimer.unref();
 // Media retention (daily, upkeep workers only) and the external uptime heartbeat (HEALTHCHECK_PING_URL).

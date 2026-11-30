@@ -773,7 +773,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         await tx.channelVideo.update({
           where: { id: source.id },
           data: firstClipId
-            ? { clipJobId: firstClipId, detectionStatus: 'PROCESSING', planHold: null }
+            ? { clipJobId: firstClipId, detectionStatus: 'PROCESSING', planHold: null, automationFailures: 0 }
             // The monthly clip limit ran out before any clip was made: hold it until the plan allows more.
             : { detectionStatus: 'SKIPPED', planHold: 'CLIP_QUOTA', analysisStartedAt: null,
                 automationError: 'The monthly clip limit is used up. Upgrade the plan to clip it now; it continues automatically.' },
@@ -796,7 +796,16 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     return true;
   } catch (error) {
     const message = describeAnalysisError(error);
-    await release({ nextAutomationAttemptAt: new Date(Date.now() + 10 * 60_000), automationError: message });
+    // Retries wait longer each time (10, 20, 40, 80 minutes) and stop after ANALYSIS_MAX_FAILURES in a row, so a
+    // recording that can never be analysed does not take a worker every 10 minutes forever.
+    const failures = (source.automationFailures ?? 0) + 1;
+    if (failures >= analysisMaxFailures()) {
+      await release({ detectionStatus: 'SKIPPED', automationFailures: failures, nextAutomationAttemptAt: null,
+        automationError: `${message} Stopped after ${failures} tries. Use "Find clips" to try again.` });
+    } else {
+      await release({ automationFailures: failures, nextAutomationAttemptAt: new Date(Date.now() + analysisRetryDelayMs(failures)),
+        automationError: message });
+    }
     // Log the cause (tool output, never credentials) so operators can see why analysis failed.
     // logSafeError strips query strings (presigned S3 signatures) and tokens that tool output may echo.
     console.error('Source automation deferred', source.id, logSafeError(error));
@@ -804,6 +813,17 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
   } finally {
     clearInterval(heartbeat);
   }
+}
+
+/** Failed analyses in a row before a recording stops retrying by itself (ANALYSIS_MAX_FAILURES, default 5). */
+export function analysisMaxFailures(env: NodeJS.ProcessEnv = process.env) {
+  const value = Number(env['ANALYSIS_MAX_FAILURES']);
+  return Number.isInteger(value) && value >= 1 && value <= 50 ? value : 5;
+}
+
+/** Wait before retry number `failures`: 10 minutes, doubling, at most 6 hours. */
+export function analysisRetryDelayMs(failures: number) {
+  return Math.min(6 * 3_600_000, 10 * 60_000 * 2 ** Math.max(0, failures - 1));
 }
 
 /** Generic quality for shared analyses: no workspace's rules may shape what every workspace can see. */

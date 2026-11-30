@@ -144,13 +144,16 @@ nothing larger. To rotate the token, create a new one, update the two `S3_*` key
   R2 with presigned URLs, not through nginx.
 - Rate limits per visitor: 20 requests/s (burst 40) on `/api/`, and 10 POSTs/min (burst 10) on
   `/api/v1/auth/` (login, registration, password reset). Excess requests get `429`.
-- Security headers: `Content-Security-Policy` (same-origin scripts and styles; API calls to the app
-  and uploads to the R2 endpoint; YouTube and Twitch embeds; no framing; `'unsafe-inline'` scripts
-  because Next.js inlines its bootstrap), `Permissions-Policy` (camera, microphone, geolocation,
-  payment, USB off), HSTS, `X-Frame-Options`, `X-Content-Type-Options` and `Referrer-Policy`.
-  `apps/web/next.config.ts` sets the same headers so they also apply without nginx. Both take the
-  storage origin from `S3_ENDPOINT` (nginx at container start, the web app at build time through
-  `NEXT_PUBLIC_CSP_CONNECT_SRC`), so changing storage needs a redeploy, which rebuilds the web image.
+- Security headers: `Permissions-Policy` (camera, microphone, geolocation, payment, USB off), HSTS,
+  `X-Frame-Options`, `X-Content-Type-Options` and `Referrer-Policy` from nginx; `apps/web/next.config.ts`
+  sets the same so they also apply without nginx.
+- `Content-Security-Policy` for pages comes from the web app (`apps/web/src/middleware.ts`), with a fresh
+  script nonce on every request: only scripts carrying that nonce (Next.js's own) and what they load run, so
+  there is no `'unsafe-inline'` for scripts. It also allows API calls to the app and uploads to the R2
+  endpoint, YouTube and Twitch embeds, and no framing. nginx passes it through and gives `/api/` responses
+  `default-src 'none'`. The R2 origin comes from `S3_ENDPOINT` at web build time
+  (`NEXT_PUBLIC_CSP_CONNECT_SRC`), so changing storage needs a redeploy, which rebuilds the web image.
+  Pages are rendered per request for the nonce (`dynamic = 'force-dynamic'` in the root layout).
 
 ### Upgrading an existing install (MinIO to R2)
 
@@ -337,7 +340,7 @@ There is no separate job table: each recording, clip, version and post row is it
 
 **How replicas stay safe.**
 - Every task claims its row atomically: an `updateMany` compare-and-set with a lease (`nextAutomationAttemptAt` for analyses, `updatedAt` for renders). The lease is renewed by a heartbeat every 30 s and expires after 3 minutes, so a killed replica's work is picked up again by another one.
-- A render is retried at most 3 times (`renderAttempts`); after that it fails and the monthly clip is given back. A failed analysis is tried again 10 minutes later.
+- A render is retried at most 3 times (`renderAttempts`); after that it fails and the monthly clip is given back. A failed analysis is tried again after 10, 20, 40 and 80 minutes; after `ANALYSIS_MAX_FAILURES` failures in a row (default 5) it stops with the reason on the recording, and "Find clips" starts it over.
 - Plan job limits (`workerConcurrency`) are counted across all replicas from those leases. Before counting, a replica takes the workspace's turn: a compare-and-set on `Workspace.lastServedAt` that only one replica can win within `WORKER_TURN_MS` (default 1500 ms). This closes the gap between counting a workspace's running jobs and the new task's claim. Keep replica clocks in sync with NTP: clock skew larger than `WORKER_TURN_MS` weakens this guard.
 - Workspaces are served least recently served first, and serving one moves it to the back. A workspace with a big backlog gets one job per turn, so it cannot starve others. Inside a workspace, posting comes before rendering, which comes before starting a new analysis. That is the backpressure: no new analysis starts while that workspace has clips waiting to render.
 - The scan finds workspaces with ready work in one indexed query (`EXISTS` per kind, migration `20261216100000_worker_queue_indexes`) and reads `WORKER_SCAN_BATCH` (default 200) at a time. It moves to the next page when every workspace on a page is at its plan limit, so no workspace is out of reach. Idle slots poll every 5 s with ±25 % jitter.
@@ -352,6 +355,14 @@ docker compose -f docker-compose.prod.yml --profile render-workers up -d --scale
 
 Replicas on other hosts need the same `.env.production` (database, R2) and must reach Postgres.
 
+**GPU workers.** On a host with an NVIDIA GPU and the NVIDIA Container Toolkit, the `worker-gpu` service (image target `inference-gpu`: whisper.cpp built with CUDA) runs whisper on the GPU and encodes with NVENC:
+
+```bash
+docker compose -f docker-compose.prod.yml --profile gpu-workers up -d
+```
+
+Measured on an RTX 3050 with 4 CPU cores, against the CPU worker with 8 cores, on a 21-minute Twitch replay without captions: whisper 23 s instead of 49 s, the whole analysis 36 s instead of 79 s (34x real time instead of 16x). Re-encoding a 35 s clip with NVENC took 27 s instead of 35 s on the same 4 cores; most of a render is caption and overlay filters, which stay on the CPU. `WHISPER_GPU_PROCESSES` (default 2) sets how many whisper processes share the GPU; 4 were no faster on this card. Flash attention is off on the GPU (`-nfa`): with it whisper skipped phrases. Against a broadcast's own captions it recovered 60 % of the words, without it 71 % (the CPU run: 37 %, with more invented words). The CUDA build takes about 25 minutes the first time.
+
 **Sizing.** These numbers were measured in the Docker worker on 8 vCPU with whisper `base` on the CPU:
 
 | Work | Cost | Wall time |
@@ -364,6 +375,7 @@ As a rule of thumb, plan 2 vCPU and 1.5 GB RAM per concurrent render, and 4 or m
 
 **Speed knobs** (all optional):
 - `CLIP_VIDEO_ENCODER=h264_nvenc` or `h264_qsv` encodes on a GPU. The worker needs the device passed through. A failed hardware encode falls back to libx264.
+- `SECTION_DOWNLOAD_CONNECTIONS` (default 8): YouTube clip sections are fetched as only the fragments they need, in parallel ranges (32 s of an 11-hour broadcast: 4.3 s, yt-dlp took 37 s). Twitch and Kick still use yt-dlp.
 - `CLIP_X264_PRESET`: default `veryfast`.
 - `CLIP_FFMPEG_THREADS`: encoder threads per render.
 - `WHISPER_AUDIO_CTX=auto` times clip captions 2-3x faster. On 4 clips it took 4.8-9.1 s instead of 9.3-20.8 s with the same words, but word starts moved 30-100 ms on average and up to 1.2 s on one word, so it is off by default.
@@ -372,6 +384,7 @@ As a rule of thumb, plan 2 vCPU and 1.5 GB RAM per concurrent render, and 4 or m
 - Waiting count and oldest wait per kind.
 - Running jobs.
 - Replicas that reported in the last 5 minutes, and their active tasks.
+- Per-stage times (`stages`: runs, p50, p95) merged from every replica's heartbeat, and per replica (`stagesByWorker`).
 - Last-hour render and analysis p50/p95 and median real-time factor.
 - An `advice` line.
 

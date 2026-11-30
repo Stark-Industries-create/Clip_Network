@@ -196,7 +196,40 @@ export function scanThreadBudget() {
   return Number.isInteger(value) && value >= 1 && value <= 32 ? value : fallback;
 }
 
+/**
+ * `WHISPER_GPU=1` (set by the `inference-gpu` image) runs whisper.cpp on an NVIDIA GPU: the encoder, nearly all
+ * of the decoding time, moves off the CPU. Without it every call passes `-ng` (CPU only), as before.
+ */
+export function whisperUsesGpu(env: NodeJS.ProcessEnv = process.env) {
+  return ['1', 'true', 'on', 'yes'].includes((env['WHISPER_GPU'] ?? '').trim().toLowerCase());
+}
+
+/**
+ * The device flags for every whisper-cli call. On the GPU flash attention stays off (`-nfa`): measured on 2 min
+ * of a YouTube gaming broadcast (base model, RTX 3050) against the video's own captions, flash attention
+ * recovered 60 % of the words with 122 extra (it skipped phrases), without it 71 % with 53 extra (CPU: 37 %,
+ * 222 extra), at 4.3 s instead of 3.1 s (CPU 12.5 s).
+ */
+export function whisperDeviceArgs(env: NodeJS.ProcessEnv = process.env) {
+  return whisperUsesGpu(env) ? ['-nfa'] : ['-ng'];
+}
+
+/**
+ * Parallel whisper processes sharing one GPU (`WHISPER_GPU_PROCESSES`, 1-8, default 2): two keep the GPU busy
+ * while the other loads its next file; more only queue on the same device and each holds its own model copy
+ * in GPU memory.
+ */
+export function whisperGpuProcesses(env: NodeJS.ProcessEnv = process.env) {
+  const value = Number(env['WHISPER_GPU_PROCESSES'] ?? 2);
+  return Number.isInteger(value) && value >= 1 && value <= 8 ? value : 2;
+}
+
 export function whisperProcessPlan(budget = scanThreadBudget()) {
+  // On a GPU the CPU threads only feed it: a few processes with a few threads each.
+  if (whisperUsesGpu()) {
+    const processes = whisperGpuProcesses();
+    return { processes, threads: Math.max(1, Math.min(4, Math.floor(budget / processes))) };
+  }
   const wanted = Number(process.env['WHISPER_THREADS_PER_PROCESS'] ?? 2);
   const perProcess = Number.isInteger(wanted) && wanted >= 1 && wanted <= 16 ? Math.min(wanted, budget) : Math.min(2, budget);
   const processes = Math.max(1, Math.floor(budget / perProcess));
@@ -246,7 +279,7 @@ export async function detectSpokenLanguage(directory: string, filename: string, 
   try {
     await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-i', filename, '-t', '30', '-vn', '-ar', '16000', '-ac', '1',
       '-c:a', 'pcm_s16le', 'detect.wav'], { cwd: directory, timeout: 60_000, signal });
-    const { stderr } = await run(cli, ['-m', resolve(model), '-t', String(whisperThreads()), '-ng', '-l', 'auto', '-dl',
+    const { stderr } = await run(cli, ['-m', resolve(model), '-t', String(whisperThreads()), ...whisperDeviceArgs(), '-l', 'auto', '-dl',
       '-f', 'detect.wav'], { cwd: directory, timeout: 120_000, maxBuffer: 1024 * 1024, signal });
     return parseDetectedLanguage(stderr);
   } catch (error) {
@@ -281,7 +314,7 @@ export async function transcribeSpeech(directory: string, filename: string, mode
     if (!vad) throw new Error('A voice activity model is required for whisper-cli');
     await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file',
       '-i', filename, '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', 'speech.wav'], options);
-    const args = ['-m', resolve(model), '-t', String(extra.threads ?? whisperThreads()), '-ng', '-l', language];
+    const args = ['-m', resolve(model), '-t', String(extra.threads ?? whisperThreads()), ...whisperDeviceArgs(), '-l', language];
     if (!precise) {
       // Greedy decoding (one beam): about a third faster than whisper-cli's five beams, and the scan only
       // places moments; clip captions are decoded again with the default beams.
@@ -327,7 +360,7 @@ export async function transcribeSpeech(directory: string, filename: string, mode
       const shortContext = audioContextMode() === 'auto';
       const ordered = shortContext ? [...inputs].sort((a, b) => lengthOf(a) - lengthOf(b)) : inputs;
       const groups = splitEvenly(ordered, Math.min(plan.processes, inputs.length));
-      const groupArgs = ['-m', resolve(model), '-t', String(plan.threads), '-ng', '-l', language];
+      const groupArgs = ['-m', resolve(model), '-t', String(plan.threads), ...whisperDeviceArgs(), '-l', language];
       await runPool(groups, groups.length, (group) => run(cli, [...groupArgs,
         ...(shortContext ? ['-ac', String(audioContextFor(Math.max(...group.map(lengthOf))))] : []),
         '-ml', '1', '-sow', '-oj', '-np', ...group],

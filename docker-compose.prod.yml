@@ -51,6 +51,8 @@ services:
       PORT: 4100
       LOG_LEVEL: ${LOG_LEVEL:-info}
       AUTO_PUBLISH_DISABLED: ${AUTO_PUBLISH_DISABLED:-false}
+      # Super admins need two-step sign-in (production default). Empty keeps the default.
+      REQUIRE_ADMIN_2FA: ${REQUIRE_ADMIN_2FA:-}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:?PUBLIC_APP_URL is required}
       # Public origin of the API (same domain as the app; nginx serves /api). Used for the Stripe webhook URL.
@@ -250,6 +252,33 @@ services:
       WORKER_QUEUES: publish,render,analysis,metrics
       WORKER_CONCURRENCY: ${JOB_WORKER_CONCURRENCY:-${WORKER_CONCURRENCY:-2}}
 
+  # Analysis and renders with whisper on an NVIDIA GPU (needs the NVIDIA Container Toolkit on the host):
+  #   docker compose -f docker-compose.prod.yml --profile gpu-workers up -d
+  # Takes the same queues as worker-jobs; run it instead of, or next to, CPU replicas.
+  worker-gpu:
+    extends:
+      service: worker
+    profiles: ["gpu-workers"]
+    image: clip-network-worker-gpu:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      target: inference-gpu
+      args:
+        PRISMA_SCHEMA: prisma/schema.postgresql.prisma
+    mem_limit: ${GPU_WORKER_MEM_LIMIT:-${WORKER_MEM_LIMIT:-6g}}
+    cpus: ${GPU_WORKER_CPUS:-${WORKER_CPUS:-4}}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    environment:
+      WORKER_QUEUES: publish,render,analysis,metrics
+      WORKER_CONCURRENCY: ${GPU_WORKER_CONCURRENCY:-${WORKER_CONCURRENCY:-2}}
+
   web:
     image: clip-network-web:latest
     logging: *default-logging
@@ -280,10 +309,9 @@ services:
     ports:
       - "127.0.0.1:8080:80"
     environment:
-      # Filled into the CSP connect-src by the nginx image's template step; only this variable is
-      # substituted, so nginx's own $variables are left alone.
-      STORAGE_ORIGIN: ${S3_ENDPOINT:?S3_ENDPOINT is required}
-      NGINX_ENVSUBST_FILTER: ^STORAGE_ORIGIN$$
+      # The template uses no environment variables (the page CSP comes from the web app). The filter
+      # matches none, so the template step leaves nginx's own $variables alone.
+      NGINX_ENVSUBST_FILTER: ^NGINX_TEMPLATE_NONE$$
     volumes:
       - ./nginx/nginx.prod.conf:/etc/nginx/templates/default.conf.template:ro
     healthcheck:

@@ -139,6 +139,34 @@ ENV CLIP_FINAL_CAPTION_MODEL=/opt/clip-models/base.bin
 ENV FACECAM_YUNET_MODEL=/opt/clip-models/yunet.onnx
 USER app
 
+# whisper.cpp with CUDA, for workers on a host with an NVIDIA GPU (the `worker-gpu` service). Built on Ubuntu
+# 22.04 (glibc 2.35), so the binary also runs on the Debian 12 runner (glibc 2.36).
+FROM nvidia/cuda:12.6.3-devel-ubuntu22.04 AS whisper-cuda
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates cmake curl \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+# CUDA_ARCHITECTURES: Turing (T4, RTX 20xx) through Ada (L4, RTX 40xx) and Hopper (H100). The driver stub lets
+# the linker resolve libcuda without a GPU in the build.
+RUN curl --fail --silent --show-error --location https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.8.3 \
+ | tar -xz --strip-components=1 \
+ && cmake -S . -B out -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_CUDA=ON \
+      -DCMAKE_CUDA_ARCHITECTURES="75;80;86;89;90" -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF \
+      -DCMAKE_EXE_LINKER_FLAGS="-L/usr/local/cuda/lib64/stubs" \
+ && cmake --build out --config Release --target whisper-cli --parallel 4 \
+ && mkdir -p /cuda-libs \
+ && cp -L /usr/local/cuda/lib64/libcudart.so.12 /usr/local/cuda/lib64/libcublas.so.12 /usr/local/cuda/lib64/libcublasLt.so.12 /cuda-libs/
+
+# The worker image with whisper on the GPU. The NVIDIA container runtime adds the driver (libcuda) at start.
+FROM inference AS inference-gpu
+COPY --from=whisper-cuda /build/out/bin/whisper-cli /usr/local/bin/whisper-cli
+COPY --from=whisper-cuda /cuda-libs /opt/cuda-libs
+ENV LD_LIBRARY_PATH=/opt/cuda-libs
+ENV WHISPER_GPU=1
+ENV NVIDIA_VISIBLE_DEVICES=all
+# The same GPU encodes the clips (NVENC; a failed hardware encode falls back to libx264).
+ENV CLIP_VIDEO_ENCODER=h264_nvenc
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility,video
+
 FROM runner AS api
 # The same sticker images as the worker: captions leave emoji out as renders do, and the editor shows the stickers.
 COPY --from=clip-emoji /opt/clip-emoji /opt/clip-emoji
