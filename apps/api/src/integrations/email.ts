@@ -175,6 +175,12 @@ export async function sendTransactionalEmail(params: {
   const from = process.env['EMAIL_FROM']?.trim() || 'Clip Network <noreply@clipnetwork.io>';
 
   if (!apiKey) {
+    // Production must never pretend mail went out: the key can be added later in the Control Center
+    // (it is read from the encrypted platform settings into the environment), so report the failure loudly.
+    if (process.env['NODE_ENV'] === 'production') {
+      console.error(`Email not sent (${params.kind}): no Resend API key is configured. Add one in the Control Center or RESEND_API_KEY.`);
+      return { delivered: false, mode: 'SANDBOX_LOG' };
+    }
     return { delivered: true, mode: 'SANDBOX_LOG' };
   }
 

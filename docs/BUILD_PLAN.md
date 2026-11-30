@@ -1337,6 +1337,37 @@ posted clip on the best path, and ~11 loads with 3 dead ends after a Skip.
       onboarding, clip page, creator setup panel, quick start, editor panels) still have a few mono and
       10 px uses for that work to pick up.
 
+## Launch readiness check (2026-11-30)
+
+The production stack (`docker-compose.prod.yml` + `docker-compose.e2e.yml`: Postgres, MinIO, api, worker,
+web, nginx) was rebuilt from the working tree and walked in a browser as a new customer.
+
+- [x] **Walked and working:** landing page; sign-up; replay onboarding (YouTube lookup, part picker, plan
+      hours); first clip analysed by the worker (10 min in about 4 min) and rendered; approval; clip page with
+      player, brand check and download; password reset; team invite; Social accounts, Calendar list, Clips
+      history, Livestreams, settings tabs; publishing to a sandbox account.
+- [x] **Fixed from the walk:** section downloads now prefer YouTube's direct HTTPS formats (the HLS-only
+      format timed out 42 min into a 5.5 h replay, so the first clip failed); a failed clip says why on its
+      page; a creator added from one pasted replay no longer shows automatic clipping as on, and turning it on
+      starts watching; the post list says "Use Publish" instead of "Posting shortly" for accounts outside
+      Autopilot; Social accounts no longer tells an owner to ask their admin for platform keys; the role guide
+      lists Reviewer and Editor; stale "Scan Channels" and Title Case copy.
+- [x] **Fixed from the code review:** in production a missing Resend key logs an error and reports the email
+      as not delivered (it claimed success); Cancel keeps the paid plan to the end of the paid period, as the
+      Terms say; one invoice row per payment (not two on the first); a workspace past due for over 7 days gets
+      Free clip and analysis limits; `assertPublicUrl` fails closed when DNS fails; checkout needs a verified
+      email; nginx healthcheck, Postgres memory limit, `pnpm audit` in CI. Tests: `billing-launch.test.ts`.
+- [ ] **Blocks taking money (not code):** a staging run with Stripe test keys (checkout, webhooks, portal,
+      cancel), a Resend domain, R2 and an error-monitor DSN; none has been used live yet.
+- [ ] **Blocks the posting promise:** YouTube API verification and quota increase, TikTok direct-post audit,
+      Meta app review, a paid X API tier. Until then, sell only the platforms that are approved.
+- [ ] **Legal:** lawyer-reviewed Terms, Privacy and Refund pages with the legal entity, governing law,
+      processors and retention; set `NEXT_PUBLIC_LEGAL_EMAIL`.
+- [ ] **Should fix before launch:** Stripe Tax; creator, social-account and concurrency caps are not yet
+      reduced for past-due workspaces; session token in localStorage with `'unsafe-inline'` scripts (move to
+      an httpOnly cookie or nonces); 2FA for super admins; per-user data export; media retention rules for R2;
+      uptime alerting on `/api/readyz`; worker on its own network without access to private ranges.
+
 ## Decisions waiting on the product owner
 
 - Default approval policy for new campaigns (currently MANUAL) and whether clips may belong to several

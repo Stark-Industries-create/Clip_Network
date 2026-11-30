@@ -107,8 +107,11 @@ export default function CreatorsPage() {
   /** Turns the whole automatic pipeline for one creator on or off: channel checks, clipping and auto-posting. */
   async function toggleMonitoring(creator: Creator, enabled: boolean) {
     if (!token) return;
-    setCreators((list) => list.map((c) => (c.id === creator.id ? { ...c, autoMonitorEnabled: enabled } : c)));
-    const res = await apiRequest(`/api/v1/creators/${creator.id}`, { method: 'PATCH', token, body: { autoMonitorEnabled: enabled } });
+    setCreators((list) => list.map((c) => (c.id === creator.id ? { ...c, autoMonitorEnabled: enabled, ...(enabled ? { watchNewRecordings: true } : {}) } : c)));
+    // A creator added from one pasted replay is not watched yet: turning it on starts watching from now.
+    const res = enabled && creator.watchNewRecordings === false
+      ? await apiRequest(`/api/v1/creators/${creator.id}/watch`, { method: 'POST', token, body: { enabled: true } })
+      : await apiRequest(`/api/v1/creators/${creator.id}`, { method: 'PATCH', token, body: { autoMonitorEnabled: enabled } });
     if (res.ok) {
       notify(enabled
         ? `${creator.displayName}: watching the channel and clipping new videos.`
@@ -289,12 +292,14 @@ export default function CreatorsPage() {
                     <td className="p-3.5">
                       <div className="flex items-center gap-2.5">
                         <Switch
-                          checked={c.autoMonitorEnabled}
+                          checked={c.autoMonitorEnabled && c.watchNewRecordings !== false}
                           aria-label={`Automatic clipping for ${c.displayName}`}
                           onCheckedChange={(v) => void toggleMonitoring(c, v)}
                         />
                         {!c.autoMonitorEnabled ? (
                           <span className="text-muted-foreground">Paused</span>
+                        ) : c.watchNewRecordings === false ? (
+                          <span className="text-muted-foreground">Off: pasted replays only</span>
                         ) : c.sourceAccessError ? (
                           <span className="flex items-center gap-2">
                             <span className="text-destructive" title={c.sourceAccessError}>Channel check failed</span>

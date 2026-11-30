@@ -30,6 +30,7 @@ export function PostList() {
   const [posts, setPosts] = useState<ExtendedPublishPost[]>([]);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [autopilotHours, setAutopilotHours] = useState<number | null>(null);
+  const [autoPublish, setAutoPublish] = useState(false);
   const [publishingId, setPublishingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -41,6 +42,7 @@ export function PostList() {
     if (res.ok && res.json.data) setPosts(res.json.data);
     if (automation.ok && automation.json.data) {
       setAutopilotHours(automation.json.data.autoPublishEnabled ? automation.json.data.autoApproveAfterHours : null);
+      setAutoPublish(automation.json.data.autoPublishEnabled);
     }
     setLoadState(res.ok && res.json.data ? 'ready' : 'error');
   }, [token]);
@@ -57,9 +59,12 @@ export function PostList() {
     const clip = p.clipJob;
     if (p.status !== 'AWAITING_APPROVAL' || !clip) return null;
     if (clip.executionStatus && clip.executionStatus !== 'COMPLETED') return 'The clip is still being made. It posts once it is ready.';
-    if (clip.approvalStatus === 'APPROVED') return 'Approved. Posting shortly.';
+    // Approved posts go out on their own only for accounts included in Autopilot; others wait for Publish.
+    const included = autoPublish && p.socialAccount?.autoPublishApproved === true;
+    if (clip.approvalStatus === 'APPROVED') return included ? 'Approved. Posting shortly.' : 'Approved. Use Publish to post it.';
     if (clip.approvalStatus === 'NEEDS_REVIEW') return 'Flagged for a quality issue, so it waits for you.';
     if (autopilotHours === null || !clip.updatedAt) return null;
+    if (!included) return 'Waits for you: this account is left out of Autopilot.';
     if (autopilotHours === 0) return 'Autopilot posts it within a minute or two.';
     const at = new Date(new Date(clip.updatedAt).getTime() + autopilotHours * 3_600_000);
     return `Autopilot posts it at ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} unless you publish or reject it first.`;

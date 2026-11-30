@@ -231,7 +231,12 @@ async function downloadSection(url: string, fromSec: number, toSec: number, dire
     // No --force-keyframes-at-cuts: it re-encodes the whole section (29 s of 34 s on Twitch, 95 s on YouTube).
     // A stream copy starts on the same timeline within one frame, and the render re-encodes anyway.
     '--download-sections', `*${fromSec.toFixed(2)}-${toSec.toFixed(2)}`,
-    '-f', 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b',
+    // Direct HTTPS formats first: cutting a section deep into YouTube's HLS-only formats (such as 616) makes
+    // ffmpeg walk the playlist and time out (42 min into a 5.5 h replay: over 4 min, against 33 s over HTTPS).
+    // Twitch and Kick only offer HLS, so those fall through to the original choices.
+    '-f', 'bv*[height<=1080][ext=mp4][vcodec^=avc1][protocol^=http]+ba[ext=m4a][protocol^=http]/' +
+      'bv*[height<=1080][protocol^=http]+ba[protocol^=http]/' +
+      'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b',
     '--merge-output-format', 'mp4', '-o', 'section.%(ext)s', url,
   ], { cwd: directory, timeout: 300_000, maxBuffer: 1024 * 1024 });
   // One normalization pass, as for analysis chunks, so audio and video clocks both start at zero.

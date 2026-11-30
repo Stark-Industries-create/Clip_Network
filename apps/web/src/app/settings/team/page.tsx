@@ -147,7 +147,7 @@ export default function TeamSettingsPage() {
           )}
           <div className="rounded-lg border border-border bg-card overflow-hidden">
             <div className="border-b border-border px-5 py-3.5 text-sm font-display font-semibold">
-              Workspace Members ({members.length})
+              Workspace members ({members.length})
             </div>
             <div className="divide-y divide-border">
               {members.map((m) => (
@@ -195,7 +195,7 @@ export default function TeamSettingsPage() {
           {canManage && invites.length > 0 && (
             <div className="rounded-lg border border-border bg-card overflow-hidden">
               <div className="border-b border-border px-5 py-3.5 text-sm font-display font-semibold">
-                Pending Invitations ({invites.length})
+                Pending invitations ({invites.length})
               </div>
               <div className="divide-y divide-border">
                 {invites.map((inv) => (
@@ -275,6 +275,8 @@ export default function TeamSettingsPage() {
               <div><strong className="text-foreground">Owner</strong> — Everything: billing, roles, developer settings, creators &amp; approvals.</div>
               <div><strong className="text-foreground">Admin</strong> — Change plans, invite teammates, developer settings &amp; manage creators.</div>
               <div><strong className="text-foreground">Member</strong> — Add creators, connect accounts, create clips, approve &amp; post.</div>
+              <div><strong className="text-foreground">Reviewer</strong> — Approve, reject and ask for changes to clips.</div>
+              <div><strong className="text-foreground">Editor</strong> — Fix clips in the editor and send them back for review.</div>
               <div><strong className="text-foreground">Viewer</strong> — Can see the dashboard, clips, results &amp; activity history, but not change anything.</div>
             </div>
           </div>

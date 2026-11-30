@@ -212,7 +212,7 @@ export default function DashboardPage() {
             <div className="h-56 w-full">
               {(analytics?.timeSeries ?? []).length === 0 ? (
                 <div className="h-full flex items-center justify-center text-xs text-muted-foreground border border-dashed border-border rounded">
-                  Click &ldquo;Scan Channels&rdquo; to find new uploads, make clips, post them and see their stats here.
+                  Views appear here once your clips are posted and the platforms report numbers.
                 </div>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
@@ -248,11 +248,11 @@ export default function DashboardPage() {
           </div>
 
           <div className="lg:col-span-5 rounded-lg border border-border bg-card p-5 space-y-3">
-            <h2 className="font-display text-sm font-semibold">Post Insights</h2>
+            <h2 className="font-display text-sm font-semibold">What is working</h2>
             <div className="space-y-2.5">
               {(analytics?.insights ?? []).map((ins) => (
                 <div key={ins.title} className="rounded-md border border-border bg-background/60 p-3 space-y-1">
-                  <div className="font-mono text-[10px] text-primary">{humanize(ins.category)}</div>
+                  <div className="text-[11px] text-primary">{humanize(ins.category)}</div>
                   <div className="text-xs font-semibold">{ins.title}</div>
                   <p className="text-[11px] text-muted-foreground leading-relaxed">{ins.detail}</p>
                 </div>

@@ -30,6 +30,8 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Audit production dependencies
+        run: corepack pnpm audit --prod --audit-level high
       - name: Generate Prisma client
         run: pnpm --filter @clip-network/api exec prisma generate
       # Build first: the apps import the workspace packages from their compiled dist/ output.

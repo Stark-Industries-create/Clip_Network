@@ -43,6 +43,8 @@ export interface PlanDef {
 
 export interface Creator {
   autoMonitorEnabled: boolean;
+  /** False for a creator added from one pasted replay: the channel is not watched for new broadcasts. */
+  watchNewRecordings?: boolean;
   id: string;
   handle: string;
   displayName: string;
@@ -164,7 +166,7 @@ export interface PublishPost {
   scheduledFor?: string | null;
   publishedAt?: string | null;
   clipJob?: { title: string; executionStatus?: string; approvalStatus?: string; updatedAt?: string; creator?: { displayName: string } };
-  socialAccount?: { accountHandle: string; accountName: string };
+  socialAccount?: { accountHandle: string; accountName: string; autoPublishApproved?: boolean };
 }
 
 export interface ApiKeyItem {

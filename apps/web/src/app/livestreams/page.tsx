@@ -130,7 +130,7 @@ export default function LivestreamsPage() {
                     <span>{r.creator.displayName}</span>
                     <span>· {humanize(r.creator.platform)}</span>
                     <span>· {new Date(r.publishedAt).toLocaleDateString()}</span>
-                    {r.transcript && <span>· {r.transcript.source === 'CAPTIONS' ? 'Platform captions' : 'Our transcript'}</span>}
+                    {r.transcript && <span>· {r.transcript.source === 'CAPTIONS' ? 'Platform captions' : 'Transcribed by us'}</span>}
                   </div>
                   {status.detail && <p className="text-xs text-muted-foreground">{status.detail}</p>}
                   <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
@@ -183,7 +183,9 @@ export default function LivestreamsPage() {
           </div>
           {section('Live now', groups.live, 'None of your creators is live right now.')}
           {section('Being turned into clips', groups.working, 'Nothing is being processed.')}
-          {section('Recent recordings', groups.recent, 'No recordings yet. Add a creator to start watching their channel.')}
+          {section('Recent recordings', groups.recent, groups.working.length
+            ? 'Finished recordings show here once their clips are made.'
+            : 'No recordings yet. Add a creator to start watching their channel.')}
         </div>
       )}
     </AppShell>

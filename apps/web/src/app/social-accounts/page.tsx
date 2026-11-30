@@ -346,7 +346,7 @@ export default function SocialAccountsPage() {
                         <Link href="/admin/integrations">Add {label} keys in Integrations</Link>
                       </Button>
                     ) : (
-                      <p className="mt-auto text-xs text-muted-foreground">Not set up yet. Ask your workspace admin.</p>
+                      <p className="mt-auto text-xs text-muted-foreground">Coming soon. Contact support if you need {label} now.</p>
                     )
                   ) : (
                     <Button size="sm" variant={linked ? 'outline' : 'default'} className="mt-auto" disabled={directBusy || available === null}

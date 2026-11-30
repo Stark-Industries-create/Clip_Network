@@ -36,12 +36,12 @@ import {
   verifyWebhookSignature,
 } from './auth.js';
 import {
-  cancelStripeSubscriptionIfActive,
   constructVerifiedStripeEvent,
   createStripeBillingPortalSession,
   createStripeCheckoutSession,
   isStripeLiveConfigured,
   resolvePlanTierFromPriceId,
+  scheduleStripeSubscriptionCancellation,
 } from './integrations/stripe.js';
 import { isLiveEmailConfigured, sendTransactionalEmail } from './integrations/email.js';
 import { publishClipPost } from './engines/distribution/publish-clip.js';
@@ -907,6 +907,14 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
 
     if (hasLiveStripe && targetPlan.id !== 'FREE') {
+      // Receipts and payment notices go to this address, so it must be confirmed before anyone pays.
+      if (!ctx.emailVerified) {
+        return reply.status(403).send({
+          success: false,
+          errorCode: 'EMAIL_NOT_VERIFIED',
+          error: 'Verify your email address before upgrading. Check your inbox for the verification link.',
+        });
+      }
       const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
       if (!workspace) {
         return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
@@ -1061,33 +1069,23 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       const planTier = (session.metadata?.['planTier'] as PlanTier | undefined) ?? 'STARTER';
       if (workspaceId && SAAS_PLANS[planTier]) {
         const planDef = SAAS_PLANS[planTier];
-        await prisma.$transaction([
-          prisma.workspace.update({
-            where: { id: workspaceId },
-            data: {
-              planTier: planDef.id,
-              monthlyClipLimit: planDef.monthlyClipLimit,
-              subscriptionStatus: 'ACTIVE',
-              billingProviderMode: 'STRIPE_LIVE',
-              ...(typeof session.customer === 'string'
-                ? { stripeCustomerId: session.customer }
-                : {}),
-              ...(typeof session.subscription === 'string'
-                ? { stripeSubscriptionId: session.subscription }
-                : {}),
-            },
-          }),
-          prisma.subscriptionInvoice.create({
-            data: {
-              workspaceId,
-              externalEventId: event.id,
-              planTier: planDef.id,
-              amountCents: session.amount_total ?? planDef.priceMonthlyUsd * 100,
-              status: 'PAID',
-              providerMode: 'STRIPE_LIVE',
-            },
-          }),
-        ]);
+        // The payment itself is recorded once, from invoice.paid (which Stripe also sends for the first
+        // invoice). This update sets the same values on a redelivery, so it is safe to repeat.
+        await prisma.workspace.update({
+          where: { id: workspaceId },
+          data: {
+            planTier: planDef.id,
+            monthlyClipLimit: planDef.monthlyClipLimit,
+            subscriptionStatus: 'ACTIVE',
+            billingProviderMode: 'STRIPE_LIVE',
+            ...(typeof session.customer === 'string'
+              ? { stripeCustomerId: session.customer }
+              : {}),
+            ...(typeof session.subscription === 'string'
+              ? { stripeSubscriptionId: session.subscription }
+              : {}),
+          },
+        });
       }
     } else if (event.type === 'customer.subscription.updated') {
       const sub = event.data.object;
@@ -1319,10 +1317,19 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     if (!ctx) return;
     const currentWs = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
     if (currentWs?.stripeSubscriptionId) {
+      // Stripe plans end with the paid period, as the Terms say: the plan stays until Stripe's
+      // customer.subscription.deleted webhook moves the workspace to Free.
+      let scheduled: Awaited<ReturnType<typeof scheduleStripeSubscriptionCancellation>>;
       try {
-        await cancelStripeSubscriptionIfActive(currentWs.stripeSubscriptionId);
+        scheduled = await scheduleStripeSubscriptionCancellation(currentWs.stripeSubscriptionId);
       } catch {
         return reply.status(502).send({ success: false, error: 'We could not confirm the cancellation. Please try again.' });
+      }
+      if (!scheduled.alreadyEnded) {
+        const accessEndsAt = scheduled.periodEnd?.toISOString() ?? null;
+        await logAudit('SUBSCRIPTION_CANCELLED', 'Workspace', ctx.workspaceId,
+          { cancelAtPeriodEnd: true, accessEndsAt }, ctx.workspaceId, ctx.userId);
+        return { success: true, data: { ...currentWs, cancelAtPeriodEnd: true, accessEndsAt } };
       }
     }
     const freePlan = SAAS_PLANS.FREE;
@@ -1336,7 +1343,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       },
     });
     await logAudit('SUBSCRIPTION_CANCELLED', 'Workspace', ctx.workspaceId, {}, ctx.workspaceId, ctx.userId);
-    return { success: true, data: updated };
+    return { success: true, data: { ...updated, cancelAtPeriodEnd: false, accessEndsAt: null } };
   });
 
   // ============================================================================

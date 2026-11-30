@@ -455,7 +455,7 @@ export default function LandingPage() {
                   value: 'Make sure sponsor talking points are covered and banned words and logos are kept out before clips post.',
                 },
                 {
-                  role: 'Social Media Teams',
+                  role: 'Social media teams',
                   value: 'Keep final sign-off in one approval queue, with no double posts and a full history of who approved what.',
                 },
               ].map((u) => (
@@ -584,7 +584,7 @@ export default function LandingPage() {
             </p>
             <Button size="lg" className="h-11 px-7 font-medium" asChild>
               <Link href="/register">
-                Create Your Free Workspace <ArrowRight className="ml-2 h-4 w-4" />
+                Create your free workspace <ArrowRight className="ml-2 h-4 w-4" />
               </Link>
             </Button>
           </div>

@@ -239,7 +239,7 @@ export async function buildAnalytics(prisma: PrismaClient, workspaceId: string, 
   }
   if (!insights.length) {
     insights.push({
-      category: 'ONBOARDING',
+      category: 'GETTING_STARTED',
       title: posts.length ? 'No platform numbers yet' : 'Post your first clip to see how it performs',
       detail: posts.length
         ? 'Views and likes appear here once posts on connected accounts have been up for a day.'

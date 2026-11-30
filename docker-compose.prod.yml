@@ -12,6 +12,7 @@ services:
     image: postgres:16.16-alpine
     restart: unless-stopped
     logging: *default-logging
+    mem_limit: ${POSTGRES_MEM_LIMIT:-2g}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-clipnetwork}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
@@ -242,6 +243,12 @@ services:
       NGINX_ENVSUBST_FILTER: ^STORAGE_ORIGIN$$
     volumes:
       - ./nginx/nginx.prod.conf:/etc/nginx/templates/default.conf.template:ro
+    healthcheck:
+      # Through nginx to the API's readiness check, so a dead proxy or a broken upstream both show.
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/api/readyz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     depends_on:
       web:
         condition: service_healthy

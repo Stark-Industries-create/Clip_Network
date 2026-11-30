@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assertSafeExternalUrl, hashPassword, isPrivateAddress, verifyPasswordAsync } from '../auth.js';
+import { assertPublicUrl, assertSafeExternalUrl, hashPassword, isPrivateAddress, verifyPasswordAsync } from '../auth.js';
 import { createPresignedS3Url, getS3StorageConfig, publicMediaUrl } from '../integrations/storage.js';
 
 describe('Cloudflare R2 storage', () => {
@@ -47,6 +47,14 @@ describe('Security hardening helpers', () => {
       expect(assertSafeExternalUrl(url).safe, url).toBe(false);
     }
     expect(assertSafeExternalUrl('https://www.youtube.com/@NASA').safe).toBe(true);
+  });
+
+  it('fails closed when a link host cannot be resolved, and refuses names that resolve to private addresses', async () => {
+    const unresolvable = async () => { throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }); };
+    expect((await assertPublicUrl('https://www.youtube.com/@NASA', unresolvable)).safe).toBe(false);
+    expect((await assertPublicUrl('https://www.youtube.com/@NASA', async () => [])).safe).toBe(false);
+    expect((await assertPublicUrl('https://rebind.example.com/', async () => [{ address: '10.0.0.5' }])).safe).toBe(false);
+    expect((await assertPublicUrl('https://www.youtube.com/@NASA', async () => [{ address: '142.250.72.14' }])).safe).toBe(true);
   });
 
   it('verifies passwords asynchronously and rejects unknown accounts after doing the same work', async () => {

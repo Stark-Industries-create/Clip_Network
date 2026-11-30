@@ -20,6 +20,8 @@ import { PostEditor } from '@/components/publishing/PostEditor';
 import { HIGHLIGHT_CATEGORY_LABELS, SCORE_DIMENSION_LABELS, SCORE_DIMENSIONS } from '@/lib/scoring';
 
 interface ClipDetail extends ClipJob {
+  /** Why the clip could not be made, when it failed. */
+  errorMessage?: string | null;
   assScript: string;
   transcript: string;
   automationSourceKey?: string | null;
@@ -210,6 +212,12 @@ export default function ClipReviewStudioPage() {
       {clip?.archivedAt && (
         <p role="status" className="mb-4 rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
           This clip is archived. Bring it back to review or change it.
+        </p>
+      )}
+      {clip && (clip.executionStatus === 'FAILED' || clip.executionStatus === 'TIMED_OUT') && (
+        <p role="alert" className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
+          This clip could not be made{clip.errorMessage ? `: ${clip.errorMessage}` : '.'}
+          {clip.automationSourceKey ? ' Use Retry to try again.' : ''}
         </p>
       )}
       {!clip ? !loadError && (

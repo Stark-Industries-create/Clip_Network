@@ -6,6 +6,7 @@ import { reconcileSubmittedPosts } from './engines/distribution/publish-clip.js'
 
 import { assertProductionConfig } from './production-config.js';
 import { loadPlatformSettings } from './platform-settings.js';
+import { isLiveEmailConfigured } from './integrations/email.js';
 import { installProcessErrorHandlers } from './services/error-monitor.js';
 
 assertProductionConfig('api');
@@ -20,6 +21,13 @@ let stopMonitoring: (() => Promise<void>) | undefined;
 
 prisma.$connect()
   .then(() => loadPlatformSettings(prisma))
+  .then(() => {
+    // The Resend key may be stored (encrypted) in the Control Center instead of the environment, so a
+    // missing key is a loud warning rather than a startup failure; sends report delivered: false meanwhile.
+    if (process.env['NODE_ENV'] === 'production' && !isLiveEmailConfigured()) {
+      console.warn('No Resend API key is configured (environment or Control Center): verification, reset and billing emails will NOT be sent.');
+    }
+  })
   .then(() => app.listen({ port, host }))
   .then(() => {
     console.log(`@clip-network/api listening on http://${host}:${port}`);

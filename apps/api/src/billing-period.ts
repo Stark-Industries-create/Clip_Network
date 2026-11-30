@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient, Workspace } from '@prisma/client';
+import { SAAS_PLANS } from '@clip-network/shared';
 
 /**
  * Returns the UTC start of the current calendar month (YYYY-MM-01T00:00:00.000Z).
@@ -13,14 +14,65 @@ export function isBillingPeriodExpired(periodResetAt: Date, now = new Date()): b
   return periodResetAt.getTime() < currentMonthStart.getTime();
 }
 
+/** How long a workspace keeps its paid limits after a payment first fails. */
+export const PAST_DUE_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * When the current run of failed payments started: the first FAILED invoice after the latest PAID one.
+ * Null when no failed payment is on record (for example PAST_DUE set by hand or by a subscription update).
+ */
+export async function findPastDueSince(prisma: PrismaClient, workspaceId: string): Promise<Date | null> {
+  const lastPaid = await prisma.subscriptionInvoice.findFirst({
+    where: { workspaceId, status: 'PAID' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true },
+  });
+  const firstFailed = await prisma.subscriptionInvoice.findFirst({
+    where: { workspaceId, status: 'FAILED', ...(lastPaid ? { createdAt: { gt: lastPaid.createdAt } } : {}) },
+    orderBy: { createdAt: 'asc' }, select: { createdAt: true },
+  });
+  return firstFailed?.createdAt ?? null;
+}
+
+/**
+ * The limits a workspace may actually use. A CANCELLED workspace, and one PAST_DUE for longer than the
+ * grace period, is held to the Free plan; the stored plan is untouched so a recovered payment restores it.
+ * PAST_DUE with no failed payment on record keeps its paid limits (there is nothing to measure grace from).
+ */
+export function applyBillingStanding<W extends Pick<Workspace, 'planTier' | 'subscriptionStatus' | 'monthlyClipLimit'>>(
+  workspace: W,
+  pastDueSince: Date | null,
+  now = new Date(),
+): W {
+  const lapsed = workspace.subscriptionStatus === 'CANCELLED' ||
+    (workspace.subscriptionStatus === 'PAST_DUE' && pastDueSince !== null &&
+      now.getTime() - pastDueSince.getTime() > PAST_DUE_GRACE_MS);
+  if (!lapsed || workspace.planTier === SAAS_PLANS.FREE.id) return workspace;
+  return {
+    ...workspace,
+    planTier: SAAS_PLANS.FREE.id,
+    monthlyClipLimit: Math.min(workspace.monthlyClipLimit, SAAS_PLANS.FREE.monthlyClipLimit),
+  };
+}
+
 /**
  * Ensures workspace.clipsUsedThisPeriod reflects the current UTC billing month.
  * Atomically resets usage to 0 and advances periodResetAt when a new UTC month starts.
+ * The returned workspace carries the limits it may use now (see applyBillingStanding).
  */
 export async function ensureCurrentBillingPeriod(
   prisma: PrismaClient,
   workspaceId: string,
   now = new Date(),
+): Promise<Workspace | null> {
+  const workspace = await loadCurrentBillingPeriod(prisma, workspaceId, now);
+  if (!workspace || workspace.subscriptionStatus === 'ACTIVE') return workspace;
+  const pastDueSince = workspace.subscriptionStatus === 'PAST_DUE' ? await findPastDueSince(prisma, workspaceId) : null;
+  return applyBillingStanding(workspace, pastDueSince, now);
+}
+
+async function loadCurrentBillingPeriod(
+  prisma: PrismaClient,
+  workspaceId: string,
+  now: Date,
 ): Promise<Workspace | null> {
   const workspace = await prisma.workspace.findUnique({ where: { id: workspaceId } });
   if (!workspace) return null;

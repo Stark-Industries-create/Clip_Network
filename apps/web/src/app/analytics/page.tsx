@@ -189,7 +189,7 @@ export default function AnalyticsPage() {
       actions={
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" onClick={scanChannels} disabled={busy}>
-            <Radio className="mr-1.5 h-3.5 w-3.5 text-primary" /> Scan Channels
+            <Radio className="mr-1.5 h-3.5 w-3.5 text-primary" /> Check channels now
           </Button>
           <Button size="sm" onClick={syncMetrics} disabled={busy}>
             <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} /> Update numbers

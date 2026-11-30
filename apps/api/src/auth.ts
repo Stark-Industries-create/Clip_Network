@@ -384,20 +384,23 @@ export function isPrivateAddress(address: string): boolean {
  * Like assertSafeExternalUrl, and also resolves the host: a public name that points at a private
  * address (DNS rebinding, internal records) is refused. Use before any server-side fetch of a user URL.
  */
-export async function assertPublicUrl(rawUrl: string): Promise<{ safe: boolean; reason?: string }> {
+export async function assertPublicUrl(
+  rawUrl: string,
+  resolve: (host: string) => Promise<{ address: string }[]> = (host) => lookup(host, { all: true, verbatim: true }),
+): Promise<{ safe: boolean; reason?: string }> {
   const basic = assertSafeExternalUrl(rawUrl);
   if (!basic.safe) return basic;
   const host = new URL(rawUrl).hostname.replace(/^\[|\]$/g, '');
   if (isIP(host)) return basic;
   try {
-    const addresses = await lookup(host, { all: true, verbatim: true });
+    const addresses = await resolve(host);
     if (!addresses.length || addresses.some(({ address }) => isPrivateAddress(address))) {
       return { safe: false, reason: 'That link can\'t be used. Paste the public channel link.' };
     }
   } catch {
-    // A name that does not resolve cannot be fetched either. Resolution at check time never stops DNS
-    // rebinding on its own, so a later server-side fetch must still pin or re-check the address.
-    return basic;
+    // Fail closed: a name we cannot resolve now cannot be shown to be public. Resolution at check time
+    // never stops DNS rebinding on its own, so a later server-side fetch must still pin or re-check the address.
+    return { safe: false, reason: 'We couldn\'t reach that link. Check it and try again.' };
   }
   return basic;
 }

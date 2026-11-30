@@ -175,6 +175,26 @@ export async function cancelStripeSubscriptionIfActive(subscriptionId: string | 
   await stripe.subscriptions.cancel(subscriptionId);
 }
 
+/**
+ * Cancels at the end of the paid period (what the Terms promise): the plan stays until Stripe sends
+ * customer.subscription.deleted. Returns when access ends, or null if Stripe did not say.
+ */
+export async function scheduleStripeSubscriptionCancellation(
+  subscriptionId: string | null | undefined,
+): Promise<{ periodEnd: Date | null; alreadyEnded: boolean }> {
+  const stripe = getStripeClient();
+  if (!stripe || !subscriptionId) throw new Error('Stripe cancellation is unavailable');
+  const current = await stripe.subscriptions.retrieve(subscriptionId);
+  if (current.status === 'canceled' || current.status === 'incomplete_expired') {
+    return { periodEnd: null, alreadyEnded: true };
+  }
+  const updated = current.cancel_at_period_end
+    ? current
+    : await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
+  const endSec = updated.cancel_at ?? updated.items?.data?.[0]?.current_period_end ?? null;
+  return { periodEnd: endSec ? new Date(endSec * 1000) : null, alreadyEnded: false };
+}
+
 export function constructVerifiedStripeEvent(
   rawBody: string | Buffer,
   stripeSignature: string | undefined,

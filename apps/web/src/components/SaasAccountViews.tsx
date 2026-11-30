@@ -106,6 +106,13 @@ export function BillingView({
         setBusy(false);
         return;
       }
+      if (res.json.errorCode === 'EMAIL_NOT_VERIFIED') {
+        onError(typeof res.json.error === 'string'
+          ? res.json.error
+          : 'Verify your email address before upgrading.');
+        setBusy(false);
+        return;
+      }
       onError(typeof res.json.error === 'string' && res.ok === false
         ? res.json.error
         : 'Plan changes are not available yet. Contact support and we will help you upgrade.');
@@ -130,13 +137,21 @@ export function BillingView({
   }
 
   async function cancelSubscription() {
-    if (!window.confirm('Cancel your subscription? The workspace returns to the Free plan.')) return;
+    if (!window.confirm('Cancel your subscription? Your plan stays active until the end of the period you paid for, then the workspace moves to the Free plan.')) return;
     setBusy(true);
-    const res = await apiRequest('/api/v1/billing/cancel', { method: 'POST', token });
+    const res = await apiRequest<{ cancelAtPeriodEnd?: boolean; accessEndsAt?: string | null }>(
+      '/api/v1/billing/cancel', { method: 'POST', token });
     setBusy(false);
     if (res.ok) {
       await onWorkspaceUpdated();
-      onNotify("Subscription cancelled. You're now on the Free plan.");
+      const endsAt = res.json.data?.accessEndsAt ? new Date(res.json.data.accessEndsAt) : null;
+      if (res.json.data?.cancelAtPeriodEnd) {
+        onNotify(endsAt
+          ? `Subscription cancelled. Your plan stays active until ${endsAt.toLocaleDateString(undefined, { dateStyle: 'long' })}.`
+          : 'Subscription cancelled. Your plan stays active until the end of the period you paid for.');
+      } else {
+        onNotify("Subscription cancelled. You're now on the Free plan.");
+      }
     } else {
       onError(typeof res.json.error === 'string' ? res.json.error : 'Could not cancel the subscription.');
     }
