@@ -21,19 +21,9 @@ export default function PricingPage() {
       return;
     }
     if (workspace?.planTier === plan.id) return;
+    // Checkout opens on the billing page, over the page, with the plan chosen here.
     setBusyPlan(plan.id);
-    const res = await apiRequest('/api/v1/billing/checkout', {
-      method: 'POST',
-      token,
-      body: { planTier: plan.id },
-    });
-    setBusyPlan(null);
-    if (res.ok) {
-      notify(`Checkout started for ${plan.name}. Finish paying in Billing.`, 'success');
-      router.push('/settings/billing');
-    } else {
-      notify('Unable to start checkout. Please try again in Billing.', 'error');
-    }
+    router.push(`/settings/billing?upgrade=${plan.id}`);
   }
 
   return (
@@ -170,7 +160,7 @@ export default function PricingPage() {
           <div className="space-y-1">
             <div className="font-medium text-foreground">How billing works</div>
             <p>
-              Monthly billing, paid securely through Stripe. Your plan changes only after Stripe
+              Monthly billing through Paddle, our reseller, which also handles sales tax and VAT. Your plan changes only after Paddle
               confirms the payment, and you can cancel any time from Billing.
             </p>
           </div>

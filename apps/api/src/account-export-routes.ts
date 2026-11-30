@@ -57,7 +57,7 @@ export async function buildAccountExport(prisma: PrismaClient, userId: string, n
       prisma.workspace.findUnique({
         where: { id: workspaceId },
         select: {
-          id: true, name: true, slug: true, planTier: true, subscriptionStatus: true, billingProviderMode: true, stripeCustomerId: true,
+          id: true, name: true, slug: true, planTier: true, subscriptionStatus: true, billingProviderMode: true, billingCustomerId: true,
           monthlyClipLimit: true, clipsUsedThisPeriod: true, analysisSecondsUsed: true, autoPublishEnabled: true, autoApproveAfterHours: true,
           periodResetAt: true, deletionScheduledAt: true, primaryPlatform: true, defaultEditingStyleId: true, createdAt: true, updatedAt: true,
         },

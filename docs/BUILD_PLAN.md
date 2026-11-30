@@ -1408,6 +1408,33 @@ web, nginx) was rebuilt from the working tree and walked in a browser as a new c
 - [ ] **Still open:** a GPU host to run `worker-gpu` on (the CUDA build is about 25 minutes); Twitch and Kick
       sections still come through yt-dlp.
 
+## Paddle billing and cost per clip (2026-11-30)
+
+- [x] **Paddle replaces Stripe.** Paddle is the merchant of record: it charges the card, collects and files sales
+      tax and VAT, and sends receipts, so Stripe Tax and its setting are gone. `integrations/paddle.ts` calls the
+      Paddle API with fetch (the `stripe` package is removed); `services/paddle-billing.ts` handles the webhooks
+      (signature checked, at most 5 minutes old, each event once, only the current subscription changes a plan).
+      Checkout opens over the billing page with Paddle.js; a workspace that already pays changes plan on its
+      subscription, charged pro rata, instead of opening a second checkout. Customer portal, cancel at period
+      end, immediate cancel on workspace deletion, past-due grace from `transaction.payment_failed`. Admin >
+      Integrations creates the plan prices and the webhook. Workspace columns renamed to `billingCustomerId` /
+      `billingSubscriptionId` (`20261218000000_paddle_billing`). Tests: `billing-launch.test.ts` with signed
+      Paddle events against a fake Paddle API.
+- [ ] **Paddle, not done:** a sandbox run with real Paddle keys (checkout with a test card, webhooks, portal,
+      plan change, cancel); setting the default payment link and passing Paddle's domain review. Paddle's fee
+      (about 5% + $0.50 a sale) is higher than Stripe's 2.9% + $0.30 plus 0.5% for Stripe Tax, but it includes
+      tax registration and filing in every country.
+- [x] **Render cost.** The filter graph, not the encoder, is the cost (x264 veryfast and superfast: the same
+      22 s). Cropping in the recording's pixels before scaling (cover and speaker close-up) and 30 fps right after
+      the cut: a 35 s clip from a 60 fps Twitch recording went from 150 to 94 CPU seconds, render step 21.8 s to
+      13.9 s, the same picture (SSIM 0.9987, 921 of 1047 frames identical).
+- [x] **Measured cost (8-core worker, CPU only):** caption-less Twitch analysis 356 CPU-s for 21 minutes (about
+      17 CPU-minutes per recorded hour); YouTube with captions 455 CPU-s for 33 minutes, 72 s of it the refine step;
+      a render about 100 CPU-s. Compute per clip is well under a cent; per paying customer, the payment fee is
+      the largest cost line.
+- [ ] **Still slowest:** the refine step on the CPU (59-85 s of a YouTube analysis; the GPU worker runs whisper
+      4x faster).
+
 ## Decisions waiting on the product owner
 
 - Default approval policy for new campaigns (currently MANUAL) and whether clips may belong to several

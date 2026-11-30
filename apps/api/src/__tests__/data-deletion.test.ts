@@ -120,7 +120,7 @@ describe('Workspace and account deletion', () => {
   it('deletes a workspace for good: subscription, sign-ins, stored files, then its rows', async () => {
     const owner = await register('purge@delete.test', 'Purge Studio');
     const other = await register('neighbour@delete.test', 'Neighbour Studio');
-    await prisma.workspace.update({ where: { id: owner.workspaceId }, data: { stripeSubscriptionId: 'sub_123' } });
+    await prisma.workspace.update({ where: { id: owner.workspaceId }, data: { billingSubscriptionId: 'sub_123' } });
     await prisma.socialAccount.create({ data: {
       workspaceId: owner.workspaceId, platform: 'YOUTUBE_SHORTS', accountName: 'Purge', accountHandle: '@purge', integrationMode: 'LIVE_OAUTH',
       encryptedToken: encodeDirectCredential({ provider: 'youtube', id: 'channel', accessToken: 'access', refreshToken: 'refresh' }),
@@ -153,12 +153,12 @@ describe('Workspace and account deletion', () => {
 
   it('retries later instead of deleting when the subscription cannot be cancelled', async () => {
     const owner = await register('billing@delete.test', 'Billing Studio');
-    await prisma.workspace.update({ where: { id: owner.workspaceId }, data: { stripeSubscriptionId: 'sub_999' } });
+    await prisma.workspace.update({ where: { id: owner.workspaceId }, data: { billingSubscriptionId: 'sub_999' } });
     await app.inject({ method: 'POST', url: '/api/v1/workspace/deletion', headers: owner.headers, payload: { confirmName: 'Billing Studio' } });
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const result = await runDeletionPass(prisma, {
       storage, logAudit: async () => undefined, fetcher: fakeStorage([]).fetcher,
-      cancelSubscription: async () => { throw new Error('Stripe is down'); },
+      cancelSubscription: async () => { throw new Error('Paddle is down'); },
     }, new Date(Date.now() + 15 * DAY));
     error.mockRestore();
     expect(result.failed).toBe(1);

@@ -12,11 +12,12 @@ const configured = {
   S3_SECRET_ACCESS_KEY: 'fixture',
   RESEND_API_KEY: 'fixture',
   EMAIL_FROM: 'test@example.test',
-  STRIPE_SECRET_KEY: 'sk_live_fixture',
-  STRIPE_WEBHOOK_SECRET: 'whsec_fixture',
-  STRIPE_PRICE_STARTER: 'price_starter',
-  STRIPE_PRICE_PRO: 'price_pro',
-  STRIPE_PRICE_ENTERPRISE: 'price_enterprise',
+  PADDLE_API_KEY: 'pdl_live_apikey_fixture0123456789',
+  PADDLE_CLIENT_TOKEN: 'live_fixture0123456789',
+  PADDLE_WEBHOOK_SECRET: 'pdl_ntfset_fixture',
+  PADDLE_PRICE_STARTER: 'pri_starter',
+  PADDLE_PRICE_PRO: 'pri_pro',
+  PADDLE_PRICE_ENTERPRISE: 'pri_enterprise',
   POSTIZ_API_KEY: 'fixture',
 };
 
@@ -25,18 +26,20 @@ describe('Production startup configuration', () => {
     expect(() => assertProductionConfig('api', configured)).not.toThrow();
     expect(() => assertProductionConfig('worker', configured)).not.toThrow();
     expect(() => assertProductionConfig('api', { ...configured, RESEND_API_KEY: '' })).toThrow(/RESEND_API_KEY/);
-    // Stripe, social logins and email may come from the Control Center instead of the environment.
-    const adminManaged = { ...configured, POSTIZ_API_KEY: '', RESEND_API_KEY: '', EMAIL_FROM: '', STRIPE_SECRET_KEY: '',
-      STRIPE_WEBHOOK_SECRET: '', STRIPE_PRICE_STARTER: '', STRIPE_PRICE_PRO: '', STRIPE_PRICE_ENTERPRISE: '' };
+    // Paddle, social logins and email may come from the Control Center instead of the environment.
+    const adminManaged = { ...configured, POSTIZ_API_KEY: '', RESEND_API_KEY: '', EMAIL_FROM: '', PADDLE_API_KEY: '', PADDLE_CLIENT_TOKEN: '',
+      PADDLE_WEBHOOK_SECRET: '', PADDLE_PRICE_STARTER: '', PADDLE_PRICE_PRO: '', PADDLE_PRICE_ENTERPRISE: '' };
     expect(() => assertProductionConfig('api', adminManaged)).not.toThrow();
     expect(() => assertProductionConfig('worker', adminManaged)).not.toThrow();
     expect(() => assertProductionConfig('api', { NODE_ENV: 'development' })).not.toThrow();
   });
 
   it('rejects malformed billing keys and half-configured social logins in production', () => {
-    expect(() => assertProductionConfig('api', { ...configured, STRIPE_SECRET_KEY: 'pk_live_fixture' }))
-      .toThrow(/STRIPE_SECRET_KEY/);
-    expect(() => assertProductionConfig('api', { ...configured, STRIPE_SECRET_KEY: 'sk_test_fixture' })).not.toThrow();
+    expect(() => assertProductionConfig('api', { ...configured, PADDLE_API_KEY: 'sk_live_fixture' }))
+      .toThrow(/PADDLE_API_KEY/);
+    expect(() => assertProductionConfig('api', { ...configured, PADDLE_CLIENT_TOKEN: 'pdl_live_apikey_x' })).toThrow(/PADDLE_CLIENT_TOKEN/);
+    expect(() => assertProductionConfig('api', { ...configured, PADDLE_PRICE_PRO: 'price_pro' })).toThrow(/PADDLE_PRICE_PRO/);
+    expect(() => assertProductionConfig('api', { ...configured, PADDLE_API_KEY: 'pdl_sdbx_apikey_fixture0123456789' })).not.toThrow();
     expect(() => assertProductionConfig('worker', { ...configured, X_CLIENT_ID: 'fixture' })).toThrow(/X_CLIENT_SECRET/);
     expect(() => assertProductionConfig('worker', {
       ...configured, POSTIZ_API_KEY: '', INSTAGRAM_CLIENT_ID: 'fixture', INSTAGRAM_CLIENT_SECRET: 'fixture',

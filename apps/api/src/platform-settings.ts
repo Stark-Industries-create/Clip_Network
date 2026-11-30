@@ -16,15 +16,17 @@ const oauth = (prefix: string, idLabel = 'Client ID', secretLabel = 'Client secr
 
 export const SETTING_GROUPS: SettingGroup[] = [
   {
-    id: 'stripe', title: 'Stripe payments',
-    description: 'Paste your secret key. Plan prices are created in Stripe automatically; then create the webhook with one click.',
-    docsUrl: 'https://dashboard.stripe.com/apikeys',
+    id: 'paddle', title: 'Paddle payments',
+    description: 'Paddle is the merchant of record: it charges customers and handles sales tax and VAT. Paste an API key and a client-side token (Developer tools > Authentication). Plan prices are created in Paddle automatically; then create the webhook with one click. In Checkout settings, set the default payment link to this app\'s /settings/billing page.',
+    docsUrl: 'https://vendors.paddle.com/authentication-v2',
     fields: [
-      { key: 'STRIPE_SECRET_KEY', label: 'Secret key', secret: true, pattern: /^(sk|rk)_(live|test)_\w{10,}$/, hint: 'sk_live_… or sk_test_…' },
-      { key: 'STRIPE_WEBHOOK_SECRET', label: 'Webhook signing secret', secret: true, pattern: /^whsec_\w{10,}$/, hint: 'whsec_…' },
-      { key: 'STRIPE_PRICE_STARTER', label: 'Starter price ID (optional)', secret: false, pattern: /^price_\w+$/ },
-      { key: 'STRIPE_PRICE_PRO', label: 'Pro price ID (optional)', secret: false, pattern: /^price_\w+$/ },
-      { key: 'STRIPE_PRICE_ENTERPRISE', label: 'Enterprise price ID (optional)', secret: false, pattern: /^price_\w+$/ },
+      { key: 'PADDLE_API_KEY', label: 'API key', secret: true, pattern: /^(pdl_(live|sdbx)_apikey_[\w-]{10,}|[a-f0-9]{40,64})$/i, hint: 'pdl_live_apikey_… or pdl_sdbx_apikey_…' },
+      { key: 'PADDLE_CLIENT_TOKEN', label: 'Client-side token', secret: false, pattern: /^(live|test)_\w{10,}$/, hint: 'live_… or test_…' },
+      { key: 'PADDLE_WEBHOOK_SECRET', label: 'Webhook secret key', secret: true, pattern: /^\S{10,200}$/, hint: 'pdl_ntfset_… (set by Create webhook)' },
+      { key: 'PADDLE_ENVIRONMENT', label: 'Environment (optional, read from the API key)', secret: false, pattern: /^(sandbox|production)$/, hint: 'sandbox or production' },
+      { key: 'PADDLE_PRICE_STARTER', label: 'Starter price ID (optional)', secret: false, pattern: /^pri_\w+$/ },
+      { key: 'PADDLE_PRICE_PRO', label: 'Pro price ID (optional)', secret: false, pattern: /^pri_\w+$/ },
+      { key: 'PADDLE_PRICE_ENTERPRISE', label: 'Enterprise price ID (optional)', secret: false, pattern: /^pri_\w+$/ },
     ],
   },
   {

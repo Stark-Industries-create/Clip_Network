@@ -177,11 +177,23 @@ to deploy until `S3_ENDPOINT` points at R2, so the app never starts against an e
    `docker volume rm <project>_minio_data` (and `<project>_redis_data` if present).
 
 ## Environment Cutover Steps
-1. `setup-vps.sh` writes `.env.production` from `deploy/env.production.example`. Add production secrets there or in Control Center > Integrations. Use a Stripe live secret key, the signing secret for the live webhook endpoint, and live price IDs for all paid plans. To charge sales tax, enable Stripe Tax in the Stripe dashboard, then set `STRIPE_AUTOMATIC_TAX=true` (default off): checkout then calculates tax and collects the billing address and tax ID. Configure Resend with a verified sender and at least one publishing provider: production OAuth credentials for a direct social provider, or `POSTIZ_API_KEY` with connected destinations.
+1. `setup-vps.sh` writes `.env.production` from `deploy/env.production.example`. Add production secrets there or in Control Center > Integrations. For payments, follow "Paddle billing" below. Paddle is the merchant of record, so it calculates, collects and files sales tax and VAT; there is nothing to switch on for tax. Configure Resend with a verified sender and at least one publishing provider: production OAuth credentials for a direct social provider, or `POSTIZ_API_KEY` with connected destinations.
 2. Storage is Cloudflare R2 ([File storage](#file-storage-cloudflare-r2)): a private bucket, a bucket-scoped token, and a CORS rule for `PUBLIC_APP_URL`. Caddy forwards web and API traffic to nginx on `127.0.0.1:8080`, and platform media links (`S3_PUBLIC_ENDPOINT`) to R2.
    - A fresh PostgreSQL database gets every checked-in migration on the first deploy. For an existing database, back up and verify it matches the baseline before using `prisma migrate resolve --applied 20261123000000_baseline --schema=prisma/schema.postgresql.prisma`.
    - Review existing `SUPER_ADMIN` accounts and revoke roles and sessions for any account whose ownership you cannot establish.
 3. Launch: `setup-vps.sh` starts the stack; later releases go through `deploy/deploy.sh`.
+
+## Paddle billing
+
+Paddle sells the subscriptions as merchant of record: it charges the card, calculates and files sales tax and VAT in every country, sends receipts and invoices, and pays out to you. Its fee is about 5% + $0.50 per transaction (check your Paddle contract); there is no separate tax service to pay for.
+
+1. Create a Paddle account and finish its seller verification (domain review included). Start in the sandbox (sandbox-vendors.paddle.com) with sandbox keys.
+2. Developer tools > Authentication: create an API key (`pdl_sdbx_apikey_…` in the sandbox, `pdl_live_apikey_…` live) with read and write permission for products, prices, customers, transactions, subscriptions, customer portal sessions and notification settings, and a client-side token (`test_…` / `live_…`).
+3. Checkout > Checkout settings: set the default payment link to `https://<app>/settings/billing` (the page loads Paddle.js, and Paddle's own emails link there).
+4. Admin > Integrations > Paddle payments: paste the API key and client-side token, then "Test key and create plan prices" (creates a monthly product and price per paid plan, tax category SaaS, unless `PADDLE_PRICE_*` are set) and "Create webhook" (registers `https://<app>/api/v1/billing/webhook/paddle` and saves its secret key). Both can also be set in `.env.production`.
+5. Buy a plan in the sandbox with a Paddle test card, then check: the plan changes once the webhook arrives, an invoice row appears, "Invoices and payment" opens Paddle's customer portal, a plan change is charged pro rata, and Cancel keeps the plan until the end of the paid period.
+
+How the app uses it: checkout creates a Paddle transaction for the workspace (`custom_data.workspaceId`) and opens it over the billing page with Paddle.js. Webhooks are verified (`Paddle-Signature`, HMAC-SHA256, at most 5 minutes old) and handled once per event: `transaction.completed` records the payment and activates the plan, `transaction.payment_failed` starts the 7-day grace period, `subscription.updated` applies plan changes, `subscription.canceled` moves the workspace to Free. A workspace with a subscription changes plan on it instead of opening a second checkout.
 
 ## Deploys and rollback
 
@@ -330,7 +342,7 @@ In `docker-compose.prod.yml` the worker (and `worker-render`) runs on its own `w
 
 ### Startup and health checks
 
-Production API and worker startup reject malformed PostgreSQL, S3, encryption, and enabled-provider settings. Configure public HTTPS origins for the application and S3. The API requires Resend credentials for signup and recovery. Production checkout requires Stripe, and the sandbox billing webhook is disabled in production. Configure an API connector ingress token of at least 32 characters and pass a monitor interval of at least 30 seconds to the worker.
+Production API and worker startup reject malformed PostgreSQL, S3, encryption, and enabled-provider settings. Configure public HTTPS origins for the application and S3. The API requires Resend credentials for signup and recovery. Production checkout requires Paddle, and the sandbox billing webhook is disabled in production. Configure an API connector ingress token of at least 32 characters and pass a monitor interval of at least 30 seconds to the worker.
 
 Use `/api/livez` for process liveness and `/api/readyz` for database and migration readiness. The worker Docker health check uses a timestamp written after a successful polling cycle. Alert on unhealthy worker status and persistent provider failures. Shutdown stops new polls and lets the current workspace job finish before disconnecting.
 

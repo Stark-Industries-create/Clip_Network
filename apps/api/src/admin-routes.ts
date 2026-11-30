@@ -7,7 +7,7 @@ import {
   type PlanTier,
 } from '@clip-network/shared';
 import { requireSuperAdmin } from './auth.js';
-import { isStripeLiveConfigured } from './integrations/stripe.js';
+import { isPaddleConfigured, paddleEnvironment } from './integrations/paddle.js';
 import { isLiveEmailConfigured } from './integrations/email.js';
 import { getS3StorageConfig } from './integrations/storage.js';
 import { resumePlanHolds } from './engines/distribution/pipeline.js';
@@ -229,12 +229,12 @@ export function registerSuperAdminControlCenterRoutes(
         integrations: [
           { name: 'Database', mode: 'CONNECTED', live: true, detail: 'Prisma ORM operational' },
           {
-            name: 'Stripe Billing',
-            mode: isStripeLiveConfigured() ? 'STRIPE_LIVE' : 'NOT_CONFIGURED',
-            live: isStripeLiveConfigured(),
-            detail: isStripeLiveConfigured()
-              ? 'Stripe connected'
-              : 'Add Stripe keys in Integrations',
+            name: 'Paddle Billing',
+            mode: isPaddleConfigured() ? `PADDLE_${paddleEnvironment().toUpperCase()}` : 'NOT_CONFIGURED',
+            live: isPaddleConfigured() && paddleEnvironment() === 'production',
+            detail: isPaddleConfigured()
+              ? `Paddle connected (${paddleEnvironment()})`
+              : 'Add Paddle keys in Integrations',
           },
           {
             name: 'Resend Email',

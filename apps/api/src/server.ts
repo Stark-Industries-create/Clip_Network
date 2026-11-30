@@ -36,13 +36,15 @@ import {
   verifyWebhookSignature,
 } from './auth.js';
 import {
-  constructVerifiedStripeEvent,
-  createStripeBillingPortalSession,
-  createStripeCheckoutSession,
-  isStripeLiveConfigured,
-  resolvePlanTierFromPriceId,
-  scheduleStripeSubscriptionCancellation,
-} from './integrations/stripe.js';
+  changePaddleSubscriptionPlan,
+  createPaddleCheckout,
+  createPaddlePortalSession,
+  isPaddleConfigured,
+  paddleClientConfig,
+  schedulePaddleCancellation,
+  verifyPaddleWebhook,
+} from './integrations/paddle.js';
+import { handlePaddleEvent } from './services/paddle-billing.js';
 import { isLiveEmailConfigured, sendTransactionalEmail } from './integrations/email.js';
 import { publishClipPost } from './engines/distribution/publish-clip.js';
 import { getS3StorageConfig } from './integrations/storage.js';
@@ -155,7 +157,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       'X-Api-Key',
       'X-Workspace-Id',
       'x-billing-signature',
-      'stripe-signature',
+      'paddle-signature',
     ],
     // Lets the web player label the caption track with the creator's spoken language.
     exposedHeaders: ['X-Caption-Language'],
@@ -165,7 +167,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
   // Cookie-authenticated writes must come from the app's own origin (CSRF).
   registerCookieCsrfGuard(app, allowedOrigins);
 
-  // Preserve exact raw bytes for Stripe webhook HMAC verification while parsing JSON normally
+  // Preserve exact raw bytes for Paddle webhook HMAC verification while parsing JSON normally
   app.addContentTypeParser(
     'application/json',
     { parseAs: 'buffer' },
@@ -315,7 +317,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       service: '@clip-network/api',
       version: '2.1.0-commercial',
       database: 'connected',
-      billingMode: isStripeLiveConfigured() ? 'STRIPE_LIVE' : isProd ? 'DISABLED' : 'SANDBOX_WEBHOOK',
+      billingMode: isPaddleConfigured() ? 'PADDLE' : isProd ? 'DISABLED' : 'SANDBOX_WEBHOOK',
       publishingMode: process.env['POSTIZ_API_KEY']?.trim() ? 'LIVE_OAUTH' : 'SANDBOX_SIMULATED',
       emailMode: isLiveEmailConfigured() ? 'RESEND_LIVE' : 'SANDBOX_LOG',
       storageMode: getS3StorageConfig() ? 'S3_LIVE' : 'LOCAL_SANDBOX',
@@ -388,9 +390,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
           planTier: freePlan.id,
           monthlyClipLimit: freePlan.monthlyClipLimit,
           subscriptionStatus: 'ACTIVE',
-          billingProviderMode: process.env['STRIPE_SECRET_KEY']?.trim()
-            ? 'STRIPE_LIVE'
-            : 'SANDBOX_WEBHOOK',
+          billingProviderMode: isPaddleConfigured() ? 'PADDLE' : 'SANDBOX_WEBHOOK',
         },
       });
 
@@ -946,6 +946,8 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
         currentPlan: SAAS_PLANS[(workspace.planTier as PlanTier) ?? 'FREE'],
         plans: Object.values(SAAS_PLANS),
         invoices,
+        // The browser needs Paddle's public client token to open checkout.
+        paddle: paddleClientConfig(),
       },
     };
   });
@@ -958,10 +960,10 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       return reply.status(400).send({ success: false, error: parsed.error.flatten() });
     }
     const targetPlan = SAAS_PLANS[parsed.data.planTier];
-    const hasLiveStripe = isStripeLiveConfigured();
+    const hasPaddle = isPaddleConfigured();
     const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
 
-    if (hasLiveStripe && targetPlan.id !== 'FREE') {
+    if (hasPaddle && targetPlan.id !== 'FREE') {
       // Receipts and payment notices go to this address, so it must be confirmed before anyone pays.
       if (!ctx.emailVerified) {
         return reply.status(403).send({
@@ -974,57 +976,72 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       if (!workspace) {
         return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
       }
-      // A second checkout would start a second subscription and orphan the first one, still billing.
-      if (workspace.stripeSubscriptionId && workspace.subscriptionStatus !== 'CANCELLED') {
-        return reply.status(409).send({
-          success: false,
-          errorCode: 'SUBSCRIPTION_EXISTS',
-          error: 'This workspace already has a subscription. Change plans from the billing portal.',
-        });
+      // A workspace with a subscription changes plan on that subscription (charged pro rata by Paddle):
+      // a second checkout would start a second subscription and leave the first one billing.
+      if (workspace.billingSubscriptionId && workspace.subscriptionStatus !== 'CANCELLED') {
+        if (workspace.planTier === targetPlan.id) {
+          return reply.status(409).send({ success: false, errorCode: 'SAME_PLAN', error: `You're already on ${targetPlan.name}.` });
+        }
+        try {
+          const changed = await changePaddleSubscriptionPlan(workspace.billingSubscriptionId, targetPlan.id);
+          if (!changed) {
+            return reply.status(503).send({ success: false, errorCode: 'PADDLE_PRICE_NOT_CONFIGURED', error: 'This plan isn\'t available yet. Contact support.' });
+          }
+        } catch (error) {
+          request.log.error({ err: error }, 'Paddle plan change failed');
+          return reply.status(502).send({ success: false, error: 'Could not change the plan. Try again in a minute.' });
+        }
+        await logAudit('BILLING_PLAN_CHANGE_REQUESTED', 'Workspace', ctx.workspaceId,
+          { from: workspace.planTier, to: targetPlan.id }, ctx.workspaceId, ctx.userId);
+        // The plan itself changes when Paddle confirms it (subscription.updated).
+        return { success: true, data: { billingMode: 'PADDLE', plan: targetPlan, planChange: true,
+          message: `Changing to ${targetPlan.name}. The difference is charged now, pro rata.` } };
       }
-      let liveSession: Awaited<ReturnType<typeof createStripeCheckoutSession>>;
+      const client = paddleClientConfig();
+      if (!client) {
+        return reply.status(503).send({ success: false, errorCode: 'PADDLE_CLIENT_TOKEN_MISSING', error: 'Payments aren\'t available yet. Contact support.' });
+      }
+      let checkout: Awaited<ReturnType<typeof createPaddleCheckout>>;
       try {
-        liveSession = await createStripeCheckoutSession({
+        checkout = await createPaddleCheckout({
           workspaceId: workspace.id,
           workspaceName: workspace.name,
           customerEmail: ctx.email,
-          existingCustomerId: workspace.stripeCustomerId,
+          existingCustomerId: workspace.billingCustomerId,
           planTier: targetPlan.id,
           publicAppUrl,
         });
       } catch (error) {
-        request.log.error({ err: error }, 'Stripe checkout failed');
+        request.log.error({ err: error }, 'Paddle checkout failed');
         return reply.status(502).send({ success: false, error: 'Could not start checkout. Try again in a minute.' });
       }
-      if (!liveSession) {
+      if (!checkout) {
         return reply.status(503).send({
           success: false,
-          errorCode: 'STRIPE_PRICE_NOT_CONFIGURED',
+          errorCode: 'PADDLE_PRICE_NOT_CONFIGURED',
           error: 'This plan isn\'t available yet. Contact support.',
         });
       }
-      if (!workspace.stripeCustomerId) {
-        await prisma.workspace.update({
-          where: { id: workspace.id },
-          data: { stripeCustomerId: liveSession.customerId },
-        });
+      if (workspace.billingCustomerId !== checkout.customerId) {
+        await prisma.workspace.update({ where: { id: workspace.id }, data: { billingCustomerId: checkout.customerId } });
       }
       await logAudit(
         'BILLING_CHECKOUT_INITIATED',
         'Workspace',
         ctx.workspaceId,
-        { targetPlan: targetPlan.id, billingMode: 'STRIPE_LIVE', sessionId: liveSession.sessionId },
+        { targetPlan: targetPlan.id, billingMode: 'PADDLE', transactionId: checkout.transactionId },
         ctx.workspaceId,
         ctx.userId,
       );
+      // The browser opens Paddle's checkout over the page with Paddle.js; the plan changes when the webhook confirms.
       return {
         success: true,
         data: {
-          billingMode: 'STRIPE_LIVE',
+          billingMode: 'PADDLE',
           plan: targetPlan,
-          checkoutUrl: liveSession.checkoutUrl,
-          sessionId: liveSession.sessionId,
-          message: 'Redirecting to Stripe Checkout.',
+          transactionId: checkout.transactionId,
+          paddle: client,
+          message: 'Opening checkout.',
         },
       };
     }
@@ -1041,7 +1058,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     };
 
     const rawBody = JSON.stringify(webhookPayload);
-    const devSignature = !isProd && !hasLiveStripe ? computeWebhookSignature(rawBody) : undefined;
+    const devSignature = !isProd && !hasPaddle ? computeWebhookSignature(rawBody) : undefined;
 
     await logAudit(
       'BILLING_CHECKOUT_INITIATED',
@@ -1059,7 +1076,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
         plan: targetPlan,
         message:
           'Sandbox billing mode active. Plan activates only after server-verified HMAC webhook confirmation.',
-        ...(!isProd && !hasLiveStripe
+        ...(!isProd && !hasPaddle
           ? { sandboxWebhookPayload: webhookPayload, sandboxWebhookSignature: devSignature }
           : {}),
       },
@@ -1070,199 +1087,36 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     const ctx = await requireAuth(prisma, request, reply, 'ADMIN');
     if (!ctx) return;
     const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
-    if (!workspace?.stripeCustomerId || !isStripeLiveConfigured()) {
+    if (!workspace?.billingCustomerId || !isPaddleConfigured()) {
       return reply.status(400).send({
         success: false,
         errorCode: 'BILLING_PORTAL_UNAVAILABLE',
         error: 'The billing portal opens once you have a paid plan.',
       });
     }
-    const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
-    const portal = await createStripeBillingPortalSession({
-      customerId: workspace.stripeCustomerId,
-      publicAppUrl,
-    });
-    if (!portal) {
+    try {
+      return { success: true, data: await createPaddlePortalSession(workspace.billingCustomerId, workspace.billingSubscriptionId) };
+    } catch (error) {
+      request.log.error({ err: error }, 'Paddle portal failed');
       return reply.status(503).send({ success: false, error: 'Could not open billing right now. Try again in a minute.' });
     }
-    return { success: true, data: portal };
   });
 
-  app.post('/api/v1/billing/webhook/stripe', async (request, reply) => {
-    const sig =
-      typeof request.headers['stripe-signature'] === 'string'
-        ? request.headers['stripe-signature']
-        : undefined;
-    const rawBody =
-      (request as { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(request.body ?? {}));
+  app.post('/api/v1/billing/webhook/paddle', async (request, reply) => {
+    const header = typeof request.headers['paddle-signature'] === 'string' ? request.headers['paddle-signature'] : undefined;
+    const rawBody = (request as { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(request.body ?? {}));
     let event;
     try {
-      event = constructVerifiedStripeEvent(rawBody, sig);
+      event = verifyPaddleWebhook(rawBody, header);
     } catch {
-      return reply.status(401).send({
-        success: false,
-        errorCode: 'INVALID_STRIPE_SIGNATURE',
-        error: 'Stripe webhook signature verification failed.',
-      });
+      return reply.status(401).send({ success: false, errorCode: 'INVALID_PADDLE_SIGNATURE', error: 'Paddle webhook signature verification failed.' });
     }
     if (!event) {
-      return reply.status(503).send({
-        success: false,
-        errorCode: 'STRIPE_NOT_CONFIGURED',
-        error: 'Stripe live webhook credentials are not configured.',
-      });
+      return reply.status(503).send({ success: false, errorCode: 'PADDLE_NOT_CONFIGURED', error: 'The Paddle webhook secret is not configured.' });
     }
-
-    const existing = await prisma.subscriptionInvoice.findUnique({
-      where: { externalEventId: event.id },
-    });
-    if (existing) return { success: true, data: { deduplicated: true } };
-
-    if (event.type === 'checkout.session.completed') {
-      const session = event.data.object;
-      const workspaceId = session.metadata?.['workspaceId'];
-      const planTier = (session.metadata?.['planTier'] as PlanTier | undefined) ?? 'STARTER';
-      if (workspaceId && SAAS_PLANS[planTier]) {
-        const planDef = SAAS_PLANS[planTier];
-        // The payment itself is recorded once, from invoice.paid (which Stripe also sends for the first
-        // invoice). This update sets the same values on a redelivery, so it is safe to repeat.
-        await prisma.workspace.update({
-          where: { id: workspaceId },
-          data: {
-            planTier: planDef.id,
-            monthlyClipLimit: planDef.monthlyClipLimit,
-            subscriptionStatus: 'ACTIVE',
-            billingProviderMode: 'STRIPE_LIVE',
-            ...(typeof session.customer === 'string'
-              ? { stripeCustomerId: session.customer }
-              : {}),
-            ...(typeof session.subscription === 'string'
-              ? { stripeSubscriptionId: session.subscription }
-              : {}),
-          },
-        });
-      }
-    } else if (event.type === 'customer.subscription.updated') {
-      const sub = event.data.object;
-      const workspaceId = sub.metadata?.['workspaceId'];
-      const price = sub.items.data[0]?.price;
-      const nextTier = resolvePlanTierFromPriceId(price?.id, price);
-      // Only the workspace's current subscription may change its plan: a late event for a cancelled
-      // or replaced subscription must not hand a paid plan back. Ended statuses are left to
-      // customer.subscription.deleted, which reverts the workspace to Free.
-      const ended = sub.status === 'canceled' || sub.status === 'incomplete_expired';
-      if (workspaceId && nextTier && !ended) {
-        const planDef = SAAS_PLANS[nextTier];
-        await prisma.workspace.updateMany({
-          where: { id: workspaceId, stripeSubscriptionId: sub.id },
-          data: {
-            planTier: planDef.id,
-            monthlyClipLimit: planDef.monthlyClipLimit,
-            subscriptionStatus: sub.status === 'active' ? 'ACTIVE' : 'PAST_DUE',
-          },
-        });
-      }
-    } else if (event.type === 'invoice.paid') {
-      const invoice = event.data.object;
-      const customerId = typeof invoice.customer === 'string' ? invoice.customer : undefined;
-      if (customerId) {
-        const ws = await prisma.workspace.findFirst({ where: { stripeCustomerId: customerId } });
-        if (ws) {
-          await prisma.$transaction([
-            prisma.workspace.update({
-              where: { id: ws.id },
-              // Usage resets with the UTC billing month (ensureCurrentBillingPeriod), not per invoice:
-              // proration and mid-month invoices must not hand out a fresh month of clips.
-              data: { subscriptionStatus: 'ACTIVE' },
-            }),
-            prisma.subscriptionInvoice.create({
-              data: {
-                workspaceId: ws.id,
-                externalEventId: event.id,
-                planTier: ws.planTier,
-                amountCents: invoice.amount_paid ?? 0,
-                status: 'PAID',
-                providerMode: 'STRIPE_LIVE',
-              },
-            }),
-          ]);
-        }
-      }
-    } else if (event.type === 'invoice.payment_failed') {
-      const invoice = event.data.object;
-      const customerId = typeof invoice.customer === 'string' ? invoice.customer : undefined;
-      if (customerId) {
-        const ws = await prisma.workspace.findFirst({ where: { stripeCustomerId: customerId } });
-        if (ws) {
-          await prisma.$transaction([
-            prisma.workspace.update({
-              where: { id: ws.id },
-              data: { subscriptionStatus: 'PAST_DUE' },
-            }),
-            prisma.subscriptionInvoice.create({
-              data: {
-                workspaceId: ws.id,
-                externalEventId: event.id,
-                planTier: ws.planTier,
-                amountCents: invoice.amount_due ?? 0,
-                status: 'FAILED',
-                providerMode: 'STRIPE_LIVE',
-              },
-            }),
-          ]);
-          const owner = await prisma.workspaceMember.findFirst({
-            where: { workspaceId: ws.id, role: 'OWNER' },
-            include: { user: true },
-          });
-          if (owner?.user.email) {
-            const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
-            void sendTransactionalEmail({
-              to: owner.user.email,
-              kind: 'PAYMENT_FAILED',
-              workspaceName: ws.name,
-              actionUrl: `${publicAppUrl}/settings/billing`,
-            });
-          }
-        }
-      }
-    } else if (event.type === 'customer.subscription.deleted') {
-      const sub = event.data.object;
-      const workspaceId = sub.metadata?.['workspaceId'];
-      if (workspaceId) {
-        const ws = await prisma.workspace.findUnique({ where: { id: workspaceId } });
-        if (!ws || ws.stripeSubscriptionId !== sub.id) return { success: true };
-        await prisma.$transaction([
-          prisma.subscriptionInvoice.create({
-            data: {
-              workspaceId, externalEventId: event.id, planTier: ws.planTier,
-              amountCents: 0, status: 'CANCELLED', providerMode: 'STRIPE_LIVE',
-            },
-          }),
-          prisma.workspace.updateMany({
-            where: { id: workspaceId, stripeSubscriptionId: sub.id },
-            data: {
-              planTier: 'FREE',
-              monthlyClipLimit: SAAS_PLANS.FREE.monthlyClipLimit,
-              subscriptionStatus: 'CANCELLED',
-              stripeSubscriptionId: null,
-            },
-          }),
-        ]);
-        const owner = await prisma.workspaceMember.findFirst({
-          where: { workspaceId: ws.id, role: 'OWNER' },
-          include: { user: true },
-        });
-        if (owner?.user.email) {
-          void sendTransactionalEmail({
-            to: owner.user.email,
-            kind: 'SUBSCRIPTION_CANCELLED',
-            workspaceName: ws.name,
-          });
-        }
-      }
-    }
-
-    return { success: true, data: { eventId: event.id, type: event.type } };
+    const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
+    const result = await handlePaddleEvent(prisma, event, { sendEmail: sendTransactionalEmail, publicAppUrl });
+    return { success: true, data: { eventId: event.event_id, type: event.event_type, ...result } };
   });
 
   app.post('/api/v1/billing/webhook', async (request, reply) => {
@@ -1371,12 +1225,12 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     const ctx = await requireAuth(prisma, request, reply, 'ADMIN');
     if (!ctx) return;
     const currentWs = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
-    if (currentWs?.stripeSubscriptionId) {
-      // Stripe plans end with the paid period, as the Terms say: the plan stays until Stripe's
-      // customer.subscription.deleted webhook moves the workspace to Free.
-      let scheduled: Awaited<ReturnType<typeof scheduleStripeSubscriptionCancellation>>;
+    if (currentWs?.billingSubscriptionId) {
+      // Paid plans end with the paid period, as the Terms say: the plan stays until Paddle's
+      // subscription.canceled webhook moves the workspace to Free.
+      let scheduled: Awaited<ReturnType<typeof schedulePaddleCancellation>>;
       try {
-        scheduled = await scheduleStripeSubscriptionCancellation(currentWs.stripeSubscriptionId);
+        scheduled = await schedulePaddleCancellation(currentWs.billingSubscriptionId);
       } catch {
         return reply.status(502).send({ success: false, error: 'We could not confirm the cancellation. Please try again.' });
       }
@@ -1394,7 +1248,7 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
         planTier: freePlan.id,
         monthlyClipLimit: freePlan.monthlyClipLimit,
         subscriptionStatus: 'CANCELLED',
-        stripeSubscriptionId: null,
+        billingSubscriptionId: null,
       },
     });
     await logAudit('SUBSCRIPTION_CANCELLED', 'Workspace', ctx.workspaceId, {}, ctx.workspaceId, ctx.userId);

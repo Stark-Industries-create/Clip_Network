@@ -9,43 +9,79 @@ import { PrismaClient } from '@prisma/client';
 import { buildServer } from '../server.js';
 import { applyBillingStanding, ensureCurrentBillingPeriod, PAST_DUE_GRACE_MS } from '../billing-period.js';
 import { sendTransactionalEmail } from '../integrations/email.js';
-import {
-  constructVerifiedStripeEvent,
-  createStripeCheckoutSession,
-  scheduleStripeSubscriptionCancellation,
-} from '../integrations/stripe.js';
+import { setPaddleFetch, signPaddleWebhook, verifyPaddleWebhook } from '../integrations/paddle.js';
 
-// Stripe itself is replaced: these tests check what the API does with Stripe's answers and webhooks.
-vi.mock('../integrations/stripe.js', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../integrations/stripe.js')>(),
-  isStripeLiveConfigured: () => true,
-  createStripeCheckoutSession: vi.fn(),
-  constructVerifiedStripeEvent: vi.fn(),
-  scheduleStripeSubscriptionCancellation: vi.fn(),
-}));
-const checkout = vi.mocked(createStripeCheckoutSession);
-const verifiedEvent = vi.mocked(constructVerifiedStripeEvent);
-const scheduleCancel = vi.mocked(scheduleStripeSubscriptionCancellation);
-
+/**
+ * Billing through Paddle. The Paddle API is a fake that records each call; webhooks are real Paddle-shaped events
+ * signed with the webhook secret, so signature checking runs for real.
+ */
 const DB_PATH = join(process.cwd(), 'data', 'test-billing-launch.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
+const SECRET = 'pdl_ntfset_test_secret_0123456789';
+const PADDLE_ENV = {
+  PADDLE_API_KEY: 'pdl_sdbx_apikey_test0123456789', PADDLE_CLIENT_TOKEN: 'test_clienttoken0123456789',
+  PADDLE_WEBHOOK_SECRET: SECRET, PADDLE_PRICE_STARTER: 'pri_starter', PADDLE_PRICE_PRO: 'pri_pro', PADDLE_PRICE_ENTERPRISE: 'pri_ent',
+};
 
-describe('Billing launch rules', () => {
+interface Call { method: string; path: string; body: Record<string, unknown> | null }
+const calls: Call[] = [];
+const subscriptions = new Map<string, { status: string; scheduled_change: unknown; current_billing_period: { ends_at: string } }>();
+
+/** The parts of the Paddle API the app uses, answering like Paddle does. */
+const fakePaddle = (async (input: string | URL | Request, init?: RequestInit) => {
+  const url = new URL(String(input));
+  expect(url.origin).toBe('https://sandbox-api.paddle.com');
+  const method = init?.method ?? 'GET';
+  const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : null;
+  calls.push({ method, path: url.pathname + url.search, body });
+  const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
+  if (method === 'GET' && url.pathname === '/customers') return ok([]);
+  if (method === 'POST' && url.pathname === '/customers') return ok({ id: 'ctm_1' });
+  if (method === 'POST' && url.pathname === '/transactions') return ok({ id: 'txn_checkout_1', checkout: { url: 'https://app.example.test/settings/billing?_ptxn=txn_checkout_1' } });
+  const sub = /^\/subscriptions\/(sub_\w+)(\/cancel)?$/.exec(url.pathname);
+  if (sub) {
+    const current = subscriptions.get(sub[1]!) ?? { status: 'active', scheduled_change: null, current_billing_period: { ends_at: '2026-12-31T00:00:00.000Z' } };
+    if (sub[2]) current.scheduled_change = { action: 'cancel', effective_at: current.current_billing_period.ends_at };
+    subscriptions.set(sub[1]!, current);
+    return ok({ id: sub[1], ...current });
+  }
+  if (method === 'POST' && /^\/customers\/ctm_\w+\/portal-sessions$/.test(url.pathname)) {
+    return ok({ urls: { general: { overview: 'https://sandbox-customer-portal.paddle.com/cpl_1' } } });
+  }
+  return new Response(JSON.stringify({ error: { code: 'not_found', detail: 'Unknown fake route' } }), { status: 404 });
+}) as typeof fetch;
+
+describe('Paddle billing', () => {
   let prisma: PrismaClient;
   let app: ReturnType<typeof buildServer>;
   let owner: Record<string, string>;
   let userId: string;
   let workspaceId: string;
+  const saved: Record<string, string | undefined> = {};
 
-  /** Delivers `event` to the Stripe webhook as if its signature checked out. */
-  async function stripeEvent(id: string, type: string, object: Record<string, unknown>) {
-    verifiedEvent.mockReturnValueOnce({ id, type, data: { object } } as never);
-    const res = await app.inject({ method: 'POST', url: '/api/v1/billing/webhook/stripe', headers: { 'stripe-signature': 't=1,v1=x' }, payload: {} });
-    expect(res.statusCode).toBe(200);
-    return res.json();
+  /** Delivers a signed Paddle event to the webhook. */
+  async function paddleEvent(eventId: string, type: string, data: Record<string, unknown>, signature?: string) {
+    const body = JSON.stringify({ event_id: eventId, event_type: type, occurred_at: new Date().toISOString(), notification_id: `ntf_${eventId}`, data });
+    return app.inject({ method: 'POST', url: '/api/v1/billing/webhook/paddle',
+      headers: { 'content-type': 'application/json', 'paddle-signature': signature ?? signPaddleWebhook(body, SECRET) }, payload: body });
   }
+  async function delivered(eventId: string, type: string, data: Record<string, unknown>) {
+    const res = await paddleEvent(eventId, type, data);
+    expect(res.statusCode).toBe(200);
+    return res.json().data as Record<string, unknown>;
+  }
+  const workspace = () => prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } });
+  const subscriptionData = (id: string, price: string, status = 'active') => ({
+    id, status, customer_id: 'ctm_1', custom_data: { workspaceId, planTier: 'PRO' }, items: [{ price: { id: price } }],
+  });
+  const transaction = (id: string, subscriptionId: string | null, total = '9900') => ({
+    id, status: 'completed', customer_id: 'ctm_1', subscription_id: subscriptionId, currency_code: 'USD',
+    custom_data: { workspaceId, planTier: 'PRO' }, items: [{ price: { id: 'pri_pro' } }], details: { totals: { grand_total: total } },
+  });
 
   beforeAll(async () => {
+    for (const [key, value] of Object.entries(PADDLE_ENV)) { saved[key] = process.env[key]; process.env[key] = value; }
+    setPaddleFetch(fakePaddle);
     rmSync(DB_PATH, { force: true });
     const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
     const schema = fileURLToPath(new URL('../../prisma/schema.prisma', import.meta.url));
@@ -67,61 +103,72 @@ describe('Billing launch rules', () => {
   });
 
   afterAll(async () => {
+    setPaddleFetch(null);
+    for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
     await app?.close();
     await prisma?.$disconnect();
     rmSync(DB_PATH, { force: true });
   });
 
-  it('refuses Stripe checkout until the email address is verified', async () => {
+  it('refuses checkout until the email is verified, then opens a Paddle transaction for the workspace', async () => {
     const blocked = await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: owner, payload: { planTier: 'PRO' } });
     expect(blocked.statusCode).toBe(403);
     expect(blocked.json().errorCode).toBe('EMAIL_NOT_VERIFIED');
-    expect(blocked.json().error).toMatch(/verify your email/i);
-    expect(checkout).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
 
     await prisma.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
-    checkout.mockResolvedValueOnce({ checkoutUrl: 'https://checkout.stripe.test/s/1', sessionId: 'cs_1', customerId: 'cus_1' });
-    const allowed = await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: owner, payload: { planTier: 'PRO' } });
-    expect(allowed.statusCode).toBe(200);
-    expect(allowed.json().data.checkoutUrl).toBe('https://checkout.stripe.test/s/1');
+    const res = await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: owner, payload: { planTier: 'PRO' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toMatchObject({ billingMode: 'PADDLE', transactionId: 'txn_checkout_1',
+      paddle: { clientToken: 'test_clienttoken0123456789', environment: 'sandbox' } });
+    const txn = calls.find((call) => call.method === 'POST' && call.path === '/transactions')!;
+    expect(txn.body).toMatchObject({ customer_id: 'ctm_1', items: [{ price_id: 'pri_pro', quantity: 1 }],
+      custom_data: { workspaceId, planTier: 'PRO' } });
+    expect((await workspace()).billingCustomerId).toBe('ctm_1');
+    // Nothing is paid yet: the plan only changes when Paddle confirms.
+    expect((await workspace()).planTier).toBe('FREE');
   });
 
-  it('records the first payment once, from invoice.paid only', async () => {
-    await stripeEvent('evt_checkout_1', 'checkout.session.completed', {
-      metadata: { workspaceId, planTier: 'PRO' }, customer: 'cus_1', subscription: 'sub_1', amount_total: 9900,
-    });
-    let ws = await prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } });
-    expect(ws).toMatchObject({ planTier: 'PRO', subscriptionStatus: 'ACTIVE', stripeSubscriptionId: 'sub_1' });
-    expect(await prisma.subscriptionInvoice.count({ where: { workspaceId } })).toBe(0);
+  it('refuses webhooks with a wrong, missing or stale signature', async () => {
+    const data = transaction('txn_forged', 'sub_1');
+    expect((await paddleEvent('evt_forged', 'transaction.completed', data, 'ts=1;h1=00')).statusCode).toBe(401);
+    const body = JSON.stringify({ event_id: 'evt_x', event_type: 'transaction.completed', data });
+    expect(() => verifyPaddleWebhook(body, undefined, Date.now(), SECRET)).toThrow(/Missing/);
+    expect(() => verifyPaddleWebhook(body, signPaddleWebhook(body, SECRET, Math.floor(Date.now() / 1000) - 3600), Date.now(), SECRET)).toThrow(/Stale/);
+    expect(() => verifyPaddleWebhook(body, signPaddleWebhook(body, 'another_secret'), Date.now(), SECRET)).toThrow(/Bad/);
+    expect(verifyPaddleWebhook(body, signPaddleWebhook(body, SECRET), Date.now(), SECRET)?.event_id).toBe('evt_x');
+    expect(await prisma.subscriptionInvoice.count()).toBe(0);
+  });
 
-    await stripeEvent('evt_invoice_1', 'invoice.paid', { customer: 'cus_1', amount_paid: 9900 });
-    const again = await stripeEvent('evt_invoice_1', 'invoice.paid', { customer: 'cus_1', amount_paid: 9900 });
-    expect(again.data.deduplicated).toBe(true);
+  it('activates the plan from the first payment, records it once, and ignores the late subscription.created', async () => {
+    await delivered('evt_txn_1', 'transaction.completed', transaction('txn_1', 'sub_1'));
+    expect(await workspace()).toMatchObject({ planTier: 'PRO', monthlyClipLimit: 500, subscriptionStatus: 'ACTIVE',
+      billingSubscriptionId: 'sub_1', billingProviderMode: 'PADDLE' });
+    expect((await delivered('evt_txn_1', 'transaction.completed', transaction('txn_1', 'sub_1'))).deduplicated).toBe(true);
+    await delivered('evt_sub_created_1', 'subscription.created', subscriptionData('sub_1', 'pri_pro'));
     const invoices = await prisma.subscriptionInvoice.findMany({ where: { workspaceId } });
     expect(invoices).toHaveLength(1);
-    expect(invoices[0]).toMatchObject({ status: 'PAID', amountCents: 9900 });
-    ws = await prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } });
-    expect(ws.planTier).toBe('PRO');
+    expect(invoices[0]).toMatchObject({ status: 'PAID', amountCents: 9900, currency: 'USD', providerMode: 'PADDLE' });
   });
 
-  it('holds a workspace to Free limits only after 7 days past due', async () => {
-    await stripeEvent('evt_failed_1', 'invoice.payment_failed', { customer: 'cus_1', amount_due: 9900 });
+  it('ignores a declined card inside the checkout (no subscription yet)', async () => {
+    const result = await delivered('evt_declined', 'transaction.payment_failed', transaction('txn_declined', null));
+    expect(result.ignored).toMatch(/checkout/);
+    expect((await workspace()).subscriptionStatus).toBe('ACTIVE');
+  });
+
+  it('holds a workspace to Free limits only after 7 days past due, and restores it on payment', async () => {
+    await delivered('evt_failed_1', 'transaction.payment_failed', transaction('txn_renewal_1', 'sub_1'));
     let effective = await ensureCurrentBillingPeriod(prisma, workspaceId);
     expect(effective).toMatchObject({ subscriptionStatus: 'PAST_DUE', planTier: 'PRO', monthlyClipLimit: 500 });
 
-    // Backdate the last payment and the failure after it past the grace period.
-    await prisma.subscriptionInvoice.updateMany({
-      where: { externalEventId: 'evt_invoice_1' }, data: { createdAt: new Date(Date.now() - PAST_DUE_GRACE_MS - 3_600_000) },
-    });
-    await prisma.subscriptionInvoice.updateMany({
-      where: { externalEventId: 'evt_failed_1' }, data: { createdAt: new Date(Date.now() - PAST_DUE_GRACE_MS - 60_000) },
-    });
+    await prisma.subscriptionInvoice.updateMany({ where: { externalEventId: 'evt_txn_1' }, data: { createdAt: new Date(Date.now() - PAST_DUE_GRACE_MS - 3_600_000) } });
+    await prisma.subscriptionInvoice.updateMany({ where: { externalEventId: 'evt_failed_1' }, data: { createdAt: new Date(Date.now() - PAST_DUE_GRACE_MS - 60_000) } });
     effective = await ensureCurrentBillingPeriod(prisma, workspaceId);
     expect(effective).toMatchObject({ planTier: 'FREE', monthlyClipLimit: 10 });
-    // The stored plan is untouched, so a recovered payment restores the paid limits.
-    expect((await prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } })).planTier).toBe('PRO');
+    expect((await workspace()).planTier).toBe('PRO');
 
-    await stripeEvent('evt_invoice_2', 'invoice.paid', { customer: 'cus_1', amount_paid: 9900 });
+    await delivered('evt_txn_2', 'transaction.completed', transaction('txn_renewal_1', 'sub_1'));
     effective = await ensureCurrentBillingPeriod(prisma, workspaceId);
     expect(effective).toMatchObject({ subscriptionStatus: 'ACTIVE', planTier: 'PRO', monthlyClipLimit: 500 });
   });
@@ -129,23 +176,45 @@ describe('Billing launch rules', () => {
   it('applies billing standing without a failure date as paid, and cancelled as Free', () => {
     const paid = { planTier: 'PRO', subscriptionStatus: 'PAST_DUE', monthlyClipLimit: 500 };
     expect(applyBillingStanding(paid, null)).toMatchObject({ planTier: 'PRO', monthlyClipLimit: 500 });
-    expect(applyBillingStanding(paid, new Date())).toMatchObject({ planTier: 'PRO' });
     expect(applyBillingStanding({ ...paid, subscriptionStatus: 'CANCELLED' }, null)).toMatchObject({ planTier: 'FREE', monthlyClipLimit: 10 });
   });
 
-  it('cancels a Stripe plan at the end of the paid period and downgrades on subscription.deleted', async () => {
-    const periodEnd = new Date('2026-12-31T00:00:00.000Z');
-    scheduleCancel.mockResolvedValueOnce({ periodEnd, alreadyEnded: false });
+  it('changes plan on the existing subscription instead of a second checkout', async () => {
+    calls.length = 0;
+    const same = await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: owner, payload: { planTier: 'PRO' } });
+    expect(same.statusCode).toBe(409);
+    const res = await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: owner, payload: { planTier: 'STARTER' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data.planChange).toBe(true);
+    expect(calls).toEqual([expect.objectContaining({ method: 'PATCH', path: '/subscriptions/sub_1',
+      body: { items: [{ price_id: 'pri_starter', quantity: 1 }], proration_billing_mode: 'prorated_immediately' } })]);
+    expect((await workspace()).planTier).toBe('PRO');
+
+    // A late event about another subscription changes nothing; Paddle's confirmation moves the plan.
+    await delivered('evt_sub_old', 'subscription.updated', subscriptionData('sub_old', 'pri_ent'));
+    expect((await workspace()).planTier).toBe('PRO');
+    await delivered('evt_sub_updated_1', 'subscription.updated', subscriptionData('sub_1', 'pri_starter'));
+    expect(await workspace()).toMatchObject({ planTier: 'STARTER', monthlyClipLimit: 100, subscriptionStatus: 'ACTIVE' });
+  });
+
+  it('opens the Paddle customer portal', async () => {
+    const res = await app.inject({ method: 'POST', url: '/api/v1/billing/portal', headers: owner });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data.portalUrl).toBe('https://sandbox-customer-portal.paddle.com/cpl_1');
+    expect(calls.at(-1)).toMatchObject({ path: '/customers/ctm_1/portal-sessions', body: { subscription_ids: ['sub_1'] } });
+  });
+
+  it('cancels at the end of the paid period and downgrades on subscription.canceled', async () => {
     const cancel = await app.inject({ method: 'POST', url: '/api/v1/billing/cancel', headers: owner });
     expect(cancel.statusCode).toBe(200);
-    expect(scheduleCancel).toHaveBeenCalledWith('sub_1');
-    expect(cancel.json().data).toMatchObject({ planTier: 'PRO', cancelAtPeriodEnd: true, accessEndsAt: periodEnd.toISOString() });
-    let ws = await prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } });
-    expect(ws).toMatchObject({ planTier: 'PRO', subscriptionStatus: 'ACTIVE', stripeSubscriptionId: 'sub_1' });
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', path: '/subscriptions/sub_1/cancel', body: { effective_from: 'next_billing_period' } });
+    expect(cancel.json().data).toMatchObject({ planTier: 'STARTER', cancelAtPeriodEnd: true, accessEndsAt: '2026-12-31T00:00:00.000Z' });
+    expect(await workspace()).toMatchObject({ planTier: 'STARTER', subscriptionStatus: 'ACTIVE', billingSubscriptionId: 'sub_1' });
 
-    await stripeEvent('evt_deleted_1', 'customer.subscription.deleted', { id: 'sub_1', metadata: { workspaceId } });
-    ws = await prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } });
-    expect(ws).toMatchObject({ planTier: 'FREE', monthlyClipLimit: 10, subscriptionStatus: 'CANCELLED', stripeSubscriptionId: null });
+    await delivered('evt_canceled_1', 'subscription.canceled', subscriptionData('sub_1', 'pri_starter', 'canceled'));
+    expect(await workspace()).toMatchObject({ planTier: 'FREE', monthlyClipLimit: 10, subscriptionStatus: 'CANCELLED', billingSubscriptionId: null });
+    // A redelivered cancellation is harmless.
+    expect((await delivered('evt_canceled_1', 'subscription.canceled', subscriptionData('sub_1', 'pri_starter', 'canceled'))).deduplicated).toBe(true);
   });
 });
 

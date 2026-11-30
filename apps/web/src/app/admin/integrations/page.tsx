@@ -64,26 +64,26 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
     if (await save({ [field.key]: null })) notify(`${field.label} removed.`, 'info');
   }
 
-  async function stripeAction(path: 'verify' | 'webhook') {
+  async function paddleAction(path: 'verify' | 'webhook') {
     if (!token) return;
     setBusy(true);
-    const res = await apiRequest<{ account?: { accountName: string; livemode: boolean }; url?: string }>(
-      `/api/v1/admin/integrations/stripe/${path}`, { method: 'POST', token });
+    const res = await apiRequest<{ account?: { environment: string; clientToken: boolean }; url?: string }>(
+      `/api/v1/admin/integrations/paddle/${path}`, { method: 'POST', token });
     setBusy(false);
     if (!res.ok) {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Stripe request failed.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Paddle request failed.', 'error');
       return;
     }
     if (path === 'verify') {
       const account = res.json.data?.account;
-      notify(`Connected to ${account?.accountName ?? 'Stripe'} (${account?.livemode ? 'live' : 'test'} mode). Plan prices are ready.`, 'success');
+      notify(`Connected to Paddle (${account?.environment ?? 'production'}). Plan prices are ready.${account?.clientToken ? '' : ' Add the client-side token too.'}`, 'success');
     } else {
-      notify('Webhook created and its signing secret saved.', 'success');
+      notify('Webhook created and its secret key saved.', 'success');
     }
     await onSaved();
   }
 
-  const stripeKeySet = group.id === 'stripe' && group.fields.some((field) => field.key === 'STRIPE_SECRET_KEY' && field.source !== 'MISSING');
+  const paddleKeySet = group.id === 'paddle' && group.fields.some((field) => field.key === 'PADDLE_API_KEY' && field.source !== 'MISSING');
 
   return (
     <section className="rounded-lg border border-border bg-card p-5">
@@ -107,7 +107,7 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
         </div>
       </div>
 
-      {group.id === 'stripe'
+      {group.id === 'paddle'
         ? <div className="mt-4"><CopyValue label="Webhook URL (the Create webhook button registers it for you)" value={data.webhookUrl} /></div>
         : group.id === 'google-login'
           ? <div className="mt-4"><CopyValue label="Sign-in redirect URI to register on the Google client" value={data.googleLoginRedirectUri} /></div>
@@ -138,12 +138,12 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
         ))}
         <div className="flex flex-wrap gap-2 sm:col-span-2">
           <Button type="submit" disabled={busy || !dirty}>{busy ? 'Saving…' : 'Save'}</Button>
-          {group.id === 'stripe' && (
+          {group.id === 'paddle' && (
             <>
-              <Button type="button" variant="outline" disabled={busy || !stripeKeySet} onClick={() => void stripeAction('verify')}>
+              <Button type="button" variant="outline" disabled={busy || !paddleKeySet} onClick={() => void paddleAction('verify')}>
                 Test key and create plan prices
               </Button>
-              <Button type="button" variant="outline" disabled={busy || !stripeKeySet} onClick={() => void stripeAction('webhook')}>
+              <Button type="button" variant="outline" disabled={busy || !paddleKeySet} onClick={() => void paddleAction('webhook')}>
                 Create webhook
               </Button>
             </>

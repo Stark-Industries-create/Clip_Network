@@ -21,7 +21,7 @@ export function assertProductionConfig(service: Service, env = process.env) {
   checkUrl('PUBLIC_APP_URL', ['https:'], true);
   checkUrl('S3_ENDPOINT', ['https:'], true);
   for (const name of ['S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY']) requireValue(name);
-  // Stripe, social logins and email can instead be entered by a super admin (stored encrypted in the
+  // Paddle, social logins and email can instead be entered by a super admin (stored encrypted in the
   // database), so they are optional here; values present in the environment must still be well formed.
   const socialProviders = ['FACEBOOK', 'INSTAGRAM', 'YOUTUBE', 'TIKTOK', 'X'];
   for (const provider of socialProviders) {
@@ -45,10 +45,11 @@ export function assertProductionConfig(service: Service, env = process.env) {
       requireValue('RESEND_API_KEY');
       requireValue('EMAIL_FROM');
     }
-    if (value('STRIPE_SECRET_KEY') && !/^(sk|rk)_(live|test)_[a-z0-9]+$/i.test(value('STRIPE_SECRET_KEY'))) invalid.push('STRIPE_SECRET_KEY');
-    if (value('STRIPE_WEBHOOK_SECRET') && !/^whsec_[a-z0-9]+$/i.test(value('STRIPE_WEBHOOK_SECRET'))) invalid.push('STRIPE_WEBHOOK_SECRET');
-    for (const name of ['STRIPE_PRICE_STARTER', 'STRIPE_PRICE_PRO', 'STRIPE_PRICE_ENTERPRISE']) {
-      if (value(name) && !/^price_[a-z0-9]+$/i.test(value(name))) invalid.push(name);
+    if (value('PADDLE_API_KEY') && !/^(pdl_(live|sdbx)_apikey_[\w-]+|[a-f0-9]{40,64})$/i.test(value('PADDLE_API_KEY'))) invalid.push('PADDLE_API_KEY');
+    if (value('PADDLE_CLIENT_TOKEN') && !/^(live|test)_\w+$/.test(value('PADDLE_CLIENT_TOKEN'))) invalid.push('PADDLE_CLIENT_TOKEN');
+    if (value('PADDLE_ENVIRONMENT') && !['sandbox', 'production'].includes(value('PADDLE_ENVIRONMENT'))) invalid.push('PADDLE_ENVIRONMENT');
+    for (const name of ['PADDLE_PRICE_STARTER', 'PADDLE_PRICE_PRO', 'PADDLE_PRICE_ENTERPRISE']) {
+      if (value(name) && !/^pri_[a-z0-9]+$/i.test(value(name))) invalid.push(name);
     }
     if (value('SOURCE_CONNECTOR_WORKSPACE_ID') || value('SOURCE_CONNECTOR_INGRESS_TOKEN')) {
       requireValue('SOURCE_CONNECTOR_WORKSPACE_ID');

@@ -84,9 +84,13 @@ export function backdropFilter(width: number, height: number) {
   return `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},boxblur=20:2,eq=brightness=-0.13,scale=${width}:${height}`;
 }
 
-/** The picture scaled to cover the whole frame, cropped at the centre. */
+/**
+ * The picture scaled to cover the whole frame, cropped at the centre. Cropped first, then scaled: the same
+ * picture, but a 1920x1080 recording is no longer scaled to 3413x1920 on every frame only to throw most away.
+ */
 export function coverFilter(frame: FrameSize) {
-  return `scale=${frame.width}:${frame.height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${frame.width}:${frame.height}`;
+  const { width, height } = frame;
+  return `crop='min(iw,ih*${width}/${height})':'min(ih,iw*${height}/${width})',scale=${width}:${height}:flags=lanczos`;
 }
 
 /**
@@ -171,8 +175,10 @@ export function speakerTrackingFilterParts(input: string, shots: readonly Speake
   ];
   if (shots.length) {
     const active = shots.map((shot) => `between(t,${round(shot.start)},${round(shot.end)})`).join('+');
-    parts.push(`[focus]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}:` +
-      `'max(0,min(iw-ow,iw*(${trackingCenterExpr(shots)})-ow/2))':(ih-oh)/2,setsar=1[portrait]`);
+    // Cropped in the recording's own pixels, then scaled: this branch runs on every frame (overlay's enable only
+    // hides it), and scaling the whole picture to 3413x1920 first cost about half of the render's CPU time.
+    parts.push(`[focus]crop='min(iw,ih*${width}/${height})':'min(ih,iw*${height}/${width})':` +
+      `'max(0,min(iw-ow,iw*(${trackingCenterExpr(shots)})-ow/2))':'(ih-oh)/2',scale=${width}:${height},setsar=1[portrait]`);
     parts.push(`[wide][portrait]overlay=enable='${active}'[${output}]`);
   }
   return parts;

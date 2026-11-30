@@ -159,7 +159,7 @@ const stopDiscovery = !upkeep ? async () => { if (aliveTimer) clearInterval(aliv
   await reconcileSubmittedPosts(prisma, workspaceId);
   const exhausted = await failExhaustedRenders(prisma, workspaceId) + await failExhaustedVersionRenders(prisma, workspaceId);
   if (exhausted) log({ event: 'RENDERS_GIVEN_UP', workspaceId, count: exhausted });
-  // An upgrade, Stripe payment or new month may have made room for recordings a plan limit held back.
+  // An upgrade, Paddle payment or new month may have made room for recordings a plan limit held back.
   const resumed = await resumePlanHolds(prisma, workspaceId);
   if (resumed) log({ event: 'PLAN_HOLDS_RESUMED', workspaceId, resumed });
   // Autopilot: approve clips nobody reviewed in time; the publishing step then posts them.

@@ -26,6 +26,7 @@ import {
   type SupportTicketItem,
 } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { loadPaddle, openPaddleCheckout, type PaddleClient } from '@/lib/paddle';
 
 interface BillingViewProps {
   token: string;
@@ -47,13 +48,15 @@ export function BillingView({
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [portalHint, setPortalHint] = useState<string | null>(null);
+  const [paddleClient, setPaddleClient] = useState<PaddleClient | null>(null);
 
   const loadBilling = useCallback(async () => {
-    const res = await apiRequest<{ invoices: InvoiceItem[] }>('/api/v1/billing/subscription', {
+    const res = await apiRequest<{ invoices: InvoiceItem[]; paddle: PaddleClient | null }>('/api/v1/billing/subscription', {
       token,
     });
     if (res.ok && res.json.data) {
       setInvoices(res.json.data.invoices);
+      setPaddleClient(res.json.data.paddle ?? null);
     }
   }, [token]);
 
@@ -61,46 +64,56 @@ export function BillingView({
     void loadBilling();
   }, [loadBilling]);
 
-  // The plan can change elsewhere (admin override, Stripe webhook), so reload it when Billing opens.
+  // The plan can change elsewhere (admin override, Paddle webhook), so reload it when Billing opens.
   useEffect(() => {
     void onWorkspaceUpdated();
     // Only on mount: the parent passes a new callback on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Stripe Checkout returns here with ?checkout=success or ?checkout=cancelled.
+  /** After a payment the webhook can land a few seconds later: refresh now and twice more. */
+  const refreshAfterPayment = useCallback(() => {
+    void onWorkspaceUpdated().then(loadBilling);
+    for (const delay of [3000, 8000]) window.setTimeout(() => void onWorkspaceUpdated().then(loadBilling), delay);
+  }, [loadBilling, onWorkspaceUpdated]);
+
+  // Paddle's own links (for example "update payment method" emails) open this page with ?_ptxn=…;
+  // Paddle.js opens that checkout by itself once it is initialized.
   useEffect(() => {
-    const url = new URL(window.location.href);
-    const outcome = url.searchParams.get('checkout');
-    if (!outcome) return;
-    url.searchParams.delete('checkout');
-    window.history.replaceState(null, '', url);
-    if (outcome === 'success') {
-      onNotify('Payment received. Your plan updates as soon as Stripe confirms it.');
-      // The webhook can land a moment after the redirect; refresh twice to pick it up.
-      void onWorkspaceUpdated().then(loadBilling);
-      const timer = window.setTimeout(() => void onWorkspaceUpdated().then(loadBilling), 4000);
-      return () => window.clearTimeout(timer);
+    if (!paddleClient || !new URL(window.location.href).searchParams.get('_ptxn')) return;
+    void loadPaddle(paddleClient).catch(() => onError('Could not load the payment form. Check your connection and reload.'));
+  }, [paddleClient, onError]);
+
+  const checkoutEvent = useCallback((name: string) => {
+    if (name === 'checkout.completed') {
+      onNotify('Payment received. Your plan updates as soon as Paddle confirms it.');
+      refreshAfterPayment();
     }
-    onError('Checkout was cancelled. You have not been charged.');
-  }, [loadBilling, onError, onNotify, onWorkspaceUpdated]);
+    if (name === 'checkout.closed') setBusy(false);
+  }, [onNotify, refreshAfterPayment]);
 
   async function initiateCheckout(planId: PlanDef['id']) {
     setBusy(true);
     try {
-      const res = await apiRequest<{ checkoutUrl?: string; message?: string }>('/api/v1/billing/checkout', {
+      const res = await apiRequest<{ transactionId?: string; paddle?: PaddleClient; planChange?: boolean; message?: string }>('/api/v1/billing/checkout', {
         method: 'POST',
         token,
         body: { planTier: planId },
       });
-      if (res.ok && res.json.data?.checkoutUrl) {
-        window.location.href = res.json.data.checkoutUrl;
+      if (res.ok && res.json.data?.transactionId && res.json.data.paddle) {
+        await openPaddleCheckout(res.json.data.paddle, res.json.data.transactionId, checkoutEvent);
         return;
       }
-      if (res.status === 409 || res.json.errorCode === 'SUBSCRIPTION_EXISTS') {
+      if (res.ok && res.json.data?.planChange) {
+        onNotify(res.json.data.message ?? 'Changing your plan.');
+        refreshAfterPayment();
+        setBusy(false);
+        return;
+      }
+      if (res.status === 409) {
         const msg = typeof res.json.error === 'string'
           ? res.json.error
-          : 'You already have a subscription. Change plans from the billing portal.';
+          : 'You already have this plan.';
         setPortalHint(msg);
         onError(msg);
         setBusy(false);
@@ -121,6 +134,18 @@ export function BillingView({
     }
     setBusy(false);
   }
+
+  // The pricing page sends people here with ?upgrade=PLAN: start that checkout once.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const wanted = url.searchParams.get('upgrade');
+    if (!wanted) return;
+    url.searchParams.delete('upgrade');
+    window.history.replaceState(null, '', url);
+    if (plans.some((plan) => plan.id === wanted) && wanted !== workspace.planTier) void initiateCheckout(wanted as PlanDef['id']);
+    // Only on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function openBillingPortal() {
     setBusy(true);
@@ -176,9 +201,9 @@ export function BillingView({
           </div>
           <div className="flex items-center gap-2">
             <Badge>{humanize(workspace.planTier)} plan</Badge>
-            {workspace.stripeCustomerId && (
+            {workspace.billingCustomerId && (
               <Button variant="outline" size="sm" onClick={openBillingPortal} disabled={busy}>
-                Billing Portal
+                Invoices and payment
               </Button>
             )}
             {workspace.planTier !== 'FREE' && (

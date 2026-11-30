@@ -98,7 +98,7 @@ export default function DocsPage() {
               recording it accepts. When you reach the limit, new recordings are not checked until your next billing
               period starts or you upgrade on the{' '}
               <Link href="/pricing" className="text-primary hover:underline">pricing page</Link>.
-              Payments are handled securely by Stripe, and your plan changes only after the payment is
+              Payments are handled by Paddle, our reseller and merchant of record, and your plan changes only after the payment is
               confirmed.
             </p>
           </section>

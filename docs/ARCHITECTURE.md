@@ -126,7 +126,7 @@ flowchart LR
   EXT1[YouTube / Twitch / Kick]
   EXT2[YouTube, TikTok, Instagram, Facebook, X APIs]
   EXT3[Transcription and LLM providers]
-  EXT4[Stripe, Resend]
+  EXT4[Paddle, Resend]
 
   W --> API
   K --> API
@@ -256,7 +256,7 @@ REST under `/api/v1`, JSON, Zod-validated (`packages/shared`). The workspace com
 endpoints take `cursor`, `limit` (max 100) and filters. The role in brackets is the minimum.
 
 **Existing and kept** (`apps/api/src/server.ts` and `integrations/*-routes.ts`): auth (`/auth/*`),
-workspace, members and invites, API keys, billing (`/billing/*`, Stripe webhook), creators, monitor
+workspace, members and invites, API keys, billing (`/billing/*`, Paddle webhook), creators, monitor
 (`/monitor/*`), clips (`/clips`, `/clips/:id`, `decision`, `retry`, `cancel`, `media-url`,
 `captions.vtt`), social accounts (including direct OAuth connect/complete), routes, publish queue,
 analytics, notifications, support, admin (`/admin/*`).
@@ -416,7 +416,7 @@ caption text and style editor, editing style selector, "Render new version". Eac
 | Media | **Done**: private bucket, presigned URLs (15 min / 1 h), size-locked uploads | Signed thumbnail URLs; lifecycle rules for expired sources |
 | Rate limiting | **Partial**: nginx per IP; in-memory per process for auth | Shared limiter (Postgres or Redis) for auth and expensive endpoints |
 | Input validation | **Done**: Zod on every route, plain-English messages | Unchanged |
-| Webhooks | **Done**: Stripe signature verification, idempotent events | Verify platform webhooks where used |
+| Webhooks | **Done**: Paddle signature verification, idempotent events | Verify platform webhooks where used |
 | Audit log | **Partial**: most actions | Clip decisions, rule changes, exceptions, exports, deletions |
 | Error monitoring | **Missing** | Sentry for api, worker and web, with PII scrubbing |
 | Backups | **Done**: nightly verified dump, off-site option, restore script | Quarterly restore drill |

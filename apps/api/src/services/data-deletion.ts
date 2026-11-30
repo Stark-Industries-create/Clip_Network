@@ -3,7 +3,7 @@ import type { PrismaClient } from '@prisma/client';
 import { SAAS_PLANS } from '@clip-network/shared';
 import { deletePrefix, type S3StorageConfig } from '../integrations/storage.js';
 import { revokeStoredToken, type RevokeOutcome } from '../integrations/token-revoke.js';
-import { cancelStripeSubscriptionIfActive, isStripeLiveConfigured } from '../integrations/stripe.js';
+import { cancelPaddleSubscriptionNow, isPaddleConfigured } from '../integrations/paddle.js';
 
 /**
  * Deleting a workspace or an account, with a grace period.
@@ -103,15 +103,15 @@ export interface PurgeDeps {
 export async function purgeWorkspace(prisma: PrismaClient, workspaceId: string, deps: PurgeDeps) {
   const workspace = await prisma.workspace.findUnique({
     where: { id: workspaceId },
-    select: { id: true, name: true, deletionScheduledAt: true, stripeSubscriptionId: true, deletionRequestedById: true,
+    select: { id: true, name: true, deletionScheduledAt: true, billingSubscriptionId: true, deletionRequestedById: true,
       socialAccounts: { select: { id: true, platform: true, encryptedToken: true } } },
   });
   if (!workspace?.deletionScheduledAt) return null;
   // A paying workspace must stop being billed before anything is gone.
-  if (workspace.stripeSubscriptionId) {
-    const cancel = deps.cancelSubscription ?? (isStripeLiveConfigured() ? cancelStripeSubscriptionIfActive : null);
+  if (workspace.billingSubscriptionId) {
+    const cancel = deps.cancelSubscription ?? (isPaddleConfigured() ? cancelPaddleSubscriptionNow : null);
     if (!cancel) throw new Error('A paid subscription cannot be cancelled while billing is not set up');
-    await cancel(workspace.stripeSubscriptionId);
+    await cancel(workspace.billingSubscriptionId);
   }
   const tokens: Partial<Record<RevokeOutcome, number>> = {};
   for (const account of workspace.socialAccounts) {
@@ -183,7 +183,7 @@ export async function ensureOwnWorkspace(prisma: PrismaClient, user: { id: strin
   const workspace = await prisma.$transaction(async (tx) => {
     const created = await tx.workspace.create({ data: {
       name, slug, planTier: SAAS_PLANS.FREE.id, monthlyClipLimit: SAAS_PLANS.FREE.monthlyClipLimit, subscriptionStatus: 'ACTIVE',
-      billingProviderMode: process.env['STRIPE_SECRET_KEY']?.trim() ? 'STRIPE_LIVE' : 'SANDBOX_WEBHOOK',
+      billingProviderMode: isPaddleConfigured() ? 'PADDLE' : 'SANDBOX_WEBHOOK',
     } });
     await tx.workspaceMember.create({ data: { workspaceId: created.id, userId: user.id, role: 'OWNER' } });
     return created;

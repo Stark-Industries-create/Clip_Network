@@ -201,7 +201,8 @@ export async function renderVerticalShortWithSfx(
     const fadeIn = Math.min(0.05, length / 4);
     const fadeOut = Math.min(blend ? 0.05 : 0.2, length / 4);
     // xfade needs every input at the same frame rate, format and time base.
-    filterParts.push(`[vsrc${idx}]trim=start=${seg.startSec}:end=${seg.endSec},setpts=PTS-STARTPTS${blend ? ',fps=30,format=yuv420p,settb=AVTB' : ''}[v${idx}]`);
+    // 30 fps straight after the cut: a 60 fps recording otherwise goes through every scale and overlay at 60.
+    filterParts.push(`[vsrc${idx}]trim=start=${seg.startSec}:end=${seg.endSec},setpts=PTS-STARTPTS,fps=30${blend ? ',format=yuv420p,settb=AVTB' : ''}[v${idx}]`);
     filterParts.push(`[audio${idx}]atrim=start=${seg.startSec}:end=${seg.endSec},asetpts=PTS-STARTPTS,` +
       `afade=t=in:st=0:d=${fadeIn},afade=t=out:st=${(length - fadeOut).toFixed(3)}:d=${fadeOut}[a${idx}]`);
     concatInputs.push(`[v${idx}][a${idx}]`);

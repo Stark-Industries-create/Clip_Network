@@ -21,8 +21,9 @@ export interface SaasWorkspace {
   planTier: 'FREE' | 'STARTER' | 'PRO' | 'ENTERPRISE';
   subscriptionStatus: string;
   billingProviderMode: string;
-  /** Set once the workspace has paid through Stripe; enables the billing portal. */
-  stripeCustomerId?: string | null;
+  /** Set once the workspace has started paying through Paddle; enables the billing portal. */
+  billingCustomerId?: string | null;
+  billingSubscriptionId?: string | null;
   monthlyClipLimit: number;
   clipsUsedThisPeriod: number;
   primaryPlatform: string;

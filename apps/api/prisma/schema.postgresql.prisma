@@ -66,9 +66,9 @@ model Workspace {
   slug                  String    @unique
   planTier              String    @default("FREE") // FREE, STARTER, PRO, ENTERPRISE
   subscriptionStatus    String    @default("ACTIVE") // ACTIVE, PAST_DUE, CANCELLED
-  billingProviderMode   String    @default("SANDBOX_WEBHOOK") // SANDBOX_WEBHOOK, STRIPE_LIVE
-  stripeCustomerId      String?
-  stripeSubscriptionId  String?
+  billingProviderMode   String    @default("SANDBOX_WEBHOOK") // SANDBOX_WEBHOOK, PADDLE
+  billingCustomerId     String? // Paddle customer (ctm_…)
+  billingSubscriptionId String? // Paddle subscription (sub_…)
   monthlyClipLimit      Int       @default(10)
   clipsUsedThisPeriod   Int       @default(0)
   analysisSecondsUsed   Float     @default(0) // recorded seconds analyzed this billing period
@@ -115,6 +115,8 @@ model Workspace {
   clipDrafts ClipDraft[]
   editorFrames EditorFrame[]
   @@index([lastServedAt]) // worker queue polling (20261216100000_worker_queue_indexes)
+  @@index([billingSubscriptionId]) // Paddle webhooks (20261218000000_paddle_billing)
+  @@index([billingCustomerId])
 }
 
 model WorkspaceMember {

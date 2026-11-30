@@ -55,7 +55,7 @@ services:
       REQUIRE_ADMIN_2FA: ${REQUIRE_ADMIN_2FA:-}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:?PUBLIC_APP_URL is required}
-      # Public origin of the API (same domain as the app; nginx serves /api). Used for the Stripe webhook URL.
+      # Public origin of the API (same domain as the app; nginx serves /api). Used for the Paddle webhook URL.
       PUBLIC_API_URL: ${PUBLIC_API_URL:-${PUBLIC_APP_URL}}
       # Caddy and nginx sit in front of the API.
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-2}
@@ -65,11 +65,13 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
       ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:?ENCRYPTION_MASTER_KEY is required}
-      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
-      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
-      STRIPE_PRICE_STARTER: ${STRIPE_PRICE_STARTER:-}
-      STRIPE_PRICE_PRO: ${STRIPE_PRICE_PRO:-}
-      STRIPE_PRICE_ENTERPRISE: ${STRIPE_PRICE_ENTERPRISE:-}
+      PADDLE_API_KEY: ${PADDLE_API_KEY:-}
+      PADDLE_CLIENT_TOKEN: ${PADDLE_CLIENT_TOKEN:-}
+      PADDLE_WEBHOOK_SECRET: ${PADDLE_WEBHOOK_SECRET:-}
+      PADDLE_ENVIRONMENT: ${PADDLE_ENVIRONMENT:-}
+      PADDLE_PRICE_STARTER: ${PADDLE_PRICE_STARTER:-}
+      PADDLE_PRICE_PRO: ${PADDLE_PRICE_PRO:-}
+      PADDLE_PRICE_ENTERPRISE: ${PADDLE_PRICE_ENTERPRISE:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
       # Optional Sentry-compatible DSN; crashes are scrubbed of personal data before they are sent.
