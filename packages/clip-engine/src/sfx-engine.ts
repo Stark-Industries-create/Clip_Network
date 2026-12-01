@@ -74,6 +74,11 @@ export const SFX_PRESETS: Readonly<Record<SfxPresetId, SfxPresetSpec>> = {
 
 /** One sample format, rate and layout for the dialogue track before mixing and loudness normalisation. */
 const NORMALISED_AUDIO = 'aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo';
+/**
+ * After loudnorm, FFmpeg 5.1 (the production image) leaves the channel layout open and then cannot pick one for
+ * the encoder ("Cannot select channel layout"), so the last step names it again.
+ */
+const LOUDNORM_OUT = `loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,${NORMALISED_AUDIO}`;
 
 export function buildSfxMixFilterGraph(params: {
   cues: readonly SfxCue[];
@@ -93,7 +98,7 @@ export function buildSfxMixFilterGraph(params: {
       // Fix the format before loudnorm: on FFmpeg 5.1 (Debian 12, the production image) a bare loudnorm
       // after concat in a graph that also carries video stops the audio after ~6.6 s, leaving the rest
       // of the clip silent. amix (the SFX branch below) happens to normalise the frames the same way.
-      filterParts: [`[${baseLabel}]${NORMALISED_AUDIO},loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[${outLabel}]`],
+      filterParts: [`[${baseLabel}]${NORMALISED_AUDIO},${LOUDNORM_OUT}[${outLabel}]`],
       outputLabel: outLabel,
       appliedCueCount: 0,
     };
@@ -119,7 +124,7 @@ export function buildSfxMixFilterGraph(params: {
   filterParts.push(
     `[${baseLabel}]${NORMALISED_AUDIO}[sfx_base]`,
     `${['[sfx_base]', ...mixInputs.slice(1)].join('')}amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0:normalize=0,` +
-      `loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[${outLabel}]`,
+      `${LOUDNORM_OUT}[${outLabel}]`,
   );
 
   return { filterParts, outputLabel: outLabel, appliedCueCount: valid.length };

@@ -30,6 +30,9 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      # The render tests draw real frames; without FFmpeg they are skipped.
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Audit production dependencies
         run: corepack pnpm audit --prod --audit-level high
       - name: Generate Prisma client

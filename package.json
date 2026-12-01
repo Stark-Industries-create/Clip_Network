@@ -20,7 +20,8 @@
   "packageManager": "pnpm@9.15.0",
   "pnpm": {
     "overrides": {
-      "postcss": "^8.5.33"
+      "postcss": "^8.5.33",
+      "effect": "^3.22.5"
     }
   }
 }

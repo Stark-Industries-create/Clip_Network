@@ -7,3 +7,9 @@
 # Made-up Stripe-shaped key the error-monitor test feeds the scrubber to prove it is redacted.
 a34b22fe96890ef2b0fc5e709a5b02f115fb4880:apps/api/src/__tests__/error-monitor.test.ts:stripe-access-token:69
 a34b22fe96890ef2b0fc5e709a5b02f115fb4880:apps/api/src/__tests__/error-monitor.test.ts:stripe-access-token:70
+# Made-up Paddle keys (pdl_sdbx_/pdl_live_ prefixes ending in 456789) the billing and production-config tests use.
+ba132389769b3d94d0bde666604d020d7ce672e3:apps/api/src/__tests__/billing-launch.test.ts:generic-api-key:22
+ba132389769b3d94d0bde666604d020d7ce672e3:apps/api/src/__tests__/providers.test.ts:generic-api-key:158
+ba132389769b3d94d0bde666604d020d7ce672e3:apps/api/src/__tests__/production-config.test.ts:generic-api-key:15
+ba132389769b3d94d0bde666604d020d7ce672e3:apps/api/src/__tests__/production-config.test.ts:generic-api-key:16
+ba132389769b3d94d0bde666604d020d7ce672e3:apps/api/src/__tests__/production-config.test.ts:generic-api-key:42

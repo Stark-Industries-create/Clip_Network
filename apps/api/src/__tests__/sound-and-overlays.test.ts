@@ -5,6 +5,10 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { planSoundDesign, progressBarFilterParts, stickerFilterParts } from '@clip-network/clip-engine';
 
+const hasFfmpeg = (() => {
+  try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; }
+})();
+
 /** Lines of `length` seconds with `gap` seconds of silence between them, from `at`. */
 function lines(texts: string[], at = 1, length = 2.5, gap = 0.8) {
   return texts.map((text, i) => ({ startSec: at + i * (length + gap), endSec: at + i * (length + gap) + length, text }));
@@ -62,7 +66,7 @@ describe('Progress bar', () => {
     expect(() => progressBarFilterParts('v', 'out', { position: 'TOP', color: 'red;drawtext', durationSec: 4 })).toThrow();
   });
 
-  it('fills a quarter, half and three quarters of the width at those points of the clip', () => {
+  it.skipIf(!hasFfmpeg)('fills a quarter, half and three quarters of the width at those points of the clip', () => {
     const dir = mkdtempSync(join(tmpdir(), 'progress-bar-'));
     try {
       const graph = ['[0:v]null[v]', ...progressBarFilterParts('v', 'out', { position: 'BOTTOM', color: '#FFE600', durationSec: 4 })].join(';');
@@ -118,7 +122,7 @@ describe('Emoji stickers', () => {
     expect(buildStyledAss(cues, look, { stickers: true })).not.toContain('★');
   });
 
-  it('draws a sticker for its moment only, popping up into place', () => {
+  it.skipIf(!hasFfmpeg)('draws a sticker for its moment only, popping up into place', () => {
     const dir = mkdtempSync(join(tmpdir(), 'sticker-'));
     try {
       execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=72x72', '-frames:v', '1', 'red.png'], { cwd: dir });
