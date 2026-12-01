@@ -1446,6 +1446,25 @@ web, nginx) was rebuilt from the working tree and walked in a browser as a new c
 - [ ] **Next:** property tests for every fixed bug and the implicit rules (quotas, plan limits, leases, billing
       states); a measured dead-code pass; PgBouncer and a read replica when a second host is added.
 
+## Property tests and invariants (2026-12-01)
+
+- [x] **Invariants written down** in `docs/INVARIANTS.md`: money and plans, access, untrusted URLs, pipeline and
+      operations, each with where it is kept and what checks it.
+- [x] **Properties** (fast-check, `properties.test.ts`, `csp.property.test.ts`): SSRF guards in every address
+      notation, the download allowlist, TOTP windows and replay, Paddle signatures, billing standing, retry timing,
+      byte ranges and fragments, caption times, pools, queue metrics, the page CSP.
+- [x] **Models against a database** (`property-models.test.ts`): Paddle lifecycles delivered shuffled and
+      duplicated must end as in-order delivery; the clip quota equals the clips charged through any charges,
+      refunds and month changes; the session cache answers as a fresh database check through sign-outs,
+      suspensions, role changes and removed memberships.
+- [x] **Bugs the properties found, fixed:** a cancellation delivered after the next subscription's creation left a
+      paying customer on Free (now only a newer event, `Workspace.billingEventAt`, changes billing state); an origin
+      setting containing `;` could add a second `script-src` to the page policy (only plain origins are kept).
+- [x] **Database CHECK constraints** (`20261219100000_invariant_checks`): quota, analysis seconds, limits, amounts,
+      attempt counters non-negative; analysis progress a fraction. Dry-run on the test stack's data: all rows pass.
+- [ ] **Not proofs.** TypeScript has no prover; the properties search inputs rather than cover them. A TLA+ model of
+      the Paddle state machine and the worker lease protocol would be the next step if a proof is wanted.
+
 ## Decisions waiting on the product owner
 
 - Default approval policy for new campaigns (currently MANUAL) and whether clips may belong to several

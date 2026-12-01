@@ -69,6 +69,7 @@ model Workspace {
   billingProviderMode   String    @default("SANDBOX_WEBHOOK") // SANDBOX_WEBHOOK, PADDLE
   billingCustomerId     String? // Paddle customer (ctm_…)
   billingSubscriptionId String? // Paddle subscription (sub_…)
+  billingEventAt        DateTime? // occurred_at of the newest Paddle event applied; older ones change nothing
   monthlyClipLimit      Int       @default(10)
   clipsUsedThisPeriod   Int       @default(0)
   analysisSecondsUsed   Float     @default(0) // recorded seconds analyzed this billing period

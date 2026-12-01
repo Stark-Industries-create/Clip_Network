@@ -60,13 +60,13 @@ describe('Paddle billing', () => {
   const saved: Record<string, string | undefined> = {};
 
   /** Delivers a signed Paddle event to the webhook. */
-  async function paddleEvent(eventId: string, type: string, data: Record<string, unknown>, signature?: string) {
-    const body = JSON.stringify({ event_id: eventId, event_type: type, occurred_at: new Date().toISOString(), notification_id: `ntf_${eventId}`, data });
+  async function paddleEvent(eventId: string, type: string, data: Record<string, unknown>, signature?: string, occurredAt = new Date()) {
+    const body = JSON.stringify({ event_id: eventId, event_type: type, occurred_at: occurredAt.toISOString(), notification_id: `ntf_${eventId}`, data });
     return app.inject({ method: 'POST', url: '/api/v1/billing/webhook/paddle',
       headers: { 'content-type': 'application/json', 'paddle-signature': signature ?? signPaddleWebhook(body, SECRET) }, payload: body });
   }
-  async function delivered(eventId: string, type: string, data: Record<string, unknown>) {
-    const res = await paddleEvent(eventId, type, data);
+  async function delivered(eventId: string, type: string, data: Record<string, unknown>, occurredAt?: Date) {
+    const res = await paddleEvent(eventId, type, data, undefined, occurredAt);
     expect(res.statusCode).toBe(200);
     return res.json().data as Record<string, unknown>;
   }
@@ -190,8 +190,8 @@ describe('Paddle billing', () => {
       body: { items: [{ price_id: 'pri_starter', quantity: 1 }], proration_billing_mode: 'prorated_immediately' } })]);
     expect((await workspace()).planTier).toBe('PRO');
 
-    // A late event about another subscription changes nothing; Paddle's confirmation moves the plan.
-    await delivered('evt_sub_old', 'subscription.updated', subscriptionData('sub_old', 'pri_ent'));
+    // A late event (an hour old) about another subscription changes nothing; Paddle's confirmation moves the plan.
+    await delivered('evt_sub_old', 'subscription.updated', subscriptionData('sub_old', 'pri_ent'), new Date(Date.now() - 3_600_000));
     expect((await workspace()).planTier).toBe('PRO');
     await delivered('evt_sub_updated_1', 'subscription.updated', subscriptionData('sub_1', 'pri_starter'));
     expect(await workspace()).toMatchObject({ planTier: 'STARTER', monthlyClipLimit: 100, subscriptionStatus: 'ACTIVE' });

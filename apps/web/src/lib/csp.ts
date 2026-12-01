@@ -33,7 +33,9 @@ export function buildContentSecurityPolicy({ nonce, isDev, apiBaseUrl, extraConn
   const connect = new Set<string>(["'self'"]);
   const apiOrigin = originOf(apiBaseUrl);
   if (apiOrigin) connect.add(apiOrigin);
-  const extra = (extraConnectSrc ?? '').split(/\s+/).filter(Boolean);
+  // Only plain origins: a value such as "https://x; script-src *" would otherwise add a directive of its own
+  // (found by csp.property.test.ts).
+  const extra = (extraConnectSrc ?? '').split(/\s+/).filter((token) => /^(https?|wss?):\/\/[A-Za-z0-9.*-]+(:(\d{1,5}|\*))?\/?$/.test(token));
   for (const origin of extra) connect.add(origin);
   connect.add(PADDLE_HOSTS);
   // Media and thumbnails come from https: storage (R2). A plain-http store (local MinIO) is named explicitly.
