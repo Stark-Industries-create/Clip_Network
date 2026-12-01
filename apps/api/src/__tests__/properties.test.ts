@@ -9,7 +9,7 @@ import { planByteRanges } from '../engines/editing/fast-audio.js';
 import { pickFragments, sectionMuxArgs, type SidxReference } from '../engines/editing/fast-section.js';
 import { mergeStageSummaries, suggestedReplicas } from '../services/queue-metrics.js';
 import { percentile } from '../services/stage-stats.js';
-import { poolSize, withPoolLimits } from '../db.js';
+import { poolSize, pgPoolConfig } from '../db.js';
 import { applyBillingStanding, PAST_DUE_GRACE_MS } from '../billing-period.js';
 import { whisperDeviceArgs } from '../engines/editing/speech-timing.js';
 
@@ -241,12 +241,15 @@ describe('Database pools (fixed: Prisma\'s per-CPU default ran Postgres out of c
     fc.assert(fc.property(fc.dictionary(fc.stringMatching(/^[a-z_]{1,12}$/), fc.stringMatching(/^[a-z0-9]{1,12}$/)), fc.integer({ min: 1, max: 200 }), (params, size) => {
       const base = new URL('postgresql://u:p@db:5432/app');
       for (const [key, value] of Object.entries(params)) base.searchParams.set(key, value);
-      const once = withPoolLimits(base.href, size)!;
-      // Applying it again changes nothing.
-      expect(withPoolLimits(once, size)).toBe(once);
-      const out = new URL(once);
-      for (const [key, value] of Object.entries(params)) expect(out.searchParams.get(key)).toBe(value);
-      expect(out.searchParams.get('connection_limit')).toBe(params['connection_limit'] ?? String(size));
+      const pool = pgPoolConfig(base.href, size);
+      // Every other parameter reaches PostgreSQL unchanged; the pool settings do not.
+      const out = new URL(pool.connectionString);
+      for (const [key, value] of Object.entries(params)) {
+        if (key !== 'connection_limit' && key !== 'pool_timeout') expect(out.searchParams.get(key)).toBe(value);
+      }
+      expect(out.searchParams.has('connection_limit') || out.searchParams.has('pool_timeout')).toBe(false);
+      expect(Number.isInteger(pool.max) && pool.max >= 1).toBe(true);
+      expect(pool.connectionTimeoutMillis).toBeGreaterThan(0);
     }), RUNS);
   });
 });

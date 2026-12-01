@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
 import { PrismaClient } from '@prisma/client';
+import { prismaClientFor } from '../db.js';
 import { handlePaddleEvent } from '../services/paddle-billing.js';
 import type { PaddleEvent } from '../integrations/paddle.js';
 import { rechargeClipQuota, refundClipQuota } from '../billing-period.js';
@@ -28,12 +29,12 @@ beforeAll(async () => {
   rmSync(DB_PATH, { force: true });
   const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
   const schema = fileURLToPath(new URL('../../prisma/schema.prisma', import.meta.url));
-  const sql = execFileSync(process.execPath, [prismaCli, 'migrate', 'diff', '--from-empty', '--to-schema-datamodel', schema, '--script'],
+  const sql = execFileSync(process.execPath, [prismaCli, 'migrate', 'diff', '--from-empty', '--to-schema', schema, '--script'],
     { encoding: 'utf8', env: { ...process.env, DATABASE_URL: DB_URL } });
   mkdirSync(dirname(DB_PATH), { recursive: true });
   const database = new DatabaseSync(DB_PATH);
   try { database.exec(sql); } finally { database.close(); }
-  prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
+  prisma = prismaClientFor(DB_URL);
   await prisma.$connect();
 });
 
@@ -43,9 +44,10 @@ afterAll(async () => {
 });
 
 async function freshWorkspace() {
-  seq += 1;
-  const user = await prisma.user.create({ data: { email: `model-${seq}@test.dev`, name: 'Model', passwordHash: 'x' } });
-  const workspace = await prisma.workspace.create({ data: { name: `Model ${seq}`, slug: `model-${seq}-${Date.now()}` } });
+  // Taken before the first await: calls made together must not share a number.
+  const n = ++seq;
+  const user = await prisma.user.create({ data: { email: `model-${n}@test.dev`, name: 'Model', passwordHash: 'x' } });
+  const workspace = await prisma.workspace.create({ data: { name: `Model ${n}`, slug: `model-${n}-${Date.now()}` } });
   await prisma.workspaceMember.create({ data: { workspaceId: workspace.id, userId: user.id, role: 'OWNER' } });
   return { workspace, user };
 }

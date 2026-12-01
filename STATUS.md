@@ -17,7 +17,7 @@ the destination account both opt in).
 | Part | Where | Notes |
 | --- | --- | --- |
 | Web app | `apps/web` | Next.js 15, served as a standalone Node server (`Dockerfile.web`). |
-| API | `apps/api` | Fastify 5 + Prisma 5. SQLite (`prisma/schema.prisma`) for local development, PostgreSQL (`prisma/schema.postgresql.prisma` + `prisma/migrations`) in production. Code is grouped by engine in `src/engines/` (`editing`, `campaign`, `distribution`); `server.ts` keeps auth, billing, workspace and admin routes. |
+| API | `apps/api` | Fastify 5 + Prisma 7 (driver adapters: `pg`, and better-sqlite3 for SQLite). SQLite (`prisma/schema.prisma`) for local development, PostgreSQL (`prisma/schema.postgresql.prisma` + `prisma/migrations`) in production. Code is grouped by engine in `src/engines/` (`editing`, `campaign`, `distribution`); `server.ts` keeps auth, billing, workspace and admin routes. |
 | Worker | `apps/api/src/worker.ts` | Same code base, `inference` image target: yt-dlp, whisper.cpp, FFmpeg, OpenCV YuNet. Polls channels, analyses recordings, renders and publishes. |
 | Shared code | `packages/shared`, `packages/clip-engine` | Zod 4 request contracts and compliance rules; caption/SFX/render engine. |
 

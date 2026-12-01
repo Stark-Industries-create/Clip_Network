@@ -1,4 +1,7 @@
+import { createRequire } from 'node:module';
 import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { withAuthCacheInvalidation } from './auth.js';
 
 /**
  * Database connections per process. Prisma's default pool is 2 x the host's CPUs + 1, whatever the container
@@ -18,17 +21,42 @@ export function poolSize(role: 'api' | 'worker', env: NodeJS.ProcessEnv = proces
   return Math.min(40, concurrency * 2 + 4);
 }
 
-/** `url` with `connection_limit` (and a pool timeout) for PostgreSQL; other URLs (SQLite in tests) unchanged. Pure. */
-export function withPoolLimits(url: string | undefined, size: number) {
-  if (!url || !/^postgres(ql)?:\/\//.test(url)) return url;
+/**
+ * The `pg` pool for a PostgreSQL URL: at most `size` connections, waiting up to 20 s for a free one under load,
+ * then failing the request. `connection_limit` and `pool_timeout` (seconds) in the URL, as Prisma 5 read them, still
+ * win, and are taken out of the connection string because PostgreSQL does not know them. Pure.
+ */
+export function pgPoolConfig(url: string, size: number) {
   const parsed = new URL(url);
-  if (!parsed.searchParams.has('connection_limit')) parsed.searchParams.set('connection_limit', String(size));
-  // Wait up to 20 s for a free connection under load instead of Prisma's 10 s, then fail the request.
-  if (!parsed.searchParams.has('pool_timeout')) parsed.searchParams.set('pool_timeout', '20');
-  return parsed.href;
+  const limit = Number(parsed.searchParams.get('connection_limit'));
+  const timeout = Number(parsed.searchParams.get('pool_timeout'));
+  parsed.searchParams.delete('connection_limit');
+  parsed.searchParams.delete('pool_timeout');
+  return {
+    connectionString: parsed.href,
+    max: Number.isInteger(limit) && limit >= 1 ? limit : size,
+    connectionTimeoutMillis: (Number.isFinite(timeout) && timeout > 0 ? timeout : 20) * 1000,
+  };
+}
+
+const require = createRequire(import.meta.url);
+
+/**
+ * A client for `url`: PostgreSQL through `pg`, SQLite (`file:` URLs, used by tests and local development) through
+ * better-sqlite3, which is a development dependency and so is loaded only when asked for. A relative SQLite path is
+ * relative to the working directory. Writes to sessions, users and memberships clear the session cache (auth.ts).
+ */
+export function prismaClientFor(url: string, size = 10) {
+  if (/^postgres(ql)?:\/\//.test(url)) return withAuthCacheInvalidation(new PrismaClient({ adapter: new PrismaPg(pgPoolConfig(url, size)) }));
+  if (url.startsWith('file:')) {
+    const { PrismaBetterSqlite3 } = require('@prisma/adapter-better-sqlite3') as typeof import('@prisma/adapter-better-sqlite3');
+    return withAuthCacheInvalidation(new PrismaClient({ adapter: new PrismaBetterSqlite3({ url }) }));
+  }
+  throw new Error('DATABASE_URL must be a postgresql:// or file: URL');
 }
 
 export function createPrismaClient(role: 'api' | 'worker') {
-  const url = withPoolLimits(process.env['DATABASE_URL'], poolSize(role));
-  return url ? new PrismaClient({ datasources: { db: { url } } }) : new PrismaClient();
+  const url = process.env['DATABASE_URL'];
+  if (!url) throw new Error('DATABASE_URL is not set');
+  return prismaClientFor(url, poolSize(role));
 }

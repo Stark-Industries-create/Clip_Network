@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
+import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
 import { computeWebhookSignature } from '../auth.js';
 import { encryptSecret } from '@clip-network/shared/crypto';
@@ -51,7 +52,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
     const schemaPath = new URL('../../prisma/schema.prisma', import.meta.url);
     const schemaSql = execFileSync(process.execPath, [
-      prismaCli, 'migrate', 'diff', '--from-empty', '--to-schema-datamodel', fileURLToPath(schemaPath), '--script',
+      prismaCli, 'migrate', 'diff', '--from-empty', '--to-schema', fileURLToPath(schemaPath), '--script',
     ], {
       cwd: process.cwd(),
       encoding: 'utf8',
@@ -65,7 +66,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
       database.close();
     }
 
-    prisma = new PrismaClient({ datasources: { db: { url: TEST_DB_URL } } });
+    prisma = prismaClientFor(TEST_DB_URL);
     await prisma.$connect();
     app = buildServer(prisma);
     await app.ready();
@@ -94,7 +95,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
   it('reports liveness separately from database and migration readiness', async () => {
     expect((await app.inject({ url: '/api/livez' })).statusCode).toBe(200);
     expect((await app.inject({ url: '/api/readyz' })).statusCode).toBe(200);
-    const unavailableDb = new PrismaClient({ datasources: { db: { url: 'file::memory:' } } });
+    const unavailableDb = prismaClientFor('file::memory:');
     const unavailableApp = buildServer(unavailableDb);
     try {
       expect((await unavailableApp.inject({ url: '/api/livez' })).statusCode).toBe(200);

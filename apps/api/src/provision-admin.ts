@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from './db.js';
 
 const email = process.argv[2]?.trim().toLowerCase();
 if (!email) {
@@ -6,7 +6,7 @@ if (!email) {
   process.exit(1);
 }
 
-const prisma = new PrismaClient();
+const prisma = createPrismaClient('api');
 try {
   const promoted = await prisma.user.updateMany({
     where: { email, emailVerifiedAt: { not: null }, status: 'ACTIVE' },

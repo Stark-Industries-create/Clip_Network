@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
+import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
 import { authCacheMs } from '../auth.js';
 
@@ -35,17 +36,15 @@ describe('Session cache', () => {
     rmSync(DB_PATH, { force: true });
     const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
     const schema = fileURLToPath(new URL('../../prisma/schema.prisma', import.meta.url));
-    const sql = execFileSync(process.execPath, [prismaCli, 'migrate', 'diff', '--from-empty', '--to-schema-datamodel', schema, '--script'],
+    const sql = execFileSync(process.execPath, [prismaCli, 'migrate', 'diff', '--from-empty', '--to-schema', schema, '--script'],
       { encoding: 'utf8', env: { ...process.env, DATABASE_URL: DB_URL } });
     mkdirSync(dirname(DB_PATH), { recursive: true });
     const database = new DatabaseSync(DB_PATH);
     try { database.exec(sql); } finally { database.close(); }
-    prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
-    // Counts the session lookups the API makes (registered before the cache's own middleware).
-    prisma.$use(async (params, next) => {
-      if (params.model === 'Session' && params.action === 'findUnique') sessionLookups++;
-      return next(params);
-    });
+    // Counts the session lookups the API makes.
+    prisma = prismaClientFor(DB_URL).$extends({
+      query: { session: { async findUnique({ args, query }) { sessionLookups++; return query(args); } } },
+    }) as unknown as PrismaClient;
     await prisma.$connect();
     app = buildServer(prisma);
     await app.ready();
@@ -107,17 +106,17 @@ describe('Session cache', () => {
 
 describe('Database connection pools', () => {
   it('gives every process a fixed pool so replicas can be counted against max_connections', async () => {
-    const { poolSize, withPoolLimits } = await import('../db.js');
+    const { poolSize, pgPoolConfig } = await import('../db.js');
     expect(poolSize('api', {})).toBe(10);
     expect(poolSize('worker', { WORKER_CONCURRENCY: '4' })).toBe(12);
     expect(poolSize('worker', { WORKER_CONCURRENCY: '100' })).toBe(40);
     expect(poolSize('api', { DATABASE_POOL_SIZE: '25' })).toBe(25);
-    const url = new URL(withPoolLimits('postgresql://u:p@db:5432/app?sslmode=require', 10)!);
-    expect(url.searchParams.get('connection_limit')).toBe('10');
-    expect(url.searchParams.get('pool_timeout')).toBe('20');
-    expect(url.searchParams.get('sslmode')).toBe('require');
-    // An explicit limit in DATABASE_URL wins; SQLite (tests, local) is left alone.
-    expect(new URL(withPoolLimits('postgresql://db/app?connection_limit=3', 10)!).searchParams.get('connection_limit')).toBe('3');
-    expect(withPoolLimits('file:./dev.db', 10)).toBe('file:./dev.db');
+    const pool = pgPoolConfig('postgresql://u:p@db:5432/app?sslmode=require', 10);
+    expect(pool).toMatchObject({ max: 10, connectionTimeoutMillis: 20_000 });
+    expect(new URL(pool.connectionString).searchParams.get('sslmode')).toBe('require');
+    // An explicit limit or wait in DATABASE_URL wins, and is not sent to PostgreSQL.
+    const explicit = pgPoolConfig('postgresql://db/app?connection_limit=3&pool_timeout=5', 10);
+    expect(explicit).toMatchObject({ max: 3, connectionTimeoutMillis: 5_000 });
+    expect(new URL(explicit.connectionString).search).toBe('');
   });
 });

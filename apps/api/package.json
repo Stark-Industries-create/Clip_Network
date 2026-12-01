@@ -13,12 +13,14 @@
     "@clip-network/clip-engine": "workspace:*",
     "@clip-network/shared": "workspace:*",
     "@fastify/cors": "^11.4.3",
-    "@prisma/client": "^5.22.0",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "fastify": "^5.2.0"
   },
   "devDependencies": {
     "fast-check": "4.11.0",
-    "prisma": "^5.22.0",
+    "@prisma/adapter-better-sqlite3": "^7.10.1",
+    "prisma": "^7.10.1",
     "tsx": "^4.19.2"
   }
 }

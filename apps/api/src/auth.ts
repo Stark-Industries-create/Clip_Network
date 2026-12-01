@@ -173,7 +173,6 @@ type LoadedSession = Awaited<ReturnType<typeof loadSession>>;
  */
 const sessionCache = new Map<string, { expires: number; generation: number; value: Promise<LoadedSession> }>();
 let cacheGeneration = 0;
-const watchedClients = new WeakSet<object>();
 const AUTH_MODELS = new Set(['Session', 'User', 'WorkspaceMember']);
 const READ_ACTIONS = new Set(['findUnique', 'findUniqueOrThrow', 'findFirst', 'findFirstOrThrow', 'findMany', 'count', 'aggregate', 'groupBy']);
 
@@ -182,26 +181,29 @@ export function clearAuthCache() {
   sessionCache.clear();
 }
 
-/** Clears the session cache on every write to the tables a session check reads. Installed once per client. */
-export function watchAuthWrites(prisma: PrismaClient) {
-  const client = prisma as unknown as { $use?: (middleware: (params: { model?: string; action: string }, next: (params: unknown) => Promise<unknown>) => Promise<unknown>) => void };
-  if (watchedClients.has(prisma) || typeof client.$use !== 'function') return;
-  watchedClients.add(prisma);
-  client.$use(async (params, next) => {
-    // Deleting a workspace removes its memberships by cascade, which Prisma does not report as membership writes.
-    const write = !!params.model && ((AUTH_MODELS.has(params.model) && !READ_ACTIONS.has(params.action))
-      || (params.model === 'Workspace' && params.action.startsWith('delete')));
-    if (write) clearAuthCache();
-    const result = await next(params);
-    if (write) clearAuthCache();
-    return result;
-  });
+/**
+ * `prisma` with the session cache cleared on every write to the tables a session check reads. Every client the app
+ * makes goes through this (db.ts). Query extensions also cover writes inside transactions.
+ */
+export function withAuthCacheInvalidation(prisma: PrismaClient): PrismaClient {
+  return prisma.$extends({
+    query: {
+      async $allOperations({ model, operation, args, query }) {
+        // Deleting a workspace removes its memberships by cascade, which Prisma does not report as membership writes.
+        const write = !!model && ((AUTH_MODELS.has(model) && !READ_ACTIONS.has(operation))
+          || (model === 'Workspace' && operation.startsWith('delete')));
+        if (write) clearAuthCache();
+        const result = await query(args);
+        if (write) clearAuthCache();
+        return result;
+      },
+    },
+  }) as unknown as PrismaClient;
 }
 
 function cachedSession(prisma: PrismaClient, tokenHash: string): Promise<LoadedSession> {
   const ttl = authCacheMs();
   if (!ttl) return loadSession(prisma, tokenHash);
-  watchAuthWrites(prisma);
   const now = Date.now();
   const hit = sessionCache.get(tokenHash);
   if (hit && hit.expires > now && hit.generation === cacheGeneration) return hit.value;

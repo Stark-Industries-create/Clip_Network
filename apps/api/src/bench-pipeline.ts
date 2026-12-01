@@ -17,7 +17,7 @@ import { getHighlightLlmConfig } from './integrations/llm-highlights.js';
 import { getS3StorageConfig } from './integrations/storage.js';
 import { createRecordingAnalyzer, type AnalysisCost } from './engines/editing/recording-analysis.js';
 import { realtimeFactor } from './engines/editing/source-automation.js';
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from './db.js';
 
 interface BenchResult {
   url: string;
@@ -39,7 +39,6 @@ const argv = process.argv.slice(2);
 // prints each RENDER_STEPS line. The clip rows are not changed; each run stores one more MP4 and thumbnail
 // in the clip's workspace folder, so use it on test workspaces only.
 if (argv[0] === '--render') {
-  const { PrismaClient } = await import('@prisma/client');
   const { produceClipMedia } = await import('./engines/editing/render-clip.js');
   const { mkdtemp, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
@@ -48,7 +47,7 @@ if (argv[0] === '--render') {
     console.error('S3 storage is not configured.');
     process.exit(2);
   }
-  const prisma = new PrismaClient();
+  const prisma = createPrismaClient('worker');
   let failed = false;
   // `--style <file>`: render with this style (EditingStyleSpec JSON) instead of the clip's own; the clip is not changed.
   const styleAt = argv.indexOf('--style');
@@ -107,7 +106,7 @@ if (!storage) {
 }
 const modelPath = (process.env['RECORDING_WHISPER_MODEL'] || process.env['YOUTUBE_WHISPER_MODEL'])?.trim() || undefined;
 // --share: other workers (or `node dist/scan-helper.js`) may help transcribe, through the database (shared-scan.ts).
-const prisma = argv.includes('--share') ? new PrismaClient() : undefined;
+const prisma = argv.includes('--share') ? createPrismaClient('worker') : undefined;
 const analyze = createRecordingAnalyzer({
   prisma,
   modelPath, asr: getHostedTranscriptionConfig(), llm: getHighlightLlmConfig(),
