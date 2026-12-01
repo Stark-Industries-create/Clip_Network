@@ -90,7 +90,8 @@ const captions = argv.includes('--captions');
 const platformFlag = argv.indexOf('--platform');
 const platform = platformFlag >= 0 ? (argv[platformFlag + 1] ?? 'YOUTUBE').toUpperCase() : 'YOUTUBE';
 const urls = [
-  ...argv.filter((arg, i) => !arg.startsWith('--') && i !== platformFlag + 1),
+  // Without --platform, platformFlag + 1 is 0: the first URL was dropped.
+  ...argv.filter((arg, i) => !arg.startsWith('--') && (platformFlag < 0 || i !== platformFlag + 1)),
   ...(process.env['BENCH_URLS'] ?? '').split(/\s+/).filter(Boolean),
 ];
 if (!urls.length) {
