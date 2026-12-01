@@ -46,6 +46,11 @@ interface PoolDeps {
   analyzer?: RecordingAnalyzer | undefined;
   /** Queues this process takes work from; all of them when not given. */
   queues?: ReadonlySet<WorkerQueue> | undefined;
+  /**
+   * Run when this process has nothing of its own to do: transcribes windows of recordings other workers are analysing
+   * (shared-scan.ts). Returns how many it did.
+   */
+  helper?: (() => Promise<number>) | undefined;
 }
 
 /** Work items this process is running, per workspace (subject IDs: recordings, clips or posts). */
@@ -335,6 +340,14 @@ export function startWorkerPool(deps: PoolDeps & {
         task = await nextTask(deps);
       } catch (error) {
         console.error('Worker could not pick a task', logSafeError(error));
+      }
+      if (!task && deps.helper && active === 0 && !stopping) {
+        // Idle: help another worker's long analysis instead of waiting.
+        const helped = await deps.helper().catch((error: unknown) => { console.error('Scan helper failed', logSafeError(error)); return 0; });
+        if (helped) {
+          deps.log?.({ event: 'SCAN_WINDOWS_HELPED', slot: index, windows: helped });
+          continue;
+        }
       }
       if (!task) {
         // Jittered (75-125 %), so the idle slots of many replicas do not all poll the database at the same moment.

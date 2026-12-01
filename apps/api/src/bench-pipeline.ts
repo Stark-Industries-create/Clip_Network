@@ -2,7 +2,7 @@
  * Pipeline benchmark: analyses fixed recordings with the worker's own analyzer and prints how fast each
  * step ran. Run it before and after every speed change and keep the JSON it writes.
  *
- *   node dist/bench-pipeline.js [--captions] [--first-pass] [--platform YOUTUBE] <recording URL> [<recording URL> ...]
+ *   node dist/bench-pipeline.js [--captions] [--first-pass] [--share] [--platform YOUTUBE] <recording URL> [<recording URL> ...]
  *   (or set BENCH_URLS to a space-separated list)
  *
  * Needs what the worker needs: S3 storage, yt-dlp, ffmpeg and a local whisper model (or hosted transcription).
@@ -17,6 +17,7 @@ import { getHighlightLlmConfig } from './integrations/llm-highlights.js';
 import { getS3StorageConfig } from './integrations/storage.js';
 import { createRecordingAnalyzer, type AnalysisCost } from './engines/editing/recording-analysis.js';
 import { realtimeFactor } from './engines/editing/source-automation.js';
+import { PrismaClient } from '@prisma/client';
 
 interface BenchResult {
   url: string;
@@ -105,7 +106,10 @@ if (!storage) {
   process.exit(2);
 }
 const modelPath = (process.env['RECORDING_WHISPER_MODEL'] || process.env['YOUTUBE_WHISPER_MODEL'])?.trim() || undefined;
+// --share: other workers (or `node dist/scan-helper.js`) may help transcribe, through the database (shared-scan.ts).
+const prisma = argv.includes('--share') ? new PrismaClient() : undefined;
 const analyze = createRecordingAnalyzer({
+  prisma,
   modelPath, asr: getHostedTranscriptionConfig(), llm: getHighlightLlmConfig(),
   scanModelPath: process.env['WHISPER_SCAN_MODEL']?.trim() || undefined,
   scanModelPathEn: process.env['WHISPER_SCAN_MODEL_EN']?.trim() || undefined,

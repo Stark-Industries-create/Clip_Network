@@ -11,6 +11,7 @@ import { getHighlightLlmConfig } from './integrations/llm-highlights.js';
 import { getS3StorageConfig } from './integrations/storage.js';
 import { reconcileSubmittedPosts } from './engines/distribution/publish-clip.js';
 import { createRecordingAnalyzer } from './engines/editing/recording-analysis.js';
+import { createScanHelper } from './engines/editing/shared-scan.js';
 import { failExhaustedRenders } from './engines/editing/render-clip.js';
 import { failExhaustedVersionRenders } from './engines/editing/clip-versions.js';
 import { startEditorFrameLoop } from './engines/editing/editor-frames.js';
@@ -58,7 +59,10 @@ if (whisperModel || asr) await checkYouTubeSourceTools(whisperModel);
 // Optional faster models for the whole-recording scan; clip edges and captions keep the main model.
 const scanModelPath = process.env['WHISPER_SCAN_MODEL']?.trim() || undefined;
 const scanModelPathEn = process.env['WHISPER_SCAN_MODEL_EN']?.trim() || undefined;
-const analyzer = whisperModel || asr ? createRecordingAnalyzer({ modelPath: whisperModel, scanModelPath, scanModelPathEn, asr, llm }) : undefined;
+const analyzer = whisperModel || asr ? createRecordingAnalyzer({ modelPath: whisperModel, scanModelPath, scanModelPathEn, asr, llm, prisma }) : undefined;
+// An idle worker helps transcribe recordings other workers are analysing (shared-scan.ts).
+const helper = storage && whisperModel && queues.has('analysis')
+  ? createScanHelper({ prisma, storage, modelPath: whisperModel, scanModelPath, scanModelPathEn }) : undefined;
 
 const log = (event: Record<string, unknown>) =>
   console.log(JSON.stringify({ level: 'info', service: '@clip-network/worker', ...event }));
@@ -71,7 +75,7 @@ log({ event: 'WORKER_STARTED', intervalMs: Number(process.env['CHANNEL_MONITOR_I
 
 // Analysis, rendering and publishing run in a fair, plan-limited pool. Run more worker processes to scale out.
 const pool = automationEnabled && storage && takesTasks
-  ? startWorkerPool({ prisma, storage, analyzer, queues, concurrency, log, onHeartbeat: (activeTasks) => heartbeat(activeTasks) })
+  ? startWorkerPool({ prisma, storage, analyzer, helper, queues, concurrency, log, onHeartbeat: (activeTasks) => heartbeat(activeTasks) })
   : undefined;
 // Exact frames for the editor's paused preview, made beside the pool so a person never waits behind renders.
 const stopFrames = storage && queues.has('render') ? startEditorFrameLoop({ prisma, storage }) : undefined;

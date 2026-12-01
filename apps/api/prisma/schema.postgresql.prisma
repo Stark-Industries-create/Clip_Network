@@ -507,6 +507,24 @@ model WorkerHeartbeat {
   stagesJson  String? // this worker's per-stage count, p50 and p95 (ms), written once a minute for GET /api/v1/admin/queue
 }
 
+/// One window of a recording scan shared by every idle worker (engines/editing/shared-scan.ts). Rows live only while
+/// the analysis runs; results are in object storage.
+model ScanWindow {
+  id          String    @id @default(uuid())
+  /// Storage prefix of the analysis the window belongs to.
+  analysisKey String
+  windowIndex Int
+  /// Order to transcribe in: best ranked windows first.
+  rank        Int
+  status      String    @default("QUEUED") // QUEUED, RUNNING, DONE
+  leaseUntil  DateTime?
+  owner       String?
+  createdAt   DateTime  @default(now())
+
+  @@unique([analysisKey, windowIndex])
+  @@index([status, leaseUntil])
+}
+
 /// Music, sound effects and cutaway footage a workspace uploaded (and confirmed it may use) for its edits.
 model MediaAsset {
   id          String   @id @default(uuid())

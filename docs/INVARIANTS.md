@@ -51,6 +51,8 @@ histories, which is where the bugs below were found.
 | A Twitch or Kick section is cut from contiguous segments that cover it, with no timestamp jump inside, from the platforms' CDNs over https only. | `parseHlsPlaylist`, `pickHlsSegments`, `isHlsMediaUrl` | Property (playlist round trip, cover and contiguity); examples for refused playlists and hosts |
 | Clip caption times stay inside the clip and never end before they start. | `clipSpeechCues` | Not yet: the function is in uncommitted replay work; add the property when it lands. |
 | Plan job limits hold across worker replicas; a clip is never rendered twice at once. | workspace turn and lease compare-and-set | Example tests with two replicas (`worker-queue.test.ts`) |
+| A shared recording scan transcribes every window exactly once, whichever workers take part; a window whose worker stops reporting is taken over; a failed window goes back to the queue. | `shareScan`, `helpWindows` (compare-and-set claim with a lease) | Example tests: a leader and two helpers on one database; a dead helper; a failing window |
+| A first pass makes its clips once; the full analysis adds only moments that do not overlap them, and the recording is charged once. | `firstPassWindows`, `withoutMadeOverlaps`, `analyzeSource` | Properties; both passes against a database |
 | Render attempts are never negative; analysis progress is a fraction. | worker code | CHECK |
 
 ## Operations

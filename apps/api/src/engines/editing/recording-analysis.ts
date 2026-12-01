@@ -16,6 +16,8 @@ import { AUDIO_SOURCE_PRINTS, downloadAudioRanges, fallbackAudioArgs, parseAudio
 import { downloadHlsMedia, hlsAudioPlaylist } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
 import { bestPerStretch, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt } from './first-pass.js';
+import { shareableMedia, shareScan, type ScanPlan } from './shared-scan.js';
+import type { PrismaClient } from '@prisma/client';
 
 /** A pause this long in caption audio is treated as the end of a sentence. */
 const CAPTION_SENTENCE_PAUSE_SEC = 0.45;
@@ -52,6 +54,8 @@ export interface AnalysisCost {
   /** Windows transcribed, windows left out as near-silent, and parallel whisper processes used. */
   windowsTranscribed?: number;
   windowsSkipped?: number;
+  /** Windows other workers transcribed (shared-scan.ts). */
+  windowsHelped?: number;
   /** Windows a first pass transcribed (first-pass.ts). */
   firstPassWindows?: number;
   /** The audio came in parallel byte ranges (fast-audio.ts) rather than through yt-dlp. */
@@ -333,6 +337,8 @@ export function savedWindows(progress: { durationSec: number; windowSec?: number
 }
 
 export interface AnalyzerOptions {
+  /** With the database, idle workers help transcribe long recordings (shared-scan.ts). */
+  prisma?: PrismaClient | undefined;
   /** Local whisper model; used when no hosted transcription is configured, and as its fallback. */
   modelPath?: string | undefined;
   /** Faster model for the whole-recording scan (`WHISPER_SCAN_MODEL`); clip edges keep `modelPath`. */
@@ -574,7 +580,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
 
         // Progress writes are chained so an older write never lands after a newer one.
         let progressWrite = Promise.resolve();
-        const transcribeWindows = (indices: number[]) => runPool(indices.filter(i => !byWindow.has(i)), processes, async (index) => {
+        const transcribeWindow = async (index: number) => {
           const started = Date.now();
           const start = index * windowSec;
           const length = Math.min(windowSec, durationSec - start);
@@ -585,14 +591,37 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
             .map(({ words: _words, ...cue }) => ({ ...cue, startSec: cue.startSec + start, endSec: cue.endSec + start }));
           await rm(dir, { recursive: true, force: true });
           await put(`windows/${index}.json`, JSON.stringify({ cues: windowCues }));
-          byWindow.set(index, windowCues);
+          await windowDone(index, windowCues);
+          windowMs.push(Date.now() - started);
+        };
+        const windowDone = async (index: number, list: TimedSpeechCue[]) => {
+          byWindow.set(index, list);
           const saved = JSON.stringify({ durationSec, windowSec, done: [...byWindow.keys()].sort((a, b) => a - b) });
           progressWrite = progressWrite.then(() => put('progress.json', saved));
           await progressWrite;
-          windowMs.push(Date.now() - started);
           // Transcription is most of the scan: 10-90 %.
           progress(0.1 + 0.8 * Math.min(1, byWindow.size / Math.max(1, plan.first.length + plan.later.length)));
-        });
+        };
+        // Idle workers help with long recordings: they fetch each window's audio from the platform themselves
+        // (shared-scan.ts). Only local whisper, and only media they can cut a window from.
+        const media = options.prisma && !asr && modelPath
+          ? shareableMedia({ mp4Url: audioSource?.ext === 'm4a' ? audioSource.url : null, hlsUrl: hlsAudio }) : null;
+        if (media) {
+          const scanPlan: ScanPlan = { windowSec, durationSec, language: spokenLanguage, media, silences };
+          await put('scan-plan.json', JSON.stringify(scanPlan));
+        }
+        const transcribeWindows = (indices: number[]) => media
+          ? shareScan({
+            prisma: options.prisma!, key: prefix, indices, done: new Set(byWindow.keys()), lanes: processes, signal,
+            transcribe: transcribeWindow,
+            load: async (index) => {
+              const saved = await getJson<{ cues: TimedSpeechCue[] }>(`windows/${index}.json`);
+              if (!saved) throw new Error('A shared scan window is missing');
+              cost.windowsHelped = (cost.windowsHelped ?? 0) + 1;
+              await windowDone(index, saved.cues);
+            },
+          })
+          : runPool(indices.filter(i => !byWindow.has(i)), processes, transcribeWindow);
         const collect = () => [...byWindow.entries()].sort(([a], [b]) => a - b).flatMap(([, list]) => list);
         await transcribeWindows(plan.first);
         // Only when a partial scan was asked for: widen it if it holds too few moments.
