@@ -59,10 +59,6 @@ function currentDsn(): Dsn | null {
   return cachedDsn.parsed;
 }
 
-export function isErrorMonitorConfigured() {
-  return currentDsn() !== null;
-}
-
 const SECRET_WORDS = 'token|secret|password|passwd|pwd|api[_-]?key|apikey|signature|authorization|credential|cookie|session|verifier';
 
 /** Removes personal data and secrets from free text (messages, stack traces, route names). */

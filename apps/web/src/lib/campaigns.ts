@@ -72,7 +72,6 @@ export const DEFAULT_RULE_SEVERITY: Record<CampaignRuleType, RuleSeverity> = {
 export const SEVERITY_LABELS: Record<RuleSeverity, string> = { BLOCK: 'Block the clip', REVIEW: 'Ask a person' };
 
 export const CAMPAIGN_STATUSES = ['DRAFT', 'ACTIVE', 'PAUSED', 'ENDED'] as const;
-export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
 export const CAMPAIGN_STATUS_LABELS: Record<string, string> = { DRAFT: 'Draft', ACTIVE: 'Active', PAUSED: 'Paused', ENDED: 'Ended' };
 export const campaignStatusVariant = (status: string) =>
   status === 'ACTIVE' ? 'success' as const : status === 'PAUSED' ? 'warning' as const : status === 'ENDED' ? 'outline' as const : 'secondary' as const;

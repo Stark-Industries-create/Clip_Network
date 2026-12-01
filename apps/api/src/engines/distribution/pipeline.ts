@@ -4,9 +4,6 @@ import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
 import { ensureCurrentBillingPeriod } from '../../billing-period.js';
 import { ensureRoutePosts } from './publish-clip.js';
 
-/** Why a plan limit held a recording back (ChannelVideo.planHold). */
-export type PlanHold = 'CLIP_QUOTA' | 'ANALYSIS_HOURS' | 'RECORDING_LENGTH';
-
 /**
  * Requeues recordings that a plan limit held back once the workspace's current plan and usage allow
  * them: after an upgrade, an admin override, a Paddle payment or the monthly reset. Recordings still

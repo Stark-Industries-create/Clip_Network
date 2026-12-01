@@ -67,17 +67,6 @@ export function hashPassword(password: string): string {
   return `scrypt:${salt}:${derived}`;
 }
 
-export function verifyPassword(password: string, storedHash: string): boolean {
-  const parts = storedHash.split(':');
-  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
-  const [, salt, expectedHex] = parts;
-  if (!salt || !expectedHex) return false;
-  const actual = scryptSync(password, salt, 64);
-  const expected = Buffer.from(expectedHex, 'hex');
-  if (actual.length !== expected.length) return false;
-  return timingSafeEqual(actual, expected);
-}
-
 const scryptAsync = promisify(scrypt) as (password: string, salt: string, keylen: number) => Promise<Buffer>;
 /** A real hash of a random password: unknown accounts pay the same scrypt cost as known ones. */
 const DUMMY_PASSWORD_HASH = hashPassword(randomBytes(16).toString('hex'));

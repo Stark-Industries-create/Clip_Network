@@ -183,11 +183,6 @@ function countRunning(dbIds: ReadonlySet<string>, workspaceId: string) {
   return running.size;
 }
 
-/** Jobs a workspace is running right now, across every worker process (from database leases). */
-export async function runningJobs(prisma: PrismaClient, workspaceId: string) {
-  return countRunning(await runningJobIds(prisma, workspaceId), workspaceId);
-}
-
 /**
  * Pick the next task with fair scheduling: workspaces take turns (least recently served first), each
  * runs at most its plan's `workerConcurrency` jobs at once, and inside a workspace publishing comes
