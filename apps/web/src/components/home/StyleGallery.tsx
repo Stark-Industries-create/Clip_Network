@@ -31,7 +31,7 @@ function StyleCard({ id, name, description, reduced }: { id: string; name: strin
         onFocus={play}
         onBlur={stop}
         onClick={() => (video.current?.paused ? play() : stop())}
-        className="block w-full overflow-hidden rounded-2xl border border-border bg-black text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary group-hover:border-foreground/30"
+        className="block w-full overflow-hidden rounded-2xl border border-border bg-black text-left transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary group-hover:border-foreground/30"
         aria-label={`${name}: ${description} Play the example.`}
       >
         <video

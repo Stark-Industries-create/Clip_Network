@@ -242,7 +242,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           {toasts.map((t) => (
             <div
               key={t.id}
-              className={`rounded-md border px-3.5 py-2.5 text-xs font-medium shadow-lg backdrop-blur ${
+              className={`rounded-md border px-3.5 py-2.5 text-xs font-medium shadow-lg backdrop-blur-sm ${
                 t.tone === 'error'
                   ? 'border-destructive/60 bg-background text-destructive'
                   : t.tone === 'success'

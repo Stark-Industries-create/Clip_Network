@@ -76,7 +76,7 @@ export function HeroClip() {
         <button
           type="button"
           onClick={toggleSound}
-          className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur transition-colors hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition-colors hover:bg-black/80 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary"
           aria-label={muted ? 'Turn the sound on' : 'Turn the sound off'}
           aria-pressed={!muted}
         >

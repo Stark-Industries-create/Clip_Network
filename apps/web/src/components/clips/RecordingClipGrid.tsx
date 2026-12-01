@@ -106,7 +106,7 @@ export function RecordingClipGrid({ clips, onChanged }: { clips: ClipJob[]; onCh
         <div className="flex rounded-lg bg-secondary p-1" role="group" aria-label="Show clips as">
           {([['list', List, 'List'], ['grid', LayoutGrid, 'Grid']] as const).map(([value, Icon, label]) => (
             <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs ${view === value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs ${view === value ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}>
               <Icon className="h-3.5 w-3.5" /> {label}
             </button>
           ))}

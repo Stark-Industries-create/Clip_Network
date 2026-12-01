@@ -85,7 +85,7 @@ export function CompareVersions({ clipId, token, current, onClose }: { clipId: s
   };
 
   return (
-    <div role="dialog" aria-label="Compare versions" className="fixed inset-0 z-50 flex flex-col bg-background/95 p-4 backdrop-blur">
+    <div role="dialog" aria-label="Compare versions" className="fixed inset-0 z-50 flex flex-col bg-background/95 p-4 backdrop-blur-sm">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold">Compare versions</h2>
         <div className="flex items-center gap-2">

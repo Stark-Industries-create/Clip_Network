@@ -182,7 +182,7 @@ export function BillingView({
   return (
     <div className="space-y-6">
       <Card className="border-border/70 bg-card/85">
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <div>
             <CardTitle className="font-display text-lg flex items-center gap-2">
               <CreditCard className="h-4 w-4 text-primary" /> Current plan and usage

@@ -53,7 +53,7 @@ export function ClipPreview({ clip, token, className }: { clip: ClipJob; token: 
           <Thumbnail src={clip.thumbnailUrl ?? clip.sourceVideo?.thumbnailUrl} className="h-full w-full rounded-none object-cover" />
           {playable && (
             <span className="absolute inset-0 flex items-center justify-center bg-black/10 opacity-80 transition-opacity group-hover:opacity-100">
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-black shadow">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-black shadow-sm">
                 {state === 'loading' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="ml-0.5 h-4 w-4 fill-current" />}
               </span>
             </span>

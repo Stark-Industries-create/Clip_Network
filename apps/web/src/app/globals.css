@@ -1,6 +1,21 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+/* Tailwind 4 reads the theme (colours, radii) from the existing JavaScript config. */
+@config '../../tailwind.config.ts';
+/* Dark mode follows the .dark class on <html>, as in Tailwind 3. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Tailwind 3 defaults that Tailwind 4 changed, kept so the app looks the same. */
+@layer base {
+  input::placeholder,
+  textarea::placeholder {
+    color: #9ca3af;
+  }
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}
 
 @layer base {
   :root {
@@ -112,6 +127,60 @@
 
   code, pre, .font-mono {
     font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+}
+
+/*
+ * space-y-* now puts the gap below each child but the last, and an inline label or span above a field
+ * ignores a bottom margin. Tailwind 3 put the gap above the next child instead; keep that for the element
+ * after an inline label or span. In the utilities layer so it wins over space-y-* itself, as in Tailwind 3.
+ * Values are the ones this app uses.
+ */
+@layer utilities {
+  .space-y-0\.5:not(.flex, .inline-flex, .grid) > :is(label, span):not(:last-child, .block, .flex, .grid, .inline-block, .inline-flex) + * {
+    margin-top: calc(var(--spacing) * 0.5);
+  }
+  .space-y-1:not(.flex, .inline-flex, .grid) > :is(label, span):not(:last-child, .block, .flex, .grid, .inline-block, .inline-flex) + * {
+    margin-top: calc(var(--spacing) * 1);
+  }
+  .space-y-1\.5:not(.flex, .inline-flex, .grid) > :is(label, span):not(:last-child, .block, .flex, .grid, .inline-block, .inline-flex) + * {
+    margin-top: calc(var(--spacing) * 1.5);
+  }
+  .space-y-2:not(.flex, .inline-flex, .grid) > :is(label, span):not(:last-child, .block, .flex, .grid, .inline-block, .inline-flex) + * {
+    margin-top: calc(var(--spacing) * 2);
+  }
+  .space-y-2\.5:not(.flex, .inline-flex, .grid) > :is(label, span):not(:last-child, .block, .flex, .grid, .inline-block, .inline-flex) + * {
+    margin-top: calc(var(--spacing) * 2.5);
+  }
+  .space-y-3:not(.flex, .inline-flex, .grid) > :is(label, span):not(:last-child, .block, .flex, .grid, .inline-block, .inline-flex) + * {
+    margin-top: calc(var(--spacing) * 3);
+  }
+  .space-y-3\.5:not(.flex, .inline-flex, .grid) > :is(label, span):not(:last-child, .block, .flex, .grid, .inline-block, .inline-flex) + * {
+    margin-top: calc(var(--spacing) * 3.5);
+  }
+  .space-y-4:not(.flex, .inline-flex, .grid) > :is(label, span):not(:last-child, .block, .flex, .grid, .inline-block, .inline-flex) + * {
+    margin-top: calc(var(--spacing) * 4);
+  }
+  .space-y-5:not(.flex, .inline-flex, .grid) > :is(label, span):not(:last-child, .block, .flex, .grid, .inline-block, .inline-flex) + * {
+    margin-top: calc(var(--spacing) * 5);
+  }
+  .space-y-6:not(.flex, .inline-flex, .grid) > :is(label, span):not(:last-child, .block, .flex, .grid, .inline-block, .inline-flex) + * {
+    margin-top: calc(var(--spacing) * 6);
+  }
+  .space-y-8:not(.flex, .inline-flex, .grid) > :is(label, span):not(:last-child, .block, .flex, .grid, .inline-block, .inline-flex) + * {
+    margin-top: calc(var(--spacing) * 8);
+  }
+  .space-y-10:not(.flex, .inline-flex, .grid) > :is(label, span):not(:last-child, .block, .flex, .grid, .inline-block, .inline-flex) + * {
+    margin-top: calc(var(--spacing) * 10);
+  }
+  .space-y-12:not(.flex, .inline-flex, .grid) > :is(label, span):not(:last-child, .block, .flex, .grid, .inline-block, .inline-flex) + * {
+    margin-top: calc(var(--spacing) * 12);
+  }
+  .space-y-14:not(.flex, .inline-flex, .grid) > :is(label, span):not(:last-child, .block, .flex, .grid, .inline-block, .inline-flex) + * {
+    margin-top: calc(var(--spacing) * 14);
+  }
+  .space-y-16:not(.flex, .inline-flex, .grid) > :is(label, span):not(:last-child, .block, .flex, .grid, .inline-block, .inline-flex) + * {
+    margin-top: calc(var(--spacing) * 16);
   }
 }
 

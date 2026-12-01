@@ -129,7 +129,7 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
           <input id="quick-start-link" value={link} onChange={(e) => { setLink(e.target.value); setHint(''); }}
             placeholder="twitch.tv/name, youtube.com/@name or kick.com/name" autoComplete="off" spellCheck={false}
             aria-describedby={hint ? 'quick-start-hint' : undefined}
-            className="h-11 w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+            className="h-11 w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-primary" />
         </div>
         <Button type="submit" className="h-11 px-5" disabled={busy || !link.trim()}>
           {busy ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> Adding…</> : 'Start clipping'}

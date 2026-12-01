@@ -70,7 +70,7 @@ export function TranscriptPanel({ words, cuts, active, editable, fixable = edita
           </Button>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-sm leading-7 outline-none" tabIndex={0}
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-sm leading-7 outline-hidden" tabIndex={0}
         aria-label="Transcript. Shift-click to select words; Delete cuts them, Enter fixes a word."
         onKeyDown={(e) => {
           if (!editable || editing !== null) return;

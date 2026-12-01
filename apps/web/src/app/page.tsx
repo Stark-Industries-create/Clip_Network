@@ -113,7 +113,7 @@ function HomePasteBox() {
       <label htmlFor="home-channel" className="sr-only">Channel link</label>
       <input id="home-channel" value={link} onChange={(e) => setLink(e.target.value)} autoComplete="off" spellCheck={false}
         placeholder="Paste a channel: twitch.tv/name, youtube.com/@name, kick.com/name"
-        className="h-11 min-w-0 flex-1 rounded-lg bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+        className="h-11 min-w-0 flex-1 rounded-lg bg-background px-3 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-primary" />
       <Button type="submit" className="h-11 px-5 font-medium" disabled={!link.trim()}>Clip it</Button>
     </form>
   );

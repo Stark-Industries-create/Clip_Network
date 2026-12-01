@@ -82,7 +82,7 @@ export function Timeline(props: {
         )}
       </div>
       <div className="overflow-x-auto overflow-y-hidden pb-1">
-        <div ref={inner} className="relative cursor-pointer select-none space-y-1 outline-none" style={{ width: `${zoom * 100}%` }}
+        <div ref={inner} className="relative cursor-pointer select-none space-y-1 outline-hidden" style={{ width: `${zoom * 100}%` }}
           role="slider" tabIndex={0} aria-label="Timeline" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(time)}
           onPointerMove={onMove} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}
           onClick={(e) => { if (!(e.target as HTMLElement).closest('[data-stop]')) props.onSeek(timeAt(e.clientX)); }}

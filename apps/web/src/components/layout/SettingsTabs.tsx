@@ -30,7 +30,7 @@ export function SettingsTabs() {
               <Link
                 href={tab.href}
                 aria-current={active ? 'page' : undefined}
-                className={`relative inline-flex items-center rounded-lg px-3 py-1.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                className={`relative inline-flex items-center rounded-lg px-3 py-1.5 text-[13px] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
                   active
                     ? 'bg-secondary font-medium text-foreground'
                     : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
