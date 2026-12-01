@@ -159,6 +159,8 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
       'x-billing-signature',
       'paddle-signature',
     ],
+    // @fastify/cors 11 allows only GET, HEAD and POST by default; the web app also sends PUT, PATCH and DELETE.
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     // Lets the web player label the caption track with the creator's spoken language.
     exposedHeaders: ['X-Caption-Language'],
     // The browser session is an httpOnly cookie, sent only to the allowed origins above.
