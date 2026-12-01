@@ -13,7 +13,9 @@ import { runPool } from '../../services/run-pool.js';
 import { extendForContext, withFlow } from './clip-context.js';
 import { readRecordingSignals } from './youtube-source.js';
 import { AUDIO_SOURCE_PRINTS, downloadAudioRanges, fallbackAudioArgs, parseAudioSource } from './fast-audio.js';
+import { downloadHlsMedia, hlsAudioPlaylist } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
+import { bestPerStretch, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt } from './first-pass.js';
 
 /** A pause this long in caption audio is treated as the end of a sentence. */
 const CAPTION_SENTENCE_PAUSE_SEC = 0.45;
@@ -50,6 +52,8 @@ export interface AnalysisCost {
   /** Windows transcribed, windows left out as near-silent, and parallel whisper processes used. */
   windowsTranscribed?: number;
   windowsSkipped?: number;
+  /** Windows a first pass transcribed (first-pass.ts). */
+  firstPassWindows?: number;
   /** The audio came in parallel byte ranges (fast-audio.ts) rather than through yt-dlp. */
   audioRanged?: boolean;
   whisperProcesses?: number;
@@ -91,12 +95,18 @@ export interface AnalysisRequest {
   candidatePool?: number;
   /** Benchmarks only: ignore platform captions so the whole recording goes through transcription. */
   skipCaptions?: boolean;
+  /**
+   * Scan a long recording without captions only where its audio signals are strongest, and return a `partial`
+   * outcome with the best moments there (first-pass.ts). Set while the recording has no clips yet.
+   */
+  firstPass?: boolean;
   /** Called with how far the scan is (0-1) as it goes; it must not throw. */
   onProgress?: (fraction: number) => void;
 }
 
 export type AnalysisOutcome =
-  | { status: 'READY'; cost: AnalysisCost }
+  /** `partial`: a first pass; the recording is analysed again for the rest (first-pass.ts). */
+  | { status: 'READY'; cost: AnalysisCost; partial?: boolean }
   | { status: 'NOT_READY'; reason: string }
   | { status: 'TOO_LONG'; durationSec: number };
 
@@ -460,6 +470,19 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           await rm(join(directory, `audio.src.${audioSource.ext}`), { force: true });
         }
       }
+      // Twitch and Kick audio is HLS: every segment fetched in parallel (fast-section.ts), 7.9 hours in about 25 s
+      // instead of 158 s through yt-dlp.
+      const hlsAudio = ranged ? null : hlsAudioPlaylist(audioLines);
+      if (hlsAudio) {
+        try {
+          await downloadHlsMedia(hlsAudio, join(directory, 'audio.src.ts'), { signal });
+          ranged = true;
+        } catch (error) {
+          if (signal.aborted) throw error;
+          console.warn('Parallel HLS audio download failed; using yt-dlp', error instanceof Error ? error.message : 'unknown');
+          await rm(join(directory, 'audio.src.ts'), { force: true });
+        }
+      }
       if (!ranged) {
         await run(python, [...args, ...fallbackAudioArgs(), '-x',
           '-o', 'audio.%(ext)s', request.videoUrl], { cwd: directory, timeout: Math.max(300_000, durationSec * 400), maxBuffer: 1024 * 1024, signal });
@@ -514,6 +537,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       progress(0.1);
 
       let cues: TimedSpeechCue[];
+      /** Set on a first pass: the stretches of windows it transcribed. */
+      let partialRuns: number[][] | null = null;
       if (captioned) {
         // Caption word times run together; the audio's own pauses mark where sentences end.
         snapWordsToPauses(words, silences);
@@ -522,7 +547,12 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         // Whole-recording transcription, resumable window by window, several windows at once.
         cost.transcriptSource = 'WHISPER';
         const windowSec = asr ? HOSTED_WINDOW_SEC : WHISPER_WINDOW_SEC;
-        const plan = planTranscriptionWindows({ durationSec, windowSec, silences, peaks, replayPeaks, share: transcribeShare() });
+        const fullPlan = planTranscriptionWindows({ durationSec, windowSec, silences, peaks, replayPeaks, share: transcribeShare() });
+        // A first pass transcribes only the strongest stretches now; the rest when the recording comes back.
+        const ranked = [...fullPlan.first, ...fullPlan.later];
+        const plan = request.firstPass && !asr && firstPassWorthIt(ranked.length, processes)
+          ? { ...fullPlan, ...firstPassWindows(ranked, firstPassTopWindows(processes)) } : fullPlan;
+        if (plan !== fullPlan) partialRuns = contiguousRuns(plan.first);
         cost.windowsSkipped = plan.skipped.length;
         const done = savedWindows(await getJson('progress.json'), durationSec, windowSec);
         const byWindow = new Map<number, TimedSpeechCue[]>();
@@ -566,7 +596,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         const collect = () => [...byWindow.entries()].sort(([a], [b]) => a - b).flatMap(([, list]) => list);
         await transcribeWindows(plan.first);
         // Only when a partial scan was asked for: widen it if it holds too few moments.
-        if (plan.later.length) {
+        if (plan.later.length && !partialRuns) {
           const wanted = Math.ceil(durationSec / 600) * Math.max(1, Math.min(5, request.candidatePool ?? 1));
           const found = selectHighlights({
             durationSec, cues: collect(), beats: [...beats].sort((a, b) => a - b), peaks, scenes: [], pauses: silences,
@@ -602,7 +632,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       const pool = Math.max(1, Math.min(5, request.candidatePool ?? 1));
       const poolLimit = Math.ceil(durationSec / 600) * pool;
       let candidates: SelectedHighlight[] = [];
-      if (llm && labelled.length) {
+      // A first pass ranks by the rules: the model would read lines from stretches far apart as one transcript.
+      if (llm && labelled.length && !partialRuns) {
         try {
           const ranking = await rankWithLlm(llm, {
             cues: labelled, durationSec, title: request.title, markers: { loud: peaks, replayed: replayPeaks },
@@ -617,7 +648,15 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           console.warn('LLM ranking unavailable; using rule-based ranking', error instanceof Error ? error.message : 'unknown');
         }
       }
-      if (!candidates.length) candidates = selectHighlights(manifest, request.score, poolLimit);
+      if (!candidates.length) {
+        candidates = partialRuns
+          // One moment per transcribed stretch, chosen from that stretch's lines only, so it never spans untranscribed audio.
+          ? bestPerStretch(partialRuns, WHISPER_WINDOW_SEC, durationSec, (from, to) => selectHighlights({
+            ...manifest, cues: labelled.filter(cue => cue.startSec >= from && cue.endSec <= to),
+          }, request.score, 1)[0])
+          : selectHighlights(manifest, request.score, poolLimit);
+      }
+      if (partialRuns) cost.firstPassWindows = partialRuns.flat().length;
       timer.step('rank');
 
       // 5. Exact sentence edges from a short, precise transcript around each moment.
@@ -678,7 +717,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         rankedBy: cost.rankedBy, realtimeFactor: realtimeFactor(durationSec, Date.now() - started), ms: timer.steps,
         windows: windowMs.length, slowestWindowMs: windowMs.length ? Math.max(...windowMs) : null,
       }));
-      return { status: 'READY', cost };
+      return { status: 'READY', cost, ...(partialRuns ? { partial: true } : {}) };
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

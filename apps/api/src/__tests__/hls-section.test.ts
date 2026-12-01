@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-  downloadHlsSection, hlsCutArgs, isHlsMediaUrl, parseHlsPlaylist, pickHlsSegments, type HlsSegment,
+  downloadHlsMedia, downloadHlsSection, hlsAudioPlaylist, hlsCutArgs, isHlsMediaUrl, parseHlsPlaylist, pickHlsSegments, type HlsSegment,
 } from '../engines/editing/fast-section.js';
 
 const PLAYLIST = [
@@ -59,6 +59,38 @@ describe('HLS sections (Twitch, Kick)', () => {
       expect(startSec).toBe(10);
       expect(await readFile(path, 'utf8')).toBe('[1-muted.ts][2.ts]');
       expect(hlsCutArgs({ path, startSec }, 12, 25, 'source.mp4')).toEqual(expect.arrayContaining(['-ss', '2.000', '-t', '13.000']));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('takes Twitch audio-only HLS as a parallel download, and nothing else', () => {
+    const url = 'https://d2nvs31859zcd8.cloudfront.net/x/audio_only/index-muted-K5.m3u8';
+    expect(hlsAudioPlaylist(['Audio_Only', 'm3u8_native', 'mp4', 'NA', url])).toBe(url);
+    expect(hlsAudioPlaylist(['139', 'https', 'm4a', '100', 'https://rr1.googlevideo.com/x'])).toBeNull();
+    expect(hlsAudioPlaylist(['Audio_Only', 'm3u8_native', 'mp4', 'NA', 'https://evil.example/a.m3u8'])).toBeNull();
+    expect(hlsAudioPlaylist(['null', '', '', '', ''])).toBeNull();
+  });
+
+  it('writes a whole stream in playlist order across batches', async () => {
+    const base = 'https://d2nvs31859zcd8.cloudfront.net/vod/audio_only/';
+    const count = 150;
+    const playlist = ['#EXTM3U', ...Array.from({ length: count }, (_, i) => [`#EXTINF:10,`, `${i}.ts`]).flat(), '#EXT-X-ENDLIST'].join('\n');
+    const fetchImpl = (async (input: string | URL) => {
+      const url = String(input);
+      if (url.endsWith('index.m3u8')) return new Response(playlist);
+      const n = Number(url.slice(base.length, -3));
+      await new Promise((resolve) => setTimeout(resolve, (count - n) % 7));
+      return new Response(`${n},`);
+    }) as typeof fetch;
+    const dir = await mkdtemp(join(tmpdir(), 'hls-all-'));
+    try {
+      const path = join(dir, 'audio.ts');
+      const bytes = await downloadHlsMedia(`${base}index.m3u8`, path, { fetchImpl, connections: 8 });
+      const text = await readFile(path, 'utf8');
+      expect(text).toBe(Array.from({ length: count }, (_, i) => `${i},`).join(''));
+      expect(bytes).toBe(text.length);
+      await expect(downloadHlsMedia(`${base}index.m3u8`, path, { fetchImpl, maxBytes: 10 })).rejects.toThrow('too large');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

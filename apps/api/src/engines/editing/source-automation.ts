@@ -21,6 +21,7 @@ import type { AnalysisOutcome, AnalysisRequest } from './recording-analysis.js';
 import { dropNearDuplicates, extendForContext, usableModelTitle, withFlow } from './clip-context.js';
 import { autoPublishAllowed, publishClipPost } from '../distribution/publish-clip.js';
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
+import { withoutMadeOverlaps } from './first-pass.js';
 import { MAX_RENDER_ATTEMPTS, MAX_SOURCE_BYTES, RENDER_LEASE_MS, renderStoredClip } from './render-clip.js';
 
 interface SourceTranscript {
@@ -543,6 +544,10 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     let manifestKey = transcriptKey;
     let shared = false;
     const choice = await loadChoiceProfile(prisma, workspaceId, creator.id);
+    // Clips a first pass already made of this recording (first-pass.ts); none means this run may be a first pass.
+    const earlierClips = await prisma.clipJob.findMany({ where: { sourceVideoId: source.id }, orderBy: { createdAt: 'asc' },
+      select: { id: true, startSec: true, endSec: true } });
+    let partial = false;
     if (!manifest && analyzer && isCreatorPlatformUrl(creator.platform, source.videoUrl)) {
       const workspace = await ensureCurrentBillingPeriod(prisma, workspaceId);
       const plan = SAAS_PLANS[(workspace?.planTier ?? 'FREE') as PlanTier] ?? SAAS_PLANS.FREE;
@@ -553,12 +558,14 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           automationError: `This month's ${workspace.monthlyClipLimit} clips are used up. Upgrade the plan to clip it now; it continues automatically.` });
         return true;
       }
-      if (remainingSec <= 0) {
+      // The second pass of a recording was charged by its first pass: it needs no hours left.
+      const paidBefore = source.analysisCostJson !== '{}';
+      if (remainingSec <= 0 && !paidBefore) {
         await release({ detectionStatus: 'SKIPPED', planHold: 'ANALYSIS_HOURS',
           automationError: `This plan's ${plan.monthlyAnalysisHours} hours of recording analysis are used up for this month. Upgrade to continue.` });
         return true;
       }
-      const maxRecordingSec = Math.min(plan.maxRecordingHours * 3600, remainingSec);
+      const maxRecordingSec = paidBefore ? plan.maxRecordingHours * 3600 : Math.min(plan.maxRecordingHours * 3600, remainingSec);
       // Progress for the people watching (dashboard and Livestreams), written at most every 5 seconds.
       let progressWrittenAt = 0;
       const onProgress = (fraction: number) => {
@@ -568,7 +575,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           .catch(() => undefined);
       };
       const outcome = await sharedAnalysis(prisma, storage, analyzer, {
-        platform: creator.platform, externalVideoId: source.externalVideoId, spokenLanguage: creator.spokenLanguage,
+        platform: creator.platform, externalVideoId: source.externalVideoId, spokenLanguage: creator.spokenLanguage, firstPass: !earlierClips.length && !paidBefore,
         videoUrl: source.videoUrl, title: source.title, maxRecordingSec, onProgress,
       });
       if (outcome.status === 'BUSY') {
@@ -628,6 +635,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         return true;
       }
       manifest = outcome.manifest;
+      partial = outcome.partial === true;
       manifestKey = `${sharedRecordingPrefix(creator.platform, source.externalVideoId, creator.spokenLanguage)}/transcript.json`;
       shared = true;
     }
@@ -659,7 +667,19 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         .map((cue) => ({ ...cue, startSec: cue.startSec - candidate.startSec, endSec: cue.endSec - candidate.startSec })),
     }] : shared ? chooseForWorkspace(manifest, evaluate, choice, requiredTopics.length)
       : pickForRecording(manifest, score, choice.lengths);
-    const highlights = selected.filter(highlight => evaluate(highlight.transcript).passed);
+    // After a first pass, only moments that do not overlap its clips (an identical range is the same clip, linked).
+    const highlights = withoutMadeOverlaps(selected, earlierClips).filter(highlight => evaluate(highlight.transcript).passed);
+    if (!highlights.length && earlierClips.length) {
+      await release({ detectionStatus: 'PROCESSING', clipJobId: earlierClips[0]!.id, durationSec: manifest.durationSec,
+        planHold: null, automationError: null, automationFailures: 0 });
+      return true;
+    }
+    // A first pass found nothing usable in its stretches: straight back for the whole recording (it is charged now, so
+    // the next run is never a first pass again).
+    if (!highlights.length && partial) {
+      await release({ nextAutomationAttemptAt: null, durationSec: manifest.durationSec });
+      return true;
+    }
     if (!highlights.length) {
       // Say why nothing reached the Approval Queue, so the user knows what to change.
       const reason = requiredTopics.length
@@ -773,7 +793,11 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         await tx.channelVideo.update({
           where: { id: source.id },
           data: firstClipId
-            ? { clipJobId: firstClipId, detectionStatus: 'PROCESSING', planHold: null, automationFailures: 0 }
+            ? partial
+              // A first pass: back in the queue for the rest of the recording. The worker renders the new clips
+              // before it starts another analysis, so they are ready first.
+              ? { clipJobId: null, detectionStatus: 'DETECTED', analysisStartedAt: null, nextAutomationAttemptAt: null, planHold: null, automationFailures: 0 }
+              : { clipJobId: firstClipId, detectionStatus: 'PROCESSING', planHold: null, automationFailures: 0 }
             // The monthly clip limit ran out before any clip was made: hold it until the plan allows more.
             : { detectionStatus: 'SKIPPED', planHold: 'CLIP_QUOTA', analysisStartedAt: null,
                 automationError: 'The monthly clip limit is used up. Upgrade the plan to clip it now; it continues automatically.' },
@@ -832,7 +856,7 @@ const SHARED_SCORE = () => 50;
 const SHARED_CANDIDATE_POOL = 3;
 
 export type SharedAnalysisResult =
-  | { status: 'READY'; manifest: SourceTranscript; cost: Record<string, unknown>; cacheHit: boolean }
+  | { status: 'READY'; manifest: SourceTranscript; cost: Record<string, unknown>; cacheHit: boolean; partial?: boolean }
   | { status: 'BUSY' }
   | { status: 'NOT_READY'; reason: string }
   | { status: 'TOO_LONG'; durationSec: number };
@@ -852,6 +876,8 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
   platform: string; externalVideoId: string; spokenLanguage: string; videoUrl: string; title: string; maxRecordingSec: number;
   /** How far the scan is (0-1), for the progress shown while a recording is analysed. */
   onProgress?: (fraction: number) => void;
+  /** Allow a quick first pass (first-pass.ts): stored as PARTIAL, so the next run analyses the rest. */
+  firstPass?: boolean;
 }): Promise<SharedAnalysisResult> {
   const key = { platform: request.platform, externalVideoId: request.externalVideoId, spokenLanguage: request.spokenLanguage };
   const prefix = sharedRecordingPrefix(request.platform, request.externalVideoId, request.spokenLanguage);
@@ -892,6 +918,7 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
       platform: request.platform, videoUrl: request.videoUrl, title: request.title, spokenLanguage: request.spokenLanguage,
       score: SHARED_SCORE, requiredTopics: [], bannedKeywords: [], maxRecordingSec: request.maxRecordingSec,
       candidatePool: SHARED_CANDIDATE_POOL, ...(request.onProgress ? { onProgress: request.onProgress } : {}),
+      ...(request.firstPass ? { firstPass: true } : {}),
     }, storage, prefix);
     if (outcome.status === 'NOT_READY') {
       await settle({ status: 'PENDING' });
@@ -904,8 +931,9 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
     }
     const manifest = await readTranscript(storage, manifestKey);
     if (!manifest) throw new Error('Shared analysis output is missing');
-    await settle({ status: 'READY', manifestKey, durationSec: outcome.cost.recordingSec, costJson: JSON.stringify(outcome.cost) });
-    return { status: 'READY', manifest, cost: { ...outcome.cost }, cacheHit: false };
+    // A first pass is not the final analysis: PARTIAL lets the next run (of any workspace) claim it and finish it.
+    await settle({ status: outcome.partial ? 'PARTIAL' : 'READY', manifestKey, durationSec: outcome.cost.recordingSec, costJson: JSON.stringify(outcome.cost) });
+    return { status: 'READY', manifest, cost: { ...outcome.cost }, cacheHit: false, ...(outcome.partial ? { partial: true } : {}) };
   } catch (error) {
     await settle({ status: 'FAILED' }).catch(() => undefined);
     throw error;

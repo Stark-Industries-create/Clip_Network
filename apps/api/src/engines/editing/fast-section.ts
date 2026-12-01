@@ -326,3 +326,48 @@ export function hlsCutArgs(input: { path: string; startSec: number }, fromSec: n
     '-t', (toSec - fromSec).toFixed(3), '-map', '0:v:0', '-map', '0:a:0',
     '-c:v', 'copy', '-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', out];
 }
+
+/** Segments fetched together when downloading a whole HLS stream; each batch is written in order before the next. */
+const HLS_BATCH_SEGMENTS = 64;
+
+/**
+ * Write every segment of an HLS media playlist to `path`, in order, fetched in parallel (`connections` at a time,
+ * in batches so memory stays bounded). For recording audio on Twitch and Kick: 7.9 hours of Twitch's audio-only
+ * stream (2,843 segments) in about 25 s in the worker container, against 158 s through yt-dlp. Returns the bytes
+ * written. Throws for playlists `parseHlsPlaylist` refuses and hosts off the platforms' CDNs; the caller falls back.
+ */
+export async function downloadHlsMedia(playlistUrl: string, path: string,
+  options: FetchOptions & { connections?: number; maxBytes?: number } = {}) {
+  if (!isHlsMediaUrl(playlistUrl)) throw new Error('Not an HLS media URL');
+  const segments = parseHlsPlaylist((await fetchWhole(playlistUrl, options)).toString('utf8'));
+  const urls = segments.map((segment) => new URL(segment.uri, playlistUrl).href);
+  if (!urls.every(isHlsMediaUrl)) throw new Error('Segment is not on the media CDN');
+  const connections = options.connections ?? Math.max(16, sectionConnections());
+  const maxBytes = options.maxBytes ?? 4 * 1024 * 1024 * 1024;
+  let written = 0;
+  const file = await open(path, 'w');
+  try {
+    for (let start = 0; start < urls.length; start += HLS_BATCH_SEGMENTS) {
+      const batch = urls.slice(start, start + HLS_BATCH_SEGMENTS);
+      const bodies = await runPool(batch, connections, (url) => fetchWhole(url, options));
+      for (const body of bodies) {
+        written += body.length;
+        if (written > maxBytes) throw new Error('Recording audio is too large');
+        await file.write(body);
+      }
+    }
+  } finally {
+    await file.close();
+  }
+  return written;
+}
+
+/**
+ * The HLS playlist of the audio format printed by AUDIO_SOURCE_PRINTS (format, protocol, extension, size, URL), when
+ * it is HLS on Twitch's or Kick's CDN (Twitch's `Audio_Only`); null otherwise. Pure, for tests.
+ */
+export function hlsAudioPlaylist(lines: readonly (string | undefined)[]) {
+  const [formatId, protocol, , , url] = lines.map((line) => (line ?? '').trim());
+  if (!formatId || formatId === 'null' || !/^m3u8/.test(protocol ?? '') || !url || !isHlsMediaUrl(url)) return null;
+  return new URL(url).pathname.endsWith('.m3u8') ? url : null;
+}

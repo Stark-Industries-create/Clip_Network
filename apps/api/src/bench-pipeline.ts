@@ -2,7 +2,7 @@
  * Pipeline benchmark: analyses fixed recordings with the worker's own analyzer and prints how fast each
  * step ran. Run it before and after every speed change and keep the JSON it writes.
  *
- *   node dist/bench-pipeline.js [--captions] [--platform YOUTUBE] <recording URL> [<recording URL> ...]
+ *   node dist/bench-pipeline.js [--captions] [--first-pass] [--platform YOUTUBE] <recording URL> [<recording URL> ...]
  *   (or set BENCH_URLS to a space-separated list)
  *
  * Needs what the worker needs: S3 storage, yt-dlp, ffmpeg and a local whisper model (or hosted transcription).
@@ -118,7 +118,7 @@ for (const [index, url] of urls.entries()) {
   try {
     const outcome = await analyze({
       platform, videoUrl: url, title: `Benchmark ${index + 1}`, spokenLanguage: 'auto', requiredTopics: [], bannedKeywords: [],
-      score: () => 50, maxRecordingSec: 6 * 3600, candidatePool: 3, skipCaptions: !captions,
+      score: () => 50, maxRecordingSec: 12 * 3600, candidatePool: 3, skipCaptions: !captions, firstPass: argv.includes('--first-pass'),
     }, storage, `bench/${stamp}/${index}`);
     const wallMs = Date.now() - started;
     const cost: AnalysisCost | null = outcome.status === 'READY' ? outcome.cost : null;
