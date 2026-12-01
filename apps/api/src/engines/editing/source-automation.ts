@@ -2,6 +2,7 @@ import { autoApproveClips, logSafeError } from '../distribution/pipeline.js';
 import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { buildWordSyncedAss, SENTENCE_END, type TimedSpeechCue } from '@clip-network/clip-engine';
+import { loadLearnedModel, shadowPrediction } from '../../services/ranking-weights.js';
 
 /** Letters, combining marks (Devanagari vowel signs are \p{M}) and digits form one word. */
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
@@ -704,6 +705,8 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       update: { objectKey: manifestKey, cueCount: manifest.cues.length, durationSec: manifest.durationSec },
     });
     const rankedBy = extra.cost?.rankedBy === 'LLM' ? 'LLM' : 'RULES';
+    // Shadow mode: the learned weights score each chosen clip next to the rules, logged only.
+    const learned = await loadLearnedModel(prisma, workspaceId, creator.id).catch(() => null);
     try {
       await prisma.$transaction(async (tx) => {
         const linked = await tx.channelVideo.updateMany({
@@ -802,7 +805,10 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           await tx.rankDecision.create({
             data: {
               workspaceId, clipId, stage: 'CHOOSE', policyVersion: RANKING_POLICY_VERSION, predictedValue: scored.total, propensity: 1,
-              featuresJson: JSON.stringify({ scores: scored.scores, rank: highlight.rank, rankedBy: highlightRankedBy, position: index, candidates: highlights.length }),
+              featuresJson: JSON.stringify({
+                scores: scored.scores, rank: highlight.rank, rankedBy: highlightRankedBy, position: index, candidates: highlights.length,
+                learned: shadowPrediction(learned, scored.scores),
+              }),
             },
           });
         }
@@ -1062,7 +1068,7 @@ export async function loadChoiceProfile(prisma: PrismaClient, workspaceId: strin
   };
 }
 
-/** Logged with every ranking decision; bump it whenever the way clips are chosen changes. */
+/** Logged with every ranking decision; bump it whenever the way clips are chosen changes (the learned model logs its own). */
 export const RANKING_POLICY_VERSION = 'rules-v1';
 
 /** A model category if it is one we know, else OTHER (gameplay windows are GAMEPLAY). */

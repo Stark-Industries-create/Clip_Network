@@ -320,6 +320,18 @@ Each phase ships on its own and changes no ranking behaviour until a measured ga
 
 ### Phase 2: learned weights in shadow mode (about 2 weeks, then wait for data)
 
+> **Status (2026-12-01): implemented.**
+> - Migration `20261223000000_ranking_weights`.
+> - Fitting math: `services/ranking-fit.ts` (weighted ridge pulled toward the parent, Bühlmann K, Z blend, Spearman holdout gate).
+> - Job: `services/ranking-weights.ts`.
+>   - The upkeep worker checks hourly and refits when the last fit is over 6 h old.
+>   - It needs at least 20 measured outcomes.
+>   - Review decisions count as ±0.2 labels at a quarter of a measured outcome's weight.
+> - Shadow prediction: logged under `learned` in `RankDecision.featuresJson`.
+> - Admin view: `GET /api/v1/admin/ranking-weights`.
+> - A scope becomes `eligible` after passing the holdout on 2 refits in a row. Nothing ranks by it until Phase 3.
+> - Version 1 fits the score dimensions only. Creative-signal effects (hook type, pacing) and per-platform rows are not fitted yet.
+
 - **Schema.** New model `RankingWeights`:
   - `scope`: `GLOBAL | WORKSPACE | CREATOR`
   - `scopeId String?`

@@ -21,6 +21,7 @@ import { autoApproveClips, logSafeError, recordWorkerHeartbeat, resumePlanHolds 
 import { checkYouTubeSourceTools } from './engines/editing/youtube-source.js';
 import { ensureDefaultCampaigns, runCampaignEngine } from './engines/campaign/service.js';
 import { pruneEngineEvents } from './engines/events.js';
+import { runRankingFit } from './services/ranking-weights.js';
 import { runNotificationPass } from './services/notifications.js';
 import { runDeletionPass } from './services/data-deletion.js';
 import { queueMetrics, recordWorkerStages, stageSummary } from './services/queue-metrics.js';
@@ -135,6 +136,17 @@ async function auditFromWorker(action: string, entityType: string, entityId: str
 }
 const pruneTimer = setInterval(() => { if (upkeep) void pruneEngineEvents(prisma).catch(() => undefined); }, 6 * 3_600_000);
 pruneTimer.unref();
+// Learned ranking weights (shadow mode: logged next to the rule score, not used to rank). Checked hourly;
+// runRankingFit refits only when the last fit is over six hours old, so several upkeep replicas do not repeat it.
+let rankingPass: Promise<unknown> | undefined;
+const rankingTimer = setInterval(() => {
+  if (!upkeep || rankingPass || shuttingDown) return;
+  rankingPass = runRankingFit(prisma)
+    .then((result) => { if (result.status !== 'RECENT') log({ event: 'RANKING_WEIGHTS', ...result }); })
+    .catch((error) => { console.error('Ranking weights fit failed', logSafeError(error)); void reportError(error, 'worker', { where: 'ranking-weights' }); })
+    .finally(() => { rankingPass = undefined; });
+}, 3_600_000);
+rankingTimer.unref();
 // Queue health once a minute: every worker logs its own stage times; upkeep workers add the shared queue snapshot
 // (depth, oldest wait, running jobs, replicas). The same snapshot is on GET /api/v1/admin/queue.
 const queueMetricsTimer = setInterval(() => {

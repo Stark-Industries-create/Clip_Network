@@ -353,6 +353,21 @@ export function registerSuperAdminControlCenterRoutes(
     return { success: true, data: await queueMetrics(prisma) };
   });
 
+  // Learned ranking weights in shadow mode: how each scope's fit compares with the rules on held-out outcomes.
+  app.get('/api/v1/admin/ranking-weights', async (request, reply) => {
+    const ctx = await requireSuperAdmin(prisma, request, reply);
+    if (!ctx) return;
+    const rows = await prisma.rankingWeights.findMany({ orderBy: [{ scope: 'asc' }, { n: 'desc' }], take: 500 });
+    return {
+      success: true,
+      data: rows.map((row) => ({
+        scope: row.scope, scopeId: row.scopeId, platform: row.platform, workspaceId: row.workspaceId, n: row.n, k: row.k, z: row.z,
+        passStreak: row.passStreak, holdout: JSON.parse(row.holdoutJson) as unknown, weights: JSON.parse(row.weightsJson) as unknown,
+        policyVersion: row.policyVersion, fittedAt: row.fittedAt,
+      })),
+    };
+  });
+
   app.post('/api/v1/admin/jobs/:kind/:id/:action', async (request, reply) => {
     const ctx = await requireSuperAdmin(prisma, request, reply);
     if (!ctx) return;

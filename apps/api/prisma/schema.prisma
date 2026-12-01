@@ -106,6 +106,7 @@ model Workspace {
   clipVersions         ClipVersion[]
   reviewEvents         ReviewEvent[]
   rankDecisions        RankDecision[]
+  rankingWeights       RankingWeights[]
   publishAttempts      PublishAttempt[]
   scoringProfile       ScoringProfile?
   transcripts          Transcript[]
@@ -968,4 +969,28 @@ model RankDecision {
 
   @@index([workspaceId, createdAt])
   @@index([clipId])
+}
+
+// Learned ranking weights (docs/RANKING_FUNNEL_RESEARCH.md, Phase 2), refitted by the upkeep worker.
+// GLOBAL has scopeId "" and no workspace; WORKSPACE and CREATOR rows are shrunk toward their parent.
+// Used in shadow mode only: predictions are logged next to the rule score, ranking does not use them.
+model RankingWeights {
+  id            String   @id @default(uuid())
+  scope         String // GLOBAL, WORKSPACE, CREATOR
+  scopeId       String   @default("") // workspace or creator id; "" for GLOBAL
+  platform      String   @default("") // "" = all platforms
+  workspaceId   String?
+  weightsJson   String // { intercept, weights: { hook: ..., ... } } on scores scaled to 0-1
+  n             Int // labelled clips in this scope
+  k             Float // credibility constant: Z = n / (n + k)
+  z             Float // weight on this scope's own fit; the rest comes from the parent
+  holdoutJson   String   @default("{}") // { n, learned, rules, passed }: Spearman on the last 60 days, fitted without them
+  passStreak    Int      @default(0) // consecutive refits in which learned beat the rules on the holdout
+  policyVersion String
+  fittedAt      DateTime @default(now())
+
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([scope, scopeId, platform])
+  @@index([workspaceId])
 }
