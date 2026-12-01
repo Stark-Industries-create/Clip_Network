@@ -174,6 +174,14 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     const picked = await prisma.highlight.findUniqueOrThrow({ where: { clipId: clips[0]!.id } });
     expect(picked).toMatchObject({ channelVideoId: source.id, startSec: 96.15, category: 'OTHER', rankedBy: 'RULES' });
     expect(JSON.parse(picked.scoresJson)).toMatchObject({ duration: expect.any(Number) });
+    // Its creative signals, and the choice itself, are logged for ranking later (Phase 1: no behaviour change).
+    expect(JSON.parse(picked.creativeSignalsJson!)).toMatchObject({
+      v: 1, hookType: expect.any(String), category: 'OTHER', layout: clips[0]!.layout, durationSec: expect.any(Number),
+      pacingWps: expect.any(Number), signalSources: expect.arrayContaining(['transcript']),
+    });
+    expect(await prisma.rankDecision.findMany({ where: { clipId: clips[0]!.id } })).toEqual([expect.objectContaining({
+      stage: 'CHOOSE', policyVersion: 'rules-v1', propensity: 1, explored: false, predictedValue: picked.totalScore,
+    })]);
 
     // A second attempt cannot create another clip or charge again.
     expect(await analyzeSource(prisma, source.id, storage, analyzer)).toBe(false);

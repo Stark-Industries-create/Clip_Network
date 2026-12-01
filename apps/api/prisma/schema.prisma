@@ -105,6 +105,7 @@ model Workspace {
   events               EngineEvent[]
   clipVersions         ClipVersion[]
   reviewEvents         ReviewEvent[]
+  rankDecisions        RankDecision[]
   publishAttempts      PublishAttempt[]
   scoringProfile       ScoringProfile?
   transcripts          Transcript[]
@@ -366,6 +367,7 @@ model ClipJob {
   complianceResults ComplianceResult[]
   versions          ClipVersion[]
   reviewEvents      ReviewEvent[]
+  rankDecisions     RankDecision[]
   highlight         Highlight?
 
   @@index([sourceVideoId])
@@ -741,6 +743,8 @@ model ClipVersion {
   outputKey      String?
   thumbnailKey   String?
   durationSec    Float
+  // Creative signals of this version as posted (layout, captions and length may differ from the highlight).
+  creativeSignalsJson String?
   createdById    String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
@@ -836,6 +840,8 @@ model Highlight {
   rankedBy       String   @default("RULES") // LLM or RULES
   reason         String?
   reasonsJson    String? // why each headline grade (hook, flow, value, trend) is what it is
+  // Creative DNA of the candidate (packages/shared/src/creative-signals.ts): hook type, pacing, energy, topics.
+  creativeSignalsJson String?
   createdAt      DateTime @default(now())
 
   workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -940,5 +946,26 @@ model EditorFrame {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([status, createdAt])
+  @@index([clipId])
+}
+
+// One ranking decision about a clip, logged so later policies can be evaluated offline
+// (docs/RANKING_FUNNEL_RESEARCH.md, Phase 1). Rule-based choices log propensity 1.
+model RankDecision {
+  id             String   @id @default(uuid())
+  workspaceId    String
+  clipId         String
+  stage          String // CHOOSE, REVIEW, PUBLISH
+  policyVersion  String
+  predictedValue Float
+  propensity     Float? // probability the policy picked this clip; null when unknown
+  explored       Boolean  @default(false)
+  featuresJson   String   @default("{}")
+  createdAt      DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clip      ClipJob   @relation(fields: [clipId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
   @@index([clipId])
 }

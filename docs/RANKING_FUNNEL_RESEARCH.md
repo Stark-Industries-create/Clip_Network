@@ -275,6 +275,14 @@ Each phase ships on its own and changes no ranking behaviour until a measured ga
 
 ### Phase 1: creative DNA and decision logging (no behaviour change, about 1 week)
 
+> **Status (2026-12-01): implemented.**
+> - Migration `20261222000000_creative_signals`.
+> - Signals: `packages/shared/src/creative-signals.ts`. Hook types come from rules on the first 4 seconds of English speech.
+> - Written in `analyzeSource` with a `RankDecision` (CHOOSE, `rules-v1`, propensity 1) per new clip.
+> - Copied onto `ClipVersion` in `clip-versions.ts`.
+> - `replayedOverlap` and `chatVelocityZ` are reserved, not measured: the analysis manifest does not keep heatmap peaks, and chat is not ingested.
+> - The LLM prompt does not ask for a hook type yet.
+
 - **Schema.**
   - `Highlight.creativeSignalsJson String?` and `ClipVersion.creativeSignalsJson String?`. The version copy is the *as-published* DNA, since edits change layout, captions and length. `PublishPost.clipVersion` links an outcome to the right version.
   - Do **not** put DNA on `ClipDraft`. It is the per-clip editor draft (`specJson`, one row per clip), not an analysis candidate.

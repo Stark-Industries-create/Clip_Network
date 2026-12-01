@@ -5,6 +5,7 @@ import { ColorLookSchema, EditingStyleSpecSchema } from './editing-style.js';
 export * from './campaigns.js';
 export * from './scoring.js';
 export * from './editing-style.js';
+export * from './creative-signals.js';
 
 // Validation messages reach end users (the web app shows the first one per field), so the
 // defaults ("Too small: expected string to have >=2 characters") are replaced with plain English.

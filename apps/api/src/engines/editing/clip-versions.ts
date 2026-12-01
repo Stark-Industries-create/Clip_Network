@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ClipJob, ClipVersion, Prisma, PrismaClient } from '@prisma/client';
 import { alignTranscriptToSpeechWindows, buildWordSyncedAss, type TimedSpeechCue } from '@clip-network/clip-engine';
-import { frameSizeOf, type CaptionStyleId, type ClipEdits, type CropBox, type EditingStyleSpec, type OutputFormat, type ReviewAction, type TextBox } from '@clip-network/shared';
+import { frameSizeOf, parseCreativeSignals, signalsForVersion, type CaptionStyleId, type ClipEdits, type CropBox, type EditingStyleSpec, type OutputFormat, type ReviewAction, type TextBox } from '@clip-network/shared';
 import { emitEngineEvent } from '../events.js';
 import type { S3StorageConfig } from '../../integrations/storage.js';
 import {
@@ -61,6 +61,18 @@ function renderStatusOf(clip: Pick<ClipJob, 'executionStatus'>) {
   return clip.executionStatus === 'COMPLETED' ? 'COMPLETED' : clip.executionStatus === 'FAILED' ? 'FAILED' : 'QUEUED';
 }
 
+/**
+ * Creative signals of a version as it will be posted: the candidate's signals (Highlight) with this
+ * version's layout, captions, length and shape. Null for clips that have no stored signals (made by hand,
+ * or before signals existed).
+ */
+export async function versionSignalsJson(tx: Prisma.TransactionClient, clipId: string,
+  version: { layout: string; captionStyle: string; durationSec: number; format?: string | undefined; edited: boolean }) {
+  const highlight = await tx.highlight.findUnique({ where: { clipId }, select: { creativeSignalsJson: true } });
+  const base = parseCreativeSignals(highlight?.creativeSignalsJson);
+  return base ? JSON.stringify(signalsForVersion(base, version)) : null;
+}
+
 /** Version 1 is the clip as first rendered. Its row is written the first time anything needs it. */
 export async function ensureOriginalVersion(tx: Prisma.TransactionClient, clip: ClipJob) {
   const existing = await tx.clipVersion.findUnique({ where: { clipId_version: { clipId: clip.id, version: 1 } } });
@@ -70,6 +82,9 @@ export async function ensureOriginalVersion(tx: Prisma.TransactionClient, clip: 
       workspaceId: clip.workspaceId, clipId: clip.id, version: 1, kind: 'ORIGINAL',
       editSpecJson: JSON.stringify(specOfClip(clip)), renderStatus: renderStatusOf(clip),
       outputKey: clip.outputMp4Path, thumbnailKey: clip.thumbnailKey, durationSec: clip.durationSec,
+      creativeSignalsJson: await versionSignalsJson(tx, clip.id, {
+        layout: clip.layout, captionStyle: clip.captionStyle, durationSec: clip.durationSec, format: clip.outputFormat, edited: false,
+      }),
     },
   });
 }
@@ -187,6 +202,11 @@ export async function createClipVersion(
         workspaceId: clip.workspaceId, clipId: clip.id, version: (latest?.version ?? 1) + 1, kind: input.kind,
         editSpecJson: JSON.stringify(spec), captionsJson, renderStatus: 'QUEUED', durationSec,
         createdById: input.actorId ?? null,
+        creativeSignalsJson: await versionSignalsJson(tx, clip.id, {
+          layout: spec.layout, captionStyle: spec.captionStyle, format: spec.format, edited: true,
+          // What is posted: the cut of the recording minus the parts cut out in the editor.
+          durationSec: durationSec - (spec.cuts ?? []).reduce((sum, cut) => sum + cut.endSec - cut.startSec, 0),
+        }),
       },
     });
     await recordReview(tx, {

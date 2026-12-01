@@ -1,0 +1,140 @@
+import { z } from 'zod';
+
+/**
+ * "Creative DNA" of a clip candidate: what kind of opening it has, how fast and loud it is, what it is
+ * about and how it is laid out. Stored on Highlight (the candidate) and ClipVersion (as posted) so later
+ * ranking can learn which kinds of clips do well for a creator (docs/RANKING_FUNNEL_RESEARCH.md, Phase 1).
+ * Computed from cheap signals only; no model call.
+ */
+
+export const CREATIVE_SIGNALS_VERSION = 1;
+
+export const HOOK_TYPES = ['QUESTION', 'NUMBER', 'CONFLICT', 'REVEAL', 'STORY_OPEN', 'BOLD_CLAIM', 'NONE'] as const;
+export type HookType = (typeof HOOK_TYPES)[number];
+
+export const CreativeSignalsSchema = z.object({
+  v: z.number().int(),
+  hookType: z.enum(HOOK_TYPES),
+  category: z.string(),
+  contentType: z.string().optional(),
+  topics: z.array(z.string()),
+  layout: z.string(),
+  captionStyle: z.string(),
+  durationSec: z.number(),
+  /** Spoken words per second of clip. */
+  pacingWps: z.number(),
+  /** Loud audio moments inside the clip. */
+  loudPeaks: z.number().int(),
+  /** Seconds into the clip of the first loud moment, when there is one. */
+  firstPeakSec: z.number().optional(),
+  /** Share of the clip overlapping the platform's most-replayed peaks (0-1). Reserved: not measured yet. */
+  replayedOverlap: z.number().optional(),
+  /** Chat messages per window against the channel's baseline (z-score). Reserved: no chat ingestion yet. */
+  chatVelocityZ: z.number().optional(),
+  /** Output shape of a posted version; absent means vertical 9:16. */
+  format: z.string().optional(),
+  /** Set on a version a person edited after the candidate was chosen. */
+  edited: z.boolean().optional(),
+  /** Which inputs the signals came from: transcript, audio, model. */
+  signalSources: z.array(z.string()),
+});
+export type CreativeSignals = z.infer<typeof CreativeSignalsSchema>;
+
+/** The opening this many seconds long decides the hook type. */
+export const HOOK_WINDOW_SEC = 4;
+
+const HOOK_RULES: readonly [HookType, RegExp][] = [
+  ['QUESTION', /\?|^(who|what|why|how|when|where|which|did|do|does|have|has|is|are|can|could|would|should|will)\b/i],
+  ['NUMBER', /^\W*(\d+|one|two|three|four|five|six|seven|eight|nine|ten|first|top)\b|\b\d+(\.\d+)?\s?(%|percent|k|million|billion|dollars?|years?|hours?|days?)\b|\$\d/i],
+  ['CONFLICT', /\b(wrong|never|stop|worst|hate|lie|lied|lying|fight|versus|vs\.?|disagree|argue|problem with|mistake)\b/i],
+  ['REVEAL', /\b(secret|turns out|truth|nobody knows|no one knows|reveal(ed)?|actually|here'?s (why|how|what)|the real reason|found out)\b/i],
+  ['STORY_OPEN', /^\W*(so|one (time|day)|when i|i was|i remember|yesterday|last (week|night|year|month)|back when|the other day)\b/i],
+  ['BOLD_CLAIM', /!|\b(best|always|everyone|everybody|nobody|biggest|greatest|most|guarantee|literally|insane|crazy|changed my life)\b/i],
+];
+
+/** Hook type of a clip's opening words (English cues; other languages fall back to NONE). */
+export function classifyHook(opening: string): HookType {
+  const text = opening.trim();
+  if (!text) return 'NONE';
+  return HOOK_RULES.find(([, pattern]) => pattern.test(text))?.[0] ?? 'NONE';
+}
+
+const STOPWORDS = new Set(('about after again also because been before being could didn doesn going gonna great just know like '
+  + 'little maybe really right something still their there these thing things think those through want wanna where which '
+  + 'while would yeah youre theyre thats theres what when with your have this that from they them then than just were will').split(' '));
+
+/** The most repeated content words of a transcript (at least 5 letters, not filler), most frequent first. */
+export function topKeywords(transcript: string, limit = 5): string[] {
+  const counts = new Map<string, number>();
+  for (const word of transcript.toLowerCase().replace(/[’']/g, '').match(/\p{L}{5,}/gu) ?? []) {
+    if (!STOPWORDS.has(word)) counts.set(word, (counts.get(word) ?? 0) + 1);
+  }
+  return [...counts].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit).map(([word]) => word);
+}
+
+export interface CreativeSignalsInput {
+  /** Clip-relative speech cues. */
+  cues: readonly { startSec: number; endSec: number; text: string }[];
+  transcript: string;
+  durationSec: number;
+  category: string;
+  contentType?: string | undefined;
+  layout: string;
+  captionStyle: string;
+  /** Required topics or campaign terms the clip mentions. */
+  matchedTopics?: readonly string[] | undefined;
+  /** Loud moments, clip-relative seconds. Undefined when the audio was not measured. */
+  peaks?: readonly number[] | undefined;
+  /** True when a model chose or scored the moment. */
+  modelRanked?: boolean | undefined;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export function creativeSignalsFor(input: CreativeSignalsInput): CreativeSignals {
+  const opening = input.cues.filter((cue) => cue.startSec < HOOK_WINDOW_SEC).map((cue) => cue.text).join(' ')
+    || input.transcript.split(/(?<=[.!?])\s/)[0] || '';
+  const words = input.transcript.trim() ? input.transcript.trim().split(/\s+/).length : 0;
+  const peaks = (input.peaks ?? []).filter((t) => t >= 0 && t <= input.durationSec).sort((a, b) => a - b);
+  const topics = [...new Set([...(input.matchedTopics ?? []).map((t) => t.toLowerCase()), ...topKeywords(input.transcript)])].slice(0, 8);
+  return {
+    v: CREATIVE_SIGNALS_VERSION,
+    hookType: classifyHook(opening),
+    category: input.category,
+    ...(input.contentType ? { contentType: input.contentType } : {}),
+    topics,
+    layout: input.layout,
+    captionStyle: input.captionStyle,
+    durationSec: round2(input.durationSec),
+    pacingWps: input.durationSec > 0 ? round2(words / input.durationSec) : 0,
+    loudPeaks: peaks.length,
+    ...(peaks.length ? { firstPeakSec: round2(peaks[0]!) } : {}),
+    signalSources: ['transcript', ...(input.peaks ? ['audio'] : []), ...(input.modelRanked ? ['model'] : [])],
+  };
+}
+
+/** Parse stored signals; null when absent or written by an incompatible version. */
+export function parseCreativeSignals(json: string | null | undefined): CreativeSignals | null {
+  if (!json) return null;
+  try {
+    const parsed = CreativeSignalsSchema.safeParse(JSON.parse(json));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Signals of a posted version: the candidate's, with what the version changed. A trimmed version keeps
+ * the candidate's hook type and pacing, which may no longer match its new opening exactly.
+ */
+export function signalsForVersion(base: CreativeSignals,
+  version: { layout: string; captionStyle: string; durationSec: number; format?: string | undefined; edited: boolean }): CreativeSignals {
+  const { format: _format, edited: _edited, ...rest } = base;
+  return {
+    ...rest,
+    layout: version.layout, captionStyle: version.captionStyle, durationSec: round2(version.durationSec),
+    ...(version.format && version.format !== 'VERTICAL_9_16' ? { format: version.format } : {}),
+    ...(version.edited ? { edited: true } : {}),
+  };
+}

@@ -11,7 +11,7 @@ const WORD = /[\p{L}\p{M}\p{N}]+/gu;
  */
 const PAYOFF = /\b(because|finally|turns out|instead|realized|won|discovered|solved)\b|क्योंकि|किनभने|किनकि|आखिरकार|अन्ततः|अन्त्यमा|एहसास|थाहा पायो/i;
 import {
-  AUTO_CLIP_LENGTHS, clipLengthsFor, DEFAULT_SCORE_WEIGHTS, durationFitScore, evaluateClipCompliance, HIGHLIGHT_CATEGORIES, SAAS_PLANS,
+  AUTO_CLIP_LENGTHS, clipLengthsFor, creativeSignalsFor, DEFAULT_SCORE_WEIGHTS, durationFitScore, evaluateClipCompliance, HIGHLIGHT_CATEGORIES, SAAS_PLANS,
   weightedScore, type CaptionStyleId, type ClipLengths, type PlanTier, type ScoreDimension, type ScoreWeights,
 } from '@clip-network/shared';
 import { ensureCurrentBillingPeriod } from '../../billing-period.js';
@@ -780,13 +780,29 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
             },
           });
           const scored = scoreHighlight(highlight, compliance, requiredTopics.length, choice);
+          // Rule picks carry a computed flow score too; only a model hook score means the model ranked it.
+          const highlightRankedBy = highlight.scores?.hook !== undefined ? rankedBy : 'RULES';
+          const category = highlightCategory(highlight);
+          const signals = creativeSignalsFor({
+            cues: highlight.cues, transcript: highlight.transcript, durationSec: highlight.endSec - highlight.startSec,
+            category, contentType: highlight.contentType, layout: creator.defaultLayout, captionStyle,
+            matchedTopics: compliance.matchedTopics, modelRanked: highlightRankedBy === 'LLM',
+            peaks: manifest.peaks?.filter((t) => t >= highlight.startSec && t <= highlight.endSec).map((t) => t - highlight.startSec),
+          });
           await tx.highlight.create({
             data: {
               workspaceId, channelVideoId: source.id, clipId, startSec: highlight.startSec, endSec: highlight.endSec,
-              category: highlightCategory(highlight), scoresJson: JSON.stringify(scored.scores), totalScore: scored.total,
-              // Rule picks carry a computed flow score too; only a model hook score means the model ranked it.
-              rankedBy: highlight.scores?.hook !== undefined ? rankedBy : 'RULES', reason: highlight.reason ?? null,
+              category, scoresJson: JSON.stringify(scored.scores), totalScore: scored.total,
+              rankedBy: highlightRankedBy, reason: highlight.reason ?? null,
               reasonsJson: highlight.reasons ? JSON.stringify(highlight.reasons) : null,
+              creativeSignalsJson: JSON.stringify(signals),
+            },
+          });
+          // The rules choose deterministically, so each chosen clip had probability 1 (offline evaluation needs it logged).
+          await tx.rankDecision.create({
+            data: {
+              workspaceId, clipId, stage: 'CHOOSE', policyVersion: RANKING_POLICY_VERSION, predictedValue: scored.total, propensity: 1,
+              featuresJson: JSON.stringify({ scores: scored.scores, rank: highlight.rank, rankedBy: highlightRankedBy, position: index, candidates: highlights.length }),
             },
           });
         }
@@ -1045,6 +1061,9 @@ export async function loadChoiceProfile(prisma: PrismaClient, workspaceId: strin
     campaignTerms,
   };
 }
+
+/** Logged with every ranking decision; bump it whenever the way clips are chosen changes. */
+export const RANKING_POLICY_VERSION = 'rules-v1';
 
 /** A model category if it is one we know, else OTHER (gameplay windows are GAMEPLAY). */
 export function highlightCategory(highlight: SelectedHighlight) {
