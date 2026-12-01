@@ -4,7 +4,7 @@ import { decryptSecret, encryptSecret } from '@clip-network/shared/crypto';
 const providers = {
   instagram: { platform: 'INSTAGRAM_REELS', auth: 'https://www.instagram.com/oauth/authorize', scopes: 'instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights' },
   facebook: { platform: 'FACEBOOK_REELS', auth: 'https://www.facebook.com/dialog/oauth', scopes: 'pages_show_list,pages_read_engagement,pages_manage_posts,read_insights' },
-  youtube: { platform: 'YOUTUBE_SHORTS', auth: 'https://accounts.google.com/o/oauth2/v2/auth', scopes: 'https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.upload' },
+  youtube: { platform: 'YOUTUBE_SHORTS', auth: 'https://accounts.google.com/o/oauth2/v2/auth', scopes: 'https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/yt-analytics.readonly' },
   tiktok: { platform: 'TIKTOK', auth: 'https://www.tiktok.com/v2/auth/authorize/', scopes: 'user.info.basic,video.upload,video.list' },
   x: { platform: 'X', auth: 'https://x.com/i/oauth2/authorize', scopes: 'tweet.read tweet.write users.read media.write offline.access' },
 } as const;

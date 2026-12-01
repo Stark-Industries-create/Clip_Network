@@ -12,18 +12,24 @@ const RETRY_AFTER_MS = HOUR;
 /** Scheduled fetches stop after this many failures in a row; an on-demand dashboard refresh can still try. */
 export const MAX_METRICS_FAILURES = 6;
 
+/** Scheduled checkpoints, as hours after publishing. A snapshot taken for checkpoint i stores stage i + 1. */
+export const METRICS_CHECKPOINT_HOURS = [24, 72, 168] as const;
+
+/** The checkpoint a post of this age has reached: 0 before 24 h, 1, 2, then 3 from 7 days on. */
+export function checkpointForAge(ageMs: number) {
+  return METRICS_CHECKPOINT_HOURS.filter((hours) => ageMs >= hours * HOUR).length;
+}
+
 /**
- * Posts due for a scheduled snapshot: 24 hours after publishing, then 72 hours. Engagement is not polled
- * in between; dashboards refresh on demand.
+ * Posts due for a scheduled snapshot: 24 hours after publishing, then 72 hours, then 7 days (YouTube
+ * Analytics needs 48-72 h to process, so the 7 day snapshot is the first with settled watch metrics).
+ * Engagement is not polled in between; dashboards refresh on demand.
  */
 export function dueMetricsWhere(now = new Date()) {
   const ago = (ms: number) => new Date(now.getTime() - ms);
   return {
     status: 'PUBLISHED_LIVE', directProvider: { not: null }, externalPostId: { not: null },
-    OR: [
-      { metricsStage: 0, publishedAt: { lte: ago(24 * HOUR) } },
-      { metricsStage: 1, publishedAt: { lte: ago(72 * HOUR) } },
-    ],
+    OR: METRICS_CHECKPOINT_HOURS.map((hours, stage) => ({ metricsStage: stage, publishedAt: { lte: ago(hours * HOUR) } })),
     AND: [{ OR: [{ metricsCheckedAt: null }, { metricsCheckedAt: { lte: ago(RETRY_AFTER_MS) } }] }],
     metricsFailures: { lt: MAX_METRICS_FAILURES },
   } satisfies Prisma.PublishPostWhereInput;
@@ -63,12 +69,12 @@ export type MetricsOutcome = 'LIVE' | 'SIMULATED' | 'NOT_YET' | 'NEEDS_RECONNECT
 /**
  * Fetch one post's engagement and store a snapshot. Real posts only ever get numbers from their
  * platform; nothing is estimated. When `advanceSchedule` is set, a successful fetch also moves the
- * post past its 24 h or 72 h checkpoint.
+ * post past its 24 h, 72 h or 7 day checkpoint and tags the snapshot with that stage.
  */
 export async function refreshPostMetrics(prisma: PrismaClient, postId: string, advanceSchedule = false): Promise<MetricsOutcome> {
   const post = await prisma.publishPost.findUnique({
     where: { id: postId },
-    include: { socialAccount: true, metricSnapshots: { orderBy: { capturedAt: 'desc' }, take: 1 } },
+    include: { socialAccount: true, metricSnapshots: { orderBy: { capturedAt: 'desc' }, take: 1 }, clipJob: { select: { durationSec: true } } },
   });
   if (!post) return 'FAILED';
   const now = new Date();
@@ -110,23 +116,28 @@ export async function refreshPostMetrics(prisma: PrismaClient, postId: string, a
   }
   try {
     const fresh = await refreshAccount(prisma, post.socialAccountId, post.socialAccount.encryptedToken!, credential);
-    const metrics = await fetchDirectMetrics(fresh, post.externalPostId);
+    const metrics = await fetchDirectMetrics(fresh, post.externalPostId, { durationSec: post.clipJob.durationSec, publishedAt: post.publishedAt, now });
     if (!metrics) {
       await mark({ metricsError: null });
       return 'NOT_YET';
     }
+    const ageMs = now.getTime() - (post.publishedAt ?? now).getTime();
+    // A scheduled snapshot records the checkpoint it belongs to, so outcomes compare like with like.
+    const stage = advanceSchedule ? Math.max(checkpointForAge(ageMs), post.metricsStage, 1) : null;
     await prisma.postMetricSnapshot.create({
       data: {
         workspaceId: post.workspaceId, publishPostId: post.id, sourceMode: 'LIVE_PLATFORM_API',
         views: metrics.views, likes: metrics.likes, comments: metrics.comments, shares: metrics.shares,
         watchTimeAvgSec: metrics.watchTimeAvgSec ?? 0, completionRatePct: 0,
+        sharesReported: metrics.sharesReported ?? true,
+        saves: metrics.saves ?? null, reach: metrics.reach ?? null,
+        avgViewSec: metrics.avgViewSec ?? null, avgViewPct: metrics.avgViewPct ?? null,
+        hookHoldPct: metrics.hookHoldPct ?? null, skipRatePct: metrics.skipRatePct ?? null,
+        retentionJson: metrics.retention ? JSON.stringify(metrics.retention) : null,
+        stage, metricsVersion: 2,
       },
     });
-    const ageMs = now.getTime() - (post.publishedAt ?? now).getTime();
-    await mark({
-      metricsError: null,
-      ...(advanceSchedule ? { metricsStage: ageMs >= 72 * HOUR ? 2 : Math.max(post.metricsStage, 1) } : {}),
-    });
+    await mark({ metricsError: null, ...(stage !== null ? { metricsStage: stage } : {}) });
     return 'LIVE';
   } catch (error) {
     const permission = error instanceof MetricsPermissionError;

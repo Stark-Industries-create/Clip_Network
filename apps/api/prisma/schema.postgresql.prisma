@@ -390,7 +390,7 @@ model PublishPost {
   externalPostId   String?
   directProvider   String?
   errorMessage     String?
-  metricsStage     Int       @default(0) // 0 none, 1 after the 24 h snapshot, 2 after the 72 h snapshot
+  metricsStage     Int       @default(0) // 0 none, 1 after the 24 h snapshot, 2 after the 72 h snapshot, 3 after the 7 day snapshot
   metricsCheckedAt DateTime? // last metrics fetch attempt; on-demand refreshes reuse anything newer than 6 h
   metricsError     String?
   metricsFailures  Int       @default(0) // failed metrics fetches in a row; scheduled checks stop at MAX_METRICS_FAILURES
@@ -464,6 +464,17 @@ model PostMetricSnapshot {
   shares            Int      @default(0)
   watchTimeAvgSec   Float    @default(0)
   completionRatePct Float    @default(0)
+  // Outcome fields for ranking (docs/RANKING_FUNNEL_RESEARCH.md). Null means the platform did not report it; never 0.
+  saves             Int? // Instagram saved, X bookmarks
+  reach             Int? // Instagram accounts reached
+  avgViewSec        Float? // average seconds watched per view
+  avgViewPct        Float? // average share of the clip watched, 0-100 (X: estimated from playback quartiles)
+  hookHoldPct       Float? // share of viewers still watching about 3 s in, 0-100 (YouTube retention curve)
+  skipRatePct       Float? // Instagram reels_skip_rate, 0-100
+  retentionJson     String? // { kind: "curve" | "quartiles", points: [[ratio 0-1, share 0-1], ...] }
+  sharesReported    Boolean  @default(true) // false when the platform gave no share count (YouTube without Analytics access)
+  stage             Int? // scheduled checkpoint this snapshot belongs to: 1 = 24 h, 2 = 72 h, 3 = 7 days; null for on-demand refreshes
+  metricsVersion    Int      @default(1) // 2 = snapshot written by the fetchers that also read the outcome fields
   sourceMode        String   @default("SANDBOX_SIMULATED") // SANDBOX_SIMULATED, LIVE_PLATFORM_API
   capturedAt        DateTime @default(now())
 

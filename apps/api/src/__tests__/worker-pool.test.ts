@@ -358,14 +358,28 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     // A real YouTube post reads its numbers from the YouTube Data API and moves past its checkpoint.
     const credential = encodeDirectCredential({ provider: 'youtube', id: 'channel', accessToken: 'token', expiresAt: Date.now() + 3600_000 });
     await prisma.socialAccount.update({ where: { id: due24.post.socialAccountId }, data: { encryptedToken: credential } });
+    // Counts from the Data API; shares, watch percentage and the retention curve from YouTube Analytics.
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      expect(String(input)).toContain('youtube/v3/videos?part=statistics&id=vid');
+      const url = String(input);
+      if (url.includes('dimensions=elapsedVideoTimeRatio')) {
+        return Response.json({ columnHeaders: [{ name: 'elapsedVideoTimeRatio' }, { name: 'audienceWatchRatio' }], rows: [[0.05, 0.9], [0.15, 0.7], [1, 0.3]] });
+      }
+      if (url.includes('youtubeanalytics')) {
+        expect(url).toContain('filters=video%3D%3Dvid');
+        return Response.json({ columnHeaders: [{ name: 'shares' }, { name: 'averageViewDuration' }, { name: 'averageViewPercentage' }], rows: [[9, 12, 60]] });
+      }
+      expect(url).toContain('youtube/v3/videos?part=statistics&id=vid');
       return Response.json({ items: [{ statistics: { viewCount: '1234', likeCount: '56', commentCount: '7' } }] });
     });
     expect(await refreshPostMetrics(prisma, due24.post.id, true)).toBe('LIVE');
     const live = await prisma.publishPost.findUniqueOrThrow({ where: { id: due24.post.id }, include: { metricSnapshots: true } });
     expect(live.metricsStage).toBe(1);
-    expect(live.metricSnapshots).toEqual([expect.objectContaining({ views: 1234, likes: 56, comments: 7, sourceMode: 'LIVE_PLATFORM_API' })]);
+    expect(live.metricSnapshots).toEqual([expect.objectContaining({
+      views: 1234, likes: 56, comments: 7, shares: 9, sharesReported: true, avgViewSec: 12, avgViewPct: 60,
+      // 3 s of the 20 s clip is ratio 0.15 on the curve.
+      hookHoldPct: 70, saves: null, stage: 1, metricsVersion: 2, sourceMode: 'LIVE_PLATFORM_API',
+    })]);
+    expect(JSON.parse(live.metricSnapshots[0]!.retentionJson!)).toMatchObject({ kind: 'curve', points: [[0.05, 0.9], [0.15, 0.7], [1, 0.3]] });
 
     // Without a direct connection there is no platform source: no snapshot, a clear reason instead.
     const postiz = await publishedPost('PUBLISHED_LIVE', 30, { post: { externalPostId: 'postiz-post-1' } });
