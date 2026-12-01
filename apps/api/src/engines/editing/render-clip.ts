@@ -25,7 +25,7 @@ import { emitEngineEvent } from '../events.js';
 import { refundClipQuota } from '../../billing-period.js';
 import { buildTenantClipObjectKey, createPresignedS3Url, listObjectKeys, type S3StorageConfig } from '../../integrations/storage.js';
 import { transcribeSpeech } from './speech-timing.js';
-import { downloadMp4Section, isYouTubeMediaUrl, sectionMuxArgs } from './fast-section.js';
+import { downloadHlsSection, downloadMp4Section, hlsCutArgs, isHlsMediaUrl, isYouTubeMediaUrl, sectionMuxArgs } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
 
 export const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
@@ -253,19 +253,39 @@ async function downloadSectionRanges(url: string, fromSec: number, toSec: number
   return true;
 }
 
+/**
+ * A Twitch or Kick section from only the HLS segments it needs, fetched in parallel (fast-section.ts): 4.0 s
+ * where yt-dlp took 9.4 s. Returns false when the recording is not one plain HLS stream on their CDN.
+ */
+async function downloadSectionSegments(url: string, fromSec: number, toSec: number, directory: string) {
+  const { stdout } = await promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
+    '-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--no-warnings',
+    '-f', SECTION_FORMAT, '-g', url,
+  ], { timeout: 60_000, maxBuffer: 1024 * 1024 });
+  const [playlistUrl, extra] = stdout.trim().split(/\r?\n/);
+  if (!playlistUrl || extra || !isHlsMediaUrl(playlistUrl) || !new URL(playlistUrl).pathname.endsWith('.m3u8')) return false;
+  const joined = { path: join(directory, 'section.segments.ts'), startSec: 0 };
+  try {
+    joined.startSec = await downloadHlsSection(playlistUrl, fromSec, toSec, joined.path);
+    await promisify(execFile)('ffmpeg', hlsCutArgs(joined, fromSec, toSec, 'source.mp4'),
+      { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
+  } finally {
+    await rm(joined.path, { force: true });
+  }
+  return true;
+}
+
 async function downloadSection(url: string, fromSec: number, toSec: number, directory: string) {
   const youtube = /(^|\.)youtube\.com$|^youtu\.be$/.test(new URL(url).hostname);
-  if (youtube) {
-    try {
-      if (await downloadSectionRanges(url, fromSec, toSec, directory)) {
-        if ((await stat(join(directory, 'source.mp4'))).size > MAX_SOURCE_BYTES) throw new Error('Recording section is too large');
-        return;
-      }
-    } catch (error) {
-      if (error instanceof Error && error.message === 'Recording section is too large') throw error;
-      console.warn('Ranged section download failed; using yt-dlp', error instanceof Error ? error.message.slice(0, 200) : 'unknown');
-      await rm(join(directory, 'source.mp4'), { force: true });
+  try {
+    if (await (youtube ? downloadSectionRanges : downloadSectionSegments)(url, fromSec, toSec, directory)) {
+      if ((await stat(join(directory, 'source.mp4'))).size > MAX_SOURCE_BYTES) throw new Error('Recording section is too large');
+      return;
     }
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Recording section is too large') throw error;
+    console.warn('Fast section download failed; using yt-dlp', error instanceof Error ? error.message.slice(0, 200) : 'unknown');
+    await rm(join(directory, 'source.mp4'), { force: true });
   }
   await promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
     '-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--retries', '2', '--no-warnings',

@@ -427,7 +427,7 @@ As a rule of thumb, plan 2 vCPU and 1.5 GB RAM per concurrent render, and 4 or m
 
 **Speed knobs** (all optional):
 - `CLIP_VIDEO_ENCODER=h264_nvenc` or `h264_qsv` encodes on a GPU. The worker needs the device passed through. A failed hardware encode falls back to libx264.
-- `SECTION_DOWNLOAD_CONNECTIONS` (default 8): YouTube clip sections are fetched as only the fragments they need, in parallel ranges (32 s of an 11-hour broadcast: 4.3 s, yt-dlp took 37 s). Twitch and Kick still use yt-dlp.
+- `SECTION_DOWNLOAD_CONNECTIONS` (default 8): YouTube clip sections are fetched as only the fragments they need, in parallel ranges (32 s of an 11-hour broadcast: 4.3 s, yt-dlp took 37 s). Twitch and Kick sections are fetched as only the HLS segments they need, in parallel (32 s of a 7.9-hour Twitch broadcast: about 4.4 s with the link lookup, yt-dlp took 9.4 s); anything unusual falls back to yt-dlp.
 - `CLIP_X264_PRESET`: default `veryfast`.
 - `CLIP_FFMPEG_THREADS`: encoder threads per render.
 - `WHISPER_AUDIO_CTX=auto` times clip captions 2-3x faster. On 4 clips it took 4.8-9.1 s instead of 9.3-20.8 s with the same words, but word starts moved 30-100 ms on average and up to 1.2 s on one word, so it is off by default.
@@ -441,3 +441,5 @@ As a rule of thumb, plan 2 vCPU and 1.5 GB RAM per concurrent render, and 4 or m
 - An `advice` line.
 
 Add replicas when `oldestWaitSec` stays above 5-15 minutes while active tasks equal replicas × `WORKER_CONCURRENCY`. If tasks are not at that limit, the waiting work is held back by plan limits, not by capacity.
+
+**Scaling on queue depth.** `GET /api/v1/admin/queue` (and the upkeep worker's `QUEUE_METRICS` line) carries `scaling`: `{ replicas, reason, workSec }`. `workSec` is the waiting work in worker-seconds (waiting analyses and renders times the last hour's median task time, or 5 minutes and 1 minute before any has finished). `replicas` is how many replicas would clear it within `QUEUE_TARGET_DRAIN_SEC` (default 600) at `WORKER_CONCURRENCY` tasks each, never fewer than the tasks already running need. When replicas have free slots while work waits, plan limits hold the work, and the current count is returned. An autoscaler (a cron job, a KEDA metrics scaler, or a script calling `docker compose --scale worker-jobs=N`) polls it every minute, scales up at once, and scales down only after the suggestion has stayed lower for 10-15 minutes, so a replica is not removed mid-render. Set `WORKER_CONCURRENCY` and `QUEUE_TARGET_DRAIN_SEC` on the API too, since it computes the suggestion.

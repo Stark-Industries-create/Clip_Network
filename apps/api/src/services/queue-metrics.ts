@@ -75,7 +75,42 @@ export async function queueMetrics(prisma: PrismaClient, now = new Date()) {
     stagesByWorker: Object.fromEntries(heartbeats.map((row) => [row.id, parseStages(row.stagesJson)])),
     /** Plain advice from the numbers above. */
     advice: queueAdvice(oldestWaitSec, analysisCount + renderCount + versionCount, workers.replicas),
+    /** Worker replicas that would clear the waiting work within QUEUE_TARGET_DRAIN_SEC: for an autoscaler. */
+    scaling: suggestedReplicas({
+      waitingAnalyses: analysisCount, waitingRenders: renderCount + versionCount,
+      analysisP50Ms: percentile(sortedAnalysis, 50), renderP50Ms: percentile(sortedRender, 50),
+      replicas: workers.replicas, activeTasks: workers.activeTasks,
+      concurrency: Number(process.env['WORKER_CONCURRENCY'] ?? 2) || 2,
+      targetDrainSec: Number(process.env['QUEUE_TARGET_DRAIN_SEC'] ?? 600) || 600,
+    }),
   };
+}
+
+/** Typical task times until the last hour has measured some (8 vCPU worker, see the guide's sizing table). */
+const DEFAULT_RENDER_MS = 60_000;
+const DEFAULT_ANALYSIS_MS = 300_000;
+
+/**
+ * How many worker replicas would clear the waiting work within `targetDrainSec` (at least 60 s), from the queue
+ * depth and the last hour's median task times. When replicas have free slots while work waits, the work is held
+ * by plan limits, not capacity, so more replicas would not help and the current count is kept. Never fewer than
+ * one, and never fewer for more waiting work. Pure, for tests and autoscalers.
+ */
+export function suggestedReplicas(input: {
+  waitingAnalyses: number; waitingRenders: number; analysisP50Ms: number | null; renderP50Ms: number | null;
+  replicas: number; activeTasks: number; concurrency: number; targetDrainSec: number;
+}) {
+  const concurrency = Math.max(1, Math.floor(input.concurrency));
+  const target = Math.max(60, input.targetDrainSec);
+  const waiting = input.waitingAnalyses + input.waitingRenders;
+  const workSec = (input.waitingAnalyses * (input.analysisP50Ms ?? DEFAULT_ANALYSIS_MS)
+    + input.waitingRenders * (input.renderP50Ms ?? DEFAULT_RENDER_MS)) / 1000;
+  const slots = Math.max(input.activeTasks, Math.ceil(workSec / target));
+  const forWork = Math.max(1, Math.ceil(slots / concurrency));
+  if (waiting > 0 && input.replicas > 0 && input.activeTasks < input.replicas * concurrency) {
+    return { replicas: input.replicas, reason: 'Replicas have free slots while work waits: plan limits hold it, not capacity.', workSec: Math.round(workSec) };
+  }
+  return { replicas: forWork, reason: waiting ? `About ${Math.round(workSec / 60)} worker-minutes wait.` : 'Nothing waits.', workSec: Math.round(workSec) };
 }
 
 /** When to add workers. Pure, for tests. */

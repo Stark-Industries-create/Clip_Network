@@ -7,7 +7,7 @@ import { paddleAmountCents } from '../services/paddle-billing.js';
 import { analysisMaxFailures, analysisRetryDelayMs } from '../engines/editing/source-automation.js';
 import { planByteRanges } from '../engines/editing/fast-audio.js';
 import { pickFragments, sectionMuxArgs, type SidxReference } from '../engines/editing/fast-section.js';
-import { mergeStageSummaries } from '../services/queue-metrics.js';
+import { mergeStageSummaries, suggestedReplicas } from '../services/queue-metrics.js';
 import { percentile } from '../services/stage-stats.js';
 import { poolSize, withPoolLimits } from '../db.js';
 import { applyBillingStanding, PAST_DUE_GRACE_MS } from '../billing-period.js';
@@ -273,6 +273,34 @@ describe('Whisper device', () => {
       const args = whisperDeviceArgs({ WHISPER_GPU: value });
       expect(args).toHaveLength(1);
       expect(['-ng', '-nfa']).toContain(args[0]);
+    }), RUNS);
+  });
+});
+
+describe('worker autoscaling (queue-depth replica suggestion)', () => {
+  const queue = fc.record({
+    waitingAnalyses: fc.nat(500), waitingRenders: fc.nat(5000),
+    analysisP50Ms: fc.option(fc.integer({ min: 1000, max: 3_600_000 }), { nil: null }),
+    renderP50Ms: fc.option(fc.integer({ min: 1000, max: 600_000 }), { nil: null }),
+    replicas: fc.nat(50), activeTasks: fc.nat(400), concurrency: fc.integer({ min: 1, max: 32 }),
+    targetDrainSec: fc.integer({ min: 0, max: 7200 }),
+  });
+
+  it('is at least one, clears the backlog in time when capacity is the limit, and never drops for more work', () => {
+    fc.assert(fc.property(queue, fc.nat(1000), (input, more) => {
+      const out = suggestedReplicas(input);
+      expect(out.replicas).toBeGreaterThanOrEqual(1);
+      expect(Number.isInteger(out.replicas)).toBe(true);
+      const limitedByPlans = input.waitingAnalyses + input.waitingRenders > 0 && input.replicas > 0
+        && input.activeTasks < input.replicas * input.concurrency;
+      if (!limitedByPlans) {
+        // Enough slots to finish the waiting work within the target, and to keep the tasks already running.
+        expect(out.replicas * input.concurrency * Math.max(60, input.targetDrainSec)).toBeGreaterThanOrEqual(out.workSec - 1);
+        expect(out.replicas * input.concurrency).toBeGreaterThanOrEqual(input.activeTasks);
+      } else {
+        expect(out.replicas).toBe(input.replicas);
+      }
+      expect(suggestedReplicas({ ...input, waitingRenders: input.waitingRenders + more }).replicas).toBeGreaterThanOrEqual(out.replicas);
     }), RUNS);
   });
 });

@@ -60,6 +60,9 @@ services:
       AUTO_PUBLISH_DISABLED: ${AUTO_PUBLISH_DISABLED:-false}
       # Super admins need two-step sign-in (production default). Empty keeps the default.
       REQUIRE_ADMIN_2FA: ${REQUIRE_ADMIN_2FA:-}
+      # For the worker replica suggestion on /api/v1/admin/queue (`scaling`).
+      WORKER_CONCURRENCY: ${JOB_WORKER_CONCURRENCY:-${WORKER_CONCURRENCY:-2}}
+      QUEUE_TARGET_DRAIN_SEC: ${QUEUE_TARGET_DRAIN_SEC:-600}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:?PUBLIC_APP_URL is required}
       # Public origin of the API (same domain as the app; nginx serves /api). Used for the Paddle webhook URL.

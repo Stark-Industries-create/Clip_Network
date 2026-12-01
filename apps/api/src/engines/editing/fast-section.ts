@@ -200,3 +200,129 @@ export function sectionMuxArgs(video: { path: string; startSec: number }, audio:
     '-t', (toSec - fromSec).toFixed(3), '-map', '0:v:0', '-map', '1:a:0',
     '-c:v', 'copy', '-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', out];
 }
+
+/**
+ * Fast clip sections from Twitch and Kick recordings (HLS).
+ *
+ * yt-dlp hands the playlist to ffmpeg, which reads the segments one after another: 9.4 s for 32 s of a
+ * 7.9-hour Twitch broadcast in the worker container. The media playlist lists every segment and its length,
+ * so the few segments covering the clip are fetched in parallel, joined (MPEG-TS segments join byte for byte)
+ * and cut by ffmpeg: 4.0 s for the same section. Only plain MPEG-TS playlists are handled; master playlists,
+ * encryption, byte ranges, fMP4 segments and a discontinuity inside the section throw, and the caller falls
+ * back to yt-dlp.
+ */
+
+export interface HlsSegment {
+  uri: string;
+  startSec: number;
+  durationSec: number;
+  /** A timestamp jump before this segment (EXT-X-DISCONTINUITY). */
+  discontinuity: boolean;
+}
+
+/** The segments of an HLS media playlist with their times. Throws for anything this path cannot join. Pure. */
+export function parseHlsPlaylist(text: string): HlsSegment[] {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines[0] !== '#EXTM3U') throw new Error('Not an HLS playlist');
+  const segments: HlsSegment[] = [];
+  let time = 0;
+  let duration: number | null = null;
+  let discontinuity = false;
+  for (const line of lines.slice(1)) {
+    if (line.startsWith('#EXT-X-STREAM-INF')) throw new Error('Master playlist');
+    if (line.startsWith('#EXT-X-BYTERANGE') || line.startsWith('#EXT-X-MAP')) throw new Error('Unsupported HLS segments');
+    if (line.startsWith('#EXT-X-KEY') && !/METHOD=NONE/.test(line)) throw new Error('Encrypted HLS');
+    if (line.startsWith('#EXT-X-DISCONTINUITY')) discontinuity = true;
+    else if (line.startsWith('#EXTINF:')) {
+      const value = Number.parseFloat(line.slice(8));
+      if (!Number.isFinite(value) || value <= 0 || value > 600) throw new Error('Bad segment length');
+      duration = value;
+    } else if (!line.startsWith('#')) {
+      if (duration === null) throw new Error('Segment without a length');
+      segments.push({ uri: line, startSec: time, durationSec: duration, discontinuity });
+      time += duration;
+      duration = null;
+      discontinuity = false;
+    }
+  }
+  if (!segments.length) throw new Error('Empty HLS playlist');
+  return segments;
+}
+
+/** The segments covering [fromSec, toSec], or null outside the media or across a discontinuity. Pure. */
+export function pickHlsSegments(segments: readonly HlsSegment[], fromSec: number, toSec: number) {
+  const chosen = segments.filter((segment) => segment.startSec + segment.durationSec > fromSec && segment.startSec < toSec);
+  if (!chosen.length || chosen.slice(1).some((segment) => segment.discontinuity)) return null;
+  return { segments: chosen, startSec: chosen[0]!.startSec };
+}
+
+/** Twitch's and Kick's video CDNs, over HTTPS only; anything else goes to yt-dlp. */
+export function isHlsMediaUrl(url: string) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.port
+      && /(^|\.)(cloudfront\.net|ttvnw\.net|live-video\.net|kick\.com)$/.test(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+async function fetchWhole(url: string, options: FetchOptions) {
+  const doFetch = options.fetchImpl ?? fetch;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await doFetch(url, {
+        redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(options.signal ? [options.signal] : [])]),
+      });
+      if (!response.ok) throw new Error(`HLS request failed (${response.status})`);
+      const body = Buffer.from(await response.arrayBuffer());
+      if (!body.length) throw new Error('HLS request came back empty');
+      return body;
+    } catch (error) {
+      lastError = error;
+      if (options.signal?.aborted) throw error;
+    }
+  }
+  throw lastError;
+}
+
+/** At most this many bytes of segments for one section (about 10 minutes of 1080p60). */
+const MAX_HLS_SECTION_BYTES = 1024 * 1024 * 1024;
+
+/**
+ * Write the MPEG-TS segments covering [fromSec, toSec] of an HLS recording to `path`, joined in order.
+ * Returns where the written media starts (seconds from the start of the recording).
+ */
+export async function downloadHlsSection(playlistUrl: string, fromSec: number, toSec: number, path: string,
+  options: FetchOptions & { connections?: number } = {}) {
+  if (!isHlsMediaUrl(playlistUrl)) throw new Error('Not an HLS media URL');
+  const playlist = parseHlsPlaylist((await fetchWhole(playlistUrl, options)).toString('utf8'));
+  const span = pickHlsSegments(playlist, fromSec, toSec);
+  if (!span) throw new Error('Section is outside the recording or crosses a discontinuity');
+  const urls = span.segments.map((segment) => new URL(segment.uri, playlistUrl).href);
+  if (!urls.every(isHlsMediaUrl)) throw new Error('Segment is not on the media CDN');
+  const bodies: Buffer[] = new Array(urls.length);
+  let total = 0;
+  await runPool(urls.map((url, index) => ({ url, index })), options.connections ?? sectionConnections(), async ({ url, index }) => {
+    const body = await fetchWhole(url, options);
+    total += body.length;
+    if (total > MAX_HLS_SECTION_BYTES) throw new Error('Recording section is too large');
+    bodies[index] = body;
+  });
+  const file = await open(path, 'w');
+  try {
+    for (const body of bodies) await file.write(body);
+  } finally {
+    await file.close();
+  }
+  return span.startSec;
+}
+
+/** ffmpeg arguments that cut [fromSec, toSec] from joined segments starting at `startSec` into `out`. Pure. */
+export function hlsCutArgs(input: { path: string; startSec: number }, fromSec: number, toSec: number, out: string) {
+  return ['-hide_banner', '-loglevel', 'error',
+    '-ss', Math.max(0, fromSec - input.startSec).toFixed(3), '-i', input.path,
+    '-t', (toSec - fromSec).toFixed(3), '-map', '0:v:0', '-map', '0:a:0',
+    '-c:v', 'copy', '-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', out];
+}

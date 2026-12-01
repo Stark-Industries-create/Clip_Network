@@ -48,6 +48,7 @@ histories, which is where the bugs below were found.
 | Parallel range downloads cover every byte exactly once. | `planByteRanges` | Property |
 | A section's fragments start no later than the section and end no earlier. | `pickFragments` | Property |
 | Section cuts use non-negative offsets and the exact section length. | `sectionMuxArgs` | Property |
+| A Twitch or Kick section is cut from contiguous segments that cover it, with no timestamp jump inside, from the platforms' CDNs over https only. | `parseHlsPlaylist`, `pickHlsSegments`, `isHlsMediaUrl` | Property (playlist round trip, cover and contiguity); examples for refused playlists and hosts |
 | Clip caption times stay inside the clip and never end before they start. | `clipSpeechCues` | Not yet: the function is in uncommitted replay work; add the property when it lands. |
 | Plan job limits hold across worker replicas; a clip is never rendered twice at once. | workspace turn and lease compare-and-set | Example tests with two replicas (`worker-queue.test.ts`) |
 | Render attempts are never negative; analysis progress is a fraction. | worker code | CHECK |
@@ -60,3 +61,4 @@ histories, which is where the bugs below were found.
 | Merged stage times keep every run, the slowest p95 and a p50 within the workers' p50s. | `mergeStageSummaries` | Property |
 | A percentile is one of the values and rises with p. | `percentile` | Property |
 | Whisper gets exactly one device flag. | `whisperDeviceArgs` | Property |
+| The worker replica suggestion is at least one, clears the waiting work within the target when capacity is the limit, keeps the current count when plan limits hold the work, and never drops for more waiting work. | `suggestedReplicas` | Property |

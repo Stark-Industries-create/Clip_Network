@@ -962,8 +962,9 @@ Work, in order of expected gain:
       (no GPU here to test it), parallel renders of one recording beyond the worker's slots, and clearing old
       cached sections (they are kept, like shared analyses; size grows with clips made).
 - [ ] **Scale out.** Sizing done (2026-11-26): `WORKER_CPUS` defaults to 8 and `WORKER_MEM_LIMIT` to 6g in
-      `docker-compose.prod.yml`, documented in `PRODUCTION_DEPLOYMENT_GUIDE.md` and `.env.example`. Still open:
-      queue-depth based scaling guidance.
+      `docker-compose.prod.yml`, documented in `PRODUCTION_DEPLOYMENT_GUIDE.md` and `.env.example`. Queue-depth
+      scaling (2026-12-01): `/api/v1/admin/queue` returns `scaling.replicas`, the replicas that clear the waiting
+      work within `QUEUE_TARGET_DRAIN_SEC`, for an autoscaler (guide: "Scaling on queue depth").
 - [ ] **Better titles.** Titles are the first spoken sentence today; ask the ranking model for a short hook
       title per moment (it already returns a reason) and fall back to the strongest sentence, not the first.
 - [ ] **Smarter picks, cheaper.** Send the model a condensed transcript (sentences around signal peaks)
@@ -1405,8 +1406,11 @@ web, nginx) was rebuilt from the working tree and walked in a browser as a new c
         errors.
       - A super admin without two-step sign-in sees a setup screen on every admin page instead of failing
         requests, sets it up there and continues (`apps/web/src/app/admin/layout.tsx`).
-- [ ] **Still open:** a GPU host to run `worker-gpu` on (the CUDA build is about 25 minutes); Twitch and Kick
-      sections still come through yt-dlp.
+- [x] **Twitch and Kick sections (2026-12-01).** Only the HLS segments covering the clip, fetched in parallel and
+      joined (`downloadHlsSection` in `fast-section.ts`): 32 s of a 7.9-hour Twitch broadcast in about 4.4 s with
+      the link lookup, against 9.4 s through yt-dlp, 1080p, 32.03 s long. Master or encrypted playlists, fMP4
+      segments, a discontinuity inside the section or a host off the platforms' CDNs fall back to yt-dlp.
+- [ ] **Still open:** a GPU host to run `worker-gpu` on (the CUDA build is about 25 minutes).
 
 ## Paddle billing and cost per clip (2026-11-30)
 
