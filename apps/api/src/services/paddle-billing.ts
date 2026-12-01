@@ -15,7 +15,7 @@ import { resolvePlanTierFromPaddlePrice, type PaddleEvent } from '../integration
  *
  * - subscription.created / updated / past_due (and transaction.completed): the subscription, its plan and status.
  *   A newer subscription replaces an older one (checkout never starts a second one while one is live).
- * - subscription.canceled: back to Free, unlinked, when it is the workspace's subscription (or none is linked).
+ * - subscription.canceled: back to Free, unlinked, when it is the newest event the workspace has seen.
  * - transaction.completed: a PAID row; transaction.payment_failed on a subscription: a FAILED row (the 7-day grace
  *   counts from it) and an email. A card declined inside the checkout has no subscription yet: nothing to record.
  */
@@ -119,9 +119,11 @@ export async function handlePaddleEvent(prisma: PrismaClient, event: PaddleEvent
     if (!workspace) return { ignored: 'no workspace' };
 
     if (event.event_type === 'subscription.canceled' || sub.status === 'canceled') {
-      // Only the workspace's own subscription (or, with none linked yet, this one) ends its plan.
+      // The newest event wins, whichever subscription is linked: a cancellation newer than everything the workspace
+      // applied is the latest truth (property-models.test.ts found a second subscription's cancellation arriving
+      // before its creation, which left the workspace on a paid plan). An older one changes nothing.
       const ended = await prisma.workspace.updateMany({
-        where: { id: workspace.id, ...notOlder(at), AND: [{ OR: [{ billingSubscriptionId: sub.id }, { billingSubscriptionId: null }] }] },
+        where: { id: workspace.id, ...notOlder(at) },
         data: { planTier: 'FREE', monthlyClipLimit: SAAS_PLANS.FREE.monthlyClipLimit, subscriptionStatus: 'CANCELLED', billingSubscriptionId: null, billingEventAt: at },
       });
       if (!ended.count) return { ignored: 'stale or not the current subscription' };
@@ -159,12 +161,11 @@ export async function handlePaddleEvent(prisma: PrismaClient, event: PaddleEvent
     } });
     if (!txn.subscription_id) return { workspaceId: workspace.id };
     if (failed) {
-      // A failed renewal of the current subscription: PAST_DUE, when nothing newer is known.
-      const marked = await prisma.workspace.updateMany({
-        where: { id: workspace.id, billingSubscriptionId: txn.subscription_id, ...notOlder(at) },
-        data: { subscriptionStatus: 'PAST_DUE', billingEventAt: at },
+      // A failed renewal: that subscription, past due, when nothing newer is known.
+      const marked = await applySubscriptionState(prisma, workspace, at, {
+        subscriptionId: txn.subscription_id, customerId: txn.customer_id ?? null, tier: tierOf(txn.items?.[0]?.price, txn.custom_data), status: 'PAST_DUE',
       });
-      if (marked.count) {
+      if (marked) {
         const to = await ownerEmail(prisma, workspace.id);
         if (to) void deps.sendEmail({ to, kind: 'PAYMENT_FAILED', workspaceName: workspace.name, actionUrl: `${deps.publicAppUrl}/settings/billing` });
       }
