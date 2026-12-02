@@ -36,6 +36,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PipelineIndicator } from '@/components/PipelineStatus';
 import { NotificationBell } from '@/components/NotificationBell';
+import { HeaderQuota } from '@/components/layout/HeaderQuota';
 import { humanize } from '@/lib/humanize';
 import { useAuth } from '@/components/providers/AuthProvider';
 
@@ -73,7 +74,8 @@ export function AppShell({
       router.replace('/login');
       return;
     }
-    if (!user.onboardingCompleted && pathname !== '/onboarding') {
+    // A plan picked before sign-up checks out first; everything else waits for the first run.
+    if (!user.onboardingCompleted && pathname !== '/onboarding' && pathname !== '/settings/billing') {
       router.replace('/onboarding');
       return;
     }
@@ -323,6 +325,7 @@ export function AppShell({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <HeaderQuota />
               <PipelineIndicator />
               <NotificationBell />
               {actions}

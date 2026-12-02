@@ -6,6 +6,7 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { upgradeHref } from '@/lib/upgrade';
 import { cn } from '@/lib/utils';
 
 /** What clipping a recording uses (`GET /api/v1/monitor/videos/:id/clip-estimate`). */
@@ -35,7 +36,7 @@ const length = (sec: number) => {
 export function ClipRecordingConfirm({ videoId, creatorId, onDone, onCancel, className }: {
   videoId: string; creatorId: string; onDone: () => void | Promise<void>; onCancel: () => void; className?: string;
 }) {
-  const { token, notify } = useAuth();
+  const { token, notify, workspace } = useAuth();
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [failed, setFailed] = useState(false);
   const [queueing, setQueueing] = useState(false);
@@ -71,7 +72,10 @@ export function ClipRecordingConfirm({ videoId, creatorId, onDone, onCancel, cla
           <p className="text-muted-foreground">
             {estimate.durationSec !== null ? `${length(estimate.durationSec)} · ` : ''}The whole recording is checked for moments.
           </p>
-          <p className={waits ? 'text-warning' : 'text-foreground'}>{estimate.message}</p>
+          <p className={waits ? 'text-warning' : 'text-foreground'}>
+            {estimate.message}
+            {waits && <> <Link href={upgradeHref(workspace?.planTier)} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade to clip it now</Link></>}
+          </p>
           <p className="text-muted-foreground">
             {estimate.clipsLeft} clips left this month. Clip length, style and where clips post come from{' '}
             <Link href={`/creators/${encodeURIComponent(creatorId)}`} className="underline">the creator&apos;s settings</Link>.

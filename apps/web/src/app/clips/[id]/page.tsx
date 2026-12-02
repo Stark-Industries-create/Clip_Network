@@ -17,6 +17,7 @@ import { ClipEditor } from '@/components/clips/ClipEditor';
 import { ReviewPanel, type Decision } from '@/components/clips/ReviewPanel';
 import { VersionHistory, type ClipVersionRow } from '@/components/clips/VersionHistory';
 import { PostEditor } from '@/components/publishing/PostEditor';
+import { ClipPreviewActions, recordClipEvent } from '@/components/clips/ClipPreviewActions';
 import { HIGHLIGHT_CATEGORY_LABELS, SCORE_DIMENSION_LABELS, SCORE_DIMENSIONS } from '@/lib/scoring';
 
 interface ClipDetail extends ClipJob {
@@ -240,7 +241,8 @@ export default function ClipReviewStudioPage() {
             )}
             {mediaInfo?.signedUrl && (
               // The player takes the current version's shape (9:16, 4:5, 1:1 or 16:9).
-              <video className="mx-auto block w-full rounded-lg bg-black" style={playerStyle(clip.outputFormat, 70)} controls playsInline src={mediaInfo.signedUrl}>
+              <video className="mx-auto block w-full rounded-lg bg-black" style={playerStyle(clip.outputFormat, 70)} controls playsInline src={mediaInfo.signedUrl}
+                onPlay={() => recordClipEvent(token, clip.id, 'PLAYED')}>
                 {/* Off by default: captions are already burned into the video. The track gives screen
                     readers, transcript tools and viewers who prefer player-styled captions the same text. */}
                 {captionTrack && (
@@ -248,6 +250,7 @@ export default function ClipReviewStudioPage() {
                 )}
               </video>
             )}
+            {mediaInfo?.signedUrl && clip.executionStatus === 'COMPLETED' && <ClipPreviewActions clipId={clip.id} onClipPage className="justify-center" />}
             {!clip.automationSourceKey && mediaInfo?.storageMode === 'S3_LIVE' && !mediaInfo.signedUrl && (
               <div className="space-y-3 rounded-lg border border-border bg-card p-4">
                 <label className="block text-sm" htmlFor="source-mp4">Original video (MP4, up to 250 MB)</label>
@@ -296,7 +299,9 @@ export default function ClipReviewStudioPage() {
               </Link>
             )}
             {permissions.includes('clip.edit') && clip.executionStatus === 'COMPLETED' && mediaInfo?.signedUrl && (
-              <ClipEditor clip={clip} busyElsewhere={versionPending} onQueued={load} />
+              <div id="quick-edit" className="scroll-mt-4">
+                <ClipEditor clip={clip} busyElsewhere={versionPending} onQueued={load} />
+              </div>
             )}
             {versions.length > 1 && (
               <VersionHistory clipId={id} currentVersion={clip.currentVersion ?? 1} versions={versions} />
@@ -334,7 +339,8 @@ export default function ClipReviewStudioPage() {
                       <div className="flex items-center justify-between">
                         <span className="font-medium">{p.socialAccount?.accountHandle}</span>
                         <Badge variant={p.status.startsWith('PUBLISHED') ? 'default' : 'outline'}>
-                          {humanize(p.status)}
+                          {p.platform === 'TIKTOK' && p.status === 'AWAITING_APPROVAL' && clip.approvalStatus === 'APPROVED'
+                            ? 'Ready for TikTok inbox' : humanize(p.status)}
                         </Badge>
                       </div>
                       <div className="font-mono text-[10px] text-muted-foreground">

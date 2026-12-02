@@ -129,3 +129,98 @@ export async function discoverRecordings(platform: string, channelUrl: string, c
   if (live && videos[0]) videos[0] = { ...videos[0], streamStatus: 'LIVE' };
   return videos;
 }
+
+/** A single replay pasted by a person: which platform it is on, and the channel slug when the link shows it. */
+export type RecordingLink = { platform: RecordingPlatform; videoUrl: string; slug: string | null };
+
+/**
+ * Reads a pasted replay link: twitch.tv/videos/123, youtube.com/watch?v=..., youtu.be/..., youtube.com/live/...,
+ * kick.com/name/videos/<id>. Returns null for channel links and anything else. The URL is normalised to https.
+ */
+export function parseRecordingLink(raw: string): RecordingLink | null {
+  let url: URL;
+  try {
+    url = new URL(/^https?:\/\//i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`);
+  } catch {
+    return null;
+  }
+  if (url.username || url.password || url.port) return null;
+  const host = url.hostname.toLowerCase().replace(/^(www\.|m\.)/, '');
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (host === 'twitch.tv') {
+    const id = parts[0] === 'videos' ? parts[1] : parts[1] === 'videos' ? parts[2] : undefined;
+    if (id && /^\d{5,15}$/.test(id)) {
+      return { platform: 'TWITCH', videoUrl: `https://www.twitch.tv/videos/${id}`, slug: parts[0] === 'videos' ? null : parts[0]!.toLowerCase() };
+    }
+  }
+  if (host === 'youtube.com' || host === 'youtu.be') {
+    const id = host === 'youtu.be' ? parts[0]
+      : parts[0] === 'watch' ? url.searchParams.get('v') ?? undefined
+        : parts[0] === 'live' ? parts[1] : undefined;
+    if (id && /^[\w-]{11}$/.test(id)) return { platform: 'YOUTUBE', videoUrl: `https://www.youtube.com/watch?v=${id}`, slug: null };
+  }
+  if (host === 'kick.com' && parts[1] === 'videos' && parts[2] && /^[0-9a-f-]{36}$/.test(parts[2]) && /^[\w-]{2,40}$/.test(parts[0]!)) {
+    return { platform: 'KICK', videoUrl: `https://kick.com/${parts[0]!.toLowerCase()}/videos/${parts[2]}`, slug: parts[0]!.toLowerCase() };
+  }
+  return null;
+}
+
+/** What a pasted replay is: enough to show it, check it against the plan, and tag its channel. */
+export interface RecordingInfo {
+  platform: RecordingPlatform;
+  externalVideoId: string;
+  videoUrl: string;
+  title: string;
+  /** 0 when the platform did not report a length. */
+  durationSec: number;
+  thumbnailUrl: string | null;
+  publishedAt: Date | null;
+  live: boolean;
+  channel: { handle: string; displayName: string; channelUrl: string };
+}
+
+/** The `--print` fields read for one replay, in order. */
+export const RECORDING_FIELDS = '[%(id)j,%(title)j,%(duration)j,%(thumbnail)j,%(timestamp)j,%(live_status)j,%(uploader_id)j,%(uploader)j,%(channel_id)j,%(channel)j]';
+
+/** Parses the printed fields for one replay; null when they do not describe a usable recording. Pure, for tests. */
+export function parseRecordingInfo(link: RecordingLink, output: string): RecordingInfo | null {
+  const line = output.trim().split(/\r?\n/).reverse().find((row) => row.startsWith('['));
+  if (!line) return null;
+  let fields: unknown[];
+  try { fields = JSON.parse(line) as unknown[]; } catch { return null; }
+  const [id, title, duration, thumbnail, timestamp, liveStatus, uploaderId, uploader, channelId, channel] = fields;
+  const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  if (!text(id)) return null;
+  const externalVideoId = link.platform === 'TWITCH' && /^\d+$/.test(String(id)) ? `v${String(id)}` : String(id);
+  let handle: string | null = null;
+  let channelUrl: string | null = null;
+  if (link.platform === 'YOUTUBE') {
+    const at = text(uploaderId);
+    if (at && /^@[\w.-]{3,30}$/.test(at)) { handle = at.slice(1); channelUrl = `https://www.youtube.com/${at}`; }
+    else if (text(channelId) && /^UC[\w-]{20,}$/.test(String(channelId))) { handle = String(channelId); channelUrl = `https://www.youtube.com/channel/${String(channelId)}`; }
+  } else {
+    const slug = (link.slug ?? text(uploaderId) ?? text(channel))?.toLowerCase() ?? null;
+    if (slug && /^[\w-]{2,40}$/.test(slug)) {
+      handle = slug;
+      channelUrl = link.platform === 'TWITCH' ? `https://www.twitch.tv/${slug}` : `https://kick.com/${slug}`;
+    }
+  }
+  if (!handle || !channelUrl) return null;
+  const seconds = typeof duration === 'number' && Number.isFinite(duration) && duration > 0 ? Math.round(duration) : 0;
+  return {
+    platform: link.platform, externalVideoId, videoUrl: link.videoUrl,
+    title: (text(title) ?? `${handle} broadcast`).slice(0, 300), durationSec: seconds,
+    thumbnailUrl: listingThumbnail(thumbnail),
+    publishedAt: typeof timestamp === 'number' && Number.isFinite(timestamp) ? new Date(timestamp * 1000) : null,
+    live: ['is_live', 'is_upcoming', 'post_live'].includes(String(liveStatus)),
+    channel: { handle, displayName: (text(uploader) ?? text(channel) ?? handle).slice(0, 100), channelUrl },
+  };
+}
+
+/** Looks a pasted replay up on its platform (no download). Throws when the platform cannot be reached. */
+export async function lookupRecording(link: RecordingLink): Promise<RecordingInfo | null> {
+  const { stdout } = await run(python(), [...ytDlp, ...(link.platform === 'YOUTUBE' ? ['--js-runtimes', 'node'] : []), '--skip-download', '--no-playlist',
+    '--print', RECORDING_FIELDS, link.videoUrl],
+    { timeout: 60_000, maxBuffer: 1024 * 1024 });
+  return parseRecordingInfo(link, stdout);
+}

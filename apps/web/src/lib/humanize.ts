@@ -4,7 +4,7 @@ const SPECIAL: Record<string, string> = {
   // Layouts: the same names as the editor's Crop tab and the creator settings.
   CENTER_CROP_9_16: 'Follow the speaker',
   SPLIT_FACECAM_BOTTOM: 'Gameplay with the facecam below',
-  PIP_FACECAM: 'Facecam in a corner',
+  PIP_FACECAM: 'Facecam above the scene',
   TWO_SPEAKER_SPLIT: 'Two speakers stacked',
   // Clip and version progress, in the words people use.
   PENDING: 'Waiting',

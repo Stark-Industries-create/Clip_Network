@@ -1,0 +1,220 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { Link2, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { useAuth } from '@/components/providers/AuthProvider';
+import { PlatformIcon } from '@/components/ui/profile-photo';
+import { humanize } from '@/lib/humanize';
+import { apiRequest } from '@/lib/saas-types';
+import { upgradeHref } from '@/lib/upgrade';
+
+type Segment = { startSec: number; endSec: number };
+
+/** What the API says about a pasted replay (`POST /api/v1/replays/preview`). */
+interface ReplayPreview {
+  platform: 'TWITCH' | 'YOUTUBE' | 'KICK';
+  title: string;
+  durationSec: number;
+  thumbnailUrl: string | null;
+  channel: { handle: string; displayName: string; channelUrl: string };
+  maxSegmentSec: number;
+  suggestedSegment: Segment | null;
+  verdict: 'OK' | 'UNKNOWN_LENGTH' | 'TOO_LONG' | 'NOT_ENOUGH_HOURS' | 'NO_CLIPS_LEFT';
+  message: string;
+  clipsLeft: number;
+}
+
+const MIN_PART_SEC = 10 * 60;
+
+/** 1:05:00, 12:30. */
+export function clock(sec: number) {
+  const s = Math.max(0, Math.round(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`;
+}
+
+const length = (sec: number) => {
+  const h = Math.floor(sec / 3600);
+  const m = Math.round((sec % 3600) / 60);
+  return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
+};
+
+/** True when the text looks like a single replay link rather than a channel. */
+export function looksLikeReplay(raw: string) {
+  return /twitch\.tv\/(?:[\w-]+\/)?videos\/\d+|youtu\.be\/[\w-]{11}|youtube\.com\/(?:watch\?.*v=|live\/)[\w-]{11}|kick\.com\/[\w-]+\/videos\/[0-9a-f-]{36}/i.test(raw);
+}
+
+/**
+ * Paste one replay and clip it. The platform and channel come from the link; a replay longer than the
+ * plan allows asks which part to clip (the first allowed stretch is chosen to start with). "Also clip this
+ * channel's future streams" watches the channel too (the same switch as "Auto-clip my next stream").
+ */
+export function ReplayStart({ initialUrl = '', onSubmitted, submitLabel = 'Clip this replay', defaultWatch = false }: {
+  initialUrl?: string;
+  onSubmitted: (result: { videoId: string; creatorId: string; platform: 'TWITCH' | 'YOUTUBE' | 'KICK' }) => void | Promise<void>;
+  submitLabel?: string;
+  /** Whether "Also clip this channel's future streams" starts ticked. */
+  defaultWatch?: boolean;
+}) {
+  const { token, workspace, notify } = useAuth();
+  const [link, setLink] = useState(initialUrl);
+  const [watch, setWatch] = useState(defaultWatch);
+  // A plan limit refused the clip: the error gets an upgrade link.
+  const [overLimit, setOverLimit] = useState(false);
+  const upgrade = upgradeHref(workspace?.planTier);
+  const [preview, setPreview] = useState<ReplayPreview | null>(null);
+  const [segment, setSegment] = useState<Segment | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState<'checking' | 'clipping' | null>(null);
+
+  useEffect(() => { if (initialUrl) setLink(initialUrl); }, [initialUrl]);
+  useEffect(() => { setWatch(defaultWatch); }, [defaultWatch]);
+
+  async function check(event?: React.FormEvent) {
+    event?.preventDefault();
+    if (!token || busy || !link.trim()) return;
+    setBusy('checking');
+    setError('');
+    setOverLimit(false);
+    const res = await apiRequest<ReplayPreview>('/api/v1/replays/preview', { method: 'POST', token, body: { url: link.trim() } });
+    setBusy(null);
+    if (!res.ok || !res.json.data) {
+      setPreview(null);
+      setError(typeof res.json.error === 'string' ? res.json.error : 'Could not read that link. Check it and try again.');
+      return;
+    }
+    setPreview(res.json.data);
+    setSegment(res.json.data.suggestedSegment);
+  }
+
+  async function clip() {
+    if (!token || busy || !preview) return;
+    setBusy('clipping');
+    setError('');
+    setOverLimit(false);
+    const res = await apiRequest<{ videoId: string; creatorId: string; platform: 'TWITCH' | 'YOUTUBE' | 'KICK' }>('/api/v1/replays', {
+      method: 'POST', token, body: { url: link.trim(), ...(segment ? { segment } : {}) },
+    });
+    if (res.ok && res.json.data) {
+      if (watch) {
+        const watched = await apiRequest(`/api/v1/creators/${encodeURIComponent(res.json.data.creatorId)}/watch`, {
+          method: 'POST', token, body: { enabled: true },
+        });
+        if (!watched.ok) notify('The replay is being clipped, but the channel could not be watched. Turn it on from the replay page.', 'error');
+      }
+      await onSubmitted(res.json.data);
+      setBusy(null);
+      return;
+    }
+    setBusy(null);
+    const data = res.json.data as unknown as { suggestedSegment?: Segment } | undefined;
+    if (res.json.errorCode === 'NEEDS_SEGMENT' && data?.suggestedSegment) setSegment(data.suggestedSegment);
+    setOverLimit(res.status === 402);
+    setError(typeof res.json.error === 'string' ? res.json.error : 'Could not start clipping. Try again.');
+  }
+
+  const blocked = preview && ['NO_CLIPS_LEFT', 'NOT_ENOUGH_HOURS'].includes(preview.verdict) && !segment;
+  const partLength = segment ? segment.endSec - segment.startSec : 0;
+  const maxPart = preview ? Math.min(preview.maxSegmentSec, preview.durationSec) : 0;
+  return (
+    <div className="space-y-4">
+      <form onSubmit={(e) => void check(e)} className="flex flex-col gap-2 sm:flex-row">
+        <label htmlFor="replay-link" className="sr-only">Replay link</label>
+        <div className="relative flex-1">
+          <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <input id="replay-link" value={link} autoFocus autoComplete="off" spellCheck={false}
+            onChange={(e) => { setLink(e.target.value); setError(''); setPreview(null); setSegment(null); }}
+            placeholder="twitch.tv/videos/…, youtube.com/watch?v=… or kick.com/name/videos/…"
+            aria-describedby={error ? 'replay-error' : 'replay-help'} aria-invalid={Boolean(error)}
+            className="h-11 w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+        </div>
+        {!preview && (
+          <Button type="submit" className="h-11 px-5" disabled={!link.trim() || busy !== null}>
+            {busy === 'checking' ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> Checking…</> : 'Continue'}
+          </Button>
+        )}
+      </form>
+      {error ? (
+        <p id="replay-error" role="alert" className="text-xs text-destructive">
+          {error}
+          {overLimit && <> <Link href={upgrade} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade</Link></>}
+        </p>
+      ) : !preview && (
+        <p id="replay-help" className="text-xs text-muted-foreground">A finished Twitch, YouTube or Kick broadcast. Its best moment is made first.</p>
+      )}
+
+      {preview && (
+        <div className="space-y-4 rounded-lg border border-border bg-background p-4">
+          <div className="flex gap-3">
+            {preview.thumbnailUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- platform thumbnails come from several hosts
+              <img src={preview.thumbnailUrl} alt="" className="h-16 w-28 shrink-0 rounded object-cover" />
+            ) : (
+              <div className="flex h-16 w-28 shrink-0 items-center justify-center rounded bg-muted"><PlatformIcon platform={preview.platform} className="h-5 w-5" /></div>
+            )}
+            <div className="min-w-0 text-sm">
+              <p className="line-clamp-2 font-medium">{preview.title}</p>
+              <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <PlatformIcon platform={preview.platform} className="h-3.5 w-3.5" /> {preview.channel.displayName} · {humanize(preview.platform)}
+                {preview.durationSec > 0 && <> · {length(preview.durationSec)}</>}
+              </p>
+            </div>
+          </div>
+
+          {segment && preview.durationSec > 0 && (
+            <fieldset className="space-y-3">
+              <legend className="text-sm font-medium">Which part should we clip?</legend>
+              <p className="text-xs text-muted-foreground">
+                This replay is {length(preview.durationSec)}; your plan clips up to {length(preview.maxSegmentSec)} at a time.{' '}
+                <Link href={upgrade} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade to clip all of it</Link>
+              </p>
+              <div className="space-y-1">
+                <label htmlFor="part-start" className="flex justify-between text-xs">
+                  <span>Starts at</span><span className="font-mono tabular-nums">{clock(segment.startSec)}</span>
+                </label>
+                <input id="part-start" type="range" className="w-full accent-primary" min={0} step={60}
+                  max={Math.max(0, preview.durationSec - partLength)} value={segment.startSec}
+                  onChange={(e) => { const startSec = Number(e.target.value); setSegment({ startSec, endSec: startSec + partLength }); }} />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="part-length" className="flex justify-between text-xs">
+                  <span>Length</span><span className="font-mono tabular-nums">{length(partLength)}</span>
+                </label>
+                <input id="part-length" type="range" className="w-full accent-primary" step={60}
+                  min={Math.min(MIN_PART_SEC, maxPart)} max={maxPart} value={partLength}
+                  onChange={(e) => {
+                    const len = Number(e.target.value);
+                    const startSec = Math.min(segment.startSec, Math.max(0, preview.durationSec - len));
+                    setSegment({ startSec, endSec: startSec + len });
+                  }} />
+              </div>
+              <p className="text-xs">Clipping {clock(segment.startSec)} to {clock(segment.endSec)}.</p>
+            </fieldset>
+          )}
+
+          <p className={blocked ? 'text-xs text-warning' : 'text-xs text-muted-foreground'}>
+            {segment ? `Uses about ${length(partLength)} of your monthly hours.` : preview.message} {preview.clipsLeft} clips left this month.
+            {blocked && <> <Link href={upgrade} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade</Link></>}
+          </p>
+          <label className="flex cursor-pointer items-start gap-2 text-xs">
+            <input type="checkbox" className="mt-0.5 accent-primary" checked={watch} onChange={(e) => setWatch(e.target.checked)} />
+            <span>
+              <span className="font-medium">Also clip {preview.channel.displayName}&apos;s future streams</span>
+              <span className="block text-muted-foreground">New broadcasts are clipped automatically after they end. Turn it off any time.</span>
+            </span>
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => void clip()} disabled={busy !== null || Boolean(blocked)}>
+              {busy === 'clipping' ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> Starting…</> : submitLabel}
+            </Button>
+            <Button variant="ghost" disabled={busy !== null} onClick={() => { setPreview(null); setSegment(null); }}>Use another link</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

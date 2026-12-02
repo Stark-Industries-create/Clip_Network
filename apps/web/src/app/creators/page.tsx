@@ -11,6 +11,7 @@ import { Switch } from '@/components/ui/switch';
 import { PlatformIcon, ProfilePhoto } from '@/components/ui/profile-photo';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { upgradeHref } from '@/lib/upgrade';
 import { apiRequest, type Creator } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 
@@ -19,7 +20,7 @@ const HANDLE_PATTERN = /^@?[A-Za-z0-9_.-]{2,60}$/;
 const HANDLE_HINT = 'Use the channel name from its URL — letters, numbers, _ . - only.';
 
 export default function CreatorsPage() {
-  const { token, notify } = useAuth();
+  const { token, notify, workspace } = useAuth();
   const [creators, setCreators] = useState<Creator[]>([]);
   const [search, setSearch] = useState('');
   const [platformFilter, setPlatformFilter] = useState('ALL');
@@ -87,7 +88,8 @@ export default function CreatorsPage() {
       await load();
       notify('Creator added to workspace.', 'success');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not add creator.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not add creator.', 'error',
+        res.status === 402 ? { label: 'Upgrade', href: upgradeHref(workspace?.planTier) } : undefined);
     }
   }
 

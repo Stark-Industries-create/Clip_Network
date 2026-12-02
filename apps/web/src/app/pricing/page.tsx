@@ -7,6 +7,7 @@ import { Check, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
+import { checkoutHref, type PaidPlan } from '@/lib/upgrade';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type PlanDef } from '@/lib/saas-types';
 
@@ -17,13 +18,14 @@ export default function PricingPage() {
 
   async function handleSelectPlan(plan: PlanDef) {
     if (!user || !token) {
-      router.push('/register');
+      // The plan rides along: after sign-up its checkout opens straight away.
+      router.push(plan.id === 'FREE' ? '/register' : `/register?plan=${plan.id.toLowerCase()}`);
       return;
     }
     if (workspace?.planTier === plan.id) return;
     // Checkout opens on the billing page, over the page, with the plan chosen here.
     setBusyPlan(plan.id);
-    router.push(`/settings/billing?upgrade=${plan.id}`);
+    router.push(plan.id === 'FREE' ? '/settings/billing' : checkoutHref(plan.id as PaidPlan));
   }
 
   return (

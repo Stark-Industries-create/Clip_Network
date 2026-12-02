@@ -94,6 +94,11 @@ describe('Editor exact frames', () => {
     // A landscape frame is neither letterboxed nor split.
     expect(captionFrame({ layout: 'TWO_SPEAKER_SPLIT', automationSourceKey: 'k' }, { cropped: false, facecam: false, speakerFaces: 2 }, landscape))
       .toEqual({ split: false, letterboxed: false });
+    // Picture-in-picture keeps the whole scene, so its captions go below the scene like the wide framing.
+    expect(captionFrame({ layout: 'PIP_FACECAM', automationSourceKey: 'k' }, { cropped: false, facecam: true, speakerFaces: 0 }))
+      .toEqual({ split: false, letterboxed: true });
+    expect(captionFrame({ layout: 'SPLIT_FACECAM_BOTTOM', automationSourceKey: 'k' }, { cropped: false, facecam: true, speakerFaces: 0 }))
+      .toEqual({ split: false, letterboxed: false });
     const ass = buildStyledAss([{ startSec: 0, endSec: 1, text: 'hello there' }], DEFAULT_EDITING_STYLE_SPEC.captions, {}, square);
     expect(ass).toContain('PlayResX: 1080\nPlayResY: 1080');
     // A 9:16 captions file kept from an earlier render moves onto the square frame without stretching.

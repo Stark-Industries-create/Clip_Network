@@ -9,8 +9,10 @@ import { Label } from '@/components/ui/label';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon } from '@/components/ui/profile-photo';
 import { parseChannelLink } from '@/components/QuickStart';
+import { ReplayStart, looksLikeReplay } from '@/components/ReplayStart';
 import { humanize } from '@/lib/humanize';
 import { apiRequest } from '@/lib/saas-types';
+import { checkoutHref, takePendingPlan, upgradeHref } from '@/lib/upgrade';
 import { cn } from '@/lib/utils';
 
 const DESTINATIONS = [
@@ -30,9 +32,13 @@ const APPROVAL = [
 type ApprovalId = (typeof APPROVAL)[number]['id'];
 
 /**
- * First run, two screens: paste the channel to clip (the platform and name come from the link), then pick
- * where clips post and who approves them. The workspace keeps the name given at sign-up; everything else
- * (topics, banned words, styles, more accounts) is optional and lives with the creator and in Settings.
+ * First run, replay-first for everyone: paste a finished replay and its best clip is made first, with an
+ * optional "Also clip this channel's future streams". Free is the plan, the platform comes from the link and
+ * the workspace keeps the name given at sign-up; posting and approvals are offered once there is a clip.
+ * (A channel-first run left Free workspaces whose newest broadcast is over 2 hours with no clip at all.)
+ *
+ * "Add a whole channel instead" keeps the earlier two screens: paste the channel to clip, then pick where
+ * clips post and who approves them.
  */
 export default function OnboardingPage() {
   const router = useRouter();
@@ -45,18 +51,40 @@ export default function OnboardingPage() {
   const [busy, setBusy] = useState(false);
   // Which posting platforms the site owner has switched on; null while loading.
   const [providerReady, setProviderReady] = useState<Record<string, boolean> | null>(null);
+  // Replay-first; "channel" only after "Add a whole channel instead".
+  const [variant, setVariant] = useState<'replay' | 'channel'>('replay');
+  // The channel pasted on the home page, when it was a channel rather than a replay.
+  const [pendingChannel, setPendingChannel] = useState<string | null>(null);
 
   useEffect(() => {
     if (!booting && !user) router.replace('/login');
   }, [booting, user, router]);
 
-  // A channel pasted on the home page before signing up is the one to start with.
+  // A link pasted on the home page before signing up is the one to start with. It is read straight from
+  // storage here, in one effect, so nothing depends on a render where it is still empty.
   useEffect(() => {
     try {
       const pending = window.sessionStorage.getItem('cn.pendingChannel');
-      if (pending) setLink(pending);
+      if (pending) {
+        setLink(pending);
+        const parsed = looksLikeReplay(pending) ? null : parseChannelLink(pending);
+        if (parsed?.kind === 'channel') setPendingChannel(parsed.handle);
+      }
     } catch { /* storage blocked: the box stays empty */ }
   }, []);
+
+  // A paid plan picked on the pricing page (e.g. via "Sign up with Google"): its checkout comes first.
+  useEffect(() => {
+    if (!token) return;
+    const plan = takePendingPlan();
+    if (plan) router.replace(checkoutHref(plan));
+  }, [token, router]);
+
+  // Still recorded for the retention report; every new workspace gets the replay-first run.
+  useEffect(() => {
+    if (!token) return;
+    void apiRequest('/api/v1/onboarding/variant', { token }).catch(() => undefined);
+  }, [token]);
 
   useEffect(() => {
     if (!token) return;
@@ -68,6 +96,65 @@ export default function OnboardingPage() {
   }, [token]);
 
   if (booting || !user || !workspace || !token) return null;
+
+  /** The replay variant: mark setup done (Free, platform from the link) and go straight to its clips. */
+  async function startFromReplay(result: { videoId: string; platform: 'TWITCH' | 'YOUTUBE' | 'KICK' }) {
+    if (!user?.emailVerified && devVerificationToken) {
+      await apiRequest('/api/v1/auth/verify-email', { method: 'POST', body: { token: devVerificationToken } });
+    }
+    await apiRequest('/api/v1/onboarding/complete', {
+      method: 'POST', token,
+      body: { workspaceName: workspace?.name || 'My Studio', primaryPlatform: result.platform, selectedPlan: 'FREE' },
+    });
+    try { window.sessionStorage.removeItem('cn.pendingChannel'); } catch { /* optional */ }
+    await refreshSession();
+    router.push(`/replays/${result.videoId}?first=1`);
+  }
+
+  async function skipEverything() {
+    setBusy(true);
+    await apiRequest('/api/v1/onboarding/complete', {
+      method: 'POST', token, body: { workspaceName: workspace?.name || 'My Studio', primaryPlatform: 'TWITCH', selectedPlan: 'FREE' },
+    });
+    await refreshSession();
+    router.push('/dashboard');
+  }
+
+  if (variant === 'replay') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-4 text-foreground">
+        <div className="w-full max-w-xl space-y-6 rounded-lg border border-border bg-card p-6 sm:p-8">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+              <Clapperboard className="h-3.5 w-3.5" />
+            </div>
+            <span className="font-display text-sm font-semibold">Clip Network</span>
+          </div>
+          <div>
+            <h1 className="font-display text-xl font-semibold">Paste a replay to get your first clip</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              A finished broadcast from Twitch, YouTube or Kick. We find its strongest moment and make that clip first.
+            </p>
+          </div>
+          {pendingChannel && (
+            <p className="rounded-md border border-border bg-background p-3 text-xs text-muted-foreground">
+              You pasted {pendingChannel}&apos;s channel. Paste one of its finished broadcasts to get a clip in minutes;
+              its future streams are clipped too while the box below stays ticked.
+            </p>
+          )}
+          <ReplayStart initialUrl={looksLikeReplay(link) ? link : ''} onSubmitted={startFromReplay} defaultWatch={Boolean(pendingChannel)} />
+          <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-4 text-xs">
+            <button type="button" className="text-muted-foreground underline-offset-2 hover:underline" onClick={() => setVariant('channel')}>
+              Add a whole channel instead
+            </button>
+            <button type="button" className="text-muted-foreground underline-offset-2 hover:underline" disabled={busy} onClick={() => void skipEverything()}>
+              Skip for now
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const parsed = link.trim() ? parseChannelLink(link) : null;
   const linkHint = !parsed || parsed.kind === 'channel' ? null
@@ -93,7 +180,8 @@ export default function OnboardingPage() {
       setCreator({ id: res.json.data.id, name: res.json.data.displayName ?? parsed.handle, platform: parsed.platform });
       setStep(2);
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not add this channel. Check the link and try again.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not add this channel. Check the link and try again.', 'error',
+        res.status === 402 ? { label: 'Upgrade', href: upgradeHref(workspace?.planTier) } : undefined);
     }
   }
 
@@ -164,6 +252,9 @@ export default function OnboardingPage() {
               <p id="ob-link-hint" className={cn('text-xs', linkHint ? 'text-destructive' : 'text-muted-foreground')}>
                 {linkHint ?? (parsed?.kind === 'channel' ? `${humanize(parsed.platform)} channel: ${parsed.handle}` : 'Twitch, YouTube or Kick.')}
               </p>
+              {parsed?.kind === 'recording' && (
+                <Button size="sm" variant="outline" onClick={() => setVariant('replay')}>Clip this replay instead</Button>
+              )}
             </div>
             <div className="flex justify-between pt-2">
               <Button variant="ghost" onClick={() => setStep(2)}>Skip for now</Button>

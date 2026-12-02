@@ -81,8 +81,15 @@ describe('Layouts', () => {
 
   it('builds the picture-in-picture, split and tracking graphs', () => {
     const pip = pipFilterParts('vc', { x: 1400, y: 700, width: 480, height: 360 }, 'vframed').join(';');
-    expect(pip).toContain('crop=480:360:1400:700');
-    expect(pip).toMatch(/overlay=W-w-48:160,setsar=1\[vframed\]$/);
+    // The whole scene is kept (fitted, never cropped to fill) and the facecam box sits in the band above it.
+    expect(pip).toContain('force_original_aspect_ratio=decrease:force_divisible_by=2');
+    expect(pip).toContain('pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,crop=480:360:1400:700');
+    expect(pip).toMatch(/overlay=\(W-w\)\/2:\(656-h\)\/2,setsar=1\[vframed\]$/);
+    // Only the blurred backdrop is cropped to fill the frame; the scene itself never is.
+    expect(pip.split(';').filter((part) => part.includes('force_original_aspect_ratio=increase'))).toEqual([expect.stringMatching(/^\[pip_backdrop\]/)]);
+    // A square frame has a short band: the box shrinks to fit it.
+    expect(pipFilterParts('vc', { x: 0, y: 0, width: 480, height: 360 }, 'v', { width: 1080, height: 1080 }).join(';'))
+      .toContain('overlay=(W-w)/2:(236-h)/2');
     // Faces are put left on top whatever order they arrive in.
     const split = twoSpeakerFilterParts('vc', [0.72, 0.28], 'vframed');
     expect(split[1]).toContain('iw*0.28-ow/2');

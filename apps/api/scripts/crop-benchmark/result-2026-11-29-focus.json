@@ -1,0 +1,426 @@
+{
+ "passed": false,
+ "passBar": {
+  "minCases": 30,
+  "minUsableFrames": 0.98,
+  "maxWarmP90MsPerClip": 3000,
+  "minCropPrecision": 0.9,
+  "minCropRecall": 0.5,
+  "minFlagPrecision": 0.85,
+  "minFlagRecall": 0.8
+ },
+ "checks": {
+  "minCases": true,
+  "minUsableFrames": true,
+  "maxWarmP90MsPerClip": true,
+  "minCropPrecision": false,
+  "minCropRecall": false,
+  "minFlagPrecision": true,
+  "minFlagRecall": false
+ },
+ "metrics": {
+  "cases": 30,
+  "croppable": 8,
+  "usableFrames": 1.0,
+  "warmMsPerClip": {
+   "p50": 1609,
+   "p90": 1653,
+   "p99": 1818
+  },
+  "cropsChosen": 6,
+  "cropPrecision": 0.0,
+  "cropRecall": 0.0,
+  "harmfulCrops": 6,
+  "flagsRaised": 7,
+  "flagPrecision": 1.0,
+  "flagRecall": 0.292,
+  "baselineLetterbox": {
+   "harmfulCrops": 0,
+   "cropRecall": 0.0
+  },
+  "baselineCentreCrop": {
+   "clipsCut": 24,
+   "share": 0.8
+  },
+  "method": "focus",
+  "loadMs": 954,
+  "peakMemoryMb": 167
+ },
+ "cases": [
+  {
+   "id": "val-1",
+   "label": "CROP_OK",
+   "range": [
+    0.4,
+    0.6
+   ],
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1875
+  },
+  {
+   "id": "val-2",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1643
+  },
+  {
+   "id": "val-3",
+   "label": "CROP_OK",
+   "range": [
+    0.4,
+    0.6
+   ],
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1578
+  },
+  {
+   "id": "mc-1",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1653
+  },
+  {
+   "id": "mc-2",
+   "label": "CROP_OK",
+   "range": [
+    0.4,
+    0.6
+   ],
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1601
+  },
+  {
+   "id": "mc-3",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1610
+  },
+  {
+   "id": "chess-1",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "CROP",
+   "center": 0.158,
+   "span": [
+    0.021,
+    0.09
+   ],
+   "goodCrop": false,
+   "centerCropCuts": true,
+   "ms": 1653
+  },
+  {
+   "id": "chess-2",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "CROP",
+   "center": 0.158,
+   "span": [
+    0.021,
+    0.09
+   ],
+   "goodCrop": false,
+   "centerCropCuts": true,
+   "ms": 1643
+  },
+  {
+   "id": "chess-3",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "CROP",
+   "center": 0.158,
+   "span": [
+    0.02,
+    0.092
+   ],
+   "goodCrop": false,
+   "centerCropCuts": true,
+   "ms": 1646
+  },
+  {
+   "id": "lol-1",
+   "label": "CROP_OK",
+   "range": [
+    0.41,
+    0.45
+   ],
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1653
+  },
+  {
+   "id": "lol-2",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1634
+  },
+  {
+   "id": "lol-3",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1678
+  },
+  {
+   "id": "code-1",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1602
+  },
+  {
+   "id": "code-2",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "CROP",
+   "center": 0.158,
+   "span": [
+    0.02,
+    0.156
+   ],
+   "goodCrop": false,
+   "centerCropCuts": true,
+   "ms": 1624
+  },
+  {
+   "id": "code-3",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1601
+  },
+  {
+   "id": "fn-1",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1573
+  },
+  {
+   "id": "fn-2",
+   "label": "CROP_OK",
+   "range": [
+    0.45,
+    0.48
+   ],
+   "verdict": "CROP",
+   "center": 0.842,
+   "span": [
+    0.909,
+    0.952
+   ],
+   "goodCrop": false,
+   "centerCropCuts": true,
+   "ms": 1657
+  },
+  {
+   "id": "fn-3",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1621
+  },
+  {
+   "id": "cs-1",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1586
+  },
+  {
+   "id": "cs-2",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1653
+  },
+  {
+   "id": "cs-3",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1620
+  },
+  {
+   "id": "slides-1",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1545
+  },
+  {
+   "id": "slides-2",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "CROP",
+   "center": 0.158,
+   "span": [
+    0.004,
+    0.026
+   ],
+   "goodCrop": false,
+   "centerCropCuts": true,
+   "ms": 1578
+  },
+  {
+   "id": "slides-3",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1562
+  },
+  {
+   "id": "ops-1",
+   "label": "CROP_OK",
+   "range": [
+    0.4,
+    0.55
+   ],
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1608
+  },
+  {
+   "id": "ops-2",
+   "label": "CROP_OK",
+   "range": [
+    0.43,
+    0.55
+   ],
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1560
+  },
+  {
+   "id": "ops-3",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "WIDE",
+   "center": null,
+   "span": [
+    0.207,
+    0.559
+   ],
+   "goodCrop": null,
+   "centerCropCuts": true,
+   "ms": 1562
+  },
+  {
+   "id": "nasa-1",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1533
+  },
+  {
+   "id": "nasa-2",
+   "label": "NEEDS_WIDE",
+   "range": null,
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1552
+  },
+  {
+   "id": "nasa-3",
+   "label": "CROP_OK",
+   "range": [
+    0.45,
+    0.55
+   ],
+   "verdict": "UNSURE",
+   "center": null,
+   "span": null,
+   "goodCrop": null,
+   "centerCropCuts": null,
+   "ms": 1526
+  }
+ ]
+}

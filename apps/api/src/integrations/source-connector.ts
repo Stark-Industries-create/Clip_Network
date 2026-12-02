@@ -44,7 +44,7 @@ export function getSourceConnectorConfig(): SourceConnectorConfig | null {
 /** Replace the scoped workspace's complete subscription set, including removal of old tags. */
 export async function syncSourceConnectorSubscriptions(prisma: PrismaClient, config: SourceConnectorConfig) {
   const creators = await prisma.creatorAccount.findMany({
-    where: { workspaceId: config.workspaceId, autoMonitorEnabled: true },
+    where: { workspaceId: config.workspaceId, autoMonitorEnabled: true, watchNewRecordings: true },
     select: { id: true, platform: true, handle: true, channelUrl: true },
     orderBy: { id: 'asc' },
   });

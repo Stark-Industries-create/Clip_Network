@@ -1,7 +1,8 @@
 'use client';
 
 import { SetupChecklist } from '@/components/SetupChecklist';
-import { QuickStart } from '@/components/QuickStart';
+import { HeroPasteBar } from '@/components/HeroPasteBar';
+import { DemoProjects } from '@/components/DemoProjects';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Plus } from 'lucide-react';
@@ -22,6 +23,7 @@ import { usePolling } from '@/lib/use-polling';
 import { apiRequest, describeChannelScan, type ChannelScanResult, type ClipJob, type PublishPost } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { PipelineList } from '@/components/PipelineStatus';
+import { TopClipCard } from '@/components/TopClipCard';
 
 interface DetectedVideo {
   id: string;
@@ -73,6 +75,8 @@ export default function DashboardPage() {
   const [clips, setClips] = useState<ClipJob[]>([]);
   const [posts, setPosts] = useState<PublishPost[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
+  // Sample projects show only once the clip list has loaded and no clip is ready yet.
+  const [clipsLoaded, setClipsLoaded] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -84,7 +88,7 @@ export default function DashboardPage() {
     ]);
     if (aRes.ok && aRes.json.data) setAnalytics(aRes.json.data);
     if (vRes.ok && vRes.json.data) setVideos(vRes.json.data);
-    if (cRes.ok && cRes.json.data) setClips(cRes.json.data);
+    if (cRes.ok && cRes.json.data) { setClips(cRes.json.data); setClipsLoaded(true); }
     if (pRes.ok && pRes.json.data) setPosts(pRes.json.data);
     setLoadFailed([aRes, vRes, cRes, pRes].some(result => !result.ok));
   }, [token]);
@@ -141,15 +145,23 @@ export default function DashboardPage() {
       title="Home"
       subtitle={`Recordings, clips and posts for ${workspace?.name ?? 'your workspace'}`}
       actions={
-        <Button size="sm" variant="outline" asChild>
-          <Link href="/clips/new">
-            <Plus className="mr-1.5 h-3.5 w-3.5" /> New clip
-          </Link>
-        </Button>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" asChild>
+            <Link href="/replays/new">Clip a replay</Link>
+          </Button>
+          <Button size="sm" variant="outline" asChild>
+            <Link href="/clips/new">
+              <Plus className="mr-1.5 h-3.5 w-3.5" /> New clip
+            </Link>
+          </Button>
+        </div>
       }
     >
       <div className="space-y-6">
-        <QuickStart onAdded={() => void load()} />
+        <HeroPasteBar onAdded={() => void load()} />
+        {/* Samples stay up while the first real replay is still being clipped; gone once a clip is ready. */}
+        {clipsLoaded && !clips.some((c) => c.executionStatus === 'COMPLETED') && <DemoProjects />}
+        <TopClipCard />
         <SetupChecklist
           clipsReady={clips.filter((c) => c.executionStatus === 'COMPLETED').length}
           approved={clips.filter((c) => c.approvalStatus === 'APPROVED').length} />
@@ -310,7 +322,7 @@ export default function DashboardPage() {
                       </>)}
                       {v.clips && v.clips.length > 0 && (
                         <Button size="sm" variant="ghost" asChild>
-                          <Link href={`/clips?recording=${v.id}`}>{v.clips.length} {v.clips.length === 1 ? 'clip' : 'clips'}</Link>
+                          <Link href={`/replays/${v.id}`}>{v.clips.length} {v.clips.length === 1 ? 'clip' : 'clips'}</Link>
                         </Button>
                       )}
                       {!v.clips?.length && v.clipJobId && (

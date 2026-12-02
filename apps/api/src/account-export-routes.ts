@@ -69,7 +69,7 @@ export async function buildAccountExport(prisma: PrismaClient, userId: string, n
         where: { workspaceId },
         select: {
           id: true, handle: true, displayName: true, platform: true, channelUrl: true, avatarUrl: true, autoMonitorEnabled: true,
-          spokenLanguage: true, tagsJson: true, requiredTopicsJson: true, bannedKeywordsJson: true,
+          watchNewRecordings: true, spokenLanguage: true, tagsJson: true, requiredTopicsJson: true, bannedKeywordsJson: true,
           disallowLogos: true, defaultLayout: true, clipLengthPreset: true, defaultCaptionStyle: true, enableSfx: true,
           editingStyleId: true, createdAt: true, updatedAt: true,
         },

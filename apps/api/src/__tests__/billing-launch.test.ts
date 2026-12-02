@@ -110,13 +110,8 @@ describe('Paddle billing', () => {
     rmSync(DB_PATH, { force: true });
   });
 
-  it('refuses checkout until the email is verified, then opens a Paddle transaction for the workspace', async () => {
-    const blocked = await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: owner, payload: { planTier: 'PRO' } });
-    expect(blocked.statusCode).toBe(403);
-    expect(blocked.json().errorCode).toBe('EMAIL_NOT_VERIFIED');
-    expect(calls).toHaveLength(0);
-
-    await prisma.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
+  it('opens a Paddle transaction for the workspace, even before the owner has verified their email', async () => {
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).emailVerifiedAt).toBeNull();
     const res = await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: owner, payload: { planTier: 'PRO' } });
     expect(res.statusCode).toBe(200);
     expect(res.json().data).toMatchObject({ billingMode: 'PADDLE', transactionId: 'txn_checkout_1',
@@ -149,6 +144,22 @@ describe('Paddle billing', () => {
     const invoices = await prisma.subscriptionInvoice.findMany({ where: { workspaceId } });
     expect(invoices).toHaveLength(1);
     expect(invoices[0]).toMatchObject({ status: 'PAID', amountCents: 9900, currency: 'USD', providerMode: 'PADDLE' });
+  });
+
+  it('resumes recordings a plan limit held back as soon as Paddle confirms the plan', async () => {
+    const creator = await prisma.creatorAccount.create({ data: {
+      workspaceId, handle: 'held', displayName: 'Held', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/held', watchNewRecordings: false,
+    } });
+    const held = await prisma.channelVideo.create({ data: {
+      workspaceId, creatorId: creator.id, externalVideoId: 'v-held', title: 'Held replay', videoUrl: 'https://www.twitch.tv/videos/1',
+      durationSec: 3600, detectionStatus: 'SKIPPED', detectionSource: 'PASTED_REPLAY', planHold: 'CLIP_QUOTA',
+      automationError: 'The monthly clip limit is used up.',
+    } });
+    await delivered('evt_sub_updated_resume', 'subscription.updated', subscriptionData('sub_1', 'pri_pro'));
+    expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: held.id } }))
+      .toMatchObject({ detectionStatus: 'DETECTED', planHold: null, automationError: null });
+    await prisma.channelVideo.delete({ where: { id: held.id } });
+    await prisma.creatorAccount.delete({ where: { id: creator.id } });
   });
 
   it('ignores a declined card inside the checkout (no subscription yet)', async () => {

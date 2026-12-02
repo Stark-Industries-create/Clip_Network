@@ -227,6 +227,8 @@ model CreatorAccount {
   channelUrl            String
   avatarUrl             String? // channel profile photo from the platform
   autoMonitorEnabled    Boolean   @default(true)
+  watchNewRecordings    Boolean   @default(true) // false: only recordings pasted by hand are clipped; new broadcasts are not looked for
+  watchStartedAt        DateTime? // when watching was switched on; recordings published before it are not clipped automatically
   discoveryCursor       String?
   sourceAccessError     String?
   spokenLanguage        String    @default("auto") // whisper code: auto, en, ne, hi
@@ -438,6 +440,10 @@ model ChannelVideo {
   firstClipReadyAt        DateTime? // first automatic clip rendered; time to first clip = this minus detectedAt
   allClipsReadyAt         DateTime? // every automatic clip of the recording finished rendering
   analysisProgress        Float? // how far the running scan is, 0-1, for the progress shown while it runs
+  segmentStartSec         Float? // only this part of the recording is analysed (a pasted replay longer than the plan allows)
+  segmentEndSec           Float?
+  draftMomentsJson        String? // moments picked from captions alone, shown while the full analysis runs
+  runStyleJson            String? // style picked for this run on the home page ({ layout, captionStyle, enableSfx }); the creator's defaults otherwise
   automationFailures      Int       @default(0) // analyses in a row that failed; at ANALYSIS_MAX_FAILURES it stops retrying
   nextAutomationAttemptAt DateTime?
   publishedAt             DateTime  @default(now())

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { groupWordsIntoCues, SENTENCE_END, timedWords, type TimedSpeechCue, type TimedWord } from '@clip-network/clip-engine';
 import { transcribeWithApi, type HostedTranscriptionConfig } from '../../integrations/hosted-transcription.js';
@@ -106,6 +106,81 @@ export interface AnalysisRequest {
   firstPass?: boolean;
   /** Called with how far the scan is (0-1) as it goes; it must not throw. */
   onProgress?: (fraction: number) => void;
+  /**
+   * Only this part of the recording (seconds from its start). Its audio alone is downloaded and analysed,
+   * the plan is charged its length, and every time in the output is still measured from the recording's start.
+   */
+  segment?: { startSec: number; endSec: number } | null;
+  /**
+   * Called once with moments picked from the platform's captions alone, seconds after the analysis starts and long
+   * before the audio is in, so people can watch the original moments while the clips are made. Recording seconds.
+   * It must not throw.
+   */
+  onDraftMoments?: (moments: DraftMoment[]) => void;
+}
+
+/** A moment picked from captions alone, before the full analysis: what is said and where, in recording seconds. */
+export interface DraftMoment { startSec: number; endSec: number; transcript: string }
+
+/** The first look at a captioned recording: its strongest moments by what is said. Pure, for tests. */
+export function draftMoments(words: readonly TimedWord[], durationSec: number, offsetSec: number, score: (text: string) => number): DraftMoment[] {
+  const cues = punctuateByPauses(groupWordsIntoCues([...words].map((word) => ({ ...word })), 32, CAPTION_SENTENCE_PAUSE_SEC), CAPTION_SENTENCE_PAUSE_SEC);
+  if (!cues.length) return [];
+  const picks = selectHighlights({ durationSec, cues, beats: [], peaks: [], scenes: [], pauses: [] }, score, Math.ceil(durationSec / 600) + 2);
+  return [...picks].sort((a, b) => b.rank - a.rank).map((pick) => ({
+    startSec: Math.round((pick.startSec + offsetSec) * 100) / 100,
+    endSec: Math.round((pick.endSec + offsetSec) * 100) / 100,
+    transcript: pick.transcript.slice(0, 280),
+  }));
+}
+
+/**
+ * How long the audio download may take: the whole recording's audio, even when only a part is analysed. A part
+ * fetched with yt-dlp's `--download-sections` is read through ffmpeg at about real time (1.7x measured on a YouTube
+ * broadcast: 10 minutes for a 20-minute part), while the whole file's audio comes many times faster (a 5.5-hour
+ * broadcast in about 2 minutes). So the whole audio is downloaded and the part is cut from it locally.
+ */
+export function audioDownloadTimeoutMs(recordingSec: number) {
+  return Math.max(300_000, recordingSec * 400);
+}
+
+/** Times in an analysis of a segment, moved to count from the recording's start. Pure, for tests. */
+export function shiftManifestToRecording<M extends {
+  durationSec: number; cues: TimedSpeechCue[]; beats: number[]; peaks: number[]; scenes: number[];
+  pauses: { startSec: number; endSec: number }[];
+}, H extends { startSec: number; endSec: number }>(manifest: M, highlights: H[], offsetSec: number, recordingSec: number) {
+  const at = (t: number) => t + offsetSec;
+  return {
+    manifest: {
+      ...manifest,
+      durationSec: Math.max(recordingSec, at(manifest.durationSec)),
+      cues: manifest.cues.map((cue) => ({
+        ...cue, startSec: at(cue.startSec), endSec: at(cue.endSec),
+        ...(cue.words ? { words: cue.words.map((word) => ({ ...word, startSec: at(word.startSec), endSec: at(word.endSec) })) } : {}),
+      })),
+      beats: manifest.beats.map(at), peaks: manifest.peaks.map(at), scenes: manifest.scenes.map(at),
+      pauses: manifest.pauses.map((pause) => ({ startSec: at(pause.startSec), endSec: at(pause.endSec) })),
+    },
+    // A highlight's own cues count from the highlight's start, so only its edges move; its precise words (absolute) move too.
+    highlights: highlights.map((highlight) => {
+      const speech = (highlight as { speech?: TimedSpeechCue[] }).speech;
+      return {
+        ...highlight, startSec: at(highlight.startSec), endSec: at(highlight.endSec),
+        ...(speech ? { speech: speech.map((cue) => ({
+          ...cue, startSec: at(cue.startSec), endSec: at(cue.endSec),
+          ...(cue.words ? { words: cue.words.map((word) => ({ ...word, startSec: at(word.startSec), endSec: at(word.endSec) })) } : {}),
+        })) } : {}),
+      };
+    }),
+  };
+}
+
+/** A requested segment kept inside the recording; null when it leaves less than a clip's worth. */
+export function clampSegment(segment: { startSec: number; endSec: number } | null | undefined, recordingSec: number) {
+  if (!segment) return null;
+  const startSec = Math.max(0, Math.floor(segment.startSec));
+  const endSec = Math.min(recordingSec, Math.ceil(segment.endSec));
+  return endSec - startSec >= 60 ? { startSec, endSec } : null;
 }
 
 export type AnalysisOutcome =
@@ -376,10 +451,14 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       '--print', '%(heatmap)j', ...AUDIO_SOURCE_PRINTS, request.videoUrl], { timeout: 60_000, maxBuffer: 1024 * 1024 });
     const [durationJson, statusJson, heatmapJson, ...audioLines] = stdout.trim().split(/\r?\n/);
     const audioSource = parseAudioSource(audioLines);
-    const durationSec = Number(JSON.parse(durationJson || 'null'));
+    const recordingSec = Number(JSON.parse(durationJson || 'null'));
     const status: unknown = JSON.parse(statusJson || 'null');
     if (['is_live', 'is_upcoming', 'post_live'].includes(String(status))) return { status: 'NOT_READY', reason: 'The broadcast is still live or processing.' };
-    if (!Number.isFinite(durationSec) || durationSec < 12) return { status: 'NOT_READY', reason: 'The recording is not available yet.' };
+    if (!Number.isFinite(recordingSec) || recordingSec < 12) return { status: 'NOT_READY', reason: 'The recording is not available yet.' };
+    // A segment is analysed as if it were the whole recording; times move back to the recording at the end.
+    const segment = clampSegment(request.segment, recordingSec);
+    const offsetSec = segment?.startSec ?? 0;
+    const durationSec = segment ? segment.endSec - segment.startSec : recordingSec;
     if (durationSec > request.maxRecordingSec) return { status: 'TOO_LONG', durationSec };
     timer.step('meta');
 
@@ -387,9 +466,9 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     const signal = AbortSignal.timeout(Math.min(6 * 3600, 600 + durationSec * 1.5) * 1000);
     const heatmap = JSON.parse(heatmapJson || 'null') as { start_time: number; value: number }[] | null;
     const replayPeaks = Array.isArray(heatmap) ? heatmap.filter((point, i) =>
-      Number.isFinite(point.start_time) && point.start_time >= 0 && point.start_time <= durationSec &&
+      Number.isFinite(point.start_time) && point.start_time - offsetSec >= 0 && point.start_time - offsetSec <= durationSec &&
       point.value > 0.7 && point.value > (heatmap[i - 1]?.value ?? 0) && point.value >= (heatmap[i + 1]?.value ?? 0),
-    ).map(point => point.start_time) : [];
+    ).map(point => point.start_time - offsetSec) : [];
 
     const objectUrl = (name: string, method: 'GET' | 'PUT') => createPresignedS3Url({ config: storage, method, objectKey: `${prefix}/${name}` });
     const put = async (name: string, body: string, type = 'application/json') => {
@@ -447,10 +526,17 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         const files = (await readdir(directory)).filter(name => name.endsWith('.json3'));
         // Prefer a creator-uploaded track (punctuated) over the automatic one.
         const chosen = files.find(name => !name.includes('-orig')) ?? files[0];
-        if (chosen) words = parseJson3Words(JSON.parse(await readFile(join(directory, chosen), 'utf8')));
+        if (chosen) {
+          words = parseJson3Words(JSON.parse(await readFile(join(directory, chosen), 'utf8')))
+            .filter((word) => word.startSec >= offsetSec && word.endSec <= offsetSec + durationSec)
+            .map((word) => ({ ...word, startSec: word.startSec - offsetSec, endSec: word.endSec - offsetSec }));
+        }
         cost.captionWords = words.length;
       }
       const captioned = words.length >= Math.max(20, durationSec / 30);
+      if (captioned && request.onDraftMoments) {
+        try { request.onDraftMoments(draftMoments(words, durationSec, offsetSec, request.score)); } catch { /* only shown */ }
+      }
       if (request.platform === 'YOUTUBE' && !captioned && !request.skipCaptions) {
         // YouTube adds automatic captions some minutes after a recording appears. Waiting is free;
         // transcribing the whole recording is not. Twitch and Kick never get captions, so they never wait.
@@ -463,8 +549,18 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       }
       timer.step('captions');
 
-      // 2. Audio only. The smallest speech-grade format in parallel 10 MB ranges (fast-audio.ts): 3.7 s instead of
-      // 30-145 s for a 5.5-hour broadcast. yt-dlp (fragments in parallel) when that is not possible or fails.
+      // 2. Audio only, decoded once to 16 kHz mono PCM (about 115 MB an hour): every later step cuts exact spans from
+      // it without decoding the recording again.
+      const audio = 'audio.wav';
+      const decode = (input: string) => run('ffmpeg', ['-y', '-v', 'error',
+        ...(segment ? ['-ss', String(segment.startSec), '-t', String(durationSec)] : []),
+        '-i', input, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', audio],
+      { cwd: directory, timeout: Math.max(300_000, durationSec * 200), signal });
+      // A part is not read straight from the platform's media URL: YouTube serves a plain read at about real time (a
+      // 20-minute part was still downloading after 10 minutes), and this ffmpeg (5.1) cannot fetch in the ~10 MB range
+      // chunks yt-dlp uses to get full speed. The whole audio comes faster (2-9 minutes for 5-11 hour broadcasts).
+      // The smallest speech-grade format in parallel 10 MB ranges (fast-audio.ts): 3.7 s instead of 30-145 s for a
+      // 5.5-hour broadcast. yt-dlp (fragments in parallel) when that is not possible or fails.
       let ranged = false;
       if (audioSource) {
         try {
@@ -491,18 +587,15 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       }
       if (!ranged) {
         await run(python, [...args, ...fallbackAudioArgs(), '-x',
-          '-o', 'audio.%(ext)s', request.videoUrl], { cwd: directory, timeout: Math.max(300_000, durationSec * 400), maxBuffer: 1024 * 1024, signal });
+          '-o', 'audio.%(ext)s', request.videoUrl], { cwd: directory, timeout: audioDownloadTimeoutMs(recordingSec), maxBuffer: 1024 * 1024, signal });
       }
       cost.audioRanged = ranged;
-      const downloaded = (await readdir(directory)).find(name => name.startsWith('audio.'));
+      const downloaded = (await readdir(directory)).find(name => name.startsWith('audio.') && name !== audio);
       if (!downloaded) throw new Error('Audio download produced no file');
       cost.audioBytes = (await stat(join(directory, downloaded))).size;
       timer.step('audio');
-      // Decoded once to 16 kHz mono PCM (about 115 MB an hour): every later step cuts exact spans from it
-      // without decoding or re-encoding the recording again.
-      const audio = 'audio.wav';
-      await run('ffmpeg', ['-y', '-v', 'error', '-i', downloaded, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', audio],
-        { cwd: directory, timeout: Math.max(300_000, durationSec * 200), signal });
+      // For a part, only the part is decoded.
+      await decode(downloaded);
       await rm(join(directory, downloaded), { force: true });
       timer.step('decode');
       const progress = (fraction: number) => { try { request.onProgress?.(fraction); } catch { /* progress is only shown */ } };
@@ -605,7 +698,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         // Idle workers help with long recordings: they fetch each window's audio from the platform themselves
         // (shared-scan.ts). Only local whisper, and only media they can cut a window from.
         const media = options.prisma && !asr && modelPath
-          ? shareableMedia({ mp4Url: audioSource?.ext === 'm4a' ? audioSource.url : null, hlsUrl: hlsAudio }) : null;
+          ? shareableMedia({ mp4Url: audioSource?.ext === 'm4a' ? audioSource.url : null, hlsUrl: hlsAudio }, offsetSec) : null;
         if (media) {
           const scanPlan: ScanPlan = { windowSec, durationSec, language: spokenLanguage, media, silences };
           await put('scan-plan.json', JSON.stringify(scanPlan));
@@ -688,7 +781,43 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       if (partialRuns) cost.firstPassWindows = partialRuns.flat().length;
       timer.step('rank');
 
-      // 5. Exact sentence edges from a short, precise transcript around each moment.
+      // 5. Exact sentence edges from a short, precise transcript around each moment. Only the strongest
+      // candidates are worth it (about one more than the clips the recording will get); the others keep their
+      // coarse edges. Their precise transcripts are made in parallel, several whisper processes at once (one
+      // after another this took 369 s for 23 candidates on a 20-minute part); deciding the edges stays in order.
+      const refineCount = Math.min(candidates.length, Math.ceil(durationSec / 600) + 1);
+      const toRefine = new Set([...candidates.keys()].sort((a, b) => candidates[b]!.rank - candidates[a]!.rank).slice(0, refineCount));
+      const preciseSpeech = new Map<number, { absolute: TimedSpeechCue[]; localPauses: { startSec: number; endSec: number }[] }>();
+      if (cost.transcriptSource !== 'WHISPER') {
+        await runPool([...toRefine], processes, async (index) => {
+          const candidate = candidates[index]!;
+          const from = Math.max(0, candidate.startSec - REFINE_CONTEXT_SEC);
+          const to = Math.min(durationSec, candidate.endSec + REFINE_CONTEXT_SEC);
+          const dir = join(directory, `r${index}`);
+          await mkdir(dir, { recursive: true });
+          await extract(from, to - from, join(`r${index}`, 'refine.m4a'), audio);
+          // Short pauses too (0.1 s): the whole-recording scan only keeps pauses of 0.3 s and longer, and
+          // a clip must not open on the tail of the previous word even when the speaker barely paused.
+          const { stderr: refineLog } = await run('ffmpeg', ['-hide_banner', '-i', 'refine.m4a', '-vn',
+            '-af', 'silencedetect=n=-35dB:d=0.1', '-f', 'null', '-'], { cwd: dir, timeout: 120_000, maxBuffer: 4 * 1024 * 1024, signal });
+          const localPauses = readSilences(refineLog, to - from).map(p => ({ startSec: p.startSec + from, endSec: p.endSec + from }));
+          const precise = await transcribe('refine.m4a', to - from, true, { dir, threads });
+          cost.candidatesRefined++;
+          const diarized = await diarizeCues(dir, 'refine.m4a', precise.map(({ words: _w, ...cue }) => cue), `r${index}`, signal);
+          // Word times travel with the moment, so the clip's captions can reuse them instead of transcribing again.
+          const absolute = diarized.map((cue, i) => ({
+            ...cue, startSec: cue.startSec + from, endSec: cue.endSec + from,
+            ...(precise[i]?.words ? { words: precise[i]!.words!.map((word) => ({ ...word, startSec: word.startSec + from, endSec: word.endSec + from })) } : {}),
+          }));
+          await rm(dir, { recursive: true, force: true });
+          preciseSpeech.set(index, { absolute, localPauses });
+        });
+      }
+      // The precise words of a refined moment, with the model that heard them (only a local whisper model, so the
+      // render can tell it would hear the same thing).
+      const speechOf = (absolute: TimedSpeechCue[], startSec: number, endSec: number) => asr || !modelPath ? {} : {
+        speech: absolute.filter(cue => cue.endSec > startSec && cue.startSec < endSec), speechModel: basename(modelPath),
+      };
       const highlights: SelectedHighlight[] = [];
       for (const [index, candidate] of candidates.entries()) {
         // Model picks arrive as bare line ranges: they reach back to their setup and on to their payoff
@@ -698,19 +827,9 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
             maxSec: 59, notBefore: highlights.at(-1)?.endSec, notAfter: candidates[index + 1]?.startSec,
           }), labelled, durationSec, silences)
           : candidate;
-        if (cost.transcriptSource === 'WHISPER') { highlights.push(coarse); continue; }
-        const from = Math.max(0, candidate.startSec - REFINE_CONTEXT_SEC);
-        const to = Math.min(durationSec, candidate.endSec + REFINE_CONTEXT_SEC);
-        await extract(from, to - from, 'refine.m4a', audio);
-        // Short pauses too (0.1 s): the whole-recording scan only keeps pauses of 0.3 s and longer, and
-        // a clip must not open on the tail of the previous word even when the speaker barely paused.
-        const { stderr: refineLog } = await run('ffmpeg', ['-hide_banner', '-i', 'refine.m4a', '-vn',
-          '-af', 'silencedetect=n=-35dB:d=0.1', '-f', 'null', '-'], { cwd: directory, timeout: 120_000, maxBuffer: 4 * 1024 * 1024, signal });
-        const localPauses = readSilences(refineLog, to - from).map(p => ({ startSec: p.startSec + from, endSec: p.endSec + from }));
-        const precise = await transcribe('refine.m4a', to - from);
-        cost.candidatesRefined++;
-        const absolute = (await diarizeCues(directory, 'refine.m4a', precise.map(({ words: _w, ...cue }) => cue), `r${index}`, signal))
-          .map(cue => ({ ...cue, startSec: cue.startSec + from, endSec: cue.endSec + from }));
+        const precise = preciseSpeech.get(index);
+        if (!precise) { highlights.push(coarse); continue; }
+        const { absolute, localPauses } = precise;
         let refined: SelectedHighlight | null | undefined;
         if (cost.rankedBy === 'LLM') {
           // Keep the model's moment; move only its edges onto whole sentences.
@@ -729,15 +848,22 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         // Keep the coarse candidate if refinement found nothing, fails compliance, or drifted onto another clip.
         const collides = !!refined && [...highlights, ...candidates.slice(index + 1)]
           .some(other => refined!.startSec < other.endSec && other.startSec < refined!.endSec);
-        highlights.push(refined && !collides && request.score(refined.transcript) ? refined : coarse);
+        highlights.push(refined && !collides && request.score(refined.transcript)
+          // Refining moves only the edges: the moment keeps its rank (the rule pass scores on another scale, and refined
+          // moments then lost to unrefined ones when a workspace picked its clips).
+          ? { ...refined, rank: candidate.rank, ...speechOf(absolute, refined.startSec, refined.endSec) } : coarse);
       }
       // Every moment's "makes sense alone" grade and its reason, from its final edges.
       highlights.splice(0, highlights.length, ...highlights.map((highlight) => withFlow(highlight, labelled)));
       timer.step('refine');
 
       cost.wallSec = Math.round((Date.now() - started) / 1000);
+      const output = segment
+        ? shiftManifestToRecording(manifest, highlights, offsetSec, recordingSec)
+        : { manifest, highlights };
       await put('transcript.json', JSON.stringify({
-        ...manifest, source: cost.transcriptSource, mediaUrl: request.videoUrl, highlights, cost,
+        ...output.manifest, source: cost.transcriptSource, mediaUrl: request.videoUrl, highlights: output.highlights, cost,
+        ...(segment ? { segment } : {}),
       }));
       timer.step('write');
       recordStages('analysis', timer.steps);

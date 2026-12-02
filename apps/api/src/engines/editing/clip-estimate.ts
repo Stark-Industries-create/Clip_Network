@@ -71,14 +71,18 @@ export function estimateClipping(input: {
 /** The estimate for one recording of the workspace; null when it is not theirs. */
 export async function clipEstimate(prisma: PrismaClient, workspaceId: string, videoId: string): Promise<ClipEstimate | null> {
   const video = await prisma.channelVideo.findFirst({
-    where: { id: videoId, workspaceId }, select: { id: true, title: true, durationSec: true, analysisCostJson: true },
+    where: { id: videoId, workspaceId },
+    select: { id: true, title: true, durationSec: true, analysisCostJson: true, segmentStartSec: true, segmentEndSec: true },
   });
   if (!video) return null;
   const workspace = await ensureCurrentBillingPeriod(prisma, workspaceId);
   if (!workspace) return null;
   const plan = SAAS_PLANS[(workspace.planTier ?? 'FREE') as PlanTier] ?? SAAS_PLANS.FREE;
   return estimateClipping({
-    videoId: video.id, title: video.title, durationSec: video.durationSec, alreadyCharged: video.analysisCostJson !== '{}',
+    videoId: video.id, title: video.title,
+    // A pasted replay with a chosen part uses that part's length.
+    durationSec: video.segmentEndSec != null && video.segmentStartSec != null ? video.segmentEndSec - video.segmentStartSec : video.durationSec,
+    alreadyCharged: video.analysisCostJson !== '{}',
     plan, analysisSecondsUsed: workspace.analysisSecondsUsed, clipsUsed: workspace.clipsUsedThisPeriod, clipLimit: workspace.monthlyClipLimit,
   });
 }

@@ -11,7 +11,7 @@ export const LAYOUT_LABELS: Record<string, string> = {
   CENTER_CROP_9_16: 'Follow the speaker (9:16)',
   TWO_SPEAKER_SPLIT: 'Two speakers stacked',
   SPLIT_FACECAM_BOTTOM: 'Gameplay with the facecam below',
-  PIP_FACECAM: 'Facecam in a corner',
+  PIP_FACECAM: 'Facecam above the scene',
 };
 export const FORMAT_LABELS: Record<OutputFormat, string> = {
   VERTICAL_9_16: '9:16 vertical (Shorts, Reels, TikTok)',

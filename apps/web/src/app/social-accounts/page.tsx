@@ -11,6 +11,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon, ProfilePhoto } from '@/components/ui/profile-photo';
 import { PostingRuleEditor } from '@/components/PostingRuleEditor';
 import { humanize } from '@/lib/humanize';
+import { safeReturnPath } from '@/lib/upgrade';
 import { apiRequest, type Creator, type RouteRule, type SocialAccount } from '@/lib/saas-types';
 
 const providers = [
@@ -78,13 +79,14 @@ export default function SocialAccountsPage() {
       const rules = (res.json.data as { postingRulesAdded?: number } | undefined)?.postingRulesAdded ?? 0;
       const name = res.json.data?.accountName ?? res.json.data?.accountHandle ?? 'account';
       notify(rules ? `Connected ${name}. Your creator's clips post here.` : `Connected ${name}.`, 'success');
-      // Onboarding sends the user home once the account is connected.
+      // Onboarding sends the user home once the account is connected; a clip's Publish button sends them back to the clip.
       let next: string | null = null;
       try {
         next = window.sessionStorage.getItem('clipnetwork.afterConnect');
         window.sessionStorage.removeItem('clipnetwork.afterConnect');
       } catch { /* optional */ }
-      if (next === '/dashboard') { window.location.assign('/dashboard'); return; }
+      const back = safeReturnPath(next);
+      if (back) { window.location.assign(back); return; }
       await load();
     } catch {
       notify('Could not finish connecting the account. Try connecting again.', 'error');

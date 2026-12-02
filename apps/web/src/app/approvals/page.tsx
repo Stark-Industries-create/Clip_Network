@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { AutopilotButton } from '@/components/AutopilotButton';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { approvalToast } from '@/lib/approval-toast';
 import { apiRequest, type ClipJob } from '@/lib/saas-types';
 import { PipelineList } from '@/components/PipelineStatus';
 import { ReviewCard, type ClipDestinations } from '@/components/clips/ReviewCard';
@@ -83,15 +84,14 @@ function ApprovalsQueue() {
   async function decide(id: string, decision: 'APPROVED' | 'REJECTED') {
     if (!token || deciding) return;
     setDeciding(id);
-    const res = await apiRequest<{ publishedPosts?: unknown[] }>(`/api/v1/clips/${id}/decision`, {
+    const res = await apiRequest<{ publishedPosts?: unknown[]; tiktokInboxPosts?: unknown[] }>(`/api/v1/clips/${id}/decision`, {
       method: 'POST',
       token,
       body: { decision },
     });
     if (res.ok) {
-      const posts = res.json.data?.publishedPosts?.length ?? 0;
       notify(decision === 'REJECTED' ? 'Clip rejected.'
-        : posts ? `Approved. Posting to ${posts} ${posts === 1 ? 'account' : 'accounts'}.` : 'Approved. Add a posting rule to send it to your accounts.', 'success');
+        : approvalToast(res.json.data?.publishedPosts?.length ?? 0, res.json.data?.tiktokInboxPosts?.length ?? 0), 'success');
     } else {
       // e.g. someone else already decided on this clip; reload so the list matches reality.
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save your decision. Try again.', 'error');

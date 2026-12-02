@@ -85,7 +85,7 @@ const FAQS = [
   },
   {
     q: 'Does the platform support agencies?',
-    a: 'Yes. Each client gets its own private workspace. Invite your team as owners, admins, members, or viewers, set posting rules for each creator, and see a history of who did what.',
+    a: 'Yes. One workspace holds all your clients: Pro manages up to 50 creators and 50 social accounts. Invite your team as owners, admins, members, or viewers, set posting rules for each creator, and see a history of who did what.',
   },
 ];
 
@@ -448,7 +448,7 @@ export default function LandingPage() {
                 },
                 {
                   role: 'Creator agencies',
-                  value: 'Give each client its own workspace, control who can do what, set posting rules per creator, and review clips in batches.',
+                  value: 'Run up to 50 creators and 50 social accounts from one workspace on Pro, control who can do what, set posting rules per creator, and review clips in batches.',
                 },
                 {
                   role: 'Campaign managers',
@@ -524,7 +524,7 @@ export default function LandingPage() {
                     className="w-full"
                     asChild
                   >
-                    <Link href="/register">Start with {p.name}</Link>
+                    <Link href={p.id === 'FREE' ? '/register' : `/register?plan=${p.id.toLowerCase()}`}>Start with {p.name}</Link>
                   </Button>
                 </div>
               ))}

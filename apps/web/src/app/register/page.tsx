@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { GoogleSignInButton } from '@/components/GoogleSignInButton';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type SaasUser, type SaasWorkspace } from '@/lib/saas-types';
+import { checkoutHref, parsePlanParam, rememberPlan, takePendingPlan, type PaidPlan } from '@/lib/upgrade';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -19,7 +20,14 @@ export default function RegisterPage() {
   const [password, setPassword] = useState('');
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
+  // A paid plan picked on the pricing page (/register?plan=pro): its checkout opens right after sign-up.
+  // Kept in session storage too, so "Sign up with Google" carries it through the sign-in.
+  const [plan, setPlan] = useState<PaidPlan | null>(null);
+  useEffect(() => {
+    setHydrated(true);
+    const picked = parsePlanParam(new URLSearchParams(window.location.search).get('plan'));
+    if (picked) { setPlan(picked); rememberPlan(picked); }
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,8 +67,9 @@ export default function RegisterPage() {
       return;
     }
     await setSession(res.json.data);
-    notify('Your workspace is ready. Next, add your first creator.', 'success');
-    router.push('/onboarding');
+    notify('Your workspace is ready.', 'success');
+    const chosen = takePendingPlan() ?? plan;
+    router.push(chosen ? checkoutHref(chosen) : '/onboarding');
   }
 
   return (
@@ -95,7 +104,9 @@ export default function RegisterPage() {
           <div className="space-y-1">
             <h1 className="font-display text-2xl font-semibold">Create your workspace</h1>
             <p className="text-xs text-muted-foreground">
-              Start on Free and upgrade anytime as your clipping network grows.
+              {plan
+                ? `You picked ${plan.charAt(0)}${plan.slice(1).toLowerCase()}. Checkout opens as soon as your workspace is created.`
+                : 'Start on Free and upgrade anytime as your clipping network grows.'}
             </p>
           </div>
 

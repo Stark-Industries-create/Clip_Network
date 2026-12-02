@@ -1,0 +1,414 @@
+import type { FastifyInstance } from 'fastify';
+import type { PrismaClient } from '@prisma/client';
+import { RunStyleSchema, SAAS_PLANS, type PlanTier } from '@clip-network/shared';
+import { requireAuth } from '../../auth.js';
+import { effectivePlan, ensureCurrentBillingPeriod, planLimitError } from '../../billing-period.js';
+import { syncCreatorDefaultCampaign } from '../campaign/service.js';
+import { linkNewCreator } from '../distribution/default-routes.js';
+import type { LogAudit, TrackConversion } from '../shared.js';
+import { estimateClipping, type ClipEstimate } from './clip-estimate.js';
+import { lookupRecording, parseRecordingLink, type RecordingInfo, type RecordingLink } from './recording-sources.js';
+import { embedFor } from './video-details.js';
+
+/**
+ * The first run: paste one replay, watch its best clip, then choose to clip the channel's next stream.
+ *
+ * A replay pasted here tags its channel (when it is new to the workspace) without watching it for new
+ * broadcasts; only this recording is clipped. "Auto-clip my next stream" switches watching on later, from
+ * that moment. A replay longer than the plan allows is clipped from a chosen part of it.
+ */
+
+type Deps = {
+  logAudit: LogAudit;
+  trackConversion: TrackConversion;
+  /** Looks a replay up on its platform; replaced in tests. */
+  lookup?: (link: RecordingLink) => Promise<RecordingInfo | null>;
+};
+
+export type Segment = { startSec: number; endSec: number };
+
+/** Shortest part worth analysing: shorter parts rarely hold a clip. */
+export const MIN_SEGMENT_SEC = 10 * 60;
+
+/** "3 h 20 min", "45 min". */
+export function formatLength(sec: number) {
+  const h = Math.floor(sec / 3600);
+  const m = Math.round((sec % 3600) / 60);
+  return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
+}
+
+/**
+ * The part of a replay the plan lets this workspace clip, or why not. With no part asked for, a replay
+ * longer than the plan allows is offered its first allowed stretch. Pure, so the rules can be tested.
+ */
+export function planForReplay(input: {
+  durationSec: number; segment: Segment | null;
+  plan: { monthlyAnalysisHours: number; maxRecordingHours: number };
+  analysisSecondsUsed: number; clipsUsed: number; clipLimit: number; alreadyCharged: boolean;
+}): { estimate: ClipEstimate; maxSegmentSec: number; segment: Segment | null; suggestedSegment: Segment | null; error: string | null } {
+  const remainingSec = Math.max(0, input.plan.monthlyAnalysisHours * 3600 - input.analysisSecondsUsed);
+  const maxSegmentSec = Math.floor(Math.min(input.plan.maxRecordingHours * 3600, input.alreadyCharged ? Infinity : remainingSec));
+  const known = input.durationSec > 0;
+  let error: string | null = null;
+  let segment: Segment | null = null;
+  if (input.segment) {
+    const startSec = Math.max(0, Math.floor(input.segment.startSec));
+    const endSec = known ? Math.min(input.durationSec, Math.ceil(input.segment.endSec)) : Math.ceil(input.segment.endSec);
+    if (endSec - startSec < MIN_SEGMENT_SEC) {
+      error = `Pick at least ${MIN_SEGMENT_SEC / 60} minutes of the replay.`;
+    } else if (endSec - startSec > maxSegmentSec + 1) {
+      error = `Pick at most ${formatLength(maxSegmentSec)}: that is what your plan has room for.`;
+    } else if (!(known && startSec === 0 && endSec >= input.durationSec)) {
+      segment = { startSec, endSec };
+    }
+  }
+  const lengthSec = segment ? segment.endSec - segment.startSec : input.durationSec;
+  const estimate = estimateClipping({
+    videoId: '', title: '', durationSec: lengthSec, alreadyCharged: input.alreadyCharged, plan: input.plan,
+    analysisSecondsUsed: input.analysisSecondsUsed, clipsUsed: input.clipsUsed, clipLimit: input.clipLimit,
+  });
+  const tooLong = known && !segment && !error && input.durationSec > maxSegmentSec;
+  const suggestedSegment = tooLong && maxSegmentSec >= MIN_SEGMENT_SEC ? { startSec: 0, endSec: maxSegmentSec } : null;
+  return { estimate, maxSegmentSec, segment, suggestedSegment, error };
+}
+
+function readSegment(raw: unknown): Segment | null | 'invalid' {
+  if (raw === undefined || raw === null) return null;
+  const value = raw as { startSec?: unknown; endSec?: unknown };
+  const startSec = Number(value.startSec);
+  const endSec = Number(value.endSec);
+  return Number.isFinite(startSec) && Number.isFinite(endSec) && startSec >= 0 && endSec > startSec ? { startSec, endSec } : 'invalid';
+}
+
+/** Stored draft moments, kept only when well formed. */
+export function parseDraftMoments(json: string | null): { startSec: number; endSec: number; transcript: string }[] {
+  if (!json) return [];
+  try {
+    const value = JSON.parse(json) as unknown;
+    return Array.isArray(value) ? value.flatMap((m) => {
+      const moment = m as { startSec?: unknown; endSec?: unknown; transcript?: unknown };
+      return typeof moment.startSec === 'number' && typeof moment.endSec === 'number' && moment.endSec > moment.startSec &&
+        typeof moment.transcript === 'string' ? [{ startSec: moment.startSec, endSec: moment.endSec, transcript: moment.transcript }] : [];
+    }).slice(0, 12) : [];
+  } catch {
+    return [];
+  }
+}
+
+const LINK_HELP = 'Paste a link to one replay, for example twitch.tv/videos/123456789, youtube.com/watch?v=… or kick.com/name/videos/….';
+
+export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient, deps: Deps) {
+  const { logAudit, trackConversion } = deps;
+  const lookup = deps.lookup ?? lookupRecording;
+  // A replay looked up for the preview is reused when it is submitted a moment later.
+  const recent = new Map<string, { at: number; info: RecordingInfo }>();
+  async function describe(link: RecordingLink) {
+    const cached = recent.get(link.videoUrl);
+    if (cached && Date.now() - cached.at < 10 * 60_000) return cached.info;
+    const info = await lookup(link);
+    if (info) {
+      recent.set(link.videoUrl, { at: Date.now(), info });
+      if (recent.size > 500) recent.delete(recent.keys().next().value!);
+    }
+    return info;
+  }
+
+  async function planContext(workspaceId: string, info: RecordingInfo, segment: Segment | null) {
+    const workspace = await ensureCurrentBillingPeriod(prisma, workspaceId);
+    if (!workspace) return null;
+    const plan = SAAS_PLANS[(workspace.planTier ?? 'FREE') as PlanTier] ?? SAAS_PLANS.FREE;
+    const charged = await prisma.channelVideo.findFirst({
+      where: { workspaceId, externalVideoId: info.externalVideoId, analysisCostJson: { not: '{}' } }, select: { id: true },
+    });
+    return planForReplay({
+      durationSec: info.durationSec, segment, plan, analysisSecondsUsed: workspace.analysisSecondsUsed,
+      clipsUsed: workspace.clipsUsedThisPeriod, clipLimit: workspace.monthlyClipLimit, alreadyCharged: Boolean(charged),
+    });
+  }
+
+  async function readLink(body: unknown) {
+    const raw = typeof (body as { url?: unknown } | null)?.url === 'string' ? (body as { url: string }).url : '';
+    const link = raw.length <= 500 ? parseRecordingLink(raw) : null;
+    if (!link) return { error: LINK_HELP, status: 400 as number } as const;
+    try {
+      const info = await describe(link);
+      if (!info) return { error: 'That replay could not be found. Check that it is public and the link is complete.', status: 400 as number } as const;
+      if (info.live) return { error: 'That broadcast is still live. Paste it again once it has ended and the replay is up.', status: 409 as number } as const;
+      return { link, info } as const;
+    } catch (error) {
+      console.warn('Replay lookup failed', link.platform, error instanceof Error ? error.message.slice(0, 300) : 'unknown');
+      return { error: 'The platform did not answer. Try again in a minute.', status: 503 as number } as const;
+    }
+  }
+
+  /** What a pasted replay is and what clipping it uses, before anything is created. */
+  app.post('/api/v1/replays/preview', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const read = await readLink(request.body);
+    if ('error' in read) return reply.status(read.status ?? 400).send({ success: false, error: read.error });
+    const planned = await planContext(ctx.workspaceId, read.info, null);
+    if (!planned) return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
+    const { info } = read;
+    return {
+      success: true,
+      data: {
+        platform: info.platform, title: info.title, durationSec: info.durationSec, thumbnailUrl: info.thumbnailUrl,
+        channel: info.channel, maxSegmentSec: planned.maxSegmentSec, suggestedSegment: planned.suggestedSegment,
+        verdict: planned.estimate.verdict, message: planned.estimate.message, clipsLeft: planned.estimate.clipsLeft,
+      },
+    };
+  });
+
+  /** Clips one pasted replay (or a part of it). Its channel is tagged but not watched for new broadcasts. */
+  app.post('/api/v1/replays', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const segmentInput = readSegment((request.body as { segment?: unknown } | null)?.segment);
+    if (segmentInput === 'invalid') return reply.status(400).send({ success: false, error: 'Pick where the part starts and ends.' });
+    // The style picked for this run (the home page's pills); the creator's defaults otherwise.
+    const styleInput = (request.body as { style?: unknown } | null)?.style;
+    const style = styleInput === undefined ? null : RunStyleSchema.safeParse(styleInput);
+    if (style && !style.success) return reply.status(400).send({ success: false, error: 'That clip style is not one we offer.' });
+    const runStyleJson = style?.success && Object.keys(style.data).length ? JSON.stringify(style.data) : null;
+    const read = await readLink(request.body);
+    if ('error' in read) return reply.status(read.status ?? 400).send({ success: false, error: read.error });
+    const { info } = read;
+    const planned = await planContext(ctx.workspaceId, info, segmentInput);
+    if (!planned) return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
+    if (planned.error) return reply.status(400).send({ success: false, error: planned.error });
+    if (planned.suggestedSegment) {
+      return reply.status(422).send({
+        success: false, errorCode: 'NEEDS_SEGMENT', data: { maxSegmentSec: planned.maxSegmentSec, suggestedSegment: planned.suggestedSegment },
+        error: `This replay is ${formatLength(info.durationSec)}. Your plan clips up to ${formatLength(planned.maxSegmentSec)} at a time: pick the part to clip.`,
+      });
+    }
+    if (['NO_CLIPS_LEFT', 'NOT_ENOUGH_HOURS', 'TOO_LONG'].includes(planned.estimate.verdict)) {
+      return reply.status(402).send({ success: false, errorCode: 'PLAN_LIMIT_REACHED', error: planned.estimate.message });
+    }
+
+    // The channel: the one already in the workspace, or a new creator that is not watched for new broadcasts.
+    let creator = await prisma.creatorAccount.findFirst({
+      where: { workspaceId: ctx.workspaceId, handle: info.channel.handle.toLowerCase() },
+      select: { id: true, displayName: true, platform: true },
+    });
+    let newCreator = false;
+    if (creator && creator.platform !== info.platform) {
+      return reply.status(409).send({ success: false, error: `Another channel named ${creator.displayName} is already in this workspace.` });
+    }
+    if (!creator) {
+      const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId }, select: { id: true, planTier: true, subscriptionStatus: true } });
+      const effective = await effectivePlan(prisma, workspace);
+      const { plan } = effective;
+      if (await prisma.creatorAccount.count({ where: { workspaceId: ctx.workspaceId } }) >= plan.maxCreators) {
+        return reply.status(402).send({
+          success: false, errorCode: 'PLAN_LIMIT_REACHED',
+          error: planLimitError(effective, `Your ${plan.name} plan allows up to ${plan.maxCreators} creators. Upgrade to clip another channel.`),
+        });
+      }
+      const created = await prisma.creatorAccount.create({
+        data: {
+          workspaceId: ctx.workspaceId, handle: info.channel.handle.toLowerCase(), displayName: info.channel.displayName,
+          platform: info.platform, channelUrl: info.channel.channelUrl, tagsJson: JSON.stringify([info.channel.handle]),
+          watchNewRecordings: false,
+        },
+      });
+      await syncCreatorDefaultCampaign(prisma, created);
+      await linkNewCreator(prisma, ctx.workspaceId, created.id);
+      creator = { id: created.id, displayName: created.displayName, platform: created.platform };
+      newCreator = true;
+      await logAudit('CREATOR_TAGGED', 'CreatorAccount', created.id, { from: 'PASTED_REPLAY' }, ctx.workspaceId, ctx.userId);
+    }
+
+    const segment = planned.segment;
+    const existing = await prisma.channelVideo.findUnique({
+      where: { creatorId_externalVideoId: { creatorId: creator.id, externalVideoId: info.externalVideoId } },
+      select: { id: true, clipJobId: true, detectionStatus: true, segmentStartSec: true, _count: { select: { clips: true } } },
+    });
+    let videoId: string;
+    if (existing && (existing.clipJobId || existing._count.clips > 0 || existing.detectionStatus === 'PROCESSING' ||
+      (existing.detectionStatus === 'DETECTED' && existing.segmentStartSec === (segment?.startSec ?? null)))) {
+      // Already clipped or on its way: show it instead of clipping it twice.
+      videoId = existing.id;
+    } else if (existing) {
+      await prisma.channelVideo.update({
+        where: { id: existing.id },
+        data: {
+          detectionStatus: 'DETECTED', nextAutomationAttemptAt: null, automationError: null, planHold: null,
+          segmentStartSec: segment?.startSec ?? null, segmentEndSec: segment?.endSec ?? null, runStyleJson,
+          ...(info.durationSec ? { durationSec: info.durationSec } : {}),
+        },
+      });
+      videoId = existing.id;
+    } else {
+      videoId = (await prisma.channelVideo.create({
+        data: {
+          workspaceId: ctx.workspaceId, creatorId: creator.id, externalVideoId: info.externalVideoId, videoUrl: info.videoUrl,
+          title: info.title, thumbnailUrl: info.thumbnailUrl, durationSec: info.durationSec,
+          publishedAt: info.publishedAt ?? new Date(), detectionSource: 'PASTED_REPLAY', detectionStatus: 'DETECTED',
+          segmentStartSec: segment?.startSec ?? null, segmentEndSec: segment?.endSec ?? null, runStyleJson,
+        },
+      })).id;
+    }
+    const earlier = await prisma.conversionEvent.count({ where: { workspaceId: ctx.workspaceId, eventName: 'REPLAY_SUBMITTED' } });
+    await trackConversion('REPLAY_SUBMITTED', ctx.workspaceId, {
+      videoId, platform: info.platform, durationSec: info.durationSec, segment: Boolean(segment), firstRun: earlier === 0,
+    });
+    await logAudit('REPLAY_SUBMITTED', 'ChannelVideo', videoId, { segment }, ctx.workspaceId, ctx.userId);
+    return reply.status(202).send({ success: true, data: { videoId, creatorId: creator.id, newCreator, platform: info.platform } });
+  });
+
+  /** Where a pasted replay is: analysis progress, its clips (strongest first) and whether its channel is watched. */
+  app.get('/api/v1/replays/:videoId', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { videoId } = request.params as { videoId: string };
+    const video = await prisma.channelVideo.findFirst({
+      where: { id: videoId, workspaceId: ctx.workspaceId },
+      include: {
+        creator: { select: { id: true, displayName: true, platform: true, channelUrl: true, avatarUrl: true, watchNewRecordings: true } },
+        clips: {
+          where: { executionStatus: { not: 'CANCELLED' } },
+          select: {
+            id: true, title: true, durationSec: true, executionStatus: true, approvalStatus: true, createdAt: true, errorMessage: true,
+            startSec: true, endSec: true, transcript: true,
+          },
+        },
+        highlights: { select: { clipId: true, totalScore: true } },
+      },
+    });
+    if (!video) return reply.status(404).send({ success: false, error: 'That replay no longer exists.' });
+    const score = new Map(video.highlights.flatMap((h) => (h.clipId ? [[h.clipId, h.totalScore] as const] : [])));
+    // Strongest first; clips without a score keep the order they were made in (also strongest first).
+    const clips = video.clips
+      .map((clip) => ({ ...clip, score: score.get(clip.id) ?? null }))
+      .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.createdAt.getTime() - b.createdAt.getTime())
+      .map(({ createdAt: _createdAt, transcript, ...clip }) => ({ ...clip, excerpt: transcript.slice(0, 280) }));
+    const ready = clips.find((clip) => clip.executionStatus === 'COMPLETED') ?? null;
+    return {
+      success: true,
+      data: {
+        video: {
+          id: video.id, title: video.title, thumbnailUrl: video.thumbnailUrl, videoUrl: video.videoUrl, durationSec: video.durationSec,
+          detectionStatus: video.detectionStatus, analysisProgress: video.analysisProgress, automationError: video.automationError,
+          planHold: video.planHold, detectedAt: video.detectedAt, firstClipReadyAt: video.firstClipReadyAt,
+          segment: video.segmentStartSec != null && video.segmentEndSec != null ? { startSec: video.segmentStartSec, endSec: video.segmentEndSec } : null,
+        },
+        creator: video.creator,
+        clips,
+        firstReadyClipId: ready?.id ?? null,
+        // Where the original can be played in the page (YouTube and Twitch embeds), for "play the original moment".
+        embed: embedFor(video.creator.platform, video.externalVideoId),
+        // Moments picked from captions before the full analysis, until the clips themselves exist.
+        draftMoments: clips.length ? [] : parseDraftMoments(video.draftMomentsJson),
+      },
+    };
+  });
+
+  /** "Auto-clip my next stream": watch the creator's channel and clip broadcasts published from now on. */
+  app.post('/api/v1/creators/:creatorId/watch', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { creatorId } = request.params as { creatorId: string };
+    const enabled = (request.body as { enabled?: unknown } | null)?.enabled !== false;
+    const creator = await prisma.creatorAccount.findFirst({
+      where: { id: creatorId, workspaceId: ctx.workspaceId },
+      select: { id: true, watchNewRecordings: true, discoveryCursor: true },
+    });
+    if (!creator) return reply.status(404).send({ success: false, error: 'That creator no longer exists.' });
+    if (enabled && creator.watchNewRecordings) return { success: true, data: { id: creator.id, watchNewRecordings: true } };
+    // No listing cursor from the pasted replay: it may be years old, and listing everything after it
+    // queued the channel's whole back catalogue. Without a cursor, the first scan after this only marks
+    // where the channel stands (channel-monitor.ts) and broadcasts after it are clipped.
+    await prisma.creatorAccount.update({
+      where: { id: creator.id },
+      data: enabled
+        ? { watchNewRecordings: true, autoMonitorEnabled: true, watchStartedAt: new Date() }
+        : { watchNewRecordings: false },
+    });
+    if (enabled) await trackConversion('MONITORING_ENABLED', ctx.workspaceId, { creatorId });
+    await logAudit(enabled ? 'CREATOR_WATCH_ENABLED' : 'CREATOR_WATCH_DISABLED', 'CreatorAccount', creator.id, {}, ctx.workspaceId, ctx.userId);
+    return { success: true, data: { id: creator.id, watchNewRecordings: enabled } };
+  });
+
+  /** A clip was downloaded (people often post by hand), or its preview played: counted for activation. */
+  app.post('/api/v1/clips/:clipId/events', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const kind = (request.body as { kind?: unknown } | null)?.kind;
+    const eventName = kind === 'DOWNLOADED' ? 'CLIP_DOWNLOADED' : kind === 'PLAYED' ? 'CLIP_PREVIEW_PLAYED' : null;
+    if (!eventName) return reply.status(400).send({ success: false, error: 'Unknown clip event.' });
+    const clip = await prisma.clipJob.findFirst({
+      where: { id: clipId, workspaceId: ctx.workspaceId }, select: { id: true, sourceVideoId: true, executionStatus: true },
+    });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    if (clip.executionStatus !== 'COMPLETED') return reply.status(409).send({ success: false, error: 'This clip is not ready yet.' });
+    // A preview play counts once per clip; every download counts.
+    if (eventName === 'CLIP_PREVIEW_PLAYED') {
+      const seen = await prisma.conversionEvent.findFirst({
+        where: { workspaceId: ctx.workspaceId, eventName, metadataJson: { contains: `"clipId":"${clip.id}"` } }, select: { id: true },
+      });
+      if (seen) return { success: true, data: { recorded: false } };
+    }
+    await trackConversion(eventName, ctx.workspaceId, { clipId: clip.id, sourceVideoId: clip.sourceVideoId, userId: ctx.userId });
+    return { success: true, data: { recorded: true } };
+  });
+
+  /** The clip whose posts have the most views, with the views each platform reported. */
+  app.get('/api/v1/workspace/top-clip', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const posts = await prisma.publishPost.findMany({
+      where: { workspaceId: ctx.workspaceId, status: 'PUBLISHED_LIVE' },
+      select: { platform: true, clipJobId: true, metricSnapshots: { orderBy: { capturedAt: 'desc' }, take: 1, select: { views: true, likes: true } } },
+      take: 2000,
+    });
+    const totals = new Map<string, { views: number; likes: number; byPlatform: Record<string, number> }>();
+    for (const post of posts) {
+      const snap = post.metricSnapshots[0];
+      if (!snap) continue;
+      const row = totals.get(post.clipJobId) ?? { views: 0, likes: 0, byPlatform: {} };
+      row.views += snap.views;
+      row.likes += snap.likes;
+      row.byPlatform[post.platform] = (row.byPlatform[post.platform] ?? 0) + snap.views;
+      totals.set(post.clipJobId, row);
+    }
+    const best = [...totals.entries()].sort(([, a], [, b]) => b.views - a.views)[0];
+    if (!best || best[1].views <= 0) return { success: true, data: null };
+    const clip = await prisma.clipJob.findFirst({
+      where: { id: best[0], workspaceId: ctx.workspaceId },
+      select: { id: true, title: true, durationSec: true, creatorId: true, creator: { select: { displayName: true } } },
+    });
+    if (!clip) return { success: true, data: null };
+    const { creator, ...rest } = clip;
+    return { success: true, data: { ...rest, creatorName: creator?.displayName ?? null, ...best[1] } };
+  });
+
+  /** Use a clip's look (style, layout, captions, sound effects) for its creator's next clips. */
+  app.post('/api/v1/clips/:clipId/reuse-style', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const clip = await prisma.clipJob.findFirst({
+      where: { id: clipId, workspaceId: ctx.workspaceId },
+      select: { id: true, creatorId: true, layout: true, captionStyle: true, editingStyleId: true, enableSfx: true, creator: { select: { displayName: true } } },
+    });
+    if (!clip?.creatorId) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    // A built-in style has no row; a workspace style must still belong to this workspace.
+    let styleId: string | null = null;
+    if (clip.editingStyleId) {
+      const row = await prisma.editingStyle.findUnique({ where: { id: clip.editingStyleId }, select: { workspaceId: true } });
+      if (!row || row.workspaceId === ctx.workspaceId) styleId = clip.editingStyleId;
+    }
+    await prisma.creatorAccount.update({
+      where: { id: clip.creatorId },
+      data: {
+        defaultLayout: clip.layout, defaultCaptionStyle: clip.captionStyle, enableSfx: clip.enableSfx,
+        ...(styleId ? { editingStyleId: styleId } : {}),
+      },
+    });
+    await logAudit('CREATOR_STYLE_FROM_CLIP', 'CreatorAccount', clip.creatorId, { clipId }, ctx.workspaceId, ctx.userId);
+    return { success: true, data: { creatorId: clip.creatorId, creatorName: clip.creator?.displayName ?? null } };
+  });
+}

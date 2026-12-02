@@ -56,9 +56,28 @@ export const CaptionStyleIdSchema = z.enum([
 ]);
 export type CaptionStyleId = z.infer<typeof CaptionStyleIdSchema>;
 
-/** PIP_FACECAM puts the facecam in a corner box over the full scene; TWO_SPEAKER_SPLIT stacks two faces. */
+/** PIP_FACECAM shows the whole scene with the facecam in a box above it; TWO_SPEAKER_SPLIT stacks two faces. */
 export const LayoutModeSchema = z.enum(['SPLIT_FACECAM_BOTTOM', 'CENTER_CROP_9_16', 'PIP_FACECAM', 'TWO_SPEAKER_SPLIT']);
 export type LayoutMode = z.infer<typeof LayoutModeSchema>;
+
+/** The style picked for one run (the home page's style pills); anything left out uses the creator's default. */
+export const RunStyleSchema = z.object({
+  layout: LayoutModeSchema.optional(),
+  captionStyle: CaptionStyleIdSchema.optional(),
+  enableSfx: z.boolean().optional(),
+}).strict();
+export type RunStyle = z.infer<typeof RunStyleSchema>;
+
+/** A stored run style, or {} when there is none or it no longer parses. */
+export function parseRunStyle(json: string | null | undefined): RunStyle {
+  if (!json) return {};
+  try {
+    const parsed = RunStyleSchema.safeParse(JSON.parse(json));
+    return parsed.success ? parsed.data : {};
+  } catch {
+    return {};
+  }
+}
 
 export const SfxPresetIdSchema = z.enum(['WHOOSH', 'POP', 'RISER', 'BOOM', 'CHIME', 'GLITCH']);
 export type SfxPresetId = z.infer<typeof SfxPresetIdSchema>;

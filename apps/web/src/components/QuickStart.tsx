@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Link2, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { upgradeHref } from '@/lib/upgrade';
 import { CreatorSetupPanel, type SetupCreator } from '@/components/CreatorSetupPanel';
 
 type Platform = 'TWITCH' | 'YOUTUBE' | 'KICK';
@@ -61,11 +63,13 @@ const HINTS: Record<ParsedLink['kind'], string> = {
  * broadcast queued for clips. Their clips then post to every account their posting rules name.
  */
 export function QuickStart({ onAdded }: { onAdded?: () => void }) {
-  const { token, notify } = useAuth();
+  const { token, notify, workspace, user } = useAuth();
   const router = useRouter();
   const [link, setLink] = useState('');
-  // A channel pasted on the home page before signing up waits here, ready to start.
+  // A channel pasted on the home page before signing up waits here, ready to start. Until the first run is
+  // done it is left for the onboarding page, where the dashboard is about to send the person.
   useEffect(() => {
+    if (!user?.onboardingCompleted) return;
     try {
       const pending = window.sessionStorage.getItem('cn.pendingChannel');
       if (pending) {
@@ -73,8 +77,10 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
         window.sessionStorage.removeItem('cn.pendingChannel');
       }
     } catch { /* storage blocked: the box stays empty */ }
-  }, []);
+  }, [user?.onboardingCompleted]);
   const [hint, setHint] = useState('');
+  // The creator limit refused the channel: the hint gets an upgrade link.
+  const [overLimit, setOverLimit] = useState(false);
   const [busy, setBusy] = useState(false);
   // The creator just added: its newest broadcast is scanned while its clip settings are chosen below.
   const [added, setAdded] = useState<SetupCreator | null>(null);
@@ -83,8 +89,11 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
     event.preventDefault();
     if (!token || busy || !link.trim()) return;
     const parsed = parseChannelLink(link);
+    // A single replay is clipped on its own page: paste, pick a part if needed, watch its best clip.
+    if (parsed.kind === 'recording') { router.push(`/replays/new?url=${encodeURIComponent(link.trim())}`); return; }
     if (parsed.kind !== 'channel') { setHint(HINTS[parsed.kind]); return; }
     setHint('');
+    setOverLimit(false);
     setBusy(true);
     try {
       const created = await apiRequest<SetupCreator>('/api/v1/creators', {
@@ -97,6 +106,7 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
         return;
       }
       if (!created.ok || !created.json.data) {
+        setOverLimit(created.status === 402);
         throw new Error(typeof created.json.error === 'string' ? created.json.error : 'Could not add this channel. Check the link and try again.');
       }
       // Look at the channel now instead of waiting for the next scheduled check.
@@ -121,13 +131,13 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
       <h2 id="quick-start-title" className="flex items-center gap-2 font-display text-base font-semibold">
         Clip a creator
       </h2>
-      <p className="mt-1 text-xs text-muted-foreground">Paste a channel link. Its newest broadcast is clipped right away, and every new broadcast after it, automatically.</p>
+      <p className="mt-1 text-xs text-muted-foreground">Paste a channel link to clip its newest broadcast and every new one after it, or paste one replay link to clip just that recording.</p>
       <form onSubmit={(e) => void start(e)} className="mt-3 flex flex-col gap-2 sm:flex-row">
         <label htmlFor="quick-start-link" className="sr-only">Channel link</label>
         <div className="relative flex-1">
           <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input id="quick-start-link" value={link} onChange={(e) => { setLink(e.target.value); setHint(''); }}
-            placeholder="twitch.tv/name, youtube.com/@name or kick.com/name" autoComplete="off" spellCheck={false}
+            placeholder="A channel (twitch.tv/name) or one replay (twitch.tv/videos/…)" autoComplete="off" spellCheck={false}
             aria-describedby={hint ? 'quick-start-hint' : undefined}
             className="h-11 w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary" />
         </div>
@@ -135,7 +145,12 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
           {busy ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> Adding…</> : 'Start clipping'}
         </Button>
       </form>
-      {hint && <p id="quick-start-hint" role="alert" className="mt-2 text-xs text-muted-foreground">{hint}</p>}
+      {hint && (
+        <p id="quick-start-hint" role="alert" className="mt-2 text-xs text-muted-foreground">
+          {hint}
+          {overLimit && <> <Link href={upgradeHref(workspace?.planTier)} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade</Link></>}
+        </p>
+      )}
       {added && <CreatorSetupPanel key={added.id} creator={added} onDone={() => { setAdded(null); router.push('/livestreams'); }} />}
     </section>
   );

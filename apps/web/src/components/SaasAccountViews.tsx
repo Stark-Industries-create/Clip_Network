@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   CreditCard,
@@ -18,6 +18,7 @@ import {
   type SupportTicketItem,
 } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { parsePlanParam } from '@/lib/upgrade';
 import { loadPaddle, openPaddleCheckout, type PaddleClient } from '@/lib/paddle';
 
 interface BillingViewProps {
@@ -111,13 +112,6 @@ export function BillingView({
         setBusy(false);
         return;
       }
-      if (res.json.errorCode === 'EMAIL_NOT_VERIFIED') {
-        onError(typeof res.json.error === 'string'
-          ? res.json.error
-          : 'Verify your email address before upgrading.');
-        setBusy(false);
-        return;
-      }
       onError(typeof res.json.error === 'string' && res.ok === false
         ? res.json.error
         : 'Plan changes are not available yet. Contact support and we will help you upgrade.');
@@ -127,17 +121,22 @@ export function BillingView({
     setBusy(false);
   }
 
-  // The pricing page sends people here with ?upgrade=PLAN: start that checkout once.
+  // Pricing buttons and upgrade links send people here with ?checkout=pro (older links: ?upgrade=PRO):
+  // that checkout opens once, as soon as the plans are known.
+  const checkoutStarted = useRef(false);
   useEffect(() => {
+    if (checkoutStarted.current || !plans.length) return;
     const url = new URL(window.location.href);
-    const wanted = url.searchParams.get('upgrade');
-    if (!wanted) return;
+    const wanted = parsePlanParam(url.searchParams.get('checkout') ?? url.searchParams.get('upgrade'));
+    if (!url.searchParams.has('checkout') && !url.searchParams.has('upgrade')) return;
+    checkoutStarted.current = true;
+    url.searchParams.delete('checkout');
     url.searchParams.delete('upgrade');
     window.history.replaceState(null, '', url);
-    if (plans.some((plan) => plan.id === wanted) && wanted !== workspace.planTier) void initiateCheckout(wanted as PlanDef['id']);
-    // Only on mount.
+    if (wanted && plans.some((plan) => plan.id === wanted) && wanted !== workspace.planTier) void initiateCheckout(wanted);
+    // Runs when the plans arrive; the ref keeps it to one checkout.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [plans.length]);
 
   async function openBillingPortal() {
     setBusy(true);

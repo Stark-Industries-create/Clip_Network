@@ -35,7 +35,7 @@ import { getHighlightLlmConfig } from '../../integrations/llm-highlights.js';
 import {
   createClipVersion, listClipVersions, recordReview, REVIEWER_REJECTED_MESSAGE, VersionConflictError,
 } from './clip-versions.js';
-import { ensureRoutePosts } from '../distribution/publish-clip.js';
+import { ensureRoutePosts, TIKTOK_INBOX_NEXT_STEP } from '../distribution/publish-clip.js';
 import {
   buildSourceBundlePrefix,
   buildTenantClipObjectKey,
@@ -762,7 +762,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
   async function decideClip(
     ctx: AuthContext, clipId: string, decision: 'APPROVED' | 'REJECTED' | 'CHANGES_REQUESTED', notes: string | undefined,
     scheduledFor?: Date,
-  ): Promise<{ ok: true; clip: ClipJob; publishedPosts: unknown[] } | { ok: false; status: number; error: string }> {
+  ): Promise<{ ok: true; clip: ClipJob; publishedPosts: unknown[]; tiktokInboxPosts: unknown[] } | { ok: false; status: number; error: string }> {
     const clip = await prisma.clipJob.findFirst({ where: { id: clipId, workspaceId: ctx.workspaceId } });
     if (!clip) return { ok: false, status: 404, error: 'That clip no longer exists.' };
     if (clip.archivedAt) return { ok: false, status: 409, error: ARCHIVED_MESSAGE };
@@ -797,6 +797,9 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const updatedClip = await prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
 
     const publishedPosts = [];
+    // TikTok posts an unaudited app cannot post directly: approved, but nothing is live until a person sends
+    // them to the TikTok inbox (Calendar) and finishes the post in the TikTok app.
+    const tiktokInboxPosts = [];
     if (decision === 'APPROVED') {
       // Routes added after the clip was made still receive it once it is approved.
       await ensureRoutePosts(prisma, ctx.workspaceId, { clipIds: [clip.id] });
@@ -817,7 +820,12 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       });
       for (const post of pending) {
         const pub = await executePublishPost(post.id, ctx.workspaceId, ctx.userId);
-        if (pub) publishedPosts.push(pub);
+        if (!pub) continue;
+        if (pub.platform === 'TIKTOK' && pub.status === 'AWAITING_APPROVAL') {
+          tiktokInboxPosts.push(await prisma.publishPost.update({ where: { id: pub.id }, data: { errorMessage: TIKTOK_INBOX_NEXT_STEP } }));
+        } else {
+          publishedPosts.push(pub);
+        }
       }
     } else if (decision === 'REJECTED') {
       await prisma.publishPost.updateMany({
@@ -825,7 +833,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         data: { status: 'BLOCKED', errorMessage: REVIEWER_REJECTED_MESSAGE },
       });
     }
-    return { ok: true, clip: updatedClip, publishedPosts };
+    return { ok: true, clip: updatedClip, publishedPosts, tiktokInboxPosts };
   }
 
   app.post('/api/v1/clips/:clipId/decision', async (request, reply) => {
@@ -847,7 +855,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     }
     const result = await decideClip(ctx, clipId, parsed.data.decision, parsed.data.notes, scheduledFor);
     if (!result.ok) return reply.status(result.status).send({ success: false, error: result.error });
-    return { success: true, data: { clip: result.clip, publishedPosts: result.publishedPosts } };
+    return { success: true, data: { clip: result.clip, publishedPosts: result.publishedPosts, tiktokInboxPosts: result.tiktokInboxPosts } };
   });
 
   app.post('/api/v1/clips/bulk', async (request, reply) => {
@@ -1046,11 +1054,15 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (!clip.outputMp4Path || clip.executionStatus !== 'COMPLETED') {
       return { success: true, data: { storageMode: 'S3_LIVE', objectKey, signedUrl: null } };
     }
+    // ?download=1 signs a link that saves the file (named after the clip) instead of playing it.
+    const download = (request.query as { download?: string }).download === '1';
+    const fileName = `${clip.title.replace(/[^A-Za-z0-9 -]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'clip'}.mp4`;
     const signedUrl = createPresignedS3Url({
       config: s3,
       method: 'GET',
       objectKey: clip.outputMp4Path,
       expiresSec: 900,
+      ...(download ? { query: { 'response-content-disposition': `attachment; filename="${fileName}"` } } : {}),
     });
     return {
       success: true,

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { CalendarClock, Check, Download, LayoutGrid, List, Loader2, Pencil, Play, Send } from 'lucide-react';
 import { Thumbnail } from '@/components/ui/profile-photo';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { approvalToast } from '@/lib/approval-toast';
 import { apiRequest, type ClipJob } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { aspectOf, isLandscapeFormat } from '@/lib/formats';
@@ -55,13 +56,12 @@ export function RecordingClipGrid({ clips, onChanged }: { clips: ClipJob[]; onCh
   async function approve(clip: ClipJob) {
     if (!token || busy) return;
     setBusy(`ok:${clip.id}`);
-    const res = await apiRequest<{ publishedPosts: unknown[] }>(`/api/v1/clips/${clip.id}/decision`, {
+    const res = await apiRequest<{ publishedPosts: unknown[]; tiktokInboxPosts?: unknown[] }>(`/api/v1/clips/${clip.id}/decision`, {
       method: 'POST', token, body: { decision: 'APPROVED' },
     });
     setBusy(null);
     if (res.ok) {
-      const posts = res.json.data?.publishedPosts?.length ?? 0;
-      notify(posts ? `Approved. Posting to ${posts} ${posts === 1 ? 'account' : 'accounts'}.` : 'Approved. Add a posting rule to send it to your accounts.', 'success');
+      notify(approvalToast(res.json.data?.publishedPosts?.length ?? 0, res.json.data?.tiktokInboxPosts?.length ?? 0), 'success');
       await onChanged?.();
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not approve this clip. Try again.', 'error');

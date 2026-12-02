@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { PrismaClient } from '@prisma/client';
 import { buildServer } from '../server.js';
 import { directAuthUrl, encodeDirectCredential } from '../integrations/direct-social.js';
-import { publishClipPost } from '../engines/distribution/publish-clip.js';
+import { publishClipPost, TIKTOK_INBOX_NEXT_STEP } from '../engines/distribution/publish-clip.js';
 
 const DB_PATH = join(process.cwd(), 'data', 'test-tiktok-direct.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
@@ -32,6 +32,7 @@ describe('TikTok Direct Post', () => {
   let app: ReturnType<typeof buildServer>;
   let workspaceId: string;
   let creatorId: string;
+  let owner: Record<string, string>;
   const config = { clientId: 'ck', clientSecret: 'cs', redirectUri: 'https://app.test/social-accounts' };
 
   async function post(visibility: string) {
@@ -73,6 +74,7 @@ describe('TikTok Direct Post', () => {
       name: 'Tok Owner', email: 'owner@tok.test', password: 'Password123', workspaceName: 'Tok Studio', termsAccepted: true,
     } });
     workspaceId = reg.json().data.workspace.id;
+    owner = { authorization: `Bearer ${reg.json().data.token}` };
     creatorId = (await prisma.creatorAccount.create({ data: {
       workspaceId, handle: 'tok', displayName: 'Tok', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/tok',
     } })).id;
@@ -100,6 +102,21 @@ describe('TikTok Direct Post', () => {
     expect(await prisma.publishPost.findUniqueOrThrow({ where: { id: row.id } }))
       .toMatchObject({ status: 'SUBMITTED', errorMessage: 'Open your TikTok inbox to finish publishing.' });
     expect(new URL(directAuthUrl('tiktok', config as never, 'state', 'verifier')).searchParams.get('scope')).not.toContain('video.publish');
+  });
+
+  it('does not count an approved TikTok post as posting while it waits for the inbox handoff', async () => {
+    const tiktok = fakeTikTok(['PUBLIC_TO_EVERYONE']);
+    vi.stubGlobal('fetch', tiktok.fetcher);
+    const row = await post('public');
+    await prisma.clipJob.update({ where: { id: row.clipJobId }, data: { approvalStatus: 'AWAITING_APPROVAL' } });
+    const res = await app.inject({ method: 'POST', url: `/api/v1/clips/${row.clipJobId}/decision`, headers: owner, payload: { decision: 'APPROVED' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data.publishedPosts).toHaveLength(0);
+    expect(res.json().data.tiktokInboxPosts).toHaveLength(1);
+    expect(tiktok.calls).toHaveLength(0);
+    expect(await prisma.publishPost.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({
+      status: 'AWAITING_APPROVAL', errorMessage: TIKTOK_INBOX_NEXT_STEP,
+    });
   });
 
   it('posts directly with an audience the creator allows once TikTok approved the app', async () => {

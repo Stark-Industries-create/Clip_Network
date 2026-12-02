@@ -21,6 +21,9 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message.replace(/\s+/g, ' ').slice(0, 300) : 'UnknownError';
 }
 
+/** Shown on a TikTok post that was approved but is not live: an unaudited app can only hand it to the TikTok inbox. */
+export const TIKTOK_INBOX_NEXT_STEP = 'Approved, not posted yet: send it to your TikTok inbox from Calendar, then finish the post in the TikTok app.';
+
 export async function autoPublishAllowed(prisma: Pick<PrismaClient, 'workspace'>, workspaceId: string) {
   if (process.env['AUTO_PUBLISH_DISABLED'] === 'true') return false;
   const workspace = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { autoPublishEnabled: true } });

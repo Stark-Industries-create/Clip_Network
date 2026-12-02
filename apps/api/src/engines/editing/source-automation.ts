@@ -1,5 +1,6 @@
 import { autoApproveClips, logSafeError } from '../distribution/pipeline.js';
 import { createHash } from 'node:crypto';
+import { basename } from 'node:path';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { buildWordSyncedAss, SENTENCE_END, type TimedSpeechCue } from '@clip-network/clip-engine';
 
@@ -11,18 +12,18 @@ const WORD = /[\p{L}\p{M}\p{N}]+/gu;
  */
 const PAYOFF = /\b(because|finally|turns out|instead|realized|won|discovered|solved)\b|क्योंकि|किनभने|किनकि|आखिरकार|अन्ततः|अन्त्यमा|एहसास|थाहा पायो/i;
 import {
-  AUTO_CLIP_LENGTHS, clipLengthsFor, DEFAULT_SCORE_WEIGHTS, durationFitScore, evaluateClipCompliance, HIGHLIGHT_CATEGORIES, SAAS_PLANS,
+  AUTO_CLIP_LENGTHS, clipLengthsFor, DEFAULT_SCORE_WEIGHTS, durationFitScore, evaluateClipCompliance, HIGHLIGHT_CATEGORIES, parseRunStyle, SAAS_PLANS,
   weightedScore, type CaptionStyleId, type ClipLengths, type PlanTier, type ScoreDimension, type ScoreWeights,
 } from '@clip-network/shared';
 import { ensureCurrentBillingPeriod } from '../../billing-period.js';
 import { isCreatorPlatformUrl } from '../../integrations/source-connector.js';
 import { buildSourceBundlePrefix, createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
-import type { AnalysisOutcome, AnalysisRequest } from './recording-analysis.js';
+import type { AnalysisOutcome, AnalysisRequest, DraftMoment } from './recording-analysis.js';
 import { dropNearDuplicates, extendForContext, usableModelTitle, withFlow } from './clip-context.js';
 import { autoPublishAllowed, publishClipPost } from '../distribution/publish-clip.js';
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { withoutMadeOverlaps } from './first-pass.js';
-import { MAX_RENDER_ATTEMPTS, MAX_SOURCE_BYTES, RENDER_LEASE_MS, renderStoredClip } from './render-clip.js';
+import { clipCaptionCacheKey, clipSpeechCues, finalCaptionModel, MAX_RENDER_ATTEMPTS, MAX_SOURCE_BYTES, RENDER_LEASE_MS, renderStoredClip, seedClipCaptions } from './render-clip.js';
 
 interface SourceTranscript {
   durationSec: number;
@@ -40,10 +41,22 @@ interface SourceTranscript {
   highlights?: SelectedHighlight[];
   /** Silences measured on the audio, so clip edges land in real pauses (padToPauses). */
   pauses?: AudioPause[];
+  /** Only this part of the recording was analysed (a pasted replay longer than the plan allows). */
+  segment?: { startSec: number; endSec: number };
+}
+
+/**
+ * How many clips a recording gets: about one per 10 minutes analysed. For a part of a recording that is the
+ * part's length, not the whole recording's (a 20-minute part of a 5-hour broadcast once got 23 clips and used a
+ * Free plan's month of clips).
+ */
+export function clipBudget(manifest: Pick<SourceTranscript, 'durationSec' | 'segment'>) {
+  const analysedSec = manifest.segment ? manifest.segment.endSec - manifest.segment.startSec : manifest.durationSec;
+  return Math.max(1, Math.ceil(analysedSec / 600));
 }
 
 function parseTranscript(raw: unknown): SourceTranscript {
-  const { durationSec, cues, highlight, chunkSeconds, beats, peaks, scenes, mediaUrl, highlights, pauses } = (raw ?? {}) as Partial<SourceTranscript>;
+  const { durationSec, cues, highlight, chunkSeconds, beats, peaks, scenes, mediaUrl, highlights, pauses, segment } = (raw ?? {}) as Partial<SourceTranscript>;
   if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec <= 0 ||
     !Array.isArray(cues) || cues.length > 100000) {
     throw new Error('Invalid source transcript');
@@ -89,6 +102,8 @@ function parseTranscript(raw: unknown): SourceTranscript {
     durationSec, cues, ...(beats ? { beats } : {}), ...(peaks ? { peaks } : {}), ...(scenes ? { scenes } : {}),
     ...(chunkSeconds ? { chunkSeconds } : {}), ...(highlight ? { highlight } : {}),
     ...(mediaUrl ? { mediaUrl } : {}), ...(highlights ? { highlights } : {}), ...(pauses ? { pauses } : {}),
+    ...(segment && Number.isFinite(segment.startSec) && Number.isFinite(segment.endSec) && segment.endSec > segment.startSec &&
+      segment.startSec >= 0 && segment.endSec <= durationSec + 1 ? { segment: { startSec: segment.startSec, endSec: segment.endSec } } : {}),
   };
 }
 
@@ -201,6 +216,9 @@ export interface SelectedHighlight {
   reasons?: HighlightReasons;
   /** The last flow check (withFlow), so checking again replaces it instead of stacking. */
   flow?: { score: number; penalty: number; model?: number };
+  /** Precise speech around a refined moment, in recording seconds with word times, and the whisper model that heard it. */
+  speech?: TimedSpeechCue[];
+  speechModel?: string;
 }
 
 export interface HighlightReasons {
@@ -347,7 +365,7 @@ function wordsOf(text: string) {
  * ceiling, never a quota: weak, overlapping and repeated moments are dropped.
  */
 export function selectHighlights(manifest: SourceTranscript, score: (text: string) => number,
-  limit = Math.ceil(manifest.durationSec / 600), lengths: ClipLengths = AUTO_CLIP_LENGTHS): SelectedHighlight[] {
+  limit = clipBudget(manifest), lengths: ClipLengths = AUTO_CLIP_LENGTHS): SelectedHighlight[] {
   const peaks = manifest.peaks ?? [];
   const label = (candidate: NonNullable<ReturnType<typeof selectHighlight>>): SelectedHighlight => ({
     ...candidate, contentType: classifySegment(manifest.cues, candidate.startSec, candidate.endSec, peaks),
@@ -576,7 +594,12 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       };
       const outcome = await sharedAnalysis(prisma, storage, analyzer, {
         platform: creator.platform, externalVideoId: source.externalVideoId, spokenLanguage: creator.spokenLanguage, firstPass: !earlierClips.length && !paidBefore,
-        videoUrl: source.videoUrl, title: source.title, maxRecordingSec, onProgress,
+        videoUrl: source.videoUrl, title: source.title, maxRecordingSec, onProgress, segment: sourceSegment(source),
+        // The first moments, from captions, shown on the recording page while the full analysis runs.
+        onDraftMoments: (moments) => {
+          void prisma.channelVideo.updateMany({ where: current, data: { draftMomentsJson: JSON.stringify(moments.slice(0, 12)) } })
+            .catch(() => undefined);
+        },
       });
       if (outcome.status === 'BUSY') {
         await release({ nextAutomationAttemptAt: new Date(Date.now() + 2 * 60_000), automationError: 'Analysis in progress. We\'ll check again shortly.' });
@@ -600,7 +623,9 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       // Every workspace is charged the recorded time it uses, even when the analysis was shared, but
       // only once per recording: a retry after a rule change reuses the analysis it already paid for.
       const alreadyCharged = source.analysisCostJson !== '{}';
-      const chargeSec = outcome.manifest.durationSec;
+      // A pasted replay with a chosen part is charged that part's length, not the whole recording's.
+      const chosenPart = sourceSegment(source);
+      const chargeSec = chosenPart ? Math.min(outcome.manifest.durationSec, chosenPart.endSec - chosenPart.startSec) : outcome.manifest.durationSec;
       const limitSec = plan.monthlyAnalysisHours * 3600;
       // One transaction: the cost is recorded only while this worker still holds the analysis lease, and
       // the hours are charged only if they still fit (another recording may have used them meanwhile).
@@ -704,6 +729,18 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       update: { objectKey: manifestKey, cueCount: manifest.cues.length, durationSec: manifest.durationSec },
     });
     const rankedBy = extra.cost?.rankedBy === 'LLM' ? 'LLM' : 'RULES';
+    // Refined moments carry the words whisper already timed precisely. Storing them where the render looks for the
+    // clip's captions saves transcribing each clip again (14-27 s a clip), when the render would use the same model.
+    const captionModel = finalCaptionModel();
+    if (sectionUrl && captionModel) {
+      await Promise.all(highlights.map((highlight) => {
+        if (!highlight.speech?.length || highlight.speechModel !== basename(captionModel)) return null;
+        const cues = clipSpeechCues(highlight.speech, highlight.startSec, highlight.endSec);
+        return cues.length
+          ? seedClipCaptions(storage, clipCaptionCacheKey(sectionUrl, highlight.startSec, highlight.endSec, captionModel, creator.spokenLanguage), cues)
+          : null;
+      }));
+    }
     try {
       await prisma.$transaction(async (tx) => {
         const linked = await tx.channelVideo.updateMany({
@@ -712,15 +749,27 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         if (!linked.count) return;
         let firstClipId: string | null = null;
         const usedTitles = new Map<string, number>();
+        // The style picked for this run on the home page wins over the creator's defaults.
+        const runStyle = parseRunStyle(source.runStyleJson);
+        const enableSfx = runStyle.enableSfx ?? creator.enableSfx;
         // Campaigns that name target platforms keep the clips off the others.
         const campaignPlatforms = await allowedPlatforms(tx, workspaceId, creator.id);
         // Clip IDs are stable per moment. A moment listed twice, or a clip an earlier run of this recording
         // already made, is linked instead of created again: a duplicate insert would fail the whole
         // transaction (P2002) and retry the recording forever.
+        // Strongest moment first, by the same score the person sees on the clip: it is created, charged and rendered
+        // first, so the first clip ready is the best one. (The selection rank is a different number: on a real
+        // recording, ordering by it rendered a 93 first while 99-100 clips waited.)
+        const strength = new Map(highlights.map((highlight) =>
+          [highlight, scoreHighlight(highlight, evaluate(highlight.transcript), requiredTopics.length, choice).total] as const));
+        highlights.sort((a, b) => strength.get(b)! - strength.get(a)! || b.rank - a.rank);
+        const createdBase = Date.now();
         const stableIds = highlights.map((highlight) => stableClipId(source.id, highlight.startSec, highlight.endSec));
         const existing = await tx.clipJob.findMany({ where: { id: { in: stableIds } }, select: { id: true, sourceVideoId: true } });
         const madeIds = new Set(existing.map((clip) => clip.id));
         for (const clip of existing) if (clip.sourceVideoId === source.id) firstClipId ??= clip.id;
+        // How many moments were left without a clip when the monthly clip limit ran out (0: it did not run out).
+        let heldMoments = 0;
         for (const [index, highlight] of highlights.entries()) {
           const clipId = stableIds[index]!;
           if (madeIds.has(clipId)) continue;
@@ -731,10 +780,10 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           // Section downloads start a second early so the first frame is never cut short.
           const offset = sectionUrl ? Math.max(0, Math.floor(highlight.startSec) - 1) : chunk * (manifest.chunkSeconds ?? 0);
           const compliance = evaluate(highlight.transcript);
-          const captionStyle = creator.defaultCaptionStyle as CaptionStyleId;
+          const captionStyle = (runStyle.captionStyle ?? creator.defaultCaptionStyle) as CaptionStyleId;
           const tags = JSON.parse(creator.tagsJson) as string[];
           const beat = pickSfxBeat(manifest, highlight);
-          const sfxCues = creator.enableSfx && beat !== undefined
+          const sfxCues = enableSfx && beat !== undefined
             ? [{ preset: 'POP', atSec: beat - highlight.startSec, gainDb: -22 }] : [];
           // Each clip is titled from what is said in it; two clips with the same line get a part number.
           // The model's short title when it wrote a usable one, else the best sentence said in the clip.
@@ -760,14 +809,19 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
             where: { id: workspaceId, clipsUsedThisPeriod: { lt: tx.workspace.fields.monthlyClipLimit } },
             data: { clipsUsedThisPeriod: { increment: 1 } },
           });
-          if (!reserved.count) break;
+          if (!reserved.count) {
+            heldMoments = 1 + stableIds.slice(index + 1).filter((id) => !madeIds.has(id)).length;
+            break;
+          }
           firstClipId ??= clipId;
           await tx.clipJob.create({
             data: {
               id: clipId, workspaceId, creatorId: creator.id, sourceUrl: source.videoUrl, quotaChargedAt: new Date(),
+              // The render queue takes the oldest first; a millisecond apart keeps the strongest at the front.
+              createdAt: new Date(createdBase + index),
               title, startSec: highlight.startSec, endSec: highlight.endSec,
               durationSec: highlight.endSec - highlight.startSec, transcript: highlight.transcript,
-              layout: creator.defaultLayout, captionStyle, enableSfx: creator.enableSfx, sfxCuesJson: JSON.stringify(sfxCues),
+              layout: runStyle.layout ?? creator.defaultLayout, captionStyle, enableSfx, sfxCuesJson: JSON.stringify(sfxCues),
               assScript: buildWordSyncedAss(highlight.cues, captionStyle), sourceVideoId: source.id, sourceOffsetSec: offset,
               sourceChunkCount: sectionUrl ? 1 : lastChunk - chunk + 1, contentType: highlight.contentType,
               speakerTurnsJson: JSON.stringify(speakerTurns(highlight.cues)),
@@ -792,7 +846,12 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         }
         await tx.channelVideo.update({
           where: { id: source.id },
-          data: firstClipId
+          data: heldMoments
+            // The limit ran out: any clips already made still render, and the rest of the moments wait on a hold
+            // (never dropped). Resuming runs this recording again; stable clip IDs skip the clips already made.
+            ? { clipJobId: null, detectionStatus: 'SKIPPED', planHold: 'CLIP_QUOTA', analysisStartedAt: null,
+                automationError: `The monthly clip limit is used up. Upgrade to unlock ${heldMoments} more ${heldMoments === 1 ? 'clip' : 'clips'} from this recording; it continues automatically.` }
+            : firstClipId
             ? partial
               // A first pass: back in the queue for the rest of the recording. The worker renders the new clips
               // before it starts another analysis, so they are ready first.
@@ -867,6 +926,17 @@ export function sharedRecordingPrefix(platform: string, externalVideoId: string,
   return `shared/recordings/${safe(platform.toLowerCase())}/${safe(externalVideoId)}/${safe(spokenLanguage)}`;
 }
 
+/** The part of a recording chosen when it was pasted, or null for the whole recording. */
+export function sourceSegment(source: { segmentStartSec?: number | null; segmentEndSec?: number | null }) {
+  const { segmentStartSec: startSec, segmentEndSec: endSec } = source;
+  return typeof startSec === 'number' && typeof endSec === 'number' && endSec > startSec ? { startSec, endSec } : null;
+}
+
+/** The shared-analysis key of a recording, or of one part of it (a different part is a different analysis). */
+export function sharedAnalysisId(externalVideoId: string, segment?: { startSec: number; endSec: number } | null) {
+  return segment ? `${externalVideoId}@${Math.floor(segment.startSec)}-${Math.ceil(segment.endSec)}` : externalVideoId;
+}
+
 /**
  * Analyze a public recording once for every workspace that tracks it. A finished analysis is reused;
  * one in progress elsewhere returns BUSY; otherwise this worker claims the row (a lease kept alive by a
@@ -878,9 +948,14 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
   onProgress?: (fraction: number) => void;
   /** Allow a quick first pass (first-pass.ts): stored as PARTIAL, so the next run analyses the rest. */
   firstPass?: boolean;
+  /** Moments picked from captions alone, before the full analysis (see AnalysisRequest.onDraftMoments). */
+  onDraftMoments?: (moments: DraftMoment[]) => void;
+  /** Only this part of the recording; shared only with workspaces that chose the same part. */
+  segment?: { startSec: number; endSec: number } | null;
 }): Promise<SharedAnalysisResult> {
-  const key = { platform: request.platform, externalVideoId: request.externalVideoId, spokenLanguage: request.spokenLanguage };
-  const prefix = sharedRecordingPrefix(request.platform, request.externalVideoId, request.spokenLanguage);
+  const analysedId = sharedAnalysisId(request.externalVideoId, request.segment);
+  const key = { platform: request.platform, externalVideoId: analysedId, spokenLanguage: request.spokenLanguage };
+  const prefix = sharedRecordingPrefix(request.platform, analysedId, request.spokenLanguage);
   const manifestKey = `${prefix}/transcript.json`;
   const existing = await prisma.recordingAnalysis.findUnique({ where: { platform_externalVideoId_spokenLanguage: key } });
   if (existing?.status === 'READY') {
@@ -919,6 +994,8 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
       score: SHARED_SCORE, requiredTopics: [], bannedKeywords: [], maxRecordingSec: request.maxRecordingSec,
       candidatePool: SHARED_CANDIDATE_POOL, ...(request.onProgress ? { onProgress: request.onProgress } : {}),
       ...(request.firstPass ? { firstPass: true } : {}),
+      ...(request.segment ? { segment: request.segment } : {}),
+      ...(request.onDraftMoments ? { onDraftMoments: request.onDraftMoments } : {}),
     }, storage, prefix);
     if (outcome.status === 'NOT_READY') {
       await settle({ status: 'PENDING' });
@@ -988,7 +1065,7 @@ export function scoreHighlight(highlight: SelectedHighlight, report: { matchedTo
 export function chooseForWorkspace(manifest: SourceTranscript,
   evaluate: (transcript: string) => { passed: boolean; score: number; matchedTopics: readonly string[] },
   choice: ChoiceProfile = DEFAULT_CHOICE, requiredTopicCount = 0) {
-  const limit = Math.ceil(manifest.durationSec / 600);
+  const limit = clipBudget(manifest);
   const score = (text: string) => {
     const report = evaluate(text);
     return report.passed ? report.score + 5 * report.matchedTopics.length : 0;
