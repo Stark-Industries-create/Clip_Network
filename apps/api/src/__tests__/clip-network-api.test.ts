@@ -1308,6 +1308,43 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     expect((await prisma.socialAccount.findUniqueOrThrow({ where: { id: accountId } })).visibility).toBe('unlisted');
     expect(await prisma.publishPost.count({ where: { clipJobId: clipId } })).toBe(1);
   });
+  it('16b. Fills {title} in caption templates and refuses rules with unsupported placeholders', async () => {
+    const reg = await app.inject({ method: 'POST', url: '/api/v1/auth/register', payload: {
+      name: 'Tess Template', email: 'tess@studio-t.io', password: 'Password123', workspaceName: 'Studio T', termsAccepted: true,
+    } });
+    const headers = { authorization: `Bearer ${reg.json().data.token}` };
+    const creator = await app.inject({ method: 'POST', url: '/api/v1/creators', headers, payload: {
+      handle: 'tess', displayName: 'Tess', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/tess',
+    } });
+    const creatorId = creator.json().data.id as string;
+    const account = await app.inject({ method: 'POST', url: '/api/v1/social-accounts', headers, payload: {
+      platform: 'X', accountName: 'Tess Clips', accountHandle: '@tessclips', autoPublishApproved: false,
+    } });
+    const socialAccountId = account.json().data.id as string;
+
+    const bad = await app.inject({ method: 'POST', url: '/api/v1/routes', headers, payload: {
+      creatorId, socialAccountId, minComplianceScore: 50, captionTemplate: '{caption} #tess',
+    } });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error).toBe(
+      'The caption template uses {caption}, which is not supported. Use {hook} (or {title}) for the clip title and {tags} for the hashtags.',
+    );
+    expect(await prisma.creatorRouteRule.count({ where: { creatorId } })).toBe(0);
+
+    const route = await app.inject({ method: 'POST', url: '/api/v1/routes', headers, payload: {
+      creatorId, socialAccountId, minComplianceScore: 50, captionTemplate: '{title} #tess',
+    } });
+    expect(route.statusCode).toBe(201);
+    const ingest = await app.inject({ method: 'POST', url: '/api/v1/clips/ingest', headers, payload: {
+      creatorId, sourceUrl: 'https://www.twitch.tv/videos/2933767012', title: 'Tess clutch round',
+      startSec: 10, endSec: 32, transcriptText: 'That was the cleanest clutch round of the whole tournament!',
+    } });
+    expect(ingest.statusCode).toBe(201);
+    const clip = await prisma.clipJob.findUniqueOrThrow({ where: { id: ingest.json().data.clip.id as string } });
+    const post = await prisma.publishPost.findFirstOrThrow({ where: { clipJobId: clip.id } });
+    expect(post.captionText).toBe(`${clip.title} #tess`);
+    expect(post.captionText).not.toContain('{');
+  });
   it('17. Shows each video clipping stage and resumes plan-held videos after an upgrade', async () => {
     const reg = await app.inject({ method: 'POST', url: '/api/v1/auth/register', payload: {
       name: 'Pat Pipeline', email: 'pat@studio-p.io', password: 'Password123', workspaceName: 'Studio P', termsAccepted: true,

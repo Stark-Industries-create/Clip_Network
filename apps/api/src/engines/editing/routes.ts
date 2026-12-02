@@ -21,6 +21,7 @@ import {
   type EditingStyleSpec,
   type LayoutMode,
   LayoutModeSchema,
+  renderCaptionTemplate,
 } from '@clip-network/shared';
 import { planStyle, resolveStyle, styleForClip } from './editing-styles.js';
 import {
@@ -568,10 +569,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         const tagLine = [...new Set([...tags, ...routeTags]
           .map((t) => (t.startsWith('#') ? t : `#${t.replace(/\s+/g, '')}`)).concat(campaignTags))]
           .join(' ');
-        const captionText = route.captionTemplate
-          .replace('{hook}', title)
-          .replace('{tags}', tagLine)
-          .trim();
+        const captionText = renderCaptionTemplate(route.captionTemplate, { hook: title, tags: tagLine });
 
         const post = await prisma.publishPost.create({
           data: {

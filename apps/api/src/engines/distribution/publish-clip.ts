@@ -1,7 +1,7 @@
 import { campaignHashtagsForClip } from '../campaign/service.js';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { allowedPlatforms, dailyLimitReached, remainingDailySlots, utcDayStart } from './campaign-limits.js';
-import { EXPLORATION_LEVELS, EXPLORATION_SD, thompsonOrder, type ExplorationLevel } from '@clip-network/shared';
+import { EXPLORATION_LEVELS, EXPLORATION_SD, renderCaptionTemplate, thompsonOrder, type ExplorationLevel } from '@clip-network/shared';
 import { dispatchSocialPublish, listPostizPostStates, validatePostForPlatform } from '../../integrations/publishing.js';
 import { createPresignedS3Url, getS3StorageConfig, publicMediaUrl } from '../../integrations/storage.js';
 
@@ -75,7 +75,7 @@ export async function ensureRoutePosts(
           data: {
             workspaceId, clipJobId: clip.id, socialAccountId: route.socialAccountId, platform: route.socialAccount.platform,
             idempotencyKey: `clip-${clip.id}-acct-${route.socialAccountId}`,
-            captionText: route.captionTemplate.replace('{hook}', clip.title).replace('{tags}', hashtags.join(' ')).trim(),
+            captionText: renderCaptionTemplate(route.captionTemplate, { hook: clip.title, tags: hashtags.join(' ') }),
             status: 'AWAITING_APPROVAL', executionMode: route.socialAccount.integrationMode,
           },
           select: { id: true },

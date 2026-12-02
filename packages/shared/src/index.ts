@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { GENERIC_CLICKBAIT_PATTERNS } from './campaigns.js';
 import { ColorLookSchema, EditingStyleSpecSchema } from './editing-style.js';
+import { captionTemplateError } from './caption-template.js';
 
 export * from './campaigns.js';
+export * from './caption-template.js';
 export * from './scoring.js';
 export * from './editing-style.js';
 export * from './creative-signals.js';
@@ -118,7 +120,10 @@ export const CreateRouteRuleRequestSchema = z.object({
   creatorId: z.string().uuid(),
   socialAccountId: z.string().uuid(),
   minComplianceScore: z.number().int().min(0).max(100).default(75),
-  captionTemplate: z.string().max(1500).default('{hook} {tags}'),
+  captionTemplate: z.string().max(1500).superRefine((template, ctx) => {
+    const message = captionTemplateError(template);
+    if (message) ctx.addIssue({ code: 'custom', message });
+  }).default('{hook} {tags}'),
   hashtags: z.array(z.string()).default([]),
   enabled: z.boolean().default(true),
 });
