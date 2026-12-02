@@ -179,9 +179,11 @@ describe('Worker pool, plan limits and caption-first clips', () => {
       v: 1, hookType: expect.any(String), category: 'OTHER', layout: clips[0]!.layout, durationSec: expect.any(Number),
       pacingWps: expect.any(Number), signalSources: expect.arrayContaining(['transcript']),
     });
-    expect(await prisma.rankDecision.findMany({ where: { clipId: clips[0]!.id } })).toEqual([expect.objectContaining({
-      stage: 'CHOOSE', policyVersion: 'rules-v1', propensity: 1, explored: false, predictedValue: picked.totalScore,
-    })]);
+    // The quota fits every candidate, so nothing is sampled: chosen with probability 1, ranked by Total Value.
+    const [decision] = await prisma.rankDecision.findMany({ where: { clipId: clips[0]!.id } });
+    expect(decision).toMatchObject({ stage: 'CHOOSE', policyVersion: 'total-value-v1', propensity: 1, explored: false });
+    expect(JSON.parse(decision!.featuresJson)).toMatchObject({ ruleTotal: picked.totalScore, engagementFrom: 'RULES', totalValue: { value: decision!.predictedValue } });
+    expect((await prisma.clipJob.findUniqueOrThrow({ where: { id: clips[0]!.id } })).priority).toBe(decision!.predictedValue);
 
     // A second attempt cannot create another clip or charge again.
     expect(await analyzeSource(prisma, source.id, storage, analyzer)).toBe(false);

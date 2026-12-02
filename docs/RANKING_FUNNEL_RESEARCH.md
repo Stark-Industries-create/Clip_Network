@@ -354,6 +354,23 @@ Each phase ships on its own and changes no ranking behaviour until a measured ga
 
 ### Phase 3: Total Value ordering and exploration (about 2 weeks)
 
+> **Status (2026-12-01): implemented, with these differences from the plan below.**
+> - **Formula and fatigue:** `packages/shared/src/total-value.ts`, migration `20261224000000_total_value`.
+> - **Engagement input:** the learned prediction only for a scope marked `eligible` by Phase 2, otherwise rule total ÷ 100.
+> - **Choose step (`analyzeSource`):** every candidate is valued, then clips are made in Thompson-sampled order.
+>   - Sampling only matters when the monthly quota cannot fit every candidate. Otherwise the order is deterministic and propensity is 1.
+>   - Only the upper half by value is sampled.
+>   - `RankDecision` logs policy `total-value-v1`, the Monte Carlo propensity, `explored`, and the value breakdown.
+> - **Exploration:** `Workspace.explorationLevel`, OFF / LOW (default, sd 0.03) / NORMAL (sd 0.08), with no settings screen yet. There is no uncertainty-scaled posterior yet.
+> - **Ordering:**
+>   - `ClipJob.priority` holds the Total Value.
+>   - `readyClips` renders highest first, except that clips waiting over 30 minutes go first, oldest first.
+>   - `readyPosts` posts highest first, so the best clips take a campaign's daily slots.
+> - **Not built:**
+>   - The review queue is not re-sorted by the API. `priority` is returned with each clip for the app to sort by.
+>   - Exploration at the PUBLISH stage is not built; publish order is deterministic by value.
+>   - The IPS / doubly robust evaluation is left for when `RankDecision` has about 4 weeks of data.
+
 - **Formula** (pure, `packages/shared/src/total-value.ts`):
 
   ```

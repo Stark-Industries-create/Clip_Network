@@ -12,7 +12,9 @@ const WORD = /[\p{L}\p{M}\p{N}]+/gu;
  */
 const PAYOFF = /\b(because|finally|turns out|instead|realized|won|discovered|solved)\b|क्योंकि|किनभने|किनकि|आखिरकार|अन्ततः|अन्त्यमा|एहसास|थाहा पायो/i;
 import {
-  AUTO_CLIP_LENGTHS, clipLengthsFor, creativeSignalsFor, DEFAULT_SCORE_WEIGHTS, durationFitScore, evaluateClipCompliance, HIGHLIGHT_CATEGORIES, SAAS_PLANS,
+  AUTO_CLIP_LENGTHS, clipLengthsFor, creativeSignalsFor, DEFAULT_SCORE_WEIGHTS, durationFitScore, engagementFromLearned, evaluateClipCompliance,
+  EXPLORATION_LEVELS, EXPLORATION_SD, fatigueOf, HIGHLIGHT_CATEGORIES, parseCreativeSignals, SAAS_PLANS, thompsonOrder, TOTAL_VALUE_WEIGHTS, totalValue,
+  type ExplorationLevel, type RecentClip,
   weightedScore, type CaptionStyleId, type ClipLengths, type PlanTier, type ScoreDimension, type ScoreWeights,
 } from '@clip-network/shared';
 import { ensureCurrentBillingPeriod } from '../../billing-period.js';
@@ -705,8 +707,34 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       update: { objectKey: manifestKey, cueCount: manifest.cues.length, durationSec: manifest.durationSec },
     });
     const rankedBy = extra.cost?.rankedBy === 'LLM' ? 'LLM' : 'RULES';
-    // Shadow mode: the learned weights score each chosen clip next to the rules, logged only.
+    // Total Value (docs/RANKING_FUNNEL_RESEARCH.md, Phase 3): every candidate is valued up front, then clips are
+    // made best first, so when the monthly quota cannot fit them all it goes to the most valuable ones.
     const learned = await loadLearnedModel(prisma, workspaceId, creator.id).catch(() => null);
+    const valuation = await valuationContext(prisma, workspaceId, creator.id);
+    const valued = highlights.map((highlight) => {
+      const compliance = evaluate(highlight.transcript);
+      const scored = scoreHighlight(highlight, compliance, requiredTopics.length, choice);
+      // Rule picks carry a computed flow score too; only a model hook score means the model ranked it.
+      const highlightRankedBy = highlight.scores?.hook !== undefined ? rankedBy : 'RULES';
+      const category = highlightCategory(highlight);
+      const captionStyle = creator.defaultCaptionStyle as CaptionStyleId;
+      const signals = creativeSignalsFor({
+        cues: highlight.cues, transcript: highlight.transcript, durationSec: highlight.endSec - highlight.startSec,
+        category, contentType: highlight.contentType, layout: creator.defaultLayout, captionStyle,
+        matchedTopics: compliance.matchedTopics, modelRanked: highlightRankedBy === 'LLM',
+        peaks: manifest.peaks?.filter((t) => t >= highlight.startSec && t <= highlight.endSec).map((t) => t - highlight.startSec),
+      });
+      const learnedPrediction = shadowPrediction(learned, scored.scores);
+      // The learned model ranks only once it has beaten the rules on held-out outcomes (Phase 2 gate).
+      const engagement = learned?.eligible && learnedPrediction ? engagementFromLearned(learnedPrediction.value) : scored.total / 100;
+      const value = totalValue({
+        engagement, durationFit: scored.scores.duration, campaign: scored.scores.campaign, complianceScore: compliance.score,
+        fatigue: fatigueOf({ category, topics: signals.topics }, valuation.recent, valuation.now),
+      });
+      return { highlight, compliance, scored, highlightRankedBy, category, signals, learnedPrediction, value, ruleEngagement: !(learned?.eligible && learnedPrediction) };
+    });
+    const sampled = thompsonOrder(valued.map((v) => v.value.value), valuation.slots, EXPLORATION_SD[valuation.level]);
+    const ordered = sampled.order.map((i) => ({ ...valued[i]!, propensity: sampled.propensities[i]!, explored: sampled.explored[i]! }));
     try {
       await prisma.$transaction(async (tx) => {
         const linked = await tx.channelVideo.updateMany({
@@ -720,11 +748,12 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         // Clip IDs are stable per moment. A moment listed twice, or a clip an earlier run of this recording
         // already made, is linked instead of created again: a duplicate insert would fail the whole
         // transaction (P2002) and retry the recording forever.
-        const stableIds = highlights.map((highlight) => stableClipId(source.id, highlight.startSec, highlight.endSec));
+        const stableIds = ordered.map(({ highlight }) => stableClipId(source.id, highlight.startSec, highlight.endSec));
         const existing = await tx.clipJob.findMany({ where: { id: { in: stableIds } }, select: { id: true, sourceVideoId: true } });
         const madeIds = new Set(existing.map((clip) => clip.id));
         for (const clip of existing) if (clip.sourceVideoId === source.id) firstClipId ??= clip.id;
-        for (const [index, highlight] of highlights.entries()) {
+        for (const [index, candidate] of ordered.entries()) {
+          const { highlight, compliance, scored, highlightRankedBy, category, signals } = candidate;
           const clipId = stableIds[index]!;
           if (madeIds.has(clipId)) continue;
           madeIds.add(clipId);
@@ -733,7 +762,6 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           const lastChunk = manifest.chunkSeconds ? Math.floor((highlight.endSec - 0.001) / manifest.chunkSeconds) : 0;
           // Section downloads start a second early so the first frame is never cut short.
           const offset = sectionUrl ? Math.max(0, Math.floor(highlight.startSec) - 1) : chunk * (manifest.chunkSeconds ?? 0);
-          const compliance = evaluate(highlight.transcript);
           const captionStyle = creator.defaultCaptionStyle as CaptionStyleId;
           const tags = JSON.parse(creator.tagsJson) as string[];
           const beat = pickSfxBeat(manifest, highlight);
@@ -779,18 +807,10 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
               sourceSectionUrl: sectionUrl,
               executionStatus: 'QUEUED', compliancePassed: true, complianceScore: compliance.score,
               complianceReportJson: JSON.stringify(compliance),
+              // Renders and posts of this workspace go highest Total Value first (readyClips, readyPosts).
+              priority: candidate.value.value,
               publishPosts: { create: posts },
             },
-          });
-          const scored = scoreHighlight(highlight, compliance, requiredTopics.length, choice);
-          // Rule picks carry a computed flow score too; only a model hook score means the model ranked it.
-          const highlightRankedBy = highlight.scores?.hook !== undefined ? rankedBy : 'RULES';
-          const category = highlightCategory(highlight);
-          const signals = creativeSignalsFor({
-            cues: highlight.cues, transcript: highlight.transcript, durationSec: highlight.endSec - highlight.startSec,
-            category, contentType: highlight.contentType, layout: creator.defaultLayout, captionStyle,
-            matchedTopics: compliance.matchedTopics, modelRanked: highlightRankedBy === 'LLM',
-            peaks: manifest.peaks?.filter((t) => t >= highlight.startSec && t <= highlight.endSec).map((t) => t - highlight.startSec),
           });
           await tx.highlight.create({
             data: {
@@ -801,13 +821,16 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
               creativeSignalsJson: JSON.stringify(signals),
             },
           });
-          // The rules choose deterministically, so each chosen clip had probability 1 (offline evaluation needs it logged).
+          // The probability this clip was among those the quota could fit, so later policies can be evaluated offline.
           await tx.rankDecision.create({
             data: {
-              workspaceId, clipId, stage: 'CHOOSE', policyVersion: RANKING_POLICY_VERSION, predictedValue: scored.total, propensity: 1,
+              workspaceId, clipId, stage: 'CHOOSE', policyVersion: RANKING_POLICY_VERSION, predictedValue: candidate.value.value,
+              propensity: candidate.propensity, explored: candidate.explored,
               featuresJson: JSON.stringify({
-                scores: scored.scores, rank: highlight.rank, rankedBy: highlightRankedBy, position: index, candidates: highlights.length,
-                learned: shadowPrediction(learned, scored.scores),
+                scores: scored.scores, ruleTotal: scored.total, rank: highlight.rank, rankedBy: highlightRankedBy, position: index,
+                candidates: ordered.length, slots: valuation.slots, exploration: valuation.level,
+                totalValue: candidate.value, engagementFrom: candidate.ruleEngagement ? 'RULES' : 'LEARNED',
+                learned: candidate.learnedPrediction,
               }),
             },
           });
@@ -1069,7 +1092,30 @@ export async function loadChoiceProfile(prisma: PrismaClient, workspaceId: strin
 }
 
 /** Logged with every ranking decision; bump it whenever the way clips are chosen changes (the learned model logs its own). */
-export const RANKING_POLICY_VERSION = 'rules-v1';
+export const RANKING_POLICY_VERSION = 'total-value-v1';
+
+/** A creator's clips this recent count toward topic fatigue. */
+const FATIGUE_LOOKBACK_MS = TOTAL_VALUE_WEIGHTS.fatigueWindowDays * 86_400_000;
+
+/**
+ * What valuing a recording's candidates needs besides the candidates: the creator's recent clips (for
+ * fatigue), the workspace's exploration level and how many clips the monthly quota still allows.
+ */
+export async function valuationContext(prisma: PrismaClient, workspaceId: string, creatorId: string, now = new Date()) {
+  const [workspace, recentRows] = await Promise.all([
+    prisma.workspace.findUnique({ where: { id: workspaceId }, select: { explorationLevel: true, monthlyClipLimit: true, clipsUsedThisPeriod: true } }),
+    prisma.highlight.findMany({
+      where: { workspaceId, clip: { creatorId }, createdAt: { gte: new Date(now.getTime() - FATIGUE_LOOKBACK_MS) }, creativeSignalsJson: { not: null } },
+      select: { category: true, creativeSignalsJson: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 500,
+    }),
+  ]);
+  const recent: RecentClip[] = recentRows.map((row) => ({
+    category: row.category, topics: parseCreativeSignals(row.creativeSignalsJson)?.topics ?? [], at: row.createdAt,
+  }));
+  const level = (EXPLORATION_LEVELS as readonly string[]).includes(workspace?.explorationLevel ?? '') ? workspace!.explorationLevel as ExplorationLevel : 'OFF';
+  const slots = workspace ? Math.max(0, workspace.monthlyClipLimit - workspace.clipsUsedThisPeriod) : 0;
+  return { now, recent, level, slots };
+}
 
 /** A model category if it is one we know, else OTHER (gameplay windows are GAMEPLAY). */
 export function highlightCategory(highlight: SelectedHighlight) {
@@ -1077,20 +1123,35 @@ export function highlightCategory(highlight: SelectedHighlight) {
   return highlight.contentType === 'GAMEPLAY' ? 'GAMEPLAY' : 'OTHER';
 }
 
-/** Automatic clips waiting to render (or whose render lease expired) in one workspace. */
-export function readyClips(prisma: PrismaClient, workspaceId: string, take = 4) {
-  return prisma.clipJob.findMany({
-    where: {
-      workspaceId, automationSourceKey: { not: null }, creator: { autoMonitorEnabled: true },
-      OR: [{ executionStatus: 'QUEUED' }, {
-        executionStatus: 'RUNNING', updatedAt: { lt: new Date(Date.now() - RENDER_LEASE_MS) }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS },
-      }],
-    },
-    orderBy: { createdAt: 'asc' }, take,
+/** A clip waiting this long renders next whatever its Total Value, so a busy workspace never starves its weaker clips. */
+export const RENDER_STARVATION_MS = 30 * 60_000;
+
+/**
+ * Automatic clips waiting to render (or whose render lease expired) in one workspace: any that have
+ * waited RENDER_STARVATION_MS, oldest first; otherwise the highest Total Value first (clips without one last).
+ */
+export async function readyClips(prisma: PrismaClient, workspaceId: string, take = 4, now = new Date()) {
+  const where = {
+    workspaceId, automationSourceKey: { not: null }, creator: { autoMonitorEnabled: true },
+    OR: [{ executionStatus: 'QUEUED' }, {
+      executionStatus: 'RUNNING', updatedAt: { lt: new Date(now.getTime() - RENDER_LEASE_MS) }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS },
+    }],
+  } satisfies Prisma.ClipJobWhereInput;
+  const waiting = await prisma.clipJob.findMany({
+    where: { ...where, createdAt: { lt: new Date(now.getTime() - RENDER_STARVATION_MS) } }, orderBy: { createdAt: 'asc' }, take,
   });
+  if (waiting.length >= take) return waiting;
+  const best = await prisma.clipJob.findMany({
+    where: { ...where, id: { notIn: waiting.map((clip) => clip.id) } },
+    orderBy: [{ priority: { sort: 'desc', nulls: 'last' } }, { createdAt: 'asc' }], take: take - waiting.length,
+  });
+  return [...waiting, ...best];
 }
 
-/** Rendered automatic clips whose destinations accept automatic posting, oldest first. */
+/**
+ * Rendered automatic clips whose destinations accept automatic posting: highest Total Value first, so
+ * when a campaign's daily post limit cannot fit them all the best clips take the slots; then oldest first.
+ */
 export async function readyPosts(prisma: PrismaClient, workspaceId: string, take = 10) {
   if (!await autoPublishAllowed(prisma, workspaceId)) return [];
   return prisma.publishPost.findMany({
@@ -1102,7 +1163,7 @@ export async function readyPosts(prisma: PrismaClient, workspaceId: string, take
         approvalStatus: 'APPROVED', creator: { autoMonitorEnabled: true },
       },
     },
-    orderBy: { createdAt: 'asc' }, take,
+    orderBy: [{ clipJob: { priority: { sort: 'desc', nulls: 'last' } } }, { createdAt: 'asc' }], take,
     select: { id: true },
   });
 }

@@ -74,6 +74,8 @@ model Workspace {
   analysisSecondsUsed   Float     @default(0) // recorded seconds analyzed this billing period
   autoPublishEnabled    Boolean   @default(false) // workspace opt-in; each destination still needs autoPublishApproved
   autoApproveAfterHours Int? // Autopilot: approve compliant clips nobody reviewed within this many hours (0 = at once; empty = never)
+  // Thompson-sampling exploration when the clip quota cannot fit every candidate: OFF, LOW or NORMAL (packages/shared/src/total-value.ts).
+  explorationLevel      String   @default("LOW")
   lastServedAt          DateTime? // fair scheduling: least recently served workspace goes first
   periodResetAt         DateTime  @default(now())
   // Workspace deletion was asked for: automation is paused, and everything (media, social sign-ins, data)
@@ -351,6 +353,8 @@ model ClipJob {
   campaignAutoPublish  Boolean       @default(false)
   // Version shown and posted. Version 1 is the first render; edits and regenerations add ClipVersion rows.
   currentVersion       Int           @default(1)
+  // Total Value when analysis chose the clip (packages/shared/src/total-value.ts); renders and posts go highest first. Null: made by hand or before Phase 3.
+  priority             Float?
   thumbnailKey         String? // still frame from the current render, stored next to the MP4
   editingStyleId       String? // style the current version was rendered with
   styleJson            String? // that style's full settings at render time, so later style edits never change this clip
