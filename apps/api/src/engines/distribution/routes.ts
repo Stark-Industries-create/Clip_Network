@@ -277,7 +277,9 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
     if (!ctx) return;
     const parsed = CreateRouteRuleRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      return reply.status(400).send({ success: false, error: parsed.error.flatten() });
+      // A bad caption template gets its own sentence (the web app shows a string error as is).
+      const templateIssue = parsed.error.issues.find((issue) => issue.path[0] === 'captionTemplate' && issue.code === 'custom');
+      return reply.status(400).send({ success: false, error: templateIssue ? templateIssue.message : parsed.error.flatten() });
     }
     const d = parsed.data;
     const [creator, account] = await Promise.all([

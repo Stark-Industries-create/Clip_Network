@@ -14,7 +14,7 @@ const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 const PAYOFF = /\b(because|finally|turns out|instead|realized|won|discovered|solved)\b|क्योंकि|किनभने|किनकि|आखिरकार|अन्ततः|अन्त्यमा|एहसास|थाहा पायो/i;
 import {
   AUTO_CLIP_LENGTHS, clipLengthsFor, creativeSignalsFor, DEFAULT_SCORE_WEIGHTS, durationFitScore, engagementFromLearned, evaluateClipCompliance,
-  EXPLORATION_LEVELS, EXPLORATION_SD, fatigueOf, HIGHLIGHT_CATEGORIES, parseCreativeSignals, SAAS_PLANS, thompsonOrder, TOTAL_VALUE_WEIGHTS, totalValue,
+  EXPLORATION_LEVELS, EXPLORATION_SD, fatigueOf, HIGHLIGHT_CATEGORIES, parseCreativeSignals, renderCaptionTemplate, SAAS_PLANS, thompsonOrder, TOTAL_VALUE_WEIGHTS, totalValue,
   type ExplorationLevel, type RecentClip,
   weightedScore, type CaptionStyleId, type ClipLengths, type PlanTier, type ScoreDimension, type ScoreWeights,
 } from '@clip-network/shared';
@@ -786,7 +786,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           const posts = creator.routes.flatMap((route) => {
             const hashtags = [...tags, ...(JSON.parse(route.hashtagsJson) as string[])].map((tag) =>
               tag.startsWith('#') ? tag : `#${tag.replace(/\s+/g, '')}`);
-            const captionText = route.captionTemplate.replace('{hook}', title).replace('{tags}', hashtags.join(' ')).trim();
+            const captionText = renderCaptionTemplate(route.captionTemplate, { hook: title, tags: hashtags.join(' ') });
             const report = evaluate(highlight.transcript, captionText);
             if (!report.passed || report.score < route.minComplianceScore) return [];
             if (campaignPlatforms && !campaignPlatforms.has(route.socialAccount.platform)) return [];
