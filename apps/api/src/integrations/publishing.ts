@@ -7,11 +7,16 @@ export interface PlatformLimits {
   requiresVertical: boolean;
 }
 
+/**
+ * Longest clip each destination takes as a short. YouTube counts square or vertical uploads up to 3 minutes
+ * as Shorts (since October 2024, support.google.com/youtube/answer/15424877); Instagram Reels take up to
+ * 3 minutes since January 2025. Facebook Reels stay at 90 s until confirmed.
+ */
 export const PLATFORM_PUBLISHING_LIMITS: Record<string, PlatformLimits> = {
   FACEBOOK_REELS: { maxDurationSec: 90, maxCaptionLength: 2200, requiresVertical: true },
-  INSTAGRAM_REELS: { maxDurationSec: 90, maxCaptionLength: 2200, requiresVertical: true },
+  INSTAGRAM_REELS: { maxDurationSec: 180, maxCaptionLength: 2200, requiresVertical: true },
   TIKTOK: { maxDurationSec: 600, maxCaptionLength: 2200, requiresVertical: true },
-  YOUTUBE_SHORTS: { maxDurationSec: 60, maxCaptionLength: 500, requiresVertical: true },
+  YOUTUBE_SHORTS: { maxDurationSec: 180, maxCaptionLength: 500, requiresVertical: true },
   X: { maxDurationSec: 140, maxCaptionLength: 280, requiresVertical: false },
 };
 

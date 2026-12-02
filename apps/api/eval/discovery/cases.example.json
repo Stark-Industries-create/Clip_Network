@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "podcast-example-01",
+      "title": "Example podcast episode (made-up data)",
+      "language": "en",
+      "format": "PODCAST",
+      "durationSec": 7200,
+      "manifest": "data/manifests/podcast-example-01.json",
+      "manifestKey": "shared/recordings/youtube/EXAMPLE/transcript.json",
+      "labelSource": "HUMAN",
+      "labels": [
+        { "startSec": 412.4, "endSec": 449.0, "standalone": true, "labeller": "labeller-a", "note": "Story about the first failed launch, clear payoff" },
+        { "startSec": 1835.0, "endSec": 1872.5, "setupStartSec": 1820.0, "standalone": true, "labeller": "labeller-a", "note": "Disagreement on pricing, sharp punchline" },
+        { "startSec": 5010.2, "endSec": 5038.8, "standalone": false, "labeller": "labeller-b", "note": "Funny, but needs the earlier bet for context" }
+      ],
+      "negatives": []
+    }
+  ]
+}

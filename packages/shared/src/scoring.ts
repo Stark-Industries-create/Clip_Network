@@ -76,10 +76,16 @@ export function clipLengthsFor(profile: { durationPreset: string; customMinSec?:
   return clipLengthsForRange(preset * 0.7, preset * 1.3);
 }
 
-/** Qualities a moment is scored on (0-100 each). The model scores the first six; the rest are computed. */
-export const SCORE_DIMENSIONS = ['hook', 'entertainment', 'information', 'emotion', 'context', 'audience', 'topic', 'campaign', 'duration'] as const;
+/**
+ * Qualities a moment is scored on (0-100 each). The model scores the model-scored ones; topic, campaign and
+ * duration are computed. story, shareability, reaction and visual come from the discovery cascade
+ * (docs/HIGHLIGHT_DISCOVERY_PLAN.md); a moment without them is ranked on the rest (missing ones do not count).
+ */
+export const SCORE_DIMENSIONS = [
+  'hook', 'entertainment', 'information', 'emotion', 'context', 'audience', 'story', 'shareability', 'reaction', 'visual', 'topic', 'campaign', 'duration',
+] as const;
 export type ScoreDimension = (typeof SCORE_DIMENSIONS)[number];
-export const MODEL_SCORED_DIMENSIONS = ['hook', 'entertainment', 'information', 'emotion', 'context', 'audience'] as const;
+export const MODEL_SCORED_DIMENSIONS = ['hook', 'entertainment', 'information', 'emotion', 'context', 'audience', 'story', 'shareability', 'reaction', 'visual'] as const;
 
 export const SCORE_DIMENSION_LABELS: Record<ScoreDimension, { label: string; help: string }> = {
   hook: { label: 'Strong opening', help: 'The first seconds make people stay.' },
@@ -88,6 +94,10 @@ export const SCORE_DIMENSION_LABELS: Record<ScoreDimension, { label: string; hel
   emotion: { label: 'Emotional', help: 'A strong reaction or feeling.' },
   context: { label: 'Makes sense alone', help: 'Understandable without the rest of the recording.' },
   audience: { label: 'Fits the audience', help: 'Suits the creator\'s usual viewers.' },
+  story: { label: 'Complete story', help: 'Has a setup and a payoff; it ends satisfyingly.' },
+  shareability: { label: 'Shareable', help: 'Something people would send to a friend.' },
+  reaction: { label: 'Audience reaction', help: 'Laughter, cheering, chat or replays show people reacted.' },
+  visual: { label: 'Visual', help: 'Worth watching, not only hearing.' },
   topic: { label: 'On topic', help: 'Mentions the creator\'s required topics.' },
   campaign: { label: 'Campaign fit', help: 'Mentions what active campaigns ask for.' },
   duration: { label: 'Right length', help: 'Close to the length you chose.' },
@@ -97,7 +107,8 @@ export type ScoreWeights = Record<ScoreDimension, number>;
 
 /** A stronger opening counts most; every other quality counts. */
 export const DEFAULT_SCORE_WEIGHTS: ScoreWeights = {
-  hook: 3, entertainment: 2, information: 2, emotion: 2, context: 2, audience: 1, topic: 1, campaign: 1, duration: 1,
+  hook: 3, entertainment: 2, information: 2, emotion: 2, context: 2, audience: 1, story: 3, shareability: 2, reaction: 2, visual: 1,
+  topic: 1, campaign: 1, duration: 1,
 };
 
 /** Weighted average of the scores that are present (0-100). Missing dimensions do not count. */

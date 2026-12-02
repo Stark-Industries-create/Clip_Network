@@ -25,6 +25,39 @@ import { emitEngineEvent } from '../events.js';
 import { refundClipQuota } from '../../billing-period.js';
 import { buildTenantClipObjectKey, createPresignedS3Url, listObjectKeys, type S3StorageConfig } from '../../integrations/storage.js';
 import { transcribeSpeech } from './speech-timing.js';
+import { deadEdges, runClipQa } from './clip-qa.js';
+
+/** Finished-clip QA runs when CLIP_QA_ENABLED=true. */
+export function clipQaEnabled(env: NodeJS.ProcessEnv = process.env) {
+  return env['CLIP_QA_ENABLED']?.trim().toLowerCase() === 'true';
+}
+
+/** Logged on a clip whose dead edges QA trimmed, so it is trimmed at most once. */
+export const AUTO_TRIM_LOG = 'Trimmed dead air or black frames at the edges after the quality check';
+
+/** QA found black frames or silence at the clip's edges: render again with these seconds cut from each end. */
+export class DeadEdgesError extends Error {
+  constructor(readonly leadSec: number, readonly tailSec: number) {
+    super('Dead edges found by the quality check');
+  }
+}
+
+/** Clip-relative timings (SFX cues, speaker turns) after cutting `leadSec` from the start; items outside are dropped. */
+export function shiftClipTimings(json: string, leadSec: number, durationSec: number) {
+  const items = JSON.parse(json) as Record<string, unknown>[];
+  return JSON.stringify(items.flatMap((item) => {
+    if (typeof item['atSec'] === 'number') {
+      const atSec = item['atSec'] - leadSec;
+      return atSec >= 0 && atSec < durationSec ? [{ ...item, atSec }] : [];
+    }
+    if (typeof item['start'] === 'number' && typeof item['end'] === 'number') {
+      const start = Math.max(0, item['start'] - leadSec);
+      const end = Math.min(durationSec, item['end'] - leadSec);
+      return end > start ? [{ ...item, start, end }] : [];
+    }
+    return [item];
+  }));
+}
 import { downloadHlsSection, downloadMp4Section, hlsCutArgs, isHlsMediaUrl, isYouTubeMediaUrl, sectionMuxArgs } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
 
@@ -912,6 +945,28 @@ export async function produceClipMedia(
   await promisify(execFile)('ffmpeg', ['-v', 'error', '-xerror', '-i', output, '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-'], { timeout: 120_000 });
 
   step('checks');
+  // Finished-clip QA (CLIP_QA_ENABLED=true; docs/HIGHLIGHT_DISCOVERY_PLAN.md, D7): black frames, silence,
+  // loudness, clipping and caption accuracy. Any issue sends the clip to review with the reason, never to a feed.
+  if (clipQaEnabled()) {
+    let retrim: { leadSec: number; tailSec: number } | null = null;
+    try {
+      const qa = await runClipQa(output, {
+        durationSec: outputDuration, referenceText: clip.transcript,
+        ...(captionUpdate?.transcript ? { captionText: captionUpdate.transcript } : {}),
+      });
+      // Auto-fix: dead edges of an automatic, unedited clip with no pause cuts (output time is recording time)
+      // are trimmed and the clip renders again, once. Anything else goes to review with the reason.
+      const trimmable = Boolean(clip.automationSourceKey) && clip.currentVersion === 1 && Math.abs(outputDuration - clip.durationSec) < 0.3
+        && !(JSON.parse(clip.executionLogsJson) as string[]).includes(AUTO_TRIM_LOG);
+      retrim = trimmable ? deadEdges(qa.measurements) : null;
+      const issue = qa.issues.find((i) => i.severity === 'FIX') ?? qa.issues[0];
+      if (issue && !retrim) qualityIssue ??= issue.message;
+      step('qa');
+    } catch (error) {
+      warnOnce('Clip QA', error);
+    }
+    if (retrim) throw new DeadEdgesError(retrim.leadSec, retrim.tailSec);
+  }
   stage.message = 'Could not store the rendered MP4.';
   const outputBytes = (await stat(output)).size;
   if (outputBytes > MAX_SOURCE_BYTES) throw new Error('Rendered video is too large');
@@ -1046,8 +1101,24 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
       }
     });
   } catch (error) {
-    console.error('Clip rendering failed', clip.id, error);
     await stopHeartbeat();
+    if (error instanceof DeadEdgesError) {
+      // Cut the dead edges from the clip itself and render it again (the next render re-transcribes its captions).
+      const startSec = clip.startSec + error.leadSec;
+      const endSec = clip.endSec - error.tailSec;
+      const durationSec = endSec - startSec;
+      await prisma.clipJob.updateMany({
+        where: { id: clip.id, executionStatus: 'RUNNING', updatedAt: lease },
+        data: {
+          executionStatus: 'QUEUED', startSec, endSec, durationSec,
+          sfxCuesJson: shiftClipTimings(clip.sfxCuesJson, error.leadSec, durationSec),
+          speakerTurnsJson: shiftClipTimings(clip.speakerTurnsJson, error.leadSec, durationSec),
+          executionLogsJson: JSON.stringify([...(JSON.parse(clip.executionLogsJson) as string[]), AUTO_TRIM_LOG]),
+        },
+      });
+      return prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
+    }
+    console.error('Clip rendering failed', clip.id, error);
     // Retry an automatic clip once with wide framing before asking a person to review it.
     const retryWide = Boolean(clip.automationSourceKey) && clip.framingMode !== 'WIDE';
     await prisma.$transaction(async (tx) => {

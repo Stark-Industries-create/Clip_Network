@@ -998,3 +998,15 @@ model RankingWeights {
   @@unique([scope, scopeId, platform])
   @@index([workspaceId])
 }
+
+// Live chat message counts per 10-second bucket of a channel's broadcasts (docs/HIGHLIGHT_DISCOVERY_PLAN.md, D5),
+// posted by a chat connector (Twitch EventSub, Kick webhooks). Counts only: no message text, no chatter names.
+model ChatActivity {
+  id          String   @id @default(uuid())
+  platform    String // TWITCH, KICK, YOUTUBE
+  channel     String // channel login, lowercased
+  bucketStart DateTime
+  messages    Int
+
+  @@unique([platform, channel, bucketStart])
+}

@@ -41,7 +41,8 @@ describe('Production Security & External Integration Adapters', () => {
 
     const tooLongShorts = validatePostForPlatform({
       platform: 'YOUTUBE_SHORTS',
-      durationSec: 75,
+      // Shorts take up to 3 minutes (YouTube Help, since October 2024).
+      durationSec: 200,
       captionText: 'Too long for Shorts',
     });
     expect(tooLongShorts.valid).toBe(false);

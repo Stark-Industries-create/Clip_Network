@@ -53,7 +53,8 @@ export function zeroModel(): LinearModel {
 
 export function predict(model: LinearModel, scores: DimensionScores): number {
   const x = featuresOf(scores);
-  return SCORE_DIMENSIONS.reduce((sum, d, i) => sum + model.weights[d] * x[i]!, model.intercept);
+  // Weights fitted before a dimension existed have no entry for it: it then counts zero.
+  return SCORE_DIMENSIONS.reduce((sum, d, i) => sum + (model.weights[d] ?? 0) * x[i]!, model.intercept);
 }
 
 /** Solve A·x = b by Gaussian elimination with partial pivoting. A is square and, with ridge, invertible. */
@@ -83,7 +84,7 @@ export function fitRidge(examples: readonly Example[], lambda = RIDGE_LAMBDA, pr
   const p = SCORE_DIMENSIONS.length + 1;
   const A = Array.from({ length: p }, () => new Array<number>(p).fill(0));
   const b = new Array<number>(p).fill(0);
-  const priorVec = [prior.intercept, ...SCORE_DIMENSIONS.map((d) => prior.weights[d])];
+  const priorVec = [prior.intercept, ...SCORE_DIMENSIONS.map((d) => prior.weights[d] ?? 0)];
   for (const ex of examples) {
     const x = [1, ...featuresOf(ex.scores)];
     for (let i = 0; i < p; i++) {
@@ -108,7 +109,7 @@ export function fitRidge(examples: readonly Example[], lambda = RIDGE_LAMBDA, pr
 export function blend(own: LinearModel, parent: LinearModel, z: number): LinearModel {
   return {
     intercept: z * own.intercept + (1 - z) * parent.intercept,
-    weights: Object.fromEntries(SCORE_DIMENSIONS.map((d) => [d, z * own.weights[d] + (1 - z) * parent.weights[d]])) as Record<ScoreDimension, number>,
+    weights: Object.fromEntries(SCORE_DIMENSIONS.map((d) => [d, z * (own.weights[d] ?? 0) + (1 - z) * (parent.weights[d] ?? 0)])) as Record<ScoreDimension, number>,
   };
 }
 

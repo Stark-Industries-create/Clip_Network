@@ -51,6 +51,8 @@ import { getS3StorageConfig } from './integrations/storage.js';
 import { effectivePlan, ensureCurrentBillingPeriod, getUtcBillingMonthStart, planLimitError } from './billing-period.js';
 
 import { registerDirectSocialRoutes } from './integrations/direct-social-routes.js';
+import { registerChatActivityRoutes } from './services/chat-activity.js';
+import { ChatAggregator, kickPublicKeySource, registerChatConnectorRoutes, startChatFlush } from './services/chat-connectors.js';
 import { registerInstagramRoutes } from './integrations/instagram-connect.js';
 import { registerGoogleAuthRoutes } from './integrations/google-auth.js';
 import { registerCampaignRoutes } from './engines/campaign/routes.js';
@@ -894,6 +896,13 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
 
   registerInstagramRoutes(app, prisma);
   registerDirectSocialRoutes(app, prisma);
+  // Live chat counts from a chat connector, a highlight signal (closed unless CHAT_INGEST_SECRET is set).
+  registerChatActivityRoutes(app, prisma);
+  // Twitch EventSub and Kick chat webhooks: per-message counts, written every few seconds (chat-connectors.ts).
+  const chatAggregator = new ChatAggregator();
+  registerChatConnectorRoutes(app, chatAggregator, kickPublicKeySource());
+  const stopChatFlush = startChatFlush(prisma, chatAggregator);
+  app.addHook('onClose', async () => { await stopChatFlush(); });
   // Campaign engine: the worker evaluates clips on its own loop; the API nudges it after a change so
   // results show up within a second instead of at the next worker tick.
   let engineKick: NodeJS.Timeout | undefined;

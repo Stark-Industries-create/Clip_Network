@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { buildWordSyncedAss, SENTENCE_END, type TimedSpeechCue } from '@clip-network/clip-engine';
 import { loadLearnedModel, shadowPrediction } from '../../services/ranking-weights.js';
+import { chatPeaksForRecording } from '../../services/chat-activity.js';
 
 /** Letters, combining marks (Devanagari vowel signs are \p{M}) and digits form one word. */
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
@@ -19,6 +20,7 @@ import {
 } from '@clip-network/shared';
 import { ensureCurrentBillingPeriod } from '../../billing-period.js';
 import { isCreatorPlatformUrl } from '../../integrations/source-connector.js';
+import { validatePostForPlatform } from '../../integrations/publishing.js';
 import { buildSourceBundlePrefix, createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import type { AnalysisOutcome, AnalysisRequest } from './recording-analysis.js';
 import { dropNearDuplicates, extendForContext, usableModelTitle, withFlow } from './clip-context.js';
@@ -27,7 +29,7 @@ import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { withoutMadeOverlaps } from './first-pass.js';
 import { MAX_RENDER_ATTEMPTS, MAX_SOURCE_BYTES, RENDER_LEASE_MS, renderStoredClip } from './render-clip.js';
 
-interface SourceTranscript {
+export interface SourceTranscript {
   durationSec: number;
   chunkSeconds?: number;
   beats?: number[];
@@ -45,7 +47,7 @@ interface SourceTranscript {
   pauses?: AudioPause[];
 }
 
-function parseTranscript(raw: unknown): SourceTranscript {
+export function parseTranscript(raw: unknown): SourceTranscript {
   const { durationSec, cues, highlight, chunkSeconds, beats, peaks, scenes, mediaUrl, highlights, pauses } = (raw ?? {}) as Partial<SourceTranscript>;
   if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec <= 0 ||
     !Array.isArray(cues) || cues.length > 100000) {
@@ -577,9 +579,17 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         void prisma.channelVideo.updateMany({ where: current, data: { analysisProgress: Math.max(0, Math.min(1, fraction)) } })
           .catch(() => undefined);
       };
+      // Chat bursts captured live for this broadcast, if a chat connector was running (chat-activity.ts). Only Twitch
+      // and Kick: their recording's publish time is the broadcast start, which lines the counts up with the recording
+      // (a YouTube replay is published when the stream ends, and no YouTube connector exists).
+      const chatPeaks = creator.platform === 'TWITCH' || creator.platform === 'KICK'
+        ? await chatPeaksForRecording(prisma, {
+          platform: creator.platform, channel: creator.handle, startedAt: source.publishedAt, durationSec: source.durationSec,
+        }).catch(() => [] as number[])
+        : [];
       const outcome = await sharedAnalysis(prisma, storage, analyzer, {
         platform: creator.platform, externalVideoId: source.externalVideoId, spokenLanguage: creator.spokenLanguage, firstPass: !earlierClips.length && !paidBefore,
-        videoUrl: source.videoUrl, title: source.title, maxRecordingSec, onProgress,
+        videoUrl: source.videoUrl, title: source.title, maxRecordingSec, onProgress, planTier: workspace?.planTier ?? 'FREE', chatPeaks,
       });
       if (outcome.status === 'BUSY') {
         await release({ nextAutomationAttemptAt: new Date(Date.now() + 2 * 60_000), automationError: 'Analysis in progress. We\'ll check again shortly.' });
@@ -706,7 +716,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       },
       update: { objectKey: manifestKey, cueCount: manifest.cues.length, durationSec: manifest.durationSec },
     });
-    const rankedBy = extra.cost?.rankedBy === 'LLM' ? 'LLM' : 'RULES';
+    const rankedBy = extra.cost?.rankedBy === 'LLM' || extra.cost?.rankedBy === 'CASCADE' ? extra.cost.rankedBy : 'RULES';
     // Total Value (docs/RANKING_FUNNEL_RESEARCH.md, Phase 3): every candidate is valued up front, then clips are
     // made best first, so when the monthly quota cannot fit them all it goes to the most valuable ones.
     const learned = await loadLearnedModel(prisma, workspaceId, creator.id).catch(() => null);
@@ -780,6 +790,9 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
             const report = evaluate(highlight.transcript, captionText);
             if (!report.passed || report.score < route.minComplianceScore) return [];
             if (campaignPlatforms && !campaignPlatforms.has(route.socialAccount.platform)) return [];
+            // Per destination: a clip longer than the platform takes, or a caption it rejects, gets no post there
+            // (instead of a post that can only fail when it goes out).
+            if (!validatePostForPlatform({ platform: route.socialAccount.platform, durationSec: highlight.endSec - highlight.startSec, captionText }).valid) return [];
             return [{
               workspaceId, socialAccountId: route.socialAccountId, platform: route.socialAccount.platform,
               idempotencyKey: `clip-${clipId}-acct-${route.socialAccountId}`,
@@ -923,6 +936,10 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
   onProgress?: (fraction: number) => void;
   /** Allow a quick first pass (first-pass.ts): stored as PARTIAL, so the next run analyses the rest. */
   firstPass?: boolean;
+  /** Plan of the workspace that runs the analysis: how deep the discovery cascade evaluates. */
+  planTier?: string;
+  /** Chat bursts during the broadcast, in recording seconds. */
+  chatPeaks?: readonly number[];
 }): Promise<SharedAnalysisResult> {
   const key = { platform: request.platform, externalVideoId: request.externalVideoId, spokenLanguage: request.spokenLanguage };
   const prefix = sharedRecordingPrefix(request.platform, request.externalVideoId, request.spokenLanguage);
@@ -964,6 +981,7 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
       score: SHARED_SCORE, requiredTopics: [], bannedKeywords: [], maxRecordingSec: request.maxRecordingSec,
       candidatePool: SHARED_CANDIDATE_POOL, ...(request.onProgress ? { onProgress: request.onProgress } : {}),
       ...(request.firstPass ? { firstPass: true } : {}),
+      ...(request.planTier ? { planTier: request.planTier } : {}), ...(request.chatPeaks?.length ? { chatPeaks: request.chatPeaks } : {}),
     }, storage, prefix);
     if (outcome.status === 'NOT_READY') {
       await settle({ status: 'PENDING' });

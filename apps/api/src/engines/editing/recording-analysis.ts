@@ -17,6 +17,9 @@ import { downloadHlsMedia, hlsAudioPlaylist } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
 import { bestPerStretch, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt } from './first-pass.js';
 import { shareableMedia, shareScan, type ScanPlan } from './shared-scan.js';
+import { audioEventPeaks, audioEventsConfig, detectAudioEvents } from './audio-events.js';
+import { cascadeEnabled, discoverHighlights, discoveryTierFor, modelPrices, type CascadeCost } from '../discovery/cascade.js';
+import { getJudgeConfig } from '../discovery/judge.js';
 import type { PrismaClient } from '@prisma/client';
 
 /** A pause this long in caption audio is treated as the end of a sentence. */
@@ -36,8 +39,12 @@ const REFINE_CONTEXT_SEC = 20;
 export interface AnalysisCost {
   /** CAPTIONS: the platform's own transcript. WHISPER: the full recording was transcribed here. */
   transcriptSource: 'CAPTIONS' | 'WHISPER';
-  /** LLM: moments chosen by the language model. RULES: the built-in ranking. */
-  rankedBy: 'LLM' | 'RULES';
+  /** LLM: moments chosen by the language model. RULES: the built-in ranking. CASCADE: the discovery cascade (DISCOVERY_CASCADE=on). */
+  rankedBy: 'LLM' | 'RULES' | 'CASCADE';
+  /** Stage counts, model use, dollars and timings of the discovery cascade, when it ran. */
+  discovery?: CascadeCost;
+  /** Laughter, applause and cheering moments found in the audio (AUDIO_EVENTS_ENABLED=true). */
+  audioEventPeaks?: number;
   recordingSec: number;
   wallSec: number;
   audioBytes: number;
@@ -106,6 +113,17 @@ export interface AnalysisRequest {
   firstPass?: boolean;
   /** Called with how far the scan is (0-1) as it goes; it must not throw. */
   onProgress?: (fraction: number) => void;
+  /** Plan of the workspace that asked for the analysis: how deep the discovery cascade evaluates. */
+  planTier?: string;
+  /** Chat bursts during the broadcast, in recording seconds (live chat capture, chat-activity.ts). */
+  chatPeaks?: readonly number[];
+}
+
+/** Longest clip the discovery cascade proposes; each workspace's own length range then filters (DISCOVERY_MAX_CLIP_SEC). */
+function discoveryBand(env: NodeJS.ProcessEnv = process.env) {
+  const max = Number(env['DISCOVERY_MAX_CLIP_SEC']);
+  const maxSec = Number.isFinite(max) && max >= 20 && max <= 180 ? max : 90;
+  return { minSec: 10, targetSec: Math.min(30, maxSec), maxSec };
 }
 
 export type AnalysisOutcome =
@@ -661,8 +679,36 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       const pool = Math.max(1, Math.min(5, request.candidatePool ?? 1));
       const poolLimit = Math.ceil(durationSec / 600) * pool;
       let candidates: SelectedHighlight[] = [];
+      // The discovery cascade (DISCOVERY_CASCADE=on): topic segments, a wide candidate pool, a judged shortlist,
+      // context-aware deep evaluation and a pairwise tournament. Falls back to the steps below if it finds nothing.
+      if (cascadeEnabled() && labelled.length && !partialRuns) {
+        try {
+          let reactions: number[] = [];
+          const events = audioEventsConfig();
+          if (events) {
+            try {
+              reactions = audioEventPeaks(await detectAudioEvents(join(directory, audio), events));
+              cost.audioEventPeaks = reactions.length;
+            } catch (error) {
+              if (signal.aborted) throw error;
+              console.warn('Audio events unavailable', error instanceof Error ? error.message : 'unknown');
+            }
+          }
+          const result = await discoverHighlights({
+            cues: labelled, durationSec, pauses: silences, band: discoveryBand(), score: request.score,
+            markers: { loud: peaks, replayed: replayPeaks, reactions, chat: request.chatPeaks ?? [] },
+            tier: discoveryTierFor(request.planTier), judge: getJudgeConfig(), prices: modelPrices(), maxResults: poolLimit, signal,
+          });
+          cost.discovery = result.cost;
+          for (const m of result.cost.models) { cost.llmInputTokens += m.inputTokens; cost.llmOutputTokens += m.outputTokens; }
+          if (result.highlights.length) { candidates = result.highlights; cost.rankedBy = 'CASCADE'; }
+        } catch (error) {
+          if (signal.aborted) throw error;
+          console.warn('Discovery cascade unavailable; using the standard ranking', error instanceof Error ? error.message : 'unknown');
+        }
+      }
       // A first pass ranks by the rules: the model would read lines from stretches far apart as one transcript.
-      if (llm && labelled.length && !partialRuns) {
+      if (!candidates.length && llm && labelled.length && !partialRuns) {
         try {
           const ranking = await rankWithLlm(llm, {
             cues: labelled, durationSec, title: request.title, markers: { loud: peaks, replayed: replayPeaks },
@@ -712,7 +758,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         const absolute = (await diarizeCues(directory, 'refine.m4a', precise.map(({ words: _w, ...cue }) => cue), `r${index}`, signal))
           .map(cue => ({ ...cue, startSec: cue.startSec + from, endSec: cue.endSec + from }));
         let refined: SelectedHighlight | null | undefined;
-        if (cost.rankedBy === 'LLM') {
+        if (cost.rankedBy !== 'RULES') {
           // Keep the model's moment; move only its edges onto whole sentences.
           const range = snapToSentences(absolute, candidate.startSec, candidate.endSec);
           if (range) {

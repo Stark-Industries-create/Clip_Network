@@ -18,7 +18,7 @@ describe('Review surface: where a clip can post', () => {
 
   it('says why a destination is blocked, with every reason that applies', () => {
     const blocked = destinationFor(input({
-      clip: { compliancePassed: true, complianceScore: 60, durationSec: 75, outputFormat: 'VERTICAL_9_16' },
+      clip: { compliancePassed: true, complianceScore: 60, durationSec: 200, outputFormat: 'VERTICAL_9_16' },
       account: { id: 'a1', platform: 'YOUTUBE_SHORTS', accountHandle: '@shop', status: 'NEEDS_RECONNECT' },
       allowed: new Set(['TIKTOK']),
     }));
@@ -26,7 +26,7 @@ describe('Review surface: where a clip can post', () => {
     expect(blocked.reason).toContain('below this account\'s minimum of 75');
     expect(blocked.reason).toContain('Sign in to YouTube Shorts again');
     expect(blocked.reason).toContain('keeps this creator\'s clips off YouTube Shorts');
-    expect(blocked.reason).toContain('up to 60 seconds');
+    expect(blocked.reason).toContain('up to 180 seconds');
     expect(destinationFor(input({ clip: { compliancePassed: false, complianceScore: 90, durationSec: 30, outputFormat: 'VERTICAL_9_16' } })).reason)
       .toContain('failed the creator\'s rules check');
   });
