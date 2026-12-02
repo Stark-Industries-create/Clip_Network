@@ -16,6 +16,7 @@ import { upgradeHref } from '@/lib/upgrade';
 import { apiRequest } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
 import { humanize } from '@/lib/humanize';
+import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
 
 /** `GET /api/v1/replays/:id`: one recording, its clips strongest first, and whether its channel is watched. */
 interface ReplayStatus {
@@ -134,7 +135,15 @@ function Replay() {
           <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
         </div>
       )}
-      {!status ? !loadError && <p role="status" className="text-xs text-muted-foreground">Loading…</p> : (
+      {!status ? !loadError && (
+        <SkeletonRegion label="Loading the replay" className="grid gap-6 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-7">
+            <Skeleton className="h-36 w-full rounded-xl" />
+            <Skeleton className="mx-auto aspect-[9/16] w-full max-w-xs rounded-xl" />
+          </div>
+          <div className="space-y-4 lg:col-span-5"><Skeleton className="h-28 w-full rounded-xl" /><SkeletonLines lines={5} /></div>
+        </SkeletonRegion>
+      ) : (
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-7">
             {!ready ? (

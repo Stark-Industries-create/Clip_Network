@@ -14,6 +14,8 @@ import { PostList } from '@/components/publishing/PostList';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { aspectOf, isLandscapeFormat } from '@/lib/formats';
+import { Select } from '@/components/ui/select';
+import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 
 interface CalendarItem {
   id: string;
@@ -187,16 +189,16 @@ function PublishingCalendar() {
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {view !== 'list' && (
             <>
-              <select aria-label="Account" className="h-9 rounded-md border border-border bg-background px-2 text-xs" value={accountId}
+              <Select aria-label="Account" className="h-9 rounded-md border border-border bg-background px-2 text-xs" value={accountId}
                 onChange={(e) => setAccountId(e.target.value)}>
                 <option value="">All accounts</option>
                 {accounts.map((a) => <option key={a.id} value={a.id}>{a.accountName} ({humanize(a.platform)})</option>)}
-              </select>
-              <select aria-label="Campaign" className="h-9 rounded-md border border-border bg-background px-2 text-xs" value={campaignId}
+              </Select>
+              <Select aria-label="Campaign" className="h-9 rounded-md border border-border bg-background px-2 text-xs" value={campaignId}
                 onChange={(e) => setCampaignId(e.target.value)}>
                 <option value="">All campaigns</option>
                 {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              </Select>
             </>
           )}
           <div className="flex rounded-md border border-border" role="group" aria-label="View">
@@ -217,7 +219,11 @@ function PublishingCalendar() {
           <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
         </div>
       )}
-      {state === 'loading' && <p role="status" className="mb-4 text-sm text-muted-foreground">Loading posts…</p>}
+      {state === 'loading' && (
+        <SkeletonRegion label="Loading posts" className="mb-4">
+          <Skeleton className="h-96 w-full rounded-xl" />
+        </SkeletonRegion>
+      )}
       {state === 'ready' && items.length === 0 && (
         <p className="mb-4 text-sm text-muted-foreground">
           Nothing is scheduled or posted in this {view}. Approve a clip with a posting time, or set a time on a post in the{' '}

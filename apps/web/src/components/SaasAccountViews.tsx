@@ -20,6 +20,7 @@ import {
 import { humanize } from '@/lib/humanize';
 import { parsePlanParam } from '@/lib/upgrade';
 import { loadPaddle, openPaddleCheckout, type PaddleClient } from '@/lib/paddle';
+import { useConfirm } from '@/components/ui/dialog';
 
 interface BillingViewProps {
   token: string;
@@ -38,6 +39,7 @@ export function BillingView({
   onNotify,
   onError,
 }: BillingViewProps) {
+  const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [portalHint, setPortalHint] = useState<string | null>(null);
@@ -153,7 +155,7 @@ export function BillingView({
   }
 
   async function cancelSubscription() {
-    if (!window.confirm('Cancel your subscription? Your plan stays active until the end of the period you paid for, then the workspace moves to the Free plan.')) return;
+    if (!(await askConfirm({ title: 'Cancel your subscription?', description: 'Your plan stays active until the end of the period you paid for, then the workspace moves to the Free plan.', confirmLabel: 'Cancel subscription', cancelLabel: 'Keep my plan', destructive: true }))) return;
     setBusy(true);
     const res = await apiRequest<{ cancelAtPeriodEnd?: boolean; accessEndsAt?: string | null }>(
       '/api/v1/billing/cancel', { method: 'POST', token });
@@ -300,6 +302,7 @@ export function BillingView({
           )}
         </CardContent>
       </Card>
+      {confirmDialog}
     </div>
   );
 }

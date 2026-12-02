@@ -7,6 +7,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { AdminSubnav } from '@/components/admin/AdminSubnav';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { Select } from '@/components/ui/select';
 
 interface AdminWorkspace {
   id: string;
@@ -107,7 +108,7 @@ export default function AdminWorkspacesPage() {
                     </Badge>
                   </td>
                   <td className="p-3.5 text-right">
-                    <select
+                    <Select
                       aria-label={`Plan for ${w.name}`}
                       className="h-8 rounded border border-input bg-background px-2 text-[11px]"
                       value={w.planTier}
@@ -117,7 +118,7 @@ export default function AdminWorkspacesPage() {
                       <option value="STARTER">STARTER</option>
                       <option value="PRO">PRO</option>
                       <option value="ENTERPRISE">ENTERPRISE</option>
-                    </select>
+                    </Select>
                   </td>
                 </tr>
               ))}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import React, { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { AppShell } from '@/components/layout/AppShell';
 import { ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
@@ -10,6 +10,10 @@ import { Input } from '@/components/ui/input';
 import { apiRequest } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
 import { humanize } from '@/lib/humanize';
+import { Select } from '@/components/ui/select';
+import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
+import { Loader2 } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 interface SourceVideo {
   id: string;
@@ -25,6 +29,7 @@ export default function SourcesPage() {
   const { token } = useAuth();
   const [creators, setCreators] = useState<Array<{ id: string; displayName: string }>>([]);
   const [videos, setVideos] = useState<SourceVideo[]>([]);
+  const [videosLoaded, setVideosLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
 
@@ -33,7 +38,7 @@ export default function SourcesPage() {
     let active = true;
     const loadVideos = () => void apiRequest<SourceVideo[]>('/api/v1/monitor/videos', { token }).then((result) => {
       if (active && result.ok && result.json.data) setVideos(result.json.data);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { if (active) setVideosLoaded(true); });
     void apiRequest<typeof creators>('/api/v1/creators', { token }).then((result) => {
       if (active && result.ok && result.json.data) setCreators(result.json.data);
     }).catch(() => { if (active) setNotice('Could not load tagged creators.'); });
@@ -105,46 +110,83 @@ export default function SourcesPage() {
   const [detected, setDetected] = useState('');
   return (
     <AppShell title="Upload a recording" subtitle="Upload a stream replay and its transcript, and we'll make clips from it." breadcrumb="OPERATIONS / REPLAYS">
-      <form onSubmit={generate} className="grid max-w-2xl gap-4 rounded-lg border bg-card p-5">
-        <label>Detected replay
-          <select name="sourceId" value={detected} onChange={(event) => setDetected(event.target.value)} className="block w-full rounded border bg-background p-2">
+      <form onSubmit={generate} className="grid max-w-2xl gap-5 rounded-xl border border-border bg-card p-5 sm:p-6">
+        <Field label="Detected replay" hint="Pick a replay we already found, or register a new one below.">
+          <Select name="sourceId" value={detected} onChange={(event) => setDetected(event.target.value)}>
             <option value="">Register a YouTube replay</option>
             {videos.filter((video) => !video.clipJobId).map((video) => <option key={video.id} value={video.id}>{video.title}</option>)}
-          </select>
-        </label>
-        {!detected && <>
-          <label>Tagged creator
-            <select required name="creatorId" className="block w-full rounded border bg-background p-2">
-              <option value="">Select a creator</option>
-              {creators.map((creator) => <option key={creator.id} value={creator.id}>{creator.displayName}</option>)}
-            </select>
-          </label>
-          <label>YouTube replay URL<Input required name="videoUrl" type="url" /></label>
-          <label>Replay title<Input required name="title" /></label>
-          <label>Replay date<Input required name="publishedAt" type="date" /></label>
-        </>}
-        <label>Video file (MP4, up to 250 MB)<Input required name="video" type="file" accept="video/mp4,.mp4" /></label>
-        <label>Transcript file (.json, up to 1 MB)<Input required name="transcript" type="file" accept="application/json,.json" /></label>
-        <p className="text-sm text-muted-foreground">The transcript tells us what&apos;s said and when, so captions line up with your video. Times should match the video you upload. To pick exact moments, add a highlight start and end time to the file.</p>
-        <Button disabled={busy} type="submit">{busy ? 'Uploading…' : 'Make clips'}</Button>
-        <p role="status" className="text-sm">{notice}</p>
-      </form>
-      <h2 className="mb-2 mt-6 font-semibold">Your replays</h2>
-      <ul className="grid gap-2">
-        {videos.map((video) => <li key={video.id} className="flex items-center gap-3 rounded-md border border-border bg-card p-2 text-sm">
-          <Thumbnail src={video.thumbnailUrl} className="h-12 w-20" />
-          <div className="min-w-0 flex-1">
-            {video.videoUrl
-              ? <a href={video.videoUrl} target="_blank" rel="noreferrer" className="line-clamp-1 font-medium hover:text-primary">{video.title}</a>
-              : <span className="line-clamp-1 font-medium">{video.title}</span>}
-            <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
-              {video.creator && <><ProfilePhoto src={video.creator.avatarUrl} name={video.creator.displayName} size={16} />{video.creator.displayName} ·</>}
-              <span>{humanize(video.detectionStatus)}</span>
-            </div>
+          </Select>
+        </Field>
+        {!detected && (
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Field label="Tagged creator">
+              <Select required name="creatorId">
+                <option value="">Select a creator</option>
+                {creators.map((creator) => <option key={creator.id} value={creator.id}>{creator.displayName}</option>)}
+              </Select>
+            </Field>
+            <Field label="Replay date"><Input required name="publishedAt" type="date" /></Field>
+            <Field label="YouTube replay URL" className="sm:col-span-2"><Input required name="videoUrl" type="url" placeholder="https://www.youtube.com/watch?v=…" /></Field>
+            <Field label="Replay title" className="sm:col-span-2"><Input required name="title" /></Field>
           </div>
-          {video.clipJobId && <Link className="shrink-0 text-xs text-primary underline" href={`/clips/${video.clipJobId}`}>Open review</Link>}
-        </li>)}
-      </ul>
+        )}
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field label="Video file" hint="MP4, up to 250 MB."><input required name="video" type="file" accept="video/mp4,.mp4" className="w-full" /></Field>
+          <Field label="Transcript file" hint="JSON, up to 1 MB."><input required name="transcript" type="file" accept="application/json,.json" className="w-full" /></Field>
+        </div>
+        <p className="rounded-lg bg-secondary/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+          The transcript tells us what&apos;s said and when, so captions line up with your video. Times should match the video you upload.
+          To pick exact moments, add a highlight start and end time to the file.
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button disabled={busy} type="submit">
+            {busy ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden /> Uploading…</> : 'Make clips'}
+          </Button>
+          <p role="status" className="text-sm text-muted-foreground">{notice}</p>
+        </div>
+      </form>
+      <h2 className="mb-3 mt-8 font-display text-base font-semibold">Your replays</h2>
+      {!videosLoaded ? (
+        <SkeletonRegion label="Loading your replays" className="grid gap-2">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex items-center gap-3 rounded-lg border border-border bg-card p-2">
+              <Skeleton className="h-12 w-20" />
+              <div className="flex-1 space-y-2"><Skeleton className="h-3 w-2/3" /><Skeleton className="h-3 w-1/3" /></div>
+            </div>
+          ))}
+        </SkeletonRegion>
+      ) : videos.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+          No replays yet. Upload one above, or <Link href="/dashboard" className="font-medium text-primary underline underline-offset-2">paste a replay link</Link> on Home.
+        </p>
+      ) : (
+        <ul className="grid gap-2">
+          {videos.map((video) => <li key={video.id} className="flex items-center gap-3 rounded-lg border border-border bg-card p-2 text-sm">
+            <Thumbnail src={video.thumbnailUrl} className="h-12 w-20" />
+            <div className="min-w-0 flex-1">
+              {video.videoUrl
+                ? <a href={video.videoUrl} target="_blank" rel="noreferrer" className="line-clamp-1 font-medium hover:text-primary">{video.title}</a>
+                : <span className="line-clamp-1 font-medium">{video.title}</span>}
+              <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+                {video.creator && <><ProfilePhoto src={video.creator.avatarUrl} name={video.creator.displayName} size={16} />{video.creator.displayName} ·</>}
+                <span>{humanize(video.detectionStatus)}</span>
+              </div>
+            </div>
+            {video.clipJobId && <Link className="shrink-0 text-xs font-medium text-primary hover:underline" href={`/clips/${video.clipJobId}`}>Open review</Link>}
+          </li>)}
+        </ul>
+      )}
     </AppShell>
+  );
+}
+
+/** A labelled form field: label above, control, optional hint below. */
+function Field({ label, hint, className, children }: { label: string; hint?: string; className?: string; children: React.ReactNode }) {
+  return (
+    <label className={cn('grid gap-1.5 text-sm', className)}>
+      <span className="font-medium">{label}</span>
+      {children}
+      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+    </label>
   );
 }

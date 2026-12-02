@@ -9,6 +9,7 @@ import { PlatformIcon } from '@/components/ui/profile-photo';
 import { humanize } from '@/lib/humanize';
 import { apiRequest } from '@/lib/saas-types';
 import { upgradeHref } from '@/lib/upgrade';
+import { Slider } from '@/components/ui/slider';
 
 type Segment = { startSec: number; endSec: number };
 
@@ -176,7 +177,7 @@ export function ReplayStart({ initialUrl = '', onSubmitted, submitLabel = 'Clip 
                 <label htmlFor="part-start" className="flex justify-between text-xs">
                   <span>Starts at</span><span className="font-mono tabular-nums">{clock(segment.startSec)}</span>
                 </label>
-                <input id="part-start" type="range" className="w-full accent-primary" min={0} step={60}
+                <Slider id="part-start" className="w-full" min={0} step={60}
                   max={Math.max(0, preview.durationSec - partLength)} value={segment.startSec}
                   onChange={(e) => { const startSec = Number(e.target.value); setSegment({ startSec, endSec: startSec + partLength }); }} />
               </div>
@@ -184,7 +185,7 @@ export function ReplayStart({ initialUrl = '', onSubmitted, submitLabel = 'Clip 
                 <label htmlFor="part-length" className="flex justify-between text-xs">
                   <span>Length</span><span className="font-mono tabular-nums">{length(partLength)}</span>
                 </label>
-                <input id="part-length" type="range" className="w-full accent-primary" step={60}
+                <Slider id="part-length" className="w-full" step={60}
                   min={Math.min(MIN_PART_SEC, maxPart)} max={maxPart} value={partLength}
                   onChange={(e) => {
                     const len = Number(e.target.value);

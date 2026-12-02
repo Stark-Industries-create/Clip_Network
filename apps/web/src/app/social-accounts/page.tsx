@@ -13,6 +13,8 @@ import { PostingRuleEditor } from '@/components/PostingRuleEditor';
 import { humanize } from '@/lib/humanize';
 import { safeReturnPath } from '@/lib/upgrade';
 import { apiRequest, type Creator, type RouteRule, type SocialAccount } from '@/lib/saas-types';
+import { Select } from '@/components/ui/select';
+import { useConfirm } from '@/components/ui/dialog';
 
 const providers = [
   { id: 'youtube', platform: 'YOUTUBE_SHORTS', label: 'YouTube', note: 'Posts Shorts. Choose public, unlisted or private per channel.', tint: 'bg-red-500/15 text-red-500' },
@@ -25,6 +27,7 @@ type DirectProvider = typeof providers[number]['id'];
 type AccountChoice = { id: string; name: string; handle: string; avatarUrl?: string | null };
 
 export default function SocialAccountsPage() {
+  const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();
   const { token, notify, user } = useAuth();
   const [accounts, setAccounts] = useState<SocialAccount[] | null>(null);
   const [ready, setReady] = useState<Record<string, boolean> | null>(null);
@@ -168,7 +171,7 @@ export default function SocialAccountsPage() {
   }
 
   async function disconnect(account: SocialAccount) {
-    if (!token || removing || !window.confirm(`Disconnect ${account.accountName}? Clips will stop posting to it.`)) return;
+    if (!token || removing || !(await askConfirm({ title: `Disconnect ${account.accountName}?`, description: 'Clips will stop posting to it. You can connect it again any time.', confirmLabel: 'Disconnect', destructive: true }))) return;
     setRemoving(account.id);
     const res = await apiRequest<{ signIn: string; help: string | null }>(`/api/v1/social-accounts/${account.id}`, { method: 'DELETE', token });
     if (res.ok) {
@@ -271,12 +274,12 @@ export default function SocialAccountsPage() {
                       {a.platform === 'YOUTUBE_SHORTS' && (
                         <label className="flex items-center gap-2 text-xs text-muted-foreground">
                           <span>Visibility</span>
-                          <select value={a.visibility ?? 'public'} onChange={(e) => void changeVisibility(a, e.target.value)}
+                          <Select value={a.visibility ?? 'public'} onChange={(e) => void changeVisibility(a, e.target.value)}
                             className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground">
                             <option value="public">Public</option>
                             <option value="unlisted">Unlisted</option>
                             <option value="private">Private</option>
-                          </select>
+                          </Select>
                         </label>
                       )}
                       <label className="flex items-center gap-2 text-xs text-muted-foreground"
@@ -366,6 +369,7 @@ export default function SocialAccountsPage() {
           </p>
         </section>
       </div>
+      {confirmDialog}
     </AppShell>
   );
 }

@@ -22,6 +22,8 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest, describeChannelScan, type ChannelScanResult } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { Select } from '@/components/ui/select';
+import { Skeleton, SkeletonRegion, SkeletonTiles } from '@/components/ui/skeleton';
 
 function describeScope(scope: string): string {
   if (scope === 'LIVE_PLATFORM_METRICS') return 'Live platform data';
@@ -179,7 +181,6 @@ export default function AnalyticsPage() {
     setDraft((current) => ({ ...current, [key]: event.target.value }));
   const filtered = Object.values(applied).some(Boolean);
   const drafted = Object.values(draft).some(Boolean);
-  const selectClass = 'h-9 w-full rounded-md border border-border bg-background px-2 text-sm';
 
   return (
     <AppShell
@@ -204,7 +205,10 @@ export default function AnalyticsPage() {
         </div>
       )}
       {!data ? !loadError && (
-        <p role="status" className="text-xs text-muted-foreground">Loading analytics…</p>
+        <SkeletonRegion label="Loading analytics" className="space-y-6">
+          <SkeletonTiles count={6} className="lg:grid-cols-3" />
+          <Skeleton className="h-72 w-full rounded-xl" />
+        </SkeletonRegion>
       ) : (
         <div className="space-y-6">
           <form
@@ -222,31 +226,31 @@ export default function AnalyticsPage() {
             </div>
             <div className="space-y-1">
               <Label htmlFor="analytics-platform">Platform</Label>
-              <select id="analytics-platform" className={selectClass} value={draft.platform} onChange={set('platform')}>
+              <Select id="analytics-platform" value={draft.platform} onChange={set('platform')}>
                 <option value="">All platforms</option>
                 {data.filterOptions.platforms.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </select>
+              </Select>
             </div>
             <div className="space-y-1">
               <Label htmlFor="analytics-account">Account</Label>
-              <select id="analytics-account" className={selectClass} value={draft.accountId} onChange={set('accountId')}>
+              <Select id="analytics-account" value={draft.accountId} onChange={set('accountId')}>
                 <option value="">All accounts</option>
                 {data.filterOptions.accounts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </select>
+              </Select>
             </div>
             <div className="space-y-1">
               <Label htmlFor="analytics-creator">Creator</Label>
-              <select id="analytics-creator" className={selectClass} value={draft.creatorId} onChange={set('creatorId')}>
+              <Select id="analytics-creator" value={draft.creatorId} onChange={set('creatorId')}>
                 <option value="">All creators</option>
                 {data.filterOptions.creators.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </select>
+              </Select>
             </div>
             <div className="space-y-1">
               <Label htmlFor="analytics-campaign">Campaign</Label>
-              <select id="analytics-campaign" className={selectClass} value={draft.campaignId} onChange={set('campaignId')}>
+              <Select id="analytics-campaign" value={draft.campaignId} onChange={set('campaignId')}>
                 <option value="">All campaigns</option>
                 {data.filterOptions.campaigns.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </select>
+              </Select>
             </div>
             <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3 xl:col-span-6">
               <Button type="submit" size="sm" disabled={loading}>{loading ? 'Loading…' : 'Apply filters'}</Button>

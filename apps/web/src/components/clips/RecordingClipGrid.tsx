@@ -10,6 +10,7 @@ import { apiRequest, type ClipJob } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { aspectOf, isLandscapeFormat } from '@/lib/formats';
 import { clock, grade, headlines, scoreTone } from '@/lib/clip-scores';
+import { Select } from '@/components/ui/select';
 
 type Sort = 'score' | 'time';
 
@@ -113,10 +114,10 @@ export function RecordingClipGrid({ clips, onChanged }: { clips: ClipJob[]; onCh
         </div>
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
           Order
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="h-8 rounded-lg border border-border bg-background px-2 text-xs text-foreground">
+          <Select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="h-8 rounded-lg border border-border bg-background px-2 text-xs text-foreground">
             <option value="score">Best first</option>
             <option value="time">As in the recording</option>
-          </select>
+          </Select>
         </label>
       </div>
 

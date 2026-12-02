@@ -5,6 +5,7 @@ import { Plane } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { Select } from '@/components/ui/select';
 
 export type Automation = {
   autoPublishEnabled: boolean;
@@ -69,7 +70,7 @@ export function AutopilotButton({ onChange }: { onChange?: (automation: Automati
   return (
     <div className="flex items-center gap-2">
       {on && (
-        <select
+        <Select
           aria-label="When Autopilot approves clips"
           value={hours}
           disabled={busy || blocked}
@@ -77,7 +78,7 @@ export function AutopilotButton({ onChange }: { onChange?: (automation: Automati
           className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
         >
           {WHEN.map((option) => <option key={option.hours} value={option.hours}>{option.label}</option>)}
-        </select>
+        </Select>
       )}
       <Button
         size="sm"

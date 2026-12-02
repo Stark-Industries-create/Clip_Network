@@ -19,6 +19,7 @@ import { VersionHistory, type ClipVersionRow } from '@/components/clips/VersionH
 import { PostEditor } from '@/components/publishing/PostEditor';
 import { ClipPreviewActions, recordClipEvent } from '@/components/clips/ClipPreviewActions';
 import { HIGHLIGHT_CATEGORY_LABELS, SCORE_DIMENSION_LABELS, SCORE_DIMENSIONS } from '@/lib/scoring';
+import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
 
 interface ClipDetail extends ClipJob {
   /** Why the clip could not be made, when it failed. */
@@ -228,7 +229,17 @@ export default function ClipReviewStudioPage() {
         </p>
       )}
       {!clip ? !loadError && (
-        <p className="text-xs text-muted-foreground">Loading clip details...</p>
+        <SkeletonRegion label="Loading the clip" className="grid gap-6 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-7">
+            <Skeleton className="mx-auto aspect-[9/16] w-full max-w-xs rounded-xl" />
+            <Skeleton className="h-9 w-2/3" />
+            <SkeletonLines lines={4} />
+          </div>
+          <div className="space-y-4 lg:col-span-5">
+            <Skeleton className="h-40 w-full rounded-xl" />
+            <Skeleton className="h-28 w-full rounded-xl" />
+          </div>
+        </SkeletonRegion>
       ) : (
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Left: preview, upload and transcript */}

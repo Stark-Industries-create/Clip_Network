@@ -24,6 +24,7 @@ import { apiRequest, describeChannelScan, type ChannelScanResult, type ClipJob, 
 import { humanize } from '@/lib/humanize';
 import { PipelineList } from '@/components/PipelineStatus';
 import { TopClipCard } from '@/components/TopClipCard';
+import { SkeletonRegion, SkeletonTiles } from '@/components/ui/skeleton';
 
 interface DetectedVideo {
   id: string;
@@ -77,6 +78,8 @@ export default function DashboardPage() {
   const [loadFailed, setLoadFailed] = useState(false);
   // Sample projects show only once the clip list has loaded and no clip is ready yet.
   const [clipsLoaded, setClipsLoaded] = useState(false);
+  // Number tiles show placeholders until the first load answers (even with an error).
+  const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -91,6 +94,7 @@ export default function DashboardPage() {
     if (cRes.ok && cRes.json.data) { setClips(cRes.json.data); setClipsLoaded(true); }
     if (pRes.ok && pRes.json.data) setPosts(pRes.json.data);
     setLoadFailed([aRes, vRes, cRes, pRes].some(result => !result.ok));
+    setLoaded(true);
   }, [token]);
 
   useEffect(() => {
@@ -173,6 +177,7 @@ export default function DashboardPage() {
           </div>
         )}
         {/* Primary KPI Row */}
+        {!loaded ? <SkeletonRegion label="Loading your numbers"><SkeletonTiles /></SkeletonRegion> : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
             {
@@ -204,6 +209,7 @@ export default function DashboardPage() {
             </div>
           ))}
         </div>
+        )}
 
         {/* Recharts Post Performance + Actionable Insights */}
         <div className="grid gap-6 lg:grid-cols-12">

@@ -17,8 +17,7 @@ import {
   type RuleDraft,
   type RuleSeverity,
 } from '@/lib/campaigns';
-
-const selectClass = 'h-9 w-full rounded-lg border border-input bg-background px-3 text-sm disabled:opacity-50';
+import { Select } from '@/components/ui/select';
 
 /** The settings for one rule. When `types` is given the rule type can be picked; otherwise it is fixed. */
 export function RuleForm({ draft, onChange, types, disabled, idPrefix }: {
@@ -37,10 +36,10 @@ export function RuleForm({ draft, onChange, types, disabled, idPrefix }: {
       {types ? (
         <div className="space-y-1">
           <Label htmlFor={id('type')}>Rule</Label>
-          <select id={id('type')} className={selectClass} value={type}
+          <Select id={id('type')} value={type}
             onChange={(e) => onChange(emptyRuleDraft(e.target.value as CampaignRuleType))}>
             {types.map((t) => <option key={t} value={t}>{CAMPAIGN_RULE_LABELS[t]}</option>)}
-          </select>
+          </Select>
           <p className="text-[11px] text-muted-foreground">{CAMPAIGN_RULE_HELP[type]}</p>
         </div>
       ) : (
@@ -57,10 +56,10 @@ export function RuleForm({ draft, onChange, types, disabled, idPrefix }: {
       {ruleUsesMatch(type) && (
         <div className="space-y-1">
           <Label htmlFor={id('match')}>The clip must mention</Label>
-          <select id={id('match')} className={selectClass} value={draft.match} onChange={(e) => set('match', e.target.value as 'ANY' | 'ALL')}>
+          <Select id={id('match')} value={draft.match} onChange={(e) => set('match', e.target.value as 'ANY' | 'ALL')}>
             <option value="ANY">Any one of them</option>
             <option value="ALL">All of them</option>
-          </select>
+          </Select>
         </div>
       )}
       {ruleUsesHashtags(type) && (
@@ -72,10 +71,10 @@ export function RuleForm({ draft, onChange, types, disabled, idPrefix }: {
       {type === 'LOGO_FORBIDDEN' && (
         <div className="space-y-1">
           <Label htmlFor={id('scope')}>Which logos</Label>
-          <select id={id('scope')} className={selectClass} value={draft.scope} onChange={(e) => set('scope', e.target.value as 'ADDED' | 'IN_FOOTAGE')}>
+          <Select id={id('scope')} value={draft.scope} onChange={(e) => set('scope', e.target.value as 'ADDED' | 'IN_FOOTAGE')}>
             <option value="ADDED">Logos or watermarks we add to the clip</option>
             <option value="IN_FOOTAGE">Logos visible in the stream footage (checked by a person)</option>
-          </select>
+          </Select>
         </div>
       )}
       {type === 'LOGO_REQUIRED' && (
@@ -106,9 +105,9 @@ export function RuleForm({ draft, onChange, types, disabled, idPrefix }: {
       {type === 'ASPECT_RATIO' && (
         <div className="space-y-1">
           <Label htmlFor={id('ratio')}>Video shape</Label>
-          <select id={id('ratio')} className={selectClass} value={draft.ratio} onChange={(e) => set('ratio', e.target.value)}>
+          <Select id={id('ratio')} value={draft.ratio} onChange={(e) => set('ratio', e.target.value)}>
             {ASPECT_RATIOS.map((r) => <option key={r} value={r}>{ASPECT_RATIO_LABELS[r]}</option>)}
-          </select>
+          </Select>
         </div>
       )}
 

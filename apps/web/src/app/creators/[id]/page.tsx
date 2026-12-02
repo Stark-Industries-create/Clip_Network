@@ -16,6 +16,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type ClipJob, type Creator, type RouteRule, type SocialAccount } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import type { EditingStyle, EditingStyleList } from '@/lib/editing-style';
+import { Select } from '@/components/ui/select';
 
 const PLATFORM_LABELS: Record<string, string> = { TWITCH: 'Twitch', YOUTUBE: 'YouTube', KICK: 'Kick' };
 
@@ -217,7 +218,7 @@ export default function CreatorDetailPage() {
             </div>
             <div className="space-y-1">
               <Label htmlFor="creator-edit-language">Spoken language</Label>
-              <select
+              <Select
                 id="creator-edit-language"
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={spokenLanguage}
@@ -227,11 +228,11 @@ export default function CreatorDetailPage() {
                 <option value="en">English</option>
                 <option value="ne">Nepali (नेपाली)</option>
                 <option value="hi">Hindi (हिन्दी)</option>
-              </select>
+              </Select>
             </div>
             <div className="space-y-1">
               <Label htmlFor="creator-style">Editing style</Label>
-              <select
+              <Select
                 id="creator-style"
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={editingStyleId}
@@ -239,7 +240,7 @@ export default function CreatorDetailPage() {
               >
                 <option value="">Workspace default</option>
                 {styles.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
-              </select>
+              </Select>
               <p className="text-xs text-muted-foreground">Used for this creator&apos;s new clips. Clips already made keep their look.</p>
             </div>
             <div className="space-y-1">

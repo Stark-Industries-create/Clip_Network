@@ -15,6 +15,7 @@ import { humanize } from '@/lib/humanize';
 import { aspectOf } from '@/lib/formats';
 import { RecordingClipGrid } from '@/components/clips/RecordingClipGrid';
 import { ClipHistoryTable } from '@/components/clips/ClipHistoryTable';
+import { SkeletonClipGrid, SkeletonRegion } from '@/components/ui/skeleton';
 
 type ClipView = 'grid' | 'list' | 'history';
 const viewFromParam = (v: string | null): ClipView => (v === 'list' || v === 'history' ? v : 'grid');
@@ -169,7 +170,7 @@ function ClipLibrary() {
           </div>
         )}
         {filtered.length === 0 ? loadState === 'loading' ? (
-          <p role="status" className="text-sm text-muted-foreground">Loading clips…</p>
+          <SkeletonRegion label="Loading clips"><SkeletonClipGrid /></SkeletonRegion>
         ) : loadState === 'ready' && (clips.length > 0 ? (
           <div className="rounded-lg border border-dashed border-border p-12 text-center">
             <p className="text-sm font-medium">No clips match this filter</p>

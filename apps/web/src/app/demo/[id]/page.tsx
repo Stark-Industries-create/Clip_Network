@@ -10,6 +10,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { cn } from '@/lib/utils';
+import { Slider } from '@/components/ui/slider';
 
 type DemoClip = {
   id: string; title: string; startSec: number; endSec: number; durationSec: number | null; transcript: string | null;
@@ -109,15 +110,13 @@ export default function DemoProjectPage() {
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   <label className="text-xs">
                     <span className="font-medium">Starts at {clock(trim[0])}</span>
-                    <input
-                      type="range" min={0} max={length} step={0.5} value={trim[0]} className="mt-1 w-full"
+                    <Slider min={0} max={length} step={0.5} value={trim[0]} className="mt-1 w-full"
                       onChange={(e) => setTrim(([, end]) => [Math.min(Number(e.target.value), end - 1), end])}
                     />
                   </label>
                   <label className="text-xs">
                     <span className="font-medium">Ends at {clock(trim[1])}</span>
-                    <input
-                      type="range" min={0} max={length} step={0.5} value={trim[1]} className="mt-1 w-full"
+                    <Slider min={0} max={length} step={0.5} value={trim[1]} className="mt-1 w-full"
                       onChange={(e) => setTrim(([start]) => [start, Math.max(Number(e.target.value), start + 1)])}
                     />
                   </label>

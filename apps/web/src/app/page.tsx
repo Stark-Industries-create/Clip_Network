@@ -19,8 +19,10 @@ import { Badge } from '@/components/ui/badge';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useRouter } from 'next/navigation';
-import { HeroClip } from '@/components/home/HeroClip';
+import { HeroClip, usePrefersReducedMotion } from '@/components/home/HeroClip';
 import { StyleGallery } from '@/components/home/StyleGallery';
+import { ProductTour } from '@/components/home/ProductTour';
+import { ProofStrip } from '@/components/home/ProofStrip';
 
 const WORKFLOW_STEPS = [
   {
@@ -120,6 +122,7 @@ function HomePasteBox() {
 }
 
 export default function LandingPage() {
+  const reducedMotion = usePrefersReducedMotion();
   const { plans } = useAuth();
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
@@ -128,7 +131,7 @@ export default function LandingPage() {
       <PublicNavbar />
 
       <main>
-        {/* SECTION 2: HERO + REAL PRODUCT PIPELINE VISUALIZATION */}
+        {/* HERO: the pitch and paste box, next to one finished clip playing */}
         <section className="border-b border-border">
           <div className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6 lg:py-24">
             <div className="grid gap-12 lg:grid-cols-12 lg:items-center">
@@ -159,43 +162,8 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* SECTION 3: PLATFORM SUPPORT (SOURCE VS DESTINATION) */}
-        <section className="border-b border-border bg-card/40">
-          <div className="mx-auto max-w-[1280px] px-4 py-10 sm:px-6">
-            <div className="grid gap-6 md:grid-cols-2 md:divide-x divide-border">
-              <div className="space-y-2.5">
-                <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                  Clip streams from
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {['Twitch', 'YouTube', 'Kick'].map((p) => (
-                    <span
-                      key={p}
-                      className="rounded border border-border bg-background px-3 py-1.5 text-xs font-medium"
-                    >
-                      {p}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="md:pl-8 space-y-2.5">
-                <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                  Post clips to
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {['TikTok', 'YouTube Shorts', 'Instagram Reels', 'Facebook Reels', 'X'].map((p) => (
-                    <span
-                      key={p}
-                      className="rounded border border-border bg-background px-3 py-1.5 text-xs font-medium"
-                    >
-                      {p}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
+        {/* PROOF: what the product does in numbers, and the platforms it works with */}
+        <ProofStrip />
 
         {/* STYLE GALLERY: the same moment in six styles */}
         <section id="styles" className="border-b border-border">
@@ -209,6 +177,20 @@ export default function LandingPage() {
               </p>
             </div>
             <StyleGallery />
+          </div>
+        </section>
+
+        {/* PRODUCT TOUR: the approval queue, editor and calendar as they look in the app */}
+        <section id="product" className="border-b border-border bg-card/30">
+          <div className="mx-auto max-w-[1280px] space-y-8 px-4 py-16 sm:px-6">
+            <div className="max-w-2xl space-y-3">
+              <div className="text-xs uppercase tracking-wider text-muted-foreground">Inside the app</div>
+              <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">From stream to scheduled post, on one screen at a time.</h2>
+              <p className="text-base leading-relaxed text-muted-foreground">
+                Review what was found, fix what you want, and let the calendar handle the posting.
+              </p>
+            </div>
+            <ProductTour />
           </div>
         </section>
 
@@ -323,6 +305,13 @@ export default function LandingPage() {
                     <span className="font-medium text-foreground">Podcast premium</span>, with speaker framing, a facecam
                     split, picture-in-picture or two speakers stacked.
                   </p>
+                </div>
+                <div className="grid grid-cols-3 gap-3" aria-hidden="true">
+                  {['high-energy', 'clean-minimal', 'podcast-premium'].map((id) => (
+                    <div key={id} className="aspect-[9/16] overflow-hidden rounded-xl bg-black">
+                      <video src={`/media/styles/${id}.mp4`} poster={`/media/styles/${id}.jpg`} muted loop playsInline autoPlay={!reducedMotion} preload="metadata" className="h-full w-full object-cover" />
+                    </div>
+                  ))}
                 </div>
               </div>
 

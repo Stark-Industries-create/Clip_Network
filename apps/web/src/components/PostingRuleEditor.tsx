@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type RouteRule } from '@/lib/saas-types';
+import { Select } from '@/components/ui/select';
 
 interface Option { id: string; label: string }
 
@@ -131,7 +132,7 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
         </div>
       ))}
       {options.length > 0 && (
-        <select
+        <Select
           aria-label={addLabel}
           className="h-7 rounded-md border border-input bg-background px-2 text-xs"
           value=""
@@ -140,7 +141,7 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
         >
           <option value="">{addLabel}</option>
           {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-        </select>
+        </Select>
       )}
     </div>
   );

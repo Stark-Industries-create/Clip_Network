@@ -9,6 +9,7 @@ import { AdminSubnav } from '@/components/admin/AdminSubnav';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
+import { Select } from '@/components/ui/select';
 
 type Kind = 'ANALYSIS' | 'RENDER' | 'VERSION' | 'POST';
 type State = 'WAITING' | 'RUNNING' | 'RETRYING' | 'FAILED' | 'HELD' | 'DONE' | 'CANCELLED';
@@ -132,11 +133,11 @@ export default function AdminOperationsPage() {
           </div>
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
             Type
-            <select className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground" value={kind}
+            <Select className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground" value={kind}
               onChange={(event) => setKind(event.target.value as Kind | '')}>
               <option value="">All types</option>
               {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-            </select>
+            </Select>
           </label>
         </div>
         <p className="text-[11px] text-muted-foreground">Counts cover the latest 100 of each type.</p>
