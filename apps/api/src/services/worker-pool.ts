@@ -303,6 +303,8 @@ export interface WorkerPoolHandle {
   (deadlineMs?: number): Promise<boolean>;
   /** Tasks this pool is running right now. */
   activeTasks: () => number;
+  /** New work exists (work-notify.ts): idle slots look for it now instead of after their poll interval. */
+  wake: () => void;
 }
 
 /** How often the pool reports that it is alive, with its active task count. */
@@ -381,5 +383,5 @@ export function startWorkerPool(deps: PoolDeps & {
     clearTimeout(timer);
     return finished;
   };
-  return Object.assign(stop, { activeTasks: () => active });
+  return Object.assign(stop, { activeTasks: () => active, wake: () => { if (!stopping) for (const wake of [...wakers]) wake(); } });
 }

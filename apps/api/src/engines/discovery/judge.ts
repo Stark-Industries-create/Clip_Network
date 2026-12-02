@@ -41,16 +41,17 @@ export interface ModelUsage {
 }
 
 export type ChatMessage = { role: 'system' | 'user'; content: string };
-export type ChatFn = (model: string, messages: ChatMessage[]) => Promise<string>;
+/** `maxTokens` caps the answer: the JSON asked for is short, and a capped answer comes back faster and cheaper. */
+export type ChatFn = (model: string, messages: ChatMessage[], maxTokens?: number) => Promise<string>;
 
 /** A chat function that records token use per model. */
 export function makeChat(config: JudgeConfig, usage: Map<string, ModelUsage>, signal?: AbortSignal): ChatFn {
-  return async (model, messages) => {
+  return async (model, messages, maxTokens) => {
     const timeout = AbortSignal.timeout(90_000);
     const response = await fetch(`${config.baseUrl}/chat/completions`, {
       method: 'POST', redirect: 'error',
       headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages, temperature: 0, response_format: { type: 'json_object' } }),
+      body: JSON.stringify({ model, messages, temperature: 0, response_format: { type: 'json_object' }, ...(maxTokens ? { max_tokens: maxTokens } : {}) }),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (!response.ok) throw new Error(`Discovery model call failed (${response.status})`);

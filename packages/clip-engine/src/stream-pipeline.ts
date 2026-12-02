@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -155,9 +156,21 @@ export function videoEncoderArgs(encoder = process.env['CLIP_VIDEO_ENCODER']?.tr
   if (encoder === 'h264_qsv') return ['-c:v', 'h264_qsv', '-preset', 'faster', '-global_quality', '21', '-pix_fmt', 'nv12'];
   const wanted = process.env['CLIP_X264_PRESET']?.trim() ?? '';
   const preset = /^(ultrafast|superfast|veryfast|faster|fast|medium)$/.test(wanted) ? wanted : 'veryfast';
-  const threads = Number(process.env['CLIP_FFMPEG_THREADS']);
-  return ['-c:v', 'libx264', '-preset', preset, '-crf', '20', '-pix_fmt', 'yuv420p',
-    ...(Number.isInteger(threads) && threads >= 1 && threads <= 64 ? ['-threads', String(threads)] : [])];
+  const threads = encoderThreads();
+  return ['-c:v', 'libx264', '-preset', preset, '-crf', '20', '-pix_fmt', 'yuv420p', ...(threads ? ['-threads', String(threads)] : [])];
+}
+
+/**
+ * x264 threads per render: CLIP_FFMPEG_THREADS when set; otherwise, when the worker runs several tasks at once
+ * (WORKER_CONCURRENCY > 1), an equal share of the cores, so parallel renders and transcriptions do not fight
+ * over the CPU. Null (ffmpeg's own default: every core) for a single-task worker.
+ */
+export function encoderThreads(env: NodeJS.ProcessEnv = process.env, cores = availableParallelism()): number | null {
+  const configured = Number(env['CLIP_FFMPEG_THREADS']);
+  if (Number.isInteger(configured) && configured >= 1 && configured <= 64) return configured;
+  const concurrency = Number(env['WORKER_CONCURRENCY']);
+  if (!Number.isInteger(concurrency) || concurrency <= 1) return null;
+  return Math.max(2, Math.floor(cores / concurrency));
 }
 
 /**

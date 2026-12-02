@@ -22,6 +22,7 @@ import { checkYouTubeSourceTools } from './engines/editing/youtube-source.js';
 import { ensureDefaultCampaigns, runCampaignEngine } from './engines/campaign/service.js';
 import { pruneEngineEvents } from './engines/events.js';
 import { runRankingFit } from './services/ranking-weights.js';
+import { listenForWork } from './services/work-notify.js';
 import { runNotificationPass } from './services/notifications.js';
 import { runDeletionPass } from './services/data-deletion.js';
 import { queueMetrics, recordWorkerStages, stageSummary } from './services/queue-metrics.js';
@@ -78,6 +79,8 @@ log({ event: 'WORKER_STARTED', intervalMs: Number(process.env['CHANNEL_MONITOR_I
 const pool = automationEnabled && storage && takesTasks
   ? startWorkerPool({ prisma, storage, analyzer, helper, queues, concurrency, log, onHeartbeat: (activeTasks) => heartbeat(activeTasks) })
   : undefined;
+// New work wakes the pool at once over Postgres LISTEN/NOTIFY; polling stays as the fallback (work-notify.ts).
+const stopWorkNotify = pool ? listenForWork(() => pool.wake(), { log }) : null;
 // Exact frames for the editor's paused preview, made beside the pool so a person never waits behind renders.
 const stopFrames = storage && queues.has('render') ? startEditorFrameLoop({ prisma, storage }) : undefined;
 
@@ -197,6 +200,7 @@ async function shutdown(signal: string) {
   }
   shuttingDown = true;
   clearInterval(campaignTimer);
+  await stopWorkNotify?.();
   clearInterval(notificationTimer);
   clearInterval(deletionTimer);
   await campaignPass;

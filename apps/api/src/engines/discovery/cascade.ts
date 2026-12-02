@@ -2,7 +2,7 @@ import type { TimedSpeechCue } from '@clip-network/clip-engine';
 import type { ScoreDimension } from '@clip-network/shared';
 import { classifySegment, padToPauses, type AudioPause, type SelectedHighlight } from '../editing/source-automation.js';
 import { runPool } from '../../services/run-pool.js';
-import { generateCandidates, mmrSelect, temporalIoU, type Candidate, type LengthBand, type SignalMarkers } from './candidates.js';
+import { BOILERPLATE, generateCandidates, mmrSelect, temporalIoU, type Candidate, type LengthBand, type SignalMarkers } from './candidates.js';
 import {
   buildDeepEvalMessages, buildPairMessages, buildShortlistMessages, makeChat, parseDeepEval, parsePair, parseShortlist, qualityScore, roundRobin,
   type ChatFn, type DeepEvaluation, type JudgeConfig, type ModelUsage, type RubricScores,
@@ -149,7 +149,12 @@ interface Scored extends Candidate {
 }
 
 const DEEP_CONTEXT_SEC = 60;
-const SHORTLIST_BATCH = 12;
+/** Candidates per shortlist call: fewer, larger calls (each answer is about 50 tokens per candidate). */
+const SHORTLIST_BATCH = 24;
+/** Answer caps (tokens): the shortlist per candidate, one deep evaluation, one pair verdict. */
+const SHORTLIST_TOKENS_EACH = 70;
+const DEEP_EVAL_TOKENS = 700;
+const PAIR_TOKENS = 20;
 
 export async function discoverHighlights(input: CascadeInput): Promise<{ highlights: SelectedHighlight[]; cost: CascadeCost }> {
   const t0 = Date.now();
@@ -165,7 +170,9 @@ export async function discoverHighlights(input: CascadeInput): Promise<{ highlig
   // D2: segments and candidates.
   let t = Date.now();
   const segments = topicSegments(cues);
-  const candidates = generateCandidates(cues, segments, input.markers, { band, durationSec }).filter((c) => input.score(c.text) > 0);
+  // Intros, sign-offs and sponsor reads never reach a model: no tokens spent judging them.
+  const candidates = generateCandidates(cues, segments, input.markers, { band, durationSec })
+    .filter((c) => input.score(c.text) > 0 && !BOILERPLATE.test(c.text));
   t = lap('candidates', t);
 
   // D3: shortlist. A fast model scores every candidate when available; MMR keeps the best distinct ones.
@@ -175,7 +182,7 @@ export async function discoverHighlights(input: CascadeInput): Promise<{ highlig
     for (let i = 0; i < scored.length; i += SHORTLIST_BATCH) batches.push(scored.slice(i, i + SHORTLIST_BATCH).map((_, j) => i + j));
     await runPool(batches, 4, async (ids, b) => {
       try {
-        const answer = await chat(fast, buildShortlistMessages(ids.map((id) => ({ id, text: scored[id]!.text })), b + 1));
+        const answer = await chat(fast, buildShortlistMessages(ids.map((id) => ({ id, text: scored[id]!.text })), b + 1), 60 + ids.length * SHORTLIST_TOKENS_EACH);
         for (const [id, rubric] of parseShortlist(answer, ids)) {
           const s = scored[id]!;
           s.rubric = { ...rubric, reaction: Math.max(rubric.reaction ?? 0, s.rubric.reaction ?? 0) };
@@ -198,7 +205,7 @@ export async function discoverHighlights(input: CascadeInput): Promise<{ highlig
     let toLine = s.lastCue;
     while (toLine + 1 < cues.length && cues[toLine + 1]!.startSec <= s.endSec + DEEP_CONTEXT_SEC) toLine++;
     try {
-      const deep = parseDeepEval(await chat!(judgeModel, buildDeepEvalMessages(cues, fromLine, toLine, s, band, i + 101)), fromLine, toLine);
+      const deep = parseDeepEval(await chat!(judgeModel, buildDeepEvalMessages(cues, fromLine, toLine, s, band, i + 101), DEEP_EVAL_TOKENS), fromLine, toLine);
       if (!deep) return;
       s.deep = deep;
       const startSec = cues[deep.firstLine]!.startSec;
@@ -226,7 +233,7 @@ export async function discoverHighlights(input: CascadeInput): Promise<{ highlig
   const top = chat && settings.tournament > 1 ? ranked.slice(0, settings.tournament) : [];
   if (top.length > 1) {
     try {
-      const result = await roundRobin(top.map((s) => s.text), async (a, b) => parsePair(await chat!(judgeModel, buildPairMessages(a, b))));
+      const result = await roundRobin(top.map((s) => s.text), async (a, b) => parsePair(await chat!(judgeModel, buildPairMessages(a, b), PAIR_TOKENS)));
       consistency = result.consistency;
       top.forEach((s, i) => { s.points = result.points[i]!; });
       // Tournament points move a moment by up to 10 quality points.

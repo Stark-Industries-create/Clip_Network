@@ -323,6 +323,8 @@ async function downloadSection(url: string, fromSec: number, toSec: number, dire
   await promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
     '-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--retries', '2', '--no-warnings',
     '--no-progress', ...(youtube ? ['--js-runtimes', 'node'] : []),
+    // ffmpeg reads the remote section itself here: reconnect instead of failing on a dropped connection.
+    '--downloader-args', 'ffmpeg_i:-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5',
     // No --force-keyframes-at-cuts: it re-encodes the whole section (29 s of 34 s on Twitch, 95 s on YouTube).
     // A stream copy starts on the same timeline within one frame, and the render re-encodes anyway.
     '--download-sections', `*${fromSec.toFixed(2)}-${toSec.toFixed(2)}`,

@@ -190,7 +190,8 @@ export async function rankWithLlm(config: HighlightLlmConfig, params: {
     const response = await fetch(`${config.baseUrl}/chat/completions`, {
       method: 'POST', redirect: 'error',
       headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: config.model, messages, temperature: 0, response_format: { type: 'json_object' } }),
+      // Each pick is about 150-250 tokens of JSON; the cap keeps a rambling answer from slowing the analysis.
+      body: JSON.stringify({ model: config.model, messages, temperature: 0, response_format: { type: 'json_object' }, max_tokens: 200 + slots * 300 }),
       signal: params.signal ? AbortSignal.any([params.signal, timeout]) : timeout,
     });
     if (!response.ok) throw new Error(`Highlight ranking failed (${response.status})`);

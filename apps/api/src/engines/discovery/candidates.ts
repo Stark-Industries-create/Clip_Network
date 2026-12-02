@@ -42,7 +42,8 @@ export interface Candidate {
 }
 
 const PAYOFF = /\b(because|finally|turns out|instead|realized|realised|the reason|that's why|which is why|so that's|never again|the answer)\b|[!?]/i;
-const BOILERPLATE = /\b(subscribe|like and share|thanks? (so much )?for (watching|joining)|welcome (back|to)|see you (next|soon)|stay tuned|link in (the )?(bio|description)|sponsor)/i;
+/** Intros, thank-yous, sign-offs and sponsor reads. */
+export const BOILERPLATE = /\b(subscribe|like and share|thanks? (so much )?for (watching|joining)|welcome (back|to)|see you (next|soon)|stay tuned|link in (the )?(bio|description)|sponsor)/i;
 
 /** Sentences as cue ranges: a sentence ends at end punctuation or a pause of 0.7 s or more. */
 export function sentenceRanges(cues: readonly TimedSpeechCue[]): [number, number][] {
