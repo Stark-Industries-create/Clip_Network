@@ -72,7 +72,7 @@ export default function CampaignDetailPage() {
     <AppShell
       title={campaign?.name ?? 'Campaign'}
       subtitle={campaign ? [campaign.brand, describeDates(campaign.startsAt, campaign.endsAt)].filter(Boolean).join(' • ') : undefined}
-      breadcrumb="DISTRIBUTION / CAMPAIGNS"
+      breadcrumb={[{ label: 'Campaigns', href: '/campaigns' }]}
       actions={campaign && (
         <Badge variant={campaignStatusVariant(campaign.status)}>{CAMPAIGN_STATUS_LABELS[campaign.status] ?? campaign.status}</Badge>
       )}

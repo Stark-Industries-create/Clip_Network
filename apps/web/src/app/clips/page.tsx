@@ -6,14 +6,13 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Grid2x2, History, List, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
-import { Thumbnail } from '@/components/ui/profile-photo';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type ClipJob } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { RecordingClipGrid } from '@/components/clips/RecordingClipGrid';
 import { ClipCard } from '@/components/clips/ClipCard';
+import { ClipRow, ClipRowSkeletons } from '@/components/clips/ClipRow';
 import { useClipActions } from '@/components/clips/useClipActions';
 import { ClipHistoryTable } from '@/components/clips/ClipHistoryTable';
 import { SkeletonClipGrid, SkeletonRegion } from '@/components/ui/skeleton';
@@ -172,7 +171,7 @@ function ClipLibrary() {
           </div>
         )}
         {filtered.length === 0 ? loadState === 'loading' ? (
-          <SkeletonRegion label="Loading clips"><SkeletonClipGrid /></SkeletonRegion>
+          <SkeletonRegion label="Loading clips">{view === 'list' ? <ClipRowSkeletons /> : <SkeletonClipGrid />}</SkeletonRegion>
         ) : loadState === 'ready' && (clips.length > 0 ? (
           <div className="rounded-lg border border-dashed border-border p-12 text-center">
             <p className="text-sm font-medium">No clips match this filter</p>
@@ -184,43 +183,16 @@ function ClipLibrary() {
             <Button size="sm" asChild><Link href="/clips/new">Make a clip</Link></Button>
           </div>
         )) : recording ? (
-          <RecordingClipGrid clips={filtered} onChanged={load} />
+          <RecordingClipGrid clips={filtered} onChanged={load} summary={filtered[0]?.sourceVideo?.title} />
         ) : view === 'grid' ? (
           <ul className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {filtered.map((c) => <ClipCard key={c.id} clip={c} actions={actions} showCreator />)}
           </ul>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border text-muted-foreground">
-                <tr>
-                  <th className="p-3.5">Clip title</th>
-                  <th className="p-3.5">Creator</th>
-                  <th className="p-3.5">Duration</th>
-                  <th className="p-3.5">Brand check</th>
-                  <th className="p-3.5">Approval</th>
-                  <th className="p-3.5">Progress</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {filtered.map((c) => (
-                  <tr key={c.id} className="hover:bg-secondary/30">
-                    <td className="p-3.5 font-medium">
-                      <Link href={`/clips/${c.id}`} className="flex items-center gap-3 hover:text-primary hover:underline">
-                        <Thumbnail src={c.thumbnailUrl ?? c.sourceVideo?.thumbnailUrl} className="h-9 w-16" />
-                        <span className="line-clamp-2">{c.title}</span>
-                      </Link>
-                    </td>
-                    <td className="p-3.5 text-muted-foreground">{c.creator?.displayName ?? '—'}</td>
-                    <td className="p-3.5 font-mono">{c.durationSec.toFixed(1)}s</td>
-                    <td className="p-3.5 font-mono">{c.complianceScore}/100</td>
-                    <td className="p-3.5"><Badge variant="outline">{c.archivedAt ? 'Archived' : humanize(c.approvalStatus)}</Badge></td>
-                    <td className="p-3.5 text-muted-foreground">{humanize(c.executionStatus)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          // Rows: score and grades, the clip, what is said and the actions. Not ranked here: the library is in review order.
+          <ul className="space-y-4" aria-label="Clips">
+            {filtered.map((c) => <ClipRow key={c.id} clip={c} actions={actions} query={search} showCreator />)}
+          </ul>
         )}
         </>
         )}

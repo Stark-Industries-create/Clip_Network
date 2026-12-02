@@ -1,125 +1,158 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import Link from 'next/link';
-import { CalendarClock, Check, Download, LayoutGrid, List, Loader2, Pencil, Send } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { LayoutGrid, List, Search, X } from 'lucide-react';
 import { type ClipJob } from '@/lib/saas-types';
-import { ClipCard, ClipMedia } from './ClipCard';
-import { awaitingApproval, useClipActions } from './useClipActions';
-import { humanize } from '@/lib/humanize';
-import { isLandscapeFormat } from '@/lib/formats';
-import { clock, grade, headlines, scoreTone } from '@/lib/clip-scores';
+import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
+import { SkeletonClipGrid, SkeletonRegion } from '@/components/ui/skeleton';
+import { cn } from '@/lib/utils';
+import { ClipCard } from './ClipCard';
+import { ClipRow, ClipRowSkeletons } from './ClipRow';
+import { findMoments, rankByScore, sortClips, type ClipSort } from './clip-search';
+import { awaitingApproval, useClipActions } from './useClipActions';
 
-type Sort = 'score' | 'time';
+type Show = 'all' | 'waiting' | 'approved' | 'making';
+
+/** Which clips the "Show" control keeps. */
+const keeps: Record<Show, (clip: ClipJob) => boolean> = {
+  all: () => true,
+  waiting: awaitingApproval,
+  approved: (clip) => clip.approvalStatus === 'APPROVED',
+  making: (clip) => clip.executionStatus !== 'COMPLETED' && clip.executionStatus !== 'FAILED',
+};
 
 /**
- * Every clip made from one recording, best moments first: a grid of vertical cards, or a list with the
- * score broken down by quality (hover a grade for what it means and why the moment was picked), an inline
- * preview and the actions that matter: approve and post everywhere, schedule, edit, download.
+ * Every clip made from one recording, best moments first: ranked rows (score and grades, the clip, where it
+ * is in the recording and what is said, and the actions) or a grid of vertical cards. A wide search box
+ * finds moments by what they are about, matching every word against the title, the transcript and why each
+ * moment was picked; "/" or Ctrl/Cmd+K jumps to it. `loading` shows placeholders of the same size until the
+ * clips arrive. `summary` names what the list is (the recording), shown above it with the count.
  */
-export function RecordingClipGrid({ clips, onChanged }: { clips: ClipJob[]; onChanged?: () => Promise<void> | void }) {
+export function RecordingClipGrid({ clips, onChanged, loading = false, expected = 3, summary }: {
+  clips: ClipJob[];
+  onChanged?: () => Promise<void> | void;
+  loading?: boolean;
+  /** How many placeholders to show while loading. */
+  expected?: number;
+  summary?: string | undefined;
+}) {
   const actions = useClipActions(onChanged);
-  const { busy, canReview } = actions;
   const [view, setView] = useState<'grid' | 'list'>('list');
-  const [sort, setSort] = useState<Sort>('score');
+  const [sort, setSort] = useState<ClipSort>('score');
+  const [show, setShow] = useState<Show>('all');
+  const [query, setQuery] = useState('');
+  const search = useRef<HTMLInputElement>(null);
+  const [mac, setMac] = useState(false);
 
-  const ranked = useMemo(() => [...clips].sort((a, b) => sort === 'score'
-    ? (b.highlight?.totalScore ?? -1) - (a.highlight?.totalScore ?? -1)
-    : (a.startSec ?? 0) - (b.startSec ?? 0)), [clips, sort]);
+  // "/" or Ctrl/Cmd+K focuses the search, unless the person is already typing somewhere.
+  useEffect(() => {
+    setMac(/Mac|iPhone|iPad/.test(navigator.platform));
+    function onKey(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const typing = target?.closest('input, textarea, select, [contenteditable="true"]');
+      const shortcut = (e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey);
+      if (!shortcut) return;
+      e.preventDefault();
+      search.current?.focus();
+      search.current?.select();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
-  const iconButton = 'inline-flex h-9 items-center gap-2 rounded-lg bg-secondary px-3 text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/70 disabled:opacity-40';
+  const ranks = useMemo(() => rankByScore(clips), [clips]);
+  const shown = useMemo(() => sortClips(findMoments(clips.filter(keeps[show]), query), sort), [clips, query, sort, show]);
+  const narrowed = query.trim().length > 0 || show !== 'all';
+
+  function clear() {
+    setQuery('');
+    setShow('all');
+  }
 
   return (
     <div className="space-y-5">
+      {/* The search: wide and central, the main way into a long recording */}
+      <div className="relative mx-auto w-full max-w-2xl">
+        <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Input ref={search} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find moments about…"
+          onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.preventDefault(); setQuery(''); } }}
+          aria-label="Find moments by what they are about" aria-keyshortcuts="/ Control+K Meta+K" aria-controls="recording-clips"
+          className="h-12 rounded-xl pl-11 pr-20 text-base shadow-sm sm:text-sm [&::-webkit-search-cancel-button]:hidden" />
+        <span className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
+          {query ? (
+            <button type="button" onClick={() => setQuery('')} aria-label="Clear the search"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+              <X className="h-4 w-4" />
+            </button>
+          ) : (
+            <kbd className="pointer-events-none hidden rounded-md border border-border bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block"
+              aria-hidden="true">{mac ? '⌘K' : 'Ctrl K'}</kbd>
+          )}
+        </span>
+      </div>
+
+      {/* Layout on the left, what this is in the middle, narrowing and order on the right */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex rounded-lg bg-secondary p-1" role="group" aria-label="Show clips as">
-          {([['list', List, 'List'], ['grid', LayoutGrid, 'Grid']] as const).map(([value, Icon, label]) => (
+          {([['list', List, 'Rows'], ['grid', LayoutGrid, 'Grid']] as const).map(([value, Icon, label]) => (
             <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs ${view === value ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}>
-              <Icon className="h-3.5 w-3.5" /> {label}
+              className={cn('flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+                view === value ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" /> {label}
             </button>
           ))}
         </div>
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          Order
-          <Select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="h-8 rounded-lg border border-border bg-background px-2 text-xs text-foreground">
-            <option value="score">Best first</option>
-            <option value="time">As in the recording</option>
-          </Select>
-        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            Show
+            <Select size="sm" value={show} onChange={(e) => setShow(e.target.value as Show)} className="w-auto">
+              <option value="all">All clips</option>
+              <option value="waiting">Waiting for approval</option>
+              <option value="approved">Approved</option>
+              <option value="making">Still being made</option>
+            </Select>
+          </label>
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            Sort
+            <Select size="sm" value={sort} onChange={(e) => setSort(e.target.value as ClipSort)} className="w-auto">
+              <option value="score">Score</option>
+              <option value="timeline">Timeline</option>
+            </Select>
+          </label>
+        </div>
       </div>
 
-      {view === 'grid' ? (
-        <ul className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {ranked.map((clip) => <ClipCard key={clip.id} clip={clip} actions={actions} />)}
-        </ul>
+      {loading ? (
+        <SkeletonRegion label="Loading the clips">
+          {view === 'list' ? <ClipRowSkeletons count={expected} /> : <SkeletonClipGrid count={expected} />}
+        </SkeletonRegion>
       ) : (
-        <ul className="space-y-4">
-          {ranked.map((clip) => {
-            const score = clip.highlight ? Math.round(clip.highlight.totalScore) : null;
-            const qualities = headlines(clip.highlight?.scores, clip.highlight?.reasons);
-            return (
-              <li key={clip.id} className="grid gap-5 rounded-2xl border border-border bg-card p-4 sm:grid-cols-[9.5rem_13rem_minmax(0,1fr)] sm:p-5">
-                {/* Score and its breakdown */}
-                <div className="space-y-3">
-                  <div>
-                    <span className={`font-display text-4xl font-bold tabular-nums ${score === null ? 'text-muted-foreground' : scoreTone(score)}`}>{score ?? '–'}</span>
-                    {score !== null && <span className="text-sm text-muted-foreground">/100</span>}
-                    <p className="text-[11px] text-muted-foreground">{score === null ? 'Made by hand' : `${humanize(clip.highlight!.category)} moment`}</p>
-                  </div>
-                  {qualities.length > 0 && (
-                    <dl className="space-y-1">
-                      {qualities.map(({ key, label, score: value, help, reason }) => (
-                        <div key={key} className="group relative flex items-center justify-between gap-3 rounded-md px-2 py-1 hover:bg-secondary focus-within:bg-secondary"
-                          tabIndex={0} aria-describedby={`why-${clip.id}-${key}`}>
-                          <dt className="text-xs text-muted-foreground">{label}</dt>
-                          <dd className={`text-xs font-semibold tabular-nums ${scoreTone(value)}`}>{grade(value)}</dd>
-                          <span id={`why-${clip.id}-${key}`} role="tooltip"
-                            className="pointer-events-none absolute left-0 top-full z-20 mt-1 hidden w-64 sm:left-full sm:top-0 sm:ml-2 sm:mt-0 rounded-xl border border-border bg-card p-3 text-xs leading-relaxed text-card-foreground shadow-xl group-hover:block group-focus:block">
-                            <span className="font-semibold">{grade(value)} {label}</span>{' '}
-                            ({Math.round(value)}/100). {help}
-                            {reason && <span className="mt-1.5 block">{reason}</span>}
-                            {key === 'hook' && clip.highlight?.reason && <span className="mt-1.5 block text-muted-foreground">Why it was picked: {clip.highlight.reason}</span>}
-                          </span>
-                        </div>
-                      ))}
-                    </dl>
-                  )}
-                </div>
-
-                <ClipMedia clip={clip} actions={actions} className={`w-full self-start ${isLandscapeFormat(clip.outputFormat) ? '' : 'max-w-[13rem]'}`} />
-
-                {/* Title, state and actions */}
-                <div className="flex min-w-0 flex-col gap-3">
-                  <div className="space-y-1">
-                    <Link href={`/clips/${clip.id}`} className="font-display text-base font-semibold leading-snug hover:text-primary">{clip.title}</Link>
-                    <p className="text-xs text-muted-foreground">
-                      {clip.archivedAt ? 'Archived' : humanize(clip.approvalStatus)} · {clock(clip.durationSec)} · {clip.publishPosts?.length ?? 0} {(clip.publishPosts?.length ?? 0) === 1 ? 'destination' : 'destinations'}
-                    </p>
-                    {clip.highlight?.reason && <p className="line-clamp-3 text-sm text-muted-foreground">{clip.highlight.reason}</p>}
-                  </div>
-                  <div className="mt-auto flex flex-wrap gap-2">
-                    {canReview && awaitingApproval(clip) && clip.compliancePassed && (
-                      <button type="button" onClick={() => void actions.approve(clip)} disabled={busy !== null}
-                        className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50">
-                        {busy === `ok:${clip.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Approve and post
-                      </button>
-                    )}
-                    {clip.approvalStatus === 'APPROVED' && (
-                      <span className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-xs text-success"><Check className="h-3.5 w-3.5" /> Approved</span>
-                    )}
-                    <Link href={`/clips/${clip.id}#where-it-posts`} className={iconButton}><CalendarClock className="h-3.5 w-3.5" /> Schedule</Link>
-                    <Link href={`/clips/${clip.id}`} className={iconButton}><Pencil className="h-3.5 w-3.5" /> Edit</Link>
-                    <button type="button" onClick={() => void actions.download(clip)} disabled={clip.executionStatus !== 'COMPLETED' || busy !== null} className={iconButton}>
-                      {busy === `dl:${clip.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} Download
-                    </button>
-                  </div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <div className="space-y-0.5 text-center">
+            {summary && <p className="truncate font-display text-sm font-semibold">{summary} <span className="text-muted-foreground">({clips.length})</span></p>}
+            <p className="text-xs text-muted-foreground" aria-live="polite">
+              {narrowed ? `${shown.length} of ${clips.length} clips` : `${clips.length} ${clips.length === 1 ? 'clip' : 'clips'}`}
+              {sort === 'timeline' ? ', in recording order' : ', strongest first'}
+            </p>
+          </div>
+          {shown.length === 0 ? (
+            <div className="space-y-3 rounded-2xl border border-dashed border-border p-10 text-center">
+              <p className="break-words text-sm font-medium">{query.trim() ? `No moments match “${query.trim()}”` : 'No clips here yet'}</p>
+              {query.trim() && <p className="text-xs text-muted-foreground">Every word has to appear in a clip&apos;s title, what is said, or why it was picked.</p>}
+              <Button size="sm" variant="outline" onClick={clear}>{show !== 'all' ? 'Show all clips' : 'Clear the search'}</Button>
+            </div>
+          ) : view === 'grid' ? (
+            <ul id="recording-clips" className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+              {shown.map((clip) => <ClipCard key={clip.id} clip={clip} actions={actions} />)}
+            </ul>
+          ) : (
+            <ul id="recording-clips" className="space-y-4" aria-label="Clips, ranked by score">
+              {shown.map((clip) => <ClipRow key={clip.id} clip={clip} actions={actions} rank={ranks.get(clip.id)} query={query} />)}
+            </ul>
+          )}
+        </>
       )}
     </div>
   );

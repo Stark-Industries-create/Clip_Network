@@ -142,17 +142,35 @@ export default function DashboardPage() {
     await load();
   }
 
+  // Samples stay up while the first real replay is still being clipped; gone once a clip is ready.
+  const showDemos = clipsLoaded && !clips.some((c) => c.executionStatus === 'COMPLETED');
+  // How many samples the demo row found; the hero only offers "Try a sample project" when there are some.
+  const [demoCount, setDemoCount] = useState(0);
 
+  // "Try a sample project": bring the demo row into view and put keyboard focus on its first card.
+  const showSamples = useCallback(() => {
+    const row = document.getElementById('demo-projects');
+    if (!row) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    row.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+    row.querySelector<HTMLElement>('a[href]')?.focus({ preventScroll: true });
+  }, []);
 
   return (
     <AppShell
       title="Home"
       subtitle={`Recordings, clips and posts for ${workspace?.name ?? 'your workspace'}`}
     >
-      <div className="space-y-6">
-        <HeroPasteBar onAdded={() => void load()} />
-        {/* Samples stay up while the first real replay is still being clipped; gone once a clip is ready. */}
-        {clipsLoaded && !clips.some((c) => c.executionStatus === 'COMPLETED') && <DemoProjects />}
+      <div className="space-y-10 sm:space-y-12">
+        {/* The stage: one link in, clips out. Everything else waits further down. */}
+        <HeroPasteBar onAdded={() => void load()} onTrySample={showDemos && demoCount > 0 ? showSamples : undefined} />
+        {showDemos && <DemoProjects onLoaded={setDemoCount} />}
+
+        {/* The calmer half: progress, numbers and recent recordings for the workspace. */}
+        <section aria-labelledby="workspace-overview-title" className="space-y-6 border-t border-border pt-8 sm:pt-10">
+        <h2 id="workspace-overview-title" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          Your workspace
+        </h2>
         <TopClipCard />
         {/* Wait for the clip counts, so a step never shows as not done just because the list is still loading. */}
         {loaded && (
@@ -193,10 +211,11 @@ export default function DashboardPage() {
               sub: analytics?.totals.totalViews == null ? 'Shown once posts have platform numbers' : 'From platform numbers',
             },
           ].map((k) => (
-            <div key={k.label} className="rounded-lg border border-border bg-card p-5 space-y-1">
-              <div className="text-xs text-muted-foreground">{k.label}</div>
-              <div className="font-display text-2xl font-semibold tabular-nums">{k.value}</div>
-              <div className="text-[11px] text-muted-foreground">{k.sub}</div>
+            // Line heights match SkeletonTiles exactly, so the tiles do not jump when the numbers arrive.
+            <div key={k.label} className="rounded-xl border border-border bg-card/60 p-5">
+              <div className="truncate text-xs leading-4 text-muted-foreground">{k.label}</div>
+              <div className="mt-2 font-display text-2xl font-semibold leading-7 tabular-nums">{k.value}</div>
+              <div className="mt-2 truncate text-[11px] leading-4 text-muted-foreground">{k.sub}</div>
             </div>
           ))}
         </div>
@@ -204,7 +223,7 @@ export default function DashboardPage() {
 
         {/* Recharts Post Performance + Actionable Insights */}
         <div className="grid gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-7 rounded-lg border border-border bg-card p-5 space-y-4">
+          <div className="lg:col-span-7 rounded-xl border border-border bg-card/60 p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="font-display text-sm font-semibold">Views and engagement</h2>
@@ -261,7 +280,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className="lg:col-span-5 rounded-lg border border-border bg-card p-5 space-y-3">
+          <div className="lg:col-span-5 rounded-xl border border-border bg-card/60 p-5 space-y-3">
             <h2 className="font-display text-sm font-semibold">What is working</h2>
             {!loaded ? (
               <SkeletonRegion label="Loading insights" className="space-y-2.5">
@@ -300,7 +319,7 @@ export default function DashboardPage() {
 
         {/* Detected Channel Uploads Feed + Quick Actions */}
         <div className="grid gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-12 rounded-lg border border-border bg-card overflow-hidden">
+          <div className="lg:col-span-12 rounded-xl border border-border bg-card/60 overflow-hidden">
             <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
               <h2 className="font-display text-sm font-semibold">Recent recordings</h2>
               <Link href="/livestreams" className="text-xs text-primary hover:underline">See all</Link>
@@ -372,6 +391,7 @@ export default function DashboardPage() {
           </div>
 
         </div>
+        </section>
       </div>
     </AppShell>
   );

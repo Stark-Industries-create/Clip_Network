@@ -1,51 +1,55 @@
 'use client';
 
-import Link from 'next/link';
-import React, { useCallback, useEffect, useState } from 'react';
-import { Wand2 } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
 import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
+import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { StylePreview } from '@/components/styles/StylePreview';
+import { StyleStudio, useDraftHistory, type Draft } from '@/components/styles/StyleStudio';
+import { BrandStyleWizard, type WizardResult } from '@/components/styles/BrandStyleWizard';
+import type { PreviewAspect } from '@/components/styles/studio-data';
 import { apiRequest } from '@/lib/saas-types';
-import {
-  CAPTION_ANIMATION_LABELS, CAPTION_ANIMATIONS, CAPTION_FONTS, CAPTION_POSITION_LABELS, CAPTION_POSITIONS, COLOR_PROFILE_LABELS,
-  COLOR_PROFILES, LUT_IDS, LUT_LABELS, NO_TEMPLATES, TRANSITION_LABELS, TRANSITIONS, type LutId, type Transition, SFX_PROFILE_LABELS, SFX_PROFILES, summarizeStyle, type CaptionLook, type EditingStyle, type EditingStyleList,
-  type EditingStyleSpec,
-} from '@/lib/editing-style';
-import { Select } from '@/components/ui/select';
-import { Slider } from '@/components/ui/slider';
+import { summarizeStyle, type EditingStyle, type EditingStyleList, type EditingStyleSpec } from '@/lib/editing-style';
 import { useConfirm } from '@/components/ui/dialog';
 
-interface Draft {
-  /** Saved style being changed; empty for a new one. */
-  id: string | null;
-  name: string;
-  description: string;
-  instructions: string;
-  spec: EditingStyleSpec;
-}
-
-function Row({ label, help, children }: { label: string; help?: string; children: React.ReactNode }) {
+/** Placeholder with the studio's real proportions: top bar, the 320px panel and a 9:16 stage. */
+function StudioSkeleton() {
   return (
-    <div className="flex items-center justify-between gap-4 py-1">
-      <div>
-        <p className="text-sm">{label}</p>
-        {help && <p className="text-[11px] text-muted-foreground">{help}</p>}
+    <SkeletonRegion label="Loading styles" className="space-y-6">
+      <Skeleton className="h-[52px] w-full rounded-lg" />
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="flex flex-wrap items-end gap-3 border-b border-border p-3 sm:p-4">
+          <Skeleton className="h-[58px] w-full sm:w-56" />
+          <Skeleton className="h-[58px] w-full flex-1 sm:min-w-[12rem]" />
+          <Skeleton className="h-9 w-full sm:w-48" />
+        </div>
+        <div className="grid lg:grid-cols-[320px_minmax(0,1fr)]">
+          <div className="space-y-0 border-b border-border lg:border-b-0 lg:border-r">
+            {Array.from({ length: 9 }, (_, i) => (
+              <div key={i} className="flex items-center gap-3 border-b border-border px-3 py-2.5 last:border-b-0">
+                <Skeleton className="h-8 w-8 shrink-0" />
+                <div className="flex-1 space-y-1.5"><Skeleton className="h-3.5 w-24" /><Skeleton className="h-2.5 w-40 max-w-full" /></div>
+                <Skeleton className="h-5 w-9 rounded-full" />
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-col items-center gap-3 p-4 sm:p-6">
+            <Skeleton className="h-8 w-full max-w-xs" />
+            <Skeleton className="aspect-[9/16] rounded-2xl" style={{ width: 'min(100%, calc(min(640px, 68vh) * 0.5625))' }} />
+          </div>
+        </div>
       </div>
-      {children}
-    </div>
+    </SkeletonRegion>
   );
 }
 
 /**
- * Editing styles: the look and sound of clips. Pick a built-in style as the workspace default, or copy one
- * and change it (by hand or by describing it in words). Clips keep the style they were made with.
+ * Editing styles: the look and sound of clips. The studio at the top edits one style with a live preview;
+ * below are the workspace's styles and the built-in presets, with the workspace default. A three-step guide
+ * sets up a first brand style when the workspace has none. Clips keep the style they were made with.
  */
 export default function EditingStylesPage() {
   const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();
@@ -53,17 +57,26 @@ export default function EditingStylesPage() {
   const canEdit = workspaceRole === 'OWNER' || workspaceRole === 'ADMIN';
   const [list, setList] = useState<EditingStyleList | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [describe, setDescribe] = useState('');
+  const history = useDraftHistory();
+  const { draft, reset } = history;
+  // The style the studio started from, and the draft as it was then (to tell whether anything changed).
+  const [sourceId, setSourceId] = useState('');
+  const baseline = useRef('');
+  const [aspect, setAspect] = useState<PreviewAspect>('9:16');
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const wizardShown = useRef(false);
+  const studioRef = useRef<HTMLDivElement>(null);
   const [planned, setPlanned] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [describing, setDescribing] = useState(false);
   const [error, setError] = useState('');
 
   const [music, setMusic] = useState<{ id: string; name: string }[]>([]);
   const [stockFootage, setStockFootage] = useState(false);
 
-  const load = useCallback(async () => {
-    if (!token) return;
+  const load = useCallback(async (): Promise<EditingStyleList | null> => {
+    if (!token) return null;
     // The music list and stock footage status only fill pickers; the page works without them.
     void apiRequest<{ assets: { id: string; name: string; kind: string }[]; stockFootage: boolean }>('/api/v1/media-assets', { token })
       .then((media) => {
@@ -75,13 +88,55 @@ export default function EditingStylesPage() {
     if (res.ok && res.json.data) {
       setList(res.json.data);
       setState('ready');
-    } else {
-      setState('error');
+      return res.json.data;
     }
+    setState('error');
+    return null;
   }, [token]);
   useEffect(() => { void load(); }, [load]);
 
   const errorText = (json: { error?: unknown }, fallback: string) => (typeof json.error === 'string' ? json.error : fallback);
+
+  /** Opens a style in the studio. Presets can't be changed, so they open as a new copy. */
+  const open = useCallback((style: EditingStyle, from: EditingStyleList) => {
+    const taken = new Set(from.custom.map((s) => s.name));
+    let name = style.builtIn ? `${style.name} (my version)` : style.name;
+    for (let n = 2; style.builtIn && taken.has(name); n += 1) name = `${style.name} (my version ${n})`;
+    const next: Draft = {
+      id: style.builtIn ? null : style.id, name, description: style.description ?? '', instructions: style.instructions ?? '',
+      spec: structuredClone(style.spec) as EditingStyleSpec,
+    };
+    baseline.current = JSON.stringify(next);
+    setSourceId(style.id);
+    setPlanned(null);
+    setError('');
+    reset(next);
+  }, [reset]);
+
+  // First load: open the workspace's own style (or the default, or the first preset), and offer the
+  // setup guide when the workspace has no style of its own yet.
+  useEffect(() => {
+    if (!list || draft) return;
+    const all = [...list.custom, ...list.builtIn];
+    const first = list.custom[0] ?? all.find((s) => s.id === list.defaultStyleId) ?? list.builtIn[0];
+    if (first) open(first, list);
+    if (canEdit && list.custom.length === 0 && !wizardShown.current) {
+      wizardShown.current = true;
+      setWizardOpen(true);
+    }
+  }, [list, draft, open, canEdit]);
+
+  const dirty = Boolean(draft) && JSON.stringify(draft) !== baseline.current;
+  const discardOk = async () => !dirty || askConfirm({
+    title: 'Discard unsaved changes?', description: `Changes to "${draft?.name}" haven't been saved.`, confirmLabel: 'Discard', destructive: true,
+  });
+
+  async function switchTo(id: string, scroll = false) {
+    const style = list && [...list.custom, ...list.builtIn].find((s) => s.id === id);
+    if (!style || !list || !(await discardOk())) return;
+    open(style, list);
+    if (scroll) studioRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  }
 
   async function makeDefault(id: string | null) {
     if (!token) return;
@@ -100,41 +155,38 @@ export default function EditingStylesPage() {
     setBusy(false);
     if (!res.ok) return notify(errorText(res.json, 'Could not delete the style.'), 'error');
     notify('Style deleted.', 'success');
-    if (draft?.id === style.id) setDraft(null);
-    await load();
+    const fresh = await load();
+    // The studio had the deleted style open: move to another one.
+    if (fresh && sourceId === style.id) {
+      const next = fresh.custom[0] ?? fresh.builtIn[0];
+      if (next) open(next, fresh);
+    }
   }
 
-  function edit(style: EditingStyle, copy: boolean) {
-    setDraft({
-      id: copy ? null : style.id, name: copy ? `${style.name} (my version)` : style.name,
-      description: style.description ?? '', instructions: style.instructions ?? '', spec: structuredClone(style.spec),
-    });
-    setDescribe('');
-    setPlanned(null);
-    setError('');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
-
-  async function applyDescription() {
-    if (!token || !draft || describe.trim().length < 3) return;
-    setBusy(true);
+  async function describe(text: string) {
+    if (!token || !draft) return false;
+    setDescribing(true);
     setError('');
     const res = await apiRequest<{ spec: EditingStyleSpec; changes: string[]; understood: boolean; plannedBy: string }>(
-      '/api/v1/editing-styles/plan', { method: 'POST', token, body: { instructions: describe.trim(), baseSpec: draft.spec } });
-    setBusy(false);
-    if (!res.ok || !res.json.data) return setError(errorText(res.json, 'Could not read those instructions. Try again.'));
+      '/api/v1/editing-styles/plan', { method: 'POST', token, body: { instructions: text, baseSpec: draft.spec } });
+    setDescribing(false);
+    if (!res.ok || !res.json.data) {
+      setError(errorText(res.json, 'Could not read those instructions. Try again.'));
+      return false;
+    }
     if (!res.json.data.understood) {
       setPlanned([]);
-      return;
+      return false;
     }
-    const instructions = [draft.instructions, describe.trim()].filter(Boolean).join('\n');
-    setDraft({ ...draft, spec: res.json.data.spec, instructions });
+    const instructions = [draft.instructions, text].filter(Boolean).join('\n');
+    history.change({ ...draft, spec: res.json.data.spec, instructions });
     setPlanned(res.json.data.changes);
+    return true;
   }
 
   async function save() {
     if (!token || !draft) return;
-    setBusy(true);
+    setSaving(true);
     setError('');
     const body = {
       name: draft.name.trim(), spec: draft.spec,
@@ -142,39 +194,66 @@ export default function EditingStylesPage() {
       ...(draft.instructions.trim() ? { instructions: draft.instructions.trim().slice(0, 1000) } : {}),
     };
     const res = draft.id
-      ? await apiRequest(`/api/v1/editing-styles/${draft.id}`, { method: 'PUT', token, body })
-      : await apiRequest('/api/v1/editing-styles', { method: 'POST', token, body });
-    setBusy(false);
+      ? await apiRequest<{ id: string }>(`/api/v1/editing-styles/${draft.id}`, { method: 'PUT', token, body })
+      : await apiRequest<{ id: string }>('/api/v1/editing-styles', { method: 'POST', token, body });
+    setSaving(false);
     if (!res.ok) return setError(errorText(res.json, 'Could not save. Check the name and settings.'));
     notify(draft.id ? 'Style saved. New clips use it; clips already made keep their look.' : 'Style saved.', 'success');
-    setDraft(null);
-    await load();
+    const fresh = await load();
+    const saved = fresh?.custom.find((s) => s.id === (draft.id ?? res.json.data?.id));
+    if (fresh && saved) open(saved, fresh);
   }
 
-  const setCaptions = (changes: Partial<CaptionLook>) => draft && setDraft({ ...draft, spec: { ...draft.spec, captions: { ...draft.spec.captions, ...changes } } });
-  const setSpec = <K extends keyof EditingStyleSpec>(key: K, changes: Partial<EditingStyleSpec[K]>) =>
-    draft && setDraft({ ...draft, spec: { ...draft.spec, [key]: { ...draft.spec[key], ...changes } } });
+  /** The setup guide's "Save style": a new style from the chosen preset, made the default if asked. */
+  async function createFromWizard(result: WizardResult, shape: PreviewAspect): Promise<string | null> {
+    if (!token) return 'You are signed out. Sign in and try again.';
+    const res = await apiRequest<{ id: string; name: string }>('/api/v1/editing-styles', {
+      method: 'POST', token, body: { name: result.name, description: result.description, spec: result.spec },
+    });
+    if (!res.ok || !res.json.data) return errorText(res.json, 'Could not save the style. Check the name and try again.');
+    const id = res.json.data.id;
+    if (result.makeDefault) {
+      const def = await apiRequest('/api/v1/workspace/editing-style', { method: 'PUT', token, body: { editingStyleId: id } });
+      if (!def.ok) notify('Style saved, but it could not be made the default. Use "Use for new clips" below.', 'error');
+    }
+    notify(result.makeDefault ? 'Brand style saved. New clips will use it.' : 'Brand style saved.', 'success');
+    setWizardOpen(false);
+    setAspect(shape);
+    const fresh = await load();
+    const saved = fresh?.custom.find((s) => s.id === id);
+    if (fresh && saved) open(saved, fresh);
+    return null;
+  }
+
+  async function newStyle() {
+    if (await discardOk()) setWizardOpen(true);
+  }
 
   const card = (style: EditingStyle) => {
     const isDefault = list?.defaultStyleId === style.id;
+    const inStudio = sourceId === style.id;
     return (
-      <li key={style.id} className={`flex gap-3 rounded-lg border bg-card p-3 ${isDefault ? 'border-primary' : 'border-border'}`}>
+      <li key={style.id} className={`flex gap-3 rounded-lg border bg-card p-3 transition-all duration-150 ease-out motion-reduce:transition-none ${
+        isDefault ? 'border-primary' : inStudio ? 'border-foreground/30' : 'border-border'}`}>
         <StylePreview spec={style.spec} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-display text-sm font-semibold">{style.name}</h3>
             {isDefault && <Badge>Default</Badge>}
             {!style.builtIn && <Badge variant="outline">Yours</Badge>}
+            {inStudio && <Badge variant="outline">In the studio</Badge>}
           </div>
           {style.description && <p className="text-xs text-muted-foreground">{style.description}</p>}
           <p className="text-[11px] text-muted-foreground">{summarizeStyle(style.spec)}.</p>
-          {canEdit && (
-            <div className="mt-auto flex flex-wrap gap-1 pt-2">
-              {!isDefault && <Button size="sm" variant="outline" disabled={busy} onClick={() => void makeDefault(style.id)}>Use for new clips</Button>}
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => edit(style, style.builtIn)}>{style.builtIn ? 'Copy and change' : 'Change'}</Button>
-              {!style.builtIn && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void remove(style)}>Delete</Button>}
-            </div>
-          )}
+          <div className="mt-auto flex flex-wrap gap-1 pt-2">
+            {canEdit && !isDefault && <Button size="sm" variant="outline" disabled={busy} onClick={() => void makeDefault(style.id)}>Use for new clips</Button>}
+            {!inStudio && (
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void switchTo(style.id, true)}>
+                {!canEdit ? 'Preview' : style.builtIn ? 'Copy and change' : 'Change'}
+              </Button>
+            )}
+            {canEdit && !style.builtIn && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void remove(style)}>Delete</Button>}
+          </div>
         </div>
       </li>
     );
@@ -183,7 +262,7 @@ export default function EditingStylesPage() {
   return (
     <AppShell title="Editing styles" subtitle="How clips look and sound: captions, colour, sound effects and zooms." breadcrumb="SETTINGS / EDITING STYLES">
       <SettingsTabs />
-      {state === 'loading' && <p role="status" className="text-sm text-muted-foreground">Loading styles…</p>}
+      {state === 'loading' && <StudioSkeleton />}
       {state === 'error' && (
         <div role="alert" className="flex items-center gap-3 text-sm">
           <span>Could not load editing styles.</span>
@@ -192,7 +271,7 @@ export default function EditingStylesPage() {
       )}
       {list && (
         <div className="space-y-6">
-          {!canEdit && <p className="text-xs text-muted-foreground">Only workspace admins can change styles and the default.</p>}
+          {!canEdit && <p className="text-xs text-muted-foreground">Only workspace admins can change styles and the default. You can still preview them.</p>}
           <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-4 text-sm">
             <span>
               New clips use{' '}
@@ -205,276 +284,16 @@ export default function EditingStylesPage() {
           </div>
 
           {draft && (
-            <section className="grid gap-6 rounded-lg border border-primary/40 bg-card p-5 lg:grid-cols-[minmax(0,1fr)_auto]" aria-label="Style editor">
-              <div className="min-w-0 space-y-5">
-              <div className="flex flex-wrap items-start gap-5">
-                <div className="lg:hidden"><StylePreview spec={draft.spec} /></div>
-                <div className="min-w-[16rem] flex-1 space-y-3">
-                  <div className="space-y-1">
-                    <Label htmlFor="style-name">Name</Label>
-                    <Input id="style-name" value={draft.name} maxLength={60} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="style-description">Description (optional)</Label>
-                    <Input id="style-description" value={draft.description} maxLength={200} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="style-describe">Describe the changes</Label>
-                    <div className="flex gap-2">
-                      <Input id="style-describe" value={describe} maxLength={1000} placeholder="e.g. bigger captions at the top, warmer colours, no sound effects"
-                        onChange={(e) => setDescribe(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void applyDescription(); }} />
-                      <Button variant="outline" disabled={busy || describe.trim().length < 3} onClick={() => void applyDescription()}>
-                        <Wand2 className="mr-1 h-3.5 w-3.5" aria-hidden /> Apply
-                      </Button>
-                    </div>
-                    {planned && planned.length > 0 && <p role="status" className="text-xs text-muted-foreground">Changed: {planned.join(', ')}.</p>}
-                    {planned && planned.length === 0 && (
-                      <p role="status" className="text-xs text-warning">Nothing changed: we could not tell what to change. Try words like &ldquo;bigger captions&rdquo; or &ldquo;black and white&rdquo;.</p>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid gap-6 lg:grid-cols-2">
-                <fieldset className="space-y-2">
-                  <legend className="mb-1 font-display text-sm font-semibold">Captions</legend>
-                  <Row label="Show captions"><Switch aria-label="Show captions" checked={draft.spec.captions.enabled} onCheckedChange={(v) => setCaptions({ enabled: v })} /></Row>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <Label htmlFor="cap-font">Font</Label>
-                      <Select id="cap-font" value={draft.spec.captions.font}
-                        onChange={(e) => setCaptions({ font: e.target.value as CaptionLook['font'] })}>
-                        {CAPTION_FONTS.map((f) => <option key={f} value={f}>{f}</option>)}
-                      </Select>
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="cap-position">Position</Label>
-                      <Select id="cap-position" value={draft.spec.captions.position}
-                        onChange={(e) => setCaptions({ position: e.target.value as CaptionLook['position'] })}>
-                        {CAPTION_POSITIONS.map((p) => <option key={p} value={p}>{CAPTION_POSITION_LABELS[p]}</option>)}
-                      </Select>
-                    </div>
-                    <div className="col-span-2 space-y-1">
-                      <Label htmlFor="cap-animation">Animation</Label>
-                      <Select id="cap-animation" value={draft.spec.captions.animation}
-                        onChange={(e) => setCaptions({ animation: e.target.value as CaptionLook['animation'] })}>
-                        {CAPTION_ANIMATIONS.map((a) => <option key={a} value={a}>{CAPTION_ANIMATION_LABELS[a]}</option>)}
-                      </Select>
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="cap-size">Size ({draft.spec.captions.sizePx})</Label>
-                      <Slider id="cap-size" min={32} max={110} className="w-full" value={draft.spec.captions.sizePx}
-                        onChange={(e) => setCaptions({ sizePx: Number(e.target.value) })} />
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="cap-outline">Outline ({draft.spec.captions.outlinePx})</Label>
-                      <Slider id="cap-outline" min={0} max={12} className="w-full" value={draft.spec.captions.outlinePx}
-                        onChange={(e) => setCaptions({ outlinePx: Number(e.target.value) })} />
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="cap-words">Words per line ({draft.spec.captions.wordsPerLine})</Label>
-                      <Slider id="cap-words" min={1} max={6} className="w-full" value={draft.spec.captions.wordsPerLine}
-                        onChange={(e) => setCaptions({ wordsPerLine: Number(e.target.value) })} />
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="cap-lines">Lines ({draft.spec.captions.lines})</Label>
-                      <Slider id="cap-lines" min={1} max={3} className="w-full" value={draft.spec.captions.lines}
-                        onChange={(e) => setCaptions({ lines: Number(e.target.value) })} />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-3">
-                    {([['textColor', 'Text'], ['highlightColor', 'Highlight'], ['outlineColor', 'Outline']] as const).map(([key, label]) => (
-                      <div key={key} className="space-y-1">
-                        <Label htmlFor={`cap-${key}`}>{label}</Label>
-                        <input id={`cap-${key}`} type="color" className="h-9 w-full cursor-pointer rounded-md border border-border bg-background"
-                          value={draft.spec.captions[key]} onChange={(e) => setCaptions({ [key]: e.target.value.toUpperCase() })} />
-                      </div>
-                    ))}
-                  </div>
-                  <Row label="Bold"><Switch aria-label="Bold" checked={draft.spec.captions.bold} onCheckedChange={(v) => setCaptions({ bold: v })} /></Row>
-                  <Row label="Capital letters"><Switch aria-label="Capital letters" checked={draft.spec.captions.uppercase} onCheckedChange={(v) => setCaptions({ uppercase: v })} /></Row>
-                  <Row label="Highlight key words" help="Numbers, the creator's topics and long words.">
-                    <Switch aria-label="Highlight key words" checked={draft.spec.captions.keywordHighlight} onCheckedChange={(v) => setCaptions({ keywordHighlight: v })} />
-                  </Row>
-                  <Row label="Symbols after some words" help="For example ★ after “amazing” or $ after “money”.">
-                    <Switch aria-label="Symbols after some words" checked={draft.spec.captions.emoji} onCheckedChange={(v) => setCaptions({ emoji: v })} />
-                  </Row>
-                  <Row label="Box behind captions"><Switch aria-label="Box behind captions" checked={draft.spec.captions.background} onCheckedChange={(v) => setCaptions({ background: v })} /></Row>
-                  {draft.spec.captions.background && (
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <Label htmlFor="cap-box">Box colour</Label>
-                        <input id="cap-box" type="color" className="h-9 w-full cursor-pointer rounded-md border border-border bg-background"
-                          value={draft.spec.captions.backgroundColor} onChange={(e) => setCaptions({ backgroundColor: e.target.value.toUpperCase() })} />
-                      </div>
-                      <div className="space-y-1">
-                        <Label htmlFor="cap-opacity">Box strength ({draft.spec.captions.backgroundOpacity}%)</Label>
-                        <Slider id="cap-opacity" min={0} max={100} className="w-full" value={draft.spec.captions.backgroundOpacity}
-                          onChange={(e) => setCaptions({ backgroundOpacity: Number(e.target.value) })} />
-                      </div>
-                    </div>
-                  )}
-                </fieldset>
-
-                <div className="space-y-6">
-                  <fieldset className="space-y-2">
-                    <legend className="mb-1 font-display text-sm font-semibold">Sound</legend>
-                    <Row label="Remove background noise" help="Fans, hum and hiss."><Switch aria-label="Remove background noise" checked={draft.spec.audio.denoise} onCheckedChange={(v) => setSpec('audio', { denoise: v })} /></Row>
-                    <Row label="Clearer voice" help="Cuts rumble and lifts speech."><Switch aria-label="Clearer voice" checked={draft.spec.audio.voiceEq} onCheckedChange={(v) => setSpec('audio', { voiceEq: v })} /></Row>
-                    <Row label="Even out loud and quiet speech"><Switch aria-label="Even out loud and quiet speech" checked={draft.spec.audio.compress} onCheckedChange={(v) => setSpec('audio', { compress: v })} /></Row>
-                    <div className="space-y-1">
-                      <Label htmlFor="sfx">Sound effects</Label>
-                      <Select id="sfx" value={draft.spec.audio.sfx}
-                        onChange={(e) => setSpec('audio', { sfx: e.target.value as EditingStyleSpec['audio']['sfx'] })}>
-                        {SFX_PROFILES.map((p) => <option key={p} value={p}>{SFX_PROFILE_LABELS[p]}</option>)}
-                      </Select>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">Speech always stays louder than effects. Recorded effects uploaded to the media library replace the built-in ones.</p>
-                    <div className="space-y-1">
-                      <Label htmlFor="music">Background music</Label>
-                      <Select id="music" value={draft.spec.audio.musicTrackId ?? ''}
-                        onChange={(e) => setSpec('audio', { musicTrackId: e.target.value || null })}>
-                        <option value="">No music</option>
-                        {music.map((track) => <option key={track.id} value={track.id}>{track.name}</option>)}
-                      </Select>
-                      {music.length === 0 && (
-                        <p className="text-[11px] text-muted-foreground">Upload music you have the rights to in <Link className="underline" href="/settings/media">Media library</Link>.</p>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <Label htmlFor="music-volume">Music level ({draft.spec.audio.musicVolumeDb ?? -18} dB)</Label>
-                        <Slider id="music-volume" min={-30} max={-6} className="w-full" value={draft.spec.audio.musicVolumeDb ?? -18}
-                          disabled={!draft.spec.audio.musicTrackId} onChange={(e) => setSpec('audio', { musicVolumeDb: Number(e.target.value) })} />
-                      </div>
-                      <Row label="Quieter while someone speaks">
-                        <Switch aria-label="Quieter while someone speaks" checked={draft.spec.audio.duckMusic ?? true} disabled={!draft.spec.audio.musicTrackId}
-                          onCheckedChange={(v) => setSpec('audio', { duckMusic: v })} />
-                      </Row>
-                    </div>
-                  </fieldset>
-
-                  <fieldset className="space-y-2">
-                    <legend className="mb-1 font-display text-sm font-semibold">Colour</legend>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <Label htmlFor="color-profile">Look</Label>
-                        <Select id="color-profile" value={draft.spec.color.profile}
-                          onChange={(e) => setSpec('color', { profile: e.target.value as EditingStyleSpec['color']['profile'] })}>
-                          {COLOR_PROFILES.map((p) => <option key={p} value={p}>{COLOR_PROFILE_LABELS[p]}</option>)}
-                        </Select>
-                      </div>
-                      <div className="space-y-1">
-                        <Label htmlFor="color-strength">Strength ({draft.spec.color.intensity}%)</Label>
-                        <Slider id="color-strength" min={0} max={100} className="w-full" value={draft.spec.color.intensity}
-                          disabled={draft.spec.color.profile === 'NONE'} onChange={(e) => setSpec('color', { intensity: Number(e.target.value) })} />
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <Label htmlFor="color-grade">Colour grade</Label>
-                        <Select id="color-grade" value={draft.spec.color.lut ?? ''}
-                          onChange={(e) => setSpec('color', { lut: (e.target.value || null) as LutId | null })}>
-                          <option value="">No grade</option>
-                          {LUT_IDS.map((id) => <option key={id} value={id}>{LUT_LABELS[id]}</option>)}
-                        </Select>
-                      </div>
-                      <div className="space-y-1">
-                        <Label htmlFor="grade-strength">Grade strength ({draft.spec.color.lutStrength ?? 100}%)</Label>
-                        <Slider id="grade-strength" min={0} max={100} className="w-full"
-                          value={draft.spec.color.lutStrength ?? 100} disabled={!draft.spec.color.lut}
-                          onChange={(e) => setSpec('color', { lutStrength: Number(e.target.value) })} />
-                      </div>
-                    </div>
-                  </fieldset>
-
-                  <fieldset className="space-y-2">
-                    <legend className="mb-1 font-display text-sm font-semibold">Zoom punch-ins</legend>
-                    <p className="text-[11px] text-muted-foreground">A quick zoom on emphatic sentences, at least four seconds apart.</p>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <Label htmlFor="zoom-count">At most per clip ({draft.spec.motion.punchIns})</Label>
-                        <Slider id="zoom-count" min={0} max={4} className="w-full" value={draft.spec.motion.punchIns}
-                          onChange={(e) => setSpec('motion', { punchIns: Number(e.target.value) })} />
-                      </div>
-                      <div className="space-y-1">
-                        <Label htmlFor="zoom-amount">Zoom ({draft.spec.motion.punchInZoomPct}%)</Label>
-                        <Slider id="zoom-amount" min={105} max={130} className="w-full" value={draft.spec.motion.punchInZoomPct}
-                          disabled={draft.spec.motion.punchIns === 0} onChange={(e) => setSpec('motion', { punchInZoomPct: Number(e.target.value) })} />
-                      </div>
-                    </div>
-                  </fieldset>
-
-                  <fieldset className="space-y-2">
-                    <legend className="mb-1 font-display text-sm font-semibold">Pauses and cuts</legend>
-                    <Row label="Remove pauses" help="Cuts out silences longer than about half a second.">
-                      <Switch aria-label="Remove pauses" checked={draft.spec.motion.removePauses ?? false} onCheckedChange={(v) => setSpec('motion', { removePauses: v })} />
-                    </Row>
-                    <div className="space-y-1">
-                      <Label htmlFor="transition">Between cuts</Label>
-                      <Select id="transition" value={draft.spec.motion.transition ?? 'CUT'} disabled={!draft.spec.motion.removePauses}
-                        onChange={(e) => setSpec('motion', { transition: e.target.value as Transition })}>
-                        {TRANSITIONS.map((t) => <option key={t} value={t}>{TRANSITION_LABELS[t]}</option>)}
-                      </Select>
-                    </div>
-                  </fieldset>
-
-                  <fieldset className="space-y-2">
-                    <legend className="mb-1 font-display text-sm font-semibold">Cutaway shots</legend>
-                    <div className="space-y-1">
-                      <Label htmlFor="broll">At most per clip ({draft.spec.motion.broll ?? 0})</Label>
-                      <Slider id="broll" min={0} max={3} className="w-full" value={draft.spec.motion.broll ?? 0}
-                        onChange={(e) => setSpec('motion', { broll: Number(e.target.value) })} />
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Up to 3 seconds of footage over the speaker when they talk about something you can show. Footage from your media library
-                      comes first (matched by its tags); {stockFootage ? 'otherwise free stock footage from Pexels is used.' : 'stock footage is not set up, so only your library is used.'}
-                    </p>
-                  </fieldset>
-
-                  <fieldset className="space-y-2">
-                    <legend className="mb-1 font-display text-sm font-semibold">Graphics</legend>
-                    <Row label="Title card" help="The clip's title over the first seconds.">
-                      <Switch aria-label="Title card" checked={draft.spec.templates?.hookTitle ?? false}
-                        onCheckedChange={(v) => setSpec('templates', { ...NO_TEMPLATES, ...draft.spec.templates, hookTitle: v })} />
-                    </Row>
-                    <Row label="Name tag" help="The creator's name slides in near the start.">
-                      <Switch aria-label="Name tag" checked={draft.spec.templates?.lowerThird ?? false}
-                        onCheckedChange={(v) => setSpec('templates', { ...NO_TEMPLATES, ...draft.spec.templates, lowerThird: v })} />
-                    </Row>
-                    <Row label="Progress bar" help="A thin bar in the highlight colour that fills as the clip plays.">
-                      <Select aria-label="Progress bar" value={draft.spec.templates?.progressBar ?? ''}
-                        onChange={(e) => setSpec('templates', { ...NO_TEMPLATES, ...draft.spec.templates,
-                          progressBar: e.target.value === 'TOP' || e.target.value === 'BOTTOM' ? e.target.value : null })}
-                        className="h-8 rounded-md border border-border bg-background px-2 text-xs">
-                        <option value="">None</option>
-                        <option value="TOP">At the top</option>
-                        <option value="BOTTOM">At the bottom</option>
-                      </Select>
-                    </Row>
-                    <div className="space-y-1">
-                      <Label htmlFor="end-card">Closing card (leave empty for none)</Label>
-                      <Input id="end-card" maxLength={60} placeholder="Follow for more" value={draft.spec.templates?.endCard ?? ''}
-                        onChange={(e) => setSpec('templates', { ...NO_TEMPLATES, ...draft.spec.templates, endCard: e.target.value.trim() ? e.target.value : null })} />
-                    </div>
-                  </fieldset>
-                </div>
-              </div>
-
-              {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-              <div className="flex flex-wrap gap-2">
-                <Button disabled={busy || draft.name.trim().length < 2} onClick={() => void save()}>{busy ? 'Saving…' : draft.id ? 'Save changes' : 'Save style'}</Button>
-                <Button variant="ghost" disabled={busy} onClick={() => setDraft(null)}>Cancel</Button>
-              </div>
-              </div>
-              {/* Stays in view while the settings below are changed. */}
-              <aside className="hidden lg:block" aria-label="Preview">
-                <div className="sticky top-4 space-y-2">
-                  <StylePreview spec={draft.spec} />
-                  <p className="max-w-[135px] text-[11px] text-muted-foreground">{summarizeStyle(draft.spec)}</p>
-                </div>
-              </aside>
-            </section>
+            <div ref={studioRef} className="scroll-mt-4">
+              <StyleStudio
+                styles={list} sourceId={sourceId} onSource={(id) => void switchTo(id)}
+                draft={draft} onChange={history.change}
+                history={{ undo: history.undo, redo: history.redo, canUndo: history.canUndo, canRedo: history.canRedo }}
+                onSave={() => void save()} saving={saving} error={error} onNewStyle={() => void newStyle()}
+                onDescribe={describe} describing={describing} planned={planned}
+                canEdit={canEdit} music={music} stockFootage={stockFootage} aspect={aspect} onAspect={setAspect}
+              />
+            </div>
           )}
 
           {list.custom.length > 0 && (
@@ -484,10 +303,16 @@ export default function EditingStylesPage() {
             </section>
           )}
           <section className="space-y-2">
-            <h2 className="font-display text-sm font-semibold">Built-in styles</h2>
+            <h2 className="font-display text-sm font-semibold">Built-in presets</h2>
             <ul className="grid gap-3 xl:grid-cols-2">{list.builtIn.map(card)}</ul>
           </section>
         </div>
+      )}
+      {list && canEdit && (
+        <BrandStyleWizard
+          open={wizardOpen} onClose={() => setWizardOpen(false)} presets={list.builtIn}
+          takenNames={list.custom.map((s) => s.name)} onCreate={createFromWizard}
+        />
       )}
       {confirmDialog}
     </AppShell>

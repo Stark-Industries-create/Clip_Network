@@ -17,7 +17,13 @@ import { awaitingApproval, type ClipActions } from './useClipActions';
  * A clip in its own shape: its frame, a silent preview while pointed at (after a short pause, so moving the
  * mouse across a grid does not start them all), and full playback with sound when clicked.
  */
-export function ClipMedia({ clip, actions, className }: { clip: ClipJob; actions: ClipActions; className?: string }) {
+export function ClipMedia({ clip, actions, className, showPlay = false, showDuration = true }: {
+  clip: ClipJob; actions: ClipActions; className?: string;
+  /** Keep the play button on screen instead of only while pointed at (for lists, where it is the main way in). */
+  showPlay?: boolean;
+  /** The length in the corner; off when the caller shows it elsewhere. */
+  showDuration?: boolean;
+}) {
   const reduced = usePrefersReducedMotion();
   const [preview, setPreview] = useState<string | null>(null);
   const timer = useRef<number | null>(null);
@@ -60,7 +66,8 @@ export function ClipMedia({ clip, actions, className }: { clip: ClipJob; actions
             <video src={preview} muted autoPlay loop playsInline aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" />
           )}
           {ready && (
-            <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+            <span className={cn('absolute inset-0 flex items-center justify-center transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100',
+              showPlay && !preview ? 'opacity-100' : 'opacity-0')}>
               <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-black shadow-lg">
                 {actions.busy === `play:${clip.id}` ? <Loader2 className="h-5 w-5 animate-spin" /> : <Play className="ml-0.5 h-5 w-5 fill-current" />}
               </span>
@@ -70,7 +77,7 @@ export function ClipMedia({ clip, actions, className }: { clip: ClipJob; actions
       )}
       {!playing && (
         <>
-          <span className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white">{clock(clip.durationSec)}</span>
+          {showDuration && <span className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white">{clock(clip.durationSec)}</span>}
           {!ready && (
             <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] text-white">{humanize(clip.executionStatus)}</span>
           )}

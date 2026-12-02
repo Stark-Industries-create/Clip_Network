@@ -155,7 +155,7 @@ export default function CreatorDetailPage() {
     <AppShell
       title={creator ? `${creator.displayName} (@${creator.handle})` : 'Creator'}
       subtitle={creator ? `${PLATFORM_LABELS[creator.platform] ?? humanize(creator.platform)} • ${creator.channelUrl}` : undefined}
-      breadcrumb="DISTRIBUTION / CREATORS / DETAIL"
+      breadcrumb={[{ label: 'Creators', href: '/creators' }]}
       actions={
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" asChild>

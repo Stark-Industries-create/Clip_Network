@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Check, Link2, Loader2, Lock, Sparkles, Upload } from 'lucide-react';
+import { Link2, Loader2, Lock, PlayCircle, Rows2, ShieldCheck, Sparkles, Type, Upload, Volume2, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
@@ -16,18 +16,31 @@ import { CreatorSetupPanel, type SetupCreator } from '@/components/CreatorSetupP
 type Segment = { startSec: number; endSec: number };
 type ReplayStarted = { videoId: string; creatorId: string };
 
-const PILLS: { key: keyof StylePills; label: string; hint: string }[] = [
-  { key: 'wordPop', label: 'Word-Pop Captions', hint: 'Big captions that pop in word by word. Off: clean, minimal captions.' },
-  { key: 'facecamSplit', label: 'Facecam Split', hint: 'Facecam on top, gameplay below. Off: one centred 9:16 crop.' },
-  { key: 'autoSfx', label: 'Auto SFX', hint: 'Adds sound effects on the big moments.' },
+type Pill = { key: keyof StylePills; label: string; hint: string; icon: LucideIcon };
+
+// Two short rows: how the clip looks, then what is added on top of it.
+const LOOK_PILLS: Pill[] = [
+  { key: 'wordPop', label: 'Word-Pop Captions', hint: 'Big captions that pop in word by word. Off: clean, minimal captions.', icon: Type },
+  { key: 'facecamSplit', label: 'Facecam Split', hint: 'Facecam on top, gameplay below. Off: one centred 9:16 crop.', icon: Rows2 },
 ];
+const EXTRA_PILLS: Pill[] = [
+  { key: 'autoSfx', label: 'Auto SFX', hint: 'Adds sound effects on the big moments.', icon: Volume2 },
+];
+
+// Shared chip shape, so toggles, the locked chip and the quick triggers line up at the same height.
+// The small text links under the input: underline on hover, a visible ring on keyboard focus.
+const TEXT_TRIGGER = 'inline-flex items-center gap-1 rounded-md px-1.5 py-1 font-medium text-foreground/90 underline-offset-4 transition-colors duration-150 ease-out hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none';
+const CHIP = 'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none';
 
 /**
  * The home page's one-click start: paste a replay or a channel and clips start right away in the style the
  * pills pick. A replay longer than the plan clips in one go starts from its first part; a channel is
  * watched with that style as its defaults.
+ *
+ * `onTrySample` is optional: when the page has sample projects to show, it adds a "Try a sample project"
+ * trigger that hands control back to the page (the dashboard scrolls to its demo row).
  */
-export function HeroPasteBar({ onAdded }: { onAdded?: () => void }) {
+export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; onTrySample?: () => void }) {
   const { token, notify, workspace } = useAuth();
   const router = useRouter();
   const [link, setLink] = useState('');
@@ -113,65 +126,115 @@ export function HeroPasteBar({ onAdded }: { onAdded?: () => void }) {
     }
   }
 
+  function toggle(key: keyof StylePills) {
+    setPills((p) => ({ ...p, [key]: !p[key] }));
+  }
+
+  // One toggle chip: lime when on, quiet when off. aria-pressed carries the state for screen readers.
+  function renderPill(pill: Pill) {
+    const on = pills[pill.key];
+    const Icon = pill.icon;
+    return (
+      <button
+        key={pill.key} type="button" aria-pressed={on} title={pill.hint}
+        onClick={() => toggle(pill.key)}
+        className={cn(
+          CHIP,
+          on
+            ? 'border-accent/70 bg-accent/15 text-foreground'
+            : 'border-border bg-card/60 text-muted-foreground hover:border-foreground/25 hover:text-foreground',
+        )}
+      >
+        <Icon className={cn('h-3.5 w-3.5', on ? 'text-accent' : 'text-muted-foreground')} aria-hidden />
+        {pill.label}
+      </button>
+    );
+  }
+
   return (
-    <section aria-labelledby="hero-paste-title" className="rounded-2xl border border-border bg-card px-4 py-8 sm:px-8 sm:py-10">
+    <section aria-labelledby="hero-paste-title" className="relative isolate overflow-hidden px-1 py-10 sm:py-14 lg:py-16">
+      {/* A soft lime glow behind the stage; decorative only. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 -z-10 mx-auto h-full max-w-3xl bg-[radial-gradient(60%_55%_at_50%_35%,hsl(var(--accent)/0.12),transparent_70%)]"
+      />
       <div className="mx-auto max-w-2xl text-center">
-        <h2 id="hero-paste-title" className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">
+        <p className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/70 px-3 py-1 text-[11px] font-medium text-muted-foreground">
+          <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden /> Works with YouTube, Twitch and Kick
+        </p>
+        <h2 id="hero-paste-title" className="mt-4 font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl lg:text-5xl">
           Turn a stream into clips
         </h2>
-        <p className="mt-2 text-sm text-muted-foreground">
+        <p className="mx-auto mt-3 max-w-xl text-sm text-muted-foreground text-pretty sm:text-base">
           Paste one replay to clip it now, or a channel to clip its newest broadcast and every new one.
         </p>
-        <form onSubmit={(e) => void start(e)} className="mt-6 flex flex-col gap-2 sm:flex-row">
+
+        {/* The link drop: a single pill on wider screens, stacked on phones so the button never squeezes the input. */}
+        <form
+          onSubmit={(e) => void start(e)}
+          className="mt-7 flex flex-col gap-2 rounded-3xl border border-border bg-card/90 p-2 shadow-lg shadow-background/40 backdrop-blur-sm transition-colors duration-150 ease-out focus-within:border-accent/60 motion-reduce:transition-none sm:flex-row sm:items-center sm:rounded-full sm:p-1.5"
+        >
           <label htmlFor="hero-paste-link" className="sr-only">Replay or channel link</label>
-          <div className="relative flex-1">
-            <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <div className="relative min-w-0 flex-1">
+            <Link2 className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <input
               id="hero-paste-link" value={link} autoComplete="off" spellCheck={false}
               onChange={(e) => { setLink(e.target.value); fail(''); }}
               placeholder="Paste a YouTube, Twitch, or Kick replay or channel link…"
               aria-describedby={error ? 'hero-paste-error' : undefined}
-              className="h-12 w-full rounded-lg border border-border bg-background pl-10 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              aria-invalid={error ? true : undefined}
+              className="h-12 w-full rounded-full bg-transparent pl-11 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring sm:text-[15px]"
             />
           </div>
-          <Button type="submit" className="h-12 px-6 text-sm font-semibold" disabled={busy || !link.trim()}>
+          <Button
+            type="submit" disabled={busy || !link.trim()}
+            className="h-12 shrink-0 rounded-full px-6 text-sm font-semibold shadow-md transition-all duration-150 ease-out hover:brightness-105 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
+          >
             {busy
-              ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> Starting…</>
-              : <><Sparkles className="mr-1.5 h-4 w-4" /> Get clips in 1 click</>}
+              ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> Starting…</>
+              : <><Sparkles className="h-4 w-4" aria-hidden /> Get clips in 1 click</>}
           </Button>
         </form>
         {error && (
-          <p id="hero-paste-error" role="alert" className="mt-2 text-left text-xs text-destructive">
+          <p id="hero-paste-error" role="alert" className="mt-2 px-4 text-left text-xs text-destructive">
             {error}
             {overLimit && <> <Link href={upgradeHref(workspace?.planTier)} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade</Link></>}
           </p>
         )}
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-          <Link href="/sources" className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border px-3 text-xs font-medium hover:bg-secondary">
-            <Upload className="h-3.5 w-3.5" aria-hidden /> Upload MP4
+
+        {/* Other ways in, as one quiet line of text: a file instead of a link, or a finished sample first. */}
+        <p className="mt-3 flex flex-wrap items-center justify-center gap-x-1 gap-y-1 text-xs text-muted-foreground">
+          <span>or</span>
+          <Link href="/sources" className={TEXT_TRIGGER}>
+            <Upload className="h-3.5 w-3.5" aria-hidden /> Upload an MP4
           </Link>
-          <span className="mx-1 hidden h-4 w-px bg-border sm:inline-block" aria-hidden />
-          {PILLS.map((pill) => {
-            const on = pills[pill.key];
-            return (
-              <button
-                key={pill.key} type="button" aria-pressed={on} title={pill.hint}
-                onClick={() => setPills((p) => ({ ...p, [pill.key]: !p[pill.key] }))}
-                className={cn(
-                  'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors',
-                  on ? 'border-primary/60 bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:bg-secondary',
-                )}
-              >
-                {on && <Check className="h-3.5 w-3.5" aria-hidden />} {pill.label}
-              </button>
-            );
-          })}
-          <span
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/60 bg-primary/10 px-3 text-xs font-medium"
-            title="Every clip is checked against your brand rules before it can post. Always on."
-          >
-            <Lock className="h-3.5 w-3.5" aria-hidden /> Brand Check
-          </span>
+          {onTrySample && (<>
+            <span aria-hidden>·</span>
+            <button type="button" onClick={onTrySample} className={TEXT_TRIGGER}>
+              <PlayCircle className="h-3.5 w-3.5" aria-hidden /> Try a sample project
+            </button>
+          </>)}
+        </p>
+
+        {/* Style for this run: what the chips pick is sent with the link, exactly as before. */}
+        <div className="mx-auto mt-7 max-w-lg space-y-2.5">
+          <div role="group" aria-label="Clip look" className="flex flex-wrap items-center justify-center gap-2">
+            <span className="w-full text-[11px] font-medium uppercase tracking-wider text-muted-foreground sm:w-14 sm:text-right">Look</span>
+            {LOOK_PILLS.map(renderPill)}
+          </div>
+          <div role="group" aria-label="Extras" className="flex flex-wrap items-center justify-center gap-2">
+            <span className="w-full text-[11px] font-medium uppercase tracking-wider text-muted-foreground sm:w-14 sm:text-right">Extras</span>
+            {EXTRA_PILLS.map(renderPill)}
+            {/* Brand Check cannot be turned off, so it is a status chip rather than a toggle. */}
+            <span
+              className={cn(CHIP, 'border-accent/70 bg-accent/15 text-foreground')}
+              title="Every clip is checked against your brand rules before it can post. Always on."
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-accent" aria-hidden /> Brand Check
+              <Lock className="h-3 w-3 text-muted-foreground" aria-hidden />
+              <span className="sr-only">(always on)</span>
+            </span>
+          </div>
         </div>
       </div>
       {added && <CreatorSetupPanel key={added.id} creator={added} onDone={() => { setAdded(null); router.push('/livestreams'); }} />}

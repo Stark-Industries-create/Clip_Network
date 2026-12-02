@@ -179,7 +179,7 @@ export default function ClipReviewStudioPage() {
     <AppShell
       title={clip?.title ?? 'Clip'}
       subtitle={clip ? `${clip.creator?.displayName ?? 'Creator'} • ${clip.durationSec.toFixed(1)}s • ${humanize(clip.layout)}` : undefined}
-      breadcrumb="OPERATIONS / REVIEW STUDIO"
+      breadcrumb={[{ label: 'Clips', href: '/clips' }]}
       actions={
         clip && (
           <div className="flex items-center gap-2">

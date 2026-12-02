@@ -69,21 +69,10 @@ Defined in `apps/web/src/app/globals.css` (HSL triplets used as `hsl(var(--x))`)
 
 ## 4. Navigation (implemented)
 
-Owner's rule (2026-11-26): the sidebar must stay as short as the reference's so new people do not feel
-overwhelmed. `components/layout/AppShell.tsx` shows ten everyday items in three groups, everything else in
-a closed **More** group that opens on its own when the current page is inside it:
-
-- **Create:** Home, Creators, Livestreams, Clips
-- **Post:** Approvals, Calendar, Social accounts, Analytics
-- **Brand:** Editing styles, Media library
-- **More** (collapsed): Cut a clip by hand, Publishing queue, Posting rules, Campaigns, Clip choice, Clip
-  history, Billing & plans, Usage, API keys, Settings, Support, Documentation
-- **Platform Admin** (super admins only, collapsed)
-
-Do not add new top-level items without removing one; put new pages under More and link to them from the
-page where people need them (for example Social accounts links to Posting rules, the setup checklist links
-to every step). Active item: raised surface, foreground text, lime icon and a 3 px lime bar on the left
-(`aria-current`). Group labels are sentence case, 11 px, muted.
+Superseded on 2026-12-02 by the distribution-first rail in section 8. The owner's rule still holds: keep
+the rail short so new people are not overwhelmed. Do not add a top-level item without removing one; link
+new pages from the page where people need them. Active item: raised surface, foreground text and a lime
+icon (`aria-current`). Group labels are sentence case, 11 px, muted.
 
 ## 4b. Clip list for one recording (implemented)
 
@@ -130,8 +119,66 @@ or owned recording), never other creators' videos.
 6. Larger page titles on hub pages and a consistent page header (title, one line of help, one primary
    action on the right).
 
-## 7. Measurements (fill in from a live session)
+## 7. Measurements (live session, 2026-12-02)
 
-Not yet measured. With a connected browser, record for home, projects, clip grid and brand kit: page
-background/card/control colours, title/section/body font sizes and weights, card radius, grid gaps and
-column counts per breakpoint, sidebar width (collapsed/expanded). Read computed styles only.
+Read from computed styles on the reference's home, calendar, analytics and projects pages in the owner's
+logged-in browser at 1920 px wide. Nothing was clicked or changed. These numbers describe the *system*
+(how many sizes, how much contrast, how fast); our values stay our own.
+
+| Property | Reference (measured) | What it tells us | Clip Network |
+|---|---|---|---|
+| Typeface | One family for everything (a geometric grotesk) | One voice, no display/body split | Keep ours: Space Grotesk for headings, Inter for body. Two families is our signature; do not add a third |
+| Type ramp | Body and labels 14/20 medium (most text), small 12/15-16, section 16/20-24, card title 18/22 semibold | Almost all text is 14 px; hierarchy comes from weight and grey, not size | Body 14 px, labels 12 px, card titles 16-18 px semibold, page titles 24 px. Avoid 13 px and 15 px |
+| Weights | 400, 500, 600 only; 500 is the default for UI text | Medium-weight UI text reads crisper on near-black | Use 500 for nav, buttons, chips; 400 for paragraphs; 600 for titles |
+| Text greys | White 98%, then white at 70%, then 50% | Three steps of one colour, not many greys | foreground, `text-foreground/70`, `text-muted-foreground` |
+| Surfaces | Page near-black; panels about 10% and 18% white; overlays white at 10% | Separation by brightness, not borders | background, card, secondary; `bg-white/5`-`/10` for chips on media |
+| Borders | 1 px, zinc-800 class or white at 10-22% | Hairlines only where surfaces touch | `border-border` (240 4% 15%) |
+| Radius | 10 px controls and cards (most), full pill for primary buttons and chips, 24 px large panels, 16 px for the main input | Two everyday radii plus pill | `rounded-md` (12 px) controls and cards, `rounded-full` buttons and chips, `rounded-2xl` hero panels |
+| Button heights | 38 px (most), 32 px compact, 48 px hero, 56 px main input | Three sizes | `h-8`, `h-9`/`h-10`, `h-12`; main input 56 px |
+| Gaps | 8 px most, then 6, 4, 16, 12, 24, 32 | A 4 px grid, small inside components, large between sections | `gap-2` inside, `gap-4`/`gap-6` between groups, `gap-8` between sections |
+| Shadows | None | Depth is surface colour only | No shadows on dark; one soft shadow allowed for popovers |
+| Motion | colour/background/border 150 ms `cubic-bezier(0.4, 0, 0.2, 1)`; layout 300 ms | Fast for state, slower for space | `duration-150 ease-out` for state, `duration-300` for the rail and drawers; always `motion-reduce:transition-none` |
+| Sidebar | 224 px open, collapsible to icons; top bar 60 px | Short rail, quiet header | 56 px rail opening to 232 px, 56 px header |
+| Content width | 1100 px max | Reading width on very wide screens | `max-w-6xl` (1152 px) for hub pages; tables may go wider |
+| Navigation | Groups "Create" (home, projects, brand template, assets) then "Post" (calendar, analytics, social accounts); labs, API, learning, help at the bottom | Posting is the second half of their product | See section 8: distribution is our first half, not our second |
+
+## 8. Distribution first: how Clip Network differs
+
+The reference is a clip *maker* that can also post. Clip Network is a clip *distribution network*: the
+clip is the unit, the internet is the product. A creator tags a channel once; every new broadcast becomes
+ranked clips; approved clips go out to every routed account, on schedule, and the results come back. So
+the design system borrows the reference's restraint and changes what it is restrained *about*.
+
+**Principles**
+
+1. **Every clip shows where it is going.** Wherever a clip appears (row, card, detail), show its
+   destination state next to its score: not routed, waiting for approval, scheduled (time and accounts),
+   posted (accounts, first numbers), failed (one reason, one fix). A clip with no destination is
+   unfinished work, and the UI says so.
+2. **The pipeline reads left to right.** Sources, then clips, then distribution, then results. Navigation,
+   the setup checklist and the home page follow that order, and the header's pipeline chip names the
+   stage that needs attention.
+3. **Distribution is a first-class group, not settings.** Approval queue, calendar, social accounts,
+   campaigns and analytics sit together under **Distribute**. Posting rules live inside Social accounts,
+   where the accounts are.
+4. **One primary action per screen, and it moves the clip forward.** Home: paste a link. Clip: approve
+   and post. Approval queue: approve selected. Calendar: schedule. Never two lime buttons on one screen.
+5. **Numbers we can stand behind.** Scores, views and counts are real or absent. Empty states invite the
+   next step ("Connect an account to post here"); they never show sample figures as if they were yours.
+6. **Brand is a guarantee, not decoration.** The brand check runs before anything posts; its result
+   (passed, needs review, failed) uses the shared status colours everywhere.
+7. **Our identity, always.** Near-black with acid lime in dark mode, warm off-white with olive in light
+   mode, Space Grotesk plus Inter, our own copy. Patterns may be familiar; logos, wording, illustrations,
+   demo footage and colours are never taken from another product.
+
+**Navigation (implemented in `components/layout/AppSidebar.tsx`)**
+
+- **Create:** Home, Creators, Livestreams, Recordings, Clips (cutting by hand is under Clips, New clip)
+- **Distribute:** Approval queue, Calendar, Social accounts, Campaigns, Analytics
+- **Brand:** Editing styles, Media library
+- Bottom: Settings, Support, Documentation (and Admin for staff)
+
+**Status colours (one meaning each, from `components/ui/status-badge.tsx`)**: success = posted,
+connected, passed; warning = waiting, pending, needs review; info = scheduled, rendering; danger = failed,
+sign in again; neutral = draft, zero counts. Lime is never a status colour; it is reserved for the primary
+action and the active navigation item.

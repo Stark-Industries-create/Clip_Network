@@ -34,23 +34,28 @@ export function HeaderQuota() {
   const canUpgrade = workspace.planTier !== 'ENTERPRISE';
   return (
     <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-      <span
+      {/* The pill opens the usage page, where the full month's numbers live. */}
+      <Link
+        href="/settings/usage"
         className={cn(
-          'inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium tabular-nums sm:px-3',
-          left.low ? 'border-warning/50 bg-warning/10 text-warning' : 'border-border bg-secondary/60',
+          'inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium tabular-nums outline-none sm:px-3',
+          'transition-all duration-150 ease-out motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring',
+          left.low
+            ? 'border-warning/50 bg-warning/10 text-warning hover:bg-warning/15'
+            : 'border-border bg-secondary/60 hover:border-accent/50 hover:bg-secondary',
         )}
         title="Left this month on your plan"
       >
-        <Zap className="h-3.5 w-3.5" aria-hidden />
+        <Zap className={cn('h-3.5 w-3.5', !left.low && 'text-foreground dark:text-accent')} aria-hidden />
         {left.clips}
         {/* Phones show the number alone; the words are still read out. */}
         <span className="sr-only sm:not-sr-only">{` clip${left.clips === 1 ? '' : 's'} left`}</span>
         {left.hours != null && <span className="hidden sm:inline text-muted-foreground">· {left.hours} h</span>}
-      </span>
+      </Link>
       {canUpgrade && (
         <Link
           href={upgradeHref(workspace.planTier)}
-          className="inline-flex h-8 items-center rounded-md bg-primary px-2.5 text-xs font-semibold sm:px-3 text-primary-foreground hover:bg-primary/90"
+          className="inline-flex h-8 items-center rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground outline-none shadow-sm transition-all duration-150 ease-out motion-reduce:transition-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-3.5"
         >
           Upgrade
         </Link>

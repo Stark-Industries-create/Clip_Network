@@ -13,7 +13,8 @@ import { ClipPreviewActions, recordClipEvent } from '@/components/clips/ClipPrev
 import { MomentCard, type Embed } from '@/components/clips/MomentCard';
 import { clock } from '@/components/ReplayStart';
 import { upgradeHref } from '@/lib/upgrade';
-import { apiRequest } from '@/lib/saas-types';
+import { apiRequest, type ClipJob } from '@/lib/saas-types';
+import { RecordingClipGrid } from '@/components/clips/RecordingClipGrid';
 import { usePolling } from '@/lib/use-polling';
 import { humanize } from '@/lib/humanize';
 import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
@@ -79,6 +80,21 @@ function Replay() {
 
   useEffect(() => { void load(); }, [load]);
 
+  // Every clip from this recording with its scores, grades and transcript, for the ranked rows below. The
+  // status poll above is light; this list is only fetched again when a clip appears or changes state.
+  const [clipJobs, setClipJobs] = useState<ClipJob[] | null>(null);
+  const videoId = status?.video.id;
+  const clipStates = status?.clips.map((c) => `${c.id}:${c.executionStatus}:${c.approvalStatus}`).join(',') ?? '';
+  const loadClipJobs = useCallback(async () => {
+    if (!token || !videoId) return;
+    const res = await apiRequest<ClipJob[]>('/api/v1/clips', { token });
+    if (res.ok && res.json.data) setClipJobs(res.json.data.filter((clip) => clip.sourceVideo?.id === videoId));
+  }, [token, videoId]);
+  useEffect(() => {
+    if (clipStates) void loadClipJobs();
+  }, [clipStates, loadClipJobs]);
+  const refreshAll = useCallback(async () => { await Promise.all([load(), loadClipJobs()]); }, [load, loadClipJobs]);
+
   const readyId = status?.firstReadyClipId ?? null;
   const now = status ? stage(status) : null;
   const allDone = Boolean(status && status.clips.length > 0 && status.clips.every((c) => !['QUEUED', 'RUNNING', 'PENDING'].includes(c.executionStatus)));
@@ -127,7 +143,7 @@ function Replay() {
     <AppShell
       title={status?.video.title ?? 'Recording'}
       subtitle={status ? `${status.creator.displayName} · ${humanize(status.creator.platform)}${status.video.segment ? ` · ${clock(status.video.segment.startSec)} to ${clock(status.video.segment.endSec)}` : ''}` : undefined}
-      breadcrumb="OPERATIONS / RECORDING"
+      breadcrumb={[{ label: 'Projects', href: '/sources' }]}
     >
       {loadError && (
         <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
@@ -269,6 +285,17 @@ function Replay() {
               </p>
             )}
           </aside>
+
+          {status.clips.length > 0 && (
+            <section aria-labelledby="ranked-title" className="space-y-4 lg:col-span-12">
+              <div className="space-y-1">
+                <h2 id="ranked-title" className="font-display text-lg font-semibold">Every clip, ranked</h2>
+                <p className="text-xs text-muted-foreground">Scored on the hook, how well it stands alone, what viewers get from it and how well it fits what is trending.</p>
+              </div>
+              <RecordingClipGrid clips={clipJobs ?? []} onChanged={refreshAll} loading={clipJobs === null} expected={Math.min(status.clips.length, 3)}
+                summary={status.video.title} />
+            </section>
+          )}
         </div>
       )}
     </AppShell>
