@@ -131,6 +131,12 @@ async function requiredLogoNames(prisma: PrismaClient, workspaceId: string) {
 }
 
 /**
+ * A 360p proxy for frames sent to a vision model: the short side scaled to 360 px (`scale=-2:360` for a landscape
+ * frame, 360 px wide for a vertical clip), aspect kept. Logos stay legible and each upload is a fraction of the bytes.
+ */
+export const VISION_PROXY_SCALE = "scale='if(gt(iw,ih),-2,360)':'if(gt(iw,ih),360,-2)'";
+
+/**
  * Logos visible in six evenly spaced frames of the finished clip, when a vision model is set up.
  * Null when it is not set up or gave no usable answer (the campaign then asks a person).
  */
@@ -141,7 +147,7 @@ export async function checkFootageLogos(prisma: PrismaClient, workspaceId: strin
   const frames: { atSec: number; jpeg: Buffer }[] = [];
   for (const [index, atSec] of times.entries()) {
     const file = join(directory, `logo-frame-${index}.jpg`);
-    await run('ffmpeg', ['-v', 'error', '-y', '-ss', String(atSec), '-i', output, '-frames:v', '1', '-vf', 'scale=540:-2', '-q:v', '4', file],
+    await run('ffmpeg', ['-v', 'error', '-y', '-ss', String(atSec), '-i', output, '-frames:v', '1', '-vf', VISION_PROXY_SCALE, '-q:v', '4', file],
       { timeout: 30_000 });
     frames.push({ atSec, jpeg: await readFile(file) });
   }

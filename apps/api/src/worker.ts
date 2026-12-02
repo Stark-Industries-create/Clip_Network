@@ -22,6 +22,7 @@ import { checkYouTubeSourceTools } from './engines/editing/youtube-source.js';
 import { ensureDefaultCampaigns, runCampaignEngine } from './engines/campaign/service.js';
 import { pruneEngineEvents } from './engines/events.js';
 import { runRankingFit } from './services/ranking-weights.js';
+import { pruneRankingData } from './services/ranking-retention.js';
 import { listenForWork } from './services/work-notify.js';
 import { runNotificationPass } from './services/notifications.js';
 import { runDeletionPass } from './services/data-deletion.js';
@@ -43,7 +44,8 @@ const automationEnabled = process.env['SOURCE_AUTOMATION_ENABLED'] === 'true';
 const storage = getS3StorageConfig();
 const connector = getSourceConnectorConfig();
 // Transcription for recordings without captions (Twitch, Kick) and for exact clip edges: a hosted
-// Whisper API when configured, local whisper otherwise (and as the hosted API's fallback).
+// Whisper API for paid plans when configured, local whisper for Free plans and otherwise (and as the hosted
+// API's fallback; recording-analysis.ts transcriptionRouteFor).
 const whisperModel = (process.env['RECORDING_WHISPER_MODEL'] || process.env['YOUTUBE_WHISPER_MODEL'])?.trim() || undefined;
 const asr = getHostedTranscriptionConfig();
 // Optional LLM ranking of viral moments; the rule-based ranking is used without it.
@@ -150,6 +152,16 @@ const rankingTimer = setInterval(() => {
     .finally(() => { rankingPass = undefined; });
 }, 3_600_000);
 rankingTimer.unref();
+// Ranking data retention, daily (and ten minutes after start, so frequent deploys never skip it): decisions and
+// metric snapshots over 90 days old that the workspace's last fit has already used (ranking-retention.ts).
+const pruneRanking = () => {
+  if (!upkeep || shuttingDown) return;
+  void pruneRankingData(prisma)
+    .then((result) => { if (result.rankDecisions || result.metricSnapshots) log({ event: 'RANKING_DATA_PRUNED', ...result }); })
+    .catch((error) => { console.error('Ranking data pruning failed', logSafeError(error)); void reportError(error, 'worker', { where: 'ranking-retention' }); });
+};
+setTimeout(pruneRanking, 10 * 60_000).unref();
+setInterval(pruneRanking, 24 * 3_600_000).unref();
 // Queue health once a minute: every worker logs its own stage times; upkeep workers add the shared queue snapshot
 // (depth, oldest wait, running jobs, replicas). The same snapshot is on GET /api/v1/admin/queue.
 const queueMetricsTimer = setInterval(() => {

@@ -39,6 +39,8 @@ const REFINE_CONTEXT_SEC = 20;
 export interface AnalysisCost {
   /** CAPTIONS: the platform's own transcript. WHISPER: the full recording was transcribed here. */
   transcriptSource: 'CAPTIONS' | 'WHISPER';
+  /** Who transcribes audio for this workspace's plan (transcriptionRouteFor); unused when captions cover it. */
+  transcriptionRoute?: TranscriptionRoute;
   /** LLM: moments chosen by the language model. RULES: the built-in ranking. CASCADE: the discovery cascade (DISCOVERY_CASCADE=on). */
   rankedBy: 'LLM' | 'RULES' | 'CASCADE';
   /** Stage counts, model use, dollars and timings of the discovery cascade, when it ran. */
@@ -63,6 +65,8 @@ export interface AnalysisCost {
   windowsSkipped?: number;
   /** Windows other workers transcribed (shared-scan.ts). */
   windowsHelped?: number;
+  /** Windows a long recording's energy gate left untranscribed (transcriptionBudget). */
+  windowsGated?: number;
   /** Windows a first pass transcribed (first-pass.ts). */
   firstPassWindows?: number;
   /** The audio came in parallel byte ranges (fast-audio.ts) rather than through yt-dlp. */
@@ -277,6 +281,34 @@ function transcribeShare() {
 /** Where a window is too quiet to hold anything worth transcribing. */
 const SILENT_WINDOW_SPEECH = 0.1;
 
+/** Recordings longer than this with no captions are transcribed only in their strongest windows (energy gate). */
+export const LONG_RECORDING_GATE_SEC = 90 * 60;
+/** Share of a gated recording's windows transcribed: the best scored ones and their neighbours (35-40 %). */
+export const LONG_RECORDING_SHARE = 0.375;
+
+export type TranscriptionRoute = 'HOSTED' | 'LOCAL';
+
+/**
+ * Who transcribes a recording without captions. Paid plans use the hosted Whisper API when it is configured
+ * (local whisper is its fallback); Free uses local whisper on the worker's own CPU, and the hosted API only when
+ * this worker has no local model. Platform captions, when a recording has them, come before either.
+ */
+export function transcriptionRouteFor(planTier: string | undefined, available: { hosted: boolean; local: boolean }): TranscriptionRoute {
+  if (!available.hosted) return 'LOCAL';
+  if (!available.local) return 'HOSTED';
+  return (planTier ?? 'FREE') === 'FREE' ? 'LOCAL' : 'HOSTED';
+}
+
+/**
+ * The window share to transcribe and whether the energy gate applies: recordings over LONG_RECORDING_GATE_SEC
+ * without captions transcribe only LONG_RECORDING_SHARE of their windows (never widened afterwards); shorter
+ * ones follow `ANALYSIS_TRANSCRIBE_SHARE`.
+ */
+export function transcriptionBudget(durationSec: number, captioned: boolean, share = transcribeShare()) {
+  const gated = !captioned && durationSec > LONG_RECORDING_GATE_SEC;
+  return gated ? { gated, share: Math.min(share, LONG_RECORDING_SHARE), budget: LONG_RECORDING_SHARE } : { gated, share, budget: undefined };
+}
+
 export interface WindowPlan {
   /** Windows to transcribe now, most promising first. */
   first: number[];
@@ -290,9 +322,10 @@ export interface WindowPlan {
 
 /**
  * Order the transcription windows by how likely they are to hold a clip: the share of the window that is
- * not silence, loud moments and most-replayed points. Near-silent windows with no signal are skipped.
- * `share` (0.1-1) transcribes only the best part first, plus each chosen window's neighbours for
- * context; with the default 1 every window that is not near-silent is transcribed.
+ * not silence, loud moments (audio RMS peaks), most-replayed points (YouTube heatmap) and chat bursts.
+ * Near-silent windows with no signal are skipped. `share` (0.1-1) transcribes only the best part first, plus
+ * each chosen window's neighbours for context; with the default 1 every window that is not near-silent is
+ * transcribed. `budget` (0-1 of all windows) caps the first part including those neighbours (energy gate).
  */
 /**
  * Transcript lines sorted, each starting no earlier than the previous one ends and ending inside the
@@ -316,7 +349,7 @@ export function orderedCues(cues: readonly TimedSpeechCue[], durationSec: number
 
 export function planTranscriptionWindows(input: {
   durationSec: number; windowSec: number; silences: readonly { startSec: number; endSec: number }[];
-  peaks: readonly number[]; replayPeaks: readonly number[]; share?: number;
+  peaks: readonly number[]; replayPeaks: readonly number[]; chatPeaks?: readonly number[]; share?: number; budget?: number;
 }): WindowPlan {
   const count = Math.max(1, Math.ceil(input.durationSec / input.windowSec));
   const speech: number[] = [];
@@ -331,17 +364,23 @@ export function planTranscriptionWindows(input: {
     const inside = (t: number) => t >= start && t < end;
     const loud = input.peaks.filter(inside).length;
     const replayed = input.replayPeaks.some(inside);
+    const chat = (input.chatPeaks ?? []).filter(inside).length;
     speech.push(Math.round(ratio * 100) / 100);
-    score.push(ratio + 0.25 * Math.min(4, loud) + (replayed ? 1 : 0));
-    if (ratio < SILENT_WINDOW_SPEECH && !loud && !replayed) skipped.push(index);
+    score.push(ratio + 0.25 * Math.min(4, loud) + (replayed ? 1 : 0) + 0.5 * Math.min(2, chat));
+    if (ratio < SILENT_WINDOW_SPEECH && !loud && !replayed && !chat) skipped.push(index);
     else eligible.push(index);
   }
   const ranked = [...eligible].sort((a, b) => score[b]! - score[a]! || a - b);
   const share = Math.min(1, Math.max(0.1, input.share ?? 1));
-  if (share >= 1) return { first: ranked, later: [], skipped, speech };
-  const chosen = new Set(ranked.slice(0, Math.ceil(ranked.length * share)));
-  for (const index of [...chosen]) {
-    for (const neighbour of [index - 1, index + 1]) if (eligible.includes(neighbour)) chosen.add(neighbour);
+  const limit = input.budget === undefined ? Number.POSITIVE_INFINITY : Math.max(1, Math.ceil(count * Math.min(1, Math.max(0, input.budget))));
+  if (share >= 1 && limit >= ranked.length) return { first: ranked, later: [], skipped, speech };
+  const top = ranked.slice(0, Math.ceil(ranked.length * share));
+  const chosen = new Set<number>();
+  const add = (index: number) => { if (chosen.size < limit) chosen.add(index); };
+  // Each of the best windows with its neighbours for context, best first, until the budget (when given) is used.
+  for (const index of top) {
+    add(index);
+    for (const neighbour of [index - 1, index + 1]) if (eligible.includes(neighbour)) add(neighbour);
   }
   return { first: ranked.filter(i => chosen.has(i)), later: ranked.filter(i => !chosen.has(i)), skipped, speech };
 }
@@ -386,6 +425,9 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
 
   return async (request: AnalysisRequest, storage: S3StorageConfig, prefix: string): Promise<AnalysisOutcome> => {
     const started = Date.now();
+    // Paid plans transcribe on the hosted API, Free on local whisper (transcriptionRouteFor).
+    const route = transcriptionRouteFor(request.planTier, { hosted: !!asr, local: !!modelPath });
+    const hosted = route === 'HOSTED' ? asr : null;
     const timer = stepTimer(started);
     const windowMs: number[] = [];
     const args = ytDlpArgs(request.platform);
@@ -423,7 +465,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
 
     const directory = await mkdtemp(join(tmpdir(), 'clip-analysis-'));
     const cost: AnalysisCost = {
-      transcriptSource: 'CAPTIONS', rankedBy: 'RULES', recordingSec: durationSec, wallSec: 0, audioBytes: 0, whisperAudioSec: 0,
+      transcriptSource: 'CAPTIONS', transcriptionRoute: route, rankedBy: 'RULES', recordingSec: durationSec, wallSec: 0, audioBytes: 0, whisperAudioSec: 0,
       hostedAsrSec: 0, captionWords: 0, candidatesRefined: 0, llmInputTokens: 0, llmOutputTokens: 0,
       stepsMs: timer.steps, windowMs,
     };
@@ -434,9 +476,9 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     const transcribe = async (file: string, length: number, precise = true,
       extra: { dir?: string; threads?: number; silences?: { startSec: number; endSec: number }[] } = {}): Promise<TimedSpeechCue[]> => {
       const dir = extra.dir ?? directory;
-      if (asr) {
+      if (hosted) {
         try {
-          const words = await transcribeWithApi(asr, join(dir, file), length, spokenLanguage, signal);
+          const words = await transcribeWithApi(hosted, join(dir, file), length, spokenLanguage, signal);
           cost.hostedAsrSec += length;
           return groupWordsIntoCues(words);
         } catch (error) {
@@ -570,11 +612,15 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       } else {
         // Whole-recording transcription, resumable window by window, several windows at once.
         cost.transcriptSource = 'WHISPER';
-        const windowSec = asr ? HOSTED_WINDOW_SEC : WHISPER_WINDOW_SEC;
-        const fullPlan = planTranscriptionWindows({ durationSec, windowSec, silences, peaks, replayPeaks, share: transcribeShare() });
+        const windowSec = hosted ? HOSTED_WINDOW_SEC : WHISPER_WINDOW_SEC;
+        // Long recordings: only their strongest windows (loud, most replayed, chat bursts) are transcribed at all.
+        const budget = transcriptionBudget(durationSec, captioned);
+        const fullPlan = planTranscriptionWindows({ durationSec, windowSec, silences, peaks, replayPeaks,
+          chatPeaks: request.chatPeaks ?? [], share: budget.share, ...(budget.budget !== undefined ? { budget: budget.budget } : {}) });
+        if (budget.gated) cost.windowsGated = fullPlan.later.length;
         // A first pass transcribes only the strongest stretches now; the rest when the recording comes back.
-        const ranked = [...fullPlan.first, ...fullPlan.later];
-        const plan = request.firstPass && !asr && firstPassWorthIt(ranked.length, processes)
+        const ranked = budget.gated ? fullPlan.first : [...fullPlan.first, ...fullPlan.later];
+        const plan = request.firstPass && !hosted && firstPassWorthIt(ranked.length, processes)
           ? { ...fullPlan, ...firstPassWindows(ranked, firstPassTopWindows(processes)) } : fullPlan;
         if (plan !== fullPlan) partialRuns = contiguousRuns(plan.first);
         cost.windowsSkipped = plan.skipped.length;
@@ -586,7 +632,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         }
 
         // One language for the whole recording, detected on the window with the most speech.
-        if (!asr && modelPath && spokenLanguage === 'auto' && plan.first.length) {
+        if (!hosted && modelPath && spokenLanguage === 'auto' && plan.first.length) {
           const sample = [...plan.first].sort((a, b) => plan.speech[b]! - plan.speech[a]!)[0]!;
           const dir = await cutSpan('language', sample * windowSec, Math.min(30, durationSec - sample * windowSec));
           cost.detectedLanguage = await detectSpokenLanguage(dir, 'span.wav', modelPath, signal);
@@ -622,7 +668,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         };
         // Idle workers help with long recordings: they fetch each window's audio from the platform themselves
         // (shared-scan.ts). Only local whisper, and only media they can cut a window from.
-        const media = options.prisma && !asr && modelPath
+        const media = options.prisma && !hosted && modelPath
           ? shareableMedia({ mp4Url: audioSource?.ext === 'm4a' ? audioSource.url : null, hlsUrl: hlsAudio }) : null;
         if (media) {
           const scanPlan: ScanPlan = { windowSec, durationSec, language: spokenLanguage, media, silences };
@@ -642,8 +688,9 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           : runPool(indices.filter(i => !byWindow.has(i)), processes, transcribeWindow);
         const collect = () => [...byWindow.entries()].sort(([a], [b]) => a - b).flatMap(([, list]) => list);
         await transcribeWindows(plan.first);
-        // Only when a partial scan was asked for: widen it if it holds too few moments.
-        if (plan.later.length && !partialRuns) {
+        // Only when a partial scan was asked for: widen it if it holds too few moments. A gated long recording
+        // is never widened: its budget is the point.
+        if (plan.later.length && !partialRuns && !budget.gated) {
           const wanted = Math.ceil(durationSec / 600) * Math.max(1, Math.min(5, request.candidatePool ?? 1));
           const found = selectHighlights({
             durationSec, cues: collect(), beats: [...beats].sort((a, b) => a - b), peaks, scenes: [], pauses: silences,

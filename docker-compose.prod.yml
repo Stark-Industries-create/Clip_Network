@@ -136,11 +136,14 @@ services:
     restart: unless-stopped
     logging: *default-logging
     # ffmpeg, whisper.cpp and yt-dlp must not starve Postgres or the API. Size these to the VPS in
-    # .env.production. A recording scan uses about 4 cores (whisper runs several windows at once on
-    # caption-less platforms such as Twitch and Kick); 2 cores makes it several times slower. The default
-    # fits the 8 vCPU production VPS; it must not exceed the host's core count or the worker will not start.
-    mem_limit: ${WORKER_MEM_LIMIT:-6g}
-    cpus: ${WORKER_CPUS:-8}
+    # .env.production. The defaults fit a 4 vCPU / 16 GB VPS (Hostinger KVM 4): 3 cores and 10 GB for media
+    # work, one core and 6 GB left for Postgres, the API, web and nginx. On a bigger host raise WORKER_CPUS
+    # (never above the host's core count, or the worker will not start) and WORKER_MEM_LIMIT.
+    mem_limit: ${WORKER_MEM_LIMIT:-10g}
+    cpus: ${WORKER_CPUS:-3.0}
+    # Work files (decoded audio, sections, renders) go to RAM through TMPDIR=/dev/shm: no disk I/O on the VPS's
+    # shared storage. Counted inside mem_limit; a job that outgrows it fails and is retried, it never fills the disk.
+    shm_size: ${WORKER_SHM_SIZE:-4gb}
     pids_limit: 1024
     command: ["node", "apps/api/dist/worker.js"]
     stop_grace_period: 10m
@@ -150,15 +153,20 @@ services:
     networks:
       - worker
     healthcheck:
-      test: ["CMD", "node", "-e", "const fs=require('node:fs'); const m=fs.statSync('/tmp/clip-network-worker-heartbeat').mtimeMs; if(Date.now()-m>Math.max(600000,3*Number(process.env.CHANNEL_MONITOR_INTERVAL_MS||300000))) process.exit(1)"]
+      # The heartbeat file is in the worker's TMPDIR (os.tmpdir()), /dev/shm below.
+      test: ["CMD", "node", "-e", "const fs=require('node:fs'); const p=require('node:path').join(require('node:os').tmpdir(),'clip-network-worker-heartbeat'); const m=fs.statSync(p).mtimeMs; if(Date.now()-m>Math.max(600000,3*Number(process.env.CHANNEL_MONITOR_INTERVAL_MS||300000))) process.exit(1)"]
       interval: 30s
       timeout: 5s
       start_period: 10m
       retries: 3
     environment:
       NODE_ENV: production
+      TMPDIR: /dev/shm
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:?PUBLIC_APP_URL is required}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      # Instant wake-up (LISTEN/NOTIFY, work-notify.ts) needs a direct Postgres session: set this when DATABASE_URL
+      # goes through PgBouncer in transaction mode. Empty uses DATABASE_URL.
+      WORK_NOTIFY_URL: ${WORK_NOTIFY_URL:-}
       ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:?ENCRYPTION_MASTER_KEY is required}
       ERROR_MONITOR_DSN: ${ERROR_MONITOR_DSN:-}
       APP_RELEASE: ${APP_RELEASE:-}

@@ -2,7 +2,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { orderedCues, planTranscriptionWindows, savedWindows } from '../engines/editing/recording-analysis.js';
+import {
+  LONG_RECORDING_GATE_SEC, LONG_RECORDING_SHARE, orderedCues, planTranscriptionWindows, savedWindows, transcriptionBudget, transcriptionRouteFor,
+} from '../engines/editing/recording-analysis.js';
 import { parseDetectedLanguage, usableCores, whisperProcessPlan } from '../engines/editing/speech-timing.js';
 import { runPool } from '../services/run-pool.js';
 
@@ -94,6 +96,53 @@ describe('fast recording scan', () => {
     });
     expect(plan.first.sort((a, b) => a - b)).toEqual([4, 5, 6]);
     expect(plan.later.sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 7, 8, 9]);
+  });
+
+  it('routes transcription by plan: hosted Whisper for paid plans, local whisper for Free', () => {
+    const both = { hosted: true, local: true };
+    expect(transcriptionRouteFor('FREE', both)).toBe('LOCAL');
+    expect(transcriptionRouteFor(undefined, both)).toBe('LOCAL');
+    expect(transcriptionRouteFor('STARTER', both)).toBe('HOSTED');
+    expect(transcriptionRouteFor('PRO', both)).toBe('HOSTED');
+    expect(transcriptionRouteFor('ENTERPRISE', both)).toBe('HOSTED');
+    // Free falls back to the hosted API only when this worker has no local whisper; paid plans need it configured.
+    expect(transcriptionRouteFor('FREE', { hosted: true, local: false })).toBe('HOSTED');
+    expect(transcriptionRouteFor('PRO', { hosted: false, local: true })).toBe('LOCAL');
+  });
+
+  it('gates recordings over 90 minutes without captions to their strongest windows', () => {
+    expect(LONG_RECORDING_GATE_SEC).toBe(5400);
+    expect(transcriptionBudget(5400, false, 1)).toEqual({ gated: false, share: 1, budget: undefined });
+    expect(transcriptionBudget(5401, true, 1)).toEqual({ gated: false, share: 1, budget: undefined });
+    expect(transcriptionBudget(4 * 3600, false, 1)).toEqual({ gated: true, share: LONG_RECORDING_SHARE, budget: LONG_RECORDING_SHARE });
+    // A lower configured share stays lower.
+    expect(transcriptionBudget(4 * 3600, false, 0.2).share).toBe(0.2);
+  });
+
+  it('picks about 35-40 % of a long recording, led by loud, most-replayed and chat-burst windows', () => {
+    // Three hours in 120 s windows (90), all with speech; signals in windows 10, 40 and 70.
+    const durationSec = 3 * 3600;
+    const budget = transcriptionBudget(durationSec, false, 1);
+    const plan = planTranscriptionWindows({
+      durationSec, windowSec: 120, silences: [],
+      peaks: [10 * 120 + 5, 10 * 120 + 30, 10 * 120 + 60], replayPeaks: [40 * 120 + 10], chatPeaks: [70 * 120 + 50, 70 * 120 + 51],
+      share: budget.share, ...(budget.budget !== undefined ? { budget: budget.budget } : {}),
+    });
+    const total = plan.first.length + plan.later.length;
+    expect(total).toBe(90);
+    const fraction = plan.first.length / total;
+    expect(fraction).toBeGreaterThanOrEqual(0.35);
+    expect(fraction).toBeLessThanOrEqual(0.4);
+    // The strongest windows come first and are always inside the budget.
+    expect(plan.first.slice(0, 3).sort((a, b) => a - b)).toEqual([10, 40, 70]);
+    expect(plan.first).toEqual(expect.arrayContaining([9, 11, 39, 41, 69, 71]));
+  });
+
+  it('keeps a quiet window with a chat burst', () => {
+    const plan = planTranscriptionWindows({
+      durationSec: 240, windowSec: 120, silences: [{ startSec: 0, endSec: 120 }], peaks: [], replayPeaks: [], chatPeaks: [30],
+    });
+    expect(plan.skipped).toEqual([]);
   });
 
   it('resumes from saved windows in the new and the old progress format', () => {

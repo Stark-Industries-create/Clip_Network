@@ -60,6 +60,7 @@ export function shiftClipTimings(json: string, leadSec: number, durationSec: num
 }
 import { downloadHlsSection, downloadMp4Section, hlsCutArgs, isHlsMediaUrl, isYouTubeMediaUrl, sectionMuxArgs } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
+import { retitleFromSpeech } from './clip-titles.js';
 
 export const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
 /**
@@ -1087,6 +1088,8 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
         await emitEngineEvent(tx, { workspaceId: clip.workspaceId, type: 'clip.ready', subjectId: clip.id });
         if (clip.sourceVideoId) {
           await tx.channelVideo.updateMany({ where: { id: clip.sourceVideoId, firstClipReadyAt: null }, data: { firstClipReadyAt: new Date() } });
+          // A clip picked without usable speech carries its recording's title; the words just transcribed name it.
+          if (captionUpdate?.transcript) await retitleFromSpeech(tx, clip, captionUpdate.transcript);
         }
         await refreshSourceStatus(tx, clip, 'CLIPPED');
         // A retried render of an edited clip refreshes that version's media too.
