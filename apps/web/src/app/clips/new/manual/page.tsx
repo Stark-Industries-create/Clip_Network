@@ -12,6 +12,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type Creator } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { Select } from '@/components/ui/select';
 
 const CAPTION_PRESETS = ['HIGH_ENERGY', 'BOLD_CREATOR', 'CLEAN_MINIMAL', 'PODCAST_PREMIUM'] as const;
 const LAYOUT_PRESETS = ['SPLIT_FACECAM_BOTTOM', 'CENTER_CROP_9_16', 'PIP_FACECAM', 'TWO_SPEAKER_SPLIT'] as const;
@@ -96,7 +97,7 @@ export default function NewClipPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="manual-creator">Creator</Label>
-              <select
+              <Select
                 id="manual-creator"
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={creatorId}
@@ -106,7 +107,7 @@ export default function NewClipPage() {
                 {creators.map((c) => (
                   <option key={c.id} value={c.id}>{c.displayName} (@{c.handle} • {humanize(c.platform)})</option>
                 ))}
-              </select>
+              </Select>
             </div>
             <div className="space-y-1">
               <Label htmlFor="manual-source-url">Video link</Label>
@@ -146,25 +147,25 @@ export default function NewClipPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="manual-caption-style">Caption style</Label>
-              <select
+              <Select
                 id="manual-caption-style"
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs"
                 value={captionStyle}
                 onChange={(e) => setCaptionStyle(e.target.value as (typeof CAPTION_PRESETS)[number])}
               >
                 {CAPTION_PRESETS.map((p) => <option key={p} value={p}>{humanize(p)}</option>)}
-              </select>
+              </Select>
             </div>
             <div className="space-y-1">
               <Label htmlFor="manual-layout">Layout</Label>
-              <select
+              <Select
                 id="manual-layout"
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs"
                 value={layout}
                 onChange={(e) => setLayout(e.target.value as (typeof LAYOUT_PRESETS)[number])}
               >
                 {LAYOUT_PRESETS.map((l) => <option key={l} value={l}>{humanize(l)}</option>)}
-              </select>
+              </Select>
             </div>
           </div>
 

@@ -121,18 +121,32 @@ export function facecamSplitFilterParts(input: string, crop: FacecamCrop, output
   ];
 }
 
+/** Gap between the facecam box and the edges of the band it sits in (on the 9:16 frame). */
+const PIP_MARGIN = 24;
+
 /**
- * Picture-in-picture: the scene fills the frame and the facecam sits in a bordered box near the top right,
- * above where bottom captions are drawn.
+ * Picture-in-picture: the whole scene, letterboxed over a blurred copy of itself, with the facecam in a bordered
+ * box centred in the band above it. Nothing of the scene is cut: a centre crop of a gameplay or screen-share
+ * frame cut off what mattered on 24 of 30 test clips (crop benchmark, 2026-11-29). Bottom captions go in the band
+ * below the scene. The facecam crop is in pixels of the scene fitted to 1920x1080, as for the facecam split.
  */
 export function pipFilterParts(input: string, crop: FacecamCrop, output: string, frame: FrameSize = VERTICAL_FRAME): string[] {
+  const { width, height } = frame;
+  const band = Math.floor((height - letterboxHeight(frame)) / 2);
+  const margin = atHeight(PIP_MARGIN, frame);
+  // The box (with its 6 px border) fits the band; on a square frame the band is short, so the box is too.
+  const boxHeight = even(Math.max(64, band - 2 * margin - 12));
+  const boxWidth = even(width * 0.6);
   return [
-    `[${input}]split=2[pip_scene][pip_cam]`,
-    `[pip_scene]${coverFilter(frame)},setsar=1[pip_bg]`,
-    // 400 px wide keeps a face readable on a phone without hiding much of the scene.
-    `[pip_cam]crop=${crop.width}:${crop.height}:${crop.x}:${crop.y},scale=400:-2:flags=lanczos,` +
+    `[${input}]split=3[pip_scene][pip_backdrop][pip_cam_in]`,
+    `[pip_scene]scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1[pip_fit]`,
+    `[pip_backdrop]${backdropFilter(width, height)},setsar=1[pip_bg]`,
+    '[pip_bg][pip_fit]overlay=(W-w)/2:(H-h)/2[pip_wide]',
+    `[pip_cam_in]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,` +
+      `crop=${crop.width}:${crop.height}:${crop.x}:${crop.y},` +
+      `scale=${boxWidth}:${boxHeight}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,` +
       'pad=iw+12:ih+12:6:6:color=white,setsar=1[pip_box]',
-    `[pip_bg][pip_box]overlay=W-w-48:${atHeight(160, frame)},setsar=1[${output}]`,
+    `[pip_wide][pip_box]overlay=(W-w)/2:(${band}-h)/2,setsar=1[${output}]`,
   ];
 }
 

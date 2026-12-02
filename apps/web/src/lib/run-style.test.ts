@@ -1,0 +1,18 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_PILLS, creatorDefaultsFromPills, runStyleFromPills } from './run-style';
+
+describe('run style pills', () => {
+  it('turns every pill on into word-pop captions, facecam split and sound effects', () => {
+    expect(runStyleFromPills(DEFAULT_PILLS)).toEqual({ captionStyle: 'HIGH_ENERGY', layout: 'SPLIT_FACECAM_BOTTOM', enableSfx: true });
+  });
+
+  it('falls back to clean captions, a centre crop and no sound effects when pills are off', () => {
+    expect(runStyleFromPills({ wordPop: false, facecamSplit: false, autoSfx: false }))
+      .toEqual({ captionStyle: 'CLEAN_MINIMAL', layout: 'CENTER_CROP_9_16', enableSfx: false });
+  });
+
+  it('gives a new channel the same style as its defaults', () => {
+    expect(creatorDefaultsFromPills({ wordPop: true, facecamSplit: false, autoSfx: false }))
+      .toEqual({ defaultCaptionStyle: 'HIGH_ENERGY', defaultLayout: 'CENTER_CROP_9_16', enableSfx: false });
+  });
+});

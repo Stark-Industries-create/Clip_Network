@@ -10,6 +10,8 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { PLAIN_STYLE_ID, summarizeStyle, type EditingStyle, type EditingStyleList } from '@/lib/editing-style';
+import { Select } from '@/components/ui/select';
+import { Slider } from '@/components/ui/slider';
 
 const LAYOUTS = ['SPLIT_FACECAM_BOTTOM', 'CENTER_CROP_9_16', 'PIP_FACECAM', 'TWO_SPEAKER_SPLIT'] as const;
 const CAPTION_STYLES = ['HIGH_ENERGY', 'BOLD_CREATOR', 'CLEAN_MINIMAL', 'PODCAST_PREMIUM'] as const;
@@ -87,12 +89,12 @@ function CropBoxEditor({ crop, onChange, thumbnail }: { crop: Crop; onChange: (c
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1">
           <Label htmlFor="crop-width">Width ({Math.round(crop.width * 100)}%)</Label>
-          <input id="crop-width" type="range" min={20} max={100} className="w-full accent-primary" value={Math.round(crop.width * 100)}
+          <Slider id="crop-width" min={20} max={100} className="w-full" value={Math.round(crop.width * 100)}
             onChange={(e) => resize('width', Number(e.target.value) / 100)} />
         </div>
         <div className="space-y-1">
           <Label htmlFor="crop-height">Height ({Math.round(crop.height * 100)}%)</Label>
-          <input id="crop-height" type="range" min={20} max={100} className="w-full accent-primary" value={Math.round(crop.height * 100)}
+          <Slider id="crop-height" min={20} max={100} className="w-full" value={Math.round(crop.height * 100)}
             onChange={(e) => resize('height', Number(e.target.value) / 100)} />
         </div>
       </div>
@@ -235,12 +237,12 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <Label htmlFor="trim-start">Start ({clock(start)})</Label>
-            <input id="trim-start" type="range" className="w-full accent-primary" min={floor} max={ceiling} step={0.1}
+            <Slider id="trim-start" className="w-full" min={floor} max={ceiling} step={0.1}
               value={start} onChange={(e) => setStart(Math.min(Number(e.target.value), round(end - MIN_SEC)))} />
           </div>
           <div className="space-y-1">
             <Label htmlFor="trim-end">End ({clock(end)})</Label>
-            <input id="trim-end" type="range" className="w-full accent-primary" min={floor} max={ceiling} step={0.1}
+            <Slider id="trim-end" className="w-full" min={floor} max={ceiling} step={0.1}
               value={end} onChange={(e) => setEnd(Math.max(Number(e.target.value), round(start + MIN_SEC)))} />
           </div>
         </div>
@@ -260,10 +262,10 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
         </div>
         <div className="space-y-1">
           <Label htmlFor="edit-layout">Layout</Label>
-          <select id="edit-layout" className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm" value={layout}
+          <Select id="edit-layout" className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm" value={layout}
             onChange={(e) => setLayout(e.target.value)}>
             {LAYOUTS.map((value) => <option key={value} value={value}>{humanize(value)}</option>)}
-          </select>
+          </Select>
           {(layout === 'PIP_FACECAM' || layout === 'TWO_SPEAKER_SPLIT') && (
             <p className="text-xs text-muted-foreground">
               {layout === 'PIP_FACECAM' ? 'Needs a facecam in the video.' : 'Needs two people on screen for most of the clip.'}{' '}
@@ -281,20 +283,20 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
         </div>
         <div className="space-y-1">
           <Label htmlFor="edit-editing-style">Editing style</Label>
-          <select id="edit-editing-style" className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm" value={styleId}
+          <Select id="edit-editing-style" className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm" value={styleId}
             onChange={(e) => setStyleId(e.target.value)}>
             <option value={PLAIN_STYLE_ID}>Plain captions (no style)</option>
             {styles.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
             {styleId !== PLAIN_STYLE_ID && !styles.some((style) => style.id === styleId) && <option value={styleId}>Current style</option>}
-          </select>
+          </Select>
         </div>
         {styleId === PLAIN_STYLE_ID ? (
           <div className="space-y-1">
             <Label htmlFor="edit-style">Caption style</Label>
-            <select id="edit-style" className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm" value={captionStyle}
+            <Select id="edit-style" className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm" value={captionStyle}
               onChange={(e) => setCaptionStyle(e.target.value)}>
               {CAPTION_STYLES.map((value) => <option key={value} value={value}>{humanize(value)}</option>)}
-            </select>
+            </Select>
           </div>
         ) : (
           <p className="self-end text-[11px] text-muted-foreground">

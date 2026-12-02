@@ -11,15 +11,18 @@ import { Switch } from '@/components/ui/switch';
 import { PlatformIcon, ProfilePhoto } from '@/components/ui/profile-photo';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { upgradeHref } from '@/lib/upgrade';
 import { apiRequest, type Creator } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { Select } from '@/components/ui/select';
+import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 
 const PLATFORM_LABELS: Record<string, string> = { ALL: 'All', TWITCH: 'Twitch', YOUTUBE: 'YouTube', KICK: 'Kick' };
 const HANDLE_PATTERN = /^@?[A-Za-z0-9_.-]{2,60}$/;
 const HANDLE_HINT = 'Use the channel name from its URL — letters, numbers, _ . - only.';
 
 export default function CreatorsPage() {
-  const { token, notify } = useAuth();
+  const { token, notify, workspace } = useAuth();
   const [creators, setCreators] = useState<Creator[]>([]);
   const [search, setSearch] = useState('');
   const [platformFilter, setPlatformFilter] = useState('ALL');
@@ -87,7 +90,8 @@ export default function CreatorsPage() {
       await load();
       notify('Creator added to workspace.', 'success');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not add creator.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not add creator.', 'error',
+        res.status === 402 ? { label: 'Upgrade', href: upgradeHref(workspace?.planTier) } : undefined);
     }
   }
 
@@ -166,7 +170,7 @@ export default function CreatorsPage() {
             </div>
             <div className="space-y-1">
               <Label htmlFor="creator-platform">Platform</Label>
-              <select
+              <Select
                 id="creator-platform"
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={platform}
@@ -175,7 +179,7 @@ export default function CreatorsPage() {
                 <option value="TWITCH">Twitch</option>
                 <option value="YOUTUBE">YouTube</option>
                 <option value="KICK">Kick</option>
-              </select>
+              </Select>
             </div>
             <div className="space-y-1">
               <Label htmlFor="creator-channel-url">Channel URL</Label>
@@ -191,7 +195,7 @@ export default function CreatorsPage() {
             </div>
             <div className="space-y-1">
               <Label htmlFor="creator-spoken-language">Spoken language</Label>
-              <select
+              <Select
                 id="creator-spoken-language"
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={spokenLanguage}
@@ -201,7 +205,7 @@ export default function CreatorsPage() {
                 <option value="en">English</option>
                 <option value="ne">Nepali (नेपाली)</option>
                 <option value="hi">Hindi (हिन्दी)</option>
-              </select>
+              </Select>
               <p className="text-xs text-muted-foreground">Setting it avoids misdetection on short or mixed-language clips.</p>
             </div>
             <div className="md:col-span-2 flex justify-end gap-2">
@@ -247,7 +251,14 @@ export default function CreatorsPage() {
             </div>
           )}
           {filtered.length === 0 ? loadState === 'loading' ? (
-            <p role="status" className="p-10 text-center text-sm text-muted-foreground">Loading creators…</p>
+            <SkeletonRegion label="Loading creators" className="divide-y divide-border">
+              {Array.from({ length: 4 }, (_, i) => (
+                <div key={i} className="flex items-center gap-3 p-4">
+                  <Skeleton className="h-9 w-9 rounded-full" />
+                  <div className="flex-1 space-y-2"><Skeleton className="h-4 w-40" /><Skeleton className="h-3 w-24" /></div>
+                </div>
+              ))}
+            </SkeletonRegion>
           ) : loadState === 'ready' && (
             <div className="p-10 text-center space-y-2">
               <p className="text-sm font-medium">{creators.length ? 'No creators match your filter' : 'No creators yet'}</p>

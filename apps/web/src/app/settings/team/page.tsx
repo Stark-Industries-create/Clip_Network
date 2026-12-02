@@ -11,6 +11,7 @@ import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { Select } from '@/components/ui/select';
 
 interface MemberRow {
   id: string;
@@ -158,7 +159,7 @@ export default function TeamSettingsPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     {workspaceRole === 'OWNER' && m.role !== 'OWNER' ? (
-                      <select
+                      <Select
                         className="h-8 rounded border border-input bg-background px-2 text-[11px]"
                         aria-label={`Role for ${m.user.name}`}
                         value={m.role}
@@ -170,7 +171,7 @@ export default function TeamSettingsPage() {
                         <option value="OPERATOR">Reviewer</option>
                         <option value="EDITOR">Editor</option>
                         <option value="VIEWER">Viewer</option>
-                      </select>
+                      </Select>
                     ) : (
                       <Badge variant="outline">{humanize(m.role)}</Badge>
                     )}
@@ -228,7 +229,7 @@ export default function TeamSettingsPage() {
               </div>
               <div className="space-y-1">
                 <Label htmlFor="invite-role">Role</Label>
-                <select
+                <Select
                   id="invite-role"
                   className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs"
                   value={inviteRole}
@@ -239,7 +240,7 @@ export default function TeamSettingsPage() {
                   <option value="OPERATOR">Reviewer</option>
                   <option value="EDITOR">Editor</option>
                   <option value="VIEWER">Viewer</option>
-                </select>
+                </Select>
                 <p className="text-[11px] text-muted-foreground">
                   Reviewers approve, reject and ask for changes. Editors fix clips and send them back for review.
                   Members do both and manage creators and posting. Viewers can only look.

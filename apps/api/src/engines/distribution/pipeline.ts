@@ -11,7 +11,8 @@ import { ensureRoutePosts } from './publish-clip.js';
  */
 export async function resumePlanHolds(prisma: PrismaClient, workspaceId: string) {
   const held = await prisma.channelVideo.findMany({
-    where: { workspaceId, planHold: { not: null }, clipJobId: null, clips: { none: {} } },
+    // A clip-limit hold may already have clips (the limit ran out partway); resuming skips the ones made.
+    where: { workspaceId, planHold: { not: null }, clipJobId: null, OR: [{ clips: { none: {} } }, { planHold: 'CLIP_QUOTA' }] },
     select: { id: true, planHold: true, durationSec: true },
     take: 200,
   });

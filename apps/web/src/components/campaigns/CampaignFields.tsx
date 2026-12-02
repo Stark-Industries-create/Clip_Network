@@ -14,6 +14,7 @@ import {
   type ApprovalPolicy,
   type CampaignBase,
 } from '@/lib/campaigns';
+import { Select } from '@/components/ui/select';
 
 export interface CampaignFormValues {
   name: string;
@@ -69,8 +70,6 @@ export function campaignBodyFrom(values: CampaignFormValues): { ok: true; body: 
   };
 }
 
-const selectClass = 'h-9 w-full rounded-lg border border-input bg-background px-3 text-sm disabled:opacity-50';
-
 export function CampaignFields({ values, onChange, disabled }: {
   values: CampaignFormValues;
   onChange: (next: CampaignFormValues) => void;
@@ -105,9 +104,9 @@ export function CampaignFields({ values, onChange, disabled }: {
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="space-y-1">
           <Label htmlFor="campaign-status">Status</Label>
-          <select id="campaign-status" className={selectClass} value={values.status} onChange={(e) => set('status', e.target.value)}>
+          <Select id="campaign-status" value={values.status} onChange={(e) => set('status', e.target.value)}>
             {CAMPAIGN_STATUSES.map((status) => <option key={status} value={status}>{CAMPAIGN_STATUS_LABELS[status]}</option>)}
-          </select>
+          </Select>
         </div>
         <div className="space-y-1">
           <Label htmlFor="campaign-start">Starts</Label>

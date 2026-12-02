@@ -18,6 +18,9 @@ import {
   COLOR_PROFILES, LUT_IDS, LUT_LABELS, NO_TEMPLATES, TRANSITION_LABELS, TRANSITIONS, type LutId, type Transition, SFX_PROFILE_LABELS, SFX_PROFILES, summarizeStyle, type CaptionLook, type EditingStyle, type EditingStyleList,
   type EditingStyleSpec,
 } from '@/lib/editing-style';
+import { Select } from '@/components/ui/select';
+import { Slider } from '@/components/ui/slider';
+import { useConfirm } from '@/components/ui/dialog';
 
 interface Draft {
   /** Saved style being changed; empty for a new one. */
@@ -27,8 +30,6 @@ interface Draft {
   instructions: string;
   spec: EditingStyleSpec;
 }
-
-const selectClass = 'h-9 w-full rounded-md border border-border bg-background px-2 text-sm';
 
 function Row({ label, help, children }: { label: string; help?: string; children: React.ReactNode }) {
   return (
@@ -47,6 +48,7 @@ function Row({ label, help, children }: { label: string; help?: string; children
  * and change it (by hand or by describing it in words). Clips keep the style they were made with.
  */
 export default function EditingStylesPage() {
+  const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();
   const { token, notify, workspaceRole } = useAuth();
   const canEdit = workspaceRole === 'OWNER' || workspaceRole === 'ADMIN';
   const [list, setList] = useState<EditingStyleList | null>(null);
@@ -92,7 +94,7 @@ export default function EditingStylesPage() {
   }
 
   async function remove(style: EditingStyle) {
-    if (!token || !window.confirm(`Delete "${style.name}"? Clips already made keep their look; creators using it go back to the workspace default.`)) return;
+    if (!token || !(await askConfirm({ title: `Delete "${style.name}"?`, description: 'Clips already made keep their look; creators using it go back to the workspace default.', confirmLabel: 'Delete', destructive: true }))) return;
     setBusy(true);
     const res = await apiRequest(`/api/v1/editing-styles/${style.id}`, { method: 'DELETE', token });
     setBusy(false);
@@ -240,43 +242,43 @@ export default function EditingStylesPage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <Label htmlFor="cap-font">Font</Label>
-                      <select id="cap-font" className={selectClass} value={draft.spec.captions.font}
+                      <Select id="cap-font" value={draft.spec.captions.font}
                         onChange={(e) => setCaptions({ font: e.target.value as CaptionLook['font'] })}>
                         {CAPTION_FONTS.map((f) => <option key={f} value={f}>{f}</option>)}
-                      </select>
+                      </Select>
                     </div>
                     <div className="space-y-1">
                       <Label htmlFor="cap-position">Position</Label>
-                      <select id="cap-position" className={selectClass} value={draft.spec.captions.position}
+                      <Select id="cap-position" value={draft.spec.captions.position}
                         onChange={(e) => setCaptions({ position: e.target.value as CaptionLook['position'] })}>
                         {CAPTION_POSITIONS.map((p) => <option key={p} value={p}>{CAPTION_POSITION_LABELS[p]}</option>)}
-                      </select>
+                      </Select>
                     </div>
                     <div className="col-span-2 space-y-1">
                       <Label htmlFor="cap-animation">Animation</Label>
-                      <select id="cap-animation" className={selectClass} value={draft.spec.captions.animation}
+                      <Select id="cap-animation" value={draft.spec.captions.animation}
                         onChange={(e) => setCaptions({ animation: e.target.value as CaptionLook['animation'] })}>
                         {CAPTION_ANIMATIONS.map((a) => <option key={a} value={a}>{CAPTION_ANIMATION_LABELS[a]}</option>)}
-                      </select>
+                      </Select>
                     </div>
                     <div className="space-y-1">
                       <Label htmlFor="cap-size">Size ({draft.spec.captions.sizePx})</Label>
-                      <input id="cap-size" type="range" min={32} max={110} className="w-full accent-primary" value={draft.spec.captions.sizePx}
+                      <Slider id="cap-size" min={32} max={110} className="w-full" value={draft.spec.captions.sizePx}
                         onChange={(e) => setCaptions({ sizePx: Number(e.target.value) })} />
                     </div>
                     <div className="space-y-1">
                       <Label htmlFor="cap-outline">Outline ({draft.spec.captions.outlinePx})</Label>
-                      <input id="cap-outline" type="range" min={0} max={12} className="w-full accent-primary" value={draft.spec.captions.outlinePx}
+                      <Slider id="cap-outline" min={0} max={12} className="w-full" value={draft.spec.captions.outlinePx}
                         onChange={(e) => setCaptions({ outlinePx: Number(e.target.value) })} />
                     </div>
                     <div className="space-y-1">
                       <Label htmlFor="cap-words">Words per line ({draft.spec.captions.wordsPerLine})</Label>
-                      <input id="cap-words" type="range" min={1} max={6} className="w-full accent-primary" value={draft.spec.captions.wordsPerLine}
+                      <Slider id="cap-words" min={1} max={6} className="w-full" value={draft.spec.captions.wordsPerLine}
                         onChange={(e) => setCaptions({ wordsPerLine: Number(e.target.value) })} />
                     </div>
                     <div className="space-y-1">
                       <Label htmlFor="cap-lines">Lines ({draft.spec.captions.lines})</Label>
-                      <input id="cap-lines" type="range" min={1} max={3} className="w-full accent-primary" value={draft.spec.captions.lines}
+                      <Slider id="cap-lines" min={1} max={3} className="w-full" value={draft.spec.captions.lines}
                         onChange={(e) => setCaptions({ lines: Number(e.target.value) })} />
                     </div>
                   </div>
@@ -307,7 +309,7 @@ export default function EditingStylesPage() {
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor="cap-opacity">Box strength ({draft.spec.captions.backgroundOpacity}%)</Label>
-                        <input id="cap-opacity" type="range" min={0} max={100} className="w-full accent-primary" value={draft.spec.captions.backgroundOpacity}
+                        <Slider id="cap-opacity" min={0} max={100} className="w-full" value={draft.spec.captions.backgroundOpacity}
                           onChange={(e) => setCaptions({ backgroundOpacity: Number(e.target.value) })} />
                       </div>
                     </div>
@@ -322,19 +324,19 @@ export default function EditingStylesPage() {
                     <Row label="Even out loud and quiet speech"><Switch aria-label="Even out loud and quiet speech" checked={draft.spec.audio.compress} onCheckedChange={(v) => setSpec('audio', { compress: v })} /></Row>
                     <div className="space-y-1">
                       <Label htmlFor="sfx">Sound effects</Label>
-                      <select id="sfx" className={selectClass} value={draft.spec.audio.sfx}
+                      <Select id="sfx" value={draft.spec.audio.sfx}
                         onChange={(e) => setSpec('audio', { sfx: e.target.value as EditingStyleSpec['audio']['sfx'] })}>
                         {SFX_PROFILES.map((p) => <option key={p} value={p}>{SFX_PROFILE_LABELS[p]}</option>)}
-                      </select>
+                      </Select>
                     </div>
                     <p className="text-[11px] text-muted-foreground">Speech always stays louder than effects. Recorded effects uploaded to the media library replace the built-in ones.</p>
                     <div className="space-y-1">
                       <Label htmlFor="music">Background music</Label>
-                      <select id="music" className={selectClass} value={draft.spec.audio.musicTrackId ?? ''}
+                      <Select id="music" value={draft.spec.audio.musicTrackId ?? ''}
                         onChange={(e) => setSpec('audio', { musicTrackId: e.target.value || null })}>
                         <option value="">No music</option>
                         {music.map((track) => <option key={track.id} value={track.id}>{track.name}</option>)}
-                      </select>
+                      </Select>
                       {music.length === 0 && (
                         <p className="text-[11px] text-muted-foreground">Upload music you have the rights to in <Link className="underline" href="/settings/media">Media library</Link>.</p>
                       )}
@@ -342,7 +344,7 @@ export default function EditingStylesPage() {
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
                         <Label htmlFor="music-volume">Music level ({draft.spec.audio.musicVolumeDb ?? -18} dB)</Label>
-                        <input id="music-volume" type="range" min={-30} max={-6} className="w-full accent-primary" value={draft.spec.audio.musicVolumeDb ?? -18}
+                        <Slider id="music-volume" min={-30} max={-6} className="w-full" value={draft.spec.audio.musicVolumeDb ?? -18}
                           disabled={!draft.spec.audio.musicTrackId} onChange={(e) => setSpec('audio', { musicVolumeDb: Number(e.target.value) })} />
                       </div>
                       <Row label="Quieter while someone speaks">
@@ -357,29 +359,29 @@ export default function EditingStylesPage() {
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
                         <Label htmlFor="color-profile">Look</Label>
-                        <select id="color-profile" className={selectClass} value={draft.spec.color.profile}
+                        <Select id="color-profile" value={draft.spec.color.profile}
                           onChange={(e) => setSpec('color', { profile: e.target.value as EditingStyleSpec['color']['profile'] })}>
                           {COLOR_PROFILES.map((p) => <option key={p} value={p}>{COLOR_PROFILE_LABELS[p]}</option>)}
-                        </select>
+                        </Select>
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor="color-strength">Strength ({draft.spec.color.intensity}%)</Label>
-                        <input id="color-strength" type="range" min={0} max={100} className="w-full accent-primary" value={draft.spec.color.intensity}
+                        <Slider id="color-strength" min={0} max={100} className="w-full" value={draft.spec.color.intensity}
                           disabled={draft.spec.color.profile === 'NONE'} onChange={(e) => setSpec('color', { intensity: Number(e.target.value) })} />
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
                         <Label htmlFor="color-grade">Colour grade</Label>
-                        <select id="color-grade" className={selectClass} value={draft.spec.color.lut ?? ''}
+                        <Select id="color-grade" value={draft.spec.color.lut ?? ''}
                           onChange={(e) => setSpec('color', { lut: (e.target.value || null) as LutId | null })}>
                           <option value="">No grade</option>
                           {LUT_IDS.map((id) => <option key={id} value={id}>{LUT_LABELS[id]}</option>)}
-                        </select>
+                        </Select>
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor="grade-strength">Grade strength ({draft.spec.color.lutStrength ?? 100}%)</Label>
-                        <input id="grade-strength" type="range" min={0} max={100} className="w-full accent-primary"
+                        <Slider id="grade-strength" min={0} max={100} className="w-full"
                           value={draft.spec.color.lutStrength ?? 100} disabled={!draft.spec.color.lut}
                           onChange={(e) => setSpec('color', { lutStrength: Number(e.target.value) })} />
                       </div>
@@ -392,12 +394,12 @@ export default function EditingStylesPage() {
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
                         <Label htmlFor="zoom-count">At most per clip ({draft.spec.motion.punchIns})</Label>
-                        <input id="zoom-count" type="range" min={0} max={4} className="w-full accent-primary" value={draft.spec.motion.punchIns}
+                        <Slider id="zoom-count" min={0} max={4} className="w-full" value={draft.spec.motion.punchIns}
                           onChange={(e) => setSpec('motion', { punchIns: Number(e.target.value) })} />
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor="zoom-amount">Zoom ({draft.spec.motion.punchInZoomPct}%)</Label>
-                        <input id="zoom-amount" type="range" min={105} max={130} className="w-full accent-primary" value={draft.spec.motion.punchInZoomPct}
+                        <Slider id="zoom-amount" min={105} max={130} className="w-full" value={draft.spec.motion.punchInZoomPct}
                           disabled={draft.spec.motion.punchIns === 0} onChange={(e) => setSpec('motion', { punchInZoomPct: Number(e.target.value) })} />
                       </div>
                     </div>
@@ -410,10 +412,10 @@ export default function EditingStylesPage() {
                     </Row>
                     <div className="space-y-1">
                       <Label htmlFor="transition">Between cuts</Label>
-                      <select id="transition" className={selectClass} value={draft.spec.motion.transition ?? 'CUT'} disabled={!draft.spec.motion.removePauses}
+                      <Select id="transition" value={draft.spec.motion.transition ?? 'CUT'} disabled={!draft.spec.motion.removePauses}
                         onChange={(e) => setSpec('motion', { transition: e.target.value as Transition })}>
                         {TRANSITIONS.map((t) => <option key={t} value={t}>{TRANSITION_LABELS[t]}</option>)}
-                      </select>
+                      </Select>
                     </div>
                   </fieldset>
 
@@ -421,7 +423,7 @@ export default function EditingStylesPage() {
                     <legend className="mb-1 font-display text-sm font-semibold">Cutaway shots</legend>
                     <div className="space-y-1">
                       <Label htmlFor="broll">At most per clip ({draft.spec.motion.broll ?? 0})</Label>
-                      <input id="broll" type="range" min={0} max={3} className="w-full accent-primary" value={draft.spec.motion.broll ?? 0}
+                      <Slider id="broll" min={0} max={3} className="w-full" value={draft.spec.motion.broll ?? 0}
                         onChange={(e) => setSpec('motion', { broll: Number(e.target.value) })} />
                     </div>
                     <p className="text-[11px] text-muted-foreground">
@@ -441,14 +443,14 @@ export default function EditingStylesPage() {
                         onCheckedChange={(v) => setSpec('templates', { ...NO_TEMPLATES, ...draft.spec.templates, lowerThird: v })} />
                     </Row>
                     <Row label="Progress bar" help="A thin bar in the highlight colour that fills as the clip plays.">
-                      <select aria-label="Progress bar" value={draft.spec.templates?.progressBar ?? ''}
+                      <Select aria-label="Progress bar" value={draft.spec.templates?.progressBar ?? ''}
                         onChange={(e) => setSpec('templates', { ...NO_TEMPLATES, ...draft.spec.templates,
                           progressBar: e.target.value === 'TOP' || e.target.value === 'BOTTOM' ? e.target.value : null })}
                         className="h-8 rounded-md border border-border bg-background px-2 text-xs">
                         <option value="">None</option>
                         <option value="TOP">At the top</option>
                         <option value="BOTTOM">At the bottom</option>
-                      </select>
+                      </Select>
                     </Row>
                     <div className="space-y-1">
                       <Label htmlFor="end-card">Closing card (leave empty for none)</Label>
@@ -487,6 +489,7 @@ export default function EditingStylesPage() {
           </section>
         </div>
       )}
+      {confirmDialog}
     </AppShell>
   );
 }

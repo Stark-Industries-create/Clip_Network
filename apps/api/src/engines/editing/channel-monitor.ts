@@ -11,6 +11,16 @@ export interface ChannelScanResult {
   postsRouted: number;
 }
 
+/**
+ * True when a recording came out before watching the channel was switched on ("Auto-clip my next stream"):
+ * it is listed, but only recordings after that moment are clipped automatically. Unknown dates count as new.
+ */
+export function publishedBeforeWatching(watchStartedAt: Date | null | undefined, publishedAt: Date | string | null | undefined) {
+  if (!watchStartedAt || !publishedAt) return false;
+  const published = new Date(publishedAt).getTime();
+  return Number.isFinite(published) && published < watchStartedAt.getTime();
+}
+
 export async function scanWorkspaceChannels(params: {
   prisma: PrismaClient;
   workspaceId: string;
@@ -37,7 +47,8 @@ export async function scanWorkspaceChannels(params: {
   const creators = await prisma.creatorAccount.findMany({
     where: {
       workspaceId,
-      ...(creatorId ? { id: creatorId } : { autoMonitorEnabled: true }),
+      // Creators added from a pasted replay are not watched for new broadcasts until someone switches it on.
+      ...(creatorId ? { id: creatorId, watchNewRecordings: true } : { autoMonitorEnabled: true, watchNewRecordings: true }),
     },
   });
 
@@ -81,6 +92,9 @@ export async function scanWorkspaceChannels(params: {
     creatorsScanned++;
     const newestReplay = videos.find(video => !video.streamStatus || video.streamStatus === 'REPLAY');
     const firstWorkerScan = replayDiscoverySucceeded && !creator.discoveryCursor;
+    // Watching switched on by hand ("Auto-clip my next stream"): the first scan clips nothing already
+    // published, not even the newest replay; it only sets where the next scan starts.
+    const baselineOnly = firstWorkerScan && Boolean(creator.watchStartedAt);
 
     const existing = await prisma.channelVideo.findMany({
       where: { creatorId: creator.id, externalVideoId: { in: videos.map((video) => video.externalVideoId) } },
@@ -116,7 +130,9 @@ export async function scanWorkspaceChannels(params: {
           // Filled from the listing when the platform reports it; analysis measures it otherwise.
           durationSec: video.durationSec ?? 0,
           detectionSource: !replayDiscoverySucceeded ? 'YOUTUBE_ATOM_FEED' : `${creator.platform}_REPLAY_MONITOR`,
-          detectionStatus: firstWorkerScan && detectionStatus === 'DETECTED' && video !== newestReplay ? 'SKIPPED' : detectionStatus,
+          detectionStatus: detectionStatus === 'DETECTED' && (
+            (firstWorkerScan && (baselineOnly || video !== newestReplay)) || publishedBeforeWatching(creator.watchStartedAt, video.publishedAt)
+          ) ? 'SKIPPED' : detectionStatus,
         },
       }).catch((error: unknown) => {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return null;

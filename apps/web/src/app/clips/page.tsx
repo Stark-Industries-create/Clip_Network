@@ -7,14 +7,16 @@ import { Grid2x2, History, List, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
+import { Thumbnail } from '@/components/ui/profile-photo';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type ClipJob } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
-import { aspectOf } from '@/lib/formats';
 import { RecordingClipGrid } from '@/components/clips/RecordingClipGrid';
+import { ClipCard } from '@/components/clips/ClipCard';
+import { useClipActions } from '@/components/clips/useClipActions';
 import { ClipHistoryTable } from '@/components/clips/ClipHistoryTable';
+import { SkeletonClipGrid, SkeletonRegion } from '@/components/ui/skeleton';
 
 type ClipView = 'grid' | 'list' | 'history';
 const viewFromParam = (v: string | null): ClipView => (v === 'list' || v === 'history' ? v : 'grid');
@@ -69,6 +71,7 @@ function ClipLibrary() {
   useEffect(() => {
     void load();
   }, [load]);
+  const actions = useClipActions(load);
 
   const filtered = clips.filter((c) => {
     const q = search.trim().toLowerCase();
@@ -169,7 +172,7 @@ function ClipLibrary() {
           </div>
         )}
         {filtered.length === 0 ? loadState === 'loading' ? (
-          <p role="status" className="text-sm text-muted-foreground">Loading clips…</p>
+          <SkeletonRegion label="Loading clips"><SkeletonClipGrid /></SkeletonRegion>
         ) : loadState === 'ready' && (clips.length > 0 ? (
           <div className="rounded-lg border border-dashed border-border p-12 text-center">
             <p className="text-sm font-medium">No clips match this filter</p>
@@ -183,48 +186,9 @@ function ClipLibrary() {
         )) : recording ? (
           <RecordingClipGrid clips={filtered} onChanged={load} />
         ) : view === 'grid' ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filtered.map((c) => (
-              <Link
-                key={c.id}
-                href={`/clips/${c.id}`}
-                className="group rounded-lg border border-border bg-card overflow-hidden hover:border-primary/60 transition-colors flex flex-col justify-between"
-              >
-                <div className="relative aspect-video border-b border-border bg-muted">
-                  {c.thumbnailUrl ? (
-                    // The clip's own frame, whole and in its shape (9:16, 4:5, 1:1 or 16:9), centred on black.
-                    <div className="flex h-full items-center justify-center bg-black">
-                      <div className="h-full max-w-full" style={{ aspectRatio: aspectOf(c.outputFormat) }}>
-                        <Thumbnail src={c.thumbnailUrl} className="h-full w-full rounded-none" />
-                      </div>
-                    </div>
-                  ) : (
-                    <Thumbnail src={c.sourceVideo?.thumbnailUrl} className="h-full w-full rounded-none" />
-                  )}
-                  <span className="absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white">
-                    {Math.round(c.durationSec)}s
-                  </span>
-                </div>
-                <div className="px-4 pt-3 font-display text-sm font-semibold line-clamp-2 group-hover:text-primary transition-colors">
-                  {c.title}
-                </div>
-                <div className="p-4 pt-2 flex items-center justify-between gap-2 text-xs">
-                  <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
-                    <ProfilePhoto src={c.creator?.avatarUrl} name={c.creator?.displayName ?? 'Creator'} size={20} />
-                    <span className="truncate">{c.creator?.displayName ?? 'Creator'}</span>
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <Badge variant={c.compliancePassed ? 'secondary' : 'destructive'} className="font-mono text-[11px]">
-                      {c.complianceScore}/100
-                    </Badge>
-                    <Badge variant="outline" className="text-[11px]">
-                      {c.archivedAt ? 'Archived' : humanize(c.approvalStatus)}
-                    </Badge>
-                  </div>
-                </div>
-              </Link>
-            ))}
-          </div>
+          <ul className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            {filtered.map((c) => <ClipCard key={c.id} clip={c} actions={actions} showCreator />)}
+          </ul>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-border bg-card">
             <table className="w-full text-left text-xs">

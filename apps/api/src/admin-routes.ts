@@ -7,6 +7,7 @@ import {
   type PlanTier,
 } from '@clip-network/shared';
 import { requireSuperAdmin } from './auth.js';
+import { retentionReport } from './services/retention-metrics.js';
 import { isPaddleConfigured, paddleEnvironment } from './integrations/paddle.js';
 import { isLiveEmailConfigured } from './integrations/email.js';
 import { getS3StorageConfig } from './integrations/storage.js';
@@ -33,6 +34,14 @@ export function registerSuperAdminControlCenterRoutes(
     executePublishPost: (postId: string, workspaceId: string, userId?: string) => Promise<unknown>;
   },
 ) {
+  // Retention around the next stream, by onboarding variant (see services/retention-metrics.ts).
+  app.get('/api/v1/admin/retention', async (request, reply) => {
+    const ctx = await requireSuperAdmin(prisma, request, reply);
+    if (!ctx) return;
+    const days = Math.min(365, Math.max(7, Number((request.query as { days?: string }).days) || 90));
+    return { success: true, data: { days, variants: await retentionReport(prisma, days) } };
+  });
+
   // 1. Master Platform Overview & BI Snapshot
   app.get('/api/v1/admin/control-center', async (request, reply) => {
     const ctx = await requireSuperAdmin(prisma, request, reply);

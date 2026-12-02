@@ -207,8 +207,10 @@ export function captionFrame(clip: Pick<ClipJob, 'layout' | 'automationSourceKey
   framing: { cropped: boolean; facecam: boolean; speakerFaces: number }, frame: FrameSize = VERTICAL_FRAME) {
   if (isLandscape(frame)) return { split: false, letterboxed: false };
   const split = clip.layout === 'TWO_SPEAKER_SPLIT' && framing.speakerFaces === 2;
-  const letterboxed = !framing.cropped && !framing.facecam && !split &&
-    (clip.layout !== 'CENTER_CROP_9_16' || clip.automationSourceKey !== null);
+  // Picture-in-picture shows the whole scene with the facecam above it, so captions go below the scene too.
+  const pip = clip.layout === 'PIP_FACECAM' && framing.facecam && !framing.cropped;
+  const letterboxed = pip || (!framing.cropped && !framing.facecam && !split &&
+    (clip.layout !== 'CENTER_CROP_9_16' || clip.automationSourceKey !== null));
   return { split, letterboxed };
 }
 
@@ -357,6 +359,48 @@ export function pauseCacheKey(clip: Pick<ClipJob, 'sourceSectionUrl' | 'startSec
 
 export function sectionCacheFolder(url: string) {
   return `${SECTION_CACHE_PREFIX}/${createHash('sha256').update(url).digest('hex').slice(0, 32)}/`;
+}
+
+/** The whisper model that times an automatic clip's final captions. */
+export function finalCaptionModel() {
+  return process.env['CLIP_FINAL_CAPTION_MODEL']?.trim() || process.env['YOUTUBE_WHISPER_MODEL']?.trim() || null;
+}
+
+/** Where a clip's timed caption words are cached: the same cut, model and language always gives the same words. */
+export function clipCaptionCacheKey(sectionUrl: string, startSec: number, endSec: number, model: string, language: string | null | undefined) {
+  return `${sectionCacheFolder(sectionUrl)}captions/v1-${Math.round(startSec * 1000)}-${Math.round(endSec * 1000)}-${basename(model)}-${language ?? 'auto'}.json`;
+}
+
+/**
+ * The speech inside a clip, from precise recording-time cues with word times, moved to count from the clip's start
+ * and cut at its edges (a word survives when its middle is inside). Pure, for tests.
+ */
+export function clipSpeechCues(speech: readonly TimedSpeechCue[], startSec: number, endSec: number): TimedSpeechCue[] {
+  const inside = (from: number, to: number) => (from + to) / 2 >= startSec && (from + to) / 2 <= endSec;
+  const ms = (sec: number) => Math.round(sec * 1000) / 1000;
+  return speech.flatMap((cue) => {
+    const words = cue.words?.filter((word) => inside(word.startSec, word.endSec))
+      .map((word) => ({ ...word, startSec: ms(Math.max(0, word.startSec - startSec)), endSec: ms(Math.min(endSec, word.endSec) - startSec) }));
+    if (cue.words && !words?.length) return [];
+    if (!cue.words && !inside(cue.startSec, cue.endSec)) return [];
+    const from = words?.length ? words[0]!.startSec : ms(Math.max(0, cue.startSec - startSec));
+    const to = words?.length ? words.at(-1)!.endSec : ms(Math.min(endSec, cue.endSec) - startSec);
+    return [{ ...cue, startSec: from, endSec: to, text: words?.length && words.length < cue.words!.length ? words.map((word) => word.text.trim()).join(' ').replace(/\s+([,.!?;:])/g, '$1') : cue.text,
+      ...(words ? { words } : {}) }];
+  });
+}
+
+/** Stores a clip's caption words where the render looks first, so it does not transcribe the clip again. */
+export async function seedClipCaptions(storage: S3StorageConfig, key: string, cues: readonly TimedSpeechCue[]) {
+  try {
+    const response = await fetch(createPresignedS3Url({ config: storage, method: 'PUT', objectKey: key }), {
+      method: 'PUT', body: JSON.stringify(cues), headers: { 'Content-Type': 'application/json' }, redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
+    });
+    return response.ok;
+  } catch {
+    return false; // the render transcribes the clip itself
+  }
 }
 
 export function sectionCacheKey(url: string, fromSec: number, toSec: number) {
@@ -774,8 +818,7 @@ export async function produceClipMedia(
     }
   }
   step('framing');
-  const captionModel = !overrides.userCaptions && clip.automationSourceKey &&
-    (process.env['CLIP_FINAL_CAPTION_MODEL']?.trim() || process.env['YOUTUBE_WHISPER_MODEL']?.trim());
+  const captionModel = !overrides.userCaptions && clip.automationSourceKey && finalCaptionModel();
   const captionStyle = clip.captionStyle as CaptionStyleId;
   const frame = overrides.frame ?? VERTICAL_FRAME;
   const { split, letterboxed } = captionFrame(clip, { cropped: cropBox !== null, facecam: facecamCrop !== undefined, speakerFaces: speakerFaces.length }, frame);
@@ -799,8 +842,9 @@ export async function produceClipMedia(
       '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', 'clip-audio.wav'],
     { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
     // The same cut of the same recording gives the same words: a version that changes only the look reuses them.
-    const captionKey = clip.sourceSectionUrl ? `${sectionCacheFolder(clip.sourceSectionUrl)}captions/v1-${Math.round(clip.startSec * 1000)}-${
-      Math.round(clip.endSec * 1000)}-${basename(captionModel)}-${creator?.spokenLanguage ?? 'auto'}.json` : null;
+    // Analysis seeds this with the words it already timed precisely when it refined the moment (source-automation.ts).
+    const captionKey = clip.sourceSectionUrl
+      ? clipCaptionCacheKey(clip.sourceSectionUrl, clip.startSec, clip.endSec, captionModel, creator?.spokenLanguage) : null;
     const { value: cues, cached } = await cachedResult(storage, captionKey, () =>
       transcribeSpeech(directory, 'clip-audio.wav', captionModel, clip.durationSec, undefined, creator?.spokenLanguage));
     if (cached) reused.push('captions');

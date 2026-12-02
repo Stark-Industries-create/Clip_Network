@@ -36,6 +36,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PipelineIndicator } from '@/components/PipelineStatus';
 import { NotificationBell } from '@/components/NotificationBell';
+import { HeaderQuota } from '@/components/layout/HeaderQuota';
 import { humanize } from '@/lib/humanize';
 import { useAuth } from '@/components/providers/AuthProvider';
 
@@ -73,7 +74,8 @@ export function AppShell({
       router.replace('/login');
       return;
     }
-    if (!user.onboardingCompleted && pathname !== '/onboarding') {
+    // A plan picked before sign-up checks out first; everything else waits for the first run.
+    if (!user.onboardingCompleted && pathname !== '/onboarding' && pathname !== '/settings/billing') {
       router.replace('/onboarding');
       return;
     }
@@ -93,11 +95,6 @@ export function AppShell({
   if (requireSuperAdmin && user.systemRole !== 'SUPER_ADMIN') {
     return null;
   }
-
-  const pct = Math.min(
-    100,
-    Math.round((workspace.clipsUsedThisPeriod / Math.max(1, workspace.monthlyClipLimit)) * 100),
-  );
 
   const isActive = (href: string) =>
     pathname === href ||
@@ -187,21 +184,6 @@ export function AppShell({
                 {humanize(workspace.planTier)}
               </Badge>
             </div>
-            <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
-              <span>{workspace.clipsUsedThisPeriod} / {workspace.monthlyClipLimit} clips</span>
-              <span>{pct}%</span>
-            </div>
-            <div className="h-1 w-full overflow-hidden rounded-full bg-secondary">
-              <div className={`h-full transition-all ${pct >= 100 ? 'bg-destructive' : pct >= 80 ? 'bg-warning' : 'bg-primary'}`} style={{ width: `${pct}%` }} />
-            </div>
-            {pct >= 80 && workspace.planTier !== 'ENTERPRISE' && (
-              <Link
-                href="/settings/billing"
-                className="block pt-1 text-[11px] font-medium text-warning hover:underline"
-              >
-                {Math.max(0, workspace.monthlyClipLimit - workspace.clipsUsedThisPeriod)} clips left this month · Upgrade
-              </Link>
-            )}
           </div>
         </div>
 
@@ -300,9 +282,9 @@ export function AppShell({
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur-md">
-          {/* On phones the actions wrap below the title instead of squeezing it to nothing. */}
-          <div className="flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 sm:px-8 py-3">
-            <div className="flex items-center gap-3 min-w-0 flex-1 basis-56">
+          {/* One row on every screen: menu, title, quota and alerts. On phones the page's own actions sit in a row below. */}
+          <div className="flex min-h-14 items-center justify-between gap-2 px-4 py-2.5 sm:min-h-16 sm:gap-4 sm:px-8 sm:py-3">
+            <div className="flex items-center gap-2 min-w-0 flex-1 sm:gap-3">
               <Button
                 variant="ghost"
                 size="icon"
@@ -314,7 +296,7 @@ export function AppShell({
               </Button>
               <div className="min-w-0">
                 {/* No breadcrumbs: the short sidebar already says where you are. */}
-                <h1 className="font-display text-xl sm:text-2xl font-semibold tracking-tight truncate">
+                <h1 className="font-display text-lg sm:text-2xl font-semibold tracking-tight truncate">
                   {title}
                 </h1>
                 {subtitle && (
@@ -322,12 +304,14 @@ export function AppShell({
                 )}
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <HeaderQuota />
               <PipelineIndicator />
               <NotificationBell />
-              {actions}
+              {actions && <div className="hidden items-center gap-2 sm:flex">{actions}</div>}
             </div>
           </div>
+          {actions && <div className="flex flex-wrap items-center gap-2 px-4 pb-2.5 sm:hidden">{actions}</div>}
         </header>
 
         {workspace?.deletionScheduledAt && (

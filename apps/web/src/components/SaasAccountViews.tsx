@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   CreditCard,
@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui/status-badge';
 import {
   apiRequest,
   type InvoiceItem,
@@ -18,7 +19,9 @@ import {
   type SupportTicketItem,
 } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { parsePlanParam } from '@/lib/upgrade';
 import { loadPaddle, openPaddleCheckout, type PaddleClient } from '@/lib/paddle';
+import { useConfirm } from '@/components/ui/dialog';
 
 interface BillingViewProps {
   token: string;
@@ -37,6 +40,7 @@ export function BillingView({
   onNotify,
   onError,
 }: BillingViewProps) {
+  const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [portalHint, setPortalHint] = useState<string | null>(null);
@@ -111,13 +115,6 @@ export function BillingView({
         setBusy(false);
         return;
       }
-      if (res.json.errorCode === 'EMAIL_NOT_VERIFIED') {
-        onError(typeof res.json.error === 'string'
-          ? res.json.error
-          : 'Verify your email address before upgrading.');
-        setBusy(false);
-        return;
-      }
       onError(typeof res.json.error === 'string' && res.ok === false
         ? res.json.error
         : 'Plan changes are not available yet. Contact support and we will help you upgrade.');
@@ -127,17 +124,22 @@ export function BillingView({
     setBusy(false);
   }
 
-  // The pricing page sends people here with ?upgrade=PLAN: start that checkout once.
+  // Pricing buttons and upgrade links send people here with ?checkout=pro (older links: ?upgrade=PRO):
+  // that checkout opens once, as soon as the plans are known.
+  const checkoutStarted = useRef(false);
   useEffect(() => {
+    if (checkoutStarted.current || !plans.length) return;
     const url = new URL(window.location.href);
-    const wanted = url.searchParams.get('upgrade');
-    if (!wanted) return;
+    const wanted = parsePlanParam(url.searchParams.get('checkout') ?? url.searchParams.get('upgrade'));
+    if (!url.searchParams.has('checkout') && !url.searchParams.has('upgrade')) return;
+    checkoutStarted.current = true;
+    url.searchParams.delete('checkout');
     url.searchParams.delete('upgrade');
     window.history.replaceState(null, '', url);
-    if (plans.some((plan) => plan.id === wanted) && wanted !== workspace.planTier) void initiateCheckout(wanted as PlanDef['id']);
-    // Only on mount.
+    if (wanted && plans.some((plan) => plan.id === wanted) && wanted !== workspace.planTier) void initiateCheckout(wanted);
+    // Runs when the plans arrive; the ref keeps it to one checkout.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [plans.length]);
 
   async function openBillingPortal() {
     setBusy(true);
@@ -154,7 +156,7 @@ export function BillingView({
   }
 
   async function cancelSubscription() {
-    if (!window.confirm('Cancel your subscription? Your plan stays active until the end of the period you paid for, then the workspace moves to the Free plan.')) return;
+    if (!(await askConfirm({ title: 'Cancel your subscription?', description: 'Your plan stays active until the end of the period you paid for, then the workspace moves to the Free plan.', confirmLabel: 'Cancel subscription', cancelLabel: 'Keep my plan', destructive: true }))) return;
     setBusy(true);
     const res = await apiRequest<{ cancelAtPeriodEnd?: boolean; accessEndsAt?: string | null }>(
       '/api/v1/billing/cancel', { method: 'POST', token });
@@ -293,7 +295,7 @@ export function BillingView({
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="font-mono">${(inv.amountCents / 100).toFixed(2)} {inv.currency}</span>
-                    <Badge variant={inv.status === 'PAID' ? 'default' : 'destructive'}>{humanize(inv.status)}</Badge>
+                    <StatusBadge status={inv.status} />
                   </div>
                 </div>
               ))}
@@ -301,6 +303,7 @@ export function BillingView({
           )}
         </CardContent>
       </Card>
+      {confirmDialog}
     </div>
   );
 }
@@ -414,7 +417,7 @@ export function SupportAndDocsView({
               <div key={t.id} className="rounded-lg border border-border/60 p-3 text-xs space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold">{t.subject}</span>
-                  <Badge variant="outline">{humanize(t.status)}</Badge>
+                  <StatusBadge status={t.status} />
                 </div>
                 <p className="text-muted-foreground">{t.message}</p>
               </div>

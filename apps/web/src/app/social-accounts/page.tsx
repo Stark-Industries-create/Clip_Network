@@ -6,12 +6,16 @@ import { AlertTriangle, ExternalLink, Plus, RefreshCw, Trash2 } from 'lucide-rea
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui/status-badge';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon, ProfilePhoto } from '@/components/ui/profile-photo';
 import { PostingRuleEditor } from '@/components/PostingRuleEditor';
 import { humanize } from '@/lib/humanize';
+import { safeReturnPath } from '@/lib/upgrade';
 import { apiRequest, type Creator, type RouteRule, type SocialAccount } from '@/lib/saas-types';
+import { Select } from '@/components/ui/select';
+import { useConfirm } from '@/components/ui/dialog';
 
 const providers = [
   { id: 'youtube', platform: 'YOUTUBE_SHORTS', label: 'YouTube', note: 'Posts Shorts. Choose public, unlisted or private per channel.', tint: 'bg-red-500/15 text-red-500' },
@@ -24,6 +28,7 @@ type DirectProvider = typeof providers[number]['id'];
 type AccountChoice = { id: string; name: string; handle: string; avatarUrl?: string | null };
 
 export default function SocialAccountsPage() {
+  const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();
   const { token, notify, user } = useAuth();
   const [accounts, setAccounts] = useState<SocialAccount[] | null>(null);
   const [ready, setReady] = useState<Record<string, boolean> | null>(null);
@@ -78,13 +83,14 @@ export default function SocialAccountsPage() {
       const rules = (res.json.data as { postingRulesAdded?: number } | undefined)?.postingRulesAdded ?? 0;
       const name = res.json.data?.accountName ?? res.json.data?.accountHandle ?? 'account';
       notify(rules ? `Connected ${name}. Your creator's clips post here.` : `Connected ${name}.`, 'success');
-      // Onboarding sends the user home once the account is connected.
+      // Onboarding sends the user home once the account is connected; a clip's Publish button sends them back to the clip.
       let next: string | null = null;
       try {
         next = window.sessionStorage.getItem('clipnetwork.afterConnect');
         window.sessionStorage.removeItem('clipnetwork.afterConnect');
       } catch { /* optional */ }
-      if (next === '/dashboard') { window.location.assign('/dashboard'); return; }
+      const back = safeReturnPath(next);
+      if (back) { window.location.assign(back); return; }
       await load();
     } catch {
       notify('Could not finish connecting the account. Try connecting again.', 'error');
@@ -166,7 +172,7 @@ export default function SocialAccountsPage() {
   }
 
   async function disconnect(account: SocialAccount) {
-    if (!token || removing || !window.confirm(`Disconnect ${account.accountName}? Clips will stop posting to it.`)) return;
+    if (!token || removing || !(await askConfirm({ title: `Disconnect ${account.accountName}?`, description: 'Clips will stop posting to it. You can connect it again any time.', confirmLabel: 'Disconnect', destructive: true }))) return;
     setRemoving(account.id);
     const res = await apiRequest<{ signIn: string; help: string | null }>(`/api/v1/social-accounts/${account.id}`, { method: 'DELETE', token });
     if (res.ok) {
@@ -256,8 +262,8 @@ export default function SocialAccountsPage() {
                         <div className="truncate text-xs text-muted-foreground">{provider?.label ?? humanize(a.platform)} · {a.accountHandle}</div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           {signedIn
-                            ? <Badge variant="secondary" className="text-[11px]">Connected</Badge>
-                            : <Badge variant="destructive" className="text-[11px]">{a.status === 'NEEDS_RECONNECT' ? 'Sign in again' : 'Needs sign-in'}</Badge>}
+                            ? <StatusBadge status="CONNECTED" size="sm" dot>Connected</StatusBadge>
+                            : <StatusBadge tone="danger" size="sm" dot>{a.status === 'NEEDS_RECONNECT' ? 'Sign in again' : 'Needs sign-in'}</StatusBadge>}
                           {a.isDefault && <Badge variant="outline" className="text-[11px]">Default</Badge>}
                           {a.lastPublishedAt && (
                             <span className="text-[11px] text-muted-foreground">Last post {new Date(a.lastPublishedAt).toLocaleDateString()}</span>
@@ -269,12 +275,12 @@ export default function SocialAccountsPage() {
                       {a.platform === 'YOUTUBE_SHORTS' && (
                         <label className="flex items-center gap-2 text-xs text-muted-foreground">
                           <span>Visibility</span>
-                          <select value={a.visibility ?? 'public'} onChange={(e) => void changeVisibility(a, e.target.value)}
+                          <Select value={a.visibility ?? 'public'} onChange={(e) => void changeVisibility(a, e.target.value)}
                             className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground">
                             <option value="public">Public</option>
                             <option value="unlisted">Unlisted</option>
                             <option value="private">Private</option>
-                          </select>
+                          </Select>
                         </label>
                       )}
                       <label className="flex items-center gap-2 text-xs text-muted-foreground"
@@ -335,7 +341,7 @@ export default function SocialAccountsPage() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-sm font-medium">
                         {label}
-                        {linked > 0 && <Badge variant="secondary" className="text-[11px]">{linked} connected</Badge>}
+                        {linked > 0 && <StatusBadge tone="success" size="sm">{linked} connected</StatusBadge>}
                       </div>
                       <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>
                     </div>
@@ -364,6 +370,7 @@ export default function SocialAccountsPage() {
           </p>
         </section>
       </div>
+      {confirmDialog}
     </AppShell>
   );
 }

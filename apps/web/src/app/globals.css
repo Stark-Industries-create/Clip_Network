@@ -187,3 +187,166 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/*
+ * Native form controls in the theme. Every <select>, checkbox, radio, range and file input gets the same
+ * look, whether it uses the ui/ primitives (Select, Checkbox, Slider) or is a plain element. These rules sit
+ * outside the Tailwind layers on purpose so an older control's padding utilities cannot hide the chevron.
+ */
+select:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 2.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e8e96' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.65rem center;
+  background-size: 1rem;
+  cursor: pointer;
+}
+
+select option {
+  background-color: hsl(var(--card));
+  color: hsl(var(--card-foreground));
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  border: 1.5px solid hsl(var(--muted-foreground) / 0.6);
+  background-color: hsl(var(--background));
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 0.75rem;
+  cursor: pointer;
+  vertical-align: -0.15em;
+  transition: background-color 120ms, border-color 120ms, box-shadow 120ms;
+}
+
+input[type='checkbox'] {
+  border-radius: 0.3rem;
+}
+
+input[type='radio'] {
+  border-radius: 9999px;
+}
+
+input[type='checkbox']:hover,
+input[type='radio']:hover {
+  border-color: hsl(var(--primary));
+}
+
+input[type='checkbox']:checked {
+  border-color: hsl(var(--primary));
+  background-color: hsl(var(--primary));
+  /* The tick is drawn in the primary-foreground colour of the dark theme (near-black) and the light theme (white). */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230a0a0f' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}
+
+:root:not(.dark) input[type='checkbox']:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}
+
+input[type='radio']:checked {
+  border-color: hsl(var(--primary));
+  box-shadow: inset 0 0 0 3px hsl(var(--background));
+  background-color: hsl(var(--primary));
+}
+
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible,
+input[type='range']:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+input[type='checkbox']:disabled,
+input[type='radio']:disabled,
+input[type='range']:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* Range: a thin track, filled up to the thumb when the Slider primitive sets --fill. */
+input[type='range'] {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 1.25rem;
+  background: transparent;
+  cursor: pointer;
+  accent-color: hsl(var(--primary));
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  height: 0.3rem;
+  border-radius: 9999px;
+  background: linear-gradient(to right, hsl(var(--primary)) var(--fill, 0%), hsl(var(--secondary)) var(--fill, 0%));
+}
+
+input[type='range']::-moz-range-track {
+  height: 0.3rem;
+  border-radius: 9999px;
+  background: hsl(var(--secondary));
+}
+
+input[type='range']::-moz-range-progress {
+  height: 0.3rem;
+  border-radius: 9999px;
+  background: hsl(var(--primary));
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 1rem;
+  height: 1rem;
+  margin-top: -0.35rem;
+  border-radius: 9999px;
+  background: hsl(var(--primary));
+  border: 2px solid hsl(var(--background));
+  box-shadow: 0 0 0 1px hsl(var(--primary) / 0.4);
+  transition: transform 120ms;
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 9999px;
+  background: hsl(var(--primary));
+  border: 2px solid hsl(var(--background));
+}
+
+input[type='range']:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+/* File pickers: the browse button looks like an outline Button. */
+input[type='file'] {
+  font-size: 0.875rem;
+  color: hsl(var(--muted-foreground));
+}
+
+input[type='file']::file-selector-button {
+  margin-right: 0.75rem;
+  height: 2rem;
+  padding: 0 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+
+input[type='file']::file-selector-button:hover {
+  background: hsl(var(--secondary));
+}
+
+input[type='color'] {
+  cursor: pointer;
+}

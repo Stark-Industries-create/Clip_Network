@@ -156,7 +156,7 @@ export default function ClipChoiceSettingsPage() {
                     </p>
                   </div>
                   <input id={`w-${dimension}`} type="range" min={0} max={5} step={1} value={weights[dimension]}
-                    disabled={!canEdit || busy} className="w-full accent-primary" aria-valuetext={WEIGHT_LABELS[weights[dimension]]}
+                    disabled={!canEdit || busy} className="w-full" aria-valuetext={WEIGHT_LABELS[weights[dimension]]}
                     onChange={(e) => { setWeights({ ...weights, [dimension]: Number(e.target.value) }); setWeightsTouched(true); }} />
                   <span className="text-xs text-muted-foreground">{WEIGHT_LABELS[weights[dimension]]}</span>
                 </div>

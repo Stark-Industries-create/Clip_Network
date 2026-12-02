@@ -10,6 +10,8 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { Select } from '@/components/ui/select';
+import { useConfirm } from '@/components/ui/dialog';
 
 type Kind = 'MUSIC' | 'SFX' | 'BROLL';
 interface Asset {
@@ -22,9 +24,9 @@ const KINDS: { kind: Kind; title: string; help: string; accept: string }[] = [
   { kind: 'BROLL', title: 'Cutaway footage', help: 'Short videos shown over the speaker. Tag them with what they show so they match what is said.', accept: 'video/mp4,video/quicktime' },
 ];
 const EFFECTS = [['WHOOSH', 'Whoosh'], ['POP', 'Pop'], ['RISER', 'Riser'], ['BOOM', 'Boom'], ['CHIME', 'Chime'], ['GLITCH', 'Glitch']] as const;
-const selectClass = 'h-9 w-full rounded-md border border-border bg-background px-2 text-sm';
 
 export default function MediaLibraryPage() {
+  const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();
   const { token, notify, permissions } = useAuth();
   const canEdit = permissions.includes('clip.edit');
   const [kind, setKind] = useState<Kind>('MUSIC');
@@ -92,7 +94,7 @@ export default function MediaLibraryPage() {
 
   async function remove(asset: Asset) {
     if (!token || busy) return;
-    if (!window.confirm(`Remove "${asset.name}"? Clips already made keep it; new clips will not use it.`)) return;
+    if (!(await askConfirm({ title: `Remove "${asset.name}"?`, description: 'Clips already made keep it; new clips will not use it.', confirmLabel: 'Remove', destructive: true }))) return;
     setBusy(true);
     const res = await apiRequest(`/api/v1/media-assets/${asset.id}`, { method: 'DELETE', token });
     setBusy(false);
@@ -139,9 +141,9 @@ export default function MediaLibraryPage() {
                 {kind === 'SFX' ? (
                   <div className="space-y-1">
                     <Label htmlFor="media-effect">Replaces</Label>
-                    <select id="media-effect" className={selectClass} value={effect} onChange={(e) => setEffect(e.target.value)}>
+                    <Select id="media-effect" value={effect} onChange={(e) => setEffect(e.target.value)}>
                       {EFFECTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-                    </select>
+                    </Select>
                   </div>
                 ) : (
                   <div className="space-y-1">
@@ -194,6 +196,7 @@ export default function MediaLibraryPage() {
           </ul>
         ))}
       </div>
+      {confirmDialog}
     </AppShell>
   );
 }

@@ -5,6 +5,7 @@ import { Pause, Play, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { apiRequest } from '@/lib/saas-types';
 import { frameSizeOf } from '@clip-network/shared';
+import { Select } from '@/components/ui/select';
 
 /** What a version changed, in words (its spec lists the edit fields). */
 const CHANGE_LABELS: Record<string, string> = {
@@ -61,11 +62,11 @@ export function CompareVersions({ clipId, token, current, onClose }: { clipId: s
     const landscape = shape.width > shape.height;
     return (
     <figure className="flex min-w-0 flex-1 flex-col items-center gap-2">
-      <select value={version ?? ''} onChange={(e) => choose(Number(e.target.value))} aria-label={index === 0 ? 'Version on the left' : 'Version on the right'}
+      <Select value={version ?? ''} onChange={(e) => choose(Number(e.target.value))} aria-label={index === 0 ? 'Version on the left' : 'Version on the right'}
         className="rounded-md border border-border bg-background px-2 py-1 text-xs">
         {version === null && <option value="">No earlier version</option>}
         {versions.map((v) => <option key={v.version} value={v.version}>Version {v.version}{v.version === current ? ' (current)' : ''} · {v.durationSec.toFixed(1)} s</option>)}
-      </select>
+      </Select>
       <div className={`relative w-full overflow-hidden rounded-lg bg-black ${landscape ? 'max-w-full' : 'max-w-[min(42vh,100%)]'}`}
         style={{ aspectRatio: `${shape.width} / ${shape.height}`, ...(landscape ? {} : { maxWidth: `min(${Math.round((75 * shape.width) / shape.height)}vh, 100%)` }) }}>
         {version !== null && urls[version] ? (
@@ -93,7 +94,7 @@ export function CompareVersions({ clipId, token, current, onClose }: { clipId: s
           <Button size="icon" variant="ghost" onClick={onClose} aria-label="Close"><X className="h-4 w-4" /></Button>
         </div>
       </div>
-      <div className="flex min-h-0 flex-1 gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto sm:flex-row sm:overflow-visible">
         {side(0, left, setLeft)}
         {side(1, right, setRight)}
       </div>

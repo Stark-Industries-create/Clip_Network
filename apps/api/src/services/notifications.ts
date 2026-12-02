@@ -137,7 +137,14 @@ async function securityEvents(prisma: PrismaClient, since: Date): Promise<Notifi
   return events;
 }
 
-const short = (text: string, max = 120) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+/**
+ * At most `max` characters, cut between whole characters: `slice` on a title full of emoji can split one in two,
+ * and the half left over (a lone surrogate) makes Postgres refuse the notification.
+ */
+export function short(text: string, max = 120) {
+  const characters = Array.from(text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, ''));
+  return characters.length > max ? `${characters.slice(0, max - 1).join('')}…` : characters.join('');
+}
 
 const PLATFORM_NAMES: Record<string, string> = {
   YOUTUBE_SHORTS: 'YouTube Shorts', TIKTOK: 'TikTok', INSTAGRAM_REELS: 'Instagram Reels', FACEBOOK_REELS: 'Facebook Reels', X: 'X',
@@ -147,14 +154,14 @@ const PLATFORM_NAMES: Record<string, string> = {
 export async function collectEvents(
   prisma: PrismaClient, now = new Date(), since = new Date(now.getTime() - NOTIFICATION_LOOKBACK_MS),
 ): Promise<NotificationEvent[]> {
-  const [review, failedClips, failedVersions, failedPosts, workspaces] = await Promise.all([
+  const [review, failedClips, failedVersions, failedPosts, workspaces, recordings] = await Promise.all([
     prisma.clipJob.findMany({
       // A clip with a new version on the way is not asked about until that version is ready.
       where: {
         approvalStatus: 'AWAITING_APPROVAL', executionStatus: 'COMPLETED', updatedAt: { gte: since },
         versions: { none: { renderStatus: { in: ['QUEUED', 'RUNNING'] } } },
       },
-      select: { id: true, workspaceId: true, title: true, currentVersion: true }, take: 500,
+      select: { id: true, workspaceId: true, title: true, currentVersion: true, sourceVideoId: true }, take: 500,
     }),
     prisma.clipJob.findMany({
       where: { executionStatus: 'FAILED', updatedAt: { gte: since } },
@@ -177,10 +184,32 @@ export async function collectEvents(
       where: { OR: [{ clipsUsedThisPeriod: { gt: 0 } }, { analysisSecondsUsed: { gt: 0 } }] },
       select: { id: true, planTier: true, monthlyClipLimit: true, clipsUsedThisPeriod: true, analysisSecondsUsed: true, periodResetAt: true },
     }),
+    // Recordings whose first clip just finished: one alert for the whole recording, not one per clip.
+    prisma.channelVideo.findMany({
+      where: { firstClipReadyAt: { gte: since } },
+      select: { id: true, workspaceId: true, title: true, _count: { select: { clips: true } } }, take: 500,
+    }),
   ]);
 
   const events: NotificationEvent[] = await securityEvents(prisma, since);
+  for (const video of recordings) {
+    const count = video._count.clips;
+    events.push({
+      workspaceId: video.workspaceId, kind: 'CLIP_NEEDS_REVIEW', dedupeKey: `recording-ready:${video.id}`,
+      title: count === 1 ? 'A clip from your recording is ready' : `${count} clips from your recording are ready`,
+      body: short(`${video.title}. The strongest one is first; the rest follow as they finish.`), link: `/replays/${video.id}`,
+    });
+  }
+  // A recording's first versions are covered by its recording alert (now or earlier); edited versions still get their own.
+  const recordingKeys = [...new Set(review.flatMap((clip) => (clip.sourceVideoId ? [`recording-ready:${clip.sourceVideoId}`] : [])))];
+  const announced = new Set([
+    ...recordings.map((video) => video.id),
+    ...(recordingKeys.length ? await prisma.notification.findMany({
+      where: { dedupeKey: { in: recordingKeys } }, select: { dedupeKey: true }, distinct: ['dedupeKey'],
+    }) : []).map((row) => row.dedupeKey.slice('recording-ready:'.length)),
+  ]);
   for (const clip of review) {
+    if (clip.sourceVideoId && clip.currentVersion <= 1 && announced.has(clip.sourceVideoId)) continue;
     events.push({
       workspaceId: clip.workspaceId, kind: 'CLIP_NEEDS_REVIEW', dedupeKey: `clip-review:${clip.id}:v${clip.currentVersion}`,
       title: 'A clip is waiting for your approval', body: short(clip.title), link: `/clips/${clip.id}`,
@@ -260,7 +289,9 @@ export async function recordEvents(prisma: PrismaClient, events: readonly Notifi
         created += 1;
       } catch (error) {
         // Another worker wrote the same notification first.
-        if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') continue;
+        // One notification the database refuses must not cost everyone else theirs: log it and go on.
+        console.error('Notification not written', event.kind, event.dedupeKey, error instanceof Error ? error.message.slice(0, 200) : 'unknown');
       }
     }
   }

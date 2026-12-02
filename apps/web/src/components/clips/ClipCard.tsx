@@ -1,0 +1,133 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { CalendarClock, Download, Loader2, Play, Send } from 'lucide-react';
+import { ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
+import { Tooltip } from '@/components/ui/tooltip';
+import { type ClipJob } from '@/lib/saas-types';
+import { humanize } from '@/lib/humanize';
+import { aspectOf } from '@/lib/formats';
+import { clock, scoreTone } from '@/lib/clip-scores';
+import { usePrefersReducedMotion } from '@/components/home/HeroClip';
+import { cn } from '@/lib/utils';
+import { awaitingApproval, type ClipActions } from './useClipActions';
+
+/**
+ * A clip in its own shape: its frame, a silent preview while pointed at (after a short pause, so moving the
+ * mouse across a grid does not start them all), and full playback with sound when clicked.
+ */
+export function ClipMedia({ clip, actions, className }: { clip: ClipJob; actions: ClipActions; className?: string }) {
+  const reduced = usePrefersReducedMotion();
+  const [preview, setPreview] = useState<string | null>(null);
+  const timer = useRef<number | null>(null);
+  const ready = clip.executionStatus === 'COMPLETED';
+  const playing = actions.playing?.id === clip.id;
+
+  useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
+
+  function startPreview() {
+    if (!ready || reduced || playing || timer.current) return;
+    timer.current = window.setTimeout(() => {
+      void actions.mediaUrl(clip).then((url) => { if (timer.current) setPreview(url); });
+    }, 350);
+  }
+  function stopPreview() {
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = null;
+    setPreview(null);
+  }
+
+  return (
+    <div
+      className={cn('relative overflow-hidden rounded-xl border border-border bg-muted', className)}
+      style={{ aspectRatio: aspectOf(clip.outputFormat) }}
+      onMouseEnter={startPreview}
+      onMouseLeave={stopPreview}
+    >
+      {playing ? (
+        <video src={actions.playing!.url} controls autoPlay playsInline className="h-full w-full bg-black object-contain" />
+      ) : (
+        <button
+          type="button"
+          onClick={() => { stopPreview(); void actions.play(clip); }}
+          disabled={!ready}
+          aria-label={`Play ${clip.title}`}
+          className="group block h-full w-full"
+        >
+          <Thumbnail src={clip.thumbnailUrl ?? clip.sourceVideo?.thumbnailUrl} className="h-full w-full rounded-none object-cover" />
+          {preview && (
+            <video src={preview} muted autoPlay loop playsInline aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" />
+          )}
+          {ready && (
+            <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-black shadow-lg">
+                {actions.busy === `play:${clip.id}` ? <Loader2 className="h-5 w-5 animate-spin" /> : <Play className="ml-0.5 h-5 w-5 fill-current" />}
+              </span>
+            </span>
+          )}
+        </button>
+      )}
+      {!playing && (
+        <>
+          <span className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white">{clock(clip.durationSec)}</span>
+          {!ready && (
+            <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] text-white">{humanize(clip.executionStatus)}</span>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+const iconAction = 'inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-40';
+
+/**
+ * The clip card used in every clip grid: the clip, its highlight score, quick actions (approve and post,
+ * schedule, download), its title and, in the library, who it is from and where it stands.
+ */
+export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipJob; actions: ClipActions; showCreator?: boolean }) {
+  const score = clip.highlight ? Math.round(clip.highlight.totalScore) : null;
+  const canApprove = actions.canReview && awaitingApproval(clip) && clip.compliancePassed;
+  const status = clip.archivedAt ? 'Archived' : humanize(clip.approvalStatus);
+  return (
+    <li className="flex flex-col gap-2">
+      {/* Clips of every shape share the row's top edge; shorter ones leave space below. */}
+      <ClipMedia clip={clip} actions={actions} className="w-full" />
+      <div className="flex items-center justify-between gap-2">
+        <Tooltip content={score === null ? 'Made by hand, so it has no highlight score.' : `Highlight score: how strong this moment is (${humanize(clip.highlight!.category)}).`} align="start">
+          <span tabIndex={0} className={cn('font-display text-2xl font-bold tabular-nums', score === null ? 'text-muted-foreground' : scoreTone(score))}>
+            {score ?? '–'}
+          </span>
+        </Tooltip>
+        <div className="flex items-center">
+          {canApprove && (
+            <button type="button" aria-label={`Approve and post ${clip.title}`} title="Approve and post" disabled={actions.busy !== null}
+              onClick={() => void actions.approve(clip)} className={cn(iconAction, 'text-primary hover:text-primary')}>
+              {actions.busy === `ok:${clip.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            </button>
+          )}
+          <Link href={`/clips/${clip.id}#where-it-posts`} aria-label={`Schedule ${clip.title}`} title="Schedule" className={iconAction}>
+            <CalendarClock className="h-4 w-4" />
+          </Link>
+          <button type="button" aria-label={`Download ${clip.title}`} title="Download" disabled={clip.executionStatus !== 'COMPLETED' || actions.busy !== null}
+            onClick={() => void actions.download(clip)} className={iconAction}>
+            {actions.busy === `dl:${clip.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+          </button>
+        </div>
+      </div>
+      <Link href={`/clips/${clip.id}`} className="line-clamp-2 text-sm font-medium leading-snug hover:text-primary">{clip.title}</Link>
+      {showCreator && (
+        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <ProfilePhoto src={clip.creator?.avatarUrl} name={clip.creator?.displayName ?? 'Creator'} size={18} />
+            <span className="truncate">{clip.creator?.displayName ?? 'Creator'}</span>
+          </span>
+          <span className={cn('shrink-0', clip.approvalStatus === 'APPROVED' && 'text-success', !clip.compliancePassed && 'text-destructive')}>
+            {clip.compliancePassed ? status : 'Failed brand check'}
+          </span>
+        </div>
+      )}
+    </li>
+  );
+}

@@ -1338,6 +1338,166 @@ posted clip on the best path, and ~11 loads with 3 dead ends after a Skip.
       onboarding, clip page, creator setup panel, quick start, editor panels) still have a few mono and
       10 px uses for that work to pick up.
 
+## M12 — Retention around the next stream (2026-11-28)
+
+Goal: a useful clip on day one, then a reason to come back when Clip Network finds new moments in the
+creator's next recording. First experiment: the current channel-first onboarding against
+Sign up → Paste replay → Watch first clip → Enable monitoring.
+
+- [x] **Onboarding experiment.** `GET /api/v1/onboarding/variant` assigns `replay` or `channel` once per
+      workspace (stable hash of its id; `ONBOARDING_EXPERIMENT=replay|channel` forces one) and records
+      `ONBOARDING_ASSIGNED`. The replay variant is one screen: paste a finished replay (`ReplayStart`). Free is
+      the plan, the platform and channel come from the link, the workspace keeps its sign-up name, and the
+      person lands on the recording's page. "Add a whole channel instead" and "Skip for now" stay available; a
+      replay link pasted in the channel variant offers "Clip this replay instead".
+- [x] **Pasted replays** (`engines/editing/replays.ts`): `POST /api/v1/replays/preview` reads the replay with
+      yt-dlp (title, length, channel) and says what it uses from the plan; `POST /api/v1/replays` tags the
+      channel when new (with `watchNewRecordings = false`, so only this recording is clipped) and queues the
+      recording. A replay longer than the plan allows (a four-hour stream on Free's two hours) returns
+      `NEEDS_SEGMENT` and the page asks which part to clip (start and length sliders, first allowed stretch
+      preselected).
+- [x] **Segments end to end.** `ChannelVideo.segmentStartSec/segmentEndSec`. The analyzer downloads only that
+      part's audio (`--download-sections`), analyses it as a short recording and moves every time back onto
+      the recording's timeline (`shiftManifestToRecording`), so rendering is unchanged. The shared analysis is
+      keyed per part (`sharedAnalysisId`), the plan is charged the part's length, and the clip estimate uses it.
+- [x] **Strongest clip first.** A recording's clips are created, charged and queued in rank order (a millisecond
+      apart so the render queue keeps the order), so the first clip ready is the best one and the recording
+      links to it. If the monthly clip limit runs out mid-recording, the best moments were kept.
+- [x] **Recording page** `/replays/[id]` (`GET /api/v1/replays/:id`): progress while it is analysed, then the
+      strongest clip's player with Download, Quick edit and Publish, the rest of the clips as they finish, an
+      optional browser notification, "Invite a teammate" only once there is a clip to hand off, and the
+      "Auto-clip my next stream" offer with the channel filled in.
+- [x] **Auto-clip my next stream** (`POST /api/v1/creators/:id/watch`): turns watching on from that moment
+      (`watchStartedAt`; listing resumes after the newest known replay, and older broadcasts are recorded as
+      not clipped). Records `MONITORING_ENABLED`. Channel scans, the scheduler and the source connector only
+      look at creators with `watchNewRecordings`.
+- [x] **One alert per recording.** When a recording's first clip finishes, its members get one notification
+      ("n clips from your recording are ready") linking to `/replays/[id]`; that recording's clips are no longer
+      announced one by one (edited versions still are).
+- [x] **Preview actions** on the clip page and recording page: Download (a signed link that saves the file,
+      `media-url?download=1`), Quick edit (the editor section), Publish (asks to connect a social account first
+      when none is connected and comes back to the clip). Plays and downloads are counted
+      (`POST /api/v1/clips/:id/events`: `CLIP_PREVIEW_PLAYED` once per clip, every `CLIP_DOWNLOADED`).
+- [x] **What worked on Home.** `TopClipCard`: the clip with the most platform views and the views each platform
+      reported; "Use this style for the next clips" copies its style, layout, captions and sound setting to
+      its creator (`POST /api/v1/clips/:id/reuse-style`). Home also gets "Clip a replay", the paste box accepts
+      a replay link, and a recording's "n clips" opens its recording page.
+- [x] **Measures** (`services/retention-metrics.ts`, `GET /api/v1/admin/retention?days=90`, super admin), split by
+      variant: day-one activation (rendered clip played within 24 hours of sign-up) with median and p90 minutes
+      from pasting a replay to its first playable clip; first clip used (download or successful publish within 7
+      days of activation); next-stream retention (activated workspaces whose watched channel produced another
+      recording that review, download or publish a clip from it) with monitoring opt-in apart; week-four
+      retention per signup week, creators (one member) and teams.
+- **Checked:** API typecheck, 321 tests (new `next-stream-retention.test.ts`: link parsing, segment rules and
+  timeline shift, watch-from-now, the four measures, and the first run through the API with a stubbed lookup),
+  web typecheck and production build. In the app (local stack): a new sign-up got the replay screen; a real
+  YouTube link was looked up with yt-dlp and previewed; submitting finished setup on Free and opened the
+  recording page with progress; with a finished clip seeded, the page played it, counted the play once, showed
+  Download / Quick edit / Publish and the channel prefilled in "Auto-clip my next stream", which turned watching
+  on and recorded `MONITORING_ENABLED`; the download link is signed as an attachment named after the clip; the
+  part picker for a four-hour replay (preview stubbed in the page) set 1:00:00 to 2:30:00; no horizontal scroll
+  at 375 px. **Not seen:** a real worker analysing a segment (no worker in the local stack; the shift and keys are
+  unit-tested), the top-clip card with real platform views, and a browser notification firing.
+- **Real run on the Docker stack (2026-11-29):** Postgres, MinIO, worker with whisper, current code. The
+  migration applied on existing data and existing channels kept `watchNewRecordings = true`. The pasted 4 h 53 min
+  YouTube broadcast was refused whole on Free (`NEEDS_SEGMENT`); the part 1:30:00-1:50:00 was analysed and every
+  clip landed inside it. A rendered clip's audio lines up with the source broadcast to within 0.04 s. Exactly one
+  alert per recording ("10 clips from your recording are ready" -> `/replays/<id>`). Bugs found and fixed by the run:
+  - The API image had no Python or yt-dlp, so every replay paste failed ("The platform did not answer"). The API
+    stage of `Dockerfile.api` now installs the same pinned yt-dlp as the worker.
+  - A part fetched with `--download-sections` arrives at about real time (609 s for 20 minutes; a 2-hour part would
+    wait about an hour) and hit the download time limit. The whole recording's audio now downloads (130 s for a
+    7.2-hour broadcast) and the part is cut locally with ffmpeg.
+  - Clips per recording counted the whole recording: a 20-minute part got 10, then 23 clips, and used a Free month.
+    `clipBudget` counts the analysed part (2 clips for 20 minutes; checked live: 2 clips, 20 minutes charged).
+  - "Strongest first" ordered by the selection rank, so a 93 rendered before 99-100 clips. Now clips are ordered by
+    the score shown on the clip (checked live: rendered 99.7, 99.7, 99.0, ... in order).
+  - A title cut in the middle of an emoji made Postgres refuse a notification and aborted the whole notification
+    pass (an older bug). `short()` now cuts between whole characters, and one refused notification is logged
+    instead of stopping the others.
+  - Still slow: the precise re-transcription of candidates ("refine", 368 s for 23 candidates) runs before any
+    clip exists. With the clip cap fixed there are far fewer candidates; time to first clip on a fresh part was not
+    re-measured. When the cap is small, the clips picked are the selection's best, not always the top scores shown
+    (2 clips at 92.7 and 91.3 while 99.7 moments existed).
+- [x] **Speed fixes (2026-11-29), from the measured run:**
+  - Refine (precise re-transcription for exact sentence edges) now covers only the strongest candidates, about one
+    more than the clips the part will get. They run in parallel through the whisper process pool (it was one after
+    another: 369 s for 23 candidates). The other candidates keep their coarse edges, as the whisper path always did.
+  - The words refine timed travel with the moment (`SelectedHighlight.speech`, recording seconds, moved with the
+    part). When the clip is created they are stored under the render's caption cache key (`clipCaptionCacheKey`,
+    `clipSpeechCues`, `seedClipCaptions`), so the render skips its own whisper pass when it would use the same model
+    (14-27 s a clip).
+  - Strongest first stays as before: clips are created in score order, and the render queue takes the oldest first
+    within a workspace (workspaces are served in turn, a new one first). No separate priority column yet.
+  - A refined moment keeps its candidate's rank: the rule pass re-scored refined moments on another scale, so a
+    workspace picked unrefined moments over them (no exact edges, no reusable words).
+  - Tried and dropped: reading only the part from the platform's media URL with ffmpeg. YouTube serves a plain read
+    at about real time (a 20-minute part took over 10 minutes), and the worker's ffmpeg 5.1 cannot fetch in ~10 MB
+    range chunks the way yt-dlp does. The whole audio is downloaded and only the part is decoded.
+  - **Measured on the Docker stack, fresh 20-minute parts of YouTube broadcasts:** time to the first clip went from
+    about 12 minutes (run 2) to 6.3 minutes (run 4) and 3.75 minutes (run 6: audio 83 s, refine 68 s, first render
+    about 55 s with captions reused, 0.12 s instead of 15-29 s). One of run 6's two clips still re-transcribed: its
+    moment kept coarse edges.
+- [x] **Moment cards (2026-11-29): something to watch within seconds.** For a captioned YouTube recording, the
+  analyzer picks moments from the captions alone as soon as they arrive (`draftMoments`, before the audio download)
+  and stores them on the recording (`ChannelVideo.draftMomentsJson`, migration `20261215000000_draft_moments`).
+  `GET /api/v1/replays/:id` returns them (until clips exist) with each clip's time range and words and the
+  platform embed. The recording page shows them as `MomentCard`s: time range, what is said, a status, and "Play the
+  original moment", which plays that stretch in YouTube's or Twitch's own player (Kick links out). Cards are labelled
+  as original footage, not a fake preview of the vertical clip (no second renderer). Once the clips exist, the cards
+  are the clips still being made. Checked on the Docker stack: 4 moments showed about 10 seconds after pasting a
+  chess broadcast part, and the original played in the card with no console errors.
+- [ ] **Open:** a Control Center view of the retention report (API only for now); email for the per-recording
+      alert follows the existing notification email settings, untested with a real mail provider.
+
+## M13 — Mirage crop check: benchmark (2026-11-29) — two methods failed, not integrated
+
+Question: can Cactus Compute's Mirage vision model (`pip install cactus-compute`, Apache-2.0) tell from three
+frames whether a 9:16 crop of a gameplay or screen-share clip keeps what matters, and where to put it?
+
+- [x] **Harness** in `apps/api/scripts/`: `crop_check.py` (Mirage once per process, `describe` with objects and
+      text boxes, a fixed rule: drop scenery, logos, small HUD text and side facecams, then CROP if what is left fits
+      one 9:16 window, WIDE if not, UNSURE if nothing; also flags whether a fixed centre crop cuts something; a
+      `--serve` mode for a warm worker process), `crop-benchmark/fetch_frames.py` (three frames per case from the
+      public recording, no full download), `crop-benchmark/benchmark.py` (scores against the labels; pass bar fixed
+      in code before the first run; `--rescore` re-scores saved answers without the model).
+- [x] **Data:** 30 cases from 10 public broadcasts (Valorant, Minecraft and Resident Evil, chess, League of
+      Legends, live coding, Fortnite, CS2, a PowerPoint webinar, a GTA stream, a NASA briefing), 3 windows each.
+      Labelled from frame sheets before Mirage ran: 8 CROP_OK with a range of window centres, 22 NEEDS_WIDE
+      (`cases.json`, guide inside). **Labelled by the coding assistant, not yet reviewed by a person.**
+- **Result** (`crop-benchmark/result-2026-11-29.json`, Windows laptop CPU): output usable on 100% of frames;
+  model load 0.9 s, peak memory 166 MB; about 0.9 s per frame, p90 3.07 s per three-frame clip (bar 3.0 s).
+  Every clip came back WIDE: 0 of 8 croppable clips cropped (bar: half), and every clip flagged for the centre
+  crop (precision 0.80, bar 0.85). **Failed 4 of 7 checks; not wired into the renderer.**
+- **Why:** Mirage boxes everything on screen (score numbers, subscriber alerts, chat, channel handles, facecams,
+  scoreboards) with free-form names and no notion of what matters, so a general rule cannot tell the action
+  from the overlays. Passing would take per-game filters tuned to these 30 cases.
+- **Also learned:** today's renderer letterboxes automatic gameplay clips (nothing is cut), and a fixed centre
+  crop (picture-in-picture) would cut something on 24 of 30 of these clips (80%).
+- **Second method, "focus" (same day): failed on the development set, so no fresh set was fetched.** Mirage's
+  `extract` picks one choice per frame from a fixed list (person, player character, vehicle, game board, map,
+  scoreboard, menu, code, slide, ...) and boxes it. The box field is `{"x-source": "bbox", "x-of": "<earlier
+  choice field>"}`; this is not in Cactus's docs and was found in the engine's error strings. Result on the 30
+  development cases (`crop-benchmark/result-2026-11-29-focus.json`): faster (p90 1.65 s per clip), but 23 cases
+  came back unsure (the "none" choice wins), all 6 crops it chose were wrong, and only 7 of 24 cut centre crops
+  were flagged. Cause: `extract` matches the choice words against its own object vocabulary and boxes one
+  instance of that class, not the most important one. For example, the "game board" box on chess was one
+  square near the edge. Mirage has no notion of salience, and changing the word list does not add one.
+- **Decision:** Mirage is not used for framing. The harness stays (`crop_check.py --method objects|focus`,
+  `benchmark.py --method`) for any later model: drop in a new method, develop it on these 30 cases, then run it once
+  on a fresh labelled set. `crop_check.py` turns off the `cactus-compute` package's anonymous usage reporting
+  (`CACTUS_TELEMETRY=0`, `DO_NOT_TRACK=1`).
+
+- [x] **Picture-in-picture no longer crops the scene (2026-11-29).** `pipFilterParts` (`packages/clip-engine/src/layouts.ts`)
+      now shows the whole scene letterboxed over a blurred copy of itself, with the facecam in a bordered box centred
+      in the band above it. The box shrinks to fit shorter bands on 4:5 and square frames. Before, it centre-cropped the
+      scene to fill 9:16, which cut what mattered on 24 of the 30 benchmark clips. Bottom captions go in the band below
+      the scene (`captionFrame` treats picture-in-picture as letterboxed). The facecam is now cut from the scene fitted
+      to 1920x1080, which is the space facecam crops are measured in; before, it was cut from the raw source pixels,
+      which was wrong for anything that is not 1080p. The layout is labelled "Facecam above the scene" in the app.
+      Checked: layout and caption tests, all 321 API tests, web typecheck, and before/after stills rendered from a
+      Valorant and a chess stream.
+
 ## Launch readiness check (2026-11-30)
 
 The production stack (`docker-compose.prod.yml` + `docker-compose.e2e.yml`: Postgres, MinIO, api, worker,

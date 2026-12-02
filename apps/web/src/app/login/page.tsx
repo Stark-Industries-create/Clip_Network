@@ -3,10 +3,13 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Clapperboard, Eye, EyeOff } from 'lucide-react';
+import { Clapperboard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
+import { AuthShowcase } from '@/components/auth/AuthShowcase';
+import { PasswordInput } from '@/components/auth/PasswordInput';
 import { GoogleSignInButton } from '@/components/GoogleSignInButton';
 import { TwoFactorStep, type SignedInPayload } from '@/components/auth/TwoFactorStep';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -17,7 +20,6 @@ export default function LoginPage() {
   const { setSession } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPw, setShowPw] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,31 +63,16 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen bg-background text-foreground grid lg:grid-cols-12">
-      {/* Left Brand Panel (Desktop) */}
-      <div className="hidden lg:flex lg:col-span-5 flex-col justify-between border-r border-border bg-card p-10">
-        <Link href="/" className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Clapperboard className="h-4 w-4" />
-          </div>
-          <span className="font-display text-base font-semibold">Clip Network</span>
-        </Link>
-
-        <div className="space-y-4 max-w-sm">
-          <div className="text-sm text-muted-foreground">Turn streams into clips and post them to TikTok, Shorts, Reels and X</div>
-          <h2 className="font-display text-3xl font-semibold tracking-tight leading-tight">
-            One place to clip, check, and post to every platform.
-          </h2>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            Every workspace is private to your team, uses secure account connections, and asks for
-            your approval before anything posts.
-          </p>
-
-        </div>
-
-        <div className="text-[11px] text-muted-foreground">
-          © {new Date().getFullYear()} Clip Network
-        </div>
-      </div>
+      {/* Left panel (desktop): a live clip with its score */}
+      <AuthShowcase
+        eyebrow="Turn streams into clips and post them to TikTok, Shorts, Reels and X"
+        title="One place to clip, check, and post to every platform."
+      >
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Every workspace is private to your team, uses secure account connections, and asks for
+          your approval before anything posts.
+        </p>
+      </AuthShowcase>
 
       {/* Right Focused Form */}
       <div className="lg:col-span-7 flex items-center justify-center p-6 sm:p-10">
@@ -141,30 +128,17 @@ export default function LoginPage() {
                   Forgot password?
                 </Link>
               </div>
-              <div className="relative">
-                <Input
-                  id="password"
-                  type={showPw ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="pr-10"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPw((s) => !s)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  aria-label={showPw ? 'Hide password' : 'Show password'}
-                >
-                  {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+              <PasswordInput
+                id="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
             </div>
 
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={rememberMe}
                 onChange={(e) => setRememberMe(e.target.checked)}
               />

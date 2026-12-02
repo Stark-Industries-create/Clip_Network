@@ -34,7 +34,7 @@ interface Recording {
 
 const LAYOUTS: { id: string; label: string; hint: string }[] = [
   { id: 'SPLIT_FACECAM_BOTTOM', label: 'Game and facecam', hint: 'Gameplay on top, the streamer below' },
-  { id: 'PIP_FACECAM', label: 'Facecam in a corner', hint: 'The scene fills the frame' },
+  { id: 'PIP_FACECAM', label: 'Facecam above the scene', hint: 'The whole scene, nothing cut off' },
   { id: 'CENTER_CROP_9_16', label: 'Follow the speaker', hint: 'Talk, podcasts and IRL' },
   { id: 'TWO_SPEAKER_SPLIT', label: 'Two speakers', hint: 'One face above the other' },
 ];

@@ -7,6 +7,8 @@ import {
   TRANSITIONS, type CaptionLook, type EditingStyleSpec,
 } from '@clip-network/shared';
 import { Button } from '@/components/ui/button';
+import { Select as UiSelect } from '@/components/ui/select';
+import { Slider } from '@/components/ui/slider';
 
 export interface StyleChoice { id: string | null; spec: EditingStyleSpec | null }
 export interface StyleOption { id: string; name: string; description?: string | null; spec: EditingStyleSpec }
@@ -201,7 +203,7 @@ function Range({ label, min, max, value, onChange }: { label: string; min: numbe
   return (
     <label className="block space-y-1">
       <span className="flex justify-between"><span>{label}</span><span className="tabular-nums text-muted-foreground">{value}</span></span>
-      <input type="range" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-full accent-[hsl(var(--primary))]" />
+      <Slider min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-full accent-[hsl(var(--primary))]" />
     </label>
   );
 }
@@ -210,9 +212,9 @@ function Select({ label, value, options, onChange }: { label: string; value: str
   return (
     <label className="block space-y-1">
       <span className="text-muted-foreground">{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="w-full rounded-md border border-border bg-background px-2 py-1">
+      <UiSelect size="sm" value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
-      </select>
+      </UiSelect>
     </label>
   );
 }

@@ -11,6 +11,8 @@ import { apiRequest } from '@/lib/saas-types';
 import { ClipRecordingConfirm } from '@/components/clips/ClipRecordingConfirm';
 import { humanize } from '@/lib/humanize';
 import { usePolling } from '@/lib/use-polling';
+import { Select } from '@/components/ui/select';
+import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 
 interface Recording {
   id: string;
@@ -160,7 +162,15 @@ export default function LivestreamsPage() {
 
   return (
     <AppShell title="Livestreams" subtitle="Broadcasts from your creators, and where each recording is on its way to clips." breadcrumb="OPERATIONS / LIVESTREAMS">
-      {state === 'loading' && <p role="status" className="text-sm text-muted-foreground">Loading broadcasts…</p>}
+      {state === 'loading' && <SkeletonRegion label="Loading broadcasts" className="space-y-3">
+          {Array.from({ length: 3 }, (_, i) => (
+            <div key={i} className="flex items-center gap-4 rounded-xl border border-border bg-card p-4">
+              <Skeleton className="h-20 w-12 shrink-0 rounded-md" />
+              <div className="flex-1 space-y-2"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-3 w-1/3" /></div>
+              <Skeleton className="hidden h-8 w-24 sm:block" />
+            </div>
+          ))}
+        </SkeletonRegion>}
       {state === 'error' && (
         <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
           <span>Could not load broadcasts.</span>
@@ -171,11 +181,11 @@ export default function LivestreamsPage() {
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {creators.length > 1 ? (
-              <select aria-label="Show recordings from" className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+              <Select aria-label="Show recordings from" className="h-9 rounded-md border border-border bg-background px-2 text-sm"
                 value={creatorFilter} onChange={(e) => setCreatorFilter(e.target.value)}>
                 <option value="ALL">All creators</option>
                 {creators.map((c) => <option key={c.id} value={c.id}>{c.displayName}</option>)}
-              </select>
+              </Select>
             ) : <span />}
             {toApprove > 0 && (
               <Button size="sm" asChild><Link href="/approvals">Review {toApprove} {toApprove === 1 ? 'clip' : 'clips'} waiting for approval</Link></Button>

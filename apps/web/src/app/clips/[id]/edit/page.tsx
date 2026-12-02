@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, Loader2, Pause, Play, Redo2, Undo2, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, FileText, Loader2, Pause, Play, Redo2, RotateCcw, SlidersHorizontal, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
@@ -113,6 +113,14 @@ export default function ClipEditorPage() {
   const { id } = useParams<{ id: string }>();
   const { token, permissions } = useAuth();
   const [data, setData] = useState<EditorData | null>(null);
+  // Below the large breakpoint the side panels open as a sheet from the bottom, one at a time.
+  const [sheet, setSheet] = useState<'transcript' | 'tools' | null>(null);
+  useEffect(() => {
+    if (!sheet) return;
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setSheet(null); };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [sheet]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const [captions, setCaptions] = useState<EditorCaptions | null>(null);
@@ -145,10 +153,15 @@ export default function ClipEditorPage() {
   const load = useCallback(async () => {
     if (!token) return;
     setState('loading');
-    const res = await apiRequest<EditorData>(`/api/v1/clips/${id}/editor`, { token });
+    // Everything the editor needs, asked for at once: the clip, the recording's lines around it (for the
+    // "Full source" tab and a draft with a new length), the music library and the styles to choose from.
+    const [res, sourceRes, tracks, styles] = await Promise.all([
+      apiRequest<EditorData>(`/api/v1/clips/${id}/editor`, { token }),
+      apiRequest<SourceInfo>(`/api/v1/clips/${id}/editor/source`, { token }),
+      apiRequest<{ assets: { id: string; name: string }[] }>('/api/v1/media-assets?kind=MUSIC', { token }),
+      apiRequest<{ builtIn: StyleOption[]; custom: StyleOption[] }>('/api/v1/editing-styles', { token }),
+    ]);
     if (!res.ok || !res.json.data) { setState('error'); return; }
-    // The recording's lines around the clip, for the "Full source" tab and a draft with a new length.
-    const sourceRes = await apiRequest<SourceInfo>(`/api/v1/clips/${id}/editor/source`, { token });
     const sourceInfo = sourceRes.ok && sourceRes.json.data ? sourceRes.json.data : { lines: [], earliestSec: 0, latestSec: 0, previewFrom: 0, previewTo: 0, minSec: 3, maxSec: 180 };
     setSource(sourceInfo);
     setData(res.json.data);
@@ -168,10 +181,7 @@ export default function ClipEditorPage() {
       splits: spec.splits ?? [],
       format: spec.format ?? loaded.currentFormat ?? 'VERTICAL_9_16',
     } });
-    const tracks = await apiRequest<{ assets: { id: string; name: string }[] }>('/api/v1/media-assets?kind=MUSIC', { token });
     setMusic(tracks.ok && tracks.json.data ? tracks.json.data.assets.map((a) => ({ id: a.id, name: a.name })) : []);
-    // The styles to choose from: built-in ones and the workspace's own.
-    const styles = await apiRequest<{ builtIn: StyleOption[]; custom: StyleOption[] }>('/api/v1/editing-styles', { token });
     setPresets(styles.ok && styles.json.data ? [...styles.json.data.builtIn, ...styles.json.data.custom] : []);
     if (!res.json.data.media) {
       const media = await apiRequest<{ signedUrl: string | null }>(`/api/v1/clips/${id}/media-url`, { token });
@@ -475,14 +485,14 @@ export default function ClipEditorPage() {
           <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">Version {clip.currentVersion}</span>
         </div>
         {permissions.includes('clip.edit') ? (
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <span className="hidden text-xs text-muted-foreground md:inline" aria-live="polite">
               {exporting.state === 'running' ? `Making version ${exporting.version}… about half a minute`
                 : exporting.state === 'failed' ? exporting.message
                   : saved === 'saving' ? 'Saving…' : saved === 'failed' ? 'Your edits could not be saved' : changed ? 'Edits saved as a draft' : ''}
             </span>
             {clip.currentVersion > 1 && (
-              <Button size="sm" variant="ghost" onClick={() => setComparing(clip.currentVersion)}>Compare versions</Button>
+              <Button size="sm" variant="ghost" className="hidden sm:inline-flex" onClick={() => setComparing(clip.currentVersion)}>Compare versions</Button>
             )}
             <Button size="icon" variant="ghost" onClick={undo} disabled={!history?.past.length} aria-label="Undo"><Undo2 className="h-4 w-4" /></Button>
             <Button size="icon" variant="ghost" onClick={redo} disabled={!history?.future.length} aria-label="Redo"><Redo2 className="h-4 w-4" /></Button>
@@ -491,18 +501,31 @@ export default function ClipEditorPage() {
                 trim: original, cuts: data.currentCuts, captions: data.captions ?? [], style: data.currentStyle,
                 reframe: data.currentReframe ?? null, texts: data.currentTexts ?? [], layout: data.clip.layout, splits: [],
                 format: data.currentFormat ?? 'VERTICAL_9_16',
-              }))}>Discard edits</Button>
+              }))} aria-label="Discard edits">
+              <RotateCcw className="h-4 w-4 sm:hidden" /><span className="hidden sm:inline">Discard edits</span>
+            </Button>
             <Button size="sm" disabled={!changed || exporting.state === 'running'} onClick={() => void exportClip()}>
-              {exporting.state === 'running' && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Export clip
+              {exporting.state === 'running' && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Export<span className="hidden sm:inline">&nbsp;clip</span>
             </Button>
           </div>
         ) : (
           <p className="hidden text-xs text-muted-foreground md:block">You can watch this clip; editing needs the editor role.</p>
         )}
       </header>
+      {/* The same save and export status, on its own line where the header has no room for it. */}
+      {(exporting.state !== 'idle' || saved === 'saving' || saved === 'failed') && (
+        <p role="status" className={`flex items-center gap-2 border-b border-border px-4 py-1.5 text-xs md:hidden ${exporting.state === 'failed' || saved === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}>
+          {exporting.state === 'running' && <Loader2 className="h-3 w-3 animate-spin" />}
+          {exporting.state === 'running' ? `Making version ${exporting.version}… about half a minute`
+            : exporting.state === 'failed' ? exporting.message
+              : saved === 'saving' ? 'Saving…' : 'Your edits could not be saved'}
+        </p>
+      )}
 
+      {sheet && <button type="button" aria-label="Close the panel" onClick={() => setSheet(null)} className="fixed inset-0 z-30 bg-black/50 lg:hidden" />}
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[18rem_minmax(0,1fr)_16rem]">
-        <aside className="hidden min-h-0 flex-col border-r border-border lg:flex">
+        <aside aria-label="Transcript and source" className={`${sheet === 'transcript' ? 'fixed inset-x-0 bottom-0 z-40 flex h-[65vh] rounded-t-2xl border-t border-border bg-card shadow-2xl' : 'hidden'} min-h-0 flex-col lg:border-r lg:border-border lg:static lg:z-auto lg:flex lg:h-auto lg:rounded-none lg:border-t-0 lg:bg-transparent lg:shadow-none`}>
+          <SheetHeader title="Transcript" onClose={() => setSheet(null)} />
           <div className="flex border-b border-border text-sm font-semibold" role="tablist">
             {(['transcript', 'source'] as const).map((name) => (
               <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}
@@ -607,7 +630,8 @@ export default function ClipEditorPage() {
           </div>
         </main>
 
-        <aside className="hidden min-h-0 flex-col border-l border-border lg:flex">
+        <aside aria-label="Style, layout and text" className={`${sheet === 'tools' ? 'fixed inset-x-0 bottom-0 z-40 flex h-[65vh] rounded-t-2xl border-t border-border bg-card shadow-2xl' : 'hidden'} min-h-0 flex-col lg:border-l lg:border-border lg:static lg:z-auto lg:flex lg:h-auto lg:rounded-none lg:border-t-0 lg:bg-transparent lg:shadow-none`}>
+          <SheetHeader title="Style, layout and text" onClose={() => setSheet(null)} />
           <p className="border-b border-border px-3 py-2 text-xs text-muted-foreground">
             {duration.toFixed(1)} s · {data.shots.length} speaker close-ups · {words.length || 'no'} timed words
           </p>
@@ -622,6 +646,18 @@ export default function ClipEditorPage() {
           )}
         </aside>
       </div>
+
+      {/* Phones and tablets: the side panels open as sheets from these two buttons. */}
+      <nav aria-label="Editor panels" className="flex shrink-0 gap-2 border-t border-border px-4 py-2 lg:hidden">
+        <Button size="sm" variant={sheet === 'transcript' ? 'default' : 'secondary'} className="flex-1" aria-expanded={sheet === 'transcript'}
+          onClick={() => setSheet(sheet === 'transcript' ? null : 'transcript')}>
+          <FileText className="mr-1.5 h-3.5 w-3.5" /> Transcript
+        </Button>
+        <Button size="sm" variant={sheet === 'tools' ? 'default' : 'secondary'} className="flex-1" aria-expanded={sheet === 'tools'}
+          onClick={() => setSheet(sheet === 'tools' ? null : 'tools')} disabled={!edits}>
+          <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" /> Style &amp; text
+        </Button>
+      </nav>
 
       <footer className="shrink-0 border-t border-border px-4 py-2">
         <Timeline duration={duration} time={time} onSeek={seek} media={media} offset={offset}
@@ -638,6 +674,16 @@ export default function ClipEditorPage() {
           music={!!edits?.style.spec?.audio.musicTrackId} onTrim={trimBy} editable={canEdit && !!media} />
       </footer>
       {comparing !== null && <CompareVersions key={comparing} clipId={clip.id} token={token} current={comparing} onClose={() => setComparing(null)} />}
+    </div>
+  );
+}
+
+/** The top of a side panel when it opens as a sheet on a small screen: a grab bar and a close button. */
+function SheetHeader({ title, onClose }: { title: string; onClose: () => void }) {
+  return (
+    <div className="relative flex h-11 shrink-0 items-center justify-center border-b border-border lg:hidden">
+      <span className="h-1 w-10 rounded-full bg-muted-foreground/40" aria-hidden="true" />
+      <Button size="icon" variant="ghost" onClick={onClose} aria-label={`Close ${title.toLowerCase()}`} className="absolute right-2"><X className="h-4 w-4" /></Button>
     </div>
   );
 }

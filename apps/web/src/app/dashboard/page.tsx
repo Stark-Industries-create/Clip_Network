@@ -1,10 +1,11 @@
 'use client';
 
 import { SetupChecklist } from '@/components/SetupChecklist';
-import { QuickStart } from '@/components/QuickStart';
+import { HeroPasteBar } from '@/components/HeroPasteBar';
+import { DemoProjects } from '@/components/DemoProjects';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Plus } from 'lucide-react';
+import { ArrowRight, Scissors } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -22,6 +23,8 @@ import { usePolling } from '@/lib/use-polling';
 import { apiRequest, describeChannelScan, type ChannelScanResult, type ClipJob, type PublishPost } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { PipelineList } from '@/components/PipelineStatus';
+import { TopClipCard } from '@/components/TopClipCard';
+import { Skeleton, SkeletonLines, SkeletonRegion, SkeletonTiles } from '@/components/ui/skeleton';
 
 interface DetectedVideo {
   id: string;
@@ -73,6 +76,10 @@ export default function DashboardPage() {
   const [clips, setClips] = useState<ClipJob[]>([]);
   const [posts, setPosts] = useState<PublishPost[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
+  // Sample projects show only once the clip list has loaded and no clip is ready yet.
+  const [clipsLoaded, setClipsLoaded] = useState(false);
+  // Number tiles show placeholders until the first load answers (even with an error).
+  const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -84,9 +91,10 @@ export default function DashboardPage() {
     ]);
     if (aRes.ok && aRes.json.data) setAnalytics(aRes.json.data);
     if (vRes.ok && vRes.json.data) setVideos(vRes.json.data);
-    if (cRes.ok && cRes.json.data) setClips(cRes.json.data);
+    if (cRes.ok && cRes.json.data) { setClips(cRes.json.data); setClipsLoaded(true); }
     if (pRes.ok && pRes.json.data) setPosts(pRes.json.data);
     setLoadFailed([aRes, vRes, cRes, pRes].some(result => !result.ok));
+    setLoaded(true);
   }, [token]);
 
   useEffect(() => {
@@ -140,19 +148,18 @@ export default function DashboardPage() {
     <AppShell
       title="Home"
       subtitle={`Recordings, clips and posts for ${workspace?.name ?? 'your workspace'}`}
-      actions={
-        <Button size="sm" variant="outline" asChild>
-          <Link href="/clips/new">
-            <Plus className="mr-1.5 h-3.5 w-3.5" /> New clip
-          </Link>
-        </Button>
-      }
     >
       <div className="space-y-6">
-        <QuickStart onAdded={() => void load()} />
-        <SetupChecklist
-          clipsReady={clips.filter((c) => c.executionStatus === 'COMPLETED').length}
-          approved={clips.filter((c) => c.approvalStatus === 'APPROVED').length} />
+        <HeroPasteBar onAdded={() => void load()} />
+        {/* Samples stay up while the first real replay is still being clipped; gone once a clip is ready. */}
+        {clipsLoaded && !clips.some((c) => c.executionStatus === 'COMPLETED') && <DemoProjects />}
+        <TopClipCard />
+        {/* Wait for the clip counts, so a step never shows as not done just because the list is still loading. */}
+        {loaded && (
+          <SetupChecklist
+            clipsReady={clips.filter((c) => c.executionStatus === 'COMPLETED').length}
+            approved={clips.filter((c) => c.approvalStatus === 'APPROVED').length} />
+        )}
         <PipelineList />
         {loadFailed && (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3 text-sm">
@@ -161,6 +168,7 @@ export default function DashboardPage() {
           </div>
         )}
         {/* Primary KPI Row */}
+        {!loaded ? <SkeletonRegion label="Loading your numbers"><SkeletonTiles /></SkeletonRegion> : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
             {
@@ -192,6 +200,7 @@ export default function DashboardPage() {
             </div>
           ))}
         </div>
+        )}
 
         {/* Recharts Post Performance + Actionable Insights */}
         <div className="grid gap-6 lg:grid-cols-12">
@@ -199,18 +208,23 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="font-display text-sm font-semibold">Views and engagement</h2>
-                <p className="text-[11px] text-muted-foreground">
-                  {analytics?.scope === 'LIVE_PLATFORM_METRICS' ? 'Live platform data'
+                <div className="text-[11px] text-muted-foreground">
+                  {!loaded ? <Skeleton className="mt-1 h-3 w-28" />
+                    : analytics?.scope === 'LIVE_PLATFORM_METRICS' ? 'Live platform data'
                     : analytics?.scope === 'MIXED_TELEMETRY' ? 'Live platform data (test posts left out)'
                       : 'No platform data yet'}
-                </p>
+                </div>
               </div>
               <Link href="/analytics" className="text-xs text-primary hover:underline flex items-center gap-1">
                 Full insights <ArrowRight className="h-3 w-3" />
               </Link>
             </div>
             <div className="h-56 w-full">
-              {(analytics?.timeSeries ?? []).length === 0 ? (
+              {!loaded ? (
+                <SkeletonRegion label="Loading views" className="h-full">
+                  <Skeleton className="h-full w-full rounded" />
+                </SkeletonRegion>
+              ) : (analytics?.timeSeries ?? []).length === 0 ? (
                 <div className="h-full flex items-center justify-center text-xs text-muted-foreground border border-dashed border-border rounded">
                   Views appear here once your clips are posted and the platforms report numbers.
                 </div>
@@ -249,15 +263,38 @@ export default function DashboardPage() {
 
           <div className="lg:col-span-5 rounded-lg border border-border bg-card p-5 space-y-3">
             <h2 className="font-display text-sm font-semibold">What is working</h2>
-            <div className="space-y-2.5">
-              {(analytics?.insights ?? []).map((ins) => (
-                <div key={ins.title} className="rounded-md border border-border bg-background/60 p-3 space-y-1">
-                  <div className="text-[11px] text-primary">{humanize(ins.category)}</div>
-                  <div className="text-xs font-semibold">{ins.title}</div>
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">{ins.detail}</p>
-                </div>
-              ))}
-            </div>
+            {!loaded ? (
+              <SkeletonRegion label="Loading insights" className="space-y-2.5">
+                {[0, 1].map((i) => (
+                  <div key={i} className="rounded-md border border-border bg-background/60 p-3">
+                    <Skeleton className="mb-2 h-3 w-16" />
+                    <SkeletonLines lines={2} />
+                  </div>
+                ))}
+              </SkeletonRegion>
+            ) : (analytics?.insights ?? []).length === 0 ? (
+              // Nothing to compare yet: say what shows up here and point at the step that produces it.
+              <div className="flex flex-col items-start gap-3 rounded-md border border-dashed border-border p-4">
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Once your clips are posted, this shows which kinds of moments, lengths and posting times get the most views.
+                </p>
+                <Button size="sm" variant="outline" asChild>
+                  <Link href="/replays/new">
+                    <Scissors className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Clip a recording
+                  </Link>
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {(analytics?.insights ?? []).map((ins) => (
+                  <div key={ins.title} className="rounded-md border border-border bg-background/60 p-3 space-y-1">
+                    <div className="text-[11px] text-primary">{humanize(ins.category)}</div>
+                    <div className="text-xs font-semibold">{ins.title}</div>
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">{ins.detail}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -278,7 +315,16 @@ export default function DashboardPage() {
                 ))}
               </div>
             )}
-            {videos.length === 0 ? (
+            {!loaded ? (
+              <SkeletonRegion label="Loading recordings" className="divide-y divide-border">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="flex items-center justify-between gap-3 px-5 py-3">
+                    <div className="min-w-0 flex-1 space-y-2"><Skeleton className="h-3 w-2/3" /><Skeleton className="h-3 w-1/3" /></div>
+                    <Skeleton className="h-5 w-20 rounded-full" />
+                  </div>
+                ))}
+              </SkeletonRegion>
+            ) : videos.length === 0 ? (
               <div className="p-8 text-center space-y-2">
                 <p className="text-sm font-medium">No recordings yet</p>
                 <p className="text-xs text-muted-foreground">
@@ -310,7 +356,7 @@ export default function DashboardPage() {
                       </>)}
                       {v.clips && v.clips.length > 0 && (
                         <Button size="sm" variant="ghost" asChild>
-                          <Link href={`/clips?recording=${v.id}`}>{v.clips.length} {v.clips.length === 1 ? 'clip' : 'clips'}</Link>
+                          <Link href={`/replays/${v.id}`}>{v.clips.length} {v.clips.length === 1 ? 'clip' : 'clips'}</Link>
                         </Button>
                       )}
                       {!v.clips?.length && v.clipJobId && (

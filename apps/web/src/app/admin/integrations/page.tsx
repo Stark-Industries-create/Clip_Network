@@ -10,6 +10,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { AdminSubnav } from '@/components/admin/AdminSubnav';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { useConfirm } from '@/components/ui/dialog';
 
 type Field = { key: string; label: string; secret: boolean; hint: string | null; source: 'ADMIN' | 'ENVIRONMENT' | 'MISSING'; preview: string | null };
 type Group = { id: string; title: string; description: string; docsUrl: string | null; ready: boolean; fields: Field[] };
@@ -34,6 +35,7 @@ function CopyValue({ label, value }: { label: string; value: string }) {
 }
 
 function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations; onSaved: () => Promise<void> }) {
+  const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();
   const { token, notify } = useAuth();
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -60,7 +62,7 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
   }
 
   async function clear(field: Field) {
-    if (!window.confirm(`Remove the saved ${field.label}?`)) return;
+    if (!(await askConfirm({ title: `Remove the saved ${field.label}?`, confirmLabel: 'Remove', destructive: true }))) return;
     if (await save({ [field.key]: null })) notify(`${field.label} removed.`, 'info');
   }
 
@@ -150,6 +152,7 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
           )}
         </div>
       </form>
+      {confirmDialog}
     </section>
   );
 }

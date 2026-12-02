@@ -8,9 +8,11 @@ import { Button } from '@/components/ui/button';
 import { AutopilotButton } from '@/components/AutopilotButton';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { approvalToast } from '@/lib/approval-toast';
 import { apiRequest, type ClipJob } from '@/lib/saas-types';
 import { PipelineList } from '@/components/PipelineStatus';
 import { ReviewCard, type ClipDestinations } from '@/components/clips/ReviewCard';
+import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 
 interface Speed {
   firstClipMinutes: number | null; firstClipCount: number;
@@ -83,15 +85,14 @@ function ApprovalsQueue() {
   async function decide(id: string, decision: 'APPROVED' | 'REJECTED') {
     if (!token || deciding) return;
     setDeciding(id);
-    const res = await apiRequest<{ publishedPosts?: unknown[] }>(`/api/v1/clips/${id}/decision`, {
+    const res = await apiRequest<{ publishedPosts?: unknown[]; tiktokInboxPosts?: unknown[] }>(`/api/v1/clips/${id}/decision`, {
       method: 'POST',
       token,
       body: { decision },
     });
     if (res.ok) {
-      const posts = res.json.data?.publishedPosts?.length ?? 0;
       notify(decision === 'REJECTED' ? 'Clip rejected.'
-        : posts ? `Approved. Posting to ${posts} ${posts === 1 ? 'account' : 'accounts'}.` : 'Approved. Add a posting rule to send it to your accounts.', 'success');
+        : approvalToast(res.json.data?.publishedPosts?.length ?? 0, res.json.data?.tiktokInboxPosts?.length ?? 0), 'success');
     } else {
       // e.g. someone else already decided on this clip; reload so the list matches reality.
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save your decision. Try again.', 'error');
@@ -153,7 +154,15 @@ function ApprovalsQueue() {
         </div>
       )}
       {clips.length === 0 ? loadState === 'loading' ? (
-        <p role="status" className="text-sm text-muted-foreground">Loading clips waiting for approval…</p>
+        <SkeletonRegion label="Loading clips waiting for approval" className="space-y-3">
+          {Array.from({ length: 3 }, (_, i) => (
+            <div key={i} className="flex items-center gap-4 rounded-xl border border-border bg-card p-4">
+              <Skeleton className="h-20 w-12 shrink-0 rounded-md" />
+              <div className="flex-1 space-y-2"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-3 w-1/3" /></div>
+              <Skeleton className="hidden h-8 w-24 sm:block" />
+            </div>
+          ))}
+        </SkeletonRegion>
       ) : loadState === 'ready' && (
         <div className="rounded-lg border border-dashed border-border p-12 text-center space-y-2">
           {anyClips ? (

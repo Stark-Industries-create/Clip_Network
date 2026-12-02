@@ -33,10 +33,17 @@ function writeStorage(key: string, value: string | null) {
 }
 const THEME_STORAGE_KEY = 'clip_network_theme';
 
+/** A link shown in a toast, e.g. "Upgrade" next to a plan-limit error. */
+export interface ToastAction {
+  label: string;
+  href: string;
+}
+
 export interface ToastNotice {
   id: string;
   tone: 'info' | 'success' | 'error';
   message: string;
+  action?: ToastAction;
 }
 
 interface AuthContextValue {
@@ -55,7 +62,7 @@ interface AuthContextValue {
   devVerificationToken: string | null;
   theme: 'dark' | 'light';
   toggleTheme: () => void;
-  notify: (message: string, tone?: 'info' | 'success' | 'error') => void;
+  notify: (message: string, tone?: 'info' | 'success' | 'error', action?: ToastAction) => void;
   setSession: (payload: {
     /** Ignored: browsers get the session as a cookie. Kept so existing callers compile. */
     token?: string;
@@ -83,12 +90,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
 
-  const notify = useCallback((message: string, tone: 'info' | 'success' | 'error' = 'info') => {
+  const notify = useCallback((message: string, tone: 'info' | 'success' | 'error' = 'info', action?: ToastAction) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev.slice(-2), { id, tone, message }]);
+    setToasts((prev) => [...prev.slice(-2), { id, tone, message, ...(action ? { action } : {}) }]);
+    // A toast with a link stays long enough to reach it.
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4500);
+    }, action ? 9000 : 4500);
   }, []);
 
   useEffect(() => {
@@ -251,6 +259,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               }`}
             >
               {t.message}
+              {t.action && (
+                <a href={t.action.href} className="ml-1.5 whitespace-nowrap text-primary underline underline-offset-2">
+                  {t.action.label}
+                </a>
+              )}
             </div>
           ))}
         </div>

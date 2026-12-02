@@ -3,6 +3,8 @@
 import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
 import { OUTPUT_FORMATS, TEXT_BOX_PRESETS, type OutputFormat, type TextBox } from '@clip-network/shared';
 import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
+import { Slider } from '@/components/ui/slider';
 
 export interface ReframePoint { t: number; centerX: number }
 export type Reframe = { points: ReframePoint[] } | null;
@@ -11,7 +13,7 @@ export const LAYOUT_LABELS: Record<string, string> = {
   CENTER_CROP_9_16: 'Follow the speaker (9:16)',
   TWO_SPEAKER_SPLIT: 'Two speakers stacked',
   SPLIT_FACECAM_BOTTOM: 'Gameplay with the facecam below',
-  PIP_FACECAM: 'Facecam in a corner',
+  PIP_FACECAM: 'Facecam above the scene',
 };
 export const FORMAT_LABELS: Record<OutputFormat, string> = {
   VERTICAL_9_16: '9:16 vertical (Shorts, Reels, TikTok)',
@@ -41,16 +43,16 @@ export function CropPanel({ format, onFormat, layout, onLayout, reframe, onRefra
     <fieldset disabled={!editable} className="space-y-4 disabled:opacity-60">
       <label className="block space-y-1">
         <span className="text-muted-foreground">Format</span>
-        <select value={format} onChange={(e) => onFormat(e.target.value as OutputFormat)} className="w-full rounded-md border border-border bg-background px-2 py-1">
+        <Select value={format} onChange={(e) => onFormat(e.target.value as OutputFormat)} className="w-full rounded-md border border-border bg-background px-2 py-1">
           {OUTPUT_FORMATS.map((value) => <option key={value} value={value}>{FORMAT_LABELS[value]}</option>)}
-        </select>
+        </Select>
       </label>
       {landscape && <p className="text-muted-foreground">16:9 keeps the recording as it was filmed: no crop, layout or speaker framing.</p>}
       {!landscape && <label className="block space-y-1">
         <span className="text-muted-foreground">Layout</span>
-        <select value={layout} onChange={(e) => onLayout(e.target.value)} className="w-full rounded-md border border-border bg-background px-2 py-1">
+        <Select value={layout} onChange={(e) => onLayout(e.target.value)} className="w-full rounded-md border border-border bg-background px-2 py-1">
           {Object.entries(LAYOUT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
+        </Select>
       </label>}
       {!following && !landscape && <p className="text-muted-foreground">This layout shows in paused frames; while playing, the preview keeps the speaker framing.</p>}
       {following && (
@@ -72,7 +74,7 @@ export function CropPanel({ format, onFormat, layout, onLayout, reframe, onRefra
                 {reframe.points.map((point, i) => (
                   <li key={`${point.t}`} className="flex items-center gap-2">
                     <span className="w-10 font-mono tabular-nums">{stamp(point.t)}</span>
-                    <input type="range" min={0} max={1} step={0.01} value={point.centerX} aria-label={`Window position at ${stamp(point.t)}`}
+                    <Slider min={0} max={1} step={0.01} value={point.centerX} aria-label={`Window position at ${stamp(point.t)}`}
                       onChange={(e) => onReframe({ points: reframe.points.map((p, j) => (j === i ? { ...p, centerX: Number(e.target.value) } : p)) }, `reframe.${i}`)}
                       className="min-w-0 flex-1 accent-[hsl(var(--primary))]" />
                     <button type="button" aria-label="Remove this point" disabled={reframe.points.length === 1}
@@ -137,12 +139,12 @@ export function TextPanel({ texts, onTexts, selected, onSelect, time, durationSe
                 className="rounded p-1 hover:bg-secondary"><Trash2 className="h-3.5 w-3.5" /></button>
             </div>
             <div className="grid grid-cols-2 gap-1.5">
-              <select value={box.preset} aria-label="Look" onChange={(e) => update(box.id, { preset: e.target.value as TextBox['preset'] }, 'preset')}
+              <Select value={box.preset} aria-label="Look" onChange={(e) => update(box.id, { preset: e.target.value as TextBox['preset'] }, 'preset')}
                 className="rounded border border-border bg-background px-1 py-0.5">
                 {TEXT_BOX_PRESETS.map((p) => <option key={p} value={p}>{PRESET_LABELS[p]}</option>)}
-              </select>
+              </Select>
               <label className="flex items-center gap-1">Size
-                <input type="range" min={24} max={140} value={box.sizePx ?? 60} onChange={(e) => update(box.id, { sizePx: Number(e.target.value) }, 'size')}
+                <Slider min={24} max={140} value={box.sizePx ?? 60} onChange={(e) => update(box.id, { sizePx: Number(e.target.value) }, 'size')}
                   className="min-w-0 flex-1 accent-[hsl(var(--primary))]" />
               </label>
               <label className="flex items-center gap-1">From

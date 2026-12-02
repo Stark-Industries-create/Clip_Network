@@ -58,6 +58,10 @@ import { registerGoogleAuthRoutes } from './integrations/google-auth.js';
 import { registerCampaignRoutes } from './engines/campaign/routes.js';
 import { permissionsFor } from './permissions.js';
 import { registerEditingRoutes } from './engines/editing/routes.js';
+import { registerReplayRoutes } from './engines/editing/replays.js';
+import { registerDemoProjectRoutes } from './engines/editing/demo-projects.js';
+import { onboardingVariant } from './services/retention-metrics.js';
+import type { RecordingInfo, RecordingLink } from './engines/editing/recording-sources.js';
 import { registerNotificationRoutes } from './notification-routes.js';
 import { registerDeletionRoutes } from './deletion-routes.js';
 import { registerAccountExportRoutes } from './account-export-routes.js';
@@ -73,7 +77,7 @@ import { runCampaignEngine } from './engines/campaign/service.js';
 import { registerSuperAdminControlCenterRoutes } from './admin-routes.js';
 import { refreshPlatformSettings } from './platform-settings.js';
 import { registerAdminIntegrationRoutes } from './admin-integrations.js';
-import { autoApproveClips } from './engines/distribution/pipeline.js';
+import { autoApproveClips, resumePlanHolds } from './engines/distribution/pipeline.js';
 import { clearSessionCookie, exposeTokenInBody, registerCookieCsrfGuard, setSessionCookie } from './session-cookie.js';
 import { createLoginChallenge, registerTwoFactorRoutes } from './two-factor.js';
 
@@ -86,7 +90,10 @@ function slugifyWorkspace(name: string): string {
   return `${base || 'workspace'}-${randomUUID().slice(0, 6)}`;
 }
 
-export function buildServer(prisma: PrismaClient): FastifyInstance {
+export function buildServer(prisma: PrismaClient, options: {
+  /** Looks a pasted replay up on its platform; tests replace it so they never reach the network. */
+  lookupRecording?: (link: RecordingLink) => Promise<RecordingInfo | null>;
+} = {}): FastifyInstance {
   const isProd = process.env['NODE_ENV'] === 'production';
   // Raw invite/reset/verification tokens are returned in responses only for local development and
   // tests. Any other NODE_ENV (unset, staging, typo) fails closed.
@@ -792,6 +799,24 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     return { success: true };
   });
 
+  /** Which first run this workspace sees (the onboarding experiment); recorded once, when first asked. */
+  app.get('/api/v1/onboarding/variant', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const variant = onboardingVariant(ctx.workspaceId);
+    const assigned = await prisma.conversionEvent.findFirst({
+      where: { workspaceId: ctx.workspaceId, eventName: 'ONBOARDING_ASSIGNED' }, select: { metadataJson: true },
+    });
+    if (!assigned) {
+      await trackConversion('ONBOARDING_ASSIGNED', ctx.workspaceId, { variant });
+      return { success: true, data: { variant } };
+    }
+    // The first assignment sticks, even if the experiment setting changes later.
+    let kept: unknown = variant;
+    try { kept = (JSON.parse(assigned.metadataJson) as { variant?: unknown }).variant ?? variant; } catch { /* keep current */ }
+    return { success: true, data: { variant: kept === 'channel' ? 'channel' : 'replay' } };
+  });
+
   app.post('/api/v1/onboarding/complete', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
     if (!ctx) return;
@@ -922,6 +947,8 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
   registerTwoFactorRoutes(app, prisma, { logAudit });
   // Editing engine: creators, channel monitor, clips (apps/api/src/engines/editing/routes.ts).
   registerEditingRoutes(app, prisma, { logAudit, trackConversion, executePublishPost, kickCampaignEngine });
+  registerDemoProjectRoutes(app, prisma);
+  registerReplayRoutes(app, prisma, { logAudit, trackConversion, ...(options.lookupRecording ? { lookup: options.lookupRecording } : {}) });
   registerNotificationRoutes(app, prisma);
   registerDeletionRoutes(app, prisma, { logAudit });
   registerAccountExportRoutes(app, prisma, { logAudit });
@@ -975,14 +1002,8 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
 
     if (hasPaddle && targetPlan.id !== 'FREE') {
-      // Receipts and payment notices go to this address, so it must be confirmed before anyone pays.
-      if (!ctx.emailVerified) {
-        return reply.status(403).send({
-          success: false,
-          errorCode: 'EMAIL_NOT_VERIFIED',
-          error: 'Verify your email address before upgrading. Check your inbox for the verification link.',
-        });
-      }
+      // No email check here: Paddle collects and confirms the billing email in its own checkout, and a
+      // customer ready to pay is never turned away.
       const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
       if (!workspace) {
         return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
@@ -1127,6 +1148,11 @@ export function buildServer(prisma: PrismaClient): FastifyInstance {
     }
     const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
     const result = await handlePaddleEvent(prisma, event, { sendEmail: sendTransactionalEmail, publicAppUrl });
+    // A payment or plan change may make room for recordings a limit held back: queue them now, not on the next tick.
+    if ('workspaceId' in result && result.workspaceId) {
+      await resumePlanHolds(prisma, result.workspaceId)
+        .catch((error: unknown) => request.log.error({ err: error }, 'Resuming plan holds after a Paddle event failed'));
+    }
     return { success: true, data: { eventId: event.event_id, type: event.event_type, ...result } };
   });
 

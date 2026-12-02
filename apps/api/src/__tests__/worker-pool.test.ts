@@ -10,6 +10,7 @@ import { prismaClientFor } from '../db.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import type { AnalysisOutcome } from '../engines/editing/recording-analysis.js';
 import { analyzeSource } from '../engines/editing/source-automation.js';
+import { resumePlanHolds } from '../engines/distribution/pipeline.js';
 import { nextTask, parseWorkerQueues, releaseTask, startWorkerPool, WORKER_QUEUES } from '../services/worker-pool.js';
 import { SAAS_PLANS } from '@clip-network/shared';
 import { encodeDirectCredential } from '../integrations/direct-social.js';
@@ -245,6 +246,58 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     expect(clips).toHaveLength(1);
     expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: source.id } })).toMatchObject({ detectionStatus: 'PROCESSING', clipJobId: clips[0]!.id });
     expect((await prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } })).clipsUsedThisPeriod).toBe(1);
+  });
+
+  it('makes clips in the style picked for that run, over the creator defaults', async () => {
+    const { source } = await youtubeSource('PRO');
+    await prisma.channelVideo.update({ where: { id: source.id }, data: {
+      runStyleJson: JSON.stringify({ layout: 'CENTER_CROP_9_16', captionStyle: 'CLEAN_MINIMAL', enableSfx: false }),
+    } });
+    const cues = [{ startSec: 10, endSec: 30, text: 'Well, this matters because the whole result depends on it.' }];
+    const highlight = { startSec: 10, endSec: 30, transcript: cues[0]!.text, rank: 30, contentType: 'CONVERSATION',
+      cues: cues.map(c => ({ ...c, startSec: c.startSec - 10, endSec: c.endSec - 10 })) };
+    const manifest = { durationSec: 426, cues, mediaUrl: source.videoUrl, highlights: [highlight] };
+    let stored = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => stored ? Response.json(manifest) : new Response(null, { status: 404 }));
+    await analyzeSource(prisma, source.id, storage, vi.fn(async (): Promise<AnalysisOutcome> => {
+      stored = true;
+      return { status: 'READY', cost: { transcriptSource: 'CAPTIONS', recordingSec: 426 } as never };
+    }));
+    expect(await prisma.clipJob.findFirstOrThrow({ where: { sourceVideoId: source.id } }))
+      .toMatchObject({ layout: 'CENTER_CROP_9_16', captionStyle: 'CLEAN_MINIMAL', enableSfx: false, sfxCuesJson: '[]' });
+  });
+
+  it('holds the rest of a recording when the clip limit runs out partway, and clips it after an upgrade', async () => {
+    const { workspace, source } = await youtubeSource('FREE');
+    await prisma.workspace.update({ where: { id: workspace.id }, data: { monthlyClipLimit: 10, clipsUsedThisPeriod: 9 } });
+    const cues = [
+      { startSec: 10, endSec: 30, text: 'Well, this matters because the whole result depends on it.' },
+      { startSec: 100, endSec: 120, text: 'And here is the second point, which changes how the result reads.' },
+    ];
+    const highlights = cues.map((cue, index) => ({ startSec: cue.startSec, endSec: cue.endSec, transcript: cue.text, rank: 30 - index,
+      contentType: 'CONVERSATION', cues: [{ ...cue, startSec: 0, endSec: cue.endSec - cue.startSec }] }));
+    // Two moments fit the clip budget (one per 10 minutes) of a 20-minute recording.
+    const manifest = { durationSec: 1300, cues, mediaUrl: source.videoUrl, highlights };
+    let stored = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => stored ? Response.json(manifest) : new Response(null, { status: 404 }));
+    const analyzer = vi.fn(async (): Promise<AnalysisOutcome> => {
+      stored = true;
+      return { status: 'READY', cost: { transcriptSource: 'CAPTIONS', recordingSec: 1300 } as never };
+    });
+    await analyzeSource(prisma, source.id, storage, analyzer);
+    expect(await prisma.clipJob.count({ where: { sourceVideoId: source.id } })).toBe(1);
+    expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: source.id } })).toMatchObject({
+      detectionStatus: 'SKIPPED', planHold: 'CLIP_QUOTA', clipJobId: null,
+      automationError: 'The monthly clip limit is used up. Upgrade to unlock 1 more clip from this recording; it continues automatically.',
+    });
+
+    // An upgrade makes room: the hold resumes and the second moment gets its clip, without a duplicate of the first.
+    await prisma.workspace.update({ where: { id: workspace.id }, data: { planTier: 'STARTER', monthlyClipLimit: 100 } });
+    expect(await resumePlanHolds(prisma, workspace.id)).toBe(1);
+    await analyzeSource(prisma, source.id, storage, analyzer);
+    expect(await prisma.clipJob.count({ where: { sourceVideoId: source.id } })).toBe(2);
+    expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: source.id } })).toMatchObject({ detectionStatus: 'PROCESSING', planHold: null });
+    expect((await prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } })).clipsUsedThisPeriod).toBe(11);
   });
 
   it('skips recordings longer than the plan allows and stops when monthly analysis hours run out', async () => {

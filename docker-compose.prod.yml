@@ -58,6 +58,8 @@ services:
       PORT: 4100
       LOG_LEVEL: ${LOG_LEVEL:-info}
       AUTO_PUBLISH_DISABLED: ${AUTO_PUBLISH_DISABLED:-false}
+      # The sample projects new workspaces can try (scripts/seed-demo.ts prints it). Empty hides them.
+      DEMO_WORKSPACE_ID: ${DEMO_WORKSPACE_ID:-}
       # Super admins need two-step sign-in (production default). Empty keeps the default.
       REQUIRE_ADMIN_2FA: ${REQUIRE_ADMIN_2FA:-}
       # For the worker replica suggestion on /api/v1/admin/queue (`scaling`).

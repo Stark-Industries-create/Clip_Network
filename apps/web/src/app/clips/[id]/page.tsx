@@ -17,7 +17,11 @@ import { ClipEditor } from '@/components/clips/ClipEditor';
 import { ReviewPanel, type Decision } from '@/components/clips/ReviewPanel';
 import { VersionHistory, type ClipVersionRow } from '@/components/clips/VersionHistory';
 import { PostEditor } from '@/components/publishing/PostEditor';
+import { ClipPreviewActions, recordClipEvent } from '@/components/clips/ClipPreviewActions';
 import { HIGHLIGHT_CATEGORY_LABELS, SCORE_DIMENSION_LABELS, SCORE_DIMENSIONS } from '@/lib/scoring';
+import { grade, headlines, scoreTone } from '@/lib/clip-scores';
+import { cn } from '@/lib/utils';
+import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
 
 interface ClipDetail extends ClipJob {
   /** Why the clip could not be made, when it failed. */
@@ -28,7 +32,11 @@ interface ClipDetail extends ClipJob {
   sfxCues: Array<{ presetId?: string; atSec?: number }>;
   publishPosts: PublishPost[];
   /** Why an automatic clip's moment was picked. */
-  highlight?: { category: string; totalScore: number; rankedBy: string; reason: string | null; scores: Record<string, number> } | null;
+  highlight?: {
+    category: string; totalScore: number; rankedBy: string; reason: string | null; scores: Record<string, number>;
+    /** Why each headline grade is what it is (hook, flow, value, trend, flowCheck). */
+    reasons?: Record<string, string>;
+  } | null;
 }
 
 interface MediaUrlInfo {
@@ -228,7 +236,17 @@ export default function ClipReviewStudioPage() {
         </p>
       )}
       {!clip ? !loadError && (
-        <p className="text-xs text-muted-foreground">Loading clip details...</p>
+        <SkeletonRegion label="Loading the clip" className="grid gap-6 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-7">
+            <Skeleton className="mx-auto aspect-[9/16] w-full max-w-xs rounded-xl" />
+            <Skeleton className="h-9 w-2/3" />
+            <SkeletonLines lines={4} />
+          </div>
+          <div className="space-y-4 lg:col-span-5">
+            <Skeleton className="h-40 w-full rounded-xl" />
+            <Skeleton className="h-28 w-full rounded-xl" />
+          </div>
+        </SkeletonRegion>
       ) : (
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Left: preview, upload and transcript */}
@@ -241,7 +259,8 @@ export default function ClipReviewStudioPage() {
             )}
             {mediaInfo?.signedUrl && (
               // The player takes the current version's shape (9:16, 4:5, 1:1 or 16:9).
-              <video className="mx-auto block w-full rounded-lg bg-black" style={playerStyle(clip.outputFormat, 70)} controls playsInline src={mediaInfo.signedUrl}>
+              <video className="mx-auto block w-full rounded-lg bg-black" style={playerStyle(clip.outputFormat, 70)} controls playsInline src={mediaInfo.signedUrl}
+                onPlay={() => recordClipEvent(token, clip.id, 'PLAYED')}>
                 {/* Off by default: captions are already burned into the video. The track gives screen
                     readers, transcript tools and viewers who prefer player-styled captions the same text. */}
                 {captionTrack && (
@@ -260,6 +279,7 @@ export default function ClipReviewStudioPage() {
                 </span>
               </div>
             )}
+            {mediaInfo?.signedUrl && clip.executionStatus === 'COMPLETED' && <ClipPreviewActions clipId={clip.id} onClipPage className="justify-center" />}
             {!clip.automationSourceKey && mediaInfo?.storageMode === 'S3_LIVE' && !mediaInfo.signedUrl && (
               <div className="space-y-3 rounded-lg border border-border bg-card p-4">
                 <label className="block text-sm" htmlFor="source-mp4">Original video (MP4, up to 250 MB)</label>
@@ -269,50 +289,7 @@ export default function ClipReviewStudioPage() {
                   onClick={() => void uploadAndRender()}>Upload and make clip</Button>
               </div>
             )}
-            <div className="rounded-lg border border-border bg-card p-5 space-y-3 text-sm">
-              <h2 className="text-xs font-medium text-muted-foreground">Transcript</h2>
-              <p className="leading-relaxed">{clip.transcript}</p>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
-                <a className="truncate text-primary underline" href={clip.sourceUrl} target="_blank" rel="noreferrer">Source video</a>
-                <span>{clip.durationSec.toFixed(1)}s • {clip.editingStyle ? `${clip.editingStyle.name} style` : `${humanize(clip.captionStyle)} captions`}</span>
-                <span>Approval: {notMadeYet ? 'once the clip is made' : humanize(clip.approvalStatus)}</span>
-                <span>Version {clip.currentVersion ?? 1}</span>
-              </div>
-            </div>
-            {clip.highlight && (
-              <div className="space-y-3 rounded-lg border border-border bg-card p-5 text-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-display text-sm font-semibold">Why this moment</h2>
-                  <span className="text-xs text-muted-foreground">
-                    {HIGHLIGHT_CATEGORY_LABELS[clip.highlight.category] ?? 'Other'} · score {Math.round(clip.highlight.totalScore)}/100 ·{' '}
-                    {clip.highlight.rankedBy === 'LLM' ? 'picked by AI' : 'picked by our rules'}
-                  </span>
-                </div>
-                {clip.highlight.reason && <p className="text-xs text-muted-foreground">“{clip.highlight.reason}”</p>}
-                <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
-                  {SCORE_DIMENSIONS.filter((d) => typeof clip.highlight!.scores[d] === 'number').map((d) => (
-                    <li key={d} className="flex items-center gap-2 text-xs">
-                      <span className="w-32 shrink-0">{SCORE_DIMENSION_LABELS[d].label}</span>
-                      <span className="h-1.5 flex-1 overflow-hidden rounded bg-muted" aria-hidden>
-                        <span className="block h-full bg-primary" style={{ width: `${clip.highlight!.scores[d]}%` }} />
-                      </span>
-                      <span className="w-8 text-right font-mono">{clip.highlight!.scores[d]}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {clip.executionStatus === 'COMPLETED' && (
-              <Link href={`/clips/${clip.id}/edit`} className="inline-flex h-9 items-center rounded-lg border border-border px-3 text-xs font-medium hover:bg-secondary">
-                Open in the editor (preview)
-              </Link>
-            )}
-            {permissions.includes('clip.edit') && clip.executionStatus === 'COMPLETED' && mediaInfo?.signedUrl && (
-              <ClipEditor clip={clip} busyElsewhere={versionPending} onQueued={load} />
-            )}
-            {versions.length > 1 && (
-              <VersionHistory clipId={id} currentVersion={clip.currentVersion ?? 1} versions={versions} />
-            )}
+            {clip.highlight && <WhyThisMoment highlight={clip.highlight} />}
           </div>
 
           {/* Right: review, brand check and where it posts */}
@@ -346,7 +323,8 @@ export default function ClipReviewStudioPage() {
                       <div className="flex items-center justify-between">
                         <span className="font-medium">{p.socialAccount?.accountHandle}</span>
                         <Badge variant={p.status.startsWith('PUBLISHED') ? 'default' : 'outline'}>
-                          {humanize(p.status)}
+                          {p.platform === 'TIKTOK' && p.status === 'AWAITING_APPROVAL' && clip.approvalStatus === 'APPROVED'
+                            ? 'Ready for TikTok inbox' : humanize(p.status)}
                         </Badge>
                       </div>
                       <div className="font-mono text-[10px] text-muted-foreground">
@@ -360,8 +338,87 @@ export default function ClipReviewStudioPage() {
               )}
             </div>
           </div>
+
+          {/* Below both columns: the words, earlier versions and the quick changes made without the editor. */}
+          <div className="grid gap-6 lg:col-span-12 lg:grid-cols-2">
+            <div className="space-y-3 rounded-lg border border-border bg-card p-5 text-sm">
+              <h2 className="font-display text-sm font-semibold">Transcript</h2>
+              <p className="max-h-72 overflow-y-auto leading-relaxed">{clip.transcript}</p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
+                <a className="truncate text-primary underline" href={clip.sourceUrl} target="_blank" rel="noreferrer">Source video</a>
+                <span>{clip.durationSec.toFixed(1)}s • {clip.editingStyle ? `${clip.editingStyle.name} style` : `${humanize(clip.captionStyle)} captions`}</span>
+                <span>Approval: {notMadeYet ? 'once the clip is made' : humanize(clip.approvalStatus)}</span>
+                <span>Version {clip.currentVersion ?? 1}</span>
+              </div>
+            </div>
+            <div className="space-y-6">
+              {versions.length > 1 && (
+                <VersionHistory clipId={id} currentVersion={clip.currentVersion ?? 1} versions={versions} />
+              )}
+              {permissions.includes('clip.edit') && clip.executionStatus === 'COMPLETED' && mediaInfo?.signedUrl && (
+                // Changes that need no editor: describe a change in words, remake at a set length, or edit captions as a list.
+                <details id="quick-edit" className="group scroll-mt-4 rounded-lg border border-border bg-card">
+                  <summary className="cursor-pointer list-none px-5 py-4 text-sm font-semibold marker:hidden">
+                    Quick changes <span className="font-normal text-muted-foreground">· describe a change, or remake at a set length</span>
+                  </summary>
+                  <div className="border-t border-border p-1">
+                    <ClipEditor clip={clip} busyElsewhere={versionPending} onQueued={load} />
+                  </div>
+                </details>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </AppShell>
+  );
+}
+
+/**
+ * Why an automatic clip's moment was picked: its kind, score and who ranked it, the one-line reason, then a
+ * grade per headline quality with the reason behind it. The raw per-quality scores open on demand.
+ */
+function WhyThisMoment({ highlight }: { highlight: NonNullable<ClipDetail['highlight']> }) {
+  const grades = headlines(highlight.scores, highlight.reasons);
+  const score = Math.round(highlight.totalScore);
+  return (
+    <section aria-labelledby="why-this-moment" className="space-y-4 rounded-lg border border-border bg-card p-5 text-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h2 id="why-this-moment" className="font-display text-sm font-semibold">Why this moment</h2>
+          <p className="text-xs text-muted-foreground">
+            {HIGHLIGHT_CATEGORY_LABELS[highlight.category] ?? 'Other'} · {highlight.rankedBy === 'LLM' ? 'picked by AI' : 'picked by our rules'}
+          </p>
+        </div>
+        <span className={cn('font-display text-3xl font-bold tabular-nums', scoreTone(score))} title="How strong the moment is (0-100)">{score}</span>
+      </div>
+      {highlight.reason && <p className="leading-relaxed">{highlight.reason}</p>}
+      {grades.length > 0 && (
+        <dl className="grid gap-2 sm:grid-cols-2">
+          {grades.map((g) => (
+            <div key={g.key} className="rounded-md bg-secondary/50 px-3 py-2">
+              <dt className="flex items-center justify-between text-xs font-medium">
+                <span>{g.label}</span><span className={cn('font-semibold', scoreTone(g.score))}>{grade(g.score)}</span>
+              </dt>
+              <dd className="mt-0.5 text-xs text-muted-foreground">{g.reason ?? g.help}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <details className="text-xs">
+        <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Every score</summary>
+        <ul className="mt-2 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+          {SCORE_DIMENSIONS.filter((d) => typeof highlight.scores[d] === 'number').map((d) => (
+            <li key={d} className="flex items-center gap-2">
+              <span className="w-32 shrink-0">{SCORE_DIMENSION_LABELS[d].label}</span>
+              <span className="h-1.5 flex-1 overflow-hidden rounded bg-muted" aria-hidden>
+                <span className="block h-full bg-primary" style={{ width: `${highlight.scores[d]}%` }} />
+              </span>
+              <span className="w-8 text-right font-mono">{highlight.scores[d]}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
+    </section>
   );
 }

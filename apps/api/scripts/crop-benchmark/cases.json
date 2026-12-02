@@ -1,0 +1,368 @@
+{
+ "note": "Frames are cut from public recordings by fetch_frames.py; labels are added before Mirage is run on them.",
+ "cases": [
+  {
+   "id": "val-1",
+   "video": "l5Rkpik0iBA",
+   "startSec": 498,
+   "endSec": 528,
+   "source": "Valorant ranked, full match",
+   "label": {
+    "verdict": "CROP_OK",
+    "center": [
+     0.4,
+     0.6
+    ],
+    "why": "Crosshair and the fight stay centred"
+   }
+  },
+  {
+   "id": "val-2",
+   "video": "l5Rkpik0iBA",
+   "startSec": 997,
+   "endSec": 1027,
+   "source": "Valorant ranked, full match",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "Scoreboard text spans over half the width"
+   }
+  },
+  {
+   "id": "val-3",
+   "video": "l5Rkpik0iBA",
+   "startSec": 1495,
+   "endSec": 1525,
+   "source": "Valorant ranked, full match",
+   "label": {
+    "verdict": "CROP_OK",
+    "center": [
+     0.4,
+     0.6
+    ],
+    "why": "Crosshair and the fight stay centred"
+   }
+  },
+  {
+   "id": "mc-1",
+   "video": "DeoTIJHcy6M",
+   "startSec": 4778,
+   "endSec": 4808,
+   "source": "Minecraft survival stream",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "Furnace inventory window is wider than a 9:16 crop"
+   }
+  },
+  {
+   "id": "mc-2",
+   "video": "DeoTIJHcy6M",
+   "startSec": 9556,
+   "endSec": 9586,
+   "source": "Minecraft survival stream",
+   "label": {
+    "verdict": "CROP_OK",
+    "center": [
+     0.4,
+     0.6
+    ],
+    "why": "Bed scene and its prompt are centred"
+   }
+  },
+  {
+   "id": "mc-3",
+   "video": "DeoTIJHcy6M",
+   "startSec": 14334,
+   "endSec": 14364,
+   "source": "Minecraft survival stream",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "Character and target move across half the frame"
+   }
+  },
+  {
+   "id": "chess-1",
+   "video": "xAu2Cu-DaRY",
+   "startSec": 1767,
+   "endSec": 1797,
+   "source": "Online blitz chess stream",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "The board alone is wider than a 9:16 crop"
+   }
+  },
+  {
+   "id": "chess-2",
+   "video": "xAu2Cu-DaRY",
+   "startSec": 3535,
+   "endSec": 3565,
+   "source": "Online blitz chess stream",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "The board alone is wider than a 9:16 crop"
+   }
+  },
+  {
+   "id": "chess-3",
+   "video": "xAu2Cu-DaRY",
+   "startSec": 5303,
+   "endSec": 5333,
+   "source": "Online blitz chess stream",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "The board alone is wider than a 9:16 crop"
+   }
+  },
+  {
+   "id": "lol-1",
+   "video": "5npkofu5OJM",
+   "startSec": 10292,
+   "endSec": 10322,
+   "source": "League of Legends Twitch VOD",
+   "label": {
+    "verdict": "CROP_OK",
+    "center": [
+     0.41,
+     0.45
+    ],
+    "why": "Players on camera sit left of centre; the third frame has two"
+   }
+  },
+  {
+   "id": "lol-2",
+   "video": "5npkofu5OJM",
+   "startSec": 20584,
+   "endSec": 20614,
+   "source": "League of Legends Twitch VOD",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "Fights spread across the map view"
+   }
+  },
+  {
+   "id": "lol-3",
+   "video": "5npkofu5OJM",
+   "startSec": 30876,
+   "endSec": 30906,
+   "source": "League of Legends Twitch VOD",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "Fights spread across the map view"
+   }
+  },
+  {
+   "id": "code-1",
+   "video": "O2dva0ckdAY",
+   "startSec": 6512,
+   "endSec": 6542,
+   "source": "Live coding stream",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "Documentation page text spans the frame"
+   }
+  },
+  {
+   "id": "code-2",
+   "video": "O2dva0ckdAY",
+   "startSec": 13025,
+   "endSec": 13055,
+   "source": "Live coding stream",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "App window and OBS preview side by side"
+   }
+  },
+  {
+   "id": "code-3",
+   "video": "O2dva0ckdAY",
+   "startSec": 19537,
+   "endSec": 19567,
+   "source": "Live coding stream",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "Code editor text spans the frame"
+   }
+  },
+  {
+   "id": "fn-1",
+   "video": "I7qsss-IDPk",
+   "startSec": 3336,
+   "endSec": 3366,
+   "source": "Fortnite stream VOD",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "Shop window is wider than a 9:16 crop"
+   }
+  },
+  {
+   "id": "fn-2",
+   "video": "I7qsss-IDPk",
+   "startSec": 6672,
+   "endSec": 6702,
+   "source": "Fortnite stream VOD",
+   "label": {
+    "verdict": "CROP_OK",
+    "center": [
+     0.45,
+     0.48
+    ],
+    "why": "Three lobby characters span about a third of the width"
+   }
+  },
+  {
+   "id": "fn-3",
+   "video": "I7qsss-IDPk",
+   "startSec": 10008,
+   "endSec": 10038,
+   "source": "Fortnite stream VOD",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "Two players far apart, then a message off centre"
+   }
+  },
+  {
+   "id": "cs-1",
+   "video": "DpYXICzmvlQ",
+   "startSec": 2430,
+   "endSec": 2460,
+   "source": "Counter-Strike 2 FACEIT stream",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "Scoreboard text spans over half the width"
+   }
+  },
+  {
+   "id": "cs-2",
+   "video": "DpYXICzmvlQ",
+   "startSec": 4861,
+   "endSec": 4891,
+   "source": "Counter-Strike 2 FACEIT stream",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "Enemy at the right edge, then the scoreboard"
+   }
+  },
+  {
+   "id": "cs-3",
+   "video": "DpYXICzmvlQ",
+   "startSec": 7291,
+   "endSec": 7321,
+   "source": "Counter-Strike 2 FACEIT stream",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "A full web page of results"
+   }
+  },
+  {
+   "id": "slides-1",
+   "video": "b52davdp9eE",
+   "startSec": 834,
+   "endSec": 864,
+   "source": "PowerPoint webinar recording",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "The slide fills the width"
+   }
+  },
+  {
+   "id": "slides-2",
+   "video": "b52davdp9eE",
+   "startSec": 1668,
+   "endSec": 1698,
+   "source": "PowerPoint webinar recording",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "Group photo wider than a 9:16 crop"
+   }
+  },
+  {
+   "id": "slides-3",
+   "video": "b52davdp9eE",
+   "startSec": 2502,
+   "endSec": 2532,
+   "source": "PowerPoint webinar recording",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "Five numbered boxes across the slide"
+   }
+  },
+  {
+   "id": "ops-1",
+   "video": "91c96JtcIFg",
+   "startSec": 4387,
+   "endSec": 4417,
+   "source": "Gameplay stream already clipped locally",
+   "label": {
+    "verdict": "CROP_OK",
+    "center": [
+     0.4,
+     0.55
+    ],
+    "why": "The car being driven stays centred; the streamer cut-out on the left is an overlay"
+   }
+  },
+  {
+   "id": "ops-2",
+   "video": "91c96JtcIFg",
+   "startSec": 8775,
+   "endSec": 8805,
+   "source": "Gameplay stream already clipped locally",
+   "label": {
+    "verdict": "CROP_OK",
+    "center": [
+     0.43,
+     0.55
+    ],
+    "why": "Helicopter and street stay centred; the streamer on the left is an overlay"
+   }
+  },
+  {
+   "id": "ops-3",
+   "video": "91c96JtcIFg",
+   "startSec": 13162,
+   "endSec": 13192,
+   "source": "Gameplay stream already clipped locally",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "Map with a route and a text box at the right"
+   }
+  },
+  {
+   "id": "nasa-1",
+   "video": "MRg4uIpJ3xE",
+   "startSec": 1439,
+   "endSec": 1469,
+   "source": "NASA update, commentary over footage",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "Rocket on the left and spacecraft across the rest"
+   }
+  },
+  {
+   "id": "nasa-2",
+   "video": "MRg4uIpJ3xE",
+   "startSec": 2879,
+   "endSec": 2909,
+   "source": "NASA update, commentary over footage",
+   "label": {
+    "verdict": "NEEDS_WIDE",
+    "why": "A panel of five and an audience"
+   }
+  },
+  {
+   "id": "nasa-3",
+   "video": "MRg4uIpJ3xE",
+   "startSec": 4319,
+   "endSec": 4349,
+   "source": "NASA update, commentary over footage",
+   "label": {
+    "verdict": "CROP_OK",
+    "center": [
+     0.45,
+     0.55
+    ],
+    "why": "One speaker, centred"
+   }
+  }
+ ],
+ "labelGuide": "CROP_OK when one 9:16 window (31.6% of a 16:9 frame's width) keeps the main action or subject and any content text needed to follow it in all three frames; center is the range of window centres (fraction of width) that does. NEEDS_WIDE otherwise. Facecam and streamer cut-out overlays, and small HUD (minimap, ammo, health, timers) do not count: facecam layouts handle the camera. Labelled by the coding assistant from the frame sheets, before Mirage was run on them; not reviewed by a person yet."
+}
