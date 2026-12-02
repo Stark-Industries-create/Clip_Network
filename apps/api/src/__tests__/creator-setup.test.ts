@@ -85,4 +85,20 @@ describe('Creator clip settings chosen while the first broadcast is scanned', ()
     const list = await app.inject({ method: 'GET', url: `/api/v1/monitor/videos?creatorId=${creatorId}`, headers: owner });
     expect(list.json().data[0]).toMatchObject({ title: 'First stream', analysisProgress: 0.42 });
   });
+
+  it('takes the same handle on another platform and answers a repeat with the existing channel', async () => {
+    // Free allows two creators: 'setupper' on Twitch exists, so this is the second.
+    const youtube = await app.inject({ method: 'POST', url: '/api/v1/creators', headers: owner, payload: {
+      handle: 'Setupper', displayName: 'Setupper YT', platform: 'YOUTUBE', channelUrl: 'https://www.youtube.com/@setupper',
+    } });
+    expect(youtube.statusCode).toBe(201);
+    expect(youtube.json().data).toMatchObject({ handle: 'setupper', platform: 'YOUTUBE' });
+    // Room for a third creator, so the repeat reaches the duplicate check rather than the plan limit.
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { planTier: 'STARTER' } });
+    const repeat = await app.inject({ method: 'POST', url: '/api/v1/creators', headers: owner, payload: {
+      handle: 'setupper', displayName: 'Again', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/setupper',
+    } });
+    expect(repeat.statusCode).toBe(409);
+    expect(repeat.json()).toMatchObject({ errorCode: 'CREATOR_EXISTS', data: { id: creatorId, displayName: 'Setupper' } });
+  });
 });

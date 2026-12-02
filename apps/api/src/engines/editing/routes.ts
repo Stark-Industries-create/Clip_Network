@@ -153,10 +153,10 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       return reply.status(400).send({ success: false, errorCode: 'CHANNEL_URL_PLATFORM', error: `Use a ${PLATFORM_NAMES[d.platform] ?? d.platform} channel link for this creator.` });
     }
     const duplicate = await prisma.creatorAccount.findFirst({
-      where: { workspaceId: ctx.workspaceId, handle: d.handle.toLowerCase() }, select: { id: true },
+      where: { workspaceId: ctx.workspaceId, platform: d.platform, handle: d.handle.toLowerCase() }, select: { id: true, displayName: true },
     });
     if (duplicate) {
-      return reply.status(409).send({ success: false, errorCode: 'CREATOR_EXISTS', error: 'This creator is already in your workspace.', data: duplicate });
+      return reply.status(409).send({ success: false, errorCode: 'CREATOR_EXISTS', error: 'This channel is already in your workspace.', data: duplicate });
     }
     const created = await withChannelPhoto(prisma, await prisma.creatorAccount.create({
       data: {

@@ -14,7 +14,7 @@ const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 const PAYOFF = /\b(because|finally|turns out|instead|realized|won|discovered|solved)\b|क्योंकि|किनभने|किनकि|आखिरकार|अन्ततः|अन्त्यमा|एहसास|थाहा पायो/i;
 import {
   AUTO_CLIP_LENGTHS, clipLengthsFor, creativeSignalsFor, DEFAULT_SCORE_WEIGHTS, durationFitScore, engagementFromLearned, evaluateClipCompliance,
-  EXPLORATION_LEVELS, EXPLORATION_SD, fatigueOf, HIGHLIGHT_CATEGORIES, parseCreativeSignals, SAAS_PLANS, thompsonOrder, TOTAL_VALUE_WEIGHTS, totalValue,
+  EXPLORATION_LEVELS, EXPLORATION_SD, fatigueOf, HIGHLIGHT_CATEGORIES, parseCreativeSignals, planPriorityBoost, SAAS_PLANS, thompsonOrder, TOTAL_VALUE_WEIGHTS, totalValue,
   type ExplorationLevel, type RecentClip,
   weightedScore, type CaptionStyleId, type ClipLengths, type PlanTier, type ScoreDimension, type ScoreWeights,
 } from '@clip-network/shared';
@@ -799,8 +799,9 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
               sourceSectionUrl: sectionUrl,
               executionStatus: 'QUEUED', compliancePassed: true, complianceScore: compliance.score,
               complianceReportJson: JSON.stringify(compliance),
-              // Renders and posts of this workspace go highest Total Value first (readyClips, readyPosts).
-              priority: candidate.value.value,
+              // Renders and posts of this workspace go highest Total Value first (readyClips, readyPosts), plus
+              // the plan's queue boost (PLAN_PRIORITY_BOOST). The logged decision keeps the plain value.
+              priority: candidate.value.value + valuation.priorityBoost,
               publishPosts: { create: posts },
             },
           });
@@ -1100,7 +1101,7 @@ const FATIGUE_LOOKBACK_MS = TOTAL_VALUE_WEIGHTS.fatigueWindowDays * 86_400_000;
  */
 export async function valuationContext(prisma: PrismaClient, workspaceId: string, creatorId: string, now = new Date()) {
   const [workspace, recentRows] = await Promise.all([
-    prisma.workspace.findUnique({ where: { id: workspaceId }, select: { explorationLevel: true, monthlyClipLimit: true, clipsUsedThisPeriod: true } }),
+    prisma.workspace.findUnique({ where: { id: workspaceId }, select: { explorationLevel: true, monthlyClipLimit: true, clipsUsedThisPeriod: true, planTier: true } }),
     prisma.highlight.findMany({
       where: { workspaceId, clip: { creatorId }, createdAt: { gte: new Date(now.getTime() - FATIGUE_LOOKBACK_MS) }, creativeSignalsJson: { not: null } },
       select: { category: true, creativeSignalsJson: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 500,
@@ -1111,7 +1112,7 @@ export async function valuationContext(prisma: PrismaClient, workspaceId: string
   }));
   const level = (EXPLORATION_LEVELS as readonly string[]).includes(workspace?.explorationLevel ?? '') ? workspace!.explorationLevel as ExplorationLevel : 'OFF';
   const slots = workspace ? Math.max(0, workspace.monthlyClipLimit - workspace.clipsUsedThisPeriod) : 0;
-  return { now, recent, level, slots };
+  return { now, recent, level, slots, priorityBoost: planPriorityBoost(workspace?.planTier) };
 }
 
 /** A model category if it is one we know, else OTHER (gameplay windows are GAMEPLAY). */

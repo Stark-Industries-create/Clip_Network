@@ -121,7 +121,7 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     return { workspace, creator, source };
   }
 
-  it('runs as many jobs at once as the plan allows, counting each running job once', async () => {
+  it('runs one recording analysis at a time per workspace, even when the plan allows more jobs', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
     const { workspace, creator } = await youtubeSource('PRO');
     // youtubeSource already queued one recording; add a second in the same workspace.
@@ -137,7 +137,12 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     });
     const stop = startWorkerPool({ prisma, storage, analyzer, concurrency: 2, idleMs: 20 });
     try {
-      // Pro allows two jobs at once; both recordings must be analyzing together.
+      // Pro allows two jobs at once, but only one of them an analysis (planKindCaps): the second recording waits.
+      await vi.waitFor(() => expect(started).toBe(1), { timeout: 5000, interval: 25 });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(started).toBe(1);
+      // Once the first analysis ends, the second starts.
+      release();
       await vi.waitFor(() => expect(started).toBe(2), { timeout: 5000, interval: 25 });
     } finally {
       release();
@@ -183,7 +188,8 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     const [decision] = await prisma.rankDecision.findMany({ where: { clipId: clips[0]!.id } });
     expect(decision).toMatchObject({ stage: 'CHOOSE', policyVersion: 'total-value-v1', propensity: 1, explored: false });
     expect(JSON.parse(decision!.featuresJson)).toMatchObject({ ruleTotal: picked.totalScore, engagementFrom: 'RULES', totalValue: { value: decision!.predictedValue } });
-    expect((await prisma.clipJob.findUniqueOrThrow({ where: { id: clips[0]!.id } })).priority).toBe(decision!.predictedValue);
+    // Queue priority is the Total Value plus the plan's boost (Pro +0.15); the logged decision keeps the plain value.
+    expect((await prisma.clipJob.findUniqueOrThrow({ where: { id: clips[0]!.id } })).priority).toBeCloseTo(decision!.predictedValue + 0.15, 10);
 
     // A second attempt cannot create another clip or charge again.
     expect(await analyzeSource(prisma, source.id, storage, analyzer)).toBe(false);
