@@ -254,7 +254,7 @@ model CreatorAccount {
   channelVideos ChannelVideo[]
   campaigns     CampaignCreator[]
 
-  @@unique([workspaceId, handle])
+  @@unique([workspaceId, platform, handle]) // one channel per platform: the same handle may exist on Twitch and YouTube
   @@index([workspaceId])
 }
 
