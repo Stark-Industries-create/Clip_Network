@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { CountBadge } from '@/components/ui/status-badge';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
@@ -117,9 +118,9 @@ function CampaignList({ campaigns }: { campaigns: CampaignSummary[] }) {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <Badge variant="success">Passed {c.results.passed}</Badge>
-            <Badge variant="warning">Needs review {c.results.needsReview}</Badge>
-            <Badge variant="destructive">Failed {c.results.failed}</Badge>
+            <CountBadge tone="success" label="Passed" count={c.results.passed} />
+            <CountBadge tone="warning" label="Needs review" count={c.results.needsReview} />
+            <CountBadge tone="danger" label="Failed" count={c.results.failed} />
           </div>
         </Link>
       ))}

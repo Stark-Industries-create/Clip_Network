@@ -2,27 +2,35 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import {
-  ArrowRight,
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  Film,
-  GitBranch,
-  Send,
-  ShieldCheck,
-  Sliders,
-  Volume2,
-} from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, ChevronDown, ShieldCheck } from 'lucide-react';
+import { SAAS_PLANS } from '@clip-network/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useRouter } from 'next/navigation';
-import { HeroClip, usePrefersReducedMotion } from '@/components/home/HeroClip';
+import { HeroClip } from '@/components/home/HeroClip';
 import { StyleGallery } from '@/components/home/StyleGallery';
-import { ProductTour } from '@/components/home/ProductTour';
-import { ProofStrip } from '@/components/home/ProofStrip';
+import { ProductPreview } from '@/components/home/ProductTour';
+import { AudienceResults, ProofStrip } from '@/components/home/ProofStrip';
+import type { PlanDef } from '@/lib/saas-types';
+
+/**
+ * The plans as the code defines them, shown while the live list loads or if it cannot be fetched, so the
+ * pricing section is never empty. Same source the server serves the live list from.
+ */
+const FALLBACK_PLANS: PlanDef[] = Object.values(SAAS_PLANS).map((p) => ({
+  id: p.id,
+  name: p.name,
+  tagline: p.tagline,
+  priceMonthlyUsd: p.priceMonthlyUsd,
+  monthlyClipLimit: p.monthlyClipLimit,
+  maxCreators: p.maxCreators,
+  maxSocialAccounts: p.maxSocialAccounts,
+  apiKeysAllowed: p.apiKeysAllowed,
+  features: [...p.features],
+  highlighted: p.highlighted,
+}));
 
 const WORKFLOW_STEPS = [
   {
@@ -116,14 +124,14 @@ function HomePasteBox() {
       <input id="home-channel" value={link} onChange={(e) => setLink(e.target.value)} autoComplete="off" spellCheck={false}
         placeholder="Paste a channel: twitch.tv/name, youtube.com/@name, kick.com/name"
         className="h-11 min-w-0 flex-1 rounded-lg bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary" />
-      <Button type="submit" className="h-11 px-5 font-medium" disabled={!link.trim()}>Clip it</Button>
+      <Button type="submit" className="h-11 px-5 font-medium" disabled={!link.trim()}>{token ? 'Clip it' : 'Start Free'}</Button>
     </form>
   );
 }
 
 export default function LandingPage() {
-  const reducedMotion = usePrefersReducedMotion();
   const { plans } = useAuth();
+  const shownPlans = plans.length ? plans : FALLBACK_PLANS;
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   return (
@@ -149,7 +157,7 @@ export default function LandingPage() {
 
                 <p className="text-sm text-muted-foreground">
                   Free for 10 clips a month, no card needed.{' '}
-                  <Link href="/register" className="text-foreground underline-offset-4 hover:underline">Create a free workspace</Link>
+                  <Link href="/register" className="font-medium text-foreground underline underline-offset-4 hover:text-primary">Start Free</Link>
                   {' '}or <Link href="/product" className="text-foreground underline-offset-4 hover:underline">see how it works</Link>.
                 </p>
               </div>
@@ -180,17 +188,18 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* PRODUCT TOUR: the approval queue, editor and calendar as they look in the app */}
-        <section id="product" className="border-b border-border bg-card/30">
+        {/* INTERACTIVE PRODUCT PREVIEW: the dashboard bar, the score review card and the calendar */}
+        <section id="product" aria-labelledby="product-title" className="border-b border-border bg-card/30">
           <div className="mx-auto max-w-[1280px] space-y-8 px-4 py-16 sm:px-6">
             <div className="max-w-2xl space-y-3">
-              <div className="text-xs uppercase tracking-wider text-muted-foreground">Inside the app</div>
-              <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">From stream to scheduled post, on one screen at a time.</h2>
+              <div className="text-xs uppercase tracking-wider text-muted-foreground">Interactive product preview</div>
+              <h2 id="product-title" className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">Paste a link. Review the score. Watch it post.</h2>
               <p className="text-base leading-relaxed text-muted-foreground">
-                Review what was found, fix what you want, and let the calendar handle the posting.
+                The three screens you use most, drawn from the app. Every clip is captioned, sound-designed and
+                brand-checked before it reaches you.
               </p>
             </div>
-            <ProductTour />
+            <ProductPreview />
           </div>
         </section>
 
@@ -277,98 +286,6 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* SECTION 6: DIFFERENTIATED CORE FEATURES */}
-        <section id="features" className="border-b border-border">
-          <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6 space-y-12">
-            <div className="max-w-2xl space-y-2">
-              <div className="text-xs uppercase tracking-wider text-muted-foreground">
-                Features
-              </div>
-              <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
-                Built for people who clip every day.
-              </h2>
-            </div>
-
-            <div className="grid gap-6 lg:grid-cols-12">
-              <div className="lg:col-span-7 rounded-lg border border-border bg-card p-6 sm:p-8 flex flex-col justify-between space-y-6">
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Film className="h-3.5 w-3.5 text-primary" />
-                    <span>CAPTIONS &amp; VERTICAL FRAMING</span>
-                  </div>
-                  <h3 className="font-display text-2xl font-semibold">
-                    Captions that keep up with the speaker.
-                  </h3>
-                  <p className="text-sm text-muted-foreground max-w-xl">
-                    Pick one of 10 editing styles per creator, such as <span className="font-medium text-foreground">High energy</span>,{' '}
-                    <span className="font-medium text-foreground">Clean minimal</span> or{' '}
-                    <span className="font-medium text-foreground">Podcast premium</span>, with speaker framing, a facecam
-                    split, picture-in-picture or two speakers stacked.
-                  </p>
-                </div>
-                <div className="grid grid-cols-3 gap-3" aria-hidden="true">
-                  {['high-energy', 'clean-minimal', 'podcast-premium'].map((id) => (
-                    <div key={id} className="aspect-[9/16] overflow-hidden rounded-xl bg-black">
-                      <video src={`/media/styles/${id}.mp4`} poster={`/media/styles/${id}.jpg`} muted loop playsInline autoPlay={!reducedMotion} preload="metadata" className="h-full w-full object-cover" />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="lg:col-span-5 rounded-lg border border-border bg-card p-6 sm:p-8 space-y-5">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Volume2 className="h-3.5 w-3.5 text-primary" />
-                  <span>SOUND EFFECTS</span>
-                </div>
-                <h3 className="font-display text-2xl font-semibold">
-                  Sound effects on every cut, no stock packs needed.
-                </h3>
-                <p className="text-sm text-muted-foreground">
-                  Automatically adds whoosh, pop, riser, boom, chime, and glitch sounds where the
-                  scene changes.
-                </p>
-                <div className="flex flex-wrap gap-1.5 pt-2">
-                  {['Whoosh', 'Pop', 'Riser', 'Boom', 'Chime', 'Glitch'].map((sfx) => (
-                    <span
-                      key={sfx}
-                      className="rounded border border-border bg-background px-2.5 py-1 text-[11px]"
-                    >
-                      {sfx}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              <div className="lg:col-span-4 rounded-lg border border-border bg-card p-6 space-y-3">
-                <Sliders className="h-4 w-4 text-primary" />
-                <h3 className="font-display text-lg font-semibold">Creator management</h3>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  Keep each creator’s channels, default layout, caption style, and campaign rules
-                  in one place, separate for every client.
-                </p>
-              </div>
-
-              <div className="lg:col-span-4 rounded-lg border border-border bg-card p-6 space-y-3">
-                <GitBranch className="h-4 w-4 text-primary" />
-                <h3 className="font-display text-lg font-semibold">Post to many accounts</h3>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  Send any creator’s clips to one account or dozens, with a minimum brand-safety
-                  score, custom hashtags, and caption templates for each.
-                </p>
-              </div>
-
-              <div className="lg:col-span-4 rounded-lg border border-border bg-card p-6 space-y-3">
-                <Send className="h-4 w-4 text-primary" />
-                <h3 className="font-display text-lg font-semibold">Track every clip</h3>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  See where each clip is, how long it took, and cancel or retry it without ever
-                  posting the same clip twice.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
         {/* SECTION 7: APPROVAL & COMPLIANCE DIFFERENTIATOR */}
         <section className="border-b border-border bg-card/30">
           <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6">
@@ -405,15 +322,15 @@ export default function LandingPage() {
                   What happens to each clip
                 </div>
                 <div className="space-y-3 text-xs">
-                  <div className="flex items-center justify-between rounded border border-border p-3">
+                  <div className="flex flex-col items-start gap-2 rounded border border-border p-3 sm:flex-row sm:items-center sm:justify-between">
                     <span>1. Brand-safety check</span>
                     <Badge variant="outline">Score at or above your minimum (75 by default), no rule broken</Badge>
                   </div>
-                  <div className="flex items-center justify-between rounded border border-border p-3">
+                  <div className="flex flex-col items-start gap-2 rounded border border-border p-3 sm:flex-row sm:items-center sm:justify-between">
                     <span>2. Approval queue</span>
                     <Badge variant="secondary">Waiting for approval (default)</Badge>
                   </div>
-                  <div className="flex items-center justify-between rounded border border-primary/60 bg-primary/5 p-3">
+                  <div className="flex flex-col items-start gap-2 rounded border border-primary/60 bg-primary/5 p-3 sm:flex-row sm:items-center sm:justify-between">
                     <span>3. You approve (or Autopilot does)</span>
                     <Badge>Approved → Ready to post</Badge>
                   </div>
@@ -423,37 +340,16 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* SECTION 8: USE CASES */}
-        <section className="border-b border-border">
-          <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6 space-y-10">
-            <h2 className="font-display text-3xl font-semibold tracking-tight">
-              Who uses Clip Network
-            </h2>
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                {
-                  role: 'Solo clippers',
-                  value: 'Turn long streams into captioned shorts with sound effects for your fan pages, without hours of editing.',
-                },
-                {
-                  role: 'Creator agencies',
-                  value: 'Run up to 50 creators and 50 social accounts from one workspace on Pro, control who can do what, set posting rules per creator, and review clips in batches.',
-                },
-                {
-                  role: 'Campaign managers',
-                  value: 'Make sure sponsor talking points are covered and banned words and logos are kept out before clips post.',
-                },
-                {
-                  role: 'Social media teams',
-                  value: 'Keep final sign-off in one approval queue, with no double posts and a full history of who approved what.',
-                },
-              ].map((u) => (
-                <div key={u.role} className="border-t-2 border-border pt-4 space-y-2">
-                  <h3 className="font-display text-base font-semibold">{u.role}</h3>
-                  <p className="text-xs leading-relaxed text-muted-foreground">{u.value}</p>
-                </div>
-              ))}
+        {/* CREATORS AND AGENCIES: what the product does for each, using only facts true of it today */}
+        <section aria-labelledby="audience-title" className="border-b border-border">
+          <div className="mx-auto max-w-[1280px] space-y-10 px-4 py-20 sm:px-6">
+            <div className="max-w-2xl space-y-3">
+              <div className="text-xs uppercase tracking-wider text-muted-foreground">Creators and agencies</div>
+              <h2 id="audience-title" className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+                Built for one channel or fifty.
+              </h2>
             </div>
+            <AudienceResults />
           </div>
         </section>
 
@@ -475,7 +371,7 @@ export default function LandingPage() {
             </div>
 
             <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
-              {plans.map((p) => (
+              {shownPlans.map((p) => (
                 <div
                   key={p.id}
                   className={`rounded-lg border p-6 flex flex-col justify-between space-y-6 ${
@@ -513,7 +409,7 @@ export default function LandingPage() {
                     className="w-full"
                     asChild
                   >
-                    <Link href={p.id === 'FREE' ? '/register' : `/register?plan=${p.id.toLowerCase()}`}>Start with {p.name}</Link>
+                    <Link href={p.id === 'FREE' ? '/register' : `/register?plan=${p.id.toLowerCase()}`}>{p.id === 'FREE' ? 'Start Free' : `Choose ${p.name}`}</Link>
                   </Button>
                 </div>
               ))}
@@ -573,7 +469,7 @@ export default function LandingPage() {
             </p>
             <Button size="lg" className="h-11 px-7 font-medium" asChild>
               <Link href="/register">
-                Create your free workspace <ArrowRight className="ml-2 h-4 w-4" />
+                Start Free <ArrowRight className="ml-2 h-4 w-4" />
               </Link>
             </Button>
           </div>

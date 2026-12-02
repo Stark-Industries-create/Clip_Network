@@ -59,7 +59,7 @@ export function ClipPreviewActions({ clipId, onClipPage = false, className }: { 
     try { window.sessionStorage.setItem('clipnetwork.afterConnect', `/clips/${clipId}#where-it-posts`); } catch { /* optional */ }
   }
 
-  const editHref = onClipPage ? '#quick-edit' : `/clips/${clipId}#quick-edit`;
+  const editHref = `/clips/${clipId}/edit`;
   const publishHref = connected === false ? '/social-accounts' : onClipPage ? '#where-it-posts' : `/clips/${clipId}#where-it-posts`;
   return (
     <div className={cn('flex flex-wrap gap-2', className)}>
@@ -67,7 +67,7 @@ export function ClipPreviewActions({ clipId, onClipPage = false, className }: { 
         {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />} Download
       </Button>
       <Button variant="outline" asChild>
-        <Link href={editHref}><Pencil className="mr-1.5 h-4 w-4" /> Quick edit</Link>
+        <Link href={editHref}><Pencil className="mr-1.5 h-4 w-4" /> Edit</Link>
       </Button>
       <Button variant="outline" asChild>
         <Link href={publishHref} onClick={connected === false ? connectFirst : undefined}>

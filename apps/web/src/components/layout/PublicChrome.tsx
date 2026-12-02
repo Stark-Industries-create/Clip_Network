@@ -118,7 +118,7 @@ export function PublicNavbar() {
                   <Link href="/login">Log in</Link>
                 </Button>
                 <Button className="flex-1" size="sm" asChild>
-                  <Link href="/register">Start free</Link>
+                  <Link href="/register">Start Free</Link>
                 </Button>
               </>
             )}

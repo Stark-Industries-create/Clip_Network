@@ -33,22 +33,24 @@ export function HeaderQuota() {
   const left = quotaLeft({ ...workspace, ...usage });
   const canUpgrade = workspace.planTier !== 'ENTERPRISE';
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
       <span
         className={cn(
-          'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium tabular-nums',
-          left.low ? 'border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300' : 'border-border bg-secondary/60',
+          'inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium tabular-nums sm:px-3',
+          left.low ? 'border-warning/50 bg-warning/10 text-warning' : 'border-border bg-secondary/60',
         )}
         title="Left this month on your plan"
       >
         <Zap className="h-3.5 w-3.5" aria-hidden />
-        {left.clips} clip{left.clips === 1 ? '' : 's'} left
+        {left.clips}
+        {/* Phones show the number alone; the words are still read out. */}
+        <span className="sr-only sm:not-sr-only">{` clip${left.clips === 1 ? '' : 's'} left`}</span>
         {left.hours != null && <span className="hidden sm:inline text-muted-foreground">· {left.hours} h</span>}
       </span>
       {canUpgrade && (
         <Link
           href={upgradeHref(workspace.planTier)}
-          className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+          className="inline-flex h-8 items-center rounded-md bg-primary px-2.5 text-xs font-semibold sm:px-3 text-primary-foreground hover:bg-primary/90"
         >
           Upgrade
         </Link>

@@ -228,13 +228,14 @@ export function PipelineIndicator() {
 
   return (
     <div ref={panel} className="relative">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog"
-        className={cn('inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium',
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog" aria-label={label}
+        className={cn('inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium sm:px-3',
           working && status.workerOnline ? 'border-primary/50 bg-primary/10 text-foreground' : 'border-warning/50 bg-warning/10 text-warning')}>
         {working && status.workerOnline
           ? <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" aria-hidden="true" />
           : working ? <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> : <Lock className="h-3.5 w-3.5" aria-hidden="true" />}
-        {label}
+        <span className="sm:hidden" aria-hidden="true">{working || status.held}</span>
+        <span className="hidden sm:inline">{label}</span>
       </button>
       {open && (
         <div role="dialog" aria-label="Clipping progress"

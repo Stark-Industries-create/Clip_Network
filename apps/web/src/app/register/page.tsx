@@ -3,10 +3,13 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Check, Clapperboard } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
+import { AuthShowcase } from '@/components/auth/AuthShowcase';
+import { PasswordInput } from '@/components/auth/PasswordInput';
 import { GoogleSignInButton } from '@/components/GoogleSignInButton';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type SaasUser, type SaasWorkspace } from '@/lib/saas-types';
@@ -74,30 +77,14 @@ export default function RegisterPage() {
 
   return (
     <div className="min-h-screen bg-background text-foreground grid lg:grid-cols-12">
-      <div className="hidden lg:flex lg:col-span-5 flex-col justify-between border-r border-border bg-card p-10">
-        <Link href="/" className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Clapperboard className="h-4 w-4" />
-          </div>
-          <span className="font-display text-base font-semibold">Clip Network</span>
-        </Link>
-
-        <div className="space-y-4 max-w-sm">
-          <div className="text-sm text-muted-foreground">Free plan included</div>
-          <h2 className="font-display text-3xl font-semibold tracking-tight leading-tight">
-            Set up your clipping workspace in 60 seconds.
-          </h2>
+      {/* Left panel (desktop): a live clip with its score */}
+      <AuthShowcase eyebrow="Free plan included, no credit card required" title="Set up your clipping workspace in 60 seconds.">
           <ul className="space-y-2 text-xs text-muted-foreground">
             <li className="flex items-center gap-2"><Check className="h-3.5 w-3.5 text-primary" /> 10 clips a month free</li>
             <li className="flex items-center gap-2"><Check className="h-3.5 w-3.5 text-primary" /> Synced captions &amp; sound effects</li>
             <li className="flex items-center gap-2"><Check className="h-3.5 w-3.5 text-primary" /> Brand-safety checks and approval before anything posts</li>
           </ul>
-        </div>
-
-        <div className="text-[11px] font-mono text-muted-foreground">
-          No credit card required to start
-        </div>
-      </div>
+      </AuthShowcase>
 
       <div className="lg:col-span-7 flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-sm space-y-5">
@@ -131,7 +118,7 @@ export default function RegisterPage() {
 
               <div className="space-y-1">
                 <Label htmlFor="pw">Password</Label>
-                <Input id="pw" type="password" required autoComplete="new-password" aria-describedby="pw-hints" value={password} onChange={(e) => setPassword(e.target.value)} />
+                <PasswordInput id="pw" required autoComplete="new-password" aria-describedby="pw-hints" value={password} onChange={(e) => setPassword(e.target.value)} />
                 <div id="pw-hints" className="flex flex-wrap gap-3 pt-1 text-[11px] font-mono">
                   <span className={hasMinLen ? 'text-primary' : 'text-muted-foreground'}>8+ characters</span>
                   <span className={hasLetter ? 'text-primary' : 'text-muted-foreground'}>1 letter</span>
@@ -140,9 +127,8 @@ export default function RegisterPage() {
               </div>
 
               <label htmlFor="terms" className="flex items-start gap-2 text-xs text-muted-foreground pt-1">
-                <input
+                <Checkbox
                   id="terms"
-                  type="checkbox"
                   checked={termsAccepted}
                   onChange={(e) => setTermsAccepted(e.target.checked)}
                   className="mt-0.5"

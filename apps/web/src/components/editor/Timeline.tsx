@@ -114,7 +114,7 @@ export function Timeline(props: {
             {props.editable && (['start', 'end'] as const).map((edge) => (
               <span key={edge} data-stop role="separator" aria-label={edge === 'start' ? 'Drag to change where the clip starts' : 'Drag to change where the clip ends'}
                 onPointerDown={(e) => { e.stopPropagation(); drag.current = { kind: 'trim', edge, x0: e.clientX }; inner.current?.setPointerCapture(e.pointerId); }}
-                className={`absolute inset-y-0 w-2 cursor-ew-resize bg-primary ${edge === 'start' ? 'left-0 rounded-l-md' : 'right-0 rounded-r-md'}`} />
+                className={`absolute inset-y-0 w-3 cursor-ew-resize touch-none bg-primary before:absolute before:-inset-x-3 before:inset-y-0 before:content-[''] sm:w-2 ${edge === 'start' ? 'left-0 rounded-l-md' : 'right-0 rounded-r-md'}`} />
             ))}
           </div>
           {/* Caption words. */}

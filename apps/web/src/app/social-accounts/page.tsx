@@ -6,6 +6,7 @@ import { AlertTriangle, ExternalLink, Plus, RefreshCw, Trash2 } from 'lucide-rea
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui/status-badge';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon, ProfilePhoto } from '@/components/ui/profile-photo';
@@ -261,8 +262,8 @@ export default function SocialAccountsPage() {
                         <div className="truncate text-xs text-muted-foreground">{provider?.label ?? humanize(a.platform)} · {a.accountHandle}</div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           {signedIn
-                            ? <Badge variant="secondary" className="text-[11px]">Connected</Badge>
-                            : <Badge variant="destructive" className="text-[11px]">{a.status === 'NEEDS_RECONNECT' ? 'Sign in again' : 'Needs sign-in'}</Badge>}
+                            ? <StatusBadge status="CONNECTED" size="sm" dot>Connected</StatusBadge>
+                            : <StatusBadge tone="danger" size="sm" dot>{a.status === 'NEEDS_RECONNECT' ? 'Sign in again' : 'Needs sign-in'}</StatusBadge>}
                           {a.isDefault && <Badge variant="outline" className="text-[11px]">Default</Badge>}
                           {a.lastPublishedAt && (
                             <span className="text-[11px] text-muted-foreground">Last post {new Date(a.lastPublishedAt).toLocaleDateString()}</span>
@@ -340,7 +341,7 @@ export default function SocialAccountsPage() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-sm font-medium">
                         {label}
-                        {linked > 0 && <Badge variant="secondary" className="text-[11px]">{linked} connected</Badge>}
+                        {linked > 0 && <StatusBadge tone="success" size="sm">{linked} connected</StatusBadge>}
                       </div>
                       <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>
                     </div>

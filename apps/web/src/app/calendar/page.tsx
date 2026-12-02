@@ -3,11 +3,11 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { AutopilotButton } from '@/components/AutopilotButton';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { StatusBadge, statusTone, TONE_CLASSES, type StatusTone } from '@/components/ui/status-badge';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PostEditor, timeZoneName } from '@/components/publishing/PostEditor';
 import { PostList } from '@/components/publishing/PostList';
@@ -51,12 +51,26 @@ function startOfWeek(d: Date) {
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 
-function statusTone(status: string) {
-  if (status.startsWith('PUBLISHED')) return 'border-success/40 bg-success/10';
-  if (status === 'FAILED' || status === 'BLOCKED') return 'border-destructive/40 bg-destructive/10';
-  if (status === 'SCHEDULED') return 'border-primary/40 bg-primary/10';
-  return 'border-border bg-muted/40';
+/**
+ * The shared status colour for a post. A post a platform is holding until its time is on its way, and so
+ * is one handed to the platform (SUBMITTED), so both take the scheduled colour.
+ */
+function postTone(item: Pick<CalendarItem, 'status' | 'heldBy'>): StatusTone {
+  if (item.heldBy || item.status === 'SUBMITTED') return 'info';
+  return statusTone(item.status);
 }
+
+/** What each colour on the calendar means, in the shared status colours. */
+const LEGEND: { tone: StatusTone; label: string }[] = [
+  { tone: statusTone('SCHEDULED'), label: 'Scheduled or posting' },
+  { tone: statusTone('AWAITING_APPROVAL'), label: 'Awaiting approval' },
+  { tone: statusTone('PUBLISHED'), label: 'Published' },
+  { tone: statusTone('FAILED'), label: 'Failed or blocked' },
+];
+
+/** The words for a post's status, on the calendar and in its details. */
+const postLabel = (item: Pick<CalendarItem, 'status' | 'heldBy'>) =>
+  (item.heldBy ? `On ${item.heldBy}, goes live at this time` : humanize(item.status));
 
 /**
  * Publishing calendar: every post placed at the time it went out or is set to go out, by month or week.
@@ -231,8 +245,17 @@ function PublishingCalendar() {
         </p>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
-        <div className="overflow-x-auto">
+      <ul aria-label="What the colours mean" className="mb-3 flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
+        {LEGEND.map((entry) => (
+          <li key={entry.label} className="flex items-center gap-1.5">
+            <span aria-hidden="true" className={`h-2 w-2 rounded-full ${TONE_CLASSES[entry.tone].dot}`} />
+            {entry.label}
+          </li>
+        ))}
+      </ul>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 overflow-x-auto">
           <div className="grid min-w-[44rem] grid-cols-7 overflow-hidden rounded-lg border border-border">
             {WEEKDAYS.map((d) => (
               <div key={d} className="border-b border-border bg-muted/40 px-2 py-1.5 text-[11px] font-medium text-muted-foreground">{d}</div>
@@ -258,16 +281,23 @@ function PublishingCalendar() {
                   <ul className="space-y-1">
                     {dayItems.map((item) => {
                       const draggable = canSchedule && item.editable;
+                      const tone = postTone(item);
                       return (
                         <li key={item.id}>
+                          {/* Styled as a status badge in the post's colour (see the legend); clicking opens its details. */}
                           <button type="button" draggable={draggable}
                             onDragStart={() => setDragId(item.id)} onDragEnd={() => setDragId(null)}
                             onClick={() => setSelectedId(item.id)}
-                            title={draggable ? 'Drag to another day to move it' : undefined}
-                            className={`w-full rounded border px-1.5 py-1 text-left text-[11px] leading-tight ${statusTone(item.heldBy ? 'SCHEDULED' : item.status)} ${selectedId === item.id ? 'ring-2 ring-primary' : ''} ${draggable ? 'cursor-grab' : ''}`}>
-                            <span className="font-mono">{new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>{' '}
-                            <span className="font-medium">{humanize(item.platform)}</span>
-                            <span className="block truncate text-muted-foreground">{item.clip.title}</span>
+                            aria-pressed={selectedId === item.id}
+                            title={draggable ? `${postLabel(item)}. Drag to another day to move it.` : postLabel(item)}
+                            className={`w-full rounded border px-1.5 py-1 text-left text-[11px] leading-tight transition-colors hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${TONE_CLASSES[tone].badge} ${selectedId === item.id ? 'ring-2 ring-ring' : ''} ${draggable ? 'cursor-grab' : ''}`}>
+                            <span className="flex items-center gap-1">
+                              <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE_CLASSES[tone].dot}`} />
+                              <span className="font-mono">{new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                              <span className="truncate font-medium">{humanize(item.platform)}</span>
+                            </span>
+                            <span className="block truncate text-foreground/80">{item.clip.title}</span>
+                            <span className="sr-only">, {postLabel(item)}</span>
                           </button>
                         </li>
                       );
@@ -301,13 +331,18 @@ function PublishingCalendar() {
                   style={{ aspectRatio: aspectOf(selected.clip.outputFormat) }} />
               )}
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <Badge variant="outline">{selected.heldBy ? `On ${selected.heldBy}, goes live at this time` : humanize(selected.status)}</Badge>
-                {selected.clip.approvalStatus !== 'APPROVED' && <span className="text-muted-foreground">Clip not approved yet</span>}
+                <StatusBadge tone={postTone(selected)} dot>{postLabel(selected)}</StatusBadge>
+                {selected.clip.approvalStatus !== 'APPROVED' && (
+                  <StatusBadge status={selected.clip.approvalStatus} size="sm">Clip: {humanize(selected.clip.approvalStatus).toLowerCase()}</StatusBadge>
+                )}
               </div>
               <p className="text-xs">
                 {selected.publishedAt ? `Posted ${new Date(selected.publishedAt).toLocaleString()}` : `Set for ${new Date(selected.at).toLocaleString()}`}
               </p>
-              {selected.errorMessage && <p className="text-xs text-warning">{selected.errorMessage}</p>}
+              {selected.errorMessage && <p className={`text-xs ${TONE_CLASSES[postTone(selected)].text}`}>{selected.errorMessage}</p>}
+              <Button asChild size="sm" variant="outline" className="w-full">
+                <Link href={`/clips/${selected.clip.id}`}>Open clip <ArrowUpRight className="ml-1 h-3.5 w-3.5" aria-hidden="true" /></Link>
+              </Button>
               <PostEditor post={selected} canSchedule={canSchedule} onSaved={load} />
             </div>
           )}

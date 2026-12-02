@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui/status-badge';
 import {
   apiRequest,
   type InvoiceItem,
@@ -294,7 +295,7 @@ export function BillingView({
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="font-mono">${(inv.amountCents / 100).toFixed(2)} {inv.currency}</span>
-                    <Badge variant={inv.status === 'PAID' ? 'default' : 'destructive'}>{humanize(inv.status)}</Badge>
+                    <StatusBadge status={inv.status} />
                   </div>
                 </div>
               ))}
@@ -416,7 +417,7 @@ export function SupportAndDocsView({
               <div key={t.id} className="rounded-lg border border-border/60 p-3 text-xs space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold">{t.subject}</span>
-                  <Badge variant="outline">{humanize(t.status)}</Badge>
+                  <StatusBadge status={t.status} />
                 </div>
                 <p className="text-muted-foreground">{t.message}</p>
               </div>

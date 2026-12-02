@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Download, Radio, RefreshCw } from 'lucide-react';
 import {
   Area,
@@ -24,6 +26,7 @@ import { API_BASE, apiRequest, describeChannelScan, type ChannelScanResult } fro
 import { humanize } from '@/lib/humanize';
 import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonRegion, SkeletonTiles } from '@/components/ui/skeleton';
+import { CHART_AXIS_TICK, CHART_BAR_CURSOR, CHART_GRID, CHART_LINE_CURSOR, CHART_TOOLTIP, compactNumber, seriesColor } from '@/lib/chart-colors';
 
 function describeScope(scope: string): string {
   if (scope === 'LIVE_PLATFORM_METRICS') return 'Live platform data';
@@ -42,6 +45,13 @@ interface AnalyticsPayload {
   totals: {
     totalClips: number;
     compliancePassRate: number;
+    /** Clips approved, and that as a share of every clip in the filter (0 when there are none). */
+    approvedCount: number;
+    approvalRate: number;
+    pendingCount: number;
+    /** Every post in the filter (scheduled, waiting, failed and published), and the share that went out. */
+    totalPosts: number;
+    publishSuccessRate: number;
     publishedCount: number;
     postsWithPlatformNumbers: number;
     samplePostsCount: number;
@@ -56,6 +66,7 @@ interface AnalyticsPayload {
   platformBreakdown: Array<{ platform: string; posts: number; views: number; likes: number | null; shares: number | null }>;
   topPosts: Array<{
     postId: string;
+    clipId: string;
     title: string;
     platform: string;
     accountHandle: string;
@@ -89,8 +100,16 @@ const SOURCE_LABEL: Record<Source, string> = {
   SAMPLE: 'Test post: sample numbers, not counted',
 };
 
+// Views lead in lime; likes take the next colour in the shared chart palette.
+const VIEWS_COLOR = seriesColor(0);
+const LIKES_COLOR = seriesColor(1);
+
+/** A share as a whole percent, or a dash when there is nothing to divide by. */
+const percent = (rate: number, of: number) => (of > 0 ? `${rate}%` : '—');
+
 export default function AnalyticsPage() {
   const { token, notify } = useAuth();
+  const router = useRouter();
   const [data, setData] = useState<AnalyticsPayload | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -188,7 +207,7 @@ export default function AnalyticsPage() {
       subtitle="How your posted clips are performing."
       breadcrumb="INSIGHTS / ANALYTICS"
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={scanChannels} disabled={busy}>
             <Radio className="mr-1.5 h-3.5 w-3.5 text-primary" /> Check channels now
           </Button>
@@ -206,7 +225,7 @@ export default function AnalyticsPage() {
       )}
       {!data ? !loadError && (
         <SkeletonRegion label="Loading analytics" className="space-y-6">
-          <SkeletonTiles count={6} className="lg:grid-cols-3" />
+          <SkeletonTiles count={8} className="lg:grid-cols-4" />
           <Skeleton className="h-72 w-full rounded-xl" />
         </SkeletonRegion>
       ) : (
@@ -271,18 +290,32 @@ export default function AnalyticsPage() {
             <Badge variant="outline" className="text-[11px]">{describeScope(data.scope)}</Badge>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
-            {[
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            {([
               { label: 'Views', value: show(data.totals.totalViews) },
               { label: 'Likes', value: show(data.totals.totalLikes) },
               { label: 'Comments', value: show(data.totals.totalComments) },
               { label: 'Shares', value: show(data.totals.totalShares) },
               { label: 'Average watch time', value: show(data.totals.avgWatchTimeSec, ' s') },
-              { label: 'Brand check pass', value: `${data.totals.compliancePassRate}%` },
-            ].map((m) => (
-              <div key={m.label} className="rounded-lg border border-border bg-card p-4 space-y-1">
+              { label: 'Brand check pass', value: percent(data.totals.compliancePassRate, data.totals.totalClips) },
+              // Both rates come from the server: approved clips out of every clip, and posts that went out
+              // out of every post (including ones still scheduled or waiting for approval).
+              {
+                label: 'Clips approved',
+                value: percent(data.totals.approvalRate, data.totals.totalClips),
+                hint: `${data.totals.approvedCount} of ${data.totals.totalClips} ${data.totals.totalClips === 1 ? 'clip' : 'clips'}`
+                  + (data.totals.pendingCount ? ` · ${data.totals.pendingCount} waiting` : ''),
+              },
+              {
+                label: 'Posts published',
+                value: percent(data.totals.publishSuccessRate, data.totals.totalPosts),
+                hint: `${data.totals.publishedCount} of ${data.totals.totalPosts} ${data.totals.totalPosts === 1 ? 'post' : 'posts'}`,
+              },
+            ] as { label: string; value: string; hint?: string }[]).map((m) => (
+              <div key={m.label} className="min-w-0 space-y-1 rounded-lg border border-border bg-card p-4">
                 <div className="text-[11px] text-muted-foreground">{m.label}</div>
                 <div className="font-display text-xl font-semibold tabular-nums">{m.value}</div>
+                {m.hint && <div className="truncate text-[11px] tabular-nums text-muted-foreground" title={m.hint}>{m.hint}</div>}
               </div>
             ))}
           </div>
@@ -293,7 +326,7 @@ export default function AnalyticsPage() {
           </p>
 
           <div className="grid gap-6 lg:grid-cols-12">
-            <div className="lg:col-span-7 rounded-lg border border-border bg-card p-5 space-y-3">
+            <div className="min-w-0 lg:col-span-7 rounded-lg border border-border bg-card p-4 sm:p-5 space-y-3">
               <div className="text-sm font-display font-semibold">Views and likes by day posted</div>
               <div className="h-72 w-full">
                 {data.timeSeries.length === 0 ? (
@@ -302,27 +335,27 @@ export default function AnalyticsPage() {
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={data.timeSeries}>
+                    <AreaChart data={data.timeSeries} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
                       <defs>
                         <linearGradient id="viewsArea" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.35} />
-                          <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0.02} />
+                          <stop offset="5%" stopColor={VIEWS_COLOR} stopOpacity={0.35} />
+                          <stop offset="95%" stopColor={VIEWS_COLOR} stopOpacity={0.02} />
                         </linearGradient>
                       </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
-                      <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
-                      <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', fontSize: '12px' }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
+                      <XAxis dataKey="label" tick={CHART_AXIS_TICK} tickLine={false} axisLine={{ stroke: CHART_GRID }} minTickGap={16} />
+                      <YAxis tick={CHART_AXIS_TICK} tickLine={false} axisLine={false} width={44} tickFormatter={compactNumber} allowDecimals={false} />
+                      <Tooltip {...CHART_TOOLTIP} cursor={CHART_LINE_CURSOR} />
                       <Legend wrapperStyle={{ fontSize: '11px' }} />
-                      <Area type="monotone" dataKey="views" name="Views" stroke="hsl(var(--primary))" strokeWidth={2} fill="url(#viewsArea)" />
-                      <Area type="monotone" dataKey="likes" name="Likes" stroke="#38BDF8" strokeWidth={2} fillOpacity={0.08} fill="#38BDF8" />
+                      <Area type="monotone" dataKey="views" name="Views" stroke={VIEWS_COLOR} strokeWidth={2} fill="url(#viewsArea)" />
+                      <Area type="monotone" dataKey="likes" name="Likes" stroke={LIKES_COLOR} strokeWidth={2} fillOpacity={0.08} fill={LIKES_COLOR} />
                     </AreaChart>
                   </ResponsiveContainer>
                 )}
               </div>
             </div>
 
-            <div className="lg:col-span-5 rounded-lg border border-border bg-card p-5 space-y-3">
+            <div className="min-w-0 lg:col-span-5 rounded-lg border border-border bg-card p-4 sm:p-5 space-y-3">
               <div className="text-sm font-display font-semibold">Views by platform</div>
               <div className="h-72 w-full">
                 {data.platformBreakdown.length === 0 ? (
@@ -331,13 +364,14 @@ export default function AnalyticsPage() {
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.platformBreakdown.map((row) => ({ ...row, platform: humanize(row.platform) }))}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                      <XAxis dataKey="platform" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
-                      <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
-                      <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', fontSize: '12px' }} />
-                      <Bar dataKey="views" name="Views" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="likes" name="Likes" fill="#38BDF8" radius={[4, 4, 0, 0]} />
+                    <BarChart data={data.platformBreakdown.map((row) => ({ ...row, platform: humanize(row.platform) }))} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
+                      <XAxis dataKey="platform" tick={{ ...CHART_AXIS_TICK, fontSize: 10 }} tickLine={false} axisLine={{ stroke: CHART_GRID }} />
+                      <YAxis tick={CHART_AXIS_TICK} tickLine={false} axisLine={false} width={44} tickFormatter={compactNumber} allowDecimals={false} />
+                      <Tooltip {...CHART_TOOLTIP} cursor={CHART_BAR_CURSOR} />
+                      <Legend wrapperStyle={{ fontSize: '11px' }} />
+                      <Bar dataKey="views" name="Views" fill={VIEWS_COLOR} radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="likes" name="Likes" fill={LIKES_COLOR} radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 )}
@@ -380,8 +414,19 @@ export default function AnalyticsPage() {
                   </thead>
                   <tbody className="divide-y divide-border tabular-nums">
                     {data.topPosts.map((p) => (
-                      <tr key={p.postId} className={p.source === 'SAMPLE' ? 'text-muted-foreground' : undefined}>
-                        <td className="p-3.5 font-medium">{p.title}</td>
+                      // The whole row opens the clip; the title link is what keyboard and screen reader users reach.
+                      <tr key={p.postId}
+                        onClick={(event) => {
+                          if ((event.target as HTMLElement).closest('a, button') || window.getSelection()?.toString()) return;
+                          router.push(`/clips/${p.clipId}`);
+                        }}
+                        className={`cursor-pointer transition-colors hover:bg-muted/50 focus-within:bg-muted/50 ${p.source === 'SAMPLE' ? 'text-muted-foreground' : ''}`}>
+                        <td className="min-w-[12rem] p-3.5 font-medium">
+                          <Link href={`/clips/${p.clipId}`}
+                            className="rounded-sm hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                            {p.title}
+                          </Link>
+                        </td>
                         <td className="p-3.5 text-muted-foreground">{p.accountHandle} ({humanize(p.platform)})</td>
                         <td className="p-3.5 font-mono text-muted-foreground">{p.publishedAt ? p.publishedAt.slice(0, 10) : '—'}</td>
                         <td className="p-3.5 font-mono font-semibold">{show(p.views)}</td>
