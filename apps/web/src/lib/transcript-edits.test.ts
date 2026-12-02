@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { ClipCutSchema } from '@clip-network/shared';
 import {
-  addCut, cutRangeFor, exportCaptions, flatWords, isCut, linesAsCaptions, removeCut, shiftCuts, withWordsHidden, withWordText, type EditCue,
+  addCut, cutRangeFor, exportCaptions, flatWords, isCut, keptSeconds, linesAsCaptions, removeCut, shiftCuts, withWordsHidden, withWordText, type EditCue,
 } from './transcript-edits';
 
 const captions: EditCue[] = [
@@ -31,6 +32,17 @@ describe('Transcript edits', () => {
     expect(removeCut(cuts, { startSec: 3, endSec: 3.4 })).toEqual([{ startSec: 2.5, endSec: 3 }, { startSec: 3.4, endSec: 5 }]);
     expect(isCut(cuts, words[3]!)).toBe(true);
     expect(isCut(cuts, words[2]!)).toBe(false);
+  });
+
+  it('keeps only the start and end of a timeline segment, which the API schema requires', () => {
+    const segment = { startSec: 4, endSec: 6, cut: false };
+    expect(addCut([], segment)).toEqual([{ startSec: 4, endSec: 6 }]);
+    expect(ClipCutSchema.safeParse(addCut([], segment)[0]).success).toBe(true);
+  });
+
+  it('counts the seconds left after cuts', () => {
+    expect(keptSeconds([{ startSec: 0, endSec: 2 }, { startSec: 8, endSec: 12 }], 10)).toBe(6);
+    expect(keptSeconds([{ startSec: 0, endSec: 18.37 }], 18.37)).toBe(0);
   });
 
   it('fixes a word and hides words from the captions, never touching the timings', () => {

@@ -17,7 +17,7 @@ import { CropPanel, TextPanel, withPoint, type Reframe } from '@/components/edit
 import { Timeline } from '@/components/editor/Timeline';
 import { CompareVersions } from '@/components/editor/CompareVersions';
 import { clipTimeOf, snapToPause } from '@/lib/timeline';
-import { frameSizeOf, type OutputFormat, type TextBox } from '@clip-network/shared';
+import { CLIP_EDIT_MIN_SEC, frameSizeOf, type OutputFormat, type TextBox } from '@clip-network/shared';
 
 /** Framing points moved onto a new start (`deltaSec` later when the clip starts earlier), kept inside the new length. */
 function shiftPoints(reframe: { points: { t: number; centerX: number }[] }, deltaSec: number, durationSec: number): Reframe {
@@ -25,7 +25,7 @@ function shiftPoints(reframe: { points: { t: number; centerX: number }[] }, delt
   return points.length ? { points } : null;
 }
 import {
-  addCut, cutRangeFor, exportCaptions, flatWords, linesAsCaptions, removeCut, shiftCuts, withWordsHidden, withWordText,
+  addCut, cutRangeFor, exportCaptions, flatWords, keptSeconds, linesAsCaptions, removeCut, shiftCuts, withWordsHidden, withWordText,
   type EditCue, type TimeRange, type TranscriptEdits,
 } from '@/lib/transcript-edits';
 
@@ -158,7 +158,8 @@ export default function ClipEditorPage() {
     const trim = spec.trim ?? { startSec: loaded.clip.startSec, endSec: loaded.clip.endSec };
     const retrimmed = trim.startSec !== loaded.clip.startSec || trim.endSec !== loaded.clip.endSec;
     setHistory({ past: [], future: [], present: {
-      trim, cuts: spec.cuts ?? loaded.currentCuts,
+      // Drafts saved before the timeline fix carried an extra `cut` field per cut; keep only start and end.
+      trim, cuts: (spec.cuts ?? loaded.currentCuts).map((c) => ({ startSec: c.startSec, endSec: c.endSec })),
       captions: spec.captions ?? (retrimmed ? linesAsCaptions(sourceInfo.lines, trim) : loaded.captions ?? []),
       style: spec.look ?? loaded.currentStyle,
       reframe: spec.reframe !== undefined ? spec.reframe : loaded.currentReframe ?? null,
@@ -374,7 +375,12 @@ export default function ClipEditorPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- save when the edits change
   }, [id, token, draftKey]);
 
-  const cut = (from: number, to: number) => apply((p) => ({ ...p, cuts: addCut(p.cuts, cutRangeFor(words, from, to, duration)) }));
+  // A cut never leaves less than the shortest clip allowed: that edit could not be previewed or exported.
+  const withCut = <T extends { cuts: { startSec: number; endSec: number }[] }>(p: T, range: { startSec: number; endSec: number }): T => {
+    const cuts = addCut(p.cuts, range);
+    return keptSeconds(cuts, duration) < CLIP_EDIT_MIN_SEC ? p : { ...p, cuts };
+  };
+  const cut = (from: number, to: number) => apply((p) => withCut(p, cutRangeFor(words, from, to, duration)));
   const restore = (from: number, to: number) => apply((p) => ({ ...p, cuts: removeCut(p.cuts, cutRangeFor(words, from, to, duration)) }));
   const hide = (indices: number[]) => apply((p) => ({ ...p, captions: withWordsHidden(p.captions, indices.map((i) => words[i]!)) }));
   const fixWord = (index: number, text: string) => apply((p) => ({ ...p, captions: withWordText(p.captions, words[index]!, text) }));
@@ -621,7 +627,7 @@ export default function ClipEditorPage() {
         <Timeline duration={duration} time={time} onSeek={seek} media={media} offset={offset}
           words={words} activeWord={activeWord} cuts={edits?.cuts ?? []} splits={edits?.splits ?? []}
           onSplit={() => apply((p) => ({ ...p, splits: [...p.splits, snapToPause(time, words)].sort((a, b) => a - b) }))}
-          onSegment={(segment) => apply((p) => ({ ...p, cuts: segment.cut ? removeCut(p.cuts, segment) : addCut(p.cuts, segment) }))}
+          onSegment={(segment) => apply((p) => (segment.cut ? { ...p, cuts: removeCut(p.cuts, segment) } : withCut(p, segment)))}
           texts={edits?.texts ?? []} selectedText={selectedText} onSelectText={setSelectedText}
           onTextTime={(textId, startSec, endSec, key) => apply((p) => ({ ...p, texts: p.texts.map((b) => (b.id === textId ? { ...b, startSec, endSec } : b)) }), key)}
           stickers={(captions?.stickers ?? []).map((st) => clipTimeOf(st.atSec, captions?.keptParts ?? null, captions?.blendSec ?? 0))}

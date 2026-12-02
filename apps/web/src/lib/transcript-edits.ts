@@ -38,16 +38,25 @@ export function cutRangeFor(words: readonly FlatWord[], from: number, to: number
   return { startSec: round(Math.max(0, startSec)), endSec: round(Math.min(durationSec, Math.max(endSec, startSec + 0.05))) };
 }
 
-/** Cuts with `range` added, merged where they touch or overlap, in order. */
+/**
+ * Cuts with `range` added, merged where they touch or overlap, in order. Only the start and end are kept,
+ * so a timeline segment (which also carries `cut`) never leaks extra fields into the strict API schema.
+ */
 export function addCut(cuts: readonly TimeRange[], range: TimeRange): TimeRange[] {
   const all = [...cuts, range].sort((a, b) => a.startSec - b.startSec);
   const merged: TimeRange[] = [];
   for (const cut of all) {
     const last = merged.at(-1);
     if (last && cut.startSec <= last.endSec + 0.001) last.endSec = Math.max(last.endSec, cut.endSec);
-    else merged.push({ ...cut });
+    else merged.push({ startSec: cut.startSec, endSec: cut.endSec });
   }
   return merged;
+}
+
+/** Seconds of a clip `durationSec` long that are left once `cuts` are taken out. */
+export function keptSeconds(cuts: readonly TimeRange[], durationSec: number): number {
+  const removed = cuts.reduce((sum, cut) => sum + Math.max(0, Math.min(cut.endSec, durationSec) - Math.max(cut.startSec, 0)), 0);
+  return Math.max(0, durationSec - removed);
 }
 
 /** Cuts with `range` taken back out (the words in it restored); slivers under 0.05 s are dropped. */
