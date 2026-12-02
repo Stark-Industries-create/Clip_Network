@@ -24,6 +24,7 @@ import { validatePostForPlatform } from '../../integrations/publishing.js';
 import { buildSourceBundlePrefix, createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import type { AnalysisOutcome, AnalysisRequest } from './recording-analysis.js';
 import { dropNearDuplicates, extendForContext, usableModelTitle, withFlow } from './clip-context.js';
+import { momentTitle, speechTitle } from './clip-titles.js';
 import { autoPublishAllowed, publishClipPost, rankPostsForPublishing } from '../distribution/publish-clip.js';
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { withoutMadeOverlaps } from './first-pass.js';
@@ -429,32 +430,7 @@ function stableClipId(sourceId: string, startSec: number, endSec: number) {
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join('-');
 }
 
-const LEADING_FILLER = /^(?:(?:so|and|but|um+|uh+|like|okay|ok|well|yeah|you know|i mean|right|anyway)[,.!]?\s+)+/i;
-
-/**
- * A title for one clip, from what is said in it: the punchiest complete sentence (questions and
- * exclamations first, then sentences of a readable length), without leading filler, capped at 70
- * characters on a word boundary. Falls back to the recording's title when the clip has no usable speech.
- */
-export function clipTitle(transcript: string, sourceTitle: string) {
-  const sentences = transcript
-    // Caption tracks mark speaker changes with ">>" and sounds with [brackets]; neither belongs in a title.
-    .replace(/>>+/g, ' ').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim()
-    .split(/(?<=[.!?])\s+/)
-    .map((sentence) => sentence.replace(/^[^\p{L}\p{N}]+/u, '').replace(LEADING_FILLER, '').replace(/^[^\p{L}\p{N}]+/u, '').trim())
-    .filter((sentence) => sentence.replace(/[^\p{L}\p{N}]/gu, '').length >= 12);
-  if (!sentences.length) return sourceTitle.slice(0, 100);
-  // Prefer a full, specific line; a question or exclamation only wins when it says something.
-  const score = (sentence: string, index: number) => (/[!?]$/.test(sentence) && sentence.length >= 25 ? 2 : 0)
-    + (sentence.length >= 30 && sentence.length <= 80 ? 2 : sentence.length >= 20 ? 1 : 0)
-    + (/\d/.test(sentence) ? 1 : 0)
-    - index * 0.1;
-  const best = sentences.map((sentence, index) => ({ sentence, value: score(sentence, index) }))
-    .sort((a, b) => b.value - a.value)[0]!.sentence;
-  let title = best.charAt(0).toUpperCase() + best.slice(1);
-  if (title.length > 70) title = `${title.slice(0, 70).replace(/\s+\S*$/, '').replace(/[,;:\s]+$/, '')}…`;
-  return title.replace(/\.$/, '');
-}
+export { clipTitle } from './clip-titles.js';
 
 /** A user-facing reason for a failed analysis, from the underlying tool's error. */
 export function describeAnalysisError(error: unknown) {
@@ -778,8 +754,11 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           const sfxCues = creator.enableSfx && beat !== undefined
             ? [{ preset: 'POP', atSec: beat - highlight.startSec, gainDb: -22 }] : [];
           // Each clip is titled from what is said in it; two clips with the same line get a part number.
-          // The model's short title when it wrote a usable one, else the best sentence said in the clip.
-          const baseTitle = usableModelTitle(highlight.title) ?? clipTitle(highlight.transcript, source.title);
+          // The model's short title when it wrote a usable one, else the best sentence said in the clip, else
+          // (no usable speech, e.g. gameplay) the recording's title and the moment's position. The render
+          // replaces that stand-in once it has transcribed the clip (retitleFromSpeech).
+          const baseTitle = usableModelTitle(highlight.title) ?? speechTitle(highlight.transcript)
+            ?? momentTitle(source.title, highlight.startSec);
           const seen = (usedTitles.get(baseTitle) ?? 0) + 1;
           usedTitles.set(baseTitle, seen);
           const title = seen > 1 ? `${baseTitle} (part ${seen})` : baseTitle;
