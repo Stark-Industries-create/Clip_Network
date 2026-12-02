@@ -1,0 +1,84 @@
+# A standalone media worker for another host (scale-out node): recording analysis and renders only, against
+# the main server's Postgres and the same Cloudflare R2 bucket. Nothing else runs here: no database, API or web.
+#
+#   cp deploy/env.worker.example .env.worker   # fill in the database, R2 and key values
+#   docker compose -f docker-compose.worker.yml --env-file .env.worker up -d --build
+#
+# Any number of these can run at once (on one host: add `--scale worker=N`): every task claims its row
+# atomically, workspaces take turns through the database, and plan job limits count across every worker.
+# Upkeep (discovery, notifications, retention) stays on the main server's single `worker` service.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  worker:
+    image: ${WORKER_IMAGE:-clip-network-worker:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      target: inference
+      args:
+        PRISMA_SCHEMA: prisma/schema.postgresql.prisma
+    restart: unless-stopped
+    logging: *default-logging
+    command: ["node", "apps/api/dist/worker.js"]
+    stop_grace_period: 10m
+    # Size to the host; never more CPUs than it has, or the container will not start.
+    mem_limit: ${WORKER_MEM_LIMIT:-10g}
+    cpus: ${WORKER_CPUS:-3.0}
+    shm_size: ${WORKER_SHM_SIZE:-4gb}
+    pids_limit: 1024
+    healthcheck:
+      test: ["CMD", "node", "-e", "const fs=require('node:fs'); const p=require('node:path').join(require('node:os').tmpdir(),'clip-network-worker-heartbeat'); const m=fs.statSync(p).mtimeMs; if(Date.now()-m>600000) process.exit(1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10m
+      retries: 3
+    environment:
+      NODE_ENV: production
+      # Work files in RAM (shm_size above), counted inside mem_limit.
+      TMPDIR: /dev/shm
+      WORKER_QUEUES: analysis,render
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      # The main server's Postgres, reachable from this host (TLS and a firewall rule for this host's address).
+      # It may go through PgBouncer; WORK_NOTIFY_URL must then be a direct connection (LISTEN needs a session).
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required (the main server's Postgres)}
+      WORK_NOTIFY_URL: ${WORK_NOTIFY_URL:?WORK_NOTIFY_URL is required (a direct Postgres connection, not through PgBouncer)}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:?PUBLIC_APP_URL is required}
+      # The same key as the main server: workers read encrypted workspace settings.
+      ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:?ENCRYPTION_MASTER_KEY is required}
+      S3_ENDPOINT: ${S3_ENDPOINT:?S3_ENDPOINT is required (the R2 S3 API endpoint)}
+      S3_BUCKET: ${S3_BUCKET:?S3_BUCKET is required}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID is required}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY is required}
+      SOURCE_AUTOMATION_ENABLED: "true"
+      # Free plans transcribe with local whisper; paid plans with the hosted API when it is set.
+      RECORDING_WHISPER_MODEL: ${RECORDING_WHISPER_MODEL:-/opt/clip-models/base.bin}
+      TRANSCRIPTION_API_URL: ${TRANSCRIPTION_API_URL:-}
+      TRANSCRIPTION_API_KEY: ${TRANSCRIPTION_API_KEY:-}
+      TRANSCRIPTION_MODEL: ${TRANSCRIPTION_MODEL:-whisper-large-v3-turbo}
+      HIGHLIGHT_LLM_URL: ${HIGHLIGHT_LLM_URL:-}
+      HIGHLIGHT_LLM_API_KEY: ${HIGHLIGHT_LLM_API_KEY:-}
+      HIGHLIGHT_LLM_MODEL: ${HIGHLIGHT_LLM_MODEL:-}
+      LOGO_VISION_URL: ${LOGO_VISION_URL:-}
+      LOGO_VISION_API_KEY: ${LOGO_VISION_API_KEY:-}
+      LOGO_VISION_MODEL: ${LOGO_VISION_MODEL:-}
+      PEXELS_API_KEY: ${PEXELS_API_KEY:-}
+      WHISPER_SCAN_THREADS: ${WHISPER_SCAN_THREADS:-}
+      WHISPER_THREADS_PER_PROCESS: ${WHISPER_THREADS_PER_PROCESS:-2}
+      ANALYSIS_TRANSCRIBE_SHARE: ${ANALYSIS_TRANSCRIBE_SHARE:-1}
+      WORKER_TURN_MS: ${WORKER_TURN_MS:-}
+      WORKER_SCAN_BATCH: ${WORKER_SCAN_BATCH:-}
+      AUDIO_DOWNLOAD_CONNECTIONS: ${AUDIO_DOWNLOAD_CONNECTIONS:-}
+      CLIP_VIDEO_ENCODER: ${CLIP_VIDEO_ENCODER:-}
+      CLIP_X264_PRESET: ${CLIP_X264_PRESET:-}
+      CLIP_FFMPEG_THREADS: ${CLIP_FFMPEG_THREADS:-}
+      DISCOVERY_CONCURRENCY: ${DISCOVERY_CONCURRENCY:-4}
+      ERROR_MONITOR_DSN: ${ERROR_MONITOR_DSN:-}
+      APP_RELEASE: ${APP_RELEASE:-}

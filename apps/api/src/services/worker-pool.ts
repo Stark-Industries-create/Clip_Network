@@ -3,6 +3,7 @@ import { readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { planKindCaps, planPriorityBoost, type CappedWorkKind } from '@clip-network/shared';
 import { effectivePlan } from '../billing-period.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import { claimDueMetricPost, dueMetricPosts, dueMetricsWhere, refreshPostMetrics } from '../engines/distribution/post-metrics.js';
@@ -53,15 +54,15 @@ interface PoolDeps {
   helper?: (() => Promise<number>) | undefined;
 }
 
-/** Work items this process is running, per workspace (subject IDs: recordings, clips or posts). */
-const inFlight = new Map<string, Set<string>>();
+/** Work items this process is running, per workspace: subject ID (recording, clip, version or post) to its kind. */
+const inFlight = new Map<string, Map<string, TaskKind>>();
 const claimedSubjects = new Set<string>();
 
 /** Reserve a task in this process. Synchronous, so two slots can never both pass the same check. */
-function reserve(workspaceId: string, subjectId: string) {
+function reserve(workspaceId: string, subjectId: string, kind: TaskKind) {
   claimedSubjects.add(subjectId);
-  const mine = inFlight.get(workspaceId) ?? new Set<string>();
-  mine.add(subjectId);
+  const mine = inFlight.get(workspaceId) ?? new Map<string, TaskKind>();
+  mine.set(subjectId, kind);
   inFlight.set(workspaceId, mine);
 }
 
@@ -130,7 +131,10 @@ export async function workspacesWithWork(prisma: PrismaClient, queues: ReadonlyS
   });
 }
 
-/** IDs of jobs each workspace runs right now according to the database (analysis and render leases), across every process. */
+/**
+ * Jobs each workspace runs right now according to the database (analysis and render leases), across every
+ * process: job ID to its kind.
+ */
 async function runningJobIdsFor(prisma: PrismaClient, workspaceIds: readonly string[]) {
   const now = new Date();
   const fresh = new Date(now.getTime() - RENDER_LEASE_MS);
@@ -141,8 +145,9 @@ async function runningJobIdsFor(prisma: PrismaClient, workspaceIds: readonly str
     prisma.clipJob.findMany({ where: { workspaceId, executionStatus: 'RUNNING', updatedAt: { gt: fresh } }, select }),
     prisma.clipVersion.findMany({ where: { workspaceId, renderStatus: 'RUNNING', updatedAt: { gt: fresh } }, select }),
   ]);
-  const byWorkspace = new Map<string, Set<string>>(workspaceIds.map((id) => [id, new Set<string>()]));
-  for (const row of [...analyses, ...renders, ...versionRenders]) byWorkspace.get(row.workspaceId)?.add(row.id);
+  const byWorkspace = new Map<string, Map<string, TaskKind>>(workspaceIds.map((id) => [id, new Map<string, TaskKind>()]));
+  for (const row of analyses) byWorkspace.get(row.workspaceId)?.set(row.id, 'ANALYZE');
+  for (const row of [...renders, ...versionRenders]) byWorkspace.get(row.workspaceId)?.set(row.id, 'RENDER');
   return byWorkspace;
 }
 
@@ -181,16 +186,49 @@ export async function takeTurn(prisma: PrismaClient, workspaceId: string, now = 
   return taken.count > 0;
 }
 
-/** Database jobs plus this process's reserved tasks; a job in both is counted once. */
-function countRunning(dbIds: ReadonlySet<string>, workspaceId: string) {
-  const running = new Set(dbIds);
-  for (const id of inFlight.get(workspaceId) ?? []) running.add(id);
-  return running.size;
+export interface RunningCounts { total: number; ANALYZE: number; RENDER: number }
+
+/** Database jobs plus this process's reserved tasks, in total and per capped kind; a job in both is counted once. */
+function countRunning(dbJobs: ReadonlyMap<string, TaskKind>, workspaceId: string): RunningCounts {
+  const running = new Map(dbJobs);
+  for (const [id, kind] of inFlight.get(workspaceId) ?? []) running.set(id, kind);
+  const counts: RunningCounts = { total: running.size, ANALYZE: 0, RENDER: 0 };
+  for (const kind of running.values()) if (kind === 'ANALYZE' || kind === 'RENDER') counts[kind]++;
+  return counts;
 }
 
 /**
- * Pick the next task with fair scheduling: workspaces take turns (least recently served first), each
- * runs at most its plan's `workerConcurrency` jobs at once, and inside a workspace publishing comes
+ * Whether a workspace may start another job of `kind`: under its plan's total `workerConcurrency` and, for
+ * analysis and renders, under that kind's cap (planKindCaps). Publish and metrics tasks count toward the total only.
+ */
+export function hasRoomFor(kind: TaskKind, running: RunningCounts, plan: { workerConcurrency: number }) {
+  if (running.total >= plan.workerConcurrency) return false;
+  const caps = planKindCaps(plan);
+  return kind === 'ANALYZE' || kind === 'RENDER' ? running[kind as CappedWorkKind] < caps[kind as CappedWorkKind] : true;
+}
+
+/**
+ * How much earlier than its `lastServedAt` a workspace's turn counts when workspaces on one scan page compete
+ * (`PLAN_TURN_HEADSTART_MS` × the plan's PLAN_PRIORITY_BOOST): Enterprise 18 s, Pro 9 s, Starter 3 s, Free none.
+ * Bounded, so a Free workspace that has waited longer than that still goes first.
+ */
+export const PLAN_TURN_HEADSTART_MS = 60_000;
+
+/** A page of workspaces in turn order: never served first, then by `lastServedAt` less the plan's headstart. */
+export function orderByPlanTurn<T extends { id: string; planTier: string; lastServedAt: Date | null }>(workspaces: readonly T[]): T[] {
+  const turnAt = (w: T) => w.lastServedAt === null ? Number.NEGATIVE_INFINITY : w.lastServedAt.getTime() - planPriorityBoost(w.planTier) * PLAN_TURN_HEADSTART_MS;
+  return [...workspaces].sort((a, b) => {
+    const diff = turnAt(a) - turnAt(b);
+    if (diff !== 0 && !Number.isNaN(diff)) return diff;
+    // Both never served: paid plans first, then the database order (id).
+    return planPriorityBoost(b.planTier) - planPriorityBoost(a.planTier) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  });
+}
+
+/**
+ * Pick the next task with fair scheduling: workspaces take turns (least recently served first, paid plans with
+ * a small headstart: orderByPlanTurn), each runs at most its plan's `workerConcurrency` jobs at once, of
+ * which at most one analysis and the plan's render cap (planKindCaps), and inside a workspace publishing comes
  * before rendering, which comes before starting a new analysis.
  *
  * The returned task is already reserved in this process (call `releaseTask` when it ends): the plan cap
@@ -218,7 +256,7 @@ export async function nextTask({ prisma, storage, analyzer, queues = new Set(WOR
       distinct: ['workspaceId'], select: { workspaceId: true } }) : Promise.resolve([] as { workspaceId: string }[]),
   ]);
   const hasScheduled = new Set(scheduledRows.map((row) => row.workspaceId));
-  for (const workspace of workspaces) {
+  for (const workspace of orderByPlanTurn(workspaces)) {
     // Past due beyond the grace period runs at Free concurrency (see billing-period.ts).
     const { plan } = await effectivePlan(prisma, workspace);
     // A time a person picked comes first, whatever Autopilot is set to. Posting is short network work, so
@@ -227,11 +265,12 @@ export async function nextTask({ prisma, storage, analyzer, queues = new Set(WOR
     const due = takes('PUBLISH') && hasScheduled.has(workspace.id)
       ? (await dueScheduledPosts(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id)) : undefined;
     if (due) {
-      reserve(workspace.id, due.id);
+      reserve(workspace.id, due.id, 'PUBLISH');
       await prisma.workspace.updateMany({ where: { id: workspace.id }, data: { lastServedAt: new Date() } });
       return { workspaceId: workspace.id, kind: 'PUBLISH', subjectId: due.id, run: () => publishClipPost(prisma, due.id, workspace.id, false, true) };
     }
-    if (countRunning(runningByWorkspace.get(workspace.id) ?? new Set(), workspace.id) >= plan.workerConcurrency) continue;
+    const running = countRunning(runningByWorkspace.get(workspace.id) ?? new Map(), workspace.id);
+    if (running.total >= plan.workerConcurrency) continue;
     const pick = async (): Promise<Omit<PoolTask, 'workspaceId'> | null> => {
       if (takes('PUBLISH') && await autoPublishAllowed(prisma, workspace.id)) {
         // Autopilot approves clips whose review window has passed, so they post without waiting for the next tick.
@@ -239,13 +278,13 @@ export async function nextTask({ prisma, storage, analyzer, queues = new Set(WOR
         const post = (await readyPosts(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
         if (post) return { kind: 'PUBLISH', subjectId: post.id, run: () => publishClipPost(prisma, post.id, workspace.id) };
       }
-      if (takes('RENDER')) {
+      if (takes('RENDER') && hasRoomFor('RENDER', running, plan)) {
         const clip = (await readyClips(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
         if (clip) return { kind: 'RENDER', subjectId: clip.id, run: () => renderStoredClip(prisma, clip, storage) };
         const version = (await readyVersions(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
         if (version) return { kind: 'RENDER', subjectId: version.id, run: () => renderClipVersion(prisma, version.id, storage) };
       }
-      if (takes('ANALYZE')) {
+      if (takes('ANALYZE') && hasRoomFor('ANALYZE', running, plan)) {
         const source = (await readySources(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
         if (source) return { kind: 'ANALYZE', subjectId: source.id, run: () => analyzeSource(prisma, source.id, storage, analyzer) };
       }
@@ -267,8 +306,8 @@ export async function nextTask({ prisma, storage, analyzer, queues = new Set(WOR
     // reserve with no await in between. The task's own claim follows within the turn.
     if (!await takeTurn(prisma, workspace.id)) continue;
     const dbRunning = await runningJobIds(prisma, workspace.id);
-    if (claimedSubjects.has(task.subjectId) || countRunning(dbRunning, workspace.id) >= plan.workerConcurrency) continue;
-    reserve(workspace.id, task.subjectId);
+    if (claimedSubjects.has(task.subjectId) || !hasRoomFor(task.kind, countRunning(dbRunning, workspace.id), plan)) continue;
+    reserve(workspace.id, task.subjectId, task.kind);
     return { ...task, workspaceId: workspace.id };
   }
   return null;

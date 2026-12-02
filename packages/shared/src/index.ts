@@ -274,6 +274,29 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
   },
 };
 
+/**
+ * Added to a clip's Total Value to give its render and post queue priority (`ClipJob.priority`), and used to
+ * give paying workspaces an earlier turn when workspaces compete for a worker. Bounded, so Free work still runs:
+ * the render starvation guard and least-recently-served turns cap how long any workspace waits.
+ */
+export const PLAN_PRIORITY_BOOST: Readonly<Record<PlanTier, number>> = { FREE: 0, STARTER: 0.05, PRO: 0.15, ENTERPRISE: 0.3 };
+
+/** The queue-priority boost of a plan tier (unknown tiers get Free's). */
+export function planPriorityBoost(tier: string | null | undefined) {
+  return PLAN_PRIORITY_BOOST[(tier ?? 'FREE') as PlanTier] ?? 0;
+}
+
+/** Work kinds a per-workspace cap applies to on top of the plan's total `workerConcurrency`. */
+export type CappedWorkKind = 'ANALYZE' | 'RENDER';
+
+/**
+ * Jobs of each kind one workspace may run at once, across every worker: one recording analysis at a time (the
+ * expensive step; a second would only crowd other workspaces), and as many renders as the plan's concurrency.
+ */
+export function planKindCaps(plan: Pick<SaasPlanDefinition, 'workerConcurrency'>): Readonly<Record<CappedWorkKind, number>> {
+  return { ANALYZE: 1, RENDER: Math.max(1, plan.workerConcurrency) };
+}
+
 export const RegisterRequestSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email().max(180),
