@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { Archive, ArchiveRestore, RotateCcw } from 'lucide-react';
+import { Archive, ArchiveRestore, Loader2, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
@@ -95,6 +95,7 @@ export default function ClipReviewStudioPage() {
   const versionPending = versions.some((v) => v.version > 1 && (v.renderStatus === 'QUEUED' || v.renderStatus === 'RUNNING'));
   const processing = clip?.executionStatus === 'QUEUED' || clip?.executionStatus === 'RUNNING' || versionPending;
   usePolling(load, 3000, processing);
+  const notMadeYet = clip?.executionStatus === 'PENDING' || clip?.executionStatus === 'QUEUED' || clip?.executionStatus === 'RUNNING';
 
   async function afterDecision(decision: Decision) {
     await load();
@@ -248,6 +249,17 @@ export default function ClipReviewStudioPage() {
                 )}
               </video>
             )}
+            {/* Not made yet: say so where the video will be, instead of leaving the space empty. */}
+            {notMadeYet && !mediaInfo?.signedUrl && (clip.automationSourceKey || mediaInfo?.storageMode !== 'S3_LIVE') && (
+              <div role="status" className="flex items-center gap-3 rounded-lg border border-border bg-card p-5 text-sm">
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" aria-hidden />
+                <span>
+                  {clip.executionStatus === 'RUNNING'
+                    ? 'This clip is being made. The video appears here when it is ready.'
+                    : 'This clip is waiting its turn to be made. The video appears here when it is ready.'}
+                </span>
+              </div>
+            )}
             {!clip.automationSourceKey && mediaInfo?.storageMode === 'S3_LIVE' && !mediaInfo.signedUrl && (
               <div className="space-y-3 rounded-lg border border-border bg-card p-4">
                 <label className="block text-sm" htmlFor="source-mp4">Original video (MP4, up to 250 MB)</label>
@@ -263,7 +275,7 @@ export default function ClipReviewStudioPage() {
               <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
                 <a className="truncate text-primary underline" href={clip.sourceUrl} target="_blank" rel="noreferrer">Source video</a>
                 <span>{clip.durationSec.toFixed(1)}s • {clip.editingStyle ? `${clip.editingStyle.name} style` : `${humanize(clip.captionStyle)} captions`}</span>
-                <span>Approval: {humanize(clip.approvalStatus)}</span>
+                <span>Approval: {notMadeYet ? 'once the clip is made' : humanize(clip.approvalStatus)}</span>
                 <span>Version {clip.currentVersion ?? 1}</span>
               </div>
             </div>
