@@ -17,7 +17,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "jassub": "2.5.37",
-    "lucide-react": "^0.468.0",
+    "lucide-react": "^1.84.0",
     "next": "^15.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
