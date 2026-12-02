@@ -39,6 +39,28 @@ export function utcDayStart(at: Date) {
 }
 
 /**
+ * Posts of the creator's clips that may still go out today under every campaign's daily limit (the smallest
+ * remaining allowance), or null when no running campaign limits posts per day.
+ */
+export async function remainingDailySlots(db: Db, workspaceId: string, creatorId: string, now = new Date()): Promise<number | null> {
+  const dayStart = utcDayStart(now);
+  let remaining: number | null = null;
+  for (const campaign of await activeCampaigns(db, workspaceId, creatorId, now)) {
+    if (!campaign.maxPostsPerDay) continue;
+    const posted = await db.publishPost.count({
+      where: {
+        workspaceId, status: { in: COUNTED },
+        clipJob: { creatorId: { in: campaign.creators.map((c) => c.creatorId) } },
+        OR: [{ publishedAt: { gte: dayStart } }, { publishedAt: null, updatedAt: { gte: dayStart } }],
+      },
+    });
+    const left = Math.max(0, campaign.maxPostsPerDay - posted);
+    remaining = remaining === null ? left : Math.min(remaining, left);
+  }
+  return remaining;
+}
+
+/**
  * Whether one more post of the creator's clips may go out today under every campaign's daily limit. When
  * not, says which campaign and when the next day starts, so the post can wait until then.
  */

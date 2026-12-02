@@ -14,6 +14,7 @@ import { resumePlanHolds } from './engines/distribution/pipeline.js';
 import { JOB_KINDS, JOB_STATES, listJobs, runJobAction, type JobKind, type JobState } from './services/admin-jobs.js';
 import { queueMetrics } from './services/queue-metrics.js';
 import { summarizeAnalysisCosts } from './engines/discovery/cascade.js';
+import { evaluatePolicies } from './services/policy-eval.js';
 
 const ESTIMATED_COGS_PER_CLIP_USD = 0.013;
 
@@ -365,6 +366,19 @@ export function registerSuperAdminControlCenterRoutes(
     });
     const summary = summarizeAnalysisCosts(rows.map((r) => r.analysisCostJson));
     return { success: true, data: { since: since.toISOString(), ...summary } };
+  });
+
+  // Offline policy evaluation: the live ranking against no-exploration and rules-only, on logged decisions
+  // and their measured outcomes (?stage=CHOOSE|PUBLISH, ?days=90, optional ?workspaceId=).
+  app.get('/api/v1/admin/policy-eval', async (request, reply) => {
+    const ctx = await requireSuperAdmin(prisma, request, reply);
+    if (!ctx) return;
+    const query = request.query as { stage?: string; days?: string; workspaceId?: string };
+    const stage = query.stage === 'PUBLISH' ? 'PUBLISH' : 'CHOOSE';
+    const days = Math.min(365, Math.max(1, Number(query.days) || 90));
+    const since = new Date(Date.now() - days * 86_400_000);
+    const data = await evaluatePolicies(prisma, { stage, since, ...(query.workspaceId ? { workspaceId: query.workspaceId } : {}) });
+    return { success: true, data: { stage, since: since.toISOString(), ...data } };
   });
 
   // Learned ranking weights in shadow mode: how each scope's fit compares with the rules on held-out outcomes.

@@ -24,7 +24,7 @@ import { validatePostForPlatform } from '../../integrations/publishing.js';
 import { buildSourceBundlePrefix, createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import type { AnalysisOutcome, AnalysisRequest } from './recording-analysis.js';
 import { dropNearDuplicates, extendForContext, usableModelTitle, withFlow } from './clip-context.js';
-import { autoPublishAllowed, publishClipPost } from '../distribution/publish-clip.js';
+import { autoPublishAllowed, publishClipPost, rankPostsForPublishing } from '../distribution/publish-clip.js';
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { withoutMadeOverlaps } from './first-pass.js';
 import { MAX_RENDER_ATTEMPTS, MAX_SOURCE_BYTES, RENDER_LEASE_MS, renderStoredClip } from './render-clip.js';
@@ -1170,9 +1170,10 @@ export async function readyClips(prisma: PrismaClient, workspaceId: string, take
  * Rendered automatic clips whose destinations accept automatic posting: highest Total Value first, so
  * when a campaign's daily post limit cannot fit them all the best clips take the slots; then oldest first.
  */
-export async function readyPosts(prisma: PrismaClient, workspaceId: string, take = 10) {
+export async function readyPosts(prisma: PrismaClient, workspaceId: string, take = 10, now = new Date(), random: () => number = Math.random) {
   if (!await autoPublishAllowed(prisma, workspaceId)) return [];
-  return prisma.publishPost.findMany({
+  // A wider pool than `take`, so posts competing for a campaign's daily slots are decided together.
+  const candidates = await prisma.publishPost.findMany({
     where: {
       workspaceId, status: 'AWAITING_APPROVAL', socialAccount: { autoPublishApproved: true },
       clipJob: {
@@ -1181,9 +1182,14 @@ export async function readyPosts(prisma: PrismaClient, workspaceId: string, take
         approvalStatus: 'APPROVED', creator: { autoMonitorEnabled: true },
       },
     },
-    orderBy: [{ clipJob: { priority: { sort: 'desc', nulls: 'last' } } }, { createdAt: 'asc' }], take,
-    select: { id: true },
+    orderBy: [{ clipJob: { priority: { sort: 'desc', nulls: 'last' } } }, { createdAt: 'asc' }], take: take * 3,
+    select: {
+      id: true, platform: true,
+      clipJob: { select: { id: true, creatorId: true, priority: true, complianceScore: true, highlight: { select: { totalScore: true } } } },
+    },
   });
+  const ordered = await rankPostsForPublishing(prisma, workspaceId, candidates, now, random);
+  return ordered.slice(0, take).map((id) => ({ id }));
 }
 
 /**

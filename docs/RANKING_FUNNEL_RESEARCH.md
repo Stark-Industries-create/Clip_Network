@@ -366,10 +366,11 @@ Each phase ships on its own and changes no ranking behaviour until a measured ga
 >   - `ClipJob.priority` holds the Total Value.
 >   - `readyClips` renders highest first, except that clips waiting over 30 minutes go first, oldest first.
 >   - `readyPosts` posts highest first, so the best clips take a campaign's daily slots.
-> - **Not built:**
->   - The review queue is not re-sorted by the API. `priority` is returned with each clip for the app to sort by.
->   - Exploration at the PUBLISH stage is not built; publish order is deterministic by value.
->   - The IPS / doubly robust evaluation is left for when `RankDecision` has about 4 weeks of data.
+> - **Completed afterwards:**
+>   - The review list (`GET /api/v1/clips`) is ordered by Total Value, newest first among equals, unvalued last.
+>   - When a creator's ready posts compete for a campaign's `maxPostsPerDay`, Thompson sampling decides which take today's slots (`rankPostsForPublishing`). Clips under the compliance floor (70) or without a value are never sampled. Each winner is logged as a `PUBLISH` RankDecision (`publish-ts-v1`) with its Monte Carlo propensity, once a day.
+>   - Offline evaluation (`services/policy-eval.ts`, `GET /api/v1/admin/policy-eval`) compares the live policy with no-exploration and rules-only on logged decisions and their measured outcomes: IPS, SNIPS and doubly robust estimates, plus effective sample size.
+> - **Limitation:** only candidates that became clips are logged. So rules-only can only re-rank what was chosen, and its estimate reports a `coverage`.
 
 - **Formula** (pure, `packages/shared/src/total-value.ts`):
 

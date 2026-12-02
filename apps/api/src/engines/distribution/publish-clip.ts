@@ -1,6 +1,7 @@
 import { campaignHashtagsForClip } from '../campaign/service.js';
 import type { Prisma, PrismaClient } from '@prisma/client';
-import { allowedPlatforms, dailyLimitReached } from './campaign-limits.js';
+import { allowedPlatforms, dailyLimitReached, remainingDailySlots, utcDayStart } from './campaign-limits.js';
+import { EXPLORATION_LEVELS, EXPLORATION_SD, thompsonOrder, type ExplorationLevel } from '@clip-network/shared';
 import { dispatchSocialPublish, listPostizPostStates, validatePostForPlatform } from '../../integrations/publishing.js';
 import { createPresignedS3Url, getS3StorageConfig, publicMediaUrl } from '../../integrations/storage.js';
 
@@ -481,4 +482,79 @@ export async function changePlatformSchedule(prisma: PrismaClient, postId: strin
       ? 'Removed from Facebook before it went live.'
       : 'Uploaded, but kept private on YouTube: it will not go live.' } });
   return null;
+}
+
+/** Logged with every publishing decision; bump it when the way posts compete for daily slots changes. */
+export const PUBLISH_POLICY_VERSION = 'publish-ts-v1';
+/** Clips scoring below this on compliance never win a slot through exploration (they post after the rest). */
+const EXPLORATION_COMPLIANCE_FLOOR = 70;
+
+export interface PublishCandidate {
+  id: string;
+  platform: string;
+  clipJob: { id: string; creatorId: string; priority: number | null; complianceScore: number; highlight: { totalScore: number } | null };
+}
+
+/**
+ * Order ready posts for publishing (docs/RANKING_FUNNEL_RESEARCH.md, Phase 3). Without a daily limit, or when
+ * every post of a creator fits today's remaining slots, the order is by predicted engagement. When posts
+ * compete for a campaign's `maxPostsPerDay`, the workspace's `explorationLevel` Thompson-samples which ones
+ * take today's slots (only the upper half by value is sampled; clips under the compliance floor never are),
+ * and each post given a slot is logged as a PUBLISH RankDecision with its Monte Carlo propensity. Posts left
+ * out are deferred to the next day by publishClipPost as before.
+ */
+export async function rankPostsForPublishing(prisma: PrismaClient, workspaceId: string, posts: readonly PublishCandidate[],
+  now = new Date(), random: () => number = Math.random): Promise<string[]> {
+  if (posts.length < 2) return posts.map((p) => p.id);
+  const clipIds = [...new Set(posts.map((p) => p.clipJob.id))];
+  const [workspace, decisions] = await Promise.all([
+    prisma.workspace.findUnique({ where: { id: workspaceId }, select: { explorationLevel: true } }),
+    prisma.rankDecision.findMany({ where: { clipId: { in: clipIds }, stage: 'CHOOSE' }, orderBy: { createdAt: 'desc' }, select: { clipId: true, featuresJson: true } }),
+  ]);
+  const level = (EXPLORATION_LEVELS as readonly string[]).includes(workspace?.explorationLevel ?? '') ? workspace!.explorationLevel as ExplorationLevel : 'OFF';
+  // PredEngagement: the engagement the clip was chosen with, else its Total Value, else its rule score.
+  const chosenWith = new Map<string, number>();
+  for (const d of decisions) {
+    if (chosenWith.has(d.clipId)) continue;
+    try {
+      const engagement = (JSON.parse(d.featuresJson) as { totalValue?: { engagement?: unknown } }).totalValue?.engagement;
+      if (typeof engagement === 'number') chosenWith.set(d.clipId, engagement);
+    } catch { /* unreadable features: fall back below */ }
+  }
+  // Posts with no value at all (clips made by hand, or before Phase 3) go after the rest and are never sampled.
+  const knownValue = (p: PublishCandidate) => chosenWith.get(p.clipJob.id) ?? p.clipJob.priority ?? (p.clipJob.highlight ? p.clipJob.highlight.totalScore / 100 : null);
+  const valueOf = (p: PublishCandidate) => knownValue(p) ?? -1;
+
+  const byCreator = new Map<string, PublishCandidate[]>();
+  for (const p of posts) (byCreator.get(p.clipJob.creatorId) ?? byCreator.set(p.clipJob.creatorId, []).get(p.clipJob.creatorId)!).push(p);
+  const groups: { best: number; ids: string[] }[] = [];
+  const dayStart = utcDayStart(now);
+  for (const [creatorId, group] of byCreator) {
+    const eligible = group.filter((p) => p.clipJob.complianceScore >= EXPLORATION_COMPLIANCE_FLOOR && knownValue(p) !== null);
+    const floor = group.filter((p) => !eligible.includes(p)).sort((a, b) => valueOf(b) - valueOf(a));
+    const slots = await remainingDailySlots(prisma, workspaceId, creatorId, now);
+    const values = eligible.map(valueOf);
+    if (slots === null || group.length <= slots) {
+      const ordered = [...eligible].sort((a, b) => valueOf(b) - valueOf(a));
+      groups.push({ best: Math.max(...group.map(valueOf)), ids: [...ordered, ...floor].map((p) => p.id) });
+      continue;
+    }
+    const sampled = thompsonOrder(values, slots, EXPLORATION_SD[level], random);
+    const ordered = sampled.order.map((i) => eligible[i]!);
+    groups.push({ best: Math.max(...group.map(valueOf)), ids: [...ordered, ...floor].map((p) => p.id) });
+    // Log each post that got one of today's slots, once a day.
+    const logged = new Set((await prisma.rankDecision.findMany({
+      where: { workspaceId, stage: 'PUBLISH', createdAt: { gte: dayStart }, clipId: { in: eligible.map((p) => p.clipJob.id) } },
+      select: { featuresJson: true },
+    })).map((d) => { try { return (JSON.parse(d.featuresJson) as { postId?: string }).postId; } catch { return undefined; } }));
+    const winners = sampled.order.slice(0, slots).filter((i) => !logged.has(eligible[i]!.id));
+    if (winners.length) {
+      await prisma.rankDecision.createMany({ data: winners.map((i) => ({
+        workspaceId, clipId: eligible[i]!.clipJob.id, stage: 'PUBLISH', policyVersion: PUBLISH_POLICY_VERSION,
+        predictedValue: values[i]!, propensity: sampled.propensities[i]!, explored: sampled.explored[i]!,
+        featuresJson: JSON.stringify({ postId: eligible[i]!.id, platform: eligible[i]!.platform, slots, candidates: eligible.length, exploration: level, value: values[i] }),
+      })) });
+    }
+  }
+  return groups.sort((a, b) => b.best - a.best).flatMap((g) => g.ids);
 }

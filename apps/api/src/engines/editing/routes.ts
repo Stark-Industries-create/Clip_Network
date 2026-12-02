@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { ClipJob, PrismaClient } from '@prisma/client';
+import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   BulkClipActionRequestSchema,
   ClipDecisionRequestSchema,
@@ -72,6 +72,12 @@ type Deps = {
 class QuotaExhausted extends Error {}
 const quotaExhaustedMessage = 'The monthly clip limit is used up. Upgrade the plan to retry this clip.';
 const ARCHIVED_MESSAGE = 'This clip is archived. Bring it back from the archive first.';
+
+/**
+ * The clip list reviewers work from: highest Total Value first (ClipJob.priority, set when analysis chose
+ * the clip), newest first among equals, and clips without a value (made by hand, or before Phase 3) last.
+ */
+export const REVIEW_ORDER: Prisma.ClipJobOrderByWithRelationInput[] = [{ priority: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }];
 
 /** Fetches the channel's profile photo, waiting at most a few seconds so saving stays responsive. */
 async function withChannelPhoto<T extends { id: string; platform: string; channelUrl: string; avatarUrl: string | null }>(prisma: PrismaClient, creator: T): Promise<T> {
@@ -392,7 +398,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         // How the moment scored when it was picked, for ranking a recording's clips.
         highlight: { select: { totalScore: true, category: true, scoresJson: true, reason: true, reasonsJson: true, rankedBy: true } },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: REVIEW_ORDER,
     });
     return {
       success: true,
