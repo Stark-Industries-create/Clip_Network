@@ -1,0 +1,18 @@
+# Secret scan settings for CI (.github/workflows/ci.yml loads this file from the repository root).
+# Starts from gitleaks' default rules and allows only reviewed, made-up values, by location rather than
+# by commit fingerprint, so the allowance survives rebases and fresh histories.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Made-up keys in tests and placeholder keys in documentation examples"
+# Tests feed fake keys (Paddle-shaped, Stripe-shaped, encryption keys, webhook secrets) to the code
+# under test, for example to prove the error scrubber redacts them. Real keys never belong in tests.
+paths = [
+  '''^apps/api/src/__tests__/''',
+  '''^packages/[^/]+/src/__tests__/''',
+]
+# Placeholder API keys shown in curl examples in the app (docs and API key settings).
+regexes = [
+  '''cn_live_YOUR_[A-Z_]*KEY''',
+]
