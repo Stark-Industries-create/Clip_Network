@@ -1,5 +1,7 @@
-# Clip Network TLS edge. setup-vps.sh fills in the domain and installs this as /etc/caddy/Caddyfile.
-# Caddy obtains and renews the HTTPS certificate automatically.
+# Clip Network TLS edge. setup-vps.sh fills in the domains and installs this as /etc/caddy/Caddyfile.
+# Caddy obtains and renews the HTTPS certificates automatically. The section between the BEGIN site /
+# END site lines is kept only when the public site has its own domain (SITE_DOMAIN); the web app sends
+# each page to the right domain itself (apps/web/src/lib/hosts.ts).
 {
 	email __ACME_EMAIL__
 }
@@ -29,3 +31,22 @@ __APP_DOMAIN__ {
 		}
 	}
 }
+
+# BEGIN site
+# The public site: landing, pricing, docs and legal pages, plus the API for its waitlist form.
+__SITE_DOMAIN__ {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+
+	log {
+		output file /var/log/caddy/clip-network-site.log {
+			roll_size 50MiB
+			roll_keep 5
+		}
+	}
+}
+
+www.__SITE_DOMAIN__ {
+	redir https://__SITE_DOMAIN__{uri} permanent
+}
+# END site

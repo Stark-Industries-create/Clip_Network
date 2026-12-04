@@ -32,6 +32,7 @@ import {
 import { useAuth } from '@/components/providers/AuthProvider';
 import { humanize } from '@/lib/humanize';
 import { cn } from '@/lib/utils';
+import { siteHref } from '@/lib/hosts';
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
 
@@ -272,7 +273,7 @@ function AccountMenu({ expanded, onNavigate, onHint, active }: { expanded: boole
           <Link href="/settings/team" onClick={go} className={menuRow}>
             <UserPlus aria-hidden className="h-4 w-4" /> Invite teammates
           </Link>
-          <Link href="/docs" onClick={go} className={menuRow}>
+          <Link href={siteHref('/docs')} onClick={go} className={menuRow}>
             <BookOpen aria-hidden className="h-4 w-4" /> Documentation
           </Link>
           <button type="button" onClick={toggleTheme} className={menuRow}>

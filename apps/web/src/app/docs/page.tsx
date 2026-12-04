@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 import { API_BASE } from '@/lib/saas-types';
 import { ClosingBand, PageHero } from '@/components/layout/PublicSections';
+import { hrefFor } from '@/lib/hosts';
 
 export default function DocsPage() {
   return (
@@ -43,7 +44,7 @@ export default function DocsPage() {
             <ol className="list-decimal pl-5 space-y-1.5 text-muted-foreground">
               <li>
                 Create an account on the{' '}
-                <Link href="/register" className="text-primary hover:underline">sign-up page</Link> and
+                <Link href={hrefFor('/register')} className="text-primary hover:underline">sign-up page</Link> and
                 follow the setup steps.
               </li>
               <li>
@@ -101,7 +102,7 @@ export default function DocsPage() {
               Each plan includes a number of recording hours checked for clips each month and a longest
               recording it accepts. When you reach the limit, new recordings are not checked until your next billing
               period starts or you upgrade on the{' '}
-              <Link href="/pricing" className="text-primary hover:underline">pricing page</Link>.
+              <Link href={hrefFor('/pricing')} className="text-primary hover:underline">pricing page</Link>.
               Payments are handled by Paddle, our reseller and merchant of record, and your plan changes only after the payment is
               confirmed.
             </p>
@@ -114,8 +115,8 @@ export default function DocsPage() {
               in on that platform, so we never see that password, and the connection is stored encrypted
               and never shown in your browser. Team roles (Owner, Admin, Member and Viewer) control who
               can change settings and who can approve clips. See our{' '}
-              <Link href="/privacy" className="text-primary hover:underline">Privacy Policy</Link> and{' '}
-              <Link href="/terms" className="text-primary hover:underline">Terms of Service</Link> for
+              <Link href={hrefFor('/privacy')} className="text-primary hover:underline">Privacy Policy</Link> and{' '}
+              <Link href={hrefFor('/terms')} className="text-primary hover:underline">Terms of Service</Link> for
               details.
             </p>
           </section>
@@ -128,7 +129,7 @@ export default function DocsPage() {
             <p className="text-muted-foreground">
               You don&apos;t need this section to use Clip Network. It is for teams who want another app
               or tool to add clips to their workspace. Create a key on{' '}
-              <Link href="/settings/api-keys" className="text-primary hover:underline">Settings &gt; API keys</Link>{' '}
+              <Link href={hrefFor('/settings/api-keys')} className="text-primary hover:underline">Settings &gt; API keys</Link>{' '}
               and paste it into that app. If you are setting it up yourself, the example below shows how a
               clip is sent.
             </p>
@@ -167,7 +168,7 @@ export default function DocsPage() {
           </section>
         </article>
       </main>
-      <ClosingBand title={<>Ready to <span className="italic">clip?</span></>} secondary={{ href: '/pricing', label: 'See plans' }}>
+      <ClosingBand title={<>Ready to <span className="italic">clip?</span></>} secondary={{ href: hrefFor('/pricing'), label: 'See plans' }}>
         Free for 10 clips a month, no card needed.
       </ClosingBand>
       <PublicFooter />

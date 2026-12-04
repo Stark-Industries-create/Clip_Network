@@ -16,6 +16,7 @@ import { apiRequest, type SaasUser, type SaasWorkspace } from '@/lib/saas-types'
 import { checkoutHref, parsePlanParam, rememberPlan, takePendingPlan, type PaidPlan } from '@/lib/upgrade';
 import { PosterTitle } from '@/components/brand/Poster';
 import { useWaitlistMode, WaitlistForm } from '@/components/auth/WaitlistForm';
+import { hrefFor } from '@/lib/hosts';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -156,8 +157,8 @@ export default function RegisterPage() {
                   className="mt-0.5"
                 />
                 <span>
-                  I accept the <Link href="/terms" className="underline">Terms of Service</Link> and{' '}
-                  <Link href="/privacy" className="underline">Privacy Policy</Link>.
+                  I accept the <Link href={hrefFor('/terms')} className="underline">Terms of Service</Link> and{' '}
+                  <Link href={hrefFor('/privacy')} className="underline">Privacy Policy</Link>.
                 </span>
               </label>
 

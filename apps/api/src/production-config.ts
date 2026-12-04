@@ -22,6 +22,8 @@ export function assertProductionConfig(service: Service, env = process.env) {
     invalid.push('ENCRYPTION_MASTER_KEY');
   }
   checkUrl('PUBLIC_APP_URL', ['https:'], true);
+  // Optional: the public site's own domain when it is not the app's (e.g. apex site, app subdomain).
+  if (value('PUBLIC_SITE_URL')) checkUrl('PUBLIC_SITE_URL', ['https:'], true);
   checkUrl('S3_ENDPOINT', ['https:'], true);
   for (const name of ['S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY']) requireValue(name);
   // Paddle, social logins and email can instead be entered by a super admin (stored encrypted in the

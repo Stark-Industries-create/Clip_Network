@@ -18,6 +18,7 @@ import { ProductPreview } from '@/components/home/ProductTour';
 import { AudienceResults, ProofStrip } from '@/components/home/ProofStrip';
 import type { PlanDef } from '@/lib/saas-types';
 import { Timecode } from '@/components/brand/Poster';
+import { appHref } from '@/lib/hosts';
 
 /**
  * The plans as the code defines them, shown while the live list loads or if it cannot be fetched, so the
@@ -124,7 +125,7 @@ function HomePasteBox({ id = 'home-channel', className = '', glass = false }: { 
     const value = link.trim();
     if (!value) { document.getElementById(id)?.focus(); return; }
     try { window.sessionStorage.setItem(PENDING_CHANNEL_KEY, value.slice(0, 300)); } catch { /* still go on */ }
-    router.push(token ? '/dashboard' : '/register');
+    router.push(appHref(token ? '/dashboard' : '/register'));
   }
   return (
     <form onSubmit={start} className={`flex w-full max-w-xl flex-col gap-2 rounded-xl border p-2 shadow-sm sm:flex-row ${glass ? 'border-foreground/10 bg-card/45 backdrop-blur-md' : 'border-border bg-card'} ${className}`}>
@@ -161,7 +162,7 @@ function StickyCta() {
     <div aria-hidden={!show}
       className={`fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/90 p-3 backdrop-blur-md transition-transform duration-200 ease-out motion-reduce:transition-none sm:hidden ${show ? 'translate-y-0' : 'pointer-events-none translate-y-full'}`}>
       <Button className="h-11 w-full font-medium" asChild tabIndex={show ? 0 : -1}>
-        <Link href={token ? '/dashboard' : '/register'}>{token ? 'Open workspace' : 'Get clips free'} <ArrowRight className="h-4 w-4" aria-hidden /></Link>
+        <Link href={appHref(token ? '/dashboard' : '/register')}>{token ? 'Open workspace' : 'Get clips free'} <ArrowRight className="h-4 w-4" aria-hidden /></Link>
       </Button>
       {!token && <p className="mt-1.5 text-center text-[11px] text-muted-foreground">10 clips a month free · No card needed</p>}
     </div>
@@ -390,7 +391,7 @@ export default function LandingPage() {
                     className="w-full"
                     asChild
                   >
-                    <Link href={p.id === 'FREE' ? '/register' : `/register?plan=${p.id.toLowerCase()}`}>{p.id === 'FREE' ? 'Start Free' : `Choose ${p.name}`}</Link>
+                    <Link href={appHref(p.id === 'FREE' ? '/register' : `/register?plan=${p.id.toLowerCase()}`)}>{p.id === 'FREE' ? 'Start Free' : `Choose ${p.name}`}</Link>
                   </Button>
                 </div>
               ))}

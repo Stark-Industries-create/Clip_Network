@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { buildContentSecurityPolicy } from '@/lib/csp';
+import { hostSplit, isSitePath } from '@/lib/hosts';
 
 /**
  * A fresh CSP nonce for every page. Next.js reads the policy from the request header and puts the nonce on
@@ -8,7 +9,34 @@ import { buildContentSecurityPolicy } from '@/lib/csp';
  */
 const PUBLIC_PATHS = new Set(['/', '/product', '/pricing', '/docs', '/register', '/terms', '/privacy']);
 
+/** Social card images are rendered on whichever host asks for them. */
+const BOTH_HOSTS = /^\/(?:opengraph-image|twitter-image|icon|apple-icon)/;
+
+/**
+ * Public pages live on the site host, everything else on the app host (lib/hosts.ts). A request on the wrong
+ * one is sent to the right one; the app host's own root opens the workspace. Requests on any other host
+ * (the container health check on 127.0.0.1) are left alone.
+ */
+function wrongHostRedirect(request: NextRequest): NextResponse | null {
+  const split = hostSplit();
+  if (!split) return null;
+  const { pathname, search } = request.nextUrl;
+  if (BOTH_HOSTS.test(pathname)) return null;
+  const host = (request.headers.get('host') ?? '').toLowerCase();
+  if (host === new URL(split.site).host && !isSitePath(pathname)) {
+    return NextResponse.redirect(`${split.app}${pathname}${search}`, 308);
+  }
+  if (host === new URL(split.app).host && isSitePath(pathname)) {
+    return pathname === '/'
+      ? NextResponse.redirect(`${split.app}/dashboard`, 307)
+      : NextResponse.redirect(`${split.site}${pathname}${search}`, 308);
+  }
+  return null;
+}
+
 export function middleware(request: NextRequest) {
+  const redirect = wrongHostRedirect(request);
+  if (redirect) return redirect;
   const nonce = btoa(crypto.randomUUID());
   const policy = buildContentSecurityPolicy({
     nonce,

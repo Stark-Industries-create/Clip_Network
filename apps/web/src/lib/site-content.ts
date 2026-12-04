@@ -9,9 +9,12 @@ export const SITE_NAME = 'Clip Network';
 export const SITE_DESCRIPTION =
   'Clip Network is a stream clipping tool: it turns Twitch, YouTube and Kick streams into captioned vertical clips with sound effects, checks each one against your brand rules, and posts the ones you approve to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X.';
 
-/** The site's public origin: PUBLIC_APP_URL on the server, else a local default for development. */
+/**
+ * The public site's origin: PUBLIC_SITE_URL (the apex domain when the site and the app are on separate hosts),
+ * else PUBLIC_APP_URL, else a local default for development.
+ */
 export function siteUrl(): string {
-  const raw = process.env.PUBLIC_APP_URL?.trim() || process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || 'http://localhost:3000';
+  const raw = process.env.PUBLIC_SITE_URL?.trim() || process.env.NEXT_PUBLIC_SITE_URL?.trim() || process.env.PUBLIC_APP_URL?.trim() || process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || 'http://localhost:3000';
   try {
     return new URL(raw).origin;
   } catch {

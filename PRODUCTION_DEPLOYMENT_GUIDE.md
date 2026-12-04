@@ -15,7 +15,10 @@ closed behind a waitlist, deploys from GitHub on every push to `main`.
 2. **Firewall in hPanel.** If you turn on Hostinger's VPS firewall, allow TCP 22, 80 and 443.
 3. **DNS.** In your DNS zone (Hostinger hPanel > Domains > DNS), add an `A` record for the app domain
    (for example `app.example.com`) pointing at the VPS IPv4 address. Delete any parking `A`, `AAAA` or
-   `CNAME` record for the same name: a stale `AAAA` record makes the HTTPS certificate fail.
+   `CNAME` record for the same name: a stale `AAAA` record makes the HTTPS certificate fail (an `AAAA`
+   record to the VPS's own IPv6 address is fine).
+   To put the public pages (landing, pricing, docs, legal) on the apex domain and the app on the
+   subdomain, point the apex (`@`) at the VPS too and keep `www` as a `CNAME` to the apex.
 4. **Set up** (as root on the VPS):
    ```sh
    git clone https://github.com/<you>/<repo>.git /opt/clip-network
@@ -24,6 +27,9 @@ closed behind a waitlist, deploys from GitHub on every push to `main`.
    STORAGE=local-minio DEPLOY_SSH_PUBKEY="$(cat /root/clipnetwork_deploy.pub)" \
      bash deploy/setup-vps.sh app.example.com you@example.com
    ```
+   With the public site on the apex, add `SITE_DOMAIN=example.com` in front of `bash`. The web app then
+   serves public pages only on `example.com` and everything else (log in, sign-up, workspace, admin) only
+   on `app.example.com`, redirecting a page asked for on the wrong one; `www` redirects to the apex.
    This installs Caddy (HTTPS), the firewall and (if missing) Docker, adds 4 GB of swap, sizes memory
    limits to the server, generates every secret into `.env.production`, starts MinIO for media, builds
    and starts the stack, and schedules nightly database backups. The first build takes 10-20 minutes.

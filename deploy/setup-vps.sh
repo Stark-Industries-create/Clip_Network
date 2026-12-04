@@ -7,6 +7,12 @@
 # for Let's Encrypt certificate notices, also used as the legal contact unless LEGAL_EMAIL is set.
 # Safe to re-run: existing secrets in .env.production are kept.
 #
+# Public site on its own domain: set SITE_DOMAIN to serve the landing, pricing, docs and legal pages on
+# it (for example the apex) while the app stays on the first argument (for example app.<apex>). Both need
+# DNS records pointing at this server; www.<SITE_DOMAIN> is redirected to SITE_DOMAIN.
+#
+#   sudo SITE_DOMAIN=example.com ./deploy/setup-vps.sh app.example.com you@example.com
+#
 # Deploy user: everything after this setup (deploy/deploy.sh, deploy/rollback.sh, the nightly backup
 # and the GitHub Actions deploy) runs as a non-root user, DEPLOY_USER (default "deploy"), which this
 # script creates, adds to the docker group and makes the owner of the repository. Pass the public
@@ -33,6 +39,7 @@
 set -euo pipefail
 
 APP_DOMAIN="${1:-}"
+SITE_DOMAIN="${SITE_DOMAIN:-}"
 ACME_EMAIL="${2:-}"
 LEGAL_EMAIL="${LEGAL_EMAIL:-$ACME_EMAIL}"
 DEPLOY_USER="${DEPLOY_USER:-deploy}"
@@ -45,6 +52,11 @@ if [[ $EUID -ne 0 ]]; then echo "Run as root (sudo)." >&2; exit 1; fi
 if [[ ! "$APP_DOMAIN" =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]]; then
   echo "Usage: $0 <app-domain> <email>   e.g. $0 app.example.com you@example.com" >&2; exit 1
 fi
+if [[ -n "$SITE_DOMAIN" && ( ! "$SITE_DOMAIN" =~ ^[a-z0-9.-]+.[a-z]{2,}$ || "$SITE_DOMAIN" == "$APP_DOMAIN" ) ]]; then
+  echo "SITE_DOMAIN must be a domain name other than the app's (e.g. SITE_DOMAIN=example.com with app.example.com)." >&2; exit 1
+fi
+DOMAINS=("$APP_DOMAIN")
+if [[ -n "$SITE_DOMAIN" ]]; then DOMAINS+=("$SITE_DOMAIN" "www.$SITE_DOMAIN"); fi
 if [[ ! "$ACME_EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; then
   echo "Give a valid email for certificate notices as the second argument." >&2; exit 1
 fi
@@ -78,13 +90,15 @@ else
   echo "    Swap is already set up."
 fi
 
-step "Checking that $APP_DOMAIN points at this server"
+step "Checking that ${DOMAINS[*]} point at this server"
 SERVER_IP="$(curl -4 -fsS https://api.ipify.org || true)"
-DOMAIN_IP="$(getent ahostsv4 "$APP_DOMAIN" | awk 'NR==1 {print $1}' || true)"
-if [[ -n "$SERVER_IP" && "$DOMAIN_IP" != "$SERVER_IP" ]]; then
-  echo "WARNING: $APP_DOMAIN resolves to '${DOMAIN_IP:-nothing}', but this server is $SERVER_IP."
-  echo "Create an A record for $APP_DOMAIN -> $SERVER_IP first, or HTTPS certificates will fail."
-fi
+for domain in "${DOMAINS[@]}"; do
+  DOMAIN_IP="$(getent ahostsv4 "$domain" | awk 'NR==1 {print $1}' || true)"
+  if [[ -n "$SERVER_IP" && "$DOMAIN_IP" != "$SERVER_IP" ]]; then
+    echo "WARNING: $domain resolves to '${DOMAIN_IP:-nothing}', but this server is $SERVER_IP."
+    echo "Create an A record for $domain -> $SERVER_IP first, or HTTPS certificates will fail."
+  fi
+done
 
 step "Firewall: allow SSH, HTTP and HTTPS only"
 ufw allow OpenSSH >/dev/null
@@ -138,6 +152,13 @@ for name in R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
 done
 unset value
 env_value() { grep -E "^$1=" "$ENV_FILE" | tail -n 1 | cut -d= -f2-; }
+# SITE_DOMAIN on the command line puts the public pages on that domain (kept on later runs without it).
+if [[ -n "$SITE_DOMAIN" ]]; then
+  if grep -qE '^PUBLIC_SITE_URL=' "$ENV_FILE"; then sed -i "s|^PUBLIC_SITE_URL=.*|PUBLIC_SITE_URL=https://$SITE_DOMAIN|" "$ENV_FILE"; else echo "PUBLIC_SITE_URL=https://$SITE_DOMAIN" >> "$ENV_FILE"; fi
+else
+  SITE_DOMAIN="$(env_value PUBLIC_SITE_URL | sed -E 's|^https?://||; s|/.*$||')"
+  if [[ -n "$SITE_DOMAIN" ]]; then DOMAINS+=("$SITE_DOMAIN" "www.$SITE_DOMAIN"); fi
+fi
 # STORAGE=local-minio on the command line switches a new install to on-disk media.
 if [[ "${STORAGE:-}" == "local-minio" ]]; then
   if grep -qE '^STORAGE=' "$ENV_FILE"; then sed -i 's|^STORAGE=.*|STORAGE=local-minio|' "$ENV_FILE"; else echo 'STORAGE=local-minio' >> "$ENV_FILE"; fi
@@ -211,8 +232,9 @@ chown -R "$DEPLOY_USER:$DEPLOY_USER" "$REPO_DIR"
 touch /var/log/clip-network-backup.log
 chown "$DEPLOY_USER:$DEPLOY_USER" /var/log/clip-network-backup.log
 
-step "Configuring Caddy for https://$APP_DOMAIN"
-sed -e "s|__APP_DOMAIN__|$APP_DOMAIN|g" -e "s|__ACME_EMAIL__|$ACME_EMAIL|g" -e "s|__S3_BUCKET__|$BUCKET|g" -e "s|__S3_UPSTREAM__|$S3_UPSTREAM|g" -e "s|__S3_UPSTREAM_HOST__|$S3_UPSTREAM_HOST|g" \
+step "Configuring Caddy for ${DOMAINS[*]}"
+if [[ -n "$SITE_DOMAIN" ]]; then SITE_SECTION=(-e "s|__SITE_DOMAIN__|$SITE_DOMAIN|g"); else SITE_SECTION=(-e '/^# BEGIN site$/,/^# END site$/d'); fi
+sed "${SITE_SECTION[@]}" -e "s|__APP_DOMAIN__|$APP_DOMAIN|g" -e "s|__ACME_EMAIL__|$ACME_EMAIL|g" -e "s|__S3_BUCKET__|$BUCKET|g" -e "s|__S3_UPSTREAM__|$S3_UPSTREAM|g" -e "s|__S3_UPSTREAM_HOST__|$S3_UPSTREAM_HOST|g" \
   "$REPO_DIR/deploy/Caddyfile.template" > /etc/caddy/Caddyfile
 mkdir -p /var/log/caddy && chown caddy:caddy /var/log/caddy
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
@@ -271,14 +293,16 @@ if [[ "$STORAGE_MODE" == "local-minio" ]]; then
   echo "NOTE: media is stored on this server's disk (MinIO volume). Watch free space with 'df -h' and move" >&2
   echo "to Cloudflare R2 before the beta grows (scripts/migrate-minio-to-r2.sh)." >&2
 fi
-if getent ahostsv6 "$APP_DOMAIN" >/dev/null 2>&1 && ! ip -6 addr show scope global 2>/dev/null | grep -q inet6; then
-  echo "WARNING: $APP_DOMAIN has an AAAA (IPv6) record but this server has no public IPv6 address." >&2
-  echo "Delete the AAAA record in your DNS (Hostinger adds a parking one), or certificates may fail." >&2
-fi
+for domain in "${DOMAINS[@]}"; do
+  if getent ahostsv6 "$domain" >/dev/null 2>&1 && ! ip -6 addr show scope global 2>/dev/null | grep -q inet6; then
+    echo "WARNING: $domain has an AAAA (IPv6) record but this server has no public IPv6 address." >&2
+    echo "Delete the AAAA record in your DNS (Hostinger adds a parking one), or certificates may fail." >&2
+  fi
+done
 
 cat <<DONE
 
-Clip Network is running at https://$APP_DOMAIN
+Clip Network is running at https://$APP_DOMAIN${SITE_DOMAIN:+ (public site: https://$SITE_DOMAIN)}
 
 Next:
   1. Open https://$APP_DOMAIN/register and create your own account. The first account on a new

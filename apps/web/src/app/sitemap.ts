@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { siteUrl } from '@/lib/site-content';
+import { hostSplit } from '@/lib/hosts';
 
 const PAGES: { path: string; priority: number; changeFrequency: 'weekly' | 'monthly' | 'yearly' }[] = [
   { path: '/', priority: 1, changeFrequency: 'weekly' },
@@ -13,5 +14,7 @@ const PAGES: { path: string; priority: number; changeFrequency: 'weekly' | 'mont
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const url = siteUrl();
-  return PAGES.map((p) => ({ url: `${url}${p.path === '/' ? '' : p.path}`, changeFrequency: p.changeFrequency, priority: p.priority }));
+  // A sitemap lists its own host only; with the app on its own subdomain, sign-up is not on this one.
+  const pages = hostSplit() ? PAGES.filter((p) => p.path !== '/register') : PAGES;
+  return pages.map((p) => ({ url: `${url}${p.path === '/' ? '' : p.path}`, changeFrequency: p.changeFrequency, priority: p.priority }));
 }

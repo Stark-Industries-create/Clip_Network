@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Clapperboard } from 'lucide-react';
 import { HeroClipWall } from '@/components/home/HeroClip';
 import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
+import { hrefFor } from '@/lib/hosts';
 
 const POSTS_TO: { brand: Brand; name: string; color: string }[] = [
   { brand: 'tiktok', name: 'TikTok', color: 'text-foreground' },
@@ -22,7 +23,7 @@ export function AuthFrame({ children }: { children: React.ReactNode }) {
       <HeroClipWall variant="backdrop" />
 
       <header className="relative z-10 flex items-center justify-between px-5 py-5 sm:px-10">
-        <Link href="/" className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <Link href={hrefFor('/')} className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
             <Clapperboard className="h-4 w-4" />
           </span>
@@ -50,9 +51,9 @@ export function AuthFrame({ children }: { children: React.ReactNode }) {
 
       <footer className="relative z-10 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 px-4 pb-6 text-[11px] text-muted-foreground">
         <span>© {new Date().getFullYear()} Clip Network</span>
-        <Link href="/terms" className="hover:text-foreground">Terms</Link>
-        <Link href="/privacy" className="hover:text-foreground">Privacy</Link>
-        <Link href="/pricing" className="hover:text-foreground">Pricing</Link>
+        <Link href={hrefFor('/terms')} className="hover:text-foreground">Terms</Link>
+        <Link href={hrefFor('/privacy')} className="hover:text-foreground">Privacy</Link>
+        <Link href={hrefFor('/pricing')} className="hover:text-foreground">Pricing</Link>
       </footer>
     </div>
   );

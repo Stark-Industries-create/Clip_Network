@@ -7,13 +7,14 @@ import { ArrowRight, Clapperboard, Menu, Moon, Sun, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
+import { hrefFor } from '@/lib/hosts';
 
 const NAV_LINKS = [
-  { href: '/product', label: 'Product' },
-  { href: '/#how-it-works', label: 'How It Works' },
-  { href: '/#features', label: 'Features' },
-  { href: '/pricing', label: 'Pricing' },
-  { href: '/docs', label: 'Docs' },
+  { href: hrefFor('/product'), label: 'Product' },
+  { href: hrefFor('/#how-it-works'), label: 'How It Works' },
+  { href: hrefFor('/#features'), label: 'Features' },
+  { href: hrefFor('/pricing'), label: 'Pricing' },
+  { href: hrefFor('/docs'), label: 'Docs' },
 ];
 
 export function PublicNavbar() {
@@ -24,7 +25,7 @@ export function PublicNavbar() {
   return (
     <header className="sticky top-0 z-40 border-b border-border/80 bg-background/90 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between px-4 sm:px-6">
-        <Link href="/" className="flex items-center gap-2.5">
+        <Link href={hrefFor('/')} className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
             <Clapperboard className="h-4 w-4" />
           </div>
@@ -35,7 +36,7 @@ export function PublicNavbar() {
 
         <nav className="hidden md:flex items-center gap-7 text-sm">
           {NAV_LINKS.map((item) => {
-            const active = pathname === item.href;
+            const active = hrefFor(pathname) === item.href;
             return (
               <Link
                 key={item.href}
@@ -61,17 +62,17 @@ export function PublicNavbar() {
           </Button>
           {user ? (
             <Button size="sm" asChild>
-              <Link href="/dashboard">
+              <Link href={hrefFor('/dashboard')}>
                 Open Workspace <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
               </Link>
             </Button>
           ) : (
             <>
               <Button variant="ghost" size="sm" asChild>
-                <Link href="/login">Log in</Link>
+                <Link href={hrefFor('/login')}>Log in</Link>
               </Button>
               <Button size="sm" asChild>
-                <Link href="/register">
+                <Link href={hrefFor('/register')}>
                   Start Free <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
                 </Link>
               </Button>
@@ -111,15 +112,15 @@ export function PublicNavbar() {
           <div className="flex gap-2 pt-2 border-t border-border">
             {user ? (
               <Button className="w-full" size="sm" asChild>
-                <Link href="/dashboard">Open workspace</Link>
+                <Link href={hrefFor('/dashboard')}>Open workspace</Link>
               </Button>
             ) : (
               <>
                 <Button variant="outline" className="flex-1" size="sm" asChild>
-                  <Link href="/login">Log in</Link>
+                  <Link href={hrefFor('/login')}>Log in</Link>
                 </Button>
                 <Button className="flex-1" size="sm" asChild>
-                  <Link href="/register">Start Free</Link>
+                  <Link href={hrefFor('/register')}>Start Free</Link>
                 </Button>
               </>
             )}
@@ -144,7 +145,7 @@ export function PublicFooter() {
       <div className="mx-auto max-w-[1280px] px-4 py-14 sm:px-6">
         <div className="grid gap-10 sm:grid-cols-2 md:grid-cols-6">
           <div className="md:col-span-2 space-y-3">
-            <Link href="/" className="flex items-center gap-2.5">
+            <Link href={hrefFor('/')} className="flex items-center gap-2.5">
               <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
                 <Clapperboard className="h-3.5 w-3.5" />
               </div>
@@ -158,18 +159,18 @@ export function PublicFooter() {
           <div className="space-y-2.5 text-xs">
             <div className="font-medium text-foreground">Product</div>
             <ul className="space-y-2 text-muted-foreground">
-              <li><Link href="/product" className="hover:text-foreground">How It Works</Link></li>
-              <li><Link href="/#features" className="hover:text-foreground">Features</Link></li>
-              <li><Link href="/pricing" className="hover:text-foreground">Pricing</Link></li>
+              <li><Link href={hrefFor('/product')} className="hover:text-foreground">How It Works</Link></li>
+              <li><Link href={hrefFor('/#features')} className="hover:text-foreground">Features</Link></li>
+              <li><Link href={hrefFor('/pricing')} className="hover:text-foreground">Pricing</Link></li>
             </ul>
           </div>
 
           <div className="space-y-2.5 text-xs">
             <div className="font-medium text-foreground">Developers &amp; Help</div>
             <ul className="space-y-2 text-muted-foreground">
-              <li><Link href="/docs" className="hover:text-foreground">Documentation</Link></li>
-              <li><Link href="/docs#api-reference" className="hover:text-foreground">Connect other apps</Link></li>
-              <li><Link href="/support" className="hover:text-foreground">Support</Link></li>
+              <li><Link href={hrefFor('/docs')} className="hover:text-foreground">Documentation</Link></li>
+              <li><Link href={hrefFor('/docs#api-reference')} className="hover:text-foreground">Connect other apps</Link></li>
+              <li><Link href={hrefFor('/support')} className="hover:text-foreground">Support</Link></li>
             </ul>
           </div>
 
@@ -187,9 +188,9 @@ export function PublicFooter() {
           <div className="space-y-2.5 text-xs">
             <div className="font-medium text-foreground">Account</div>
             <ul className="space-y-2 text-muted-foreground">
-              <li><Link href="/login" className="hover:text-foreground">Log in</Link></li>
-              <li><Link href="/register" className="hover:text-foreground">Create workspace</Link></li>
-              <li><Link href="/forgot-password" className="hover:text-foreground">Reset password</Link></li>
+              <li><Link href={hrefFor('/login')} className="hover:text-foreground">Log in</Link></li>
+              <li><Link href={hrefFor('/register')} className="hover:text-foreground">Create workspace</Link></li>
+              <li><Link href={hrefFor('/forgot-password')} className="hover:text-foreground">Reset password</Link></li>
             </ul>
           </div>
         </div>
@@ -201,8 +202,8 @@ export function PublicFooter() {
         <div className="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-t border-border pt-6 text-[11px] text-muted-foreground">
           <span>© {new Date().getFullYear()} Clip Network. All rights reserved.</span>
           <div className="flex items-center gap-4">
-            <Link href="/privacy" className="hover:text-foreground">Privacy</Link>
-            <Link href="/terms" className="hover:text-foreground">Terms</Link>
+            <Link href={hrefFor('/privacy')} className="hover:text-foreground">Privacy</Link>
+            <Link href={hrefFor('/terms')} className="hover:text-foreground">Terms</Link>
           </div>
         </div>
       </div>

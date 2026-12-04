@@ -99,9 +99,11 @@ export function buildServer(prisma: PrismaClient, options: {
   // Raw invite/reset/verification tokens are returned in responses only for local development and
   // tests. Any other NODE_ENV (unset, staging, typo) fails closed.
   const exposeDevTokens = process.env['NODE_ENV'] === 'development' || process.env['NODE_ENV'] === 'test';
-  // Browsers may call the API only from the app's own origin (plus localhost while developing).
+  // Browsers may call the API only from the app's own origin, the public site's (its waitlist form, when the
+  // site is on its own domain) and localhost while developing.
   const allowedOrigins = new Set([
     process.env['PUBLIC_APP_URL']?.trim(),
+    process.env['PUBLIC_SITE_URL']?.trim(),
     ...(process.env['CORS_ALLOWED_ORIGINS'] ?? '').split(','),
     ...(isProd ? [] : ['http://localhost:3100', 'http://127.0.0.1:3100', 'http://localhost:3000']),
   ].map(origin => origin?.trim().replace(/\/$/, '')).filter(Boolean));

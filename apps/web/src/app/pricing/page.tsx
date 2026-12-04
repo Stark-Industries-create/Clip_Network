@@ -12,6 +12,7 @@ import { checkoutHref, type PaidPlan } from '@/lib/upgrade';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type PlanDef } from '@/lib/saas-types';
 import { ClosingBand, FaqList, PageHero, SectionHead } from '@/components/layout/PublicSections';
+import { appHref } from '@/lib/hosts';
 
 
 
@@ -23,13 +24,13 @@ export default function PricingPage() {
   async function handleSelectPlan(plan: PlanDef) {
     if (!user || !token) {
       // The plan rides along: after sign-up its checkout opens straight away.
-      router.push(plan.id === 'FREE' ? '/register' : `/register?plan=${plan.id.toLowerCase()}`);
+      router.push(appHref(plan.id === 'FREE' ? '/register' : `/register?plan=${plan.id.toLowerCase()}`));
       return;
     }
     if (workspace?.planTier === plan.id) return;
     // Checkout opens on the billing page, over the page, with the plan chosen here.
     setBusyPlan(plan.id);
-    router.push(plan.id === 'FREE' ? '/settings/billing' : checkoutHref(plan.id as PaidPlan));
+    router.push(appHref(plan.id === 'FREE' ? '/settings/billing' : checkoutHref(plan.id as PaidPlan)));
   }
 
   return (

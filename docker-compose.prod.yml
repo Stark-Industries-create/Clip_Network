@@ -91,6 +91,8 @@ services:
       QUEUE_TARGET_DRAIN_SEC: ${QUEUE_TARGET_DRAIN_SEC:-600}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:?PUBLIC_APP_URL is required}
+      # The public site's origin when it has its own domain (apex site, app subdomain); empty means the app's.
+      PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-}
       # Public origin of the API (same domain as the app; nginx serves /api). Used for the Paddle webhook URL.
       PUBLIC_API_URL: ${PUBLIC_API_URL:-${PUBLIC_APP_URL}}
       # Private beta: "on" makes sign-up invite-only and shows the waitlist form.
@@ -337,13 +339,17 @@ services:
       args:
         # nginx serves the API under /api on the app's own domain.
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-${PUBLIC_APP_URL}}
+        # Public pages on the site domain, the app on its own (apps/web/src/lib/hosts.ts). Same value: one host.
+        NEXT_PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-${PUBLIC_APP_URL}}
+        NEXT_PUBLIC_APP_URL: ${PUBLIC_APP_URL:?PUBLIC_APP_URL is required}
         NEXT_PUBLIC_LEGAL_EMAIL: ${NEXT_PUBLIC_LEGAL_EMAIL:-}
         # Browsers upload and play media straight from R2, so the CSP must allow its origin.
         NEXT_PUBLIC_CSP_CONNECT_SRC: ${S3_ENDPOINT:?S3_ENDPOINT is required}
     restart: unless-stopped
     environment:
-      # Canonical links, sitemap and social cards use the public origin.
+      # Canonical links, sitemap and social cards use the public site's origin.
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:?PUBLIC_APP_URL is required}
+      PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-}
     depends_on:
       api:
         condition: service_healthy
