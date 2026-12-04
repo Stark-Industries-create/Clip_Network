@@ -30,6 +30,7 @@ Clip Network is built for clipping agencies, creators and brands that run clippi
 
 ## Use cases
 
+- [Free AI clipping tool](/ai-clipping-tool): AI picks the best moments in streams; free for 10 clips a month, no watermark on any plan.
 - [Twitch clip maker](/twitch-clip-maker): Twitch stream recordings into captioned vertical clips.
 - [Kick clips to TikTok](/kick-clips-to-tiktok): clip Kick streams and post them to TikTok, Shorts and Reels.
 - [YouTube live streams to Shorts](/youtube-live-clips): YouTube streams and long videos into Shorts.

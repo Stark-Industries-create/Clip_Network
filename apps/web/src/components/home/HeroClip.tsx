@@ -110,7 +110,9 @@ function WallVideo({ src, play }: { src: string; play: boolean }) {
   useEffect(() => {
     const element = video.current;
     if (!element) return;
-    if (play) void element.play().catch(() => undefined);
+    // Columns hidden at this screen width (display: none) have no boxes: they never play, so their files
+    // are never downloaded. With preload="none" a video fetches nothing until it plays; the still shows.
+    if (play && element.getClientRects().length > 0) void element.play().catch(() => undefined);
     else element.pause();
   }, [play]);
   return (
@@ -122,7 +124,7 @@ function WallVideo({ src, play }: { src: string; play: boolean }) {
       muted
       loop
       playsInline
-      preload="metadata"
+      preload="none"
       tabIndex={-1}
     />
   );

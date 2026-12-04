@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, CheckCircle2, Clapperboard } from 'lucide-react';
+import { ArrowRight, CheckCircle2 } from 'lucide-react';
+import { BrandMark } from '@/components/brand/BrandMark';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -126,9 +127,7 @@ export default function OnboardingPage() {
       <div className="flex min-h-screen items-center justify-center bg-background p-4 text-foreground">
         <div className="w-full max-w-xl space-y-6 rounded-lg border border-border bg-card p-6 sm:p-8">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <Clapperboard className="h-3.5 w-3.5" />
-            </div>
+            <BrandMark size={28} />
             <span className="font-display text-sm font-semibold">Clip Network</span>
           </div>
           <div>
@@ -229,9 +228,7 @@ export default function OnboardingPage() {
       <div className="w-full max-w-xl space-y-6 rounded-lg border border-border bg-card p-6 sm:p-8">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <Clapperboard className="h-3.5 w-3.5" />
-            </div>
+            <BrandMark size={28} />
             <span className="font-display text-sm font-semibold">Set up {workspace.name}</span>
           </div>
           <span className="text-xs text-muted-foreground">Step {step} of 2</span>

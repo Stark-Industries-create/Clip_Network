@@ -17,6 +17,7 @@ export const LANDING_PATHS = [
   '/clipping-agency-software',
   '/clipping-campaigns',
   '/auto-post-clips',
+  '/ai-clipping-tool',
 ] as const;
 
 /** Pages that belong to the public site, plus everything under /guides/. Every other page belongs to the app. */

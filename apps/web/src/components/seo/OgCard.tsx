@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og';
+import { BRAND_MARK_LIME } from './brand-mark';
 
 export const OG_SIZE = { width: 1200, height: 630 };
 
@@ -10,7 +11,8 @@ export function ogCard(label: string, title: string) {
       <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', background: '#0a0a0a', color: '#fafafa', padding: '72px 80px', fontFamily: 'sans-serif' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 18, fontSize: 34, fontWeight: 700 }}>
-            <div style={{ width: 56, height: 56, borderRadius: 12, background: '#bff910' }} />
+            {/* eslint-disable-next-line @next/next/no-img-element -- ImageResponse renders plain <img> only */}
+            <img src={BRAND_MARK_LIME} width={56} height={56} alt="" />
             Clip Network
           </div>
           <div style={{ display: 'flex', fontSize: 26, color: '#0a0a0a', background: '#bff910', padding: '6px 16px', textTransform: 'uppercase', letterSpacing: 2 }}>{label}</div>

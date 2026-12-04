@@ -292,6 +292,55 @@ export const LANDING_PAGES: LandingPage[] = [
     related: ['/kick-clips-to-tiktok', '/twitch-clip-maker', '/clipping-agency-software', '/guides/how-to-clip-kick-streams-for-tiktok'],
     updated: UPDATED,
   },
+  {
+    path: '/ai-clipping-tool',
+    title: 'Free AI clipping tool for streams, with no watermark',
+    description: `An AI clipping tool that finds the best moments in Twitch, YouTube and Kick streams, captions them and posts them. Free for ${FREE.monthlyClipLimit} clips a month, no watermark on any plan.`,
+    label: 'AI clipping',
+    h1: 'Free AI clipping tool for streams',
+    answer: `Clip Network is an AI clipping tool for live streams and long videos. AI reads the transcript of each new recording on the Twitch, YouTube and Kick channels you add, picks the moments most likely to work as short clips, and cuts them to vertical video with word-by-word captions and sound effects. Clips carry no watermark on any plan. The Free plan includes ${FREE.monthlyClipLimit} clips a month, and the clips you approve post to ${POSTS_TO}.`,
+    steps: [SHARED_STEPS.add, SHARED_STEPS.pick, SHARED_STEPS.make, SHARED_STEPS.approve],
+    blocks: [
+      {
+        heading: 'How the AI picks moments',
+        paragraphs: [
+          'Each recording is transcribed, then language models score the candidate moments: a quick pass shortlists them, a stronger model reads each one with the conversation around it to choose where the clip should start (the setup) and end (the payoff), and the best moments are compared against each other. You see the suggestions with their timestamps and can keep, trim or replace any of them.',
+        ],
+      },
+      {
+        heading: 'What is free',
+        paragraphs: [
+          `The Free plan includes ${FREE.monthlyClipLimit} clips a month, ${FREE.monthlyAnalysisHours} hours of recordings checked a month, ${FREE.maxCreators} creators and ${FREE.maxSocialAccounts} social accounts, with captions, sound effects, brand checks, approval and posting included. No card is needed to start.`,
+          'Clip Network adds no logo or watermark to clips on any plan, Free included.',
+        ],
+        bullets: [
+          'AI moment picking from the full stream recording',
+          'Captions timed to each spoken word, in one of 10 editing styles',
+          'Vertical 9:16, square 1:1, portrait 4:5 and landscape 16:9',
+          'Brand rule checks before anything posts',
+          `Posting to ${POSTS_TO}`,
+        ],
+      },
+      {
+        heading: 'Built for streams, not just uploads',
+        paragraphs: [
+          'Many AI clipping tools start from a single video you upload. Clip Network watches the channels you add, so every new stream recording is clipped without uploading anything, and posting rules send each creator’s approved clips to the right accounts automatically.',
+        ],
+      },
+      {
+        heading: 'When you need more',
+        paragraphs: [PLAN_LINE],
+      },
+    ],
+    faqs: [
+      { q: 'Is there a free AI clipping tool with no watermark?', a: `Yes. Clip Network’s Free plan includes ${FREE.monthlyClipLimit} AI-picked clips a month, and no plan adds a watermark or logo to clips.` },
+      { q: 'How does the AI choose clips?', a: 'It transcribes the recording, and language models score candidate moments, choose a start and end for each, and compare the best ones. You can keep, trim or replace any suggestion.' },
+      { q: 'Can it clip automatically?', a: 'Yes. Every new recording on the channels you add is clipped, and Autopilot can approve and post the clips that pass your brand rules. Clips flagged by a check always wait for a person.' },
+      { q: 'Which streams does it work with?', a: 'Twitch, YouTube and Kick recordings, plus any single replay link you paste. It clips recordings, not the live feed.' },
+    ],
+    related: ['/twitch-clip-maker', '/auto-post-clips', '/kick-clips-to-tiktok', '/guides/what-is-stream-clipping'],
+    updated: UPDATED,
+  },
 ];
 
 export const GUIDES: Guide[] = [
@@ -574,6 +623,6 @@ export function guideJsonLd(g: Guide) {
     dateModified: g.updated,
     image: `${url}/guides/${g.slug}/opengraph-image`,
     author: { '@type': 'Organization', name: SITE_NAME, url },
-    publisher: { '@type': 'Organization', name: SITE_NAME, url, logo: { '@type': 'ImageObject', url: `${url}/icon.svg` } },
+    publisher: { '@type': 'Organization', name: SITE_NAME, url, logo: { '@type': 'ImageObject', url: `${url}/brand/logo-512.png` } },
   };
 }

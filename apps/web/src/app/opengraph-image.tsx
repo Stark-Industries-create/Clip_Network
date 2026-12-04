@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og';
+import { BRAND_MARK_LIME } from '@/components/seo/brand-mark';
 
 export const alt = 'Clip Network: turn streams into short clips and post them';
 export const size = { width: 1200, height: 630 };
@@ -10,7 +11,8 @@ export default function OpengraphImage() {
     (
       <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', background: '#0a0a0a', color: '#fafafa', padding: '72px 80px', fontFamily: 'sans-serif' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 18, fontSize: 34, fontWeight: 700 }}>
-          <div style={{ width: 56, height: 56, borderRadius: 12, background: '#bff910' }} />
+          {/* eslint-disable-next-line @next/next/no-img-element -- ImageResponse renders plain <img> only */}
+          <img src={BRAND_MARK_LIME} width={56} height={56} alt="" />
           Clip Network
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', fontSize: 96, fontWeight: 900, lineHeight: 0.95, textTransform: 'uppercase', letterSpacing: -2 }}>

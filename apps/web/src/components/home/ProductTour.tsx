@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CalendarDays, Check, Gauge, Link2, MousePointerClick } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { cn } from '@/lib/utils';
@@ -24,9 +24,28 @@ const STYLES = [
 
 type StyleId = (typeof STYLES)[number]['id'];
 
+/**
+ * Plays only while on screen. The panel sits far down the landing page; autoplaying at load downloaded the
+ * clip (about half a megabyte) before anyone scrolled there. With preload="none" nothing is fetched until it plays.
+ */
 function Clip({ id, reduced }: { id: string; reduced: boolean }) {
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const element = video.current;
+    if (!element || reduced || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) void element.play().catch(() => undefined);
+        else element.pause();
+      },
+      { rootMargin: '200px 0px' },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [id, reduced]);
   return (
     <video
+      ref={video}
       key={id}
       className="h-full w-full object-cover"
       src={`/media/posted/${id}.mp4`}
@@ -34,8 +53,7 @@ function Clip({ id, reduced }: { id: string; reduced: boolean }) {
       muted
       loop
       playsInline
-      autoPlay={!reduced}
-      preload="metadata"
+      preload="none"
     />
   );
 }

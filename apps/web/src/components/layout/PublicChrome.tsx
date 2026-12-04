@@ -3,7 +3,8 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ArrowRight, Clapperboard, Menu, Moon, Sun, X } from 'lucide-react';
+import { ArrowRight, Menu, Moon, Sun, X } from 'lucide-react';
+import { BrandMark } from '@/components/brand/BrandMark';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
@@ -26,9 +27,7 @@ export function PublicNavbar() {
     <header className="sticky top-0 z-40 border-b border-border/80 bg-background/90 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between px-4 sm:px-6">
         <Link href={hrefFor('/')} className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Clapperboard className="h-4 w-4" />
-          </div>
+          <BrandMark size={32} />
           <span className="font-display text-[15px] font-semibold tracking-tight">
             Clip Network
           </span>
@@ -141,6 +140,7 @@ const FOOTER_PLATFORMS: [Brand, string, string][] = [
 
 /** Links to the search landing pages (lib/seo-content.ts), so every one is reachable from every public page. */
 const FOOTER_USE_CASES: [string, string][] = [
+  ['/ai-clipping-tool', 'Free AI clipping tool'],
   ['/twitch-clip-maker', 'Twitch clip maker'],
   ['/kick-clips-to-tiktok', 'Kick clips to TikTok'],
   ['/youtube-live-clips', 'YouTube live to Shorts'],
@@ -156,9 +156,7 @@ export function PublicFooter() {
         <div className="grid gap-10 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-7">
           <div className="md:col-span-3 lg:col-span-2 space-y-3">
             <Link href={hrefFor('/')} className="flex items-center gap-2.5">
-              <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                <Clapperboard className="h-3.5 w-3.5" />
-              </div>
+              <BrandMark size={28} />
               <span className="font-display text-sm font-semibold">Clip Network</span>
             </Link>
             <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">

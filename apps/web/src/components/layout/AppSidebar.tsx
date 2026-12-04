@@ -8,7 +8,6 @@ import {
   BookOpen,
   CalendarDays,
   ChevronsUpDown,
-  Clapperboard,
   Film,
   House,
   LifeBuoy,
@@ -29,6 +28,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
+import { BrandMark } from '@/components/brand/BrandMark';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { humanize } from '@/lib/humanize';
 import { cn } from '@/lib/utils';
@@ -328,9 +328,7 @@ function SidebarBody({
           aria-label="Clip Network home"
           className={cn('flex items-center gap-3 rounded-lg p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring', MOTION)}
         >
-          <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Clapperboard className="h-4 w-4" />
-          </span>
+          <BrandMark size={32} className="rounded-lg" />
           <span className={cn('whitespace-nowrap font-display text-sm font-semibold tracking-tight', MOTION, expanded ? 'opacity-100' : 'opacity-0')}>
             Clip Network
           </span>

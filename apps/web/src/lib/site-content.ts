@@ -86,7 +86,7 @@ export function siteJsonLd(plans: { name: string; priceMonthlyUsd: number }[]) {
         name: SITE_NAME,
         alternateName,
         url,
-        logo: `${url}/icon.svg`,
+        logo: `${url}/brand/logo-512.png`,
         description: 'Clip Network makes stream clipping software for clipping agencies, creators and brands.',
       },
       { '@type': 'WebSite', '@id': `${url}/#site`, name: SITE_NAME, alternateName, url, publisher: { '@id': `${url}/#org` } },

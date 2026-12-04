@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { Clapperboard } from 'lucide-react';
+import { BrandMark } from '@/components/brand/BrandMark';
 import { HeroClipWall } from '@/components/home/HeroClip';
 import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
 import { hrefFor } from '@/lib/hosts';
@@ -24,9 +24,7 @@ export function AuthFrame({ children }: { children: React.ReactNode }) {
 
       <header className="relative z-10 flex items-center justify-between px-5 py-5 sm:px-10">
         <Link href={hrefFor('/')} className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Clapperboard className="h-4 w-4" />
-          </span>
+          <BrandMark size={32} />
           <span className="font-display text-base font-semibold">Clip Network</span>
         </Link>
       </header>
