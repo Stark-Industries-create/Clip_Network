@@ -242,8 +242,8 @@ systemctl enable caddy >/dev/null
 systemctl reload caddy || systemctl restart caddy
 
 if [[ "$STORAGE_MODE" == "local-minio" ]]; then
-  step "Starting MinIO and creating the media bucket"
-  "${COMPOSE[@]}" up -d minio
+  step "Building MinIO from source, starting it and creating the media bucket"
+  "${COMPOSE[@]}" up -d --build minio
   for _ in $(seq 1 30); do
     curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1 && break
     sleep 2

@@ -40,7 +40,11 @@ services:
   # with the local-storage profile (deploy scripts add it). It listens on 127.0.0.1 only; Caddy sends
   # https://<domain>/<bucket>/... to it, so S3_ENDPOINT is the app's own https origin.
   minio:
-    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    # Built from MinIO's source (Dockerfile.minio): MinIO no longer publishes container images.
+    image: clip-network-minio:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.minio
     profiles: [local-storage]
     command: server /data
     restart: unless-stopped

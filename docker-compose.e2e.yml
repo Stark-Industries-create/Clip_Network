@@ -15,7 +15,11 @@
 # Never use this file on a server.
 services:
   minio:
-    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    # Built from MinIO's source (Dockerfile.minio): MinIO no longer publishes container images.
+    image: clip-network-minio:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.minio
     # Always on here (production starts it only with the local-storage profile).
     profiles: !reset []
     command: server /data

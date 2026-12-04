@@ -1,0 +1,27 @@
+# MinIO (the S3-compatible media store for STORAGE=local-minio), compiled from MinIO's own source at a
+# release tag. MinIO no longer publishes container images (quay.io asks for a login, Docker Hub removed
+# them), so the server and its mc client are built here from github.com/minio/minio and github.com/minio/mc.
+# The image keeps what docker-compose.prod.yml and deploy/setup-vps.sh rely on: `minio server`, `mc` and
+# curl for the health check.
+FROM golang:1.25-alpine AS build
+ARG MINIO_RELEASE=RELEASE.2025-10-15T17-29-55Z
+ARG MC_RELEASE=RELEASE.2025-08-13T08-35-41Z
+ENV CGO_ENABLED=0 GOFLAGS=-trimpath
+RUN apk add --no-cache git
+WORKDIR /src
+RUN git clone --quiet --depth 1 --branch "$MINIO_RELEASE" https://github.com/minio/minio.git minio \
+ && cd minio \
+ && MINIO_RELEASE=RELEASE go build -ldflags "$(MINIO_RELEASE=RELEASE go run buildscripts/gen-ldflags.go) -s -w" -o /out/minio .
+RUN git clone --quiet --depth 1 --branch "$MC_RELEASE" https://github.com/minio/mc.git mc \
+ && cd mc \
+ && go build -ldflags "-s -w" -o /out/mc .
+
+FROM alpine:3.22
+RUN apk add --no-cache ca-certificates curl && mkdir -p /data
+COPY --from=build /out/minio /out/mc /usr/local/bin/
+ENV MC_CONFIG_DIR=/tmp/.mc
+# Runs as root like the former upstream image, so existing minio_data volumes stay readable. The port is
+# published on 127.0.0.1 only (docker-compose.prod.yml).
+EXPOSE 9000
+ENTRYPOINT ["minio"]
+CMD ["server", "/data"]
