@@ -5,16 +5,7 @@ import { HeroPasteBar } from '@/components/HeroPasteBar';
 import { DemoProjects } from '@/components/DemoProjects';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Scissors } from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { ArrowRight, Plus, Radio } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
@@ -24,7 +15,9 @@ import { apiRequest, describeChannelScan, type ChannelScanResult, type ClipJob, 
 import { humanize } from '@/lib/humanize';
 import { PipelineList } from '@/components/PipelineStatus';
 import { TopClipCard } from '@/components/TopClipCard';
-import { Skeleton, SkeletonLines, SkeletonRegion, SkeletonTiles } from '@/components/ui/skeleton';
+import { Skeleton, SkeletonRegion, SkeletonTiles } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/ui/empty-state';
+import { NeedsYou } from '@/components/home/NeedsYou';
 
 interface DetectedVideo {
   id: string;
@@ -166,18 +159,19 @@ export default function DashboardPage() {
         <HeroPasteBar onAdded={() => void load()} onTrySample={showDemos && demoCount > 0 ? showSamples : undefined} />
         {showDemos && <DemoProjects onLoaded={setDemoCount} />}
 
-        {/* The calmer half: progress, numbers and recent recordings for the workspace. */}
+        {/* The calmer half: what waits on you, then progress, numbers and recent recordings. Charts live on Analytics. */}
         <section aria-labelledby="workspace-overview-title" className="space-y-6 border-t border-border pt-8 sm:pt-10">
         <h2 id="workspace-overview-title" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
           Your workspace
         </h2>
-        <TopClipCard />
+        {loaded && <NeedsYou clips={clips} posts={posts} failingChannels={failingChannels} />}
         {/* Wait for the clip counts, so a step never shows as not done just because the list is still loading. */}
         {loaded && (
           <SetupChecklist
             clipsReady={clips.filter((c) => c.executionStatus === 'COMPLETED').length}
             approved={clips.filter((c) => c.approvalStatus === 'APPROVED').length} />
         )}
+        <TopClipCard />
         <PipelineList />
         {loadFailed && (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3 text-sm">
@@ -185,7 +179,7 @@ export default function DashboardPage() {
             <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
           </div>
         )}
-        {/* Primary KPI Row */}
+        {/* Numbers, each a door to the page that moves it. The views chart and insights live on Analytics. */}
         {!loaded ? <SkeletonRegion label="Loading your numbers"><SkeletonTiles /></SkeletonRegion> : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
@@ -193,129 +187,41 @@ export default function DashboardPage() {
               label: 'Recordings found',
               value: analytics?.totals.detectedVideosCount ?? 0,
               sub: 'On your creators\' channels',
+              href: '/sources',
             },
             {
               label: 'Clips made',
               value: analytics?.totals.totalClips ?? clips.length,
               sub: `${analytics?.totals.pendingCount ?? 0} waiting for approval`,
+              href: '/clips',
             },
             {
               label: 'Posts published',
               value: analytics?.totals.publishedCount ?? 0,
               sub: `${posts.length} scheduled posts`,
+              href: '/calendar',
             },
             {
               label: 'Views',
               // Only numbers read from the platforms count; a dash until there are some.
               value: analytics?.totals.totalViews == null ? '—' : analytics.totals.totalViews.toLocaleString(),
-              sub: analytics?.totals.totalViews == null ? 'Shown once posts have platform numbers' : 'From platform numbers',
+              sub: analytics?.totals.totalViews == null ? 'Shown once posts have platform numbers' : 'See what is working',
+              href: '/analytics',
             },
           ].map((k) => (
             // Line heights match SkeletonTiles exactly, so the tiles do not jump when the numbers arrive.
-            <div key={k.label} className="rounded-xl border border-border bg-card/60 p-5">
-              <div className="truncate text-xs leading-4 text-muted-foreground">{k.label}</div>
+            <Link key={k.label} href={k.href}
+              className="group rounded-xl border border-border bg-card/60 p-5 outline-none transition-colors duration-150 ease-out motion-reduce:transition-none hover:border-primary/40 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring">
+              <div className="flex items-center justify-between gap-2 text-xs leading-4 text-muted-foreground">
+                <span className="truncate">{k.label}</span>
+                <ArrowRight className="h-3 w-3 shrink-0 opacity-0 transition-opacity duration-150 ease-out group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none" aria-hidden />
+              </div>
               <div className="mt-2 font-display text-2xl font-semibold leading-7 tabular-nums">{k.value}</div>
               <div className="mt-2 truncate text-[11px] leading-4 text-muted-foreground">{k.sub}</div>
-            </div>
+            </Link>
           ))}
         </div>
         )}
-
-        {/* Recharts Post Performance + Actionable Insights */}
-        <div className="grid gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-7 rounded-xl border border-border bg-card/60 p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-display text-sm font-semibold">Views and engagement</h2>
-                <div className="text-[11px] text-muted-foreground">
-                  {!loaded ? <Skeleton className="mt-1 h-3 w-28" />
-                    : analytics?.scope === 'LIVE_PLATFORM_METRICS' ? 'Live platform data'
-                    : analytics?.scope === 'MIXED_TELEMETRY' ? 'Live platform data (test posts left out)'
-                      : 'No platform data yet'}
-                </div>
-              </div>
-              <Link href="/analytics" className="text-xs text-primary hover:underline flex items-center gap-1">
-                Full insights <ArrowRight className="h-3 w-3" />
-              </Link>
-            </div>
-            <div className="h-56 w-full">
-              {!loaded ? (
-                <SkeletonRegion label="Loading views" className="h-full">
-                  <Skeleton className="h-full w-full rounded" />
-                </SkeletonRegion>
-              ) : (analytics?.timeSeries ?? []).length === 0 ? (
-                <div className="h-full flex items-center justify-center text-xs text-muted-foreground border border-dashed border-border rounded">
-                  Views appear here once your clips are posted and the platforms report numbers.
-                </div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={analytics?.timeSeries ?? []}>
-                    <defs>
-                      <linearGradient id="dashViewsGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
-                    <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: 'hsl(var(--card))',
-                        borderColor: 'hsl(var(--border))',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="views"
-                      stroke="hsl(var(--primary))"
-                      strokeWidth={2}
-                      fillOpacity={1}
-                      fill="url(#dashViewsGrad)"
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </div>
-
-          <div className="lg:col-span-5 rounded-xl border border-border bg-card/60 p-5 space-y-3">
-            <h2 className="font-display text-sm font-semibold">What is working</h2>
-            {!loaded ? (
-              <SkeletonRegion label="Loading insights" className="space-y-2.5">
-                {[0, 1].map((i) => (
-                  <div key={i} className="rounded-md border border-border bg-background/60 p-3">
-                    <Skeleton className="mb-2 h-3 w-16" />
-                    <SkeletonLines lines={2} />
-                  </div>
-                ))}
-              </SkeletonRegion>
-            ) : (analytics?.insights ?? []).length === 0 ? (
-              // Nothing to compare yet: say what shows up here and point at the step that produces it.
-              <div className="flex flex-col items-start gap-3 rounded-md border border-dashed border-border p-4">
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  Once your clips are posted, this shows which kinds of moments, lengths and posting times get the most views.
-                </p>
-                <Button size="sm" variant="outline" asChild>
-                  <Link href="/replays/new">
-                    <Scissors className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Clip a recording
-                  </Link>
-                </Button>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {(analytics?.insights ?? []).map((ins) => (
-                  <div key={ins.title} className="rounded-md border border-border bg-background/60 p-3 space-y-1">
-                    <div className="text-[11px] text-primary">{humanize(ins.category)}</div>
-                    <div className="text-xs font-semibold">{ins.title}</div>
-                    <p className="text-[11px] text-muted-foreground leading-relaxed">{ins.detail}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
 
         {/* Detected Channel Uploads Feed + Quick Actions */}
         <div className="grid gap-6 lg:grid-cols-12">
@@ -344,12 +250,9 @@ export default function DashboardPage() {
                 ))}
               </SkeletonRegion>
             ) : videos.length === 0 ? (
-              <div className="p-8 text-center space-y-2">
-                <p className="text-sm font-medium">No recordings yet</p>
-                <p className="text-xs text-muted-foreground">
-                  Paste a channel in the box above. Its newest broadcast shows here, and clips are made from it automatically.
-                </p>
-              </div>
+              <EmptyState compact className="m-4" icon={Radio} title="No recordings yet"
+                description="Paste a channel in the box above. Its newest broadcast shows here and is clipped automatically."
+                action={{ label: 'Add a creator', href: '/creators', icon: Plus }} />
             ) : (
               <div className="divide-y divide-border">
                 {videos.slice(0, 6).map((v) => (

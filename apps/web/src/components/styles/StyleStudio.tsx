@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import React, { useCallback, useId, useRef, useState } from 'react';
 import {
-  AudioLines, Captions, ChevronDown, Film, Highlighter, Megaphone, Music, Palette, Plus, Redo2, Scissors, Smile, Sparkles,
+  AudioLines, Captions, ChevronDown, Film, Highlighter, Megaphone, Music, Palette, Redo2, Scissors, Smile, Sparkles,
   Tag, Undo2, Volume2, Wand2, ZoomIn, Clapperboard, Gauge, FileText,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -153,7 +153,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
  * Every setting here is a field of the saved style (EditingStyleSpec); nothing is preview-only except the shape.
  */
 export function StyleStudio({
-  styles, sourceId, onSource, draft, onChange, history, onSave, saving, error, onNewStyle, onDescribe, describing, planned,
+  styles, sourceId, onSource, draft, onChange, history, onSave, saving, error, onDescribe, describing, planned,
   canEdit, music, stockFootage, aspect, onAspect,
 }: {
   styles: { custom: EditingStyle[]; builtIn: EditingStyle[] };
@@ -165,7 +165,6 @@ export function StyleStudio({
   onSave: () => void;
   saving: boolean;
   error: string;
-  onNewStyle: () => void;
   onDescribe: (text: string) => Promise<boolean>;
   describing: boolean;
   planned: string[] | null;
@@ -231,7 +230,6 @@ export function StyleStudio({
         </div>
         {canEdit && (
           <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
-            <Button variant="outline" className="flex-1 sm:flex-none" onClick={onNewStyle}><Plus className="h-4 w-4" aria-hidden /> New style</Button>
             <Button className="flex-1 font-semibold sm:flex-none" disabled={saving || draft.name.trim().length < 2} onClick={onSave}>
               {saving ? 'Saving…' : draft.id ? 'Save changes' : 'Save style'}
             </Button>

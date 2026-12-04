@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { ChevronRight, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -53,28 +55,36 @@ export default function WorkspaceSettingsPage() {
   return (
     <AppShell
       title="Settings"
-      subtitle="Workspace name, automatic posting and deleting the workspace."
+      subtitle="Your workspace name and Autopilot."
       breadcrumb="SETTINGS / WORKSPACE"
+      actions={(workspaceRole === 'OWNER' || workspaceRole === 'ADMIN') && (
+        <Button size="sm" variant="outline" asChild>
+          <Link href="/settings/team"><UserPlus className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Invite a teammate</Link>
+        </Button>
+      )}
     >
       <SettingsTabs />
-      <div className="space-y-6">
-        <form onSubmit={save} className="max-w-lg rounded-lg border border-border bg-card p-6 space-y-4">
+      <div className="max-w-2xl space-y-5">
+        <form onSubmit={save} className="space-y-4 rounded-xl border border-border bg-card/60 p-5">
+          <h2 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Workspace</h2>
           <div className="space-y-1">
             <Label htmlFor="workspace-name">Workspace name</Label>
             <Input id="workspace-name" value={wsName} onChange={(e) => setWsName(e.target.value)} />
           </div>
-          <div className="grid grid-cols-2 gap-4 text-xs text-muted-foreground">
-            <div>Short name: <span className="font-mono text-foreground">{workspace?.slug}</span></div>
-            <div>Your role: <span className="text-foreground">{humanize(workspaceRole)}</span></div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+              <span>Short name: <span className="font-mono text-foreground">{workspace?.slug}</span></span>
+              <span>Your role: <span className="text-foreground">{humanize(workspaceRole)}</span></span>
+            </div>
+            <Button type="submit" size="sm" disabled={busy}>
+              {busy ? 'Saving…' : 'Save changes'}
+            </Button>
           </div>
-          <Button type="submit" size="sm" disabled={busy}>
-            {busy ? 'Saving...' : 'Save changes'}
-          </Button>
         </form>
 
         {automation && (
-          <section className="max-w-lg rounded-lg border border-border bg-card p-6 space-y-3">
-            <h2 className="text-sm font-semibold">Autopilot</h2>
+          <section className="space-y-3 rounded-xl border border-border bg-card/60 p-5" aria-labelledby="autopilot-heading">
+            <h2 id="autopilot-heading" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Autopilot</h2>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm" role="status">
                 {automation.autoPublishEnabled && automation.autoApproveAfterHours !== null
@@ -86,18 +96,29 @@ export default function WorkspaceSettingsPage() {
               <AutopilotButton onChange={(next) => setAutomation((prev) => (prev ? { ...prev, ...next } : prev))} />
             </div>
             <p className="text-xs text-muted-foreground">
-              To leave an account out of Autopilot, turn it off on Social accounts.
+              To leave an account out of Autopilot, turn it off on{' '}
+              <Link href="/social-accounts" className="rounded-sm text-primary underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">Social accounts</Link>.
               {automation.autoPublishGloballyDisabled && ' Automatic posting is paused for everyone right now.'}
             </p>
             <p className="text-xs text-muted-foreground">
               Your plan analyzes up to {automation.monthlyAnalysisHours} hours of recordings a month
               ({automation.analysisHoursUsed} used), {automation.maxRecordingHours} hours per recording,
-              with {automation.workerConcurrency} {automation.workerConcurrency === 1 ? 'job' : 'jobs'} at a time.
+              with {automation.workerConcurrency} {automation.workerConcurrency === 1 ? 'job' : 'jobs'} at a time.{' '}
+              <Link href="/settings/usage" className="rounded-sm text-primary underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">See usage</Link>
             </p>
           </section>
         )}
 
-        <WorkspaceDeletion />
+        {/* Rare and destructive: kept at the bottom, closed until someone opens it. */}
+        <details className="group">
+          <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md py-1 text-xs text-muted-foreground transition-colors duration-150 ease-out motion-reduce:transition-none hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+            <ChevronRight aria-hidden className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-90" />
+            Delete workspace
+          </summary>
+          <div className="mt-3">
+            <WorkspaceDeletion />
+          </div>
+        </details>
       </div>
     </AppShell>
   );

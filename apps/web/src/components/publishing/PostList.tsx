@@ -2,7 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ExternalLink, RotateCcw, Send } from 'lucide-react';
+import { CheckCircle2, ExternalLink, RotateCcw, Send } from 'lucide-react';
+import { EmptyState } from '@/components/ui/empty-state';
 import { PlatformIcon } from '@/components/ui/profile-photo';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -24,6 +25,24 @@ function postUrl(p: ExtendedPublishPost) {
   return null;
 }
 
+type PostFilter = 'all' | 'action' | 'failed' | 'published';
+const FILTERS: { key: PostFilter; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'action', label: 'Needs you' },
+  { key: 'failed', label: 'Failed' },
+  { key: 'published', label: 'Published' },
+];
+const isFailed = (p: PublishPost) => p.status === 'FAILED' || p.status === 'BLOCKED';
+/** Posts with a step for a person: failed, waiting for approval, or approved and ready to publish by hand. */
+const needsAction = (p: PublishPost) => isFailed(p)
+  || (p.status === 'AWAITING_APPROVAL' && (!p.clipJob?.executionStatus || p.clipJob.executionStatus === 'COMPLETED'));
+function matchesFilter(p: PublishPost, f: PostFilter) {
+  if (f === 'action') return needsAction(p);
+  if (f === 'failed') return isFailed(p);
+  if (f === 'published') return p.status.startsWith('PUBLISHED');
+  return true;
+}
+
 /** Every post to the workspace's connected accounts, with its status. Failed posts can be retried. */
 export function PostList() {
   const { token, notify } = useAuth();
@@ -32,6 +51,7 @@ export function PostList() {
   const [autopilotHours, setAutopilotHours] = useState<number | null>(null);
   const [autoPublish, setAutoPublish] = useState(false);
   const [publishingId, setPublishingId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<PostFilter>('all');
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -83,6 +103,9 @@ export function PostList() {
     }
   }
 
+  const shown = posts.filter((p) => matchesFilter(p, filter));
+  const showAll = { label: 'Show all posts', onClick: () => setFilter('all') };
+
   return (
     <>
       {loadState === 'error' && (
@@ -91,14 +114,43 @@ export function PostList() {
           <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
         </div>
       )}
+      {posts.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter posts">
+          {FILTERS.map((f) => {
+            const active = filter === f.key;
+            return (
+              <Button key={f.key} size="sm" variant={active ? 'default' : 'outline'} aria-pressed={active}
+                onClick={() => setFilter(f.key)} className="h-8 gap-1.5 text-[11px]">
+                {f.label}
+                <span className={`tabular-nums ${active ? 'opacity-80' : 'text-muted-foreground'}`}>
+                  {posts.filter((p) => matchesFilter(p, f.key)).length}
+                </span>
+              </Button>
+            );
+          })}
+        </div>
+      )}
       {posts.length === 0 ? loadState === 'loading' ? (
         <p role="status" className="text-sm text-muted-foreground">Loading posts…</p>
       ) : loadState === 'ready' && (
-        <div className="rounded-lg border border-dashed border-border p-12 text-center text-xs text-muted-foreground">
-          No posts yet. Connect an account in Social Accounts and add a posting rule for a creator; approved clips appear here.
-        </div>
+        <EmptyState
+          icon={Send}
+          title="No posts yet"
+          description="Approved clips show up here once an account is connected and a creator has a posting rule."
+          action={{ label: 'Connect an account', href: '/social-accounts' }}
+          secondary={{ label: 'Review clips', href: '/approvals' }}
+        />
+      ) : shown.length === 0 ? (
+        filter === 'action' ? (
+          <EmptyState compact icon={CheckCircle2} title="Nothing needs you" description="Every post is on its way or already out." action={showAll} />
+        ) : filter === 'failed' ? (
+          <EmptyState compact icon={CheckCircle2} title="No failed posts" description="Every post went out or is on its way." action={showAll} />
+        ) : (
+          <EmptyState compact icon={Send} title="No published posts yet" description="Posts show here once they are live." action={showAll}
+            secondary={{ label: 'Review clips', href: '/approvals' }} />
+        )
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border bg-card">
+        <div className="overflow-x-auto rounded-xl border border-border bg-card/60">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-border text-muted-foreground">
               <tr>
@@ -110,7 +162,7 @@ export function PostList() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {posts.map((p) => (
+              {shown.map((p) => (
                 <tr key={p.id}>
                   <td className="p-3.5">
                     <div className="font-medium">{p.clipJob?.title ?? 'Clip'}</div>
@@ -157,7 +209,7 @@ export function PostList() {
                       </Button>
                     )}
                     {p.status === 'FAILED' && (
-                      <Button size="sm" variant="outline" disabled={publishingId !== null} onClick={() => publishNow(p.id, p.platform === 'TIKTOK' && p.executionMode === 'LIVE_OAUTH')}>
+                      <Button size="sm" disabled={publishingId !== null} onClick={() => publishNow(p.id, p.platform === 'TIKTOK' && p.executionMode === 'LIVE_OAUTH')}>
                         <RotateCcw className="mr-1.5 h-3 w-3" /> Try again
                       </Button>
                     )}

@@ -82,7 +82,8 @@ export function AutopilotButton({ onChange }: { onChange?: (automation: Automati
       )}
       <Button
         size="sm"
-        variant={on ? 'default' : 'outline'}
+        // On is shown by the lime plane, not a filled button: lime fill is reserved for the page's one primary action.
+        variant={on ? 'secondary' : 'outline'}
         disabled={busy || blocked}
         title={title}
         aria-pressed={on}
@@ -94,7 +95,7 @@ export function AutopilotButton({ onChange }: { onChange?: (automation: Automati
               ? 'Autopilot on. Clips are approved and posted for you; flagged clips still wait.'
               : 'Autopilot on, but no account is connected yet. Connect one in Social accounts.'))}
       >
-        <Plane className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+        <Plane className={`mr-1.5 h-3.5 w-3.5${on ? ' text-primary' : ''}`} aria-hidden="true" />
         Autopilot {on ? 'on' : 'off'}
       </Button>
     </div>

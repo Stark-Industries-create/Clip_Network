@@ -2,7 +2,8 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
-import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import Link from 'next/link';
+import { ImageIcon, Plus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
@@ -233,7 +234,7 @@ export default function EditingStylesPage() {
     const isDefault = list?.defaultStyleId === style.id;
     const inStudio = sourceId === style.id;
     return (
-      <li key={style.id} className={`flex gap-3 rounded-lg border bg-card p-3 transition-all duration-150 ease-out motion-reduce:transition-none ${
+      <li key={style.id} className={`flex gap-3 rounded-xl border bg-card/60 p-3 transition-all duration-150 ease-out motion-reduce:transition-none ${
         isDefault ? 'border-primary' : inStudio ? 'border-foreground/30' : 'border-border'}`}>
         <StylePreview spec={style.spec} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -260,8 +261,23 @@ export default function EditingStylesPage() {
   };
 
   return (
-    <AppShell title="Editing styles" subtitle="How clips look and sound: captions, colour, sound effects and zooms." breadcrumb="SETTINGS / EDITING STYLES">
-      <SettingsTabs />
+    <AppShell
+      title="Editing styles"
+      subtitle="How clips look and sound: captions, colour, sound effects and zooms."
+      breadcrumb="CREATE / EDITING STYLES"
+      actions={
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="ghost" asChild>
+            <Link href="/settings/media"><ImageIcon className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Media library</Link>
+          </Button>
+          {list && canEdit && (
+            <Button size="sm" variant="outline" onClick={() => void newStyle()}>
+              <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden /> New style
+            </Button>
+          )}
+        </div>
+      }
+    >
       {state === 'loading' && <StudioSkeleton />}
       {state === 'error' && (
         <div role="alert" className="flex items-center gap-3 text-sm">
@@ -271,12 +287,12 @@ export default function EditingStylesPage() {
       )}
       {list && (
         <div className="space-y-6">
-          {!canEdit && <p className="text-xs text-muted-foreground">Only workspace admins can change styles and the default. You can still preview them.</p>}
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-4 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/60 px-4 py-3 text-sm">
             <span>
               New clips use{' '}
               <strong>{list.defaultStyleId ? [...list.builtIn, ...list.custom].find((s) => s.id === list.defaultStyleId)?.name ?? 'a deleted style' : 'plain captions (no style)'}</strong>
               {' '}unless a creator has their own style. Clips already made keep their look.
+              {!canEdit && <span className="block text-xs text-muted-foreground">Only workspace admins can change styles and the default. You can still preview them.</span>}
             </span>
             {canEdit && list.defaultStyleId && (
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => void makeDefault(null)}>Use plain captions instead</Button>
@@ -289,7 +305,7 @@ export default function EditingStylesPage() {
                 styles={list} sourceId={sourceId} onSource={(id) => void switchTo(id)}
                 draft={draft} onChange={history.change}
                 history={{ undo: history.undo, redo: history.redo, canUndo: history.canUndo, canRedo: history.canRedo }}
-                onSave={() => void save()} saving={saving} error={error} onNewStyle={() => void newStyle()}
+                onSave={() => void save()} saving={saving} error={error}
                 onDescribe={describe} describing={describing} planned={planned}
                 canEdit={canEdit} music={music} stockFootage={stockFootage} aspect={aspect} onAspect={setAspect}
               />
@@ -298,12 +314,12 @@ export default function EditingStylesPage() {
 
           {list.custom.length > 0 && (
             <section className="space-y-2">
-              <h2 className="font-display text-sm font-semibold">Your styles ({list.custom.length})</h2>
+              <h2 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Your styles ({list.custom.length})</h2>
               <ul className="grid gap-3 xl:grid-cols-2">{list.custom.map(card)}</ul>
             </section>
           )}
           <section className="space-y-2">
-            <h2 className="font-display text-sm font-semibold">Built-in presets</h2>
+            <h2 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Built-in presets</h2>
             <ul className="grid gap-3 xl:grid-cols-2">{list.builtIn.map(card)}</ul>
           </section>
         </div>

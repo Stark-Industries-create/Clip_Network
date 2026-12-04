@@ -3,7 +3,8 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ArrowUpRight, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Send, X } from 'lucide-react';
+import { EmptyState } from '@/components/ui/empty-state';
 import { AppShell } from '@/components/layout/AppShell';
 import { AutopilotButton } from '@/components/AutopilotButton';
 import { Button } from '@/components/ui/button';
@@ -183,13 +184,39 @@ function PublishingCalendar() {
   const step = (dir: number) => setAnchor((a) => (view === 'month'
     ? new Date(a.getFullYear(), a.getMonth() + dir, 1) : addDays(a, 7 * dir)));
   const today = new Date();
+  // What the side panel offers when no post is selected: posts that need fixing, then the next ones out.
+  const needsFix = items.filter((i) => i.status === 'FAILED' || i.status === 'BLOCKED');
+  const upNext = items
+    .filter((i) => !i.publishedAt && !needsFix.includes(i) && new Date(i.at).getTime() >= Date.now())
+    .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())
+    .slice(0, 5);
+  const shortWhen = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const postButton = (item: CalendarItem) => (
+    <li key={item.id}>
+      <button type="button" onClick={() => setSelectedId(item.id)}
+        className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors duration-150 ease-out hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none">
+        <span aria-hidden="true" className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${TONE_CLASSES[postTone(item)].dot}`} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{item.clip.title}</span>
+          <span className="block truncate text-muted-foreground">{shortWhen(item.at)} · {humanize(item.platform)}</span>
+        </span>
+      </button>
+    </li>
+  );
 
   return (
     <AppShell
       title="Calendar"
-      subtitle="Every post to your accounts: when it goes out and what happened."
+      subtitle="When each post goes out, and what happened."
       breadcrumb="DISTRIBUTION / CALENDAR"
-      actions={<AutopilotButton />}
+      actions={
+        <>
+          <AutopilotButton />
+          <Button size="sm" asChild>
+            <Link href="/clips"><Send className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Post a clip</Link>
+          </Button>
+        </>
+      }
     >
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {view !== 'list' && (
@@ -238,22 +265,6 @@ function PublishingCalendar() {
           <Skeleton className="h-96 w-full rounded-xl" />
         </SkeletonRegion>
       )}
-      {state === 'ready' && items.length === 0 && (
-        <p className="mb-4 text-sm text-muted-foreground">
-          Nothing is scheduled or posted in this {view}. Approve a clip with a posting time, or set a time on a post in the{' '}
-          <Link className="text-primary underline" href="/approvals">Approval queue</Link>.
-        </p>
-      )}
-
-      <ul aria-label="What the colours mean" className="mb-3 flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
-        {LEGEND.map((entry) => (
-          <li key={entry.label} className="flex items-center gap-1.5">
-            <span aria-hidden="true" className={`h-2 w-2 rounded-full ${TONE_CLASSES[entry.tone].dot}`} />
-            {entry.label}
-          </li>
-        ))}
-      </ul>
-
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 overflow-x-auto">
           <div className="grid min-w-[44rem] grid-cols-7 overflow-hidden rounded-lg border border-border">
@@ -307,15 +318,55 @@ function PublishingCalendar() {
               );
             })}
           </div>
-          <p className="mt-2 text-[11px] text-muted-foreground">
-            Times are in your time zone ({timeZoneName()}).{' '}
-            {canSchedule ? 'Drag a post that has not gone out to another day to move it.' : 'Your role can view the calendar but not move posts.'}
-          </p>
+          {/* Legend and how-to sit under the grid so the calendar starts near the top. */}
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
+            <ul aria-label="What the colours mean" className="flex flex-wrap gap-x-4 gap-y-1.5">
+              {LEGEND.map((entry) => (
+                <li key={entry.label} className="flex items-center gap-1.5">
+                  <span aria-hidden="true" className={`h-2 w-2 rounded-full ${TONE_CLASSES[entry.tone].dot}`} />
+                  {entry.label}
+                </li>
+              ))}
+            </ul>
+            <p>
+              Times are in your time zone ({timeZoneName()}).{' '}
+              {canSchedule ? 'Drag a post that has not gone out to another day to move it.' : 'Your role can view the calendar but not move posts.'}
+            </p>
+          </div>
         </div>
 
-        <aside className="rounded-lg border border-border bg-card p-4" aria-live="polite">
+        <aside className="rounded-xl border border-border bg-card/60 p-4" aria-live="polite">
           {!selected ? (
-            <p className="text-xs text-muted-foreground">Select a post to see its details.</p>
+            state === 'ready' && items.length === 0 ? (
+              <EmptyState
+                compact
+                className="border-0 px-0"
+                icon={CalendarDays}
+                title={`Nothing in this ${view}`}
+                description="Approve a clip to give it a posting time, or post one now."
+                action={{ label: 'Review clips', href: '/approvals' }}
+                secondary={{ label: 'Post a clip', href: '/clips' }}
+              />
+            ) : (
+              <div className="space-y-4">
+                {needsFix.length > 0 && (
+                  <section>
+                    <h3 className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Needs fixing ({needsFix.length})</h3>
+                    <ul className="-mx-2 space-y-0.5">{needsFix.slice(0, 5).map(postButton)}</ul>
+                    {needsFix.length > 5 && (
+                      <Button size="sm" variant="ghost" className="mt-1 h-7 px-2 text-xs" onClick={() => setView('list')}>See all in the list</Button>
+                    )}
+                  </section>
+                )}
+                {upNext.length > 0 && (
+                  <section>
+                    <h3 className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Up next</h3>
+                    <ul className="-mx-2 space-y-0.5">{upNext.map(postButton)}</ul>
+                  </section>
+                )}
+                <p className="text-xs text-muted-foreground">Select a post to see its details, change it or cancel it.</p>
+              </div>
+            )
           ) : (
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-2">

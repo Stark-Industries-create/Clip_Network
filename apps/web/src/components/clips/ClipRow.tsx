@@ -172,6 +172,11 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
             <Button size="sm" className="w-full" onClick={() => setPosting(true)} disabled={actions.busy !== null}>
               <Send className="h-3.5 w-3.5" /> {canApprove ? 'Approve & post…' : 'Post to accounts'}
             </Button>
+          ) : awaitingApproval(clip) && !clip.compliancePassed && ready ? (
+            // A clip that failed its checks cannot be approved, so fixing it is the one step forward.
+            <Button size="sm" className="w-full" asChild>
+              <Link href={`/clips/${clip.id}/edit`}><Pencil className="h-3.5 w-3.5" /> Fix clip</Link>
+            </Button>
           ) : clip.approvalStatus === 'APPROVED' ? (
             <p className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-success/10 text-xs font-medium text-success">
               <Check className="h-3.5 w-3.5" aria-hidden="true" /> Approved · {destinations} {destinations === 1 ? 'account' : 'accounts'}

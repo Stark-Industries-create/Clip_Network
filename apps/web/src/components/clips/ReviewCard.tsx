@@ -170,7 +170,7 @@ export function ReviewCard({ clip, token, where, canReview, canEdit, selected, o
       <div className="flex w-full shrink-0 gap-2 sm:w-auto sm:flex-col">
         {canReview && (
           <>
-            <Button size="sm" variant="secondary" disabled={!clip.compliancePassed || busy} onClick={() => onDecide('APPROVED')}>
+            <Button size="sm" disabled={!clip.compliancePassed || busy} onClick={() => onDecide('APPROVED')}>
               <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Approve and post
             </Button>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => onDecide('REJECTED')}>
@@ -179,8 +179,9 @@ export function ReviewCard({ clip, token, where, canReview, canEdit, selected, o
           </>
         )}
         {canEdit && (
-          <Button size="sm" variant="ghost" asChild>
-            <Link href={`/clips/${clip.id}/edit`}><Pencil className="mr-1 h-3.5 w-3.5" /> Edit</Link>
+          // A clip that failed its checks cannot be approved, so fixing it becomes the step to take.
+          <Button size="sm" variant={clip.compliancePassed ? 'ghost' : 'default'} asChild>
+            <Link href={`/clips/${clip.id}/edit`}><Pencil className="mr-1 h-3.5 w-3.5" /> {clip.compliancePassed ? 'Edit' : 'Fix clip'}</Link>
           </Button>
         )}
       </div>

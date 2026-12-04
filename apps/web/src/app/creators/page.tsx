@@ -2,11 +2,11 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, Plus, Search } from 'lucide-react';
+import { ChevronRight, Plus, Scissors, Search, Users } from 'lucide-react';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { PlatformIcon, ProfilePhoto } from '@/components/ui/profile-photo';
 import { AppShell } from '@/components/layout/AppShell';
@@ -134,208 +134,248 @@ export default function CreatorsPage() {
     return matchPlatform && matchSearch;
   });
 
+  const platformCount = (p: string) => (p === 'ALL' ? creators.length : creators.filter((c) => c.platform === p).length);
+  const failingCount = creators.filter((c) => c.autoMonitorEnabled && c.watchNewRecordings !== false && c.sourceAccessError).length;
+
   return (
     <AppShell
       title="Creators"
-      subtitle="The Twitch, YouTube and Kick channels we make clips from, and the rules for each."
+      subtitle="The Twitch, YouTube and Kick channels we make clips from."
       breadcrumb="DISTRIBUTION / CREATORS"
       actions={
-        <Button size="sm" onClick={() => setShowAdd((s) => !s)}>
-          <Plus className="mr-1.5 h-3.5 w-3.5" /> {showAdd ? 'Close' : 'Add creator'}
+        <Button onClick={() => setShowAdd((s) => !s)} aria-expanded={showAdd} aria-controls="add-creator-form">
+          <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Add creator
         </Button>
       }
     >
-      <div className="space-y-6">
+      <div className="space-y-4">
         {showAdd && (
           <form
+            id="add-creator-form"
             onSubmit={onCreate}
-            className="rounded-lg border border-border bg-card p-5 grid gap-4 md:grid-cols-2"
+            className="space-y-4 rounded-xl border border-border bg-card/60 p-5"
           >
-            <div className="space-y-1">
-              <Label htmlFor="creator-handle">Channel name</Label>
-              <Input
-                id="creator-handle"
-                required
-                placeholder="lacy"
-                value={handle}
-                aria-invalid={handleError ? true : undefined}
-                aria-describedby={handleError ? 'creator-handle-error' : undefined}
-                onChange={(e) => { setHandle(e.target.value); if (handleError) setHandleError(null); }}
-              />
-              {handleError && <p id="creator-handle-error" className="text-xs text-destructive">{handleError}</p>}
+            <h2 className="font-display text-sm font-semibold">Add a creator</h2>
+            <div className="grid gap-4 md:grid-cols-3">
+              <div className="space-y-1">
+                <Label htmlFor="creator-handle">Channel name</Label>
+                <Input
+                  id="creator-handle"
+                  required
+                  autoFocus
+                  placeholder="lacy"
+                  value={handle}
+                  aria-invalid={handleError ? true : undefined}
+                  aria-describedby={handleError ? 'creator-handle-error' : undefined}
+                  onChange={(e) => { setHandle(e.target.value); if (handleError) setHandleError(null); }}
+                />
+                {handleError && <p id="creator-handle-error" className="text-xs text-destructive">{handleError}</p>}
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="creator-display-name">Display name</Label>
+                <Input id="creator-display-name" required placeholder="Lacy" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="creator-platform">Platform</Label>
+                <Select
+                  id="creator-platform"
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  value={platform}
+                  onChange={(e) => setPlatform(e.target.value as 'TWITCH' | 'YOUTUBE' | 'KICK')}
+                >
+                  <option value="TWITCH">Twitch</option>
+                  <option value="YOUTUBE">YouTube</option>
+                  <option value="KICK">Kick</option>
+                </Select>
+              </div>
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="creator-display-name">Display name</Label>
-              <Input id="creator-display-name" required placeholder="Lacy" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="creator-platform">Platform</Label>
-              <Select
-                id="creator-platform"
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                value={platform}
-                onChange={(e) => setPlatform(e.target.value as 'TWITCH' | 'YOUTUBE' | 'KICK')}
-              >
-                <option value="TWITCH">Twitch</option>
-                <option value="YOUTUBE">YouTube</option>
-                <option value="KICK">Kick</option>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="creator-channel-url">Channel URL</Label>
-              <Input id="creator-channel-url" placeholder="https://www.twitch.tv/lacy" value={channelUrl} onChange={(e) => setChannelUrl(e.target.value)} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="creator-required-topics">Required Topics (comma-separated)</Label>
-              <Input id="creator-required-topics" value={requiredTopics} onChange={(e) => setRequiredTopics(e.target.value)} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="creator-banned-keywords">Banned words (comma-separated)</Label>
-              <Input id="creator-banned-keywords" value={bannedKeywords} onChange={(e) => setBannedKeywords(e.target.value)} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="creator-spoken-language">Spoken language</Label>
-              <Select
-                id="creator-spoken-language"
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                value={spokenLanguage}
-                onChange={(e) => setSpokenLanguage(e.target.value)}
-              >
-                <option value="auto">Detect automatically</option>
-                <option value="en">English</option>
-                <option value="ne">Nepali (नेपाली)</option>
-                <option value="hi">Hindi (हिन्दी)</option>
-              </Select>
-              <p className="text-xs text-muted-foreground">Setting it avoids misdetection on short or mixed-language clips.</p>
-            </div>
-            <div className="md:col-span-2 flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setShowAdd(false)}>Cancel</Button>
+            <details className="group rounded-lg border border-border">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-90" aria-hidden="true" />
+                More options
+                <span className="font-normal">· channel URL, topics, banned words, language</span>
+              </summary>
+              <div className="grid gap-4 border-t border-border p-3 md:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor="creator-channel-url">Channel URL</Label>
+                  <Input id="creator-channel-url" placeholder="https://www.twitch.tv/lacy" value={channelUrl} onChange={(e) => setChannelUrl(e.target.value)} />
+                  <p className="text-xs text-muted-foreground">Leave blank and we build it from the channel name.</p>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="creator-spoken-language">Spoken language</Label>
+                  <Select
+                    id="creator-spoken-language"
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    value={spokenLanguage}
+                    onChange={(e) => setSpokenLanguage(e.target.value)}
+                  >
+                    <option value="auto">Detect automatically</option>
+                    <option value="en">English</option>
+                    <option value="ne">Nepali (नेपाली)</option>
+                    <option value="hi">Hindi (हिन्दी)</option>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">Setting it avoids misdetection on short or mixed-language clips.</p>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="creator-required-topics">Required topics (comma-separated)</Label>
+                  <Input id="creator-required-topics" value={requiredTopics} onChange={(e) => setRequiredTopics(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="creator-banned-keywords">Banned words (comma-separated)</Label>
+                  <Input id="creator-banned-keywords" value={bannedKeywords} onChange={(e) => setBannedKeywords(e.target.value)} />
+                </div>
+              </div>
+            </details>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={() => setShowAdd(false)}>Cancel</Button>
               <Button type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add creator'}</Button>
             </div>
           </form>
         )}
 
-        {/* Filter Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative w-full sm:w-72">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input
-              placeholder="Search creators..."
+              placeholder="Search creators"
               aria-label="Search creators"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="pl-9 h-9 text-xs"
+              className="h-9 pl-9 text-xs"
             />
           </div>
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by platform">
             {['ALL', 'TWITCH', 'YOUTUBE', 'KICK'].map((p) => (
               <Button
                 key={p}
                 size="sm"
                 variant={platformFilter === p ? 'default' : 'outline'}
+                aria-pressed={platformFilter === p}
                 onClick={() => setPlatformFilter(p)}
-                className="text-xs h-8"
+                className="h-8 text-xs"
               >
                 {PLATFORM_LABELS[p]}
+                {loadState === 'ready' && <span className="ml-1.5 tabular-nums opacity-70">{platformCount(p)}</span>}
               </Button>
             ))}
           </div>
+          {failingCount > 0 && (
+            <span className="text-xs text-destructive sm:ml-auto">
+              {failingCount} {failingCount === 1 ? 'channel' : 'channels'} could not be checked
+            </span>
+          )}
         </div>
 
-        {/* Data Table */}
-        <div className="overflow-x-auto rounded-lg border border-border bg-card">
-          {loadState === 'error' && (
-            <div role="alert" className="flex items-center gap-3 p-4 text-sm">
-              <span>Could not load your creators.</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
-            </div>
-          )}
-          {filtered.length === 0 ? loadState === 'loading' ? (
-            <SkeletonRegion label="Loading creators" className="divide-y divide-border">
-              {Array.from({ length: 4 }, (_, i) => (
-                <div key={i} className="flex items-center gap-3 p-4">
-                  <Skeleton className="h-9 w-9 rounded-full" />
-                  <div className="flex-1 space-y-2"><Skeleton className="h-4 w-40" /><Skeleton className="h-3 w-24" /></div>
-                </div>
-              ))}
-            </SkeletonRegion>
-          ) : loadState === 'ready' && (
-            <div className="p-10 text-center space-y-2">
-              <p className="text-sm font-medium">{creators.length ? 'No creators match your filter' : 'No creators yet'}</p>
-              <p className="text-xs text-muted-foreground">
-                Add a Twitch, YouTube, or Kick creator to start making clips from their streams.
-              </p>
-              <Button size="sm" onClick={() => setShowAdd(true)}>Add creator</Button>
-            </div>
+        {loadState === 'error' && (
+          <div role="alert" className="flex items-center gap-3 rounded-xl border border-border bg-card/60 p-4 text-sm">
+            <span>Could not load your creators.</span>
+            <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+          </div>
+        )}
+
+        {filtered.length === 0 ? loadState === 'loading' ? (
+          <SkeletonRegion label="Loading creators" className="divide-y divide-border rounded-xl border border-border bg-card/60">
+            {Array.from({ length: 4 }, (_, i) => (
+              <div key={i} className="flex items-center gap-3 p-4">
+                <Skeleton className="h-9 w-9 rounded-full" />
+                <div className="flex-1 space-y-2"><Skeleton className="h-4 w-40" /><Skeleton className="h-3 w-24" /></div>
+              </div>
+            ))}
+          </SkeletonRegion>
+        ) : loadState === 'ready' && (
+          creators.length ? (
+            <EmptyState
+              compact
+              icon={Search}
+              title="No creators match your filter"
+              description="Try another name or platform."
+              action={{ label: 'Clear filters', onClick: () => { setSearch(''); setPlatformFilter('ALL'); } }}
+              secondary={{ label: 'Add creator', icon: Plus, onClick: () => setShowAdd(true) }}
+            />
           ) : (
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border text-muted-foreground">
+            <EmptyState
+              icon={Users}
+              title="No creators yet"
+              description="Add a Twitch, YouTube or Kick channel and we start making clips from its streams."
+              action={{ label: 'Add creator', icon: Plus, onClick: () => setShowAdd(true) }}
+            />
+          )
+        ) : (
+          <div className="overflow-hidden rounded-xl border border-border bg-card/60">
+            <table className="w-full table-fixed text-left text-xs">
+              <thead className="border-b border-border text-[11px] uppercase tracking-wider text-muted-foreground">
                 <tr>
-                  <th className="p-3.5">Creator</th>
-                  <th className="p-3.5">Platform</th>
-                  <th className="p-3.5">Required topics</th>
-                  <th className="p-3.5">Banned words</th>
-                  <th className="p-3.5">Defaults</th>
-                  <th className="p-3.5">Auto clipping</th>
-                  <th className="p-3.5 text-right">Details</th>
+                  <th scope="col" className="p-3.5 font-medium">Creator</th>
+                  <th scope="col" className="hidden p-3.5 font-medium lg:table-cell">Clip rules</th>
+                  <th scope="col" className="hidden w-48 p-3.5 font-medium xl:table-cell">Defaults</th>
+                  <th scope="col" className="w-[45%] p-3.5 font-medium sm:w-64">Auto clipping</th>
+                  <th scope="col" className="w-12 p-3.5 sm:w-36"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {filtered.map((c) => (
-                  <tr key={c.id} className="hover:bg-secondary/30">
-                    <td className="p-3.5">
-                      <div className="flex items-center gap-3">
-                        <ProfilePhoto src={c.avatarUrl} name={c.displayName} size={36} />
-                        <div className="min-w-0">
-                          <div className="font-medium text-foreground">{c.displayName}</div>
-                          <div className="text-muted-foreground">@{c.handle}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="p-3.5">
-                      <Badge variant="outline" className="gap-1"><PlatformIcon platform={c.platform} />{PLATFORM_LABELS[c.platform] ?? humanize(c.platform)}</Badge>
-                    </td>
-                    <td className="p-3.5 text-muted-foreground">{c.requiredTopics.join(', ') || 'Any'}</td>
-                    <td className="p-3.5 text-muted-foreground">{c.bannedKeywords.join(', ') || 'None'}</td>
-                    <td className="p-3.5 text-[11px] text-muted-foreground">
-                      {humanize(c.defaultCaptionStyle)} • {c.enableSfx ? 'Sound effects on' : 'Sound effects off'}
-                    </td>
-                    <td className="p-3.5">
-                      <div className="flex items-center gap-2.5">
-                        <Switch
-                          checked={c.autoMonitorEnabled && c.watchNewRecordings !== false}
-                          aria-label={`Automatic clipping for ${c.displayName}`}
-                          onCheckedChange={(v) => void toggleMonitoring(c, v)}
-                        />
-                        {!c.autoMonitorEnabled ? (
-                          <span className="text-muted-foreground">Paused</span>
-                        ) : c.watchNewRecordings === false ? (
-                          <span className="text-muted-foreground">Off: pasted replays only</span>
-                        ) : c.sourceAccessError ? (
-                          <span className="flex items-center gap-2">
-                            <span className="text-destructive" title={c.sourceAccessError}>Channel check failed</span>
-                            <Button size="sm" variant="outline" className="h-7" disabled={retrying !== null} onClick={() => void retryChannel(c.id)}>
-                              {retrying === c.id ? 'Checking…' : 'Retry'}
-                            </Button>
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">{c.lastPolledAt ? 'On' : 'On, first check soon'}</span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="p-3.5 text-right">
-                      <Button size="sm" variant="ghost" asChild>
-                        <Link href={`/creators/${c.id}`}>
-                          Open <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+                {filtered.map((c) => {
+                  const failing = c.autoMonitorEnabled && c.watchNewRecordings !== false && Boolean(c.sourceAccessError);
+                  return (
+                    <tr key={c.id} className={`transition-colors duration-150 ease-out motion-reduce:transition-none hover:bg-secondary/30 ${failing ? 'bg-destructive/[0.04]' : ''}`}>
+                      <td className="p-3.5">
+                        <Link href={`/creators/${c.id}`} className="group flex min-w-0 items-center gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                          <ProfilePhoto src={c.avatarUrl} name={c.displayName} size={36} />
+                          <div className="min-w-0">
+                            <div className="truncate font-medium text-foreground group-hover:text-primary">{c.displayName}</div>
+                            <div className="flex min-w-0 items-center gap-1 text-muted-foreground">
+                              <PlatformIcon platform={c.platform} className="h-3 w-3 shrink-0" />
+                              <span className="truncate">
+                                <span className="hidden sm:inline">{PLATFORM_LABELS[c.platform] ?? humanize(c.platform)} · </span>@{c.handle}
+                              </span>
+                            </div>
+                          </div>
                         </Link>
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="hidden p-3.5 text-muted-foreground lg:table-cell">
+                        <div className="truncate" title={c.requiredTopics.join(', ') || undefined}>Topics: {c.requiredTopics.join(', ') || 'Any'}</div>
+                        <div className="truncate" title={c.bannedKeywords.join(', ') || undefined}>Banned: {c.bannedKeywords.join(', ') || 'None'}</div>
+                      </td>
+                      <td className="hidden p-3.5 text-[11px] text-muted-foreground xl:table-cell">
+                        {humanize(c.defaultCaptionStyle)} · {c.enableSfx ? 'Sound effects on' : 'Sound effects off'}
+                      </td>
+                      <td className="p-3.5">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+                          <Switch
+                            checked={c.autoMonitorEnabled && c.watchNewRecordings !== false}
+                            aria-label={`Automatic clipping for ${c.displayName}`}
+                            onCheckedChange={(v) => void toggleMonitoring(c, v)}
+                          />
+                          {!c.autoMonitorEnabled ? (
+                            <span className="text-muted-foreground">Paused</span>
+                          ) : c.watchNewRecordings === false ? (
+                            <span className="text-muted-foreground">Off: pasted replays only</span>
+                          ) : c.sourceAccessError ? (
+                            <span className="flex flex-wrap items-center gap-2">
+                              <span className="text-destructive" title={c.sourceAccessError}>Channel check failed</span>
+                              <Button size="sm" variant="outline" className="h-7" disabled={retrying !== null} onClick={() => void retryChannel(c.id)}>
+                                {retrying === c.id ? 'Checking…' : 'Retry'}
+                              </Button>
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">{c.lastPolledAt ? 'On' : 'On, first check soon'}</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="p-3.5 text-right">
+                        <Button size="sm" variant="outline" asChild className="h-8 px-2 sm:px-3">
+                          <Link href={`/clips/new/creator/${c.id}`} aria-label={`Browse videos from ${c.displayName}`}>
+                            <Scissors className="h-3.5 w-3.5 sm:mr-1.5" aria-hidden="true" />
+                            <span className="hidden sm:inline">Browse videos</span>
+                          </Link>
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </AppShell>
   );

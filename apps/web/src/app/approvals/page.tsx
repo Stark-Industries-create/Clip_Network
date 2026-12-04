@@ -3,7 +3,8 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { CheckCircle2, XCircle } from 'lucide-react';
+import { CalendarDays, CheckCircle2, Inbox, PartyPopper, PlayCircle, Plus, Radio, XCircle } from 'lucide-react';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Button } from '@/components/ui/button';
 import { AutopilotButton } from '@/components/AutopilotButton';
 import { AppShell } from '@/components/layout/AppShell';
@@ -133,14 +134,34 @@ function ApprovalsQueue() {
     return next;
   });
 
+  /** Bring the first waiting clip into view and move focus to it, so the reviewer can start straight away. */
+  const reviewNext = () => {
+    const first = clips[0];
+    if (!first) return;
+    const el = document.getElementById(`review-${first.id}`);
+    if (!el) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+    el.focus({ preventScroll: true });
+  };
+  const waiting = loadState === 'ready' ? clips.length : null;
+
   return (
     <AppShell
       title="Approval queue"
-      subtitle="Check each clip before it is posted to your accounts."
+      subtitle={waiting ? `${waiting} ${waiting === 1 ? 'clip is' : 'clips are'} waiting for you.` : 'Check each clip before it posts.'}
       breadcrumb="OPERATIONS / APPROVAL QUEUE"
-      actions={<AutopilotButton />}
+      actions={
+        <>
+          <AutopilotButton />
+          {canReview && clips.length > 0 && (
+            <Button size="sm" onClick={reviewNext}>
+              <PlayCircle className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Review next
+            </Button>
+          )}
+        </>
+      }
     >
-      <PipelineList className="mb-6" reviewLinks />
       {recording && (
         <p className="mb-4 flex flex-wrap items-center gap-2 text-sm">
           <span>Showing clips from one recording{clips[0]?.sourceVideo ? `: ${clips[0].sourceVideo.title}` : ''}.</span>
@@ -163,23 +184,24 @@ function ApprovalsQueue() {
             </div>
           ))}
         </SkeletonRegion>
-      ) : loadState === 'ready' && (
-        <div className="rounded-lg border border-dashed border-border p-12 text-center space-y-2">
-          {anyClips ? (
-            <>
-              <p className="text-sm font-medium">All caught up</p>
-              <p className="text-xs text-muted-foreground">No clips are waiting for your approval.</p>
-            </>
-          ) : (
-            <>
-              <p className="text-sm font-medium">No clips yet</p>
-              <p className="text-xs text-muted-foreground">Clips appear here as soon as the first ones from your creators&apos; broadcasts are made.</p>
-              <Button size="sm" variant="secondary" asChild><Link href="/livestreams">See broadcasts</Link></Button>
-            </>
-          )}
-        </div>
+      ) : loadState === 'ready' && (anyClips ? (
+        <EmptyState
+          icon={PartyPopper}
+          title="All caught up"
+          description="No clips are waiting for you. Approved clips post on their schedule."
+          action={{ label: 'Open calendar', href: '/calendar', icon: CalendarDays }}
+          secondary={{ label: 'New clip', href: '/clips/new', icon: Plus }}
+        />
       ) : (
-        <div className="divide-y divide-border rounded-lg border border-border bg-card">
+        <EmptyState
+          icon={Inbox}
+          title="No clips yet"
+          description="Clips land here as soon as the first ones from your creators' broadcasts are made."
+          action={{ label: 'See broadcasts', href: '/livestreams', icon: Radio }}
+          secondary={{ label: 'New clip', href: '/clips/new', icon: Plus }}
+        />
+      )) : (
+        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
           {canReview && (
             <div className="flex flex-wrap items-center gap-3 p-3 text-xs">
               <label className="flex items-center gap-2">
@@ -207,12 +229,17 @@ function ApprovalsQueue() {
             </div>
           )}
           {clips.map((c) => (
-            <ReviewCard key={c.id} clip={c} token={token} where={destinations[c.id]} canReview={canReview} canEdit={canEdit}
-              selected={selected.has(c.id)} onSelect={() => toggle(c.id)} busy={deciding !== null || bulkBusy}
-              onDecide={(decision) => void decide(c.id, decision)} />
+            // Focus target for "Review next".
+            <div key={c.id} id={`review-${c.id}`} tabIndex={-1} className="scroll-mt-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+              <ReviewCard clip={c} token={token} where={destinations[c.id]} canReview={canReview} canEdit={canEdit}
+                selected={selected.has(c.id)} onSelect={() => toggle(c.id)} busy={deciding !== null || bulkBusy}
+                onDecide={(decision) => void decide(c.id, decision)} />
+            </div>
           ))}
         </div>
       )}
+      {/* Clips still being made: below the queue so the work to review comes first. */}
+      <PipelineList className="mt-6" reviewLinks hideHint />
       {speed && (speed.firstClipCount > 0 || speed.approveCount > 0) && (
         <p className="mt-4 text-xs text-muted-foreground">
           Last 30 days, typical times:

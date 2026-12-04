@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useRef, useState, type FormEvent } from 'react';
-import Link from 'next/link';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { Button } from '@/components/ui/button';
@@ -12,7 +11,8 @@ import { Select } from '@/components/ui/select';
 import { LibraryStatusBar, type LibraryCreator, type LibraryUsage } from '@/components/library/LibraryStatusBar';
 import { ProjectCard, ProjectCardSkeleton, type LibraryRecording } from '@/components/library/ProjectCard';
 import { UploadDropzone } from '@/components/library/UploadDropzone';
-import { FolderOpen, Loader2, X } from 'lucide-react';
+import { ChevronRight, FolderOpen, Loader2, Upload, X } from 'lucide-react';
+import { EmptyState } from '@/components/ui/empty-state';
 import { cn } from '@/lib/utils';
 
 // Largest files the upload links accept.
@@ -178,15 +178,22 @@ export default function SourcesPage() {
   }
 
   const isEmpty = videosLoaded && videos.length === 0;
+  const toggleUpload = () => (uploadOpen ? setUploadOpen(false) : openUpload());
   return (
-    <AppShell title="Projects" subtitle="Every recording you've brought in, and the clips made from it." breadcrumb="OPERATIONS / PROJECTS">
-      <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div className="min-w-0">
-          <h2 className="font-display text-lg font-semibold tracking-tight">Library</h2>
-          <p className="text-sm text-muted-foreground">
-            {videosLoaded ? `${videos.length} ${videos.length === 1 ? 'recording' : 'recordings'}` : 'Loading your recordings…'}
-          </p>
-        </div>
+    <AppShell
+      title="Recordings"
+      subtitle="Every recording you've brought in, and the clips made from it."
+      breadcrumb="OPERATIONS / RECORDINGS"
+      actions={
+        <Button onClick={toggleUpload} aria-expanded={uploadOpen} aria-controls="upload-panel">
+          <Upload className="mr-1.5 h-4 w-4" aria-hidden="true" /> Upload recording
+        </Button>
+      }
+    >
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          {videosLoaded ? `Library · ${videos.length} ${videos.length === 1 ? 'recording' : 'recordings'}` : 'Library'}
+        </h2>
         <LibraryStatusBar
           usage={usage}
           clips={workspace ? { used: workspace.clipsUsedThisPeriod, limit: workspace.monthlyClipLimit } : null}
@@ -198,12 +205,12 @@ export default function SourcesPage() {
         id="upload-panel"
         aria-labelledby="upload-panel-title"
         hidden={!uploadOpen}
-        className="mt-6 rounded-xl border border-border bg-card p-5 sm:p-6"
+        className="mt-4 rounded-xl border border-border bg-card/60 p-5 sm:p-6"
       >
         <div className="mb-5 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 id="upload-panel-title" className="font-display text-base font-semibold">Upload a recording</h2>
-            <p className="text-sm text-muted-foreground">Upload a stream replay and its transcript, and we&apos;ll make clips from it.</p>
+            <p className="text-sm text-muted-foreground">Add a stream replay and its transcript, and we&apos;ll make clips from it.</p>
           </div>
           <Button type="button" variant="ghost" size="icon" aria-label="Close the upload form" onClick={() => setUploadOpen(false)}>
             <X className="h-4 w-4" aria-hidden />
@@ -234,10 +241,16 @@ export default function SourcesPage() {
               onChange={(event) => { const file = event.target.files?.[0]; setNotice(file ? videoProblem(file) : ''); }} /></Field>
             <Field label="Transcript file" hint="JSON, up to 1 MB."><input required name="transcript" type="file" accept="application/json,.json" className="w-full min-w-0 rounded-lg border border-input bg-background text-sm text-muted-foreground file:mr-3 file:h-9 file:cursor-pointer file:border-0 file:border-r file:border-input file:bg-secondary file:px-3 file:text-sm file:font-medium file:text-foreground hover:file:bg-secondary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" /></Field>
           </div>
-          <p className="rounded-lg bg-secondary/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-            The transcript tells us what&apos;s said and when, so captions line up with your video. Times should match the video you upload.
-            To pick exact moments, add a highlight start and end time to the file.
-          </p>
+          <details className="group text-xs text-muted-foreground">
+            <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded font-medium hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+              <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-90" aria-hidden="true" />
+              What goes in the transcript file?
+            </summary>
+            <p className="mt-2 rounded-lg bg-secondary/60 px-3 py-2 leading-relaxed">
+              The transcript tells us what&apos;s said and when, so captions line up with your video. Times should match the video you upload.
+              To pick exact moments, add a highlight start and end time to the file.
+            </p>
+          </details>
           <div className="flex flex-wrap items-center gap-3">
             <Button disabled={busy} type="submit">
               {busy ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden /> {progress === null ? 'Working…' : 'Uploading…'}</> : 'Make clips'}
@@ -255,7 +268,7 @@ export default function SourcesPage() {
                 aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={`${progress}%`}
                 className="h-2 w-full overflow-hidden rounded-full bg-secondary"
               >
-                <div className="h-full rounded-full bg-primary transition-[width] duration-200 ease-out" style={{ width: `${progress}%` }} />
+                <div className="h-full rounded-full bg-primary transition-[width] duration-200 ease-out motion-reduce:transition-none" style={{ width: `${progress}%` }} />
               </div>
             </div>
           )}
@@ -265,22 +278,23 @@ export default function SourcesPage() {
       {/* A collapsed form still shows what happened to the last upload or drop. */}
       {!uploadOpen && notice && <p role="status" className="mt-4 text-sm text-muted-foreground">{notice}</p>}
 
-      <p role="status" className="sr-only">{videosLoaded ? '' : 'Loading your projects…'}</p>
-      <ul aria-label="Your projects" className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-        <UploadDropzone onOpen={() => (uploadOpen ? setUploadOpen(false) : openUpload())} onFile={dropVideo}
+      <p role="status" className="sr-only">{videosLoaded ? '' : 'Loading your recordings…'}</p>
+      <ul aria-label="Your recordings" className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+        <UploadDropzone onOpen={toggleUpload} onFile={dropVideo}
           expanded={uploadOpen} controls="upload-panel" progress={progress} />
         {!videosLoaded
           ? [0, 1, 2, 3, 4].map((i) => <ProjectCardSkeleton key={i} />)
           : videos.map((video) => <ProjectCard key={video.id} recording={video} />)}
         {isEmpty && (
-          <li className={cn('flex min-h-60 min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card/50 p-6 text-center',
-            'sm:col-span-1 lg:col-span-2 2xl:col-span-3')}>
-            <FolderOpen className="h-8 w-8 text-muted-foreground" aria-hidden />
-            <p className="font-display text-base font-semibold">No projects yet</p>
-            <p className="max-w-sm text-sm text-muted-foreground">
-              Upload a recording with the tile, or <Link href="/dashboard" className="font-medium text-primary underline underline-offset-2">paste a replay link</Link> on Home.
-              Recordings from watched channels show up here on their own.
-            </p>
+          <li className={cn('min-w-0', 'sm:col-span-1 lg:col-span-2 2xl:col-span-3')}>
+            <EmptyState
+              icon={FolderOpen}
+              className="h-full"
+              title="No recordings yet"
+              description="Upload a replay, or paste a replay link on Home. Recordings from watched channels show up here on their own."
+              action={{ label: 'Upload recording', icon: Upload, onClick: openUpload }}
+              secondary={{ label: 'Paste a replay link', href: '/dashboard' }}
+            />
           </li>
         )}
       </ul>

@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { CheckCircle2, Plus, Radio } from 'lucide-react';
+import { EmptyState } from '@/components/ui/empty-state';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -103,65 +105,86 @@ export default function LivestreamsPage() {
   const toApprove = useMemo(() => recordings.reduce((sum, r) => sum + waitingForApproval(r), 0), [recordings]);
   usePolling(load, 10_000, groups.live.length + groups.working.length > 0);
 
-  const section = (title: string, items: Recording[], empty: string) => (
-    <section className="space-y-2">
-      <h2 className="font-display text-sm font-semibold">{title} ({items.length})</h2>
-      {items.length === 0 ? <p className="text-xs text-muted-foreground">{empty}</p> : (
-        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {items.map((r) => {
-            const status = progress(r);
-            const ready = r.clips.filter((c) => c.executionStatus === 'COMPLETED').length;
-            return (
-              <li key={r.id} className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
-                <div className="relative aspect-video bg-muted">
-                  <Thumbnail src={r.thumbnailUrl} className="h-full w-full rounded-none" />
-                  <Badge variant={status.tone} className={`absolute left-2 top-2 ${status.tone === 'outline' ? 'border-transparent bg-black/75 text-white' : ''}`}>{status.label}</Badge>
-                  {length(r.durationSec) && (
-                    <span className="absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white">{length(r.durationSec)}</span>
-                  )}
+  const section = (title: string, items: Recording[]) => (
+    <section className="space-y-2" aria-label={title}>
+      <h2 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{title} · {items.length}</h2>
+      <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        {items.map((r) => {
+          const status = progress(r);
+          const ready = r.clips.filter((c) => c.executionStatus === 'COMPLETED').length;
+          const waiting = waitingForApproval(r);
+          return (
+            <li key={r.id} className="flex flex-col overflow-hidden rounded-xl border border-border bg-card/60">
+              <div className="relative aspect-video bg-muted">
+                <Thumbnail src={r.thumbnailUrl} className="h-full w-full rounded-none" />
+                <Badge variant={status.tone} className={`absolute left-2 top-2 ${status.tone === 'outline' ? 'border-transparent bg-black/75 text-white' : ''}`}>{status.label}</Badge>
+                {length(r.durationSec) && (
+                  <span className="absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white">{length(r.durationSec)}</span>
+                )}
+                {r.clips.length > 0 && (
+                  <span className="absolute bottom-2 left-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] text-white">
+                    {ready} of {r.clips.length} clips ready
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-1 flex-col gap-1.5 p-3">
+                <a href={r.videoUrl} target="_blank" rel="noreferrer" className="line-clamp-2 rounded text-sm font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={r.title}>{r.title}</a>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                  <ProfilePhoto src={r.creator.avatarUrl} name={r.creator.displayName} size={16} />
+                  <span>{r.creator.displayName}</span>
+                  <span>· {humanize(r.creator.platform)}</span>
+                  <span>· {new Date(r.publishedAt).toLocaleDateString()}</span>
+                  {r.transcript && <span>· {r.transcript.source === 'CAPTIONS' ? 'Platform captions' : 'Transcribed by us'}</span>}
+                </div>
+                {status.detail && <p className={`text-xs ${r.detectionStatus === 'NEEDS_REVIEW' ? 'text-destructive' : 'text-muted-foreground'}`}>{status.detail}</p>}
+                <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
+                  {waiting > 0 ? (
+                    <Button size="sm" asChild>
+                      <Link href="/approvals">Review {waiting} {waiting === 1 ? 'clip' : 'clips'}</Link>
+                    </Button>
+                  ) : null}
                   {r.clips.length > 0 && (
-                    <span className="absolute bottom-2 left-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] text-white">
-                      {ready} of {r.clips.length} clips ready
-                    </span>
+                    <Button size="sm" variant="outline" asChild>
+                      <Link href={r.clips.length === 1 ? `/clips/${r.clips[0]!.id}` : `/clips?recording=${r.id}`}>
+                        {r.clips.length === 1 ? 'Open clip' : `See ${r.clips.length} clips`}
+                      </Link>
+                    </Button>
+                  )}
+                  {canQueue && r.detectionStatus === 'SKIPPED' && r.clips.length === 0 && confirming !== r.id && (
+                    <Button size="sm" onClick={() => setConfirming(r.id)}>Clip this recording</Button>
                   )}
                 </div>
-                <div className="flex flex-1 flex-col gap-1.5 p-3">
-                  <a href={r.videoUrl} target="_blank" rel="noreferrer" className="line-clamp-2 text-sm font-medium hover:text-primary" title={r.title}>{r.title}</a>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                    <ProfilePhoto src={r.creator.avatarUrl} name={r.creator.displayName} size={16} />
-                    <span>{r.creator.displayName}</span>
-                    <span>· {humanize(r.creator.platform)}</span>
-                    <span>· {new Date(r.publishedAt).toLocaleDateString()}</span>
-                    {r.transcript && <span>· {r.transcript.source === 'CAPTIONS' ? 'Platform captions' : 'Transcribed by us'}</span>}
-                  </div>
-                  {status.detail && <p className="text-xs text-muted-foreground">{status.detail}</p>}
-                  <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
-                    {r.clips.length > 0 && (
-                      <Button size="sm" variant="outline" asChild>
-                        <Link href={r.clips.length === 1 ? `/clips/${r.clips[0]!.id}` : `/clips?recording=${r.id}`}>
-                          {r.clips.length === 1 ? 'Open clip' : `See ${r.clips.length} clips`}
-                        </Link>
-                      </Button>
-                    )}
-                    {canQueue && r.detectionStatus === 'SKIPPED' && r.clips.length === 0 && confirming !== r.id && (
-                      <Button size="sm" onClick={() => setConfirming(r.id)}>Clip this recording</Button>
-                    )}
-                  </div>
-                  {confirming === r.id && (
-                    <ClipRecordingConfirm videoId={r.id} creatorId={r.creator.id} onCancel={() => setConfirming(null)}
-                      onDone={async () => { setConfirming(null); await load(); }} />
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                {confirming === r.id && (
+                  <ClipRecordingConfirm videoId={r.id} creatorId={r.creator.id} onCancel={() => setConfirming(null)}
+                    onDone={async () => { setConfirming(null); await load(); }} />
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 
+  const nothingShown = groups.live.length + groups.working.length + groups.recent.length === 0;
+
   return (
-    <AppShell title="Livestreams" subtitle="Broadcasts from your creators, and where each recording is on its way to clips." breadcrumb="OPERATIONS / LIVESTREAMS">
+    <AppShell
+      title="Livestreams"
+      subtitle="Your creators' broadcasts and where each recording is on its way to clips."
+      breadcrumb="OPERATIONS / LIVESTREAMS"
+      actions={toApprove > 0 ? (
+        <Button asChild>
+          <Link href="/approvals">
+            <CheckCircle2 className="mr-1.5 h-4 w-4" aria-hidden="true" /> Review {toApprove} {toApprove === 1 ? 'clip' : 'clips'}
+          </Link>
+        </Button>
+      ) : (
+        <Button asChild>
+          <Link href="/creators"><Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Add creator</Link>
+        </Button>
+      )}
+    >
       {state === 'loading' && <SkeletonRegion label="Loading broadcasts" className="space-y-3">
           {Array.from({ length: 3 }, (_, i) => (
             <div key={i} className="flex items-center gap-4 rounded-xl border border-border bg-card p-4">
@@ -177,25 +200,46 @@ export default function LivestreamsPage() {
           <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
         </div>
       )}
-      {state === 'ready' && (
+      {state === 'ready' && recordings.length === 0 && (
+        <EmptyState
+          icon={Radio}
+          title="No broadcasts yet"
+          description="Add a creator and we watch their channel. New broadcasts show here and turn into clips when they end."
+          action={{ label: 'Add creator', icon: Plus, href: '/creators' }}
+          secondary={{ label: 'Clip a video link', href: '/clips/new' }}
+        />
+      )}
+      {state === 'ready' && recordings.length > 0 && (
         <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {creators.length > 1 ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            {creators.length > 1 && (
               <Select aria-label="Show recordings from" className="h-9 rounded-md border border-border bg-background px-2 text-sm"
                 value={creatorFilter} onChange={(e) => setCreatorFilter(e.target.value)}>
                 <option value="ALL">All creators</option>
                 {creators.map((c) => <option key={c.id} value={c.id}>{c.displayName}</option>)}
               </Select>
-            ) : <span />}
-            {toApprove > 0 && (
-              <Button size="sm" asChild><Link href="/approvals">Review {toApprove} {toApprove === 1 ? 'clip' : 'clips'} waiting for approval</Link></Button>
             )}
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground" role="status">
+              <span className="inline-flex items-center gap-1.5">
+                <span className={`h-1.5 w-1.5 rounded-full ${groups.live.length ? 'bg-destructive' : 'bg-muted-foreground/40'}`} aria-hidden="true" />
+                {groups.live.length ? `${groups.live.length} live now` : 'No one is live right now'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{groups.working.length ? `${groups.working.length} being turned into clips` : 'Nothing processing'}</span>
+            </p>
           </div>
-          {section('Live now', groups.live, 'None of your creators is live right now.')}
-          {section('Being turned into clips', groups.working, 'Nothing is being processed.')}
-          {section('Recent recordings', groups.recent, groups.working.length
-            ? 'Finished recordings show here once their clips are made.'
-            : 'No recordings yet. Add a creator to start watching their channel.')}
+          {groups.live.length > 0 && section('Live now', groups.live)}
+          {groups.working.length > 0 && section('Being turned into clips', groups.working)}
+          {groups.recent.length > 0 && section('Recent recordings', groups.recent)}
+          {nothingShown && (
+            <EmptyState
+              compact
+              icon={Radio}
+              title="Nothing from this creator yet"
+              description="Their new broadcasts show here once we find them."
+              action={{ label: 'Show all creators', onClick: () => setCreatorFilter('ALL') }}
+            />
+          )}
         </div>
       )}
     </AppShell>

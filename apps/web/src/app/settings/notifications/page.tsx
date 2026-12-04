@@ -53,11 +53,11 @@ export default function NotificationsSettingsPage() {
   return (
     <AppShell
       title="Notifications"
-      subtitle="Choose which emails you get about approvals, failures, billing and account security."
+      subtitle="Which emails you get from us."
       breadcrumb="SETTINGS / NOTIFICATIONS"
     >
       <SettingsTabs />
-      <div className="max-w-2xl rounded-lg border border-border bg-card p-6 space-y-4">
+      <div className="max-w-2xl space-y-4 rounded-xl border border-border bg-card/60 p-5">
         {loadState === 'error' && (
           <div role="alert" className="flex items-center gap-3 text-sm">
             <span>Could not load your notification settings.</span>
@@ -67,9 +67,9 @@ export default function NotificationsSettingsPage() {
         {loadState === 'loading' && (
           <p role="status" className="text-xs text-muted-foreground">Loading your settings…</p>
         )}
-        <div className="rounded border border-border bg-background px-3.5 py-2.5 text-xs text-muted-foreground">
-          Everything also shows under the bell at the top of the page. These switches choose what we email you; if several things happen within an hour, they come together in one email.
-        </div>
+        <p className="text-xs text-muted-foreground">
+          Everything also shows under the bell at the top. Several things within an hour come in one email.
+        </p>
 
         {[
           { key: 'approvals' as const, label: 'Approval requests', desc: 'Tell reviewers when a clip is waiting for approval.' },
@@ -93,7 +93,7 @@ export default function NotificationsSettingsPage() {
 
         <div className="pt-2 flex justify-end">
           <Button size="sm" onClick={savePrefs} disabled={busy || loadState !== 'ready'}>
-            {busy ? 'Saving...' : 'Save changes'}
+            {busy ? 'Saving…' : 'Save changes'}
           </Button>
         </div>
       </div>

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Trash2, UserPlus } from 'lucide-react';
+import { ChevronDown, Trash2, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -131,8 +131,13 @@ export default function TeamSettingsPage() {
   return (
     <AppShell
       title="Team"
-      subtitle="Invite teammates and choose what each person can do."
+      subtitle="Who is in this workspace and what each person can do."
       breadcrumb="SETTINGS / TEAM"
+      actions={canManage && (
+        <Button size="sm" onClick={() => document.getElementById('invite-email')?.focus()}>
+          <UserPlus className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Invite a teammate
+        </Button>
+      )}
     >
       <SettingsTabs />
       <div className="grid gap-6 lg:grid-cols-12">
@@ -146,10 +151,10 @@ export default function TeamSettingsPage() {
           {loadState === 'loading' && members.length === 0 && (
             <p role="status" className="text-sm text-muted-foreground">Loading your team…</p>
           )}
-          <div className="rounded-lg border border-border bg-card overflow-hidden">
-            <div className="border-b border-border px-5 py-3.5 text-sm font-display font-semibold">
-              Workspace members ({members.length})
-            </div>
+          <div className="overflow-hidden rounded-xl border border-border bg-card/60">
+            <h2 className="border-b border-border px-5 py-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              Members ({members.length})
+            </h2>
             <div className="divide-y divide-border">
               {members.map((m) => (
                 <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs">
@@ -194,10 +199,10 @@ export default function TeamSettingsPage() {
           </div>
 
           {canManage && invites.length > 0 && (
-            <div className="rounded-lg border border-border bg-card overflow-hidden">
-              <div className="border-b border-border px-5 py-3.5 text-sm font-display font-semibold">
-                Pending invitations ({invites.length})
-              </div>
+            <div className="overflow-hidden rounded-xl border border-border bg-card/60">
+              <h2 className="border-b border-border px-5 py-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                Waiting to join ({invites.length})
+              </h2>
               <div className="divide-y divide-border">
                 {invites.map((inv) => (
                   <div key={inv.id} className="flex items-center justify-between px-5 py-3 text-xs">
@@ -212,7 +217,7 @@ export default function TeamSettingsPage() {
 
         <div className="lg:col-span-5 space-y-6">
           {canManage && (
-            <form onSubmit={sendInvite} className="rounded-lg border border-border bg-card p-5 space-y-3.5">
+            <form onSubmit={sendInvite} className="space-y-3.5 rounded-xl border border-border bg-card/60 p-5">
               <h2 className="font-display text-sm font-semibold flex items-center gap-2">
                 <UserPlus className="h-4 w-4 text-primary" /> Invite a teammate
               </h2>
@@ -241,10 +246,6 @@ export default function TeamSettingsPage() {
                   <option value="EDITOR">Editor</option>
                   <option value="VIEWER">Viewer</option>
                 </Select>
-                <p className="text-[11px] text-muted-foreground">
-                  Reviewers approve, reject and ask for changes. Editors fix clips and send them back for review.
-                  Members do both and manage creators and posting. Viewers can only look.
-                </p>
               </div>
               <Button type="submit" size="sm" className="w-full" disabled={busy}>
                 {busy ? 'Sending invite…' : 'Send invitation'}
@@ -257,30 +258,35 @@ export default function TeamSettingsPage() {
             </form>
           )}
 
-          <form onSubmit={acceptInvite} className="rounded-lg border border-border bg-card p-5 space-y-3">
-            <h2 className="font-display text-sm font-semibold">Accept an invitation</h2>
-            <Input
-              placeholder="Paste your invite code"
-              aria-label="Invite code"
-              value={acceptToken}
-              onChange={(e) => setAcceptToken(e.target.value)}
-            />
-            <Button type="submit" variant="outline" size="sm" className="w-full" disabled={busy}>
-              Accept invitation
-            </Button>
-          </form>
-
-          <div className="rounded-lg border border-border bg-card p-5 space-y-2.5 text-xs">
-            <h2 className="font-display text-sm font-semibold">What each role can do</h2>
-            <div className="space-y-1.5 text-muted-foreground">
-              <div><strong className="text-foreground">Owner</strong> — Everything: billing, roles, developer settings, creators &amp; approvals.</div>
-              <div><strong className="text-foreground">Admin</strong> — Change plans, invite teammates, developer settings &amp; manage creators.</div>
-              <div><strong className="text-foreground">Member</strong> — Add creators, connect accounts, create clips, approve &amp; post.</div>
-              <div><strong className="text-foreground">Reviewer</strong> — Approve, reject and ask for changes to clips.</div>
-              <div><strong className="text-foreground">Editor</strong> — Fix clips in the editor and send them back for review.</div>
-              <div><strong className="text-foreground">Viewer</strong> — Can see the dashboard, clips, results &amp; activity history, but not change anything.</div>
+          <details className="group rounded-xl border border-border bg-card/60" open={!canManage}>
+            <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl px-5 py-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground transition-colors duration-150 ease-out motion-reduce:transition-none hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+              What each role can do
+              <ChevronDown aria-hidden className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-180" />
+            </summary>
+            <div className="space-y-1.5 border-t border-border px-5 py-3.5 text-xs text-muted-foreground">
+              <div><strong className="text-foreground">Owner</strong>: everything, including billing, roles and developer settings.</div>
+              <div><strong className="text-foreground">Admin</strong>: change plans, invite teammates, developer settings and manage creators.</div>
+              <div><strong className="text-foreground">Member</strong>: add creators, connect accounts, create clips, approve and post.</div>
+              <div><strong className="text-foreground">Reviewer</strong>: approve, reject and ask for changes to clips.</div>
+              <div><strong className="text-foreground">Editor</strong>: fix clips in the editor and send them back for review.</div>
+              <div><strong className="text-foreground">Viewer</strong>: see the dashboard, clips, results and activity history, but not change anything.</div>
             </div>
-          </div>
+          </details>
+
+          <form onSubmit={acceptInvite} className="space-y-2 rounded-xl border border-border bg-card/60 p-5">
+            <h2 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Got an invite code?</h2>
+            <div className="flex gap-2">
+              <Input
+                placeholder="Paste your invite code"
+                aria-label="Invite code"
+                value={acceptToken}
+                onChange={(e) => setAcceptToken(e.target.value)}
+              />
+              <Button type="submit" variant="outline" size="sm" className="h-10 shrink-0" disabled={busy}>
+                Accept
+              </Button>
+            </div>
+          </form>
         </div>
       </div>
     </AppShell>

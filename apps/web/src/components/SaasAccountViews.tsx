@@ -232,6 +232,9 @@ export function BillingView({
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {plans.map((p) => {
           const isCurrent = workspace.planTier === p.id;
+          // Only a step up gets the filled button; moving down is offered, never pushed.
+          const currentPrice = plans.find((plan) => plan.id === workspace.planTier)?.priceMonthlyUsd ?? 0;
+          const isUpgrade = p.priceMonthlyUsd > currentPrice;
           return (
             <Card
               key={p.id}
@@ -263,11 +266,11 @@ export function BillingView({
                 <Button
                   className="w-full"
                   size="sm"
-                  variant={isCurrent ? 'secondary' : 'default'}
+                  variant={isCurrent ? 'secondary' : isUpgrade ? 'default' : 'outline'}
                   disabled={isCurrent || busy}
                   onClick={() => initiateCheckout(p.id)}
                 >
-                  {isCurrent ? 'Current plan' : `Switch to ${p.name}`}
+                  {isCurrent ? 'Current plan' : isUpgrade ? `Upgrade to ${p.name}` : `Switch to ${p.name}`}
                 </Button>
               </CardContent>
             </Card>

@@ -185,12 +185,34 @@ Rules the row follows: with posts already set by a posting rule, the main button
 
 **Navigation (implemented in `components/layout/AppSidebar.tsx`)**
 
-- **Create:** Home, Creators, Livestreams, Recordings, Clips (cutting by hand is under Clips, New clip)
+- **Create:** Home, Creators, Livestreams, Recordings, Clips, Editing styles (cutting by hand is under Clips, New clip)
 - **Distribute:** Approval queue, Calendar, Social accounts, Campaigns, Analytics
-- **Brand:** Editing styles, Media library
-- Bottom: Settings, Support, Documentation (and Admin for staff)
+- Bottom: Settings, Help (and Admin for staff)
+- **Account menu** (the workspace card at the top): who is signed in, Workspace settings, Invite teammates, Documentation, theme, Log out
+- Media library and Team are tabs inside Settings. The rail must fit a 600px-tall window without scrolling: add a new entry only if it is used every day, otherwise put it in Settings or the account menu.
 
 **Status colours (one meaning each, from `components/ui/status-badge.tsx`)**: success = posted,
 connected, passed; warning = waiting, pending, needs review; info = scheduled, rendering; danger = failed,
 sign in again; neutral = draft, zero counts. Lime is never a status colour; it is reserved for the primary
 action and the active navigation item.
+
+## 9. Page pattern (applied to every app page, 2026-12-04)
+
+The sidebar rule (keep what is used daily, move the rest one click away) applies to pages too. Each page
+answers "what needs me here, and what is the one step forward?" before anything else.
+
+1. **Header:** title on the left, the page's one primary action on the right (AppShell `actions`), verb
+   plus noun ("New clip", "Add creator", "Connect an account"). At most one quieter secondary button.
+2. **Main work first:** the list, queue or calendar starts near the top at 1440x900. No tall intro blocks;
+   filters sit in one compact row, rare filters and settings behind a disclosure or a Settings tab.
+3. **Problems live at the row:** a signed-out account, a channel that could not be checked or a failed
+   post shows its fix button on its own row, not in a banner far away.
+4. **Empty states always move forward:** use `components/ui/empty-state.tsx` (icon, what appears here,
+   why it is worth it, one primary button, optional quiet second). Never a bare "nothing here".
+5. **Home is the inbox:** paste box, then **Needs you** (`components/home/NeedsYou.tsx`: failed posts,
+   accounts to sign in again, channels that could not be checked, clips ready for approval, posts going
+   out in the next 24 hours, each with its button; one calm line when nothing waits), the setup checklist,
+   number tiles that each open the page that moves them, top clip, pipeline and recent recordings. The views
+   chart and "what is working" insights live on Analytics only.
+6. **Honest CTAs:** no fake urgency, countdowns, invented numbers or testimonials. A retention loop comes
+   from showing finished work and the next real step, not from pressure.

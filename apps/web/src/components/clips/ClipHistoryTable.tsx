@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Clapperboard, Plus, SearchX } from 'lucide-react';
+import { EmptyState } from '@/components/ui/empty-state';
 import { type ClipJob } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 
@@ -43,13 +45,20 @@ export function ClipHistoryTable({
           <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button>
         </div>
       )}
-      <div className="overflow-x-auto rounded-lg border border-border bg-card">
+      {loadState === 'ready' && filtered.length === 0 ? (
+        clips.length === 0 ? (
+          <EmptyState compact icon={Clapperboard} title="No clips yet" description="Clips you make show up here with their status and brand-check score."
+            action={{ label: 'New clip', href: '/clips/new', icon: Plus }} />
+        ) : (
+          <EmptyState compact icon={SearchX} title="No clips match your search" description="Search by clip title or ID."
+            action={{ label: 'Clear search', onClick: () => setQ('') }} />
+        )
+      ) : (
+      <div className="overflow-x-auto rounded-xl border border-border bg-card/60">
         {loadState === 'loading' && clips.length === 0 ? (
           <p role="status" className="p-8 text-center text-xs text-muted-foreground">Loading clips…</p>
         ) : filtered.length === 0 ? (
-          <div className="p-8 text-center text-xs text-muted-foreground">
-            {loadState === 'error' ? 'Clips could not be shown.' : clips.length === 0 ? 'No clips yet.' : 'No clips match your search.'}
-          </div>
+          <div className="p-8 text-center text-xs text-muted-foreground">Clips could not be shown.</div>
         ) : (
           <table className="w-full text-left text-xs">
             <thead className="border-b border-border text-muted-foreground">
@@ -77,6 +86,7 @@ export function ClipHistoryTable({
           </table>
         )}
       </div>
+      )}
     </div>
   );
 }

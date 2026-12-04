@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Trash2, Upload } from 'lucide-react';
+import Link from 'next/link';
+import { Clapperboard, Music, Palette, Trash2, Upload } from 'lucide-react';
+import { EmptyState } from '@/components/ui/empty-state';
 import { AppShell } from '@/components/layout/AppShell';
 import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import { Button } from '@/components/ui/button';
@@ -57,6 +59,13 @@ export default function MediaLibraryPage() {
   const current = KINDS.find((item) => item.kind === kind)!;
   const shown = assets.filter((asset) => asset.kind === kind);
   const ready = Boolean(file && name.trim() && license.trim().length >= 3 && rights && !busy);
+  const canUpload = canEdit && state === 'ready' && storageReady;
+  /** Jumps to the upload form and opens the file picker. */
+  const pickFile = () => {
+    const input = document.getElementById('media-file') as HTMLInputElement | null;
+    input?.focus();
+    input?.click();
+  };
 
   async function upload() {
     if (!token || !file || !ready) return;
@@ -103,10 +112,26 @@ export default function MediaLibraryPage() {
   }
 
   return (
-    <AppShell title="Media library" subtitle="Music, sound effects and cutaway footage your workspace may use in its clips." breadcrumb="SETTINGS / MEDIA LIBRARY">
+    <AppShell
+      title="Media library"
+      subtitle="Music, sound effects and cutaway footage for your clips."
+      breadcrumb="SETTINGS / MEDIA LIBRARY"
+      actions={
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="ghost" asChild>
+            <Link href="/settings/styles"><Palette className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Editing styles</Link>
+          </Button>
+          {canUpload && (
+            <Button size="sm" onClick={pickFile}>
+              <Upload className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Upload {current.title.toLowerCase()}
+            </Button>
+          )}
+        </div>
+      }
+    >
       <SettingsTabs />
       <div className="space-y-5">
-        <div role="tablist" className="flex flex-wrap gap-2">
+        <div role="tablist" aria-label="Media type" className="flex flex-wrap gap-2">
           {KINDS.map((item) => (
             <Button key={item.kind} role="tab" aria-selected={kind === item.kind} size="sm" variant={kind === item.kind ? 'default' : 'outline'}
               onClick={() => setKind(item.kind)}>
@@ -114,7 +139,6 @@ export default function MediaLibraryPage() {
             </Button>
           ))}
         </div>
-        <p className="text-sm text-muted-foreground">{current.help}</p>
 
         {state === 'loading' && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
         {state === 'error' && (
@@ -126,8 +150,11 @@ export default function MediaLibraryPage() {
 
         {canEdit && state === 'ready' && (
           storageReady ? (
-            <section className="space-y-3 rounded-lg border border-border bg-card p-4" aria-label="Add a file">
-              <h2 className="font-display text-sm font-semibold">Add {current.title.toLowerCase()}</h2>
+            <section className="space-y-3 rounded-xl border border-border bg-card/60 p-4" aria-labelledby="media-add-heading">
+              <div>
+                <h2 id="media-add-heading" className="font-display text-sm font-semibold">Add {current.title.toLowerCase()}</h2>
+                <p className="text-xs text-muted-foreground">{current.help}</p>
+              </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor="media-file">File</Label>
@@ -165,14 +192,20 @@ export default function MediaLibraryPage() {
               </Button>
             </section>
           ) : (
-            <p className="rounded-md border border-border p-3 text-sm text-muted-foreground">File storage is not set up, so media can&apos;t be uploaded yet. Ask your administrator.</p>
+            <p className="rounded-xl border border-border bg-card/60 p-3 text-sm text-muted-foreground">File storage is not set up, so media can&apos;t be uploaded yet. Ask your administrator.</p>
           )
         )}
 
         {state === 'ready' && (shown.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground">Nothing here yet.</div>
+          <EmptyState
+            compact
+            icon={current.kind === 'BROLL' ? Clapperboard : Music}
+            title={`No ${current.title.toLowerCase()} yet`}
+            description={canUpload ? current.help : 'An editor or admin can add files here.'}
+            action={canUpload ? { label: `Upload ${current.title.toLowerCase()}`, onClick: pickFile, icon: Upload } : undefined}
+          />
         ) : (
-          <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+          <ul className="divide-y divide-border rounded-xl border border-border bg-card/60">
             {shown.map((asset) => (
               <li key={asset.id} className="flex flex-wrap items-center gap-3 p-3">
                 <div className="min-w-0 flex-1">

@@ -3,9 +3,11 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Grid2x2, History, List, Plus, Search } from 'lucide-react';
+import { CheckCircle2, Clapperboard, Grid2x2, History, List, Plus, Radio, Search, SearchX, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { EmptyState } from '@/components/ui/empty-state';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type ClipJob } from '@/lib/saas-types';
@@ -19,6 +21,12 @@ import { SkeletonClipGrid, SkeletonRegion } from '@/components/ui/skeleton';
 
 type ClipView = 'grid' | 'list' | 'history';
 const viewFromParam = (v: string | null): ClipView => (v === 'list' || v === 'history' ? v : 'grid');
+
+/** Filters used every day, shown as chips with counts. */
+const MAIN_FILTERS = ['ALL', 'AWAITING_APPROVAL', 'APPROVED', 'DRAFT'] as const;
+/** Rarely used filters, kept in a small dropdown next to the chips. */
+const MORE_FILTERS: readonly string[] = ['REJECTED', 'DISQUALIFIED', 'ARCHIVED'];
+const filterLabel = (st: string) => (st === 'ALL' ? 'All' : st === 'AWAITING_APPROVAL' ? 'To review' : humanize(st));
 
 // useSearchParams needs a Suspense boundary for the static build.
 export default function ClipLibraryPage() {
@@ -72,93 +80,117 @@ function ClipLibrary() {
   }, [load]);
   const actions = useClipActions(load);
 
-  const filtered = clips.filter((c) => {
-    const q = search.trim().toLowerCase();
-    const matchSearch =
-      !q ||
-      c.title.toLowerCase().includes(q) ||
-      (c.creator?.displayName ?? '').toLowerCase().includes(q);
+  const q = search.trim().toLowerCase();
+  // Search and the recording filter apply first, so each chip's count matches what it would show.
+  const searched = clips.filter((c) => {
     if (recording && c.sourceVideo?.id !== recording) return false;
-    // Archived clips only show under their own filter.
-    if (statusFilter === 'ARCHIVED') return matchSearch && Boolean(c.archivedAt);
-    if (c.archivedAt) return false;
-    const matchStatus = statusFilter === 'ALL' || c.approvalStatus === statusFilter;
-    return matchSearch && matchStatus;
+    return !q || c.title.toLowerCase().includes(q) || (c.creator?.displayName ?? '').toLowerCase().includes(q);
   });
+  const matchesStatus = (c: ClipJob, st: string) => {
+    // Archived clips only show under their own filter.
+    if (st === 'ARCHIVED') return Boolean(c.archivedAt);
+    if (c.archivedAt) return false;
+    return st === 'ALL' || c.approvalStatus === st;
+  };
+  const filtered = searched.filter((c) => matchesStatus(c, statusFilter));
+  const countFor = (st: string) => searched.filter((c) => matchesStatus(c, st)).length;
+  const toReview = clips.filter((c) => !c.archivedAt && c.approvalStatus === 'AWAITING_APPROVAL').length;
+  const filtersActive = statusFilter !== 'ALL' || q.length > 0;
+  const clearFilters = () => { setStatusFilter('ALL'); setSearch(''); };
+
+  const viewButton = (v: ClipView, label: string, Icon: LucideIcon, title?: string) => (
+    <button
+      type="button"
+      onClick={() => setView(v)}
+      aria-label={label}
+      aria-pressed={view === v}
+      title={title ?? label}
+      className={`p-2 transition-colors duration-150 ease-out motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${view === v ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+    >
+      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+    </button>
+  );
 
   return (
     <AppShell
       title="Clips"
-      subtitle="Browse your clips and open one to review it."
+      subtitle="Every clip you have made."
       breadcrumb="OPERATIONS / CLIP LIBRARY"
       actions={
-        <Button size="sm" asChild>
-          <Link href="/clips/new"><Plus className="mr-1.5 h-3.5 w-3.5" /> New clip</Link>
-        </Button>
+        <>
+          {toReview > 0 && (
+            <Button size="sm" variant="outline" asChild>
+              <Link href="/approvals"><CheckCircle2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Review {toReview}</Link>
+            </Button>
+          )}
+          <Button size="sm" asChild>
+            <Link href="/clips/new"><Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> New clip</Link>
+          </Button>
+        </>
       }
     >
-      <div className="space-y-5">
-        {recording && !history && (
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span>Showing clips from one recording{filtered[0]?.sourceVideo ? `: ${filtered[0].sourceVideo.title}` : ''}.</span>
-            <Link href="/clips" className="underline">Show all clips</Link>
-          </div>
-        )}
-        <div className={`flex flex-wrap items-center gap-3 ${history ? 'justify-end' : 'justify-between'}`}>
+      <div className="space-y-4">
+        {/* One compact row: search, the everyday filters with counts, rarer filters, then the view switch. */}
+        <div className="flex flex-wrap items-center gap-2">
           {!history && (
-            <div className="relative w-full sm:w-72">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-              <Input
-                placeholder="Search clips or creators..."
-                aria-label="Search clips or creators"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-9 h-9 text-xs"
-              />
-            </div>
+            <>
+              <div className="relative w-full sm:w-64">
+                <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input
+                  placeholder="Search clips or creators..."
+                  aria-label="Search clips or creators"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="h-9 pl-9 text-xs"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by status">
+                {MAIN_FILTERS.map((st) => {
+                  const active = statusFilter === st;
+                  return (
+                    <Button
+                      key={st}
+                      size="sm"
+                      variant={active ? 'default' : 'outline'}
+                      aria-pressed={active}
+                      onClick={() => setStatusFilter(st)}
+                      className="h-8 gap-1.5 text-[11px]"
+                    >
+                      {filterLabel(st)}
+                      {loadState === 'ready' && (
+                        <span className={`tabular-nums ${active ? 'opacity-80' : 'text-muted-foreground'}`}>{countFor(st)}</span>
+                      )}
+                    </Button>
+                  );
+                })}
+                <Select
+                  size="sm"
+                  aria-label="More filters"
+                  value={MORE_FILTERS.includes(statusFilter) ? statusFilter : ''}
+                  onChange={(e) => setStatusFilter(e.target.value || 'ALL')}
+                  className="w-auto text-[11px]"
+                >
+                  <option value="">More filters</option>
+                  {MORE_FILTERS.map((st) => (
+                    <option key={st} value={st}>{filterLabel(st)}{loadState === 'ready' ? ` (${countFor(st)})` : ''}</option>
+                  ))}
+                </Select>
+              </div>
+            </>
           )}
-
-          <div className="flex flex-wrap items-center gap-2">
-            {!history && ['ALL', 'AWAITING_APPROVAL', 'DRAFT', 'APPROVED', 'REJECTED', 'DISQUALIFIED', 'ARCHIVED'].map((st) => (
-              <Button
-                key={st}
-                size="sm"
-                variant={statusFilter === st ? 'default' : 'outline'}
-                onClick={() => setStatusFilter(st)}
-                className="h-8 text-[11px]"
-              >
-                {st === 'ALL' ? 'All' : humanize(st)}
-              </Button>
-            ))}
-            <div className="flex rounded-md border border-border overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setView('grid')}
-                className={`p-2 ${view === 'grid' ? 'bg-secondary text-foreground' : 'text-muted-foreground'}`}
-                aria-label="Grid view"
-              >
-                <Grid2x2 className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setView('list')}
-                className={`p-2 ${view === 'list' ? 'bg-secondary text-foreground' : 'text-muted-foreground'}`}
-                aria-label="List view"
-              >
-                <List className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setView('history')}
-                className={`p-2 ${view === 'history' ? 'bg-secondary text-foreground' : 'text-muted-foreground'}`}
-                aria-label="History view"
-                title="History: every clip with its status and brand-check score"
-              >
-                <History className="h-3.5 w-3.5" />
-              </button>
-            </div>
+          <div className="ml-auto flex overflow-hidden rounded-md border border-border" role="group" aria-label="View">
+            {viewButton('grid', 'Grid view', Grid2x2)}
+            {viewButton('list', 'List view', List)}
+            {viewButton('history', 'History view', History, 'History: every clip with its status and brand-check score')}
           </div>
         </div>
+
+        {recording && !history && (
+          <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>Showing clips from one recording{filtered[0]?.sourceVideo ? `: ${filtered[0].sourceVideo.title}` : ''}.</span>
+            <Link href="/clips" className="text-primary hover:underline">Show all clips</Link>
+          </p>
+        )}
 
         {history ? (
           <ClipHistoryTable clips={clips} loadState={loadState} onRetry={() => void load()} />
@@ -172,16 +204,30 @@ function ClipLibrary() {
         )}
         {filtered.length === 0 ? loadState === 'loading' ? (
           <SkeletonRegion label="Loading clips">{view === 'list' ? <ClipRowSkeletons /> : <SkeletonClipGrid />}</SkeletonRegion>
-        ) : loadState === 'ready' && (clips.length > 0 ? (
-          <div className="rounded-lg border border-dashed border-border p-12 text-center">
-            <p className="text-sm font-medium">No clips match this filter</p>
-          </div>
+        ) : loadState === 'ready' && (clips.length === 0 ? (
+          <EmptyState
+            icon={Clapperboard}
+            title="No clips yet"
+            description="Make a clip from a stream or a recording, then post it to your accounts."
+            action={{ label: 'New clip', href: '/clips/new', icon: Plus }}
+            secondary={{ label: 'See broadcasts', href: '/livestreams', icon: Radio }}
+          />
+        ) : statusFilter === 'AWAITING_APPROVAL' && !q ? (
+          <EmptyState
+            icon={CheckCircle2}
+            title="Nothing to review"
+            description="Every clip has been reviewed. Post an approved clip, or make a new one."
+            action={{ label: 'See approved clips', onClick: () => setStatusFilter('APPROVED') }}
+            secondary={{ label: 'New clip', href: '/clips/new', icon: Plus }}
+          />
         ) : (
-          <div className="rounded-lg border border-dashed border-border p-12 text-center space-y-3">
-            <p className="text-sm font-medium">No clips yet</p>
-            <p className="text-xs text-muted-foreground">Make your first clip from a stream.</p>
-            <Button size="sm" asChild><Link href="/clips/new">Make a clip</Link></Button>
-          </div>
+          <EmptyState
+            icon={SearchX}
+            title="No clips match"
+            description={filtersActive ? 'Try another filter or search.' : 'No clips from this recording are here yet.'}
+            action={filtersActive ? { label: 'Clear filters', onClick: clearFilters } : { label: 'Show all clips', href: '/clips' }}
+            secondary={{ label: 'New clip', href: '/clips/new', icon: Plus }}
+          />
         )) : recording ? (
           <RecordingClipGrid clips={filtered} onChanged={load} summary={filtered[0]?.sourceVideo?.title} />
         ) : view === 'grid' ? (

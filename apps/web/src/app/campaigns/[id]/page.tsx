@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { Trash2 } from 'lucide-react';
+import { ChevronDown, FileBarChart, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -74,7 +74,19 @@ export default function CampaignDetailPage() {
       subtitle={campaign ? [campaign.brand, describeDates(campaign.startsAt, campaign.endsAt)].filter(Boolean).join(' • ') : undefined}
       breadcrumb={[{ label: 'Campaigns', href: '/campaigns' }]}
       actions={campaign && (
-        <Badge variant={campaignStatusVariant(campaign.status)}>{CAMPAIGN_STATUS_LABELS[campaign.status] ?? campaign.status}</Badge>
+        <div className="flex items-center gap-2">
+          <Badge variant={campaignStatusVariant(campaign.status)}>{CAMPAIGN_STATUS_LABELS[campaign.status] ?? campaign.status}</Badge>
+          {/* The next useful step: rules first (a campaign checks nothing without them), then the results. */}
+          {canManage && campaign.rules.length === 0 ? (
+            <Button size="sm" onClick={() => changeTab('rules')}>
+              <Plus className="mr-1 h-3.5 w-3.5" aria-hidden /> Add a rule
+            </Button>
+          ) : tab !== 'report' && (
+            <Button size="sm" onClick={() => changeTab('report')}>
+              <FileBarChart className="mr-1 h-3.5 w-3.5" aria-hidden /> See report
+            </Button>
+          )}
+        </div>
       )}
     >
       {loadState === 'error' && !campaign && (
@@ -96,17 +108,19 @@ export default function CampaignDetailPage() {
               <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
             </div>
           )}
-          {campaign.isCreatorDefault && (
-            <p className="mb-4 rounded-lg border border-border bg-card p-3 text-xs text-muted-foreground">
-              These are a creator&apos;s own rules. They check every clip of that creator. Topics, banned words, logos and clickbait are set on the{' '}
-              <Link className="text-primary underline" href={`/creators/${campaign.defaultForCreatorId}`}>creator page</Link>.
+          {(campaign.isCreatorDefault || !canManage) && (
+            <p className="mb-3 text-xs text-muted-foreground">
+              {campaign.isCreatorDefault && (
+                <>
+                  A creator&apos;s own rules: they check every clip of that creator. Topics, banned words, logos and clickbait are set on the{' '}
+                  <Link className="rounded-sm text-primary underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" href={`/creators/${campaign.defaultForCreatorId}`}>creator page</Link>.{' '}
+                </>
+              )}
+              {!canManage && 'Only workspace admins can change campaigns.'}
             </p>
           )}
-          {!canManage && (
-            <p className="mb-4 text-xs text-muted-foreground">Only workspace admins can change campaigns. You can view everything here.</p>
-          )}
           <Tabs value={tab} onValueChange={changeTab}>
-            <TabsList className="flex-wrap">
+            <TabsList className="max-w-full flex-nowrap overflow-x-auto">
               <TabsTrigger value="overview">Overview</TabsTrigger>
               <TabsTrigger value="creators">Creators</TabsTrigger>
               <TabsTrigger value="rules">Rules ({campaign.rules.length})</TabsTrigger>
@@ -186,26 +200,42 @@ function OverviewTab({ campaign, canManage, onSaved, onDeleted, token, notify }:
   }
 
   return (
-    <form onSubmit={save} className="max-w-3xl space-y-4 rounded-lg border border-border bg-card p-5">
-      <CampaignFields values={values} onChange={setValues} disabled={busy || !canManage} />
-      {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
-      {canManage && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-          <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</Button>
-          {!campaign.isCreatorDefault && (confirmDelete ? (
-            <div className="flex items-center gap-2 text-xs">
-              <span>Delete this campaign and its results?</span>
-              <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => void remove()}>Delete</Button>
-              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep it</Button>
-            </div>
-          ) : (
-            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmDelete(true)}>
-              <Trash2 className="mr-1 h-3.5 w-3.5 text-destructive" /> Delete campaign
-            </Button>
-          ))}
-        </div>
+    <div className="max-w-3xl space-y-4">
+      <form onSubmit={save} className="space-y-4 rounded-xl border border-border bg-card/60 p-5">
+        <CampaignFields values={values} onChange={setValues} disabled={busy || !canManage} />
+        {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
+        {canManage && (
+          <div className="flex justify-end border-t border-border pt-4">
+            <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</Button>
+          </div>
+        )}
+      </form>
+      {/* Rare and destructive, so it sits below the form behind a disclosure. */}
+      {canManage && !campaign.isCreatorDefault && (
+        <details className="group rounded-xl border border-border bg-card/60">
+          <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl px-5 py-3 text-xs text-muted-foreground transition-colors duration-150 ease-out motion-reduce:transition-none hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+            <span className="text-[11px] font-medium uppercase tracking-wider">Delete campaign</span>
+            <ChevronDown aria-hidden className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-180" />
+          </summary>
+          <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3 text-xs">
+            {confirmDelete ? (
+              <>
+                <span>Delete this campaign and its results?</span>
+                <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => void remove()}>Delete</Button>
+                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep it</Button>
+              </>
+            ) : (
+              <>
+                <span className="text-muted-foreground">Its clips are checked again without it.</span>
+                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmDelete(true)}>
+                  <Trash2 className="mr-1 h-3.5 w-3.5 text-destructive" aria-hidden /> Delete campaign
+                </Button>
+              </>
+            )}
+          </div>
+        </details>
       )}
-    </form>
+    </div>
   );
 }
 
@@ -241,7 +271,7 @@ function CreatorsTab({ campaign, canManage, onSaved, token, notify }: {
   if (campaign.isCreatorDefault) {
     const creator = campaign.creators[0];
     return (
-      <div className="max-w-3xl rounded-lg border border-border bg-card p-5 text-sm space-y-2">
+      <div className="max-w-3xl rounded-xl border border-border bg-card/60 p-5 text-sm space-y-2">
         <p>
           These rules always cover {creator ? <span className="font-medium">{creator.displayName}</span> : 'their creator'} and can&apos;t be moved to other creators.
         </p>
@@ -265,7 +295,7 @@ function CreatorsTab({ campaign, canManage, onSaved, token, notify }: {
   }
 
   return (
-    <div className="max-w-3xl space-y-4 rounded-lg border border-border bg-card p-5">
+    <div className="max-w-3xl space-y-4 rounded-xl border border-border bg-card/60 p-5">
       <p className="text-xs text-muted-foreground">Clips from the creators you tick are checked against this campaign&apos;s rules.</p>
       {loadState === 'loading' && <p role="status" className="text-xs text-muted-foreground">Loading creators…</p>}
       {loadState === 'error' && (

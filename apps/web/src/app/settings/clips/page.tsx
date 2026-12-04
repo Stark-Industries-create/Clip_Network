@@ -85,7 +85,7 @@ export default function ClipChoiceSettingsPage() {
   }
 
   return (
-    <AppShell title="Clip choice" subtitle="How long automatic clips are, and what makes a moment worth clipping." breadcrumb="SETTINGS / CLIP CHOICE">
+    <AppShell title="Clip choice" subtitle="How long automatic clips are, and which moments win." breadcrumb="SETTINGS / CLIP CHOICE">
       <SettingsTabs />
       {state === 'loading' && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
       {state === 'error' && (
@@ -98,7 +98,7 @@ export default function ClipChoiceSettingsPage() {
         <div className="max-w-3xl space-y-6">
           {!canEdit && <p className="text-xs text-muted-foreground">Only workspace admins can change these settings.</p>}
 
-          <section className="space-y-4 rounded-lg border border-border bg-card p-5">
+          <section className="space-y-4 rounded-xl border border-border bg-card/60 p-5">
             <div>
               <h2 className="font-display text-sm font-semibold">Clip length</h2>
               <p className="text-xs text-muted-foreground">Clips always start and end on whole sentences, so lengths vary a little around your choice.</p>
@@ -132,7 +132,7 @@ export default function ClipChoiceSettingsPage() {
             </p>
           </section>
 
-          <section className="space-y-4 rounded-lg border border-border bg-card p-5">
+          <section className="space-y-4 rounded-xl border border-border bg-card/60 p-5">
             <div>
               <h2 className="font-display text-sm font-semibold">What matters most</h2>
               <p className="text-xs text-muted-foreground">
@@ -166,11 +166,11 @@ export default function ClipChoiceSettingsPage() {
 
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           {canEdit && (
-            <div className="flex flex-wrap gap-2">
-              <Button disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</Button>
+            <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center justify-end gap-2 border-t border-border bg-background/90 px-1 py-3 backdrop-blur">
               {profile.weightsCustomized && (
-                <Button variant="outline" disabled={busy} onClick={() => void save(true)}>Use default weights</Button>
+                <Button variant="ghost" disabled={busy} onClick={() => void save(true)}>Use default weights</Button>
               )}
+              <Button disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save changes'}</Button>
             </div>
           )}
         </div>

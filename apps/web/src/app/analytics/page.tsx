@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Download, Radio, RefreshCw } from 'lucide-react';
+import { ArrowRight, BarChart3, Download, Film, Link2, Radio, RefreshCw, Send, SlidersHorizontal, X } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -21,6 +21,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AppShell } from '@/components/layout/AppShell';
+import { EmptyState } from '@/components/ui/empty-state';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest, describeChannelScan, type ChannelScanResult } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
@@ -117,6 +118,7 @@ export default function AnalyticsPage() {
   const [loadError, setLoadError] = useState('');
   const [draft, setDraft] = useState<Filters>(NO_FILTERS);
   const [applied, setApplied] = useState<Filters>(NO_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const load = useCallback(async (filters: Filters) => {
     if (!token) return;
@@ -200,20 +202,47 @@ export default function AnalyticsPage() {
     setDraft((current) => ({ ...current, [key]: event.target.value }));
   const filtered = Object.values(applied).some(Boolean);
   const drafted = Object.values(draft).some(Boolean);
+  const activeFilters = Object.values(applied).filter(Boolean).length;
+  const clearFilters = () => { setDraft(NO_FILTERS); void load(NO_FILTERS); };
+  // Nothing has been posted at all: the page's job is to get the first clip out.
+  const noPosts = data !== null && !filtered && data.totals.totalPosts === 0;
+  const clearAction = { label: 'Clear filters', onClick: clearFilters, icon: X };
+
+  /** What to do next for each kind of insight, so a win can be repeated straight away. */
+  function insightAction(category: string): { label: string; href: string } | null {
+    if (!data) return null;
+    if (category === 'DISTRIBUTION') return { label: 'Post another clip', href: '/clips' };
+    if (category === 'CONTENT_HOOK') {
+      const top = data.topPosts.find((p) => p.source === 'PLATFORM');
+      return top ? { label: 'Open the clip', href: `/clips/${top.clipId}` } : null;
+    }
+    if (category === 'COMPLIANCE') {
+      return data.totals.pendingCount > 0
+        ? { label: 'Review waiting clips', href: '/approvals' }
+        : { label: 'See campaigns', href: '/campaigns' };
+    }
+    if (category === 'GETTING_STARTED') return { label: 'Find a clip to post', href: '/clips' };
+    return null;
+  }
+
+  const panel = 'min-w-0 rounded-xl border border-border bg-card/60';
+  const sectionLabel = 'text-[11px] font-medium uppercase tracking-wider text-muted-foreground';
 
   return (
     <AppShell
       title="Analytics"
       subtitle="How your posted clips are performing."
-      breadcrumb="INSIGHTS / ANALYTICS"
+      breadcrumb="DISTRIBUTION / ANALYTICS"
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onClick={scanChannels} disabled={busy}>
-            <Radio className="mr-1.5 h-3.5 w-3.5 text-primary" /> Check channels now
+          <Button size="sm" variant="ghost" onClick={scanChannels} disabled={busy}>
+            <Radio className="mr-1.5 h-3.5 w-3.5 text-primary" aria-hidden /> Check channels
           </Button>
-          <Button size="sm" onClick={syncMetrics} disabled={busy}>
-            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} /> Update numbers
-          </Button>
+          {!noPosts && (
+            <Button size="sm" onClick={syncMetrics} disabled={busy}>
+              <RefreshCw className={`mr-1.5 h-3.5 w-3.5 motion-reduce:animate-none ${busy ? 'animate-spin' : ''}`} aria-hidden /> Update numbers
+            </Button>
+          )}
         </div>
       }
     >
@@ -225,114 +254,129 @@ export default function AnalyticsPage() {
       )}
       {!data ? !loadError && (
         <SkeletonRegion label="Loading analytics" className="space-y-6">
-          <SkeletonTiles count={8} className="lg:grid-cols-4" />
+          <SkeletonTiles count={4} className="lg:grid-cols-4" />
           <Skeleton className="h-72 w-full rounded-xl" />
         </SkeletonRegion>
-      ) : (
+      ) : noPosts ? (
         <div className="space-y-6">
-          <form
-            onSubmit={(event) => { event.preventDefault(); void load(draft); }}
-            className="grid gap-3 rounded-lg border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
-            aria-label="Filter analytics"
-          >
-            <div className="space-y-1">
-              <Label htmlFor="analytics-from">Posted from</Label>
-              <Input id="analytics-from" type="date" value={draft.from} max={draft.to || undefined} onChange={set('from')} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="analytics-to">to</Label>
-              <Input id="analytics-to" type="date" value={draft.to} min={draft.from || undefined} onChange={set('to')} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="analytics-platform">Platform</Label>
-              <Select id="analytics-platform" value={draft.platform} onChange={set('platform')}>
-                <option value="">All platforms</option>
-                {data.filterOptions.platforms.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="analytics-account">Account</Label>
-              <Select id="analytics-account" value={draft.accountId} onChange={set('accountId')}>
-                <option value="">All accounts</option>
-                {data.filterOptions.accounts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="analytics-creator">Creator</Label>
-              <Select id="analytics-creator" value={draft.creatorId} onChange={set('creatorId')}>
-                <option value="">All creators</option>
-                {data.filterOptions.creators.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="analytics-campaign">Campaign</Label>
-              <Select id="analytics-campaign" value={draft.campaignId} onChange={set('campaignId')}>
-                <option value="">All campaigns</option>
-                {data.filterOptions.campaigns.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </Select>
-            </div>
-            <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3 xl:col-span-6">
-              <Button type="submit" size="sm" disabled={loading}>{loading ? 'Loading…' : 'Apply filters'}</Button>
-              <Button type="button" size="sm" variant="ghost" disabled={loading || (!filtered && !drafted)}
-                onClick={() => { setDraft(NO_FILTERS); void load(NO_FILTERS); }}>
-                Clear
+          <EmptyState
+            icon={Send}
+            title="Post your first clip to see what works"
+            description="Views, likes and what is working show up here once a clip goes out to a connected account."
+            action={{ label: 'Find a clip to post', href: '/clips', icon: Film }}
+            secondary={{ label: 'Connect an account', href: '/social-accounts', icon: Link2 }}
+          />
+          <PipelineStrip totals={data.totals} />
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {/* One slim row: where the numbers come from, filters and export. */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+              <Badge variant="outline" className="text-[11px]" title={data.disclaimer}>{describeScope(data.scope)}</Badge>
+              <span className="tabular-nums">
+                {data.totals.publishedCount} posted · {data.totals.postsWithPlatformNumbers} with platform numbers
+                {data.totals.waitingForNumbersCount ? ` · ${data.totals.waitingForNumbersCount} waiting for numbers` : ''}
+                {data.totals.samplePostsCount ? ` · ${data.totals.samplePostsCount} test ${data.totals.samplePostsCount === 1 ? 'post' : 'posts'} not counted` : ''}
+              </span>
+            </p>
+            <div className="flex items-center gap-1.5">
+              <Button size="sm" variant={filtersOpen || filtered ? 'secondary' : 'ghost'} aria-expanded={filtersOpen}
+                aria-controls="analytics-filters" onClick={() => setFiltersOpen((open) => !open)}>
+                <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                Filters{activeFilters ? ` (${activeFilters})` : ''}
               </Button>
-              <Button type="button" size="sm" variant="outline" disabled={downloading} onClick={() => void downloadCsv()}>
-                <Download className="mr-1 h-3.5 w-3.5" /> {downloading ? 'Downloading…' : 'Download CSV'}
+              <Button size="sm" variant="ghost" disabled={downloading} onClick={() => void downloadCsv()}>
+                <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden /> {downloading ? 'Downloading…' : 'Download CSV'}
               </Button>
             </div>
-          </form>
-
-          <div className="rounded-md border border-border bg-card px-4 py-3 text-xs text-muted-foreground flex flex-wrap items-center justify-between gap-2">
-            <span>
-              <strong className="text-foreground">Where these numbers come from:</strong> {data.disclaimer}
-            </span>
-            <Badge variant="outline" className="text-[11px]">{describeScope(data.scope)}</Badge>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-            {([
-              { label: 'Views', value: show(data.totals.totalViews) },
-              { label: 'Likes', value: show(data.totals.totalLikes) },
-              { label: 'Comments', value: show(data.totals.totalComments) },
-              { label: 'Shares', value: show(data.totals.totalShares) },
-              { label: 'Average watch time', value: show(data.totals.avgWatchTimeSec, ' s') },
-              { label: 'Brand check pass', value: percent(data.totals.compliancePassRate, data.totals.totalClips) },
-              // Both rates come from the server: approved clips out of every clip, and posts that went out
-              // out of every post (including ones still scheduled or waiting for approval).
-              {
-                label: 'Clips approved',
-                value: percent(data.totals.approvalRate, data.totals.totalClips),
-                hint: `${data.totals.approvedCount} of ${data.totals.totalClips} ${data.totals.totalClips === 1 ? 'clip' : 'clips'}`
-                  + (data.totals.pendingCount ? ` · ${data.totals.pendingCount} waiting` : ''),
-              },
-              {
-                label: 'Posts published',
-                value: percent(data.totals.publishSuccessRate, data.totals.totalPosts),
-                hint: `${data.totals.publishedCount} of ${data.totals.totalPosts} ${data.totals.totalPosts === 1 ? 'post' : 'posts'}`,
-              },
-            ] as { label: string; value: string; hint?: string }[]).map((m) => (
-              <div key={m.label} className="min-w-0 space-y-1 rounded-lg border border-border bg-card p-4">
-                <div className="text-[11px] text-muted-foreground">{m.label}</div>
-                <div className="font-display text-xl font-semibold tabular-nums">{m.value}</div>
-                {m.hint && <div className="truncate text-[11px] tabular-nums text-muted-foreground" title={m.hint}>{m.hint}</div>}
+          {filtersOpen && (
+            <form
+              id="analytics-filters"
+              onSubmit={(event) => { event.preventDefault(); void load(draft); }}
+              className={`${panel} grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6`}
+              aria-label="Filter analytics"
+            >
+              <div className="space-y-1">
+                <Label htmlFor="analytics-from">Posted from</Label>
+                <Input id="analytics-from" type="date" value={draft.from} max={draft.to || undefined} onChange={set('from')} />
               </div>
-            ))}
-          </div>
-          <p className="-mt-3 text-[11px] text-muted-foreground">
-            {data.totals.publishedCount} posted · {data.totals.postsWithPlatformNumbers} with platform numbers
-            {data.totals.waitingForNumbersCount ? ` · ${data.totals.waitingForNumbersCount} waiting for numbers` : ''}
-            {data.totals.samplePostsCount ? ` · ${data.totals.samplePostsCount} test ${data.totals.samplePostsCount === 1 ? 'post' : 'posts'} not counted` : ''}
-          </p>
+              <div className="space-y-1">
+                <Label htmlFor="analytics-to">to</Label>
+                <Input id="analytics-to" type="date" value={draft.to} min={draft.from || undefined} onChange={set('to')} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="analytics-platform">Platform</Label>
+                <Select id="analytics-platform" value={draft.platform} onChange={set('platform')}>
+                  <option value="">All platforms</option>
+                  {data.filterOptions.platforms.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="analytics-account">Account</Label>
+                <Select id="analytics-account" value={draft.accountId} onChange={set('accountId')}>
+                  <option value="">All accounts</option>
+                  {data.filterOptions.accounts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="analytics-creator">Creator</Label>
+                <Select id="analytics-creator" value={draft.creatorId} onChange={set('creatorId')}>
+                  <option value="">All creators</option>
+                  {data.filterOptions.creators.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="analytics-campaign">Campaign</Label>
+                <Select id="analytics-campaign" value={draft.campaignId} onChange={set('campaignId')}>
+                  <option value="">All campaigns</option>
+                  {data.filterOptions.campaigns.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                </Select>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-3 xl:col-span-6">
+                <Button type="submit" size="sm" disabled={loading}>{loading ? 'Loading…' : 'Apply filters'}</Button>
+                <Button type="button" size="sm" variant="ghost" disabled={loading || (!filtered && !drafted)} onClick={clearFilters}>
+                  Clear
+                </Button>
+                <span className="text-[11px] text-muted-foreground">{data.disclaimer}</span>
+              </div>
+            </form>
+          )}
 
-          <div className="grid gap-6 lg:grid-cols-12">
-            <div className="min-w-0 lg:col-span-7 rounded-lg border border-border bg-card p-4 sm:p-5 space-y-3">
-              <div className="text-sm font-display font-semibold">Views and likes by day posted</div>
+          {/* Headline numbers first. */}
+          <section aria-label="Totals" className="space-y-2">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {[
+                { label: 'Views', value: show(data.totals.totalViews) },
+                { label: 'Likes', value: show(data.totals.totalLikes) },
+                { label: 'Comments', value: show(data.totals.totalComments) },
+                { label: 'Shares', value: show(data.totals.totalShares) },
+              ].map((m) => (
+                <div key={m.label} className={`${panel} space-y-1 p-4`}>
+                  <div className={sectionLabel}>{m.label}</div>
+                  <div className="font-display text-2xl font-semibold tabular-nums">{m.value}</div>
+                </div>
+              ))}
+            </div>
+            <PipelineStrip totals={data.totals} />
+          </section>
+
+          {/* The trend and what to do about it, side by side. */}
+          <div className="grid gap-4 lg:grid-cols-12">
+            <section className={`${panel} space-y-3 p-4 sm:p-5 lg:col-span-8`} aria-labelledby="views-chart-heading">
+              <h2 id="views-chart-heading" className="font-display text-sm font-semibold">Views and likes by day posted</h2>
               <div className="h-72 w-full">
                 {data.timeSeries.length === 0 ? (
-                  <div className="h-full flex items-center justify-center rounded border border-dashed border-border px-4 text-center text-xs text-muted-foreground">
-                    {filtered ? 'No posts with platform numbers match these filters.' : 'Views appear here once posts on connected accounts have platform numbers.'}
-                  </div>
+                  filtered ? (
+                    <EmptyState compact className="h-full" icon={BarChart3} title="No posts match these filters"
+                      description="Try a wider date range or fewer filters." action={clearAction} />
+                  ) : (
+                    <EmptyState compact className="h-full" icon={BarChart3} title="No views yet"
+                      description="Views appear once posts on connected accounts have platform numbers, usually after about a day."
+                      action={{ label: 'Update numbers', onClick: () => void syncMetrics(), icon: RefreshCw }} />
+                  )
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={data.timeSeries} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
@@ -353,49 +397,70 @@ export default function AnalyticsPage() {
                   </ResponsiveContainer>
                 )}
               </div>
-            </div>
+            </section>
 
-            <div className="min-w-0 lg:col-span-5 rounded-lg border border-border bg-card p-4 sm:p-5 space-y-3">
-              <div className="text-sm font-display font-semibold">Views by platform</div>
-              <div className="h-72 w-full">
-                {data.platformBreakdown.length === 0 ? (
-                  <div className="h-full flex items-center justify-center rounded border border-dashed border-border px-4 text-center text-xs text-muted-foreground">
-                    {filtered ? 'No posts with platform numbers match these filters.' : 'Post a clip to a connected account to compare platforms.'}
+            <section className="min-w-0 space-y-3 lg:col-span-4" aria-labelledby="insights-heading">
+              <h2 id="insights-heading" className={sectionLabel}>What is working</h2>
+              {data.insights.map((ins) => {
+                const next = insightAction(ins.category);
+                return (
+                  <div key={ins.title} className={`${panel} space-y-1.5 p-4`}>
+                    <div className="text-[11px] font-medium uppercase tracking-wider text-primary">{humanize(ins.category)}</div>
+                    <div className="font-display text-sm font-semibold">{ins.title}</div>
+                    <p className="text-xs leading-relaxed text-muted-foreground">{ins.detail}</p>
+                    {next && (
+                      <Link href={next.href}
+                        className="group inline-flex items-center gap-0.5 rounded-sm pt-1 text-xs font-medium text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+                        {next.label}
+                        <ArrowRight aria-hidden className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-hover:translate-x-0.5" />
+                      </Link>
+                    )}
                   </div>
+                );
+              })}
+            </section>
+          </div>
+
+          <section className={`${panel} space-y-3 p-4 sm:p-5`} aria-labelledby="platform-chart-heading">
+            <h2 id="platform-chart-heading" className="font-display text-sm font-semibold">Views by platform</h2>
+            <div className="h-64 w-full">
+              {data.platformBreakdown.length === 0 ? (
+                filtered ? (
+                  <EmptyState compact className="h-full" icon={BarChart3} title="No posts match these filters" action={clearAction} />
                 ) : (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.platformBreakdown.map((row) => ({ ...row, platform: humanize(row.platform) }))} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
-                      <XAxis dataKey="platform" tick={{ ...CHART_AXIS_TICK, fontSize: 10 }} tickLine={false} axisLine={{ stroke: CHART_GRID }} />
-                      <YAxis tick={CHART_AXIS_TICK} tickLine={false} axisLine={false} width={44} tickFormatter={compactNumber} allowDecimals={false} />
-                      <Tooltip {...CHART_TOOLTIP} cursor={CHART_BAR_CURSOR} />
-                      <Legend wrapperStyle={{ fontSize: '11px' }} />
-                      <Bar dataKey="views" name="Views" fill={VIEWS_COLOR} radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="likes" name="Likes" fill={LIKES_COLOR} radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                )}
-              </div>
+                  <EmptyState compact className="h-full" icon={BarChart3} title="No platform numbers yet"
+                    description="Post a clip to a connected account to compare platforms."
+                    action={{ label: 'Find a clip to post', href: '/clips', icon: Film }} />
+                )
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data.platformBreakdown.map((row) => ({ ...row, platform: humanize(row.platform) }))} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
+                    <XAxis dataKey="platform" tick={{ ...CHART_AXIS_TICK, fontSize: 10 }} tickLine={false} axisLine={{ stroke: CHART_GRID }} />
+                    <YAxis tick={CHART_AXIS_TICK} tickLine={false} axisLine={false} width={44} tickFormatter={compactNumber} allowDecimals={false} />
+                    <Tooltip {...CHART_TOOLTIP} cursor={CHART_BAR_CURSOR} />
+                    <Legend wrapperStyle={{ fontSize: '11px' }} />
+                    <Bar dataKey="views" name="Views" fill={VIEWS_COLOR} radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="likes" name="Likes" fill={LIKES_COLOR} radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </div>
-          </div>
+          </section>
 
-          <div className="grid gap-4 md:grid-cols-3">
-            {data.insights.map((ins) => (
-              <div key={ins.title} className="rounded-lg border border-border bg-card p-5 space-y-1.5">
-                <div className="text-[11px] text-primary">{humanize(ins.category)}</div>
-                <div className="font-display text-sm font-semibold">{ins.title}</div>
-                <p className="text-xs leading-relaxed text-muted-foreground">{ins.detail}</p>
-              </div>
-            ))}
-          </div>
-
-          <div className="rounded-lg border border-border bg-card overflow-hidden">
-            <div className="border-b border-border px-5 py-3.5 text-sm font-display font-semibold">
+          <section className={`${panel} overflow-hidden`} aria-labelledby="posted-clips-heading">
+            <h2 id="posted-clips-heading" className="border-b border-border px-5 py-3.5 font-display text-sm font-semibold">
               Posted clips ({data.topPosts.length})
-            </div>
+            </h2>
             {data.topPosts.length === 0 ? (
-              <div className="p-8 text-center text-xs text-muted-foreground">
-                {filtered ? 'No posted clips match these filters.' : 'No posted clips yet.'}
+              <div className="p-4">
+                {filtered ? (
+                  <EmptyState compact icon={Film} title="No posted clips match these filters" action={clearAction} />
+                ) : (
+                  <EmptyState compact icon={Film} title="No posted clips yet"
+                    description="Clips you post to connected accounts are listed here with their numbers."
+                    action={{ label: 'Find a clip to post', href: '/clips', icon: Film }} />
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -443,9 +508,46 @@ export default function AnalyticsPage() {
                 </table>
               </div>
             )}
-          </div>
+          </section>
         </div>
       )}
     </AppShell>
+  );
+}
+
+/**
+ * The quieter numbers about getting clips out (watch time, brand check, approvals, posts), in one slim
+ * strip under the headline totals so they never push the chart down.
+ */
+function PipelineStrip({ totals }: { totals: AnalyticsPayload['totals'] }) {
+  // Both rates come from the server: approved clips out of every clip, and posts that went out
+  // out of every post (including ones still scheduled or waiting for approval).
+  const items: { label: string; value: string; hint?: string }[] = [
+    { label: 'Average watch time', value: show(totals.avgWatchTimeSec, ' s') },
+    { label: 'Brand check pass', value: percent(totals.compliancePassRate, totals.totalClips) },
+    {
+      label: 'Clips approved',
+      value: percent(totals.approvalRate, totals.totalClips),
+      hint: `${totals.approvedCount} of ${totals.totalClips} ${totals.totalClips === 1 ? 'clip' : 'clips'}`
+        + (totals.pendingCount ? ` · ${totals.pendingCount} waiting` : ''),
+    },
+    {
+      label: 'Posts published',
+      value: percent(totals.publishSuccessRate, totals.totalPosts),
+      hint: `${totals.publishedCount} of ${totals.totalPosts} ${totals.totalPosts === 1 ? 'post' : 'posts'}`,
+    },
+  ];
+  return (
+    <dl className="grid grid-cols-2 divide-border overflow-hidden rounded-xl border border-border bg-card/60 lg:grid-cols-4 lg:divide-x">
+      {items.map((m) => (
+        <div key={m.label} className="min-w-0 px-4 py-2.5">
+          <dt className="text-[11px] text-muted-foreground">{m.label}</dt>
+          <dd className="flex min-w-0 items-baseline gap-2">
+            <span className="font-display text-base font-semibold tabular-nums">{m.value}</span>
+            {m.hint && <span className="truncate text-[11px] tabular-nums text-muted-foreground" title={m.hint}>{m.hint}</span>}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }

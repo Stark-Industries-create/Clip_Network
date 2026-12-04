@@ -139,7 +139,13 @@ function ItemRow({ item, workerOnline, reviewLink }: { item: PipelineItem; worke
 }
 
 /** Everything between "found on the channel" and "ready for review", for the Approval queue and Dashboard. */
-export function PipelineList({ className, reviewLinks }: { className?: string; /** "Review n" on recordings whose first clips are ready. */ reviewLinks?: boolean }) {
+export function PipelineList({ className, reviewLinks, hideHint }: {
+  className?: string;
+  /** "Review n" on recordings whose first clips are ready. */
+  reviewLinks?: boolean;
+  /** Leave out "Clips appear in the Approval queue…", for the Approval queue page itself. */
+  hideHint?: boolean;
+}) {
   const status = usePipelineStatus();
   if (!status) return null;
   const working = status.items.filter((item) => item.stage !== 'HELD_BY_PLAN' && item.stage !== 'PAUSED');
@@ -152,7 +158,7 @@ export function PipelineList({ className, reviewLinks }: { className?: string; /
           {working.length > 0 && <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />}
           {working.length ? `Making clips from ${working.length} ${working.length === 1 ? 'video' : 'videos'}` : 'Waiting on your plan'}
         </h2>
-        <span className="text-[11px] text-muted-foreground">Clips appear in the Approval queue as soon as they are ready.</span>
+        {!hideHint && <span className="text-[11px] text-muted-foreground">Clips appear in the Approval queue as soon as they are ready.</span>}
       </div>
       {!status.workerOnline && working.length > 0 && (
         <p className="flex items-center gap-2 border-b border-border bg-warning/10 px-4 py-2 text-xs text-warning">

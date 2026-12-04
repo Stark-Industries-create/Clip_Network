@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { CalendarClock, Download, Loader2, Play, Send } from 'lucide-react';
+import { CalendarClock, Download, Loader2, Pencil, Play, Send } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
 import { Tooltip } from '@/components/ui/tooltip';
 import { type ClipJob } from '@/lib/saas-types';
@@ -101,6 +102,10 @@ export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipJob
   const [posting, setPosting] = useState(false);
   // With nowhere set to post, approving alone would send it nowhere: the send icon picks accounts first.
   const pickAccounts = (clip.publishPosts?.length ?? 0) === 0;
+  const ready = clip.executionStatus === 'COMPLETED';
+  // The one step that moves this clip forward, named on a button: approve it, fix it, or send it somewhere.
+  const needsFix = awaitingApproval(clip) && !clip.compliancePassed && ready;
+  const unsent = clip.approvalStatus === 'APPROVED' && ready && pickAccounts;
   return (
     <li className="flex flex-col gap-2">
       {/* Clips of every shape share the row's top edge; shorter ones leave space below. */}
@@ -112,12 +117,6 @@ export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipJob
           </span>
         </Tooltip>
         <div className="flex items-center">
-          {canApprove && (
-            <button type="button" aria-label={`Approve and post ${clip.title}`} title="Approve and post" disabled={actions.busy !== null}
-              onClick={() => (pickAccounts ? setPosting(true) : void actions.approve(clip))} className={cn(iconAction, 'text-primary hover:text-primary')}>
-              {actions.busy === `ok:${clip.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            </button>
-          )}
           <button type="button" aria-label={`Post or schedule ${clip.title}`} title="Post or schedule" disabled={clip.executionStatus !== 'COMPLETED'}
             onClick={() => setPosting(true)} className={iconAction}>
             <CalendarClock className="h-4 w-4" />
@@ -129,6 +128,21 @@ export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipJob
         </div>
       </div>
       <Link href={`/clips/${clip.id}`} className="line-clamp-2 text-sm font-medium leading-snug hover:text-primary">{clip.title}</Link>
+      {canApprove ? (
+        <Button size="sm" className="w-full" disabled={actions.busy !== null}
+          onClick={() => (pickAccounts ? setPosting(true) : void actions.approve(clip))}>
+          {actions.busy === `ok:${clip.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+          {pickAccounts ? 'Approve & post…' : 'Approve & post'}
+        </Button>
+      ) : needsFix ? (
+        <Button size="sm" className="w-full" asChild>
+          <Link href={`/clips/${clip.id}/edit`}><Pencil className="h-3.5 w-3.5" /> Fix clip</Link>
+        </Button>
+      ) : unsent ? (
+        <Button size="sm" variant="outline" className="w-full" onClick={() => setPosting(true)}>
+          <Send className="h-3.5 w-3.5" /> Post to accounts
+        </Button>
+      ) : null}
       {showCreator && (
         <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="flex min-w-0 items-center gap-1.5">

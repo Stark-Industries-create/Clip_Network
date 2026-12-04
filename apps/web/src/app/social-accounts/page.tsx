@@ -2,7 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, ExternalLink, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ExternalLink, Plus, RefreshCw, Share2, Trash2 } from 'lucide-react';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
@@ -41,6 +42,17 @@ export default function SocialAccountsPage() {
   const [removing, setRemoving] = useState<string | null>(null);
   const [routes, setRoutes] = useState<RouteRule[]>([]);
   const [creators, setCreators] = useState<Creator[] | null>(null);
+  const [openSettings, setOpenSettings] = useState<string | null>(null);
+  const addSectionRef = React.useRef<HTMLElement>(null);
+
+  /** The header button: bring the platform choices into view and put focus on the first one that can connect. */
+  const showConnectChoices = useCallback(() => {
+    const section = addSectionRef.current;
+    if (!section) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    section.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    section.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus({ preventScroll: true });
+  }, []);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -193,12 +205,17 @@ export default function SocialAccountsPage() {
   return (
     <AppShell
       title="Social accounts"
-      subtitle="Connect the accounts your clips are posted to. You sign in on each platform; we never see your password."
+      subtitle="Where your clips get posted. You sign in on each platform; we never see your password."
       breadcrumb="DISTRIBUTION / SOCIAL ACCOUNTS"
+      actions={(
+        <Button onClick={showConnectChoices} disabled={directBusy}>
+          <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Connect an account
+        </Button>
+      )}
     >
-      <div className="space-y-8">
+      <div className="space-y-6">
         {selection && (
-          <section role="dialog" aria-label="Choose an account" className="rounded-lg border border-primary/50 bg-card p-5 space-y-3">
+          <section role="dialog" aria-label="Choose an account" className="rounded-xl border border-primary/50 bg-card p-5 space-y-3">
             <h2 className="font-display text-sm font-semibold">Which account should clips go to?</h2>
             <p className="text-xs text-muted-foreground">You manage more than one. Pick one now; connect again to add another.</p>
             <div className="grid gap-2 sm:grid-cols-2">
@@ -217,12 +234,12 @@ export default function SocialAccountsPage() {
           </section>
         )}
 
-        <section className="space-y-3">
-          <div className="flex items-baseline justify-between">
-            <h2 className="font-display text-sm font-semibold">Your accounts{accounts?.length ? ` (${accounts.length})` : ''}</h2>
-          </div>
+        <section className="space-y-3" aria-labelledby="your-accounts">
+          <h2 id="your-accounts" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            Your accounts{accounts?.length ? ` · ${accounts.length}` : ''}
+          </h2>
           {workspaceAutoPublish === false && accounts?.some((a) => a.autoPublishApproved) && (
-            <p className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
+            <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>Autopilot is off, so clips still wait for approval.{' '}
                 <Link href="/settings/workspace" className="underline">Turn it on in Workspace settings</Link>.</span>
@@ -237,88 +254,126 @@ export default function SocialAccountsPage() {
           {accounts === null ? (
             <p role="status" className="text-xs text-muted-foreground">Loading accounts…</p>
           ) : accounts.length === 0 ? loadFailed ? null : (
-            <div className="rounded-lg border border-dashed border-border p-8 text-center">
-              <p className="text-sm font-medium">No accounts connected yet</p>
-              <p className="mt-1 text-xs text-muted-foreground">Connect one below and approved clips can be posted to it.</p>
-            </div>
+            <EmptyState
+              compact
+              icon={Share2}
+              title="No accounts connected yet"
+              description="Connect YouTube, TikTok, Instagram, Facebook or X and approved clips can be posted there."
+              action={{ label: 'Connect an account', icon: Plus, onClick: showConnectChoices }}
+            />
           ) : (
-            <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+            <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
               {accounts.map((a) => {
                 const provider = providerFor(a.platform);
                 const signedIn = a.integrationMode === 'LIVE_OAUTH' && a.status !== 'NEEDS_RECONNECT';
+                const canSignIn = Boolean(provider && ready?.[provider.id]);
                 const accountRules = routes.filter((r) => r.socialAccountId === a.id);
                 const ruleCreatorIds = new Set(accountRules.map((r) => r.creatorId));
+                const open = openSettings === a.id;
+                const panelId = `account-settings-${a.id}`;
                 return (
-                  <li key={a.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
-                    <div className="flex min-w-0 items-center gap-3">
+                  <li key={a.id} className={signedIn ? undefined : 'bg-destructive/[0.04]'}>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                       <div className="relative shrink-0">
-                        <ProfilePhoto src={a.avatarUrl} name={a.accountName} size={44} />
-                        <span className={`absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full ring-2 ring-card ${provider?.tint ?? 'bg-muted'}`}>
-                          <PlatformIcon platform={a.platform} className="h-3 w-3" />
+                        <ProfilePhoto src={a.avatarUrl} name={a.accountName} size={36} />
+                        <span className={`absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full ring-2 ring-card ${provider?.tint ?? 'bg-muted'}`}>
+                          <PlatformIcon platform={a.platform} className="h-2.5 w-2.5" />
                         </span>
                       </div>
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-medium">{a.accountName}</div>
-                        <div className="truncate text-xs text-muted-foreground">{provider?.label ?? humanize(a.platform)} · {a.accountHandle}</div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          {signedIn
-                            ? <StatusBadge status="CONNECTED" size="sm" dot>Connected</StatusBadge>
-                            : <StatusBadge tone="danger" size="sm" dot>{a.status === 'NEEDS_RECONNECT' ? 'Sign in again' : 'Needs sign-in'}</StatusBadge>}
-                          {a.isDefault && <Badge variant="outline" className="text-[11px]">Default</Badge>}
-                          {a.lastPublishedAt && (
-                            <span className="text-[11px] text-muted-foreground">Last post {new Date(a.lastPublishedAt).toLocaleDateString()}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="truncate text-sm font-medium">{a.accountName}</span>
+                          {a.isDefault && <Badge variant="outline" className="shrink-0 text-[11px]">Default</Badge>}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                          <span className="truncate">{provider?.label ?? humanize(a.platform)} · {a.accountHandle}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{a.lastPublishedAt ? `Last post ${new Date(a.lastPublishedAt).toLocaleDateString()}` : 'No posts yet'}</span>
+                          {creators !== null && accountRules.length > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>Posts from {accountRules.length} {accountRules.length === 1 ? 'creator' : 'creators'}</span>
+                            </>
+                          )}
+                          {creators !== null && accountRules.length === 0 && signedIn && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <button type="button" onClick={() => setOpenSettings(a.id)}
+                                className="rounded text-warning underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                                No creator posts here yet
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-3">
-                      {a.platform === 'YOUTUBE_SHORTS' && (
-                        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                          <span>Visibility</span>
-                          <Select value={a.visibility ?? 'public'} onChange={(e) => void changeVisibility(a, e.target.value)}
-                            className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground">
-                            <option value="public">Public</option>
-                            <option value="unlisted">Unlisted</option>
-                            <option value="private">Private</option>
-                          </Select>
-                        </label>
-                      )}
-                      <label className="flex items-center gap-2 text-xs text-muted-foreground"
-                        title="When off, Autopilot never posts to this account; its clips wait for you to post them.">
-                        <span>Include in Autopilot</span>
-                        <Switch checked={a.autoPublishApproved} disabled={!signedIn} onCheckedChange={(v) => void toggleAuto(a.id, v)} />
-                      </label>
-                      {a.integrationMode === 'LIVE_OAUTH' && (
-                        <Button size="sm" variant="ghost" disabled={checking !== null} onClick={() => void checkAccount(a)}>
-                          {checking === a.id ? 'Checking…' : 'Check now'}
-                        </Button>
-                      )}
-                      <Button size="sm" variant="ghost" onClick={() => void makeDefault(a, !a.isDefault)}>
-                        {a.isDefault ? 'Remove default' : 'Make default'}
-                      </Button>
-                      {!signedIn && provider && ready?.[provider.id] && (
-                        <Button size="sm" variant="outline" disabled={directBusy} onClick={() => void startDirect(provider.id)}>
-                          <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Reconnect
-                        </Button>
-                      )}
-                      <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Disconnect ${a.accountName}`} disabled={removing !== null} onClick={() => void disconnect(a)}>
-                        <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                      </Button>
-                    </div>
-                    <div className="flex basis-full flex-wrap items-center gap-2 border-t border-border pt-3">
-                      <span className="text-xs text-muted-foreground">Posts clips from</span>
-                      <PostingRuleEditor
-                        rules={accountRules}
-                        ruleLabel={(r) => r.creator?.displayName ?? creators?.find((c) => c.id === r.creatorId)?.displayName ?? 'Creator'}
-                        options={(creators ?? []).filter((c) => !ruleCreatorIds.has(c.id)).map((c) => ({ id: c.id, label: c.displayName }))}
-                        addLabel="Add creator"
-                        pair={(creatorId) => ({ creatorId, socialAccountId: a.id })}
-                        empty={creators === null ? null : (
-                          <Link href="/creators" className="text-xs text-primary hover:underline">Add a creator first</Link>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {signedIn
+                          ? <StatusBadge status="CONNECTED" size="sm" dot>Connected</StatusBadge>
+                          : <StatusBadge tone="danger" size="sm" dot>{a.status === 'NEEDS_RECONNECT' ? 'Signed out' : 'Needs sign-in'}</StatusBadge>}
+                        {!signedIn && provider && canSignIn && (
+                          <Button size="sm" disabled={directBusy} onClick={() => void startDirect(provider.id)}>
+                            <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                            {connecting === provider.id ? 'Opening sign-in…' : 'Sign in again'}
+                          </Button>
                         )}
-                        onChanged={load}
-                      />
+                        <Button size="sm" variant="ghost" aria-expanded={open} aria-controls={panelId}
+                          aria-label={`Settings for ${a.accountName}`}
+                          onClick={() => setOpenSettings(open ? null : a.id)}>
+                          Settings
+                          <ChevronDown className={`ml-1 h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+                        </Button>
+                      </div>
                     </div>
+                    {open && (
+                      <div id={panelId} className="space-y-3 border-t border-border bg-background/40 px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                          {a.platform === 'YOUTUBE_SHORTS' && (
+                            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                              <span>Visibility</span>
+                              <Select value={a.visibility ?? 'public'} onChange={(e) => void changeVisibility(a, e.target.value)}
+                                className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground">
+                                <option value="public">Public</option>
+                                <option value="unlisted">Unlisted</option>
+                                <option value="private">Private</option>
+                              </Select>
+                            </label>
+                          )}
+                          <label className="flex items-center gap-2 text-xs text-muted-foreground"
+                            title="When off, Autopilot never posts to this account; its clips wait for you to post them.">
+                            <span>Include in Autopilot</span>
+                            <Switch checked={a.autoPublishApproved} disabled={!signedIn} onCheckedChange={(v) => void toggleAuto(a.id, v)} />
+                          </label>
+                          <div className="flex flex-wrap items-center gap-1 sm:ml-auto">
+                            {a.integrationMode === 'LIVE_OAUTH' && (
+                              <Button size="sm" variant="ghost" disabled={checking !== null} onClick={() => void checkAccount(a)}>
+                                {checking === a.id ? 'Checking…' : 'Check now'}
+                              </Button>
+                            )}
+                            <Button size="sm" variant="ghost" onClick={() => void makeDefault(a, !a.isDefault)}>
+                              {a.isDefault ? 'Remove default' : 'Make default'}
+                            </Button>
+                            <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" disabled={removing !== null}
+                              aria-label={`Disconnect ${a.accountName}`} onClick={() => void disconnect(a)}>
+                              <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Disconnect
+                            </Button>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs text-muted-foreground">Posts clips from</span>
+                          <PostingRuleEditor
+                            rules={accountRules}
+                            ruleLabel={(r) => r.creator?.displayName ?? creators?.find((c) => c.id === r.creatorId)?.displayName ?? 'Creator'}
+                            options={(creators ?? []).filter((c) => !ruleCreatorIds.has(c.id)).map((c) => ({ id: c.id, label: c.displayName }))}
+                            addLabel="Add creator"
+                            pair={(creatorId) => ({ creatorId, socialAccountId: a.id })}
+                            empty={creators === null ? null : (
+                              <Link href="/creators" className="text-xs text-primary hover:underline">Add a creator first</Link>
+                            )}
+                            onChanged={load}
+                          />
+                        </div>
+                      </div>
+                    )}
                   </li>
                 );
               })}
@@ -326,39 +381,39 @@ export default function SocialAccountsPage() {
           )}
         </section>
 
-        <section className="space-y-3">
-          <h2 className="font-display text-sm font-semibold">Add an account</h2>
-          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <section ref={addSectionRef} id="add-account" className="scroll-mt-24 space-y-3" aria-labelledby="add-account-title">
+          <h2 id="add-account-title" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            {accounts?.length ? 'Add another account' : 'Connect an account'}
+          </h2>
+          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
             {providers.map(({ id, platform, label, note, tint }) => {
               const available = ready === null ? null : Boolean(ready[id]);
               const linked = connectedCount(platform);
               return (
-                <li key={id} className={`flex flex-col gap-3 rounded-lg border border-border bg-card p-4 ${available === false ? 'opacity-60' : ''}`}>
-                  <div className="flex items-start gap-3">
-                    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${tint}`}>
-                      <PlatformIcon platform={platform} className="h-5 w-5" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-sm font-medium">
-                        {label}
-                        {linked > 0 && <StatusBadge tone="success" size="sm">{linked} connected</StatusBadge>}
-                      </div>
-                      <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>
+                <li key={id} className={`flex items-center gap-3 rounded-xl border border-border bg-card/60 p-3 ${available === false ? 'opacity-60' : ''}`}>
+                  <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${tint}`}>
+                    <PlatformIcon platform={platform} className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 text-sm font-medium">
+                      <span className="truncate">{label}</span>
+                      {linked > 0 && <span className="shrink-0 text-[11px] font-normal text-muted-foreground">· {linked} connected</span>}
                     </div>
+                    <p className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">{note}</p>
                   </div>
                   {available === false ? (
                     isPlatformAdmin ? (
-                      <Button size="sm" variant="outline" asChild className="mt-auto">
-                        <Link href="/admin/integrations">Add {label} keys in Integrations</Link>
+                      <Button size="sm" variant="outline" asChild className="shrink-0">
+                        <Link href="/admin/integrations" aria-label={`Add ${label} keys in Integrations`}>Add keys</Link>
                       </Button>
                     ) : (
-                      <p className="mt-auto text-xs text-muted-foreground">Coming soon. Contact support if you need {label} now.</p>
+                      <span className="shrink-0 text-[11px] text-muted-foreground" title={`Contact support if you need ${label} now.`}>Coming soon</span>
                     )
                   ) : (
-                    <Button size="sm" variant={linked ? 'outline' : 'default'} className="mt-auto" disabled={directBusy || available === null}
+                    <Button size="sm" variant={linked ? 'outline' : 'default'} className="shrink-0" disabled={directBusy || available === null}
+                      aria-label={linked ? `Add another ${label} account` : `Connect ${label}`}
                       onClick={() => void startDirect(id)}>
-                      <Plus className="mr-1.5 h-3.5 w-3.5" />
-                      {connecting === id ? 'Opening sign-in…' : linked ? `Add another ${label} account` : `Connect ${label}`}
+                      {connecting === id ? 'Opening…' : linked ? 'Add' : 'Connect'}
                     </Button>
                   )}
                 </li>
