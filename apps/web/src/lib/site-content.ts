@@ -74,14 +74,26 @@ export function faqPageJsonLd(faqs: Faq[]) {
 /** Organization + WebSite + SoftwareApplication, for the home page. */
 export function siteJsonLd(plans: { name: string; priceMonthlyUsd: number }[]) {
   const url = siteUrl();
+  // Other things share the name (clipping-payout networks, an image-text AI model), so the data spells out
+  // the other ways people write this one's name and what it is.
+  const alternateName = ['ClipNetwork', 'clipnetwork.io'];
   return {
     '@context': 'https://schema.org',
     '@graph': [
-      { '@type': 'Organization', '@id': `${url}/#org`, name: SITE_NAME, url, logo: `${url}/icon.svg` },
-      { '@type': 'WebSite', '@id': `${url}/#site`, name: SITE_NAME, url, publisher: { '@id': `${url}/#org` } },
+      {
+        '@type': 'Organization',
+        '@id': `${url}/#org`,
+        name: SITE_NAME,
+        alternateName,
+        url,
+        logo: `${url}/icon.svg`,
+        description: 'Clip Network makes stream clipping software for clipping agencies, creators and brands.',
+      },
+      { '@type': 'WebSite', '@id': `${url}/#site`, name: SITE_NAME, alternateName, url, publisher: { '@id': `${url}/#org` } },
       {
         '@type': 'SoftwareApplication',
         name: SITE_NAME,
+        alternateName,
         url,
         applicationCategory: 'MultimediaApplication',
         applicationSubCategory: 'Video clipping and social media scheduling',

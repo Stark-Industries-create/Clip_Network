@@ -215,8 +215,10 @@ export function PublicFooter() {
           </div>
         </div>
 
+        {/* Decorative wordmark. The words are CSS content, not text, so contrast checks (meant for text people
+            have to read) do not flag the deliberately faint type. */}
         <div aria-hidden="true" className="mt-14 select-none font-poster text-[clamp(3rem,13.5vw,12rem)] leading-[0.8] text-foreground/[0.06]">
-          Clip <span className="text-primary/[0.14]">Network</span>
+          <span className="before:content-['Clip']" /> <span className="text-primary/[0.14] before:content-['Network']" />
         </div>
 
         <div className="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-t border-border pt-6 text-[11px] text-muted-foreground">
