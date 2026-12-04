@@ -12,6 +12,8 @@ import { DEFAULT_PILLS, creatorDefaultsFromPills, runStyleFromPills, type StyleP
 import { cn } from '@/lib/utils';
 import { parseChannelLink, type ParsedLink } from '@/components/QuickStart';
 import { CreatorSetupPanel, type SetupCreator } from '@/components/CreatorSetupPanel';
+import { PosterMark } from '@/components/brand/Poster';
+import { BrandLogo } from '@/components/home/BrandLogo';
 
 type Segment = { startSec: number; endSec: number };
 type ReplayStarted = { videoId: string; creatorId: string };
@@ -30,7 +32,7 @@ const EXTRA_PILLS: Pill[] = [
 // Shared chip shape, so toggles, the locked chip and the quick triggers line up at the same height.
 // The small text links under the input: underline on hover, a visible ring on keyboard focus.
 const TEXT_TRIGGER = 'inline-flex items-center gap-1 rounded-md px-1.5 py-1 font-medium text-foreground/90 underline-offset-4 transition-colors duration-150 ease-out hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none';
-const CHIP = 'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none';
+const CHIP = 'inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none';
 
 /**
  * The home page's one-click start: paste a replay or a channel and clips start right away in the style the
@@ -153,17 +155,14 @@ export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; o
 
   return (
     <section aria-labelledby="hero-paste-title" className="relative isolate overflow-hidden px-1 py-10 sm:py-14 lg:py-16">
-      {/* A soft lime glow behind the stage; decorative only. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 -z-10 mx-auto h-full max-w-3xl bg-[radial-gradient(60%_55%_at_50%_35%,hsl(var(--accent)/0.12),transparent_70%)]"
-      />
       <div className="mx-auto max-w-2xl text-center">
-        <p className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/70 px-3 py-1 text-[11px] font-medium text-muted-foreground">
-          <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden /> Works with YouTube, Twitch and Kick
+        <p className="flex items-center justify-center gap-4 font-mono text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5"><BrandLogo brand="twitch" className="h-3.5 w-3.5 text-[#9146FF]" />Twitch</span>
+          <span className="inline-flex items-center gap-1.5"><BrandLogo brand="youtube" className="h-3.5 w-3.5 text-[#FF0000]" />YouTube</span>
+          <span className="inline-flex items-center gap-1.5"><BrandLogo brand="kick" className="h-3.5 w-3.5 text-[#53FC18] [:root:not(.dark)_&]:text-foreground" />Kick</span>
         </p>
-        <h2 id="hero-paste-title" className="mt-4 font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl lg:text-5xl">
-          Turn a stream into clips
+        <h2 id="hero-paste-title" className="keep-poster mt-4 font-poster text-[36px] text-balance sm:text-[48px] lg:text-[56px]">
+          Turn a stream into <PosterMark>clips</PosterMark>
         </h2>
         <p className="mx-auto mt-3 max-w-xl text-sm text-muted-foreground text-pretty sm:text-base">
           Paste one replay to clip it now, or a channel to clip its newest broadcast and every new one.
@@ -172,7 +171,7 @@ export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; o
         {/* The link drop: a single pill on wider screens, stacked on phones so the button never squeezes the input. */}
         <form
           onSubmit={(e) => void start(e)}
-          className="mt-7 flex flex-col gap-2 rounded-3xl border border-border bg-card/90 p-2 shadow-lg shadow-background/40 backdrop-blur-sm transition-colors duration-150 ease-out focus-within:border-accent/60 motion-reduce:transition-none sm:flex-row sm:items-center sm:rounded-full sm:p-1.5"
+          className="mt-7 flex flex-col gap-2 rounded-lg border border-border bg-card p-2 transition-colors duration-150 ease-out focus-within:border-accent/60 motion-reduce:transition-none sm:flex-row sm:items-center sm:p-1.5"
         >
           <label htmlFor="hero-paste-link" className="sr-only">Replay or channel link</label>
           <div className="relative min-w-0 flex-1">
@@ -183,12 +182,12 @@ export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; o
               placeholder="Paste a YouTube, Twitch, or Kick replay or channel link…"
               aria-describedby={error ? 'hero-paste-error' : undefined}
               aria-invalid={error ? true : undefined}
-              className="h-12 w-full rounded-full bg-transparent pl-11 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring sm:text-[15px]"
+              className="h-12 w-full rounded-md bg-transparent pl-11 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring sm:text-[15px]"
             />
           </div>
           <Button
             type="submit" disabled={busy || !link.trim()}
-            className="h-12 shrink-0 rounded-full px-6 text-sm font-semibold shadow-md transition-all duration-150 ease-out hover:brightness-105 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
+            className="h-12 shrink-0 rounded-md px-6 text-sm font-semibold transition-all duration-150 ease-out hover:brightness-105 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
           >
             {busy
               ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> Starting…</>
@@ -219,11 +218,11 @@ export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; o
         {/* Style for this run: what the chips pick is sent with the link, exactly as before. */}
         <div className="mx-auto mt-7 max-w-lg space-y-2.5">
           <div role="group" aria-label="Clip look" className="flex flex-wrap items-center justify-center gap-2">
-            <span className="w-full text-[11px] font-medium uppercase tracking-wider text-muted-foreground sm:w-14 sm:text-right">Look</span>
+            <span className="w-full font-mono text-xs text-muted-foreground sm:w-14 sm:text-right">Look</span>
             {LOOK_PILLS.map(renderPill)}
           </div>
           <div role="group" aria-label="Extras" className="flex flex-wrap items-center justify-center gap-2">
-            <span className="w-full text-[11px] font-medium uppercase tracking-wider text-muted-foreground sm:w-14 sm:text-right">Extras</span>
+            <span className="w-full font-mono text-xs text-muted-foreground sm:w-14 sm:text-right">Extras</span>
             {EXTRA_PILLS.map(renderPill)}
             {/* Brand Check cannot be turned off, so it is a status chip rather than a toggle. */}
             <span

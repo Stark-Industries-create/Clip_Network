@@ -9,6 +9,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { upgradeHref } from '@/lib/upgrade';
 import { CreatorSetupPanel, type SetupCreator } from '@/components/CreatorSetupPanel';
+import { friendlyError } from '@/lib/humanize';
 
 type Platform = 'TWITCH' | 'YOUTUBE' | 'KICK';
 export type ParsedLink =
@@ -120,7 +121,7 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
       });
       onAdded?.();
     } catch (error) {
-      setHint(error instanceof Error ? error.message : 'Could not add this channel. Try again.');
+      setHint(friendlyError(error instanceof Error ? error.message : '', 'Could not add this channel. Try again.'));
     } finally {
       setBusy(false);
     }

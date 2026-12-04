@@ -16,7 +16,7 @@ import { upgradeHref } from '@/lib/upgrade';
 import { apiRequest, type ClipJob } from '@/lib/saas-types';
 import { RecordingClipGrid } from '@/components/clips/RecordingClipGrid';
 import { usePolling } from '@/lib/use-polling';
-import { humanize } from '@/lib/humanize';
+import { humanize, friendlyError } from '@/lib/humanize';
 import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
 
 /** `GET /api/v1/replays/:id`: one recording, its clips strongest first, and whether its channel is watched. */
@@ -42,12 +42,12 @@ interface ReplayStatus {
 function stage(status: ReplayStatus): { label: string; progress: number; stuck: boolean } {
   const { video, clips } = status;
   if (video.planHold || (video.detectionStatus === 'SKIPPED' && video.automationError)) {
-    return { label: video.automationError ?? 'This recording is on hold.', progress: 0, stuck: true };
+    return { label: friendlyError(video.automationError, 'This recording is on hold.'), progress: 0, stuck: true };
   }
   if (clips.length) return { label: `Making your strongest clip first (${clips.length} ${clips.length === 1 ? 'moment' : 'moments'} found)`, progress: 0.95, stuck: false };
   if (status.draftMoments.length) return { label: `${status.draftMoments.length} ${status.draftMoments.length === 1 ? 'moment' : 'moments'} found. Checking their exact edges, then making the clips`, progress: Math.max(0.2, (video.analysisProgress ?? 0) * 0.9), stuck: false };
   if (video.analysisProgress != null) return { label: 'Finding the best moments', progress: Math.max(0.03, video.analysisProgress * 0.9), stuck: false };
-  if (video.automationError) return { label: video.automationError, progress: 0.02, stuck: false };
+  if (video.automationError) return { label: friendlyError(video.automationError, 'Hit a problem. Trying again automatically.'), progress: 0.02, stuck: false };
   return { label: 'Starting: the replay is in line', progress: 0.02, stuck: false };
 }
 
@@ -203,7 +203,7 @@ function Replay() {
                 <ClipPreviewActions clipId={ready.id} className="justify-center" />
                 {status.video.planHold && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/5 p-3 text-xs">
-                    <span className="text-warning">{status.video.automationError ?? 'More moments from this recording wait for room in your plan.'}</span>
+                    <span className="text-warning">{friendlyError(status.video.automationError, 'More moments from this recording wait for room in your plan.')}</span>
                     <Button size="sm" asChild><Link href={upgradeHref(workspace?.planTier)}>Upgrade</Link></Button>
                   </div>
                 )}

@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type PublishPost } from '@/lib/saas-types';
-import { humanize } from '@/lib/humanize';
+import { humanize, friendlyError } from '@/lib/humanize';
 import { usePolling } from '@/lib/use-polling';
 
 interface ExtendedPublishPost extends PublishPost {
@@ -167,7 +167,7 @@ export function PostList() {
                   <td className="p-3.5">
                     <div className="font-medium">{p.clipJob?.title ?? 'Clip'}</div>
                     {p.errorMessage && (
-                      <div className="text-[11px] text-destructive mt-0.5">{p.errorMessage}</div>
+                      <div className="text-[11px] text-destructive mt-0.5">{friendlyError(p.errorMessage, 'This post did not go out. Try again in a minute, or reconnect the account on Social accounts.')}</div>
                     )}
                   </td>
                   <td className="p-3.5">
@@ -196,7 +196,7 @@ export function PostList() {
                       <a href={postUrl(p)!} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
                         View post <ExternalLink className="h-3 w-3" aria-hidden="true" />
                       </a>
-                    ) : p.status === 'SUBMITTED' ? 'Processing on the platform' : '—'}
+                    ) : p.status === 'SUBMITTED' ? 'The platform is still finishing it' : '—'}
                   </td>
                   <td className="p-3.5 text-right">
                     {p.status === 'AWAITING_APPROVAL' && p.clipJob?.approvalStatus !== undefined && p.clipJob.approvalStatus !== 'APPROVED' && (

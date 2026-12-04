@@ -14,6 +14,7 @@ import { UploadDropzone } from '@/components/library/UploadDropzone';
 import { ChevronRight, FolderOpen, Loader2, Upload, X } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { cn } from '@/lib/utils';
+import { friendlyError } from '@/lib/humanize';
 
 // Largest files the upload links accept.
 const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
@@ -113,7 +114,7 @@ export default function SourcesPage() {
         const url = new URL(videoUrl);
         const externalVideoId = url.searchParams.get('v') ??
           (url.hostname === 'youtu.be' || url.pathname.startsWith('/live/') ? url.pathname.split('/').at(-1) : null);
-        if (!externalVideoId || !/^[\w-]{11}$/.test(externalVideoId)) throw new Error('Enter a YouTube replay URL.');
+        if (!externalVideoId || !/^[\w-]{11}$/.test(externalVideoId)) throw new Error('Paste the link to a YouTube replay.');
         const registered = await apiRequest<SourceVideo>('/api/v1/monitor/videos', {
           method: 'POST', token,
           body: { creatorId: fields.get('creatorId'), title: fields.get('title'), videoUrl, externalVideoId,
@@ -132,11 +133,11 @@ export default function SourcesPage() {
       if (!(await putWithProgress(upload.json.data.videoUploadUrl, media, setProgress))) throw new Error(uploadFailed);
       if (!(await putWithProgress(upload.json.data.transcriptUploadUrl, transcript))) throw new Error(uploadFailed);
       const queued = await apiRequest(`${sourcePath}/queue`, { method: 'POST', token });
-      if (!queued.ok) throw new Error(typeof queued.json.error === 'string' ? queued.json.error : 'Could not queue the clip.');
+      if (!queued.ok) throw new Error(typeof queued.json.error === 'string' ? queued.json.error : 'Could not start making the clip. Try again.');
       setNotice("Uploaded. We're making your clip; open it below when it's ready to review.");
     } catch (error) {
-      setNotice(error instanceof TypeError ? 'Enter a valid YouTube replay URL.'
-        : error instanceof Error && error.message ? error.message : 'Could not start the clip. Try again.');
+      setNotice(error instanceof TypeError ? 'That does not look like a YouTube replay link. Check it and try again.'
+        : friendlyError(error instanceof Error ? error.message : '', 'Could not start the clip. Try again.'));
     } finally {
       setBusy(false);
       setProgress(null);
@@ -191,7 +192,7 @@ export default function SourcesPage() {
       }
     >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+        <h2 className="text-[11px] font-mono text-muted-foreground">
           {videosLoaded ? `Library · ${videos.length} ${videos.length === 1 ? 'recording' : 'recordings'}` : 'Library'}
         </h2>
         <LibraryStatusBar
@@ -232,14 +233,14 @@ export default function SourcesPage() {
                 </Select>
               </Field>
               <Field label="Replay date"><Input required name="publishedAt" type="date" /></Field>
-              <Field label="YouTube replay URL" className="sm:col-span-2"><Input required name="videoUrl" type="url" placeholder="https://www.youtube.com/watch?v=…" /></Field>
+              <Field label="YouTube replay link" className="sm:col-span-2"><Input required name="videoUrl" type="url" placeholder="https://www.youtube.com/watch?v=…" /></Field>
               <Field label="Replay title" className="sm:col-span-2"><Input required name="title" /></Field>
             </div>
           )}
           <div className="grid gap-5 sm:grid-cols-2">
             <Field label="Video file" hint="MP4, up to 250 MB."><input ref={videoInputRef} required name="video" type="file" accept="video/mp4,.mp4" className="w-full min-w-0 rounded-lg border border-input bg-background text-sm text-muted-foreground file:mr-3 file:h-9 file:cursor-pointer file:border-0 file:border-r file:border-input file:bg-secondary file:px-3 file:text-sm file:font-medium file:text-foreground hover:file:bg-secondary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onChange={(event) => { const file = event.target.files?.[0]; setNotice(file ? videoProblem(file) : ''); }} /></Field>
-            <Field label="Transcript file" hint="JSON, up to 1 MB."><input required name="transcript" type="file" accept="application/json,.json" className="w-full min-w-0 rounded-lg border border-input bg-background text-sm text-muted-foreground file:mr-3 file:h-9 file:cursor-pointer file:border-0 file:border-r file:border-input file:bg-secondary file:px-3 file:text-sm file:font-medium file:text-foreground hover:file:bg-secondary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" /></Field>
+            <Field label="Transcript file" hint="A .json transcript file, up to 1 MB."><input required name="transcript" type="file" accept="application/json,.json" className="w-full min-w-0 rounded-lg border border-input bg-background text-sm text-muted-foreground file:mr-3 file:h-9 file:cursor-pointer file:border-0 file:border-r file:border-input file:bg-secondary file:px-3 file:text-sm file:font-medium file:text-foreground hover:file:bg-secondary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" /></Field>
           </div>
           <details className="group text-xs text-muted-foreground">
             <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded font-medium hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">

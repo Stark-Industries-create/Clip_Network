@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { PublicNavbar } from '@/components/layout/PublicChrome';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { PosterTitle } from '@/components/brand/Poster';
 
 export default function VerifyEmailPage() {
   return (
@@ -81,7 +82,7 @@ function VerifyEmailContent() {
           {verified || user?.emailVerified ? (
             <div className="space-y-4 text-center">
               <CheckCircle2 className="mx-auto h-8 w-8 text-primary" />
-              <h1 className="font-display text-xl font-semibold">Email verified</h1>
+              <PosterTitle text="Email verified" className="text-3xl sm:text-4xl" />
               <p className="text-xs text-muted-foreground">
                 Your email address is verified and your workspace is ready.
               </p>
@@ -95,7 +96,7 @@ function VerifyEmailContent() {
             <>
               <div className="space-y-1.5">
                 <MailCheck className="h-6 w-6 text-primary" />
-                <h1 className="font-display text-xl font-semibold">Verify your email</h1>
+                <PosterTitle text="Verify your email" className="text-3xl sm:text-4xl" />
                 <p className="text-xs text-muted-foreground">
                   Click the link in the email we sent to{' '}
                   <strong className="text-foreground">{user?.email ?? 'your account'}</strong>, or

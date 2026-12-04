@@ -17,38 +17,38 @@ const oauth = (prefix: string, idLabel = 'Client ID', secretLabel = 'Client secr
 export const SETTING_GROUPS: SettingGroup[] = [
   {
     id: 'paddle', title: 'Paddle payments',
-    description: 'Paddle is the merchant of record: it charges customers and handles sales tax and VAT. Paste an API key and a client-side token (Developer tools > Authentication). Plan prices are created in Paddle automatically; then create the webhook with one click. In Checkout settings, set the default payment link to this app\'s /settings/billing page.',
+    description: 'Paddle takes payments from customers and handles sales tax and VAT for us. In Paddle, open Developer tools > Authentication and copy the API key and the client-side token into the boxes below. Plan prices are added to Paddle for you; then press Create webhook so Paddle can tell us when someone pays. Last, in Paddle\'s Checkout settings, set the default payment link to this site\'s /settings/billing page.',
     docsUrl: 'https://vendors.paddle.com/authentication-v2',
     fields: [
       { key: 'PADDLE_API_KEY', label: 'API key', secret: true, pattern: /^(pdl_(live|sdbx)_apikey_[\w-]{10,}|[a-f0-9]{40,64})$/i, hint: 'pdl_live_apikey_… or pdl_sdbx_apikey_…' },
       { key: 'PADDLE_CLIENT_TOKEN', label: 'Client-side token', secret: false, pattern: /^(live|test)_\w{10,}$/, hint: 'live_… or test_…' },
-      { key: 'PADDLE_WEBHOOK_SECRET', label: 'Webhook secret key', secret: true, pattern: /^\S{10,200}$/, hint: 'pdl_ntfset_… (set by Create webhook)' },
-      { key: 'PADDLE_ENVIRONMENT', label: 'Environment (optional, read from the API key)', secret: false, pattern: /^(sandbox|production)$/, hint: 'sandbox or production' },
+      { key: 'PADDLE_WEBHOOK_SECRET', label: 'Payment updates key (filled in by Create webhook)', secret: true, pattern: /^\S{10,200}$/, hint: 'pdl_ntfset_… (set by Create webhook)' },
+      { key: 'PADDLE_ENVIRONMENT', label: 'Test or live mode (optional, worked out from the API key)', secret: false, pattern: /^(sandbox|production)$/, hint: 'sandbox or production' },
       { key: 'PADDLE_PRICE_STARTER', label: 'Starter price ID (optional)', secret: false, pattern: /^pri_\w+$/ },
       { key: 'PADDLE_PRICE_PRO', label: 'Pro price ID (optional)', secret: false, pattern: /^pri_\w+$/ },
       { key: 'PADDLE_PRICE_ENTERPRISE', label: 'Enterprise price ID (optional)', secret: false, pattern: /^pri_\w+$/ },
     ],
   },
   {
-    id: 'youtube', title: 'YouTube (Google)', description: 'Google Cloud OAuth client (Web application) with the YouTube Data API v3 enabled.',
+    id: 'youtube', title: 'YouTube (Google)', description: 'Lets workspaces connect YouTube channels and post Shorts. Create it in Google Cloud under Credentials: choose "OAuth client" with type "Web application", and turn on "YouTube Data API v3".',
     docsUrl: 'https://console.cloud.google.com/apis/credentials',
-    fields: [...oauth('YOUTUBE'), { key: 'YOUTUBE_API_KEY', label: 'Data API key (optional, adds comment counts)', secret: true, pattern: /^AIza[\w-]{30,}$/, hint: 'AIza…' }, { key: 'YOUTUBE_MADE_FOR_KIDS', label: 'Uploads are made for kids (optional, default no)', secret: false, pattern: /^(yes|no)$/, hint: 'no' }],
+    fields: [...oauth('YOUTUBE'), { key: 'YOUTUBE_API_KEY', label: 'YouTube key for comment counts (optional)', secret: true, pattern: /^AIza[\w-]{30,}$/, hint: 'AIza…' }, { key: 'YOUTUBE_MADE_FOR_KIDS', label: 'Uploads are made for kids (optional, default no)', secret: false, pattern: /^(yes|no)$/, hint: 'no' }],
   },
   {
     id: 'google-login', title: 'Sign in with Google',
-    description: 'Lets users sign up and log in with Google. Leave empty to reuse the YouTube client above; register the sign-in redirect URI on it too.',
+    description: 'Lets people sign up and log in with their Google account. Leave empty to use the YouTube details above; in that case also add this site\'s Google sign-in address to that Google client.',
     docsUrl: 'https://console.cloud.google.com/apis/credentials', fields: oauth('GOOGLE'),
   },
-  { id: 'facebook', title: 'Facebook Pages', description: 'Meta app with Facebook Login for Business.', docsUrl: 'https://developers.facebook.com/apps', fields: oauth('FACEBOOK', 'App ID', 'App secret') },
-  { id: 'instagram', title: 'Instagram', description: 'Meta app with the Instagram API (Instagram login) product.', docsUrl: 'https://developers.facebook.com/apps', fields: oauth('INSTAGRAM', 'Instagram app ID', 'Instagram app secret') },
+  { id: 'facebook', title: 'Facebook Pages', description: 'Lets workspaces connect Facebook Pages and post Reels. Create an app at Meta for Developers and add "Facebook Login for Business" to it.', docsUrl: 'https://developers.facebook.com/apps', fields: oauth('FACEBOOK', 'App ID', 'App secret') },
+  { id: 'instagram', title: 'Instagram', description: 'Lets workspaces connect Instagram accounts and post Reels. Create an app at Meta for Developers and add "Instagram API" with Instagram login to it.', docsUrl: 'https://developers.facebook.com/apps', fields: oauth('INSTAGRAM', 'Instagram app ID', 'Instagram app secret') },
   {
-    id: 'tiktok', title: 'TikTok', description: 'TikTok for Developers app with Login Kit and the Content Posting API. Turn on direct posting only after TikTok has approved the app\'s Content Posting audit; until then posts go to the creator\'s TikTok inbox. Accounts connected before the switch must sign in again.',
+    id: 'tiktok', title: 'TikTok', description: 'Lets workspaces connect TikTok accounts. Create an app at TikTok for Developers and add "Login Kit" and "Content Posting API". Until TikTok approves the app for direct posting, clips land in the creator\'s TikTok inbox for them to post. After approval, switch direct posting on; accounts connected before then must sign in again.',
     docsUrl: 'https://developers.tiktok.com/apps',
     fields: [...oauth('TIKTOK', 'Client key', 'Client secret'), { key: 'TIKTOK_DIRECT_POST', label: 'Direct posting approved by TikTok (yes or no)', secret: false, pattern: /^(yes|no)$/, hint: 'no' }],
   },
-  { id: 'x', title: 'X (Twitter)', description: 'X developer app with OAuth 2.0 (Web App, confidential client) and media upload access.', docsUrl: 'https://developer.x.com/en/portal/dashboard', fields: oauth('X') },
+  { id: 'x', title: 'X (Twitter)', description: 'Lets workspaces connect X accounts and post clips. Create an app in the X developer portal, set it up as a "Web App" with OAuth 2.0, and make sure it can upload media.', docsUrl: 'https://developer.x.com/en/portal/dashboard', fields: oauth('X') },
   {
-    id: 'email', title: 'Email (Resend)', description: 'Sends verification, password reset and invite emails.', docsUrl: 'https://resend.com/api-keys',
+    id: 'email', title: 'Email (Resend)', description: 'Sends sign-up confirmation, password reset and team invite emails.', docsUrl: 'https://resend.com/api-keys',
     fields: [
       { key: 'RESEND_API_KEY', label: 'API key', secret: true, pattern: /^re_\w{8,}$/ },
       { key: 'EMAIL_FROM', label: 'From address', secret: false, pattern: /^[^<>\r\n]{0,80}<?[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>?$/, hint: 'Clip Network <hello@yourdomain.com>' },
@@ -62,19 +62,19 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     id: 'logo-vision', title: 'Logo detection',
-    description: 'A vision model behind an OpenAI-compatible chat API looks at six frames of each finished clip for brand logos, for campaigns with logo rules. Only still frames are sent.',
+    description: 'Checks finished clips for brand logos when a campaign has a no-logo rule. Six still pictures from each clip are sent to an AI image service (OpenAI or one that works the same way); video and sound are not sent.',
     docsUrl: 'https://platform.openai.com/docs/guides/vision',
     fields: [
-      { key: 'LOGO_VISION_URL', label: 'API base URL (HTTPS)', secret: false, pattern: /^https:\/\/[^\s]+$/, hint: 'https://api.openai.com/v1' },
+      { key: 'LOGO_VISION_URL', label: 'Service address (starts with https://)', secret: false, pattern: /^https:\/\/[^\s]+$/, hint: 'https://api.openai.com/v1' },
       { key: 'LOGO_VISION_API_KEY', label: 'API key', secret: true, pattern: /^\S{8,300}$/ },
-      { key: 'LOGO_VISION_MODEL', label: 'Model', secret: false, pattern: /^[\w.:/-]{2,100}$/, hint: 'gpt-4o-mini' },
+      { key: 'LOGO_VISION_MODEL', label: 'AI model name', secret: false, pattern: /^[\w.:/-]{2,100}$/, hint: 'gpt-4o-mini' },
     ],
   },
   {
     id: 'error-monitoring', title: 'Error monitoring',
-    description: 'Sends crashes from the app, the background jobs and people\'s browsers to Sentry or a Sentry-compatible service such as GlitchTip. Emails, addresses and secrets are removed first.',
+    description: 'Sends a report to Sentry (or a service like GlitchTip) whenever something breaks on the site, in clip making or in someone\'s browser, so the team can fix it. Emails, addresses and passwords are removed first.',
     docsUrl: 'https://docs.sentry.io/concepts/key-terms/dsn-explainer/',
-    fields: [{ key: 'ERROR_MONITOR_DSN', label: 'DSN', secret: true, pattern: /^https?:\/\/[\w-]+@[\w.:-]+\/(?:[\w-]+\/)*\d+$/, hint: 'https://abc123@o0.ingest.sentry.io/123' }],
+    fields: [{ key: 'ERROR_MONITOR_DSN', label: 'Error report address (called DSN in Sentry)', secret: true, pattern: /^https?:\/\/[\w-]+@[\w.:-]+\/(?:[\w-]+\/)*\d+$/, hint: 'https://abc123@o0.ingest.sentry.io/123' }],
   },
 ];
 

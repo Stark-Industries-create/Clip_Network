@@ -60,8 +60,7 @@ Defined in `apps/web/src/app/globals.css` (HSL triplets used as `hsl(var(--x))`)
   foreground `0 0% 97%`, muted text `240 5% 60%`, **primary and accent lime `72 100% 50%`** with
   near-black text on it. Success `142 72% 46%`, warning `38 95% 54%`, destructive `348 90% 64%`.
 - Light: warm off-white `40 23% 97%`, white cards, near-black primary, olive accent `72 80% 42%`.
-- Radius: `--radius: 0.875rem` (Tailwind `rounded-lg` = 14 px, `rounded-md` = 12 px, `rounded-sm` =
-  10 px). Use `rounded-xl` for page-level panels and the paste box.
+- Radius: `--radius: 0.375rem` (Tailwind `rounded-lg` = 6 px, `rounded-md` = 4 px, `rounded-xl` = 10 px). Tool-sharp; soft 14 px pills read as template UI.
 - Type: `font-display` for headings. Page title `text-lg sm:text-xl` in `AppShell` (consider 2xl for
   hub pages such as Home and Livestreams). Labels 11-13 px.
 - Scores: green `text-emerald-500` at 80+, amber at 60-79, muted below (see `RecordingClipGrid`).
@@ -127,7 +126,7 @@ logged-in browser at 1920 px wide. Nothing was clicked or changed. These numbers
 
 | Property | Reference (measured) | What it tells us | Clip Network |
 |---|---|---|---|
-| Typeface | One family for everything (a geometric grotesk) | One voice, no display/body split | Keep ours: Space Grotesk for headings, Inter for body. Two families is our signature; do not add a third |
+| Typeface | One family for everything (a geometric grotesk) | One voice, no display/body split | Archivo (width 108%) for headings, IBM Plex Sans for body, IBM Plex Mono for timecodes and metadata (changed 2026-12-04, see section 11) |
 | Type ramp | Body and labels 14/20 medium (most text), small 12/15-16, section 16/20-24, card title 18/22 semibold | Almost all text is 14 px; hierarchy comes from weight and grey, not size | Body 14 px, labels 12 px, card titles 16-18 px semibold, page titles 24 px. Avoid 13 px and 15 px |
 | Weights | 400, 500, 600 only; 500 is the default for UI text | Medium-weight UI text reads crisper on near-black | Use 500 for nav, buttons, chips; 400 for paragraphs; 600 for titles |
 | Text greys | White 98%, then white at 70%, then 50% | Three steps of one colour, not many greys | foreground, `text-foreground/70`, `text-muted-foreground` |
@@ -168,7 +167,7 @@ the design system borrows the reference's restraint and changes what it is restr
 6. **Brand is a guarantee, not decoration.** The brand check runs before anything posts; its result
    (passed, needs review, failed) uses the shared status colours everywhere.
 7. **Our identity, always.** Near-black with acid lime in dark mode, warm off-white with olive in light
-   mode, Space Grotesk plus Inter, our own copy. Patterns may be familiar; logos, wording, illustrations,
+   mode, Archivo plus IBM Plex Sans and Plex Mono, our own copy. Patterns may be familiar; logos, wording, illustrations,
    demo footage and colours are never taken from another product.
 
 **The clip-to-internet flow (walked end to end in the reference on 2026-12-04, then matched here)**
@@ -216,3 +215,59 @@ answers "what needs me here, and what is the one step forward?" before anything 
    chart and "what is working" insights live on Analytics only.
 6. **Honest CTAs:** no fake urgency, countdowns, invented numbers or testimonials. A retention loop comes
    from showing finished work and the next real step, not from pressure.
+
+## 10. Landing page (`app/page.tsx`, 2026-12-04)
+
+Structure studied on four public home pages (a clipping tool, a social scheduler, a video editor and an
+issue tracker); only patterns were taken, never wording, images or claims.
+
+- **Hero:** a short promise (six words), one sentence on what happens, the paste box as the only action,
+  then three plain facts under it (free tier, no card, nothing posts without approval). A real clip plays beside it.
+- **Order:** hero, proof strip, three steps (paste, approve, post everywhere), styles, product preview,
+  brand safety, creators and agencies, pricing, six questions, final call to action. Nine sections, about
+  6,500px at 1440 wide (it was eleven and 7,400px).
+- **The final call to action repeats the paste box**, so the last thing on the page is the first thing you can do.
+- **Phones:** once the hero box scrolls away, a slim bar at the bottom keeps "Get clips free" one tap away;
+  it hides over the final call to action.
+
+## 11. Anti-slop pass (2026-12-04)
+
+The UI read as generated: Inter plus Space Grotesk, neon lime on zinc black, 14 px rounded cards, an uppercase
+eyebrow over every heading, a wall of big lime numbers, dot pills and a glow behind the hero. Direction now:
+**broadcast control room**, technical and calm, with one recurring detail tied to video.
+
+- **Type:** Archivo headings (slightly expanded, tight), IBM Plex Sans body, IBM Plex Mono for timecodes,
+  counts and small labels (`app/layout.tsx`).
+- **Colour:** warmer near-black surfaces; lime is the on-air colour, only for the primary action and the
+  current marker. Ticks and icons in lists are muted, not lime.
+- **Shape:** 6 px base radius. No pills for decoration.
+- **Labels:** section markers are timecodes in mono (`00:01  How it works` on the landing page); app labels use
+  `font-mono text-[11px]` instead of uppercase tracking. Dense editor panels keep their small caps.
+- **Banned:** dot-pill eyebrows, glow or gradient backgrounds, big-number stat walls (facts go in a ruled spec
+  sheet), numbered step cards (steps sit on a ruler), disabled-looking primary buttons, headings that leave
+  one word on the last line (`text-balance`, wide enough containers).
+- Evidence for this pass: screenshots and `report.json` in `.playwright-mcp/design/` (not committed).
+
+## 12. Neon, dark and white; plain language (2026-12-04)
+The landing page now carries the product message in poster type, with the palette used in bands.
+
+- **Poster type (`.font-poster`, landing only):** Archivo condensed (76 % width), weight 800, capitals, tight
+  leading. Hero: "Streams in. Clips out. Posted everywhere." with the last line in lime italic. Section
+  headlines use it too. App pages keep sentence-case Archivo headings for scanning.
+- **Bands, in order:** dark hero, lime ticker (`Ticker`, `.animate-ticker`, still under reduced motion),
+  dark audience section, white "How it works" band (`bg-[hsl(40_23%_97%)]`, black type, lime only on the
+  first step marker), dark sections, solid lime closing call to action with black type and the paste box.
+- **Neon rules:** lime is a surface for one band at a time or the primary action; never lime text on white,
+  never glow, never two lime bands next to each other.
+- **No developer language anywhere, user side to admin.** Statuses go through `lib/humanize.ts`; raw API
+  errors are replaced by `friendlyError` / `apiRequest`. Admin labels live in
+  `components/admin/admin-labels.ts`; Connected services descriptions (`apps/api/src/platform-settings.ts`)
+  say what each service lets people do, then name provider-console terms in quotes only where staff must
+  find them. IDs show as "Reference ID".
+- **Light theme matches:** `--primary` is the same lime in both themes, always as a fill with black type.
+- **Hero look on every page** (`components/brand/Poster.tsx`): `PosterTitle` sets a heading in poster type with the last word on a lime highlight (lime type on dark); `Timecode` is the landing's timecode section label; `PosterMark` highlights one word inside a longer line. AppShell shows each page title as a big poster masthead; a small copy fades into the sticky header once the masthead scrolls under it. Auth, legal, docs, error, pricing and product headings use `PosterTitle`.
+- **Clip wall variants:** `HeroClipWall variant="hero"` (landing), `"panel"` (sign-in and sign-up side panel, three columns) and `"band"` (pricing and product heroes, text left and clips fading in on the right). Footage is free-licence stock; no on-page credit.
+- **Platform marks:** `PlatformIcon` and the landing use the real logos from `components/home/BrandLogo.tsx`, never lucide look-alikes. Each logo gets its own gradient id.
+  On light surfaces `.text-primary` turns deep olive (`hsl(78 90% 24%)`) so lime-coloured text stays readable;
+  on dark surfaces inside the light theme use the literal lime. The hero's last line is a lime highlight in
+  light and lime text in dark; the "How it works" band is warm grey in light and off-white in dark.

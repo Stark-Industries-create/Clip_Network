@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Inter, JetBrains_Mono, Space_Grotesk } from 'next/font/google';
+import { Archivo, Bricolage_Grotesque, IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google';
 import './globals.css';
 import { AuthProvider } from '@/components/providers/AuthProvider';
 
@@ -7,9 +7,13 @@ import { AuthProvider } from '@/components/providers/AuthProvider';
 // scripts; a page prerendered at build time would carry no nonce and its scripts would be blocked.
 export const dynamic = 'force-dynamic';
 
-const inter = Inter({ subsets: ['latin'], variable: '--font-sans' });
-const spaceGrotesk = Space_Grotesk({ subsets: ['latin'], variable: '--font-display' });
-const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono' });
+// Type system: Archivo (with its width axis) for headings, broadcast-graphics firm; IBM Plex Sans for reading;
+// IBM Plex Mono for timecodes, counts and metadata, the detail that ties the look to video.
+const plexSans = IBM_Plex_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-sans' });
+const archivo = Archivo({ subsets: ['latin'], axes: ['wdth'], style: ['normal', 'italic'], variable: '--font-display' });
+// Friendlier heading face for the signed-in app (see `app-calm` in globals.css).
+const bricolage = Bricolage_Grotesque({ subsets: ['latin'], weight: ['500', '600', '700'], variable: '--font-casual' });
+const plexMono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--font-mono' });
 
 export const metadata: Metadata = {
   title: 'Clip Network — Turn streams into short clips and post them',
@@ -22,7 +26,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`dark ${inter.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable}`}
+      className={`dark ${plexSans.variable} ${archivo.variable} ${bricolage.variable} ${plexMono.variable}`}
       suppressHydrationWarning
     >
       <body>

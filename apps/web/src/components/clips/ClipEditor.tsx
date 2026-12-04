@@ -348,7 +348,7 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
       </div>
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       <Button disabled={disabled || Boolean(lengthProblem) || Object.keys(edits).length === 0}
-        onClick={() => void submit('versions', { edits }, 'New version queued. It replaces the current one when it is ready.')}>
+        onClick={() => void submit('versions', { edits }, 'Making the new version. It replaces the current one when it is ready.')}>
         {busy ? 'Saving…' : 'Make new version'}
       </Button>
 

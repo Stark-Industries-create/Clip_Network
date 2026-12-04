@@ -11,7 +11,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest, type ClipJob, type PublishPost } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
 import { playerStyle } from '@/lib/formats';
-import { humanize } from '@/lib/humanize';
+import { humanize, friendlyError, looksTechnical } from '@/lib/humanize';
 import { BrandCheckPanel } from '@/components/campaigns/BrandCheckPanel';
 import { ClipEditor } from '@/components/clips/ClipEditor';
 import { ReviewPanel, type Decision } from '@/components/clips/ReviewPanel';
@@ -171,7 +171,7 @@ export default function ClipReviewStudioPage() {
       if (!render.ok) throw new Error(typeof render.json.error === 'string' ? render.json.error : 'Could not start making the clip. Try again.');
       notify('Making the clip. This page updates when it is ready.', 'success');
     } catch (error) {
-      notify(error instanceof Error && error.message ? error.message : 'Upload failed. Check your connection and try again.', 'error');
+      notify(friendlyError(error instanceof Error ? error.message : '', 'Upload failed. Check your connection and try again.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -227,7 +227,7 @@ export default function ClipReviewStudioPage() {
       )}
       {clip && (clip.executionStatus === 'FAILED' || clip.executionStatus === 'TIMED_OUT') && (
         <p role="alert" className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
-          This clip could not be made{clip.errorMessage ? `: ${clip.errorMessage}` : '.'}
+          This clip could not be made{clip.errorMessage && !looksTechnical(clip.errorMessage) ? `: ${clip.errorMessage}` : '.'}
           {clip.automationSourceKey ? ' Use Retry to try again.' : ''}
         </p>
       )}
@@ -340,7 +340,7 @@ export default function ClipReviewStudioPage() {
                       <div className="font-mono text-[10px] text-muted-foreground">
                         {humanize(p.platform)} • {p.executionMode === 'LIVE_OAUTH' ? 'Live' : 'Test account'}
                       </div>
-                      {p.errorMessage && <p className="text-warning">{p.errorMessage}</p>}
+                      {p.errorMessage && <p className="text-warning">{friendlyError(p.errorMessage, 'This post did not go out. Try again in a minute, or reconnect the account on Social accounts.')}</p>}
                       <PostEditor post={p} canSchedule={permissions.includes('post.schedule')} onSaved={load} />
                     </div>
                   ))}

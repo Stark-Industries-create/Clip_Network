@@ -50,7 +50,7 @@ export function ClipHistoryTable({
           <EmptyState compact icon={Clapperboard} title="No clips yet" description="Clips you make show up here with their status and brand-check score."
             action={{ label: 'New clip', href: '/clips/new', icon: Plus }} />
         ) : (
-          <EmptyState compact icon={SearchX} title="No clips match your search" description="Search by clip title or ID."
+          <EmptyState compact icon={SearchX} title="No clips match your search" description="Try a different clip title."
             action={{ label: 'Clear search', onClick: () => setQ('') }} />
         )
       ) : (

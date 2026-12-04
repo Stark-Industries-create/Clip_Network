@@ -14,6 +14,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { Select } from '@/components/ui/select';
 import { useConfirm } from '@/components/ui/dialog';
+import { friendlyError } from '@/lib/humanize';
 
 type Kind = 'MUSIC' | 'SFX' | 'BROLL';
 interface Asset {
@@ -95,7 +96,7 @@ export default function MediaLibraryPage() {
       notify('Added to the media library.', 'success');
       await load();
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'Upload failed. Try again.', 'error');
+      notify(friendlyError(error instanceof Error ? error.message : '', 'Upload failed. Try again.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -192,7 +193,7 @@ export default function MediaLibraryPage() {
               </Button>
             </section>
           ) : (
-            <p className="rounded-xl border border-border bg-card/60 p-3 text-sm text-muted-foreground">File storage is not set up, so media can&apos;t be uploaded yet. Ask your administrator.</p>
+            <p className="rounded-xl border border-border bg-card/60 p-3 text-sm text-muted-foreground">Uploading files is not available right now. Contact support if you need it.</p>
           )
         )}
 

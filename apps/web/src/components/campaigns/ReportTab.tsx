@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest } from '@/lib/saas-types';
-import { humanize } from '@/lib/humanize';
+import { humanize, friendlyError } from '@/lib/humanize';
 import { errorText, formatDate, type CampaignDetail, type CampaignReport } from '@/lib/campaigns';
 import { ComplianceBadge } from './ComplianceBits';
 
@@ -71,8 +71,7 @@ export function ReportTab({ campaign }: { campaign: CampaignDetail }) {
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
-      notify(error instanceof Error && error.message && !/fetch/i.test(error.message)
-        ? error.message : 'Could not download the report. Check your connection and try again.', 'error');
+      notify(friendlyError(error instanceof Error ? error.message : '', 'Could not download the report. Check your connection and try again.'), 'error');
     } finally {
       setDownloading(false);
     }

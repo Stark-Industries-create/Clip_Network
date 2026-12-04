@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon, ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
-import { humanize } from '@/lib/humanize';
+import { humanize, friendlyError } from '@/lib/humanize';
 import { usePolling } from '@/lib/use-polling';
 import { apiRequest, describeChannelScan, type ChannelScanResult, type Creator } from '@/lib/saas-types';
 
@@ -54,7 +54,7 @@ export default function CreatorVideosPage() {
     const res = await apiRequest<ChannelScanResult>('/api/v1/monitor/scan', { method: 'POST', token, body: { creatorId: id } });
     setScanning(false);
     if (res.ok && res.json.data) notify(describeChannelScan(res.json.data), res.json.data.creatorsScanned ? 'success' : 'error');
-    else notify('Channel check failed. Try again.', 'error');
+    else notify('Could not check the channel. Try again.', 'error');
     await loadVideos();
   }
 
@@ -116,7 +116,7 @@ export default function CreatorVideosPage() {
                       <span>{new Date(v.publishedAt).toLocaleDateString()}</span>
                       <span>{rendered} {rendered === 1 ? 'clip' : 'clips'}</span>
                     </div>
-                    {v.automationError && <div className="truncate text-[11px] text-destructive">{v.automationError}</div>}
+                    {v.automationError && <div className="truncate text-[11px] text-destructive">{friendlyError(v.automationError, 'Could not clip this recording. Try again.')}</div>}
                   </div>
                 </Link>
               </li>

@@ -159,7 +159,7 @@ export function PublicFooter() {
             <div className="font-medium text-foreground">Developers &amp; Help</div>
             <ul className="space-y-2 text-muted-foreground">
               <li><Link href="/docs" className="hover:text-foreground">Documentation</Link></li>
-              <li><Link href="/docs#api-reference" className="hover:text-foreground">REST API Reference</Link></li>
+              <li><Link href="/docs#api-reference" className="hover:text-foreground">Connect other apps</Link></li>
               <li><Link href="/support" className="hover:text-foreground">Support</Link></li>
             </ul>
           </div>

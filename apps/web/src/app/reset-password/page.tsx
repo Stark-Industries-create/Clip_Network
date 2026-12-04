@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PublicNavbar } from '@/components/layout/PublicChrome';
 import { apiRequest } from '@/lib/saas-types';
+import { PosterTitle } from '@/components/brand/Poster';
 
 function ResetPasswordForm() {
   const params = useSearchParams();
@@ -49,7 +50,7 @@ function ResetPasswordForm() {
   return (
     <div className="w-full rounded-lg border border-border bg-card p-6 space-y-5">
       <div className="space-y-1">
-        <h1 className="font-display text-xl font-semibold">Choose a new password</h1>
+        <PosterTitle text="Choose a new password" className="text-3xl sm:text-4xl" />
         <p className="text-xs text-muted-foreground">
           You&apos;ll be signed out on all your devices when your password changes.
         </p>

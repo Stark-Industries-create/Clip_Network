@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { CalendarDays, Check, Gauge, Instagram, Link2, MousePointerClick, Youtube } from 'lucide-react';
+import { CalendarDays, Check, Gauge, Link2, MousePointerClick } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 import { cn } from '@/lib/utils';
 import { grade, scoreTone } from '@/lib/clip-scores';
 import { usePrefersReducedMotion } from './HeroClip';
@@ -9,17 +10,16 @@ import { usePrefersReducedMotion } from './HeroClip';
 /**
  * The product itself on the landing page, as three panels drawn from the real screens: the one-click
  * dashboard bar, the score and grade review card, and the posting calendar. The drawn screens are purely
- * illustrative (aria-hidden); each panel carries a sentence that says what the screen does. The style
- * buttons on the dashboard bar are real: picking one changes the clip playing in the review card.
+ * illustrative (aria-hidden); each panel carries a sentence that says what the screen does. The clips are
+ * moments from a Double Coverage Podcast clip posted on Instagram; picking one on the dashboard bar plays it in
+ * the review card and highlights it on the calendar.
  */
 
 const STYLES = [
-  { id: 'high-energy', name: 'High energy' },
-  { id: 'podcast-premium', name: 'Podcast premium' },
-  { id: 'comedy', name: 'Comedy' },
-  { id: 'bold-creator', name: 'Bold creator' },
-  { id: 'cinematic', name: 'Cinematic' },
-  { id: 'clean-minimal', name: 'Clean minimal' },
+  { id: 'double-coverage-1', name: 'Cold open' },
+  { id: 'double-coverage-2', name: 'Guest story' },
+  { id: 'double-coverage-3', name: 'The laugh' },
+  { id: 'double-coverage-4', name: 'Back-and-forth' },
 ] as const;
 
 type StyleId = (typeof STYLES)[number]['id'];
@@ -29,8 +29,8 @@ function Clip({ id, reduced }: { id: string; reduced: boolean }) {
     <video
       key={id}
       className="h-full w-full object-cover"
-      src={`/media/styles/${id}.mp4`}
-      poster={`/media/styles/${id}.jpg`}
+      src={`/media/posted/${id}.mp4`}
+      poster={`/media/posted/${id}.jpg`}
       muted
       loop
       playsInline
@@ -49,7 +49,7 @@ function Panel({ icon: Icon, title, line, className, children }: {
   children: React.ReactNode;
 }) {
   return (
-    <article className={cn('flex min-w-0 flex-col gap-4 rounded-2xl border border-border bg-card/60 p-4 sm:p-5', className)}>
+    <article className={cn('flex min-w-0 flex-col gap-4 rounded-lg border border-border bg-card p-4 sm:p-5', className)}>
       <div className="space-y-1.5">
         <h3 className="flex items-center gap-2 font-display text-base font-semibold">
           <Icon className="h-4 w-4 text-primary" aria-hidden /> {title}
@@ -68,14 +68,14 @@ function DashboardBar({ style, onStyle }: { style: StyleId; onStyle: (id: StyleI
       <div aria-hidden="true" className="flex flex-col gap-2 sm:flex-row">
         <div className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm">
           <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <span className="truncate font-mono text-xs text-foreground sm:text-sm">youtube.com/@nasa</span>
+          <span className="truncate font-mono text-xs text-foreground sm:text-sm">youtube.com/@yourpodcast</span>
           <span className="h-4 w-px shrink-0 animate-pulse bg-primary motion-reduce:animate-none" />
         </div>
         <span className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground">
           <MousePointerClick className="h-4 w-4" /> Start clipping
         </span>
       </div>
-      <div role="group" aria-label="Pick an editing style to preview" className="mt-3 flex flex-wrap gap-1.5">
+      <div role="group" aria-label="Pick a clip to preview" className="mt-3 flex flex-wrap gap-1.5">
         {STYLES.map((s) => {
           const on = s.id === style;
           return (
@@ -98,12 +98,12 @@ function DashboardBar({ style, onStyle }: { style: StyleId; onStyle: (id: StyleI
   );
 }
 
-/** Grades for the sample moment from the space station interview, each with the one-line reason shown in the app. */
+/** Example grades for the podcast clip, each with the kind of one-line reason the app shows. */
 const GRADES = [
-  { label: 'Hook', score: 96, reason: 'Opens on a surprising number in the first 2 seconds.' },
-  { label: 'Flow', score: 90, reason: 'Makes sense without the rest of the interview.' },
-  { label: 'Value', score: 85, reason: 'A concrete fact about getting to the space station.' },
-  { label: 'Trend', score: 77, reason: 'Fits space and science viewers on short video.' },
+  { label: 'Hook', score: 96, reason: 'Title card and a bold line in the first 2 seconds.' },
+  { label: 'Flow', score: 90, reason: 'Makes sense without the rest of the episode.' },
+  { label: 'Value', score: 85, reason: 'A real story told start to finish.' },
+  { label: 'Trend', score: 77, reason: 'Fits podcast and interview viewers on short video.' },
 ];
 
 /** (b) The review card: the clip, its score, four grades with reasons, and the approve button. */
@@ -120,8 +120,8 @@ function ScoreCard({ style, reduced }: { style: StyleId; reduced: boolean }) {
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex items-baseline justify-between gap-2">
           <div className="min-w-0">
-            <p className="truncate text-sm font-medium">&ldquo;Eleven days to get to one&rdquo;</p>
-            <p className="text-xs text-muted-foreground">Space station interview · 0:38</p>
+            <p className="truncate text-sm font-medium">&ldquo;The 8th grade dropout and the lawyer&rdquo;</p>
+            <p className="text-xs text-muted-foreground">Double Coverage Podcast · 0:58</p>
           </div>
           <span className={cn('shrink-0 font-display text-3xl font-semibold tabular-nums', scoreTone(score))}>{score}</span>
         </div>
@@ -152,18 +152,16 @@ function ScoreCard({ style, reduced }: { style: StyleId; reduced: boolean }) {
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 type Post = { id: StyleId; time: string; platform: 'tiktok' | 'shorts' | 'reels' };
 const POSTS: Record<number, Post[]> = {
-  0: [{ id: 'high-energy', time: '17:00', platform: 'tiktok' }],
-  1: [{ id: 'podcast-premium', time: '12:30', platform: 'shorts' }, { id: 'comedy', time: '19:00', platform: 'reels' }],
-  2: [{ id: 'clean-minimal', time: '18:30', platform: 'shorts' }],
-  3: [{ id: 'bold-creator', time: '18:00', platform: 'tiktok' }],
-  4: [{ id: 'cinematic', time: '20:15', platform: 'shorts' }],
-  5: [{ id: 'clean-minimal', time: '11:00', platform: 'reels' }, { id: 'high-energy', time: '21:00', platform: 'tiktok' }],
+  0: [{ id: 'double-coverage-1', time: '17:00', platform: 'tiktok' }],
+  1: [{ id: 'double-coverage-2', time: '12:30', platform: 'shorts' }, { id: 'double-coverage-3', time: '19:00', platform: 'reels' }],
+  2: [{ id: 'double-coverage-4', time: '18:30', platform: 'shorts' }],
+  3: [{ id: 'double-coverage-1', time: '18:00', platform: 'reels' }],
 };
 
 function PlatformMark({ platform }: { platform: Post['platform'] }) {
-  if (platform === 'shorts') return <Youtube className="h-3 w-3" />;
-  if (platform === 'reels') return <Instagram className="h-3 w-3" />;
-  return <span className="font-display text-[9px] font-bold leading-none">TT</span>;
+  if (platform === 'shorts') return <BrandLogo brand="youtube" className="h-3 w-3 text-[#FF0000]" />;
+  if (platform === 'reels') return <BrandLogo brand="instagram" className="h-3 w-3" />;
+  return <BrandLogo brand="tiktok" className="h-3 w-3" />;
 }
 
 /** (c) The calendar: approved clips at their posting times, one mark per platform. */
@@ -181,7 +179,7 @@ function ScheduleCalendar({ style }: { style: StyleId }) {
             <div className="mt-1.5 space-y-1.5">
               {(POSTS[i] ?? []).map((post, j) => (
                 <div key={j} className={cn('flex items-center gap-1.5 rounded-md p-1', post.id === style ? 'bg-primary/15 ring-1 ring-primary/50' : 'bg-secondary/70')}>
-                  <img src={`/media/styles/${post.id}.jpg`} alt="" className="h-9 w-5 shrink-0 rounded object-cover" />
+                  <img src={`/media/posted/${post.id}.jpg`} alt="" className="h-9 w-5 shrink-0 rounded object-cover" />
                   <div className="min-w-0 text-[10px] leading-tight">
                     <span className="block font-medium tabular-nums">{post.time}</span>
                     <span className="inline-flex items-center text-muted-foreground"><PlatformMark platform={post.platform} /></span>
@@ -198,14 +196,14 @@ function ScheduleCalendar({ style }: { style: StyleId }) {
 }
 
 export function ProductPreview() {
-  const [style, setStyle] = useState<StyleId>('high-energy');
+  const [style, setStyle] = useState<StyleId>('double-coverage-1');
   const reduced = usePrefersReducedMotion();
   return (
     <div className="grid gap-4 lg:grid-cols-2 lg:gap-5">
       <Panel
         icon={MousePointerClick}
         title="1-click dashboard"
-        line="Paste a Twitch, YouTube or Kick link, pick an editing style and press once. Clipping starts on the newest broadcast. Try a style below."
+        line="Paste a Twitch, YouTube or Kick link, pick an editing style and press once. Clipping starts on the newest broadcast. Pick a clip below to preview it."
         className="lg:col-span-2"
       >
         <DashboardBar style={style} onStyle={setStyle} />

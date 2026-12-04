@@ -44,9 +44,9 @@ export default function ApiKeysPage() {
       setCreatedKey(res.json.data.rawKey);
       setName('');
       await load();
-      notify('API key created. Copy it now—it is shown only once.', 'success');
+      notify('Key created. Copy it now: you will not see it again.', 'success');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not create API key.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not create the key. Try again.', 'error');
     }
     setBusy(false);
   }
@@ -57,9 +57,9 @@ export default function ApiKeysPage() {
     const res = await apiRequest(`/api/v1/api-keys/${id}/revoke`, { method: 'POST', token });
     if (res.ok) {
       await load();
-      notify('API key revoked.', 'info');
+      notify('Key turned off. Apps using it can no longer add clips.', 'info');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not revoke the key. Try again.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not turn off the key. Try again.', 'error');
     }
     setRevoking(null);
   }
@@ -67,7 +67,7 @@ export default function ApiKeysPage() {
   return (
     <AppShell
       title="API keys"
-      subtitle="For developers: let your own tools and scripts use Clip Network."
+      subtitle="Let another app or tool add clips and read results in your workspace."
       breadcrumb="SETTINGS / API KEYS"
     >
       <SettingsTabs />
@@ -77,18 +77,18 @@ export default function ApiKeysPage() {
             <Input
               id="api-key-name"
               aria-label="Key name"
-              placeholder="Key name (e.g. Twitch Webhook Bot)"
+              placeholder="Name it after the app that uses it (e.g. My Discord bot)"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
             <Button type="submit" disabled={busy}>
-              <KeyRound className="mr-1.5 h-3.5 w-3.5" /> {busy ? 'Generating…' : 'Generate key'}
+              <KeyRound className="mr-1.5 h-3.5 w-3.5" /> {busy ? 'Creating…' : 'Create key'}
             </Button>
           </form>
 
           {createdKey && (
             <div className="rounded-md border border-primary/60 bg-primary/5 p-3.5 space-y-2 text-xs">
-              <div className="font-semibold">Copy your new API secret (never shown again):</div>
+              <div className="font-semibold">Copy your new key now. You will not see it again:</div>
               <div className="flex items-center gap-2">
                 <code className="flex-1 truncate rounded bg-background px-2.5 py-1.5 font-mono">
                   {createdKey}
@@ -110,20 +110,20 @@ export default function ApiKeysPage() {
 
           {loadState === 'error' && (
             <div role="alert" className="flex items-center gap-3 text-sm">
-              <span>Could not load your API keys.</span>
+              <span>Could not load your keys.</span>
               <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
             </div>
           )}
           <div className="divide-y divide-border border-t border-border">
             {keys.length === 0 ? loadState === 'loading' ? (
-              <p role="status" className="py-6 text-xs text-muted-foreground">Loading API keys…</p>
+              <p role="status" className="py-6 text-xs text-muted-foreground">Loading keys…</p>
             ) : loadState === 'ready' && (
               <div className="pt-4">
                 <EmptyState
                   compact
                   icon={KeyRound}
                   title="No API keys yet"
-                  description="Name a key above, then generate it. You see the secret once."
+                  description="Give the key a name above, then create it. You see the full key only once."
                   action={{ label: 'Name your first key', onClick: () => document.getElementById('api-key-name')?.focus(), icon: KeyRound }}
                 />
               </div>
@@ -135,12 +135,12 @@ export default function ApiKeysPage() {
                     <div className="font-mono text-muted-foreground">{k.keyPrefix}••••••••</div>
                   </div>
                   {k.revokedAt ? (
-                    <Badge variant="outline">Revoked</Badge>
+                    <Badge variant="outline">Turned off</Badge>
                   ) : (
                     <Button
                       size="sm"
                       variant="ghost"
-                      aria-label={`Revoke ${k.name}`}
+                      aria-label={`Turn off ${k.name}`}
                       disabled={revoking !== null}
                       onClick={() => revoke(k.id)}
                     >
@@ -155,19 +155,19 @@ export default function ApiKeysPage() {
 
         {/* Reference material, closed by default. */}
         <details className="group h-fit rounded-xl border border-border bg-card/60 lg:col-span-5">
-          <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl px-5 py-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground transition-colors duration-150 ease-out motion-reduce:transition-none hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+          <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl px-5 py-3 text-[11px] font-mono text-muted-foreground transition-colors duration-150 ease-out motion-reduce:transition-none hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
             How to use a key
             <ChevronDown aria-hidden className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-180" />
           </summary>
           <div className="space-y-3 border-t border-border p-5">
-            <p className="text-xs text-muted-foreground">Send it in the X-Api-Key header:</p>
+            <p className="text-xs text-muted-foreground">Paste the key into the other app's settings. If you are setting it up yourself, send it like this:</p>
             <pre className="overflow-x-auto rounded border border-border bg-background p-3.5 font-mono text-[11px]">
 {`curl -X GET ${API_BASE}/api/v1/dashboard/summary \\
   -H "X-Api-Key: cn_live_YOUR_KEY"`}
             </pre>
             <p className="text-xs text-muted-foreground">
-              We store only a hash of each key, and a key works only for this workspace. Once you revoke a key,
-              requests with it are refused straight away.
+              We never keep a readable copy of your key, and a key only works for this workspace. Once you turn a
+              key off, anything using it stops working straight away.
             </p>
           </div>
         </details>

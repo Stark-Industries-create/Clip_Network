@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
+import { PosterTitle, Timecode } from '@/components/brand/Poster';
+import { HeroClipWall } from '@/components/home/HeroClip';
 
 const PIPELINE_STAGES = [
   {
@@ -69,26 +71,25 @@ export default function ProductPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <PublicNavbar />
-      <main className="mx-auto max-w-[1100px] px-4 py-16 sm:px-6 space-y-14">
-        <div className="max-w-2xl space-y-3">
-          <div className="text-xs uppercase tracking-wider text-muted-foreground">
-            How it works
-          </div>
-          <h1 className="font-display text-4xl sm:text-5xl font-semibold tracking-tight">
-            How Clip Network turns your streams into ready-to-post clips.
-          </h1>
-          <p className="text-sm leading-relaxed text-muted-foreground">
+      <section className="relative overflow-hidden border-b border-border">
+        <HeroClipWall variant="band" />
+        <div className="relative mx-auto max-w-[1100px] space-y-5 px-4 py-16 sm:px-6 lg:py-24">
+          <Timecode code="00:01" label="How it works" />
+          <PosterTitle text="From long video to posted clip." className="max-w-3xl text-[48px] sm:text-[72px] lg:text-[84px]" />
+          <p className="max-w-xl text-base leading-relaxed text-muted-foreground">
             From picking the moment to posting it, every step happens in your own private workspace,
             and your team can see what happened to each clip.
           </p>
         </div>
+      </section>
+      <main className="mx-auto max-w-[1100px] px-4 py-16 sm:px-6 space-y-14">
 
         <div className="divide-y divide-border border-y border-border">
           {PIPELINE_STAGES.map((stage) => (
             <div key={stage.step} className="grid gap-4 py-7 md:grid-cols-12">
               <div className="md:col-span-4 space-y-1">
-                <div className="text-xs text-primary">STEP {stage.step}</div>
-                <h2 className="font-display text-xl font-semibold">{stage.name}</h2>
+                <div className="font-mono text-xs text-primary">STEP {stage.step}</div>
+                <h2 className="font-poster text-3xl">{stage.name}</h2>
               </div>
               <div className="md:col-span-8 space-y-2">
                 <div className="text-xs text-muted-foreground">{stage.tech}</div>

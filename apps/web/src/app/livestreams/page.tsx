@@ -11,7 +11,7 @@ import { ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { ClipRecordingConfirm } from '@/components/clips/ClipRecordingConfirm';
-import { humanize } from '@/lib/humanize';
+import { humanize, friendlyError } from '@/lib/humanize';
 import { usePolling } from '@/lib/use-polling';
 import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
@@ -45,7 +45,7 @@ function progress(r: Recording) {
   if (r.detectionStatus === 'DETECTED') {
     return r.analysisStartedAt
       ? { label: 'Finding moments', tone: 'default' as const, detail: 'Listening to the recording and picking the best moments.' }
-      : { label: 'Waiting', tone: 'outline' as const, detail: r.automationError ?? 'Queued for analysis.' };
+      : { label: 'Waiting', tone: 'outline' as const, detail: friendlyError(r.automationError, 'Waiting its turn to be checked for moments.') };
   }
   if (r.detectionStatus === 'PROCESSING') {
     const done = r.clips.filter((c) => c.executionStatus === 'COMPLETED').length;
@@ -57,10 +57,10 @@ function progress(r: Recording) {
     return {
       label: 'Not clipped', tone: 'outline' as const,
       // No reason stored: it was already there when the channel was added, and only new broadcasts are clipped.
-      detail: r.automationError ?? 'This was already on the channel when it was added. Only new broadcasts are clipped automatically.',
+      detail: friendlyError(r.automationError, 'This was already on the channel when it was added. Only new broadcasts are clipped automatically.'),
     };
   }
-  return { label: humanize(r.detectionStatus), tone: 'outline' as const, detail: r.automationError ?? '' };
+  return { label: humanize(r.detectionStatus), tone: 'outline' as const, detail: friendlyError(r.automationError, '') };
 }
 
 /** Clips of a recording that are ready and waiting for someone to approve them. */
@@ -107,7 +107,7 @@ export default function LivestreamsPage() {
 
   const section = (title: string, items: Recording[]) => (
     <section className="space-y-2" aria-label={title}>
-      <h2 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{title} · {items.length}</h2>
+      <h2 className="text-[11px] font-mono text-muted-foreground">{title} · {items.length}</h2>
       <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         {items.map((r) => {
           const status = progress(r);
@@ -225,7 +225,7 @@ export default function LivestreamsPage() {
                 {groups.live.length ? `${groups.live.length} live now` : 'No one is live right now'}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{groups.working.length ? `${groups.working.length} being turned into clips` : 'Nothing processing'}</span>
+              <span>{groups.working.length ? `${groups.working.length} being turned into clips` : 'Nothing being clipped'}</span>
             </p>
           </div>
           {groups.live.length > 0 && section('Live now', groups.live)}

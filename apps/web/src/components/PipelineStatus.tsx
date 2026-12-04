@@ -7,6 +7,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
 import { apiRequest } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
+import { friendlyError } from '@/lib/humanize';
 
 type Stage = 'WAITING_FOR_STREAM' | 'QUEUED' | 'FINDING_MOMENTS' | 'RETRYING' | 'RENDERING' | 'HELD_BY_PLAN' | 'PAUSED';
 export type PipelineItem = {
@@ -71,9 +72,9 @@ function minutesSince(iso: string) {
 export function describeStage(item: PipelineItem, workerOnline: boolean) {
   switch (item.stage) {
     case 'WAITING_FOR_STREAM': return 'Live now. Clipping starts when the stream ends.';
-    case 'QUEUED': return workerOnline ? 'Queued. Starting shortly.' : 'Clipping is briefly paused. It resumes on its own.';
+    case 'QUEUED': return workerOnline ? 'Starting shortly.' : 'Clipping is briefly paused. It resumes on its own.';
     case 'FINDING_MOMENTS': return `Finding the best moments (${minutesSince(item.since)})`;
-    case 'RETRYING': return item.detail ?? 'Hit a problem. Retrying automatically.';
+    case 'RETRYING': return friendlyError(item.detail, 'Hit a problem. Trying again automatically.');
     case 'RENDERING': {
       // The first clips can be reviewed while the rest are made: say so instead of a bare count.
       const ready = item.clipsReady ?? 0;
@@ -82,7 +83,7 @@ export function describeStage(item: PipelineItem, workerOnline: boolean) {
         ? `${ready} ${ready === 1 ? 'clip' : 'clips'} ready · making ${left} more`
         : `Making clips: ${item.clipsFinished} of ${item.clipsTotal} done`;
     }
-    case 'HELD_BY_PLAN': return item.detail ?? 'Over this plan’s limit. Upgrade to continue.';
+    case 'HELD_BY_PLAN': return friendlyError(item.detail, 'Over this plan’s limit. Upgrade to continue.');
     case 'PAUSED': return 'Auto clipping is off for this creator.';
   }
 }
@@ -211,7 +212,7 @@ export function PipelineIndicator() {
         if (result.outcome === 'CLIPS_READY') {
           notify(`${result.clipsReady} new ${result.clipsReady === 1 ? 'clip' : 'clips'} from "${title}" ${result.clipsReady === 1 ? 'is' : 'are'} ready in the Approval queue.`, 'success');
         } else if (result.outcome === 'NO_CLIPS' || result.outcome === 'HELD_BY_PLAN') {
-          notify(`No clips from "${title}". ${result.reason ?? 'Nothing in it passed the creator’s rules.'}`, 'info');
+          notify(`No clips from "${title}". ${friendlyError(result.reason, 'Nothing in it passed the creator’s rules.')}`, 'info');
         }
       }
     }).catch(() => undefined);
@@ -230,7 +231,7 @@ export function PipelineIndicator() {
   const working = status.working;
   const label = working
     ? (status.workerOnline ? `Making clips · ${working}` : `Clipping paused · ${working}`)
-    : `${status.held} held by plan`;
+    : `${status.held} paused by plan limit`;
 
   return (
     <div ref={panel} className="relative">

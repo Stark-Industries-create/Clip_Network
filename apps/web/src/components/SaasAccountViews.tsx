@@ -209,7 +209,7 @@ export function BillingView({
         </CardHeader>
         <CardContent className="space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">Monthly clip quota</span>
+            <span className="text-muted-foreground">Clips this month</span>
             <span className="tabular-nums font-medium">
               {workspace.clipsUsedThisPeriod} / {workspace.monthlyClipLimit} clips ({pct}%)
             </span>

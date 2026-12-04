@@ -14,6 +14,7 @@ import { GoogleSignInButton } from '@/components/GoogleSignInButton';
 import { TwoFactorStep, type SignedInPayload } from '@/components/auth/TwoFactorStep';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type SaasUser, type SaasWorkspace } from '@/lib/saas-types';
+import { PosterTitle } from '@/components/brand/Poster';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -66,7 +67,7 @@ export default function LoginPage() {
       {/* Left panel (desktop): a live clip with its score */}
       <AuthShowcase
         eyebrow="Turn streams into clips and post them to TikTok, Shorts, Reels and X"
-        title="One place to clip, check, and post to every platform."
+        title="Clip it. Check it. Post it."
       >
         <p className="text-xs leading-relaxed text-muted-foreground">
           Every workspace is private to your team, uses secure account connections, and asks for
@@ -87,7 +88,7 @@ export default function LoginPage() {
           </div>
 
           <div className="space-y-1.5">
-            <h1 className="font-display text-2xl font-semibold">Log in to your workspace</h1>
+            <PosterTitle text="Log in to your workspace" className="text-3xl sm:text-4xl" />
             <p className="text-xs text-muted-foreground">
               Enter your account email and password to continue.
             </p>

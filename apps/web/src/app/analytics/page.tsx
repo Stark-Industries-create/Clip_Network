@@ -24,7 +24,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest, describeChannelScan, type ChannelScanResult } from '@/lib/saas-types';
-import { humanize } from '@/lib/humanize';
+import { humanize, friendlyError } from '@/lib/humanize';
 import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonRegion, SkeletonTiles } from '@/components/ui/skeleton';
 import { CHART_AXIS_TICK, CHART_BAR_CURSOR, CHART_GRID, CHART_LINE_CURSOR, CHART_TOOLTIP, compactNumber, seriesColor } from '@/lib/chart-colors';
@@ -167,7 +167,7 @@ export default function AnalyticsPage() {
       await load(applied);
       notify(describeChannelScan(res.json.data), res.json.data.creatorsScanned ? 'success' : 'error');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not scan channels. Retry.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not check the channels. Try again.', 'error');
     }
   }
 
@@ -191,8 +191,7 @@ export default function AnalyticsPage() {
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
-      notify(error instanceof Error && error.message && !/fetch/i.test(error.message)
-        ? error.message : 'Could not download the numbers. Check your connection and try again.', 'error');
+      notify(friendlyError(error instanceof Error ? error.message : '', 'Could not download the numbers. Check your connection and try again.'), 'error');
     } finally {
       setDownloading(false);
     }
@@ -226,7 +225,7 @@ export default function AnalyticsPage() {
   }
 
   const panel = 'min-w-0 rounded-xl border border-border bg-card/60';
-  const sectionLabel = 'text-[11px] font-medium uppercase tracking-wider text-muted-foreground';
+  const sectionLabel = 'text-[11px] font-mono text-muted-foreground';
 
   return (
     <AppShell
@@ -405,7 +404,7 @@ export default function AnalyticsPage() {
                 const next = insightAction(ins.category);
                 return (
                   <div key={ins.title} className={`${panel} space-y-1.5 p-4`}>
-                    <div className="text-[11px] font-medium uppercase tracking-wider text-primary">{humanize(ins.category)}</div>
+                    <div className="text-[11px] font-mono text-primary">{humanize(ins.category)}</div>
                     <div className="font-display text-sm font-semibold">{ins.title}</div>
                     <p className="text-xs leading-relaxed text-muted-foreground">{ins.detail}</p>
                     {next && (

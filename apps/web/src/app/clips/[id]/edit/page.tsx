@@ -28,6 +28,7 @@ import {
   addCut, cutRangeFor, exportCaptions, flatWords, keptSeconds, linesAsCaptions, removeCut, shiftCuts, withWordsHidden, withWordText,
   type EditCue, type TimeRange, type TranscriptEdits,
 } from '@/lib/transcript-edits';
+import { friendlyError } from '@/lib/humanize';
 
 type Cue = EditCue;
 interface Shot { start: number; end: number; center: number; path?: [number, number][] }
@@ -435,7 +436,7 @@ export default function ClipEditorPage() {
             void load();
           } else if (row?.renderStatus === 'FAILED') {
             clearInterval(timer);
-            setExporting({ state: 'failed', message: row.errorMessage ?? 'The export failed. Your edits are kept; try again.' });
+            setExporting({ state: 'failed', message: friendlyError(row.errorMessage, 'The export failed. Your edits are kept; try again.') });
           }
         });
     }, 2000);
@@ -549,7 +550,7 @@ export default function ClipEditorPage() {
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-sm leading-7">
               <p className="text-muted-foreground">{clip.transcript}</p>
-              <p className="mt-3 text-xs text-muted-foreground">Word timings appear here once this clip has been rendered again; editing by text needs them.</p>
+              <p className="mt-3 text-xs text-muted-foreground">Word timings appear here once this clip has been made again; editing by text needs them.</p>
             </div>
           )}
         </aside>

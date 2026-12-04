@@ -135,7 +135,7 @@ export default function CreatorDetailPage() {
     setChecking(false);
     await load();
     if (!res.ok || !res.json.data) notify(typeof res.json.error === 'string' ? res.json.error : 'Could not check the channel. Try again.', 'error');
-    else if (res.json.data.unavailableChannels.length) notify('The channel could not be read. Check its URL.', 'error');
+    else if (res.json.data.unavailableChannels.length) notify('The channel could not be read. Check its link.', 'error');
     else notify(`Channel checked: ${res.json.data.detectedVideos.length} new recording(s).`, 'success');
   }
 
@@ -203,7 +203,7 @@ export default function CreatorDetailPage() {
           <div className="grid gap-6 lg:grid-cols-12">
             <div className="space-y-6 lg:col-span-7">
               <section className="space-y-3 rounded-xl border border-border bg-card/60 p-5" aria-labelledby="creator-posting">
-                <h2 id="creator-posting" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                <h2 id="creator-posting" className="text-[11px] font-mono text-muted-foreground">
                   Where clips are posted · {creatorRules.length}
                 </h2>
                 {creatorRules.length === 0 && (
@@ -227,7 +227,7 @@ export default function CreatorDetailPage() {
               </section>
 
               <section className="space-y-3 rounded-xl border border-border bg-card/60 p-5" aria-labelledby="creator-clips">
-                <h2 id="creator-clips" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                <h2 id="creator-clips" className="text-[11px] font-mono text-muted-foreground">
                   Recent clips · {creator.clips.length}
                 </h2>
                 {creator.clips.length === 0 ? (
@@ -262,13 +262,13 @@ export default function CreatorDetailPage() {
               className="space-y-4 rounded-xl border border-border bg-card/60 p-5 lg:col-span-5"
               aria-labelledby="creator-settings"
             >
-              <h2 id="creator-settings" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Channel settings</h2>
+              <h2 id="creator-settings" className="text-[11px] font-mono text-muted-foreground">Channel settings</h2>
               <div className="space-y-1">
                 <Label htmlFor="creator-edit-display-name">Display name</Label>
                 <Input id="creator-edit-display-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="creator-edit-channel-url">Channel URL</Label>
+                <Label htmlFor="creator-edit-channel-url">Channel link</Label>
                 <Input id="creator-edit-channel-url" type="url" value={channelUrl} onChange={(e) => setChannelUrl(e.target.value)} />
               </div>
               <div className="space-y-1">

@@ -68,7 +68,7 @@ export default function CampaignsPage() {
       ) : loadState === 'ready' && (
         <div className="space-y-8">
           <section className="space-y-2.5" aria-labelledby="campaigns-heading">
-            <h2 id="campaigns-heading" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            <h2 id="campaigns-heading" className="text-[11px] font-mono text-muted-foreground">
               Campaigns ({custom.length})
             </h2>
             {custom.length === 0 ? (
@@ -84,7 +84,7 @@ export default function CampaignsPage() {
           </section>
           <section className="space-y-2.5" aria-labelledby="creator-rules-heading">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 id="creator-rules-heading" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              <h2 id="creator-rules-heading" className="text-[11px] font-mono text-muted-foreground">
                 Creator rules ({creatorRules.length})
               </h2>
               <p className="text-xs text-muted-foreground">Set on each creator page. They check every clip of that creator.</p>

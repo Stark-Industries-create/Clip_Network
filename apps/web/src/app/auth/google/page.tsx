@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { TwoFactorStep } from '@/components/auth/TwoFactorStep';
 import { apiRequest, type SaasUser, type SaasWorkspace } from '@/lib/saas-types';
+import { PosterTitle } from '@/components/brand/Poster';
 
 /** Google returns here after sign-in; the code is exchanged by the API and a session starts. */
 export default function GoogleCallbackPage() {
@@ -63,7 +64,7 @@ export default function GoogleCallbackPage() {
           </div>
         ) : error ? (
           <>
-            <h1 className="font-display text-xl font-semibold">Could not sign in</h1>
+            <PosterTitle text="Could not sign in" className="text-3xl sm:text-4xl" />
             <p role="alert" className="text-sm text-muted-foreground">{error}</p>
             <Link href="/login" className="inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">Back to log in</Link>
           </>

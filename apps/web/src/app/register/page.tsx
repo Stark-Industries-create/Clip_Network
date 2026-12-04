@@ -14,6 +14,7 @@ import { GoogleSignInButton } from '@/components/GoogleSignInButton';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type SaasUser, type SaasWorkspace } from '@/lib/saas-types';
 import { checkoutHref, parsePlanParam, rememberPlan, takePendingPlan, type PaidPlan } from '@/lib/upgrade';
+import { PosterTitle } from '@/components/brand/Poster';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -78,7 +79,7 @@ export default function RegisterPage() {
   return (
     <div className="min-h-screen bg-background text-foreground grid lg:grid-cols-12">
       {/* Left panel (desktop): a live clip with its score */}
-      <AuthShowcase eyebrow="Free plan included, no credit card required" title="Set up your clipping workspace in 60 seconds.">
+      <AuthShowcase eyebrow="Free plan included, no credit card required" title="Your clip desk in 60 seconds.">
           <ul className="space-y-2 text-xs text-muted-foreground">
             <li className="flex items-center gap-2"><Check className="h-3.5 w-3.5 text-primary" /> 10 clips a month free</li>
             <li className="flex items-center gap-2"><Check className="h-3.5 w-3.5 text-primary" /> Synced captions &amp; sound effects</li>
@@ -89,7 +90,7 @@ export default function RegisterPage() {
       <div className="lg:col-span-7 flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-sm space-y-5">
           <div className="space-y-1">
-            <h1 className="font-display text-2xl font-semibold">Create your workspace</h1>
+            <PosterTitle text="Create your workspace" className="text-3xl sm:text-4xl" />
             <p className="text-xs text-muted-foreground">
               {plan
                 ? `You picked ${plan.charAt(0)}${plan.slice(1).toLowerCase()}. Checkout opens as soon as your workspace is created.`

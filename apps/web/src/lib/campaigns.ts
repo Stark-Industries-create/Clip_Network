@@ -3,6 +3,7 @@
  * Copied from packages/shared/src/campaigns.ts (the web app does not import the shared package);
  * keep the rule types, labels and config shapes in step with that file.
  */
+import { friendlyError } from '@/lib/humanize';
 
 export const CAMPAIGN_RULE_TYPES = [
   'REQUIRED_TOPIC',
@@ -361,4 +362,4 @@ export function describeDates(startsAt: string | null, endsAt: string | null): s
   return 'No end date';
 }
 
-export const errorText = (error: unknown, fallback: string) => (typeof error === 'string' && error ? error : fallback);
+export const errorText = (error: unknown, fallback: string) => friendlyError(error, fallback);

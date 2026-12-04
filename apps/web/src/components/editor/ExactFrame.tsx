@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { API_BASE } from '@/lib/saas-types';
+import { friendlyError } from '@/lib/humanize';
 
 /** Wait this long after a pause or a seek before asking for a frame, so scrubbing does not queue every moment. */
 const SETTLE_MS = 350;
@@ -62,7 +63,7 @@ export function ExactFrame({ clipId, token, time, playing, draft = null }: {
         return;
       }
       const body = await res.json().catch(() => ({})) as { error?: unknown };
-      if (!cancelled) setState({ kind: 'failed', message: typeof body.error === 'string' ? body.error : 'The exact frame could not be made.' });
+      if (!cancelled) setState({ kind: 'failed', message: friendlyError(body.error, 'The exact frame could not be made.') });
     };
     const timer = setTimeout(() => void ask(), SETTLE_MS);
     return () => {

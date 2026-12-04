@@ -438,7 +438,7 @@ export function StyleStudio({
                 <Slider id="broll" min={0} max={3} value={spec.motion.broll ?? 0} onChange={(e) => setSpec('motion', { broll: Number(e.target.value) })} />
               </Field>
               <p className="text-[11px] text-muted-foreground">
-                Up to 3 seconds of footage over the speaker. Your media library comes first; {stockFootage ? 'otherwise free stock footage from Pexels.' : 'stock footage is not set up.'}
+                Up to 3 seconds of footage over the speaker. Your media library comes first; {stockFootage ? 'otherwise free stock footage from Pexels.' : 'free stock footage is not available yet.'}
               </p>
             </StudioRow>
             <StudioRow icon={AudioLines} title="Voice cleanup" open={open === 'audio'} onToggle={toggle('audio')}

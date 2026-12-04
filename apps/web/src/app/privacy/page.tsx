@@ -15,7 +15,7 @@ export default function PrivacyPage() {
         <li>Account details: name, email address and a securely hashed password.</li>
         <li>Workspace data: tagged channels, campaign rules, routing rules, clips and their review history.</li>
         <li>
-          Connected accounts: access tokens for the social accounts you connect, encrypted at rest and never shown in the
+          Connected accounts: the sign-in connection (access token) for each social account you connect, encrypted at rest and never shown in the
           browser.
         </li>
         <li>
@@ -27,7 +27,7 @@ export default function PrivacyPage() {
 
       <h2>How we use it</h2>
       <p>
-        To run the service: find moments, render and caption clips, publish to your destinations, show analytics, bill your
+        To run the service: find moments, make and caption clips, publish to your destinations, show analytics, bill your
         plan, keep the service secure and answer support requests. We do not sell personal data.
       </p>
 

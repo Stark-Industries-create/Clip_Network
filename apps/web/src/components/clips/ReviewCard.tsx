@@ -82,8 +82,8 @@ function States({ clip, where }: { clip: ClipJob; where: ClipDestinations | unde
   );
   return (
     <div className="space-y-1">
-      <div className="flex flex-wrap gap-1.5" aria-label="Clip state">
-        {pill(ready, ready ? 'Plays' : 'Rendering')}
+      <div className="flex flex-wrap gap-1.5" aria-label="Clip progress">
+        {pill(ready, ready ? 'Plays' : 'Being made')}
         {pill(ready, ready ? 'File ready' : 'File not ready')}
         {!where ? pill(null, 'Checking accounts…')
           : where.total === 0 ? pill(false, 'No account to post to')

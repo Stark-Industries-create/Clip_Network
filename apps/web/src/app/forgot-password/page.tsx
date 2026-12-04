@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PublicNavbar } from '@/components/layout/PublicChrome';
 import { apiRequest } from '@/lib/saas-types';
+import { PosterTitle } from '@/components/brand/Poster';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
@@ -45,7 +46,7 @@ export default function ForgotPasswordPage() {
       <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md items-center justify-center px-4 py-12">
         <div className="w-full rounded-lg border border-border bg-card p-6 space-y-5">
           <div className="space-y-1">
-            <h1 className="font-display text-xl font-semibold">Reset your password</h1>
+            <PosterTitle text="Reset your password" className="text-3xl sm:text-4xl" />
             <p className="text-xs text-muted-foreground">
               Enter your email address and we&apos;ll email you a reset link.
             </p>

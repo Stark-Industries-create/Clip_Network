@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { RotateCcw, XCircle } from 'lucide-react';
+import { CheckCircle2, RotateCcw, SearchX, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
+import { EmptyState } from '@/components/ui/empty-state';
 import { AppShell } from '@/components/layout/AppShell';
 import { AdminSubnav } from '@/components/admin/AdminSubnav';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -52,16 +53,16 @@ function speedText(speed: JobSpeed) {
 }
 
 const KIND_LABEL: Record<Kind, string> = {
-  ANALYSIS: 'Recording check', RENDER: 'Clip render', VERSION: 'New version', POST: 'Post',
+  ANALYSIS: 'Recording check', RENDER: 'Making a clip', VERSION: 'New version', POST: 'Post',
 };
 const STATES: { id: State | ''; label: string }[] = [
-  { id: '', label: 'All' }, { id: 'FAILED', label: 'Failed' }, { id: 'RETRYING', label: 'Retrying' },
-  { id: 'RUNNING', label: 'Running' }, { id: 'WAITING', label: 'Waiting' }, { id: 'HELD', label: 'Held by plan' },
+  { id: '', label: 'All' }, { id: 'FAILED', label: 'Failed' }, { id: 'RETRYING', label: 'Trying again' },
+  { id: 'RUNNING', label: 'In progress' }, { id: 'WAITING', label: 'Waiting' }, { id: 'HELD', label: 'On hold (plan limit)' },
   { id: 'DONE', label: 'Done' }, { id: 'CANCELLED', label: 'Cancelled' },
 ];
-const STATE_TONE: Record<State, string> = {
-  FAILED: 'border-destructive/50 text-destructive', RETRYING: 'border-warning/50 text-warning', HELD: 'border-warning/50 text-warning',
-  RUNNING: 'border-primary/50 text-primary', WAITING: '', DONE: 'text-muted-foreground', CANCELLED: 'text-muted-foreground',
+const STATE_TONE: Record<State, StatusTone> = {
+  FAILED: 'danger', RETRYING: 'warning', HELD: 'warning',
+  RUNNING: 'info', WAITING: 'neutral', DONE: 'success', CANCELLED: 'neutral',
 };
 
 function ago(iso: string) {
@@ -111,16 +112,16 @@ export default function AdminOperationsPage() {
 
   return (
     <AppShell
-      title="Jobs"
-      subtitle="Every recording check, render, new version and post across all workspaces. Retry what failed; cancel what has not started."
-      breadcrumb="ADMIN / JOBS"
+      title="Clip processing"
+      subtitle="Every recording check, clip being made, new version and post across all workspaces. Try again on anything that failed; cancel anything that has not started."
+      breadcrumb="Admin / Clip processing"
       requireSuperAdmin
     >
       <AdminSubnav />
 
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Job state">
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Show by status">
             {STATES.map((option) => (
               <button key={option.id || 'all'} type="button" role="tab" aria-selected={state === option.id}
                 onClick={() => setState(option.id)}
@@ -144,29 +145,45 @@ export default function AdminOperationsPage() {
 
         {loadError && (
           <div role="alert" className="flex items-center gap-3 text-sm">
-            <span>Could not load jobs.</span>
-            <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+            <span>Could not load the list.</span>
+            <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
           </div>
         )}
-        {!data && !loadError && <p role="status" className="text-xs text-muted-foreground">Loading jobs…</p>}
+        {!data && !loadError && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
 
         {data && (
           <div className="rounded-lg border border-border bg-card overflow-hidden">
             {data.jobs.length === 0 ? (
-              <div className="p-8 text-center text-xs text-muted-foreground">
-                {state === 'FAILED' ? 'Nothing has failed. ' : ''}No jobs match.
-              </div>
+              state === 'FAILED' && !kind ? (
+                <EmptyState
+                  compact
+                  icon={CheckCircle2}
+                  className="m-4"
+                  title="Nothing has failed"
+                  description="Anything that fails to process shows up here so you can try it again."
+                  secondary={{ label: 'Show everything', onClick: () => setState('') }}
+                />
+              ) : (
+                <EmptyState
+                  compact
+                  icon={SearchX}
+                  className="m-4"
+                  title="Nothing matches"
+                  description="Nothing has this status and type right now."
+                  action={state || kind ? { label: 'Show everything', onClick: () => { setState(''); setKind(''); } } : undefined}
+                />
+              )
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-border text-muted-foreground">
-                    <tr>
-                      <th className="p-3.5">Job</th>
-                      <th className="p-3.5">Workspace</th>
-                      <th className="p-3.5">State</th>
-                      <th className="p-3.5">Progress</th>
-                      <th className="p-3.5">Updated</th>
-                      <th className="p-3.5 text-right">Actions</th>
+                  <thead className="border-b border-border">
+                    <tr className="font-mono text-[11px] text-muted-foreground">
+                      <th className="p-3.5 font-normal">Item</th>
+                      <th className="p-3.5 font-normal">Workspace</th>
+                      <th className="p-3.5 font-normal">Status</th>
+                      <th className="p-3.5 font-normal">Progress</th>
+                      <th className="p-3.5 font-normal">Last change</th>
+                      <th className="p-3.5 text-right font-normal"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -179,7 +196,7 @@ export default function AdminOperationsPage() {
                             <div className="text-[11px] text-muted-foreground">{KIND_LABEL[job.kind]}</div>
                           </td>
                           <td className="p-3.5 text-muted-foreground">{job.workspaceName}</td>
-                          <td className="p-3.5"><Badge variant="outline" className={STATE_TONE[job.state]}>{STATES.find((s) => s.id === job.state)?.label}</Badge></td>
+                          <td className="p-3.5"><StatusBadge tone={STATE_TONE[job.state]} size="sm">{STATES.find((s) => s.id === job.state)?.label}</StatusBadge></td>
                           <td className="p-3.5 max-w-sm">
                             <div>{job.progress}{job.attempts !== null && job.maxAttempts !== null && job.state !== 'RUNNING' && job.attempts > 0
                               ? ` · ${job.attempts} of ${job.maxAttempts} tries used` : ''}</div>
@@ -187,12 +204,12 @@ export default function AdminOperationsPage() {
                             {job.note && <div className="mt-1 text-[11px] text-muted-foreground">{job.note}</div>}
                             {job.speed && speedText(job.speed) && <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">{speedText(job.speed)}</div>}
                           </td>
-                          <td className="p-3.5 whitespace-nowrap text-muted-foreground" title={job.updatedAt}>{ago(job.updatedAt)}</td>
+                          <td className="p-3.5 whitespace-nowrap text-muted-foreground" title={new Date(job.updatedAt).toLocaleString()}>{ago(job.updatedAt)}</td>
                           <td className="p-3.5">
                             <div className="flex flex-wrap justify-end gap-2">
                               {job.canRetry && (
                                 <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void act(job, 'retry')}>
-                                  <RotateCcw className="mr-1.5 h-3 w-3" /> {busy === `${job.id}:retry` ? 'Retrying…' : 'Retry'}
+                                  <RotateCcw className="mr-1.5 h-3 w-3" /> {busy === `${job.id}:retry` ? 'Trying again…' : 'Try again'}
                                 </Button>
                               )}
                               {job.canCancel && (confirming === key ? (

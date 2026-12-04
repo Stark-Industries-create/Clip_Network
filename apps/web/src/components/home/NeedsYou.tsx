@@ -59,7 +59,7 @@ export function NeedsYou({ clips, posts, failingChannels }: {
 
   return (
     <section aria-labelledby="needs-you-title" className="rounded-xl border border-border bg-card/60">
-      <h2 id="needs-you-title" className="border-b border-border px-4 py-2.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+      <h2 id="needs-you-title" className="border-b border-border px-4 py-2.5 text-[11px] font-mono text-muted-foreground">
         Needs you
       </h2>
       <ul className="divide-y divide-border">

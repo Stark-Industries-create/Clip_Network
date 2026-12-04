@@ -5,7 +5,7 @@ import { CheckCircle2, CircleDashed, Copy, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui/status-badge';
 import { AppShell } from '@/components/layout/AppShell';
 import { AdminSubnav } from '@/components/admin/AdminSubnav';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -16,7 +16,7 @@ type Field = { key: string; label: string; secret: boolean; hint: string | null;
 type Group = { id: string; title: string; description: string; docsUrl: string | null; ready: boolean; fields: Field[] };
 type Integrations = { redirectUri: string; googleLoginRedirectUri: string; webhookUrl: string; encryptionReady: boolean; groups: Group[] };
 
-const SOURCE_LABEL = { ADMIN: 'Saved here', ENVIRONMENT: 'From server environment', MISSING: 'Not set' } as const;
+const SOURCE_LABEL = { ADMIN: 'Saved here', ENVIRONMENT: 'Set by engineering on the server', MISSING: 'Not set' } as const;
 
 function CopyValue({ label, value }: { label: string; value: string }) {
   const { notify } = useAuth();
@@ -62,7 +62,7 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
   }
 
   async function clear(field: Field) {
-    if (!(await askConfirm({ title: `Remove the saved ${field.label}?`, confirmLabel: 'Remove', destructive: true }))) return;
+    if (!(await askConfirm({ title: `Remove the saved ${field.label}?`, description: 'The service may stop working until a new one is added.', confirmLabel: 'Remove', destructive: true }))) return;
     if (await save({ [field.key]: null })) notify(`${field.label} removed.`, 'info');
   }
 
@@ -73,14 +73,14 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
       `/api/v1/admin/integrations/paddle/${path}`, { method: 'POST', token });
     setBusy(false);
     if (!res.ok) {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Paddle request failed.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Paddle did not accept that. Check the key and try again.', 'error');
       return;
     }
     if (path === 'verify') {
       const account = res.json.data?.account;
-      notify(`Connected to Paddle (${account?.environment ?? 'production'}). Plan prices are ready.${account?.clientToken ? '' : ' Add the client-side token too.'}`, 'success');
+      notify(`Connected to Paddle${account?.environment === 'sandbox' ? ' in test mode (nobody is charged)' : ''}. Plan prices are ready.${account?.clientToken ? '' : ' Also fill in the Client-side token field so customers can pay.'}`, 'success');
     } else {
-      notify('Webhook created and its secret key saved.', 'success');
+      notify('Payment notifications connected. Paddle will now tell us when a customer pays.', 'success');
     }
     await onSaved();
   }
@@ -100,21 +100,21 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
           <p className="mt-1 text-xs text-muted-foreground">{group.description}</p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant={group.ready ? 'default' : 'outline'}>{group.ready ? 'Ready' : 'Not set up'}</Badge>
+          <StatusBadge tone={group.ready ? 'success' : 'neutral'} size="sm">{group.ready ? 'Set up' : 'Not set up'}</StatusBadge>
           {group.docsUrl && (
-            <a href={group.docsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
-              Get keys <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            <a href={group.docsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline">
+              Open their settings <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </a>
           )}
         </div>
       </div>
 
       {group.id === 'paddle'
-        ? <div className="mt-4"><CopyValue label="Webhook URL (the Create webhook button registers it for you)" value={data.webhookUrl} /></div>
+        ? <div className="mt-4"><CopyValue label="Payment notification address (the Connect payment notifications button registers it for you)" value={data.webhookUrl} /></div>
         : group.id === 'google-login'
-          ? <div className="mt-4"><CopyValue label="Sign-in redirect URI to register on the Google client" value={data.googleLoginRedirectUri} /></div>
+          ? <div className="mt-4"><CopyValue label="Return address to paste into Google's sign-in settings" value={data.googleLoginRedirectUri} /></div>
           : group.id !== 'email' && data.redirectUri && (
-            <div className="mt-4"><CopyValue label="Redirect URI to register in the developer console" value={data.redirectUri} /></div>
+            <div className="mt-4"><CopyValue label="Return address to paste into this platform's app settings" value={data.redirectUri} /></div>
           )}
 
       <form onSubmit={onSubmit} className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -143,10 +143,10 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
           {group.id === 'paddle' && (
             <>
               <Button type="button" variant="outline" disabled={busy || !paddleKeySet} onClick={() => void paddleAction('verify')}>
-                Test key and create plan prices
+                Check connection and set up plan prices
               </Button>
               <Button type="button" variant="outline" disabled={busy || !paddleKeySet} onClick={() => void paddleAction('webhook')}>
-                Create webhook
+                Connect payment notifications
               </Button>
             </>
           )}
@@ -166,7 +166,7 @@ export default function AdminIntegrationsPage() {
     if (!token) return;
     const res = await apiRequest<Integrations>('/api/v1/admin/integrations', { token });
     if (res.ok && res.json.data) setData(res.json.data);
-    else setError(typeof res.json.error === 'string' ? res.json.error : 'Could not load integrations.');
+    else setError(typeof res.json.error === 'string' ? res.json.error : 'Could not load connected services. Refresh the page to try again.');
   }, [token]);
 
   useEffect(() => {
@@ -175,16 +175,17 @@ export default function AdminIntegrationsPage() {
 
   return (
     <AppShell
-      title="Integrations"
-      subtitle="Add the keys for payments, social sign-in and email. Secrets are encrypted and never shown again."
-      breadcrumb="ADMIN / INTEGRATIONS"
+      title="Connected services"
+      subtitle="The outside services used for payments, social accounts and email. Keys pasted here are stored encrypted and never shown in full again."
+      breadcrumb="Admin / Connected services"
       requireSuperAdmin
     >
       <AdminSubnav />
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {data && !data.encryptionReady && (
         <p role="alert" className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
-          ENCRYPTION_MASTER_KEY is not set on the server, so saved keys use a development key. Set it before going live.
+          Saved keys are not fully protected yet: the server is missing its own encryption key. Ask engineering to add it before going live.
+          <span className="mt-1 block font-mono text-[11px] text-muted-foreground">Setting name for engineering: ENCRYPTION_MASTER_KEY</span>
         </p>
       )}
       {data && (

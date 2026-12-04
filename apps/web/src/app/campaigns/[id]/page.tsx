@@ -214,7 +214,7 @@ function OverviewTab({ campaign, canManage, onSaved, onDeleted, token, notify }:
       {canManage && !campaign.isCreatorDefault && (
         <details className="group rounded-xl border border-border bg-card/60">
           <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl px-5 py-3 text-xs text-muted-foreground transition-colors duration-150 ease-out motion-reduce:transition-none hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="text-[11px] font-medium uppercase tracking-wider">Delete campaign</span>
+            <span className="text-[11px] font-mono">Delete campaign</span>
             <ChevronDown aria-hidden className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-180" />
           </summary>
           <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3 text-xs">

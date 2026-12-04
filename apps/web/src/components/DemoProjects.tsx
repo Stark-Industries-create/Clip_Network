@@ -49,7 +49,7 @@ export function DemoProjects({ id = 'demo-projects', onLoaded }: { id?: string; 
     <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-24">
       {/* A quiet label: the cards carry the weight, the heading just names the row. */}
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id={`${id}-title`} className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Start from a demo project</h2>
+        <h2 id={`${id}-title`} className="text-xs font-mono text-muted-foreground">Start from a demo project</h2>
         <p className="text-xs text-muted-foreground/80">Finished clips to watch, edit and schedule while yours are made.</p>
       </div>
 

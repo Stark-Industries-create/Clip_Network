@@ -12,7 +12,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { usePolling } from '@/lib/use-polling';
 import { apiRequest, describeChannelScan, type ChannelScanResult, type ClipJob, type PublishPost } from '@/lib/saas-types';
-import { humanize } from '@/lib/humanize';
+import { humanize, friendlyError } from '@/lib/humanize';
 import { PipelineList } from '@/components/PipelineStatus';
 import { TopClipCard } from '@/components/TopClipCard';
 import { Skeleton, SkeletonRegion, SkeletonTiles } from '@/components/ui/skeleton';
@@ -123,7 +123,7 @@ export default function DashboardPage() {
   async function retryRecording(id: string) {
     const res = await apiRequest('/api/v1/monitor/videos/' + id + '/queue', { method: 'POST', token });
     notify(res.ok ? 'Looking for clips in this recording again.' : (
-      typeof res.json.error === 'string' ? res.json.error : 'Check the recording connection and retry.'
+      typeof res.json.error === 'string' ? res.json.error : 'Could not look for clips again. Try again in a minute.'
     ), res.ok ? 'success' : 'error');
     await load();
   }
@@ -161,7 +161,7 @@ export default function DashboardPage() {
 
         {/* The calmer half: what waits on you, then progress, numbers and recent recordings. Charts live on Analytics. */}
         <section aria-labelledby="workspace-overview-title" className="space-y-6 border-t border-border pt-8 sm:pt-10">
-        <h2 id="workspace-overview-title" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+        <h2 id="workspace-overview-title" className="text-[11px] font-mono text-muted-foreground">
           Your workspace
         </h2>
         {loaded && <NeedsYou clips={clips} posts={posts} failingChannels={failingChannels} />}
@@ -198,7 +198,7 @@ export default function DashboardPage() {
             {
               label: 'Posts published',
               value: analytics?.totals.publishedCount ?? 0,
-              sub: `${posts.length} scheduled posts`,
+              sub: `${posts.length} scheduled ${posts.length === 1 ? 'post' : 'posts'}`,
               href: '/calendar',
             },
             {
@@ -268,7 +268,7 @@ export default function DashboardPage() {
                         {RECORDING_STATE[v.detectionStatus] ?? humanize(v.detectionStatus)}
                       </Badge>
                       {v.automationError && (<>
-                        <span role="status">{v.automationError}</span>
+                        <span role="status">{friendlyError(v.automationError, 'Could not clip this recording.')}</span>
                         <Button size="sm" variant="outline" onClick={() => void retryRecording(v.id)}>Retry recording</Button>
                       </>)}
                       {v.creator?.sourceAccessError && (<>

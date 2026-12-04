@@ -14,6 +14,7 @@ import { humanize } from '@/lib/humanize';
 import { apiRequest } from '@/lib/saas-types';
 import { checkoutHref, takePendingPlan, upgradeHref } from '@/lib/upgrade';
 import { cn } from '@/lib/utils';
+import { PosterTitle } from '@/components/brand/Poster';
 
 const DESTINATIONS = [
   { id: 'youtube', platform: 'YOUTUBE_SHORTS', label: 'YouTube Shorts' },
@@ -131,7 +132,7 @@ export default function OnboardingPage() {
             <span className="font-display text-sm font-semibold">Clip Network</span>
           </div>
           <div>
-            <h1 className="font-display text-xl font-semibold">Paste a replay to get your first clip</h1>
+            <PosterTitle text="Paste a replay to get your first clip" className="text-3xl sm:text-4xl" />
             <p className="mt-1 text-sm text-muted-foreground">
               A finished broadcast from Twitch, YouTube or Kick. We find its strongest moment and make that clip first.
             </p>
@@ -239,7 +240,7 @@ export default function OnboardingPage() {
         {step === 1 && (
           <div className="space-y-4">
             <div>
-              <h1 className="font-display text-xl font-semibold">Which channel should we clip?</h1>
+              <PosterTitle text="Which channel should we clip?" className="text-3xl sm:text-4xl" />
               <p className="mt-1 text-sm text-muted-foreground">
                 Paste the channel link. Its newest broadcast is clipped first, then every new one after it.
               </p>

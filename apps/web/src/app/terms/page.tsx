@@ -22,7 +22,7 @@ export default function TermsPage() {
         </li>
         <li>
           You keep all rights to your content. You give us the permissions needed to process it for you: downloading the
-          parts of recordings needed for analysis and clips, transcribing audio, rendering clips and publishing them to the
+          parts of recordings needed for analysis and clips, transcribing audio, making clips and publishing them to the
           destinations you choose.
         </li>
         <li>

@@ -19,7 +19,7 @@ import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 
 const PLATFORM_LABELS: Record<string, string> = { ALL: 'All', TWITCH: 'Twitch', YOUTUBE: 'YouTube', KICK: 'Kick' };
 const HANDLE_PATTERN = /^@?[A-Za-z0-9_.-]{2,60}$/;
-const HANDLE_HINT = 'Use the channel name from its URL — letters, numbers, _ . - only.';
+const HANDLE_HINT = 'Use the channel name from its link — letters, numbers, _ . - only.';
 
 export default function CreatorsPage() {
   const { token, notify, workspace } = useAuth();
@@ -104,7 +104,7 @@ export default function CreatorsPage() {
     await load();
     setRetrying(null);
     if (!res.ok || !res.json.data) notify(typeof res.json.error === 'string' ? res.json.error : 'Could not check the channel. Try again.', 'error');
-    else if (res.json.data.unavailableChannels.length) notify('The channel could not be read. Open it to fix its URL.', 'error');
+    else if (res.json.data.unavailableChannels.length) notify('The channel could not be read. Open it to fix its link.', 'error');
     else notify(`Channel checked: ${res.json.data.detectedVideos.length} new recording(s).`, 'success');
   }
 
@@ -193,11 +193,11 @@ export default function CreatorsPage() {
               <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                 <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-90" aria-hidden="true" />
                 More options
-                <span className="font-normal">· channel URL, topics, banned words, language</span>
+                <span className="font-normal">· channel link, topics, banned words, language</span>
               </summary>
               <div className="grid gap-4 border-t border-border p-3 md:grid-cols-2">
                 <div className="space-y-1">
-                  <Label htmlFor="creator-channel-url">Channel URL</Label>
+                  <Label htmlFor="creator-channel-url">Channel link</Label>
                   <Input id="creator-channel-url" placeholder="https://www.twitch.tv/lacy" value={channelUrl} onChange={(e) => setChannelUrl(e.target.value)} />
                   <p className="text-xs text-muted-foreground">Leave blank and we build it from the channel name.</p>
                 </div>
@@ -303,7 +303,7 @@ export default function CreatorsPage() {
         ) : (
           <div className="overflow-hidden rounded-xl border border-border bg-card/60">
             <table className="w-full table-fixed text-left text-xs">
-              <thead className="border-b border-border text-[11px] uppercase tracking-wider text-muted-foreground">
+              <thead className="border-b border-border text-[11px] font-mono text-muted-foreground">
                 <tr>
                   <th scope="col" className="p-3.5 font-medium">Creator</th>
                   <th scope="col" className="hidden p-3.5 font-medium lg:table-cell">Clip rules</th>

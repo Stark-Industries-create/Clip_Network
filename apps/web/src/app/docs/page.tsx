@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 import { API_BASE } from '@/lib/saas-types';
+import { PosterTitle } from '@/components/brand/Poster';
 
 export default function DocsPage() {
   return (
@@ -19,7 +20,7 @@ export default function DocsPage() {
             ['#posting-rules', 'Posting rules and clip history'],
             ['#billing', 'Plans and limits'],
             ['#privacy', 'Security and privacy'],
-            ['#api-reference', 'For developers: API'],
+            ['#api-reference', 'Connect other apps'],
           ].map(([href, label]) => (
             <a key={href} href={href} className="block py-1 text-muted-foreground hover:text-foreground">
               {label}
@@ -29,7 +30,7 @@ export default function DocsPage() {
 
         <article className="lg:col-span-9 space-y-12 text-sm leading-relaxed">
           <section id="getting-started" className="space-y-3">
-            <h1 className="font-display text-3xl font-semibold">Help guide</h1>
+            <PosterTitle text="Help guide" className="text-[40px] sm:text-5xl" />
             <p className="text-muted-foreground">
               Clip Network turns Twitch, YouTube and Kick streams into short vertical clips with
               captions and sound effects, then posts the ones you approve to YouTube Shorts, TikTok,
@@ -117,15 +118,16 @@ export default function DocsPage() {
           </section>
 
           <section id="api-reference" className="space-y-3 border-t border-border pt-8">
-            <div className="text-xs uppercase tracking-wider text-muted-foreground">
-              For developers
+            <div className="text-xs font-mono text-muted-foreground">
+              Optional
             </div>
-            <h2 className="font-display text-xl font-semibold">REST API Reference</h2>
+            <h2 className="font-display text-xl font-semibold">Connect other apps</h2>
             <p className="text-muted-foreground">
-              You don&apos;t need this section to use Clip Network. It is for teams who want to send
-              clips from their own tools. Authenticate requests with a workspace API key created at{' '}
-              <code className="font-mono text-foreground">/settings/api-keys</code> using the{' '}
-              <code className="font-mono text-foreground">X-Api-Key</code> header.
+              You don&apos;t need this section to use Clip Network. It is for teams who want another app
+              or tool to add clips to their workspace. Create a key on{' '}
+              <Link href="/settings/api-keys" className="text-primary hover:underline">Settings &gt; API keys</Link>{' '}
+              and paste it into that app. If you are setting it up yourself, the example below shows how a
+              clip is sent.
             </p>
             <pre className="overflow-x-auto rounded-md border border-border bg-card p-4 font-mono text-xs">
 {`curl -X POST ${API_BASE}/api/v1/clips/ingest \\
@@ -144,8 +146,9 @@ export default function DocsPage() {
   }'`}
             </pre>
             <p className="text-muted-foreground">
-              When the workspace has used its monthly clip limit, this request returns HTTP{' '}
-              <code className="font-mono text-foreground">402 QUOTA_EXCEEDED</code>.
+              When the workspace has used its monthly clips, new clips are refused until the next month or
+              an upgrade (the app receives{' '}
+              <code className="font-mono text-foreground">402 QUOTA_EXCEEDED</code>).
             </p>
           </section>
           <section id="credits" className="space-y-2 border-t border-border pt-6">

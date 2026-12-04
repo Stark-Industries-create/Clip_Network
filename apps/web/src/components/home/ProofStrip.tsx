@@ -1,5 +1,6 @@
 import React from 'react';
-import { Building2, Check, Facebook, Instagram, Twitch, Twitter, UserRound, Youtube } from 'lucide-react';
+import { Building2, Check, Scissors, UserRound } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 
 /**
  * Right under the hero: what the product does in numbers (each one true of the product today), and the
@@ -13,48 +14,45 @@ const FACTS = [
   { key: 'checked', value: '100%', label: 'of clips brand-checked before they post' },
 ] as const;
 
-type FactKey = (typeof FACTS)[number]['key'];
 
 function Mark({ name }: { name: string }) {
-  const icon = {
-    Twitch: <Twitch className="h-4 w-4" />,
-    YouTube: <Youtube className="h-4 w-4" />,
-    'YouTube Shorts': <Youtube className="h-4 w-4" />,
-    'Instagram Reels': <Instagram className="h-4 w-4" />,
-    'Facebook Reels': <Facebook className="h-4 w-4" />,
-    X: <Twitter className="h-4 w-4" />,
-  }[name] ?? <span className="font-display text-[10px] font-bold">{name === 'TikTok' ? 'TT' : name.slice(0, 1)}</span>;
+  const brand = ({ Twitch: 'twitch', YouTube: 'youtube', 'YouTube Shorts': 'youtube', Kick: 'kick', TikTok: 'tiktok', 'Instagram Reels': 'instagram', 'Facebook Reels': 'facebook', X: 'x' } as const)[name as 'X'];
+  const color = ({ twitch: 'text-[#9146FF]', youtube: 'text-[#FF0000]', facebook: 'text-[#0866FF]' } as Record<string, string>)[brand] ?? 'text-foreground';
+  const icon = brand ? <BrandLogo brand={brand} className={`h-3.5 w-3.5 ${color}`} /> : null;
   return (
-    <span className="inline-flex h-8 items-center gap-2 rounded-full border border-border bg-background px-3 text-xs font-medium">
-      <span className="text-muted-foreground" aria-hidden>{icon}</span>
+    <li className="inline-flex items-center gap-1.5 text-sm text-foreground/85">
+      <span aria-hidden>{icon}</span>
       {name}
-    </span>
+    </li>
   );
 }
 
+/**
+ * A spec sheet rather than a wall of big numbers: each fact on one ruled row, label in mono, value plain.
+ * Reads like equipment specs, which suits a tool people run every day.
+ */
 export function ProofStrip() {
   return (
-    <section aria-label="Clip Network at a glance" className="border-b border-border bg-card/40">
-      <div className="mx-auto max-w-[1280px] space-y-8 px-4 py-10 sm:px-6">
-        <dl className="grid grid-cols-2 gap-6 lg:grid-cols-4">
+    <section aria-label="Clip Network at a glance" className="border-b border-border">
+      <div className="mx-auto grid max-w-[1280px] gap-10 px-4 py-12 sm:px-6 lg:grid-cols-12">
+        <dl className="divide-y divide-border border-y border-border lg:col-span-7">
           {FACTS.map((fact) => (
-            <div key={fact.label} className="space-y-1">
-              <dt className="sr-only">{fact.label}</dt>
-              <dd className="font-display text-3xl font-semibold tracking-tight text-primary sm:text-4xl">{fact.value}</dd>
+            <div key={fact.key} className="grid grid-cols-[6.5rem_1fr] items-baseline gap-4 py-3 sm:grid-cols-[8rem_1fr]">
+              <dt className="font-mono text-sm text-foreground">{fact.value}</dt>
               <dd className="text-sm text-muted-foreground">{fact.label}</dd>
             </div>
           ))}
         </dl>
-        <div className="grid gap-6 border-t border-border pt-8 md:grid-cols-2 md:divide-x md:divide-border">
+        <div className="space-y-6 lg:col-span-5 lg:pl-6">
           <div className="space-y-2.5">
-            <div className="text-xs uppercase tracking-wider text-muted-foreground">Clip streams from</div>
-            <div className="flex flex-wrap gap-2">{['Twitch', 'YouTube', 'Kick'].map((p) => <Mark key={p} name={p} />)}</div>
+            <p className="font-mono text-xs text-muted-foreground">Clips streams from</p>
+            <ul className="flex flex-wrap gap-x-5 gap-y-2">{['Twitch', 'YouTube', 'Kick'].map((p) => <Mark key={p} name={p} />)}</ul>
           </div>
-          <div className="space-y-2.5 md:pl-8">
-            <div className="text-xs uppercase tracking-wider text-muted-foreground">Post clips to</div>
-            <div className="flex flex-wrap gap-2">
+          <div className="space-y-2.5">
+            <p className="font-mono text-xs text-muted-foreground">Posts clips to</p>
+            <ul className="flex flex-wrap gap-x-5 gap-y-2">
               {['TikTok', 'YouTube Shorts', 'Instagram Reels', 'Facebook Reels', 'X'].map((p) => <Mark key={p} name={p} />)}
-            </div>
+            </ul>
           </div>
         </div>
       </div>
@@ -64,16 +62,14 @@ export function ProofStrip() {
 
 /**
  * Results by audience: what the product does for a creator and for an agency. Every line describes the
- * product as it is today (no customer names, quotes or usage numbers), and each column leads with one of
- * the true facts above.
+ * product as it is today (no customer names, quotes or usage numbers).
  */
-const AUDIENCES: { id: string; icon: typeof UserRound; who: string; title: string; facts: FactKey[]; points: string[] }[] = [
+const AUDIENCES: { id: string; icon: typeof UserRound; who: string; title: string; points: string[] }[] = [
   {
     id: 'creators',
     icon: UserRound,
     who: 'For creators',
     title: 'Every stream becomes a week of shorts, without the editing.',
-    facts: ['speed', 'styles'],
     points: [
       'Paste your channel once; we clip its newest broadcast and every new one after it',
       'Captions follow every word in your style, with sound effects on the cuts',
@@ -81,11 +77,21 @@ const AUDIENCES: { id: string; icon: typeof UserRound; who: string; title: strin
     ],
   },
   {
+    id: 'clippers',
+    icon: Scissors,
+    who: 'For clippers',
+    title: 'Run more pages without more hours.',
+    points: [
+      'Follow every channel you clip; new broadcasts are picked up on their own',
+      'One queue for every page you run, with each clip posted to each account once',
+      'Schedule a week of posts in one sitting from the calendar',
+    ],
+  },
+  {
     id: 'agencies',
     icon: Building2,
     who: 'For agencies',
     title: 'Many creators, one workspace, your brand rules on every clip.',
-    facts: ['checked', 'destinations'],
     points: [
       'Up to 50 creators and 50 social accounts on Pro, 500 of each on Enterprise',
       'Owners, admins, members and viewers, with an approval queue and a history of who approved what',
@@ -96,33 +102,21 @@ const AUDIENCES: { id: string; icon: typeof UserRound; who: string; title: strin
 
 export function AudienceResults() {
   return (
-    <div className="grid gap-4 md:grid-cols-2 lg:gap-5">
+    <div className="grid gap-4 md:grid-cols-3 lg:gap-5">
       {AUDIENCES.map((a) => {
         const Icon = a.icon;
         return (
-          <article key={a.id} aria-labelledby={`audience-${a.id}`} className="flex min-w-0 flex-col gap-5 rounded-2xl border border-border bg-card/60 p-5 sm:p-6">
+          <article key={a.id} aria-labelledby={`audience-${a.id}`} className="flex min-w-0 flex-col gap-5 rounded-lg border border-border bg-card p-5 sm:p-6">
             <div className="space-y-2">
-              <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-primary">
+              <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
                 <Icon className="h-4 w-4" aria-hidden /> {a.who}
               </div>
               <h3 id={`audience-${a.id}`} className="font-display text-xl font-semibold leading-snug">{a.title}</h3>
             </div>
-            <dl className="grid grid-cols-2 gap-4 border-y border-border py-4">
-              {a.facts.map((key) => {
-                const fact = FACTS.find((f) => f.key === key)!;
-                return (
-                  <div key={key} className="min-w-0 space-y-1">
-                    <dt className="sr-only">{fact.label}</dt>
-                    <dd className="font-display text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">{fact.value}</dd>
-                    <dd className="text-xs leading-snug text-muted-foreground">{fact.label}</dd>
-                  </div>
-                );
-              })}
-            </dl>
             <ul className="space-y-2.5 text-sm">
               {a.points.map((point) => (
                 <li key={point} className="flex items-start gap-2.5">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                   <span className="text-muted-foreground">{point}</span>
                 </li>
               ))}

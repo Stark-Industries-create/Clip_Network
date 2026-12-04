@@ -9,6 +9,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
 import type { EditingStyleSpec } from '@/lib/editing-style';
+import { friendlyError } from '@/lib/humanize';
 
 export interface SetupCreator {
   id: string;
@@ -64,7 +65,7 @@ function status(r: Recording | null, name: string): { text: string; share: numbe
   if (r.detectionStatus === 'DETECTED') {
     return r.analysisStartedAt
       ? { text: `Finding the best moments in "${r.title}"`, share: r.analysisProgress, busy: true }
-      : { text: r.automationError ?? `"${r.title}" is next in line.`, share: null, busy: true };
+      : { text: friendlyError(r.automationError, `"${r.title}" is next in line.`), share: null, busy: true };
   }
   const ready = r.clips.filter((c) => c.executionStatus === 'COMPLETED').length;
   if (r.detectionStatus === 'PROCESSING') {
@@ -72,7 +73,7 @@ function status(r: Recording | null, name: string): { text: string; share: numbe
   }
   if (r.detectionStatus === 'CLIPPED') return { text: `${ready} ${ready === 1 ? 'clip is' : 'clips are'} ready from "${r.title}".`, share: 1, busy: false };
   if (r.detectionStatus === 'NEEDS_REVIEW') return { text: `${ready} of ${r.clips.length} clips were made; some need a look.`, share: 1, busy: false };
-  return { text: r.automationError ?? 'Waiting for the next broadcast.', share: null, busy: false };
+  return { text: friendlyError(r.automationError, 'Waiting for the next broadcast.'), share: null, busy: false };
 }
 
 /**

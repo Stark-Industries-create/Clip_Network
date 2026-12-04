@@ -235,7 +235,7 @@ export default function SocialAccountsPage() {
         )}
 
         <section className="space-y-3" aria-labelledby="your-accounts">
-          <h2 id="your-accounts" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          <h2 id="your-accounts" className="text-[11px] font-mono text-muted-foreground">
             Your accounts{accounts?.length ? ` · ${accounts.length}` : ''}
           </h2>
           {workspaceAutoPublish === false && accounts?.some((a) => a.autoPublishApproved) && (
@@ -382,7 +382,7 @@ export default function SocialAccountsPage() {
         </section>
 
         <section ref={addSectionRef} id="add-account" className="scroll-mt-24 space-y-3" aria-labelledby="add-account-title">
-          <h2 id="add-account-title" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          <h2 id="add-account-title" className="text-[11px] font-mono text-muted-foreground">
             {accounts?.length ? 'Add another account' : 'Connect an account'}
           </h2>
           <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
@@ -404,7 +404,7 @@ export default function SocialAccountsPage() {
                   {available === false ? (
                     isPlatformAdmin ? (
                       <Button size="sm" variant="outline" asChild className="shrink-0">
-                        <Link href="/admin/integrations" aria-label={`Add ${label} keys in Integrations`}>Add keys</Link>
+                        <Link href="/admin/integrations" aria-label={`Set up ${label} in Integrations`}>Set up</Link>
                       </Button>
                     ) : (
                       <span className="shrink-0 text-[11px] text-muted-foreground" title={`Contact support if you need ${label} now.`}>Coming soon</span>

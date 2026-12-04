@@ -10,6 +10,7 @@ import { NotificationBell } from '@/components/NotificationBell';
 import { HeaderQuota } from '@/components/layout/HeaderQuota';
 import { SidebarDrawer, SidebarRail } from '@/components/layout/AppSidebar';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { PosterTitle } from '@/components/brand/Poster';
 
 export type BreadcrumbStep = { label: string; href?: string };
 
@@ -36,6 +37,22 @@ export function AppShell({
   const { booting, user, workspace } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+  // The big poster title sits at the top of the page; once it has scrolled under the header, a small copy shows there.
+  const [masthead, setMasthead] = useState<HTMLDivElement | null>(null);
+  const [titleInHeader, setTitleInHeader] = useState(false);
+
+  useEffect(() => {
+    if (!masthead || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => setTitleInHeader(!entry.isIntersecting), { rootMargin: '-56px 0px 0px 0px' });
+    observer.observe(masthead);
+    return () => observer.disconnect();
+  }, [masthead]);
+
+  // Calmer colours while signed in (see `app-calm` in globals.css); public pages keep the full neon look.
+  useEffect(() => {
+    document.documentElement.classList.add('app-calm');
+    return () => document.documentElement.classList.remove('app-calm');
+  }, []);
 
   // A new page closes the phone drawer.
   useEffect(() => setDrawerOpen(false), [pathname]);
@@ -117,16 +134,18 @@ export function AppShell({
                           ) : (
                             <span className="max-w-40 truncate text-sm text-muted-foreground">{step.label}</span>
                           )}
-                          <span aria-hidden className="shrink-0 text-sm text-muted-foreground/60">/</span>
+                          {(index < crumbs.length - 1 || titleInHeader) && <span aria-hidden className="shrink-0 text-sm text-muted-foreground/60">/</span>}
                         </React.Fragment>
                       ))}
                     </nav>
                   )}
-                  <h1 className="truncate font-display text-base font-semibold tracking-tight sm:text-lg">{title}</h1>
+                  <div
+                    aria-hidden="true"
+                    className={`truncate font-poster text-lg leading-tight transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none sm:text-xl ${titleInHeader ? 'opacity-100' : 'pointer-events-none translate-y-1 opacity-0'}`}
+                  >
+                    {title}
+                  </div>
                 </div>
-                {subtitle && (
-                  <p className="hidden truncate text-xs text-muted-foreground sm:block">{subtitle}</p>
-                )}
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
@@ -165,7 +184,15 @@ export function AppShell({
           </div>
         )}
 
-        <main className="flex-1 px-4 sm:px-8 py-6 max-w-[1360px] w-full mx-auto">{children}</main>
+        <main className="flex-1 px-4 sm:px-8 py-6 max-w-[1360px] w-full mx-auto">
+          <div className="mb-6 space-y-1.5">
+            <div ref={setMasthead}>
+              <PosterTitle text={title} className="line-clamp-2 text-[26px] sm:text-[30px]" />
+            </div>
+            {subtitle && <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{subtitle}</p>}
+          </div>
+          {children}
+        </main>
       </div>
     </div>
   );

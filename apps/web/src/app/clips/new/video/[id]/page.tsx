@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon, ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
-import { humanize } from '@/lib/humanize';
+import { humanize, friendlyError } from '@/lib/humanize';
 import { usePolling } from '@/lib/use-polling';
 import { apiRequest } from '@/lib/saas-types';
 import { ClipRecordingConfirm } from '@/components/clips/ClipRecordingConfirm';
@@ -179,7 +179,7 @@ export default function VideoDetailPage() {
               {stats?.source === 'YOUTUBE_PAGE' && stats.comments === null && (
                 <p className="text-[11px] text-muted-foreground">Comment counts aren't available for this video yet.</p>
               )}
-              {data.video.automationError && <p role="alert" className="text-xs text-destructive">{data.video.automationError}</p>}
+              {data.video.automationError && <p role="alert" className="text-xs text-destructive">{friendlyError(data.video.automationError, 'Could not clip this recording. Try again.')}</p>}
             </section>
 
             {(data.analysis.recordingSec !== undefined || data.analysis.transcriptSource) && (
@@ -188,8 +188,8 @@ export default function VideoDetailPage() {
                 <dl className="grid grid-cols-2 gap-y-1 text-xs">
                   {data.analysis.transcriptSource && <><dt className="text-muted-foreground">Transcript from</dt><dd>{humanize(data.analysis.transcriptSource)}</dd></>}
                   {data.analysis.rankedBy && <><dt className="text-muted-foreground">Moments ranked by</dt><dd>{data.analysis.rankedBy === 'LLM' ? 'AI' : 'Rules'}</dd></>}
-                  {data.analysis.recordingSec !== undefined && <><dt className="text-muted-foreground">Recording analyzed</dt><dd>{clock(data.analysis.recordingSec)}</dd></>}
-                  {data.analysis.wallSec !== undefined && <><dt className="text-muted-foreground">Analysis time</dt><dd>{clock(data.analysis.wallSec)}</dd></>}
+                  {data.analysis.recordingSec !== undefined && <><dt className="text-muted-foreground">Recording checked</dt><dd>{clock(data.analysis.recordingSec)}</dd></>}
+                  {data.analysis.wallSec !== undefined && <><dt className="text-muted-foreground">Time it took</dt><dd>{clock(data.analysis.wallSec)}</dd></>}
                 </dl>
               </section>
             )}

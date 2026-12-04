@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Facebook, Instagram, Music2, Twitch, Twitter, Youtube, Zap } from 'lucide-react';
+import { Zap } from 'lucide-react';
+import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
 import { cn } from '@/lib/utils';
 
 /** A platform's profile photo, or the name's initials when there is none or it fails to load. */
@@ -25,15 +26,16 @@ export function ProfilePhoto({ src, name, size = 36, className }: { src?: string
   );
 }
 
-const PLATFORM_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  YOUTUBE: Youtube, YOUTUBE_SHORTS: Youtube, TWITCH: Twitch, KICK: Zap,
-  INSTAGRAM_REELS: Instagram, FACEBOOK_REELS: Facebook, TIKTOK: Music2, X: Twitter,
+const PLATFORM_BRANDS: Record<string, Brand> = {
+  YOUTUBE: 'youtube', YOUTUBE_SHORTS: 'youtube', TWITCH: 'twitch', KICK: 'kick',
+  INSTAGRAM_REELS: 'instagram', FACEBOOK_REELS: 'facebook', TIKTOK: 'tiktok', X: 'x',
 };
 
-/** The platform's mark, for labelling channels and destinations. */
+/** The platform's real mark, for labelling channels and destinations. It takes the text colour (Instagram keeps its gradient). */
 export function PlatformIcon({ platform, className }: { platform: string; className?: string }) {
-  const Icon = PLATFORM_ICONS[platform] ?? Zap;
-  return <Icon className={cn('h-3.5 w-3.5', className)} aria-hidden="true" />;
+  const brand = PLATFORM_BRANDS[platform];
+  if (!brand) return <Zap className={cn('h-3.5 w-3.5', className)} aria-hidden="true" />;
+  return <BrandLogo brand={brand} className={cn('h-3.5 w-3.5', className)} />;
 }
 
 /** A recording or clip thumbnail with a neutral placeholder when the platform gave none. */

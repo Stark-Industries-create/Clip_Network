@@ -131,8 +131,8 @@ export function CaptionLayer({ ass, overlayAss = null, exact, time, cueTime = ti
   const mode = captions.mode;
   const cue = mode === 'plain' ? cues.find((c) => cueTime >= c.startSec && cueTime < c.endSec) : undefined;
   const label = mode === 'plain' ? 'Approximate preview'
-    : mode === 'libass' && captions.fontsMissing ? 'Approximate preview: caption fonts unavailable'
-      : mode === 'libass' && !exact ? 'Captions may differ from the export' : null;
+    : mode === 'libass' && captions.fontsMissing ? 'Approximate preview: some caption fonts did not load'
+      : mode === 'libass' && !exact ? 'Captions may look slightly different in the finished clip' : null;
   return (
     <div className="pointer-events-none absolute inset-0" aria-hidden={mode === 'libass'}>
       <div ref={captions.holder} className="absolute inset-0">

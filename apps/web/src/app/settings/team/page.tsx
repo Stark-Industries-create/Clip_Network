@@ -72,7 +72,7 @@ export default function TeamSettingsPage() {
       await load();
       notify('Invitation sent.', 'success');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Invite failed.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not send the invite. Try again.', 'error');
     }
   }
 
@@ -152,7 +152,7 @@ export default function TeamSettingsPage() {
             <p role="status" className="text-sm text-muted-foreground">Loading your team…</p>
           )}
           <div className="overflow-hidden rounded-xl border border-border bg-card/60">
-            <h2 className="border-b border-border px-5 py-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            <h2 className="border-b border-border px-5 py-3 text-[11px] font-mono text-muted-foreground">
               Members ({members.length})
             </h2>
             <div className="divide-y divide-border">
@@ -200,7 +200,7 @@ export default function TeamSettingsPage() {
 
           {canManage && invites.length > 0 && (
             <div className="overflow-hidden rounded-xl border border-border bg-card/60">
-              <h2 className="border-b border-border px-5 py-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              <h2 className="border-b border-border px-5 py-3 text-[11px] font-mono text-muted-foreground">
                 Waiting to join ({invites.length})
               </h2>
               <div className="divide-y divide-border">
@@ -259,13 +259,13 @@ export default function TeamSettingsPage() {
           )}
 
           <details className="group rounded-xl border border-border bg-card/60" open={!canManage}>
-            <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl px-5 py-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground transition-colors duration-150 ease-out motion-reduce:transition-none hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+            <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl px-5 py-3 text-[11px] font-mono text-muted-foreground transition-colors duration-150 ease-out motion-reduce:transition-none hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
               What each role can do
               <ChevronDown aria-hidden className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-180" />
             </summary>
             <div className="space-y-1.5 border-t border-border px-5 py-3.5 text-xs text-muted-foreground">
-              <div><strong className="text-foreground">Owner</strong>: everything, including billing, roles and developer settings.</div>
-              <div><strong className="text-foreground">Admin</strong>: change plans, invite teammates, developer settings and manage creators.</div>
+              <div><strong className="text-foreground">Owner</strong>: everything, including billing, roles and API keys for other apps.</div>
+              <div><strong className="text-foreground">Admin</strong>: change plans, invite teammates, manage API keys and manage creators.</div>
               <div><strong className="text-foreground">Member</strong>: add creators, connect accounts, create clips, approve and post.</div>
               <div><strong className="text-foreground">Reviewer</strong>: approve, reject and ask for changes to clips.</div>
               <div><strong className="text-foreground">Editor</strong>: fix clips in the editor and send them back for review.</div>
@@ -274,7 +274,7 @@ export default function TeamSettingsPage() {
           </details>
 
           <form onSubmit={acceptInvite} className="space-y-2 rounded-xl border border-border bg-card/60 p-5">
-            <h2 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Got an invite code?</h2>
+            <h2 className="text-[11px] font-mono text-muted-foreground">Got an invite code?</h2>
             <div className="flex gap-2">
               <Input
                 placeholder="Paste your invite code"

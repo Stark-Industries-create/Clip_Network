@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
-import { humanize } from '@/lib/humanize';
+import { humanize, friendlyError } from '@/lib/humanize';
 import { playerStyle } from '@/lib/formats';
 
 export interface ClipVersionRow {
@@ -24,7 +24,7 @@ export interface ClipVersionRow {
 const CHANGE_LABELS: Record<string, string> = {
   trim: 'new cut', layout: 'layout', captionStyle: 'caption style', captions: 'captions', title: 'title', crop: 'crop', editingStyleId: 'editing style',
 };
-const KIND_LABELS: Record<ClipVersionRow['kind'], string> = { ORIGINAL: 'First render', EDIT: 'Edited', REGENERATE: 'Made again' };
+const KIND_LABELS: Record<ClipVersionRow['kind'], string> = { ORIGINAL: 'First version', EDIT: 'Edited', REGENERATE: 'Made again' };
 const STATUS_LABELS: Record<ClipVersionRow['renderStatus'], string> = {
   QUEUED: 'Waiting', RUNNING: 'Being made', COMPLETED: 'Ready', FAILED: 'Failed',
 };
@@ -71,7 +71,7 @@ export function VersionHistory({ clipId, currentVersion, versions }: {
               {v.durationSec.toFixed(1)}s · {humanize(v.spec.layout)} · {humanize(v.spec.captionStyle)} captions
               {v.spec.changes.length > 0 && <> · Changed {v.spec.changes.map((c) => CHANGE_LABELS[c] ?? c).join(', ')}</>}
             </p>
-            {v.errorMessage && v.renderStatus === 'FAILED' && <p className="mt-1 text-destructive">{v.errorMessage}</p>}
+            {v.errorMessage && v.renderStatus === 'FAILED' && <p className="mt-1 text-destructive">{friendlyError(v.errorMessage, 'This version could not be made. Try again.')}</p>}
             {v.hasVideo && v.version !== currentVersion && (
               <Button size="sm" variant="ghost" className="mt-1 h-7 px-2" onClick={() => void watch(v.version)}>
                 Watch next to the current version

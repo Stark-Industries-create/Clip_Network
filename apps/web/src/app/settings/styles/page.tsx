@@ -314,12 +314,12 @@ export default function EditingStylesPage() {
 
           {list.custom.length > 0 && (
             <section className="space-y-2">
-              <h2 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Your styles ({list.custom.length})</h2>
+              <h2 className="text-[11px] font-mono text-muted-foreground">Your styles ({list.custom.length})</h2>
               <ul className="grid gap-3 xl:grid-cols-2">{list.custom.map(card)}</ul>
             </section>
           )}
           <section className="space-y-2">
-            <h2 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Built-in presets</h2>
+            <h2 className="text-[11px] font-mono text-muted-foreground">Built-in presets</h2>
             <ul className="grid gap-3 xl:grid-cols-2">{list.builtIn.map(card)}</ul>
           </section>
         </div>

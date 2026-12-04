@@ -87,7 +87,7 @@ export default function ProfileSettingsPage() {
       setNewPassword('');
       notify('Password updated.', 'success');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Password update failed.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change your password. Try again.', 'error');
     }
     setBusy(null);
   }

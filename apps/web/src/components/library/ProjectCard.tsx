@@ -47,7 +47,7 @@ function Cover({ src, title }: { src?: string | null; title: string }) {
       <div className="absolute inset-0 bg-[linear-gradient(hsl(var(--primary)/0.08)_1px,transparent_1px),linear-gradient(90deg,hsl(var(--primary)/0.08)_1px,transparent_1px)] bg-[size:24px_24px]" />
       <div className="relative flex flex-col items-center gap-1.5 text-muted-foreground">
         <Clapperboard className="h-7 w-7 text-primary/70" />
-        <span className="max-w-[12rem] truncate px-2 font-display text-[11px] font-medium uppercase tracking-wider">{title.slice(0, 24)}</span>
+        <span className="max-w-[12rem] truncate px-2 font-display text-[11px] font-mono">{title.slice(0, 24)}</span>
       </div>
     </div>
   );

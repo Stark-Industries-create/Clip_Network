@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { Check, Clapperboard } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { grade, scoreTone } from '@/lib/clip-scores';
-import { usePrefersReducedMotion } from '@/components/home/HeroClip';
+import { HeroClipWall, usePrefersReducedMotion } from '@/components/home/HeroClip';
+import { PosterTitle, Timecode } from '@/components/brand/Poster';
 
 /** Grades for the sample moment from the space station interview, as the review card shows them. */
 const GRADES = [
@@ -34,7 +35,9 @@ export function AuthShowcase({ eyebrow, title, children }: { eyebrow: string; ti
   }, [reduced]);
 
   return (
-    <div className="hidden lg:flex lg:col-span-5 flex-col justify-between gap-8 border-r border-border bg-card p-10">
+    <div className="relative hidden overflow-hidden border-r border-border bg-background lg:col-span-5 lg:flex">
+      <HeroClipWall variant="panel" />
+      <div className="relative flex w-full flex-col justify-between gap-8 p-10">
       <Link href="/" className="flex items-center gap-2.5">
         <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
           <Clapperboard className="h-4 w-4" />
@@ -44,13 +47,13 @@ export function AuthShowcase({ eyebrow, title, children }: { eyebrow: string; ti
 
       <div className="space-y-8">
         <div className="max-w-sm space-y-4">
-          <div className="text-sm text-muted-foreground">{eyebrow}</div>
-          <h2 className="font-display text-3xl font-semibold leading-tight tracking-tight">{title}</h2>
+          <Timecode code="REC" label={eyebrow} />
+          <PosterTitle as="h2" text={title} className="text-[44px] xl:text-[52px]" />
           {children}
         </div>
 
         <figure className="w-44 xl:w-52">
-          <div aria-hidden="true" className="relative aspect-[9/16] overflow-hidden rounded-2xl border border-border bg-black shadow-2xl shadow-black/40">
+          <div aria-hidden="true" className="relative aspect-[9/16] overflow-hidden rounded-2xl border border-border bg-black shadow-2xl ring-1 ring-primary/40 shadow-black/40">
             <video
               ref={video}
               className="h-full w-full object-cover"
@@ -63,7 +66,7 @@ export function AuthShowcase({ eyebrow, title, children }: { eyebrow: string; ti
             />
             <span className="absolute left-2 top-2 rounded-lg bg-background/85 px-2 py-1 text-center backdrop-blur">
               <span className={cn('block font-display text-xl font-bold leading-none tabular-nums', scoreTone(SCORE))}>{SCORE}</span>
-              <span className="block text-[9px] uppercase tracking-wider text-muted-foreground">score</span>
+              <span className="block text-[9px] font-mono text-muted-foreground">score</span>
             </span>
             <div className="absolute inset-x-0 bottom-0 space-y-1.5 bg-gradient-to-t from-background/90 to-transparent p-2 pt-8">
               <div className="flex flex-wrap gap-1">
@@ -86,6 +89,7 @@ export function AuthShowcase({ eyebrow, title, children }: { eyebrow: string; ti
       </div>
 
       <div className="text-[11px] text-muted-foreground">© {new Date().getFullYear()} Clip Network</div>
+      </div>
     </div>
   );
 }

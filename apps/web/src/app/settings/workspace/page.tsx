@@ -66,7 +66,7 @@ export default function WorkspaceSettingsPage() {
       <SettingsTabs />
       <div className="max-w-2xl space-y-5">
         <form onSubmit={save} className="space-y-4 rounded-xl border border-border bg-card/60 p-5">
-          <h2 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Workspace</h2>
+          <h2 className="text-[11px] font-mono text-muted-foreground">Workspace</h2>
           <div className="space-y-1">
             <Label htmlFor="workspace-name">Workspace name</Label>
             <Input id="workspace-name" value={wsName} onChange={(e) => setWsName(e.target.value)} />
@@ -84,7 +84,7 @@ export default function WorkspaceSettingsPage() {
 
         {automation && (
           <section className="space-y-3 rounded-xl border border-border bg-card/60 p-5" aria-labelledby="autopilot-heading">
-            <h2 id="autopilot-heading" className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Autopilot</h2>
+            <h2 id="autopilot-heading" className="text-[11px] font-mono text-muted-foreground">Autopilot</h2>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm" role="status">
                 {automation.autoPublishEnabled && automation.autoApproveAfterHours !== null
@@ -103,7 +103,7 @@ export default function WorkspaceSettingsPage() {
             <p className="text-xs text-muted-foreground">
               Your plan analyzes up to {automation.monthlyAnalysisHours} hours of recordings a month
               ({automation.analysisHoursUsed} used), {automation.maxRecordingHours} hours per recording,
-              with {automation.workerConcurrency} {automation.workerConcurrency === 1 ? 'job' : 'jobs'} at a time.{' '}
+              clipping {automation.workerConcurrency} {automation.workerConcurrency === 1 ? 'recording' : 'recordings'} at a time.{' '}
               <Link href="/settings/usage" className="rounded-sm text-primary underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">See usage</Link>
             </p>
           </section>

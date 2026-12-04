@@ -13,7 +13,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { PostEditor, timeZoneName } from '@/components/publishing/PostEditor';
 import { PostList } from '@/components/publishing/PostList';
 import { apiRequest } from '@/lib/saas-types';
-import { humanize } from '@/lib/humanize';
+import { humanize, friendlyError } from '@/lib/humanize';
 import { aspectOf, isLandscapeFormat } from '@/lib/formats';
 import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
@@ -351,7 +351,7 @@ function PublishingCalendar() {
               <div className="space-y-4">
                 {needsFix.length > 0 && (
                   <section>
-                    <h3 className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Needs fixing ({needsFix.length})</h3>
+                    <h3 className="mb-1.5 text-[11px] font-mono text-muted-foreground">Needs fixing ({needsFix.length})</h3>
                     <ul className="-mx-2 space-y-0.5">{needsFix.slice(0, 5).map(postButton)}</ul>
                     {needsFix.length > 5 && (
                       <Button size="sm" variant="ghost" className="mt-1 h-7 px-2 text-xs" onClick={() => setView('list')}>See all in the list</Button>
@@ -360,7 +360,7 @@ function PublishingCalendar() {
                 )}
                 {upNext.length > 0 && (
                   <section>
-                    <h3 className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Up next</h3>
+                    <h3 className="mb-1.5 text-[11px] font-mono text-muted-foreground">Up next</h3>
                     <ul className="-mx-2 space-y-0.5">{upNext.map(postButton)}</ul>
                   </section>
                 )}
@@ -390,7 +390,7 @@ function PublishingCalendar() {
               <p className="text-xs">
                 {selected.publishedAt ? `Posted ${new Date(selected.publishedAt).toLocaleString()}` : `Set for ${new Date(selected.at).toLocaleString()}`}
               </p>
-              {selected.errorMessage && <p className={`text-xs ${TONE_CLASSES[postTone(selected)].text}`}>{selected.errorMessage}</p>}
+              {selected.errorMessage && <p className={`text-xs ${TONE_CLASSES[postTone(selected)].text}`}>{friendlyError(selected.errorMessage, 'This post did not go out. Try again in a minute, or reconnect the account on Social accounts.')}</p>}
               <Button asChild size="sm" variant="outline" className="w-full">
                 <Link href={`/clips/${selected.clip.id}`}>Open clip <ArrowUpRight className="ml-1 h-3.5 w-3.5" aria-hidden="true" /></Link>
               </Button>

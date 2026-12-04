@@ -89,3 +89,156 @@ export function HeroClip() {
     </figure>
   );
 }
+
+/**
+ * Clips behind the hero headline, on the right. Only use clips the business owns or has permission to show
+ * (a creator's own footage on our homepage reads as an endorsement). Add a 9:16 .mp4 and a .jpg still of the
+ * same name to public/media and list them here; each column scrolls through its own list.
+ */
+// Stock footage from Pexels (free for commercial use), cut to 5 s, 540x960, no sound.
+const WALL_CLIPS: string[][] = [
+  ['/media/wall/gamer-cheer', '/media/wall/podcast-mic'],
+  ['/media/wall/esports-team', '/media/wall/vlogger'],
+  ['/media/wall/gamer-headset', '/media/wall/podcast-host'],
+  ['/media/wall/podcast-mic', '/media/wall/esports-team'],
+  ['/media/wall/vlogger', '/media/wall/gamer-cheer'],
+  ['/media/wall/podcast-host', '/media/wall/gamer-headset'],
+];
+
+function WallVideo({ src, play }: { src: string; play: boolean }) {
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const element = video.current;
+    if (!element) return;
+    if (play) void element.play().catch(() => undefined);
+    else element.pause();
+  }, [play]);
+  return (
+    <video
+      ref={video}
+      className="aspect-[9/16] w-full rounded-lg object-cover"
+      src={`${src}.mp4`}
+      poster={`${src}.jpg`}
+      muted
+      loop
+      playsInline
+      preload="metadata"
+      tabIndex={-1}
+    />
+  );
+}
+
+/** The posting status that cycles on the example card: where the clip went, and its views climbing. */
+const POSTS = [
+  { platform: 'TikTok', views: 48_200 },
+  { platform: 'YouTube Shorts', views: 31_700 },
+  { platform: 'Instagram Reels', views: 22_900 },
+  { platform: 'X', views: 9_400 },
+];
+
+function compact(n: number) {
+  return n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n);
+}
+
+/**
+ * One floating card over the wall: "Posted to TikTok" then the view count rolling up, then the next
+ * platform. The numbers are illustrative.
+ */
+function PostingCard({ reduced }: { reduced: boolean }) {
+  const [index, setIndex] = useState(0);
+  const [views, setViews] = useState(0);
+  const post = POSTS[index];
+
+  useEffect(() => {
+    if (reduced) { setViews(post.views); return; }
+    let frame = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / 1800);
+      setViews(Math.round(post.views * (1 - Math.pow(1 - t, 3))));
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    const next = window.setTimeout(() => setIndex((i) => (i + 1) % POSTS.length), 3200);
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(next); };
+  }, [index, post.views, reduced]);
+
+  return (
+    <div className="w-56 rounded-lg border border-white/10 bg-black/80 p-3 text-white shadow-2xl backdrop-blur-md">
+      <div className="flex items-center font-mono text-[10px]">
+        <span className="flex items-center gap-1.5 text-[hsl(75_95%_52%)]">
+          <span className="h-1.5 w-1.5 rounded-full bg-primary motion-safe:animate-pulse" /> Posted
+        </span>
+      </div>
+      <div key={post.platform} className="mt-2 motion-safe:animate-[fade-up_300ms_ease-out]">
+        <div className="text-sm font-semibold">{post.platform}</div>
+        <div className="mt-1 flex items-baseline gap-1.5">
+          <span className="font-display text-3xl font-extrabold tabular-nums [font-stretch:80%]">{compact(views)}</span>
+          <span className="font-mono text-[11px] text-white/60">views</span>
+        </div>
+      </div>
+      <div className="mt-2 flex gap-1">
+        {POSTS.map((p, i) => (
+          <span key={p.platform} className={`h-1 flex-1 rounded-full ${i <= index ? 'bg-primary' : 'bg-white/15'}`} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Decorative: columns of finished clips sliding past edge to edge, alternating direction, with the middle
+ * faded towards the page colour so the centred headline reads on top. Three columns on phones, four on
+ * tablets, six on wide screens. A posting card floats over them on wide screens. Videos pause when the
+ * hero scrolls away; with reduced motion nothing moves and the stills show.
+ */
+export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'panel' | 'band' } = {}) {
+  const reduced = usePrefersReducedMotion();
+  const wall = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(true);
+
+  useEffect(() => {
+    const element = wall.current;
+    if (!element || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const play = visible && !reduced;
+  const seconds = [38, 46, 42, 50, 40, 44];
+  // The hero spreads six columns edge to edge; the sign-in panel has room for three; a page band uses all six, dimmer.
+  const panel = variant === 'panel';
+  const columns = panel ? WALL_CLIPS.slice(0, 3) : WALL_CLIPS;
+  const shown = panel ? ['', '', ''] : ['', '', '', 'hidden sm:block', 'hidden lg:block', 'hidden lg:block'];
+  const grid = panel ? 'grid-cols-3' : 'grid-cols-3 sm:grid-cols-4 lg:grid-cols-6';
+  const strength = variant === 'hero' ? 'opacity-100 dark:opacity-45' : 'opacity-60 dark:opacity-30';
+
+  return (
+    <div ref={wall} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+      <div className={`absolute inset-0 grid gap-3 px-3 ${grid} ${strength}`}>
+        {columns.map((column, i) => (
+          <div key={i} className={`overflow-hidden ${shown[i]}`}>
+            <div className={`flex flex-col gap-3 ${play ? (i % 2 ? 'animate-wall-down' : 'animate-wall-up') : ''}`} style={{ animationDuration: `${seconds[i]}s` }}>
+              {[...column, ...column].map((src, j) => <WallVideo key={`${src}-${j}`} src={src} play={play} />)}
+            </div>
+          </div>
+        ))}
+      </div>
+      {variant === 'hero' && (
+        <>
+          {/* Page colour in the middle behind the text, clips showing at the sides; fade into the nav and ticker */}
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_48%_58%_at_50%_52%,hsl(var(--background)/0.88)_0%,hsl(var(--background)/0.6)_55%,transparent_100%)] dark:bg-[radial-gradient(ellipse_55%_60%_at_50%_50%,hsl(var(--background)/0.75)_0%,hsl(var(--background)/0.45)_55%,transparent_100%)]" />
+          <div className="absolute inset-0 bg-[linear-gradient(to_bottom,hsl(var(--background))_0%,transparent_16%,transparent_80%,hsl(var(--background))_100%)]" />
+          <div className="absolute bottom-[14%] right-[4%] hidden xl:block">
+            <PostingCard reduced={reduced} />
+          </div>
+        </>
+      )}
+      {/* Sign-in panel: page colour behind the heading at the top and the footer at the bottom */}
+      {panel && <div className="absolute inset-0 bg-[linear-gradient(to_bottom,hsl(var(--background)/0.92)_0%,hsl(var(--background)/0.55)_45%,hsl(var(--background)/0.35)_70%,hsl(var(--background)/0.9)_100%)]" />}
+      {/* Page band: text sits on the left, clips show through on the right */}
+      {variant === 'band' && <div className="absolute inset-0 bg-[linear-gradient(to_right,hsl(var(--background))_0%,hsl(var(--background)/0.92)_40%,hsl(var(--background)/0.4)_100%),linear-gradient(to_bottom,transparent_70%,hsl(var(--background))_100%)]" />}
+    </div>
+  );
+}

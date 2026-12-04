@@ -10,6 +10,8 @@ import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 import { checkoutHref, type PaidPlan } from '@/lib/upgrade';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type PlanDef } from '@/lib/saas-types';
+import { PosterTitle, Timecode } from '@/components/brand/Poster';
+import { HeroClipWall } from '@/components/home/HeroClip';
 
 export default function PricingPage() {
   const router = useRouter();
@@ -31,19 +33,18 @@ export default function PricingPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <PublicNavbar />
-      <main className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6 space-y-16">
-        <div className="max-w-2xl space-y-3">
-          <div className="text-xs uppercase tracking-wider text-muted-foreground">
-            Plans
-          </div>
-          <h1 className="font-display text-4xl sm:text-5xl font-semibold tracking-tight">
-            Start free. Pay monthly when you need more clips.
-          </h1>
-          <p className="text-sm leading-relaxed text-muted-foreground">
+      <section className="relative overflow-hidden border-b border-border">
+        <HeroClipWall variant="band" />
+        <div className="relative mx-auto max-w-[1280px] space-y-5 px-4 py-16 sm:px-6 lg:py-24">
+          <Timecode code="00:01" label="Plans" />
+          <PosterTitle text="Start free. Pay when you need more." className="max-w-3xl text-[48px] sm:text-[72px] lg:text-[84px]" />
+          <p className="max-w-xl text-base leading-relaxed text-muted-foreground">
             Every workspace starts on Free with 10 clips a month. Upgrade any time for more clips,
             creators and social accounts, and cancel whenever you like.
           </p>
         </div>
+      </section>
+      <main className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6 space-y-16">
 
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
           {plans.map((p) => {
@@ -120,7 +121,7 @@ export default function PricingPage() {
 
         {/* Plan Comparison Table */}
         <section className="space-y-4">
-          <h2 className="font-display text-2xl font-semibold">Compare plans</h2>
+          <PosterTitle as="h2" text="Compare plans" className="text-4xl" />
           <div className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-border bg-card text-muted-foreground">
@@ -145,7 +146,7 @@ export default function PricingPage() {
                   {plans.map((p) => <td key={p.id} className="p-3.5 font-mono">{p.maxSocialAccounts}</td>)}
                 </tr>
                 <tr>
-                  <td className="p-3.5 font-medium">API keys (for developers)</td>
+                  <td className="p-3.5 font-medium">API keys (connect other apps)</td>
                   {plans.map((p) => <td key={p.id} className="p-3.5 font-mono">{p.apiKeysAllowed}</td>)}
                 </tr>
                 <tr>

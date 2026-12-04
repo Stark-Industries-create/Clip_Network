@@ -141,7 +141,7 @@ export default function ClipChoiceSettingsPage() {
               </p>
               {!profile.llmRanking && (
                 <p className="mt-1 text-xs text-warning">
-                  AI ranking is not set up, so only length, topic and campaign fit can be scored. The other qualities count once it is.
+                  AI ranking is not available yet, so only length, topic and campaign fit can be scored. The other qualities count once it is.
                 </p>
               )}
             </div>

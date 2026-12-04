@@ -1,3 +1,4 @@
+import { looksTechnical } from '@/lib/humanize';
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4100';
 
@@ -210,9 +211,9 @@ export function describeChannelScan(scan: ChannelScanResult) {
   const count = scan.detectedVideos.length;
   const messages: string[] = [];
   if (scan.creatorsScanned) messages.push(count ? `New uploads found: ${count}.` : 'No new YouTube uploads found.');
-  if (scan.unavailableChannels.length) messages.push(`Could not read YouTube uploads for ${scan.unavailableChannels.join(', ')}. Check the channel URL and retry.`);
-  if (scan.unsupportedChannels) messages.push('Scan looks for new YouTube uploads. Twitch and Kick channels are checked automatically.');
-  return messages.join(' ') || 'Add a monitored YouTube channel to scan for uploads.';
+  if (scan.unavailableChannels.length) messages.push(`Could not read YouTube uploads for ${scan.unavailableChannels.join(', ')}. Check the channel link and try again.`);
+  if (scan.unsupportedChannels) messages.push('Checking looks for new YouTube uploads. Twitch and Kick channels are checked automatically.');
+  return messages.join(' ') || 'Add a YouTube channel to check it for new uploads.';
 }
 
 /**
@@ -254,7 +255,20 @@ export async function apiRequest<T = unknown>(
     errorCode?: string;
   };
   if (json.error !== undefined && typeof json.error !== 'string') json.error = readableError(json.error);
+  // A technical server message ("Unauthorized", "Internal server error", an exception) is replaced by plain
+  // words, or dropped so the page shows its own plain fallback. Plain sentences pass through unchanged.
+  if (typeof json.error === 'string' && looksTechnical(json.error)) json.error = plainErrorFor(res.status);
   return { ok: res.ok, status: res.status, json };
+}
+
+/** Plain words for a failed request whose server message was technical; undefined lets the page use its own. */
+function plainErrorFor(status: number): string | undefined {
+  if (status === 401) return 'You were signed out. Sign in again and retry.';
+  if (status === 403) return 'Your role does not allow this. Ask a workspace owner or admin.';
+  if (status === 404) return 'We could not find that. It may have been removed.';
+  if (status === 429) return 'Too many tries in a short time. Wait a minute and try again.';
+  if (status >= 500) return 'Something went wrong on our side. Try again in a minute.';
+  return undefined;
 }
 
 /** "workspaceName" -> "Workspace name". */
