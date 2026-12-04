@@ -38,10 +38,22 @@ interface ReplayStatus {
   draftMoments: { startSec: number; endSec: number; transcript: string }[];
 }
 
+/**
+ * A plan limit holding the recording back until an upgrade or the monthly reset. MORE_MOMENTS (Free's per-recording
+ * cap, more moments ready on request) and MORE_REQUESTED (those being made) are not: the person can act on them.
+ */
+function limitHold(planHold: string | null) {
+  return Boolean(planHold && !planHold.startsWith('MORE_'));
+}
+
 /** Where the recording is, in one line, while there is no clip to show yet. */
 function stage(status: ReplayStatus): { label: string; progress: number; stuck: boolean } {
   const { video, clips } = status;
-  if (video.planHold || (video.detectionStatus === 'SKIPPED' && video.automationError)) {
+  // A link import still downloading (POST /api/v1/uploads/from-link): keep checking.
+  if (video.detectionStatus === 'SKIPPED' && video.automationError === 'Importing from the link…') {
+    return { label: 'Downloading the video from the link', progress: 0.01, stuck: false };
+  }
+  if (limitHold(video.planHold) || (video.detectionStatus === 'SKIPPED' && video.automationError)) {
     return { label: friendlyError(video.automationError, 'This recording is on hold.'), progress: 0, stuck: true };
   }
   if (clips.length) return { label: `Making your strongest clip first (${clips.length} ${clips.length === 1 ? 'moment' : 'moments'} found)`, progress: 0.95, stuck: false };
@@ -98,7 +110,23 @@ function Replay() {
   const readyId = status?.firstReadyClipId ?? null;
   const now = status ? stage(status) : null;
   const allDone = Boolean(status && status.clips.length > 0 && status.clips.every((c) => !['QUEUED', 'RUNNING', 'PENDING'].includes(c.executionStatus)));
-  usePolling(load, 4000, Boolean(status) && !allDone && !now?.stuck);
+  // Asked for more clips: the clips already made are done, but new ones are on their way.
+  const makingMore = status?.video.planHold === 'MORE_REQUESTED';
+  usePolling(load, 4000, Boolean(status) && (!allDone || makingMore) && !now?.stuck);
+  const [askingMore, setAskingMore] = useState(false);
+
+  async function makeMore() {
+    if (!token || !status || askingMore) return;
+    setAskingMore(true);
+    const res = await apiRequest(`/api/v1/replays/${encodeURIComponent(status.video.id)}/more`, { method: 'POST', token });
+    setAskingMore(false);
+    if (res.ok) {
+      notify('Making more clips from this recording. They appear here as they are made.', 'success');
+      await load();
+    } else {
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not start more clips. Try again.', 'error');
+    }
+  }
 
   // The strongest finished clip plays here. When it appears while the page is open in a background tab,
   // the browser says so too (if the person allowed it).
@@ -175,7 +203,7 @@ function Replay() {
                   </div>
                 )}
                 <p className={now?.stuck ? 'text-sm text-warning' : 'text-sm text-muted-foreground'}>{now?.label}</p>
-                {status.video.planHold && <Button size="sm" asChild><Link href={upgradeHref(workspace?.planTier)}>Upgrade</Link></Button>}
+                {limitHold(status.video.planHold) && <Button size="sm" asChild><Link href={upgradeHref(workspace?.planTier)}>Upgrade</Link></Button>}
                 {!now?.stuck && (
                   <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4 text-xs text-muted-foreground">
                     <span>You can leave this page. Your alert links straight to the clip.</span>
@@ -201,13 +229,33 @@ function Replay() {
                 )}
                 <p className="text-center text-sm font-medium">{ready.title}</p>
                 <ClipPreviewActions clipId={ready.id} className="justify-center" />
-                {status.video.planHold && (
+                {limitHold(status.video.planHold) && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/5 p-3 text-xs">
                     <span className="text-warning">{friendlyError(status.video.automationError, 'More moments from this recording wait for room in your plan.')}</span>
                     <Button size="sm" asChild><Link href={upgradeHref(workspace?.planTier)}>Upgrade</Link></Button>
                   </div>
                 )}
               </section>
+            )}
+            {/* Free clips the best few moments on its own; the rest are one click away (and count as clips when made). */}
+            {status.video.planHold === 'MORE_MOMENTS' && (
+              <section aria-label="More moments" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-4">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-sm font-medium">{status.video.automationError ?? 'More moments found in this recording.'}</p>
+                  <p className="text-xs text-muted-foreground">
+                    We made the strongest {status.clips.length === 1 ? 'one' : status.clips.length} first. Each extra clip counts toward your monthly clips{workspace ? ` (${Math.max(0, workspace.monthlyClipLimit - workspace.clipsUsedThisPeriod)} left)` : ''}.
+                  </p>
+                </div>
+                <Button size="sm" onClick={() => void makeMore()} disabled={askingMore}>
+                  {askingMore && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
+                  Make more clips
+                </Button>
+              </section>
+            )}
+            {makingMore && (
+              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" /> Making more clips from this recording…
+              </p>
             )}
             {/* The moments found so far, playable from the original right away, while their clips are made. */}
             {(() => {

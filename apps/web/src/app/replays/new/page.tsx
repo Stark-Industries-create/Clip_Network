@@ -12,7 +12,8 @@ function NewReplay() {
   return (
     <AppShell title="Clip a replay" subtitle="One finished broadcast. Its strongest moment is made first." breadcrumb="OPERATIONS / CLIP A REPLAY">
       <div className="max-w-2xl rounded-lg border border-border bg-card p-5">
-        <ReplayStart initialUrl={initialUrl} onSubmitted={({ videoId }) => router.push(`/replays/${videoId}`)} />
+        <ReplayStart initialUrl={initialUrl} onSubmitted={({ videoId }) => router.push(`/replays/${videoId}`)}
+          onImported={(videoId) => router.push(`/replays/${videoId}`)} />
       </div>
     </AppShell>
   );

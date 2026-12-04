@@ -64,7 +64,7 @@ export function UploadDropzone({ onOpen, onFile, progress }: UploadDropzoneProps
             {uploading ? `Uploading… ${progress}%` : over ? 'Drop to upload' : 'Upload a video'}
           </span>
           <span className="block text-xs text-muted-foreground">
-            {uploading ? 'Keep this tab open until it finishes.' : 'Drop a video here or click to choose. MP4, MOV or WebM up to 250 MB.'}
+            {uploading ? 'Keep this tab open until it finishes.' : 'Drop a video here or click to choose. MP4, MOV or WebM up to 2 GB.'}
           </span>
         </span>
         {uploading && (

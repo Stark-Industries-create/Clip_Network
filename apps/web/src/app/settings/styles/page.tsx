@@ -11,7 +11,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { StylePreview } from '@/components/styles/StylePreview';
 import { StyleStudio, useDraftHistory, type Draft } from '@/components/styles/StyleStudio';
 import { BrandStyleWizard, type WizardResult } from '@/components/styles/BrandStyleWizard';
-import type { PreviewAspect } from '@/components/styles/studio-data';
+import { aspectOfFormat, formatOfAspect, type PreviewAspect } from '@/components/styles/studio-data';
 import { apiRequest } from '@/lib/saas-types';
 import { summarizeStyle, type EditingStyle, type EditingStyleList, type EditingStyleSpec } from '@/lib/editing-style';
 import { useConfirm } from '@/components/ui/dialog';
@@ -63,7 +63,6 @@ export default function EditingStylesPage() {
   // The style the studio started from, and the draft as it was then (to tell whether anything changed).
   const [sourceId, setSourceId] = useState('');
   const baseline = useRef('');
-  const [aspect, setAspect] = useState<PreviewAspect>('9:16');
   const [wizardOpen, setWizardOpen] = useState(false);
   const wizardShown = useRef(false);
   const studioRef = useRef<HTMLDivElement>(null);
@@ -209,7 +208,7 @@ export default function EditingStylesPage() {
   async function createFromWizard(result: WizardResult, shape: PreviewAspect): Promise<string | null> {
     if (!token) return 'You are signed out. Sign in and try again.';
     const res = await apiRequest<{ id: string; name: string }>('/api/v1/editing-styles', {
-      method: 'POST', token, body: { name: result.name, description: result.description, spec: result.spec },
+      method: 'POST', token, body: { name: result.name, description: result.description, spec: { ...result.spec, format: formatOfAspect(shape) } },
     });
     if (!res.ok || !res.json.data) return errorText(res.json, 'Could not save the style. Check the name and try again.');
     const id = res.json.data.id;
@@ -219,7 +218,6 @@ export default function EditingStylesPage() {
     }
     notify(result.makeDefault ? 'Brand style saved. New clips will use it.' : 'Brand style saved.', 'success');
     setWizardOpen(false);
-    setAspect(shape);
     const fresh = await load();
     const saved = fresh?.custom.find((s) => s.id === id);
     if (fresh && saved) open(saved, fresh);
@@ -307,7 +305,8 @@ export default function EditingStylesPage() {
                 history={{ undo: history.undo, redo: history.redo, canUndo: history.canUndo, canRedo: history.canRedo }}
                 onSave={() => void save()} saving={saving} error={error}
                 onDescribe={describe} describing={describing} planned={planned}
-                canEdit={canEdit} music={music} stockFootage={stockFootage} aspect={aspect} onAspect={setAspect}
+                canEdit={canEdit} music={music} stockFootage={stockFootage} aspect={aspectOfFormat(draft.spec.format)}
+                onAspect={(shape) => history.change({ ...draft, spec: { ...draft.spec, format: formatOfAspect(shape) } })}
               />
             </div>
           )}

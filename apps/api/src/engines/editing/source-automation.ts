@@ -24,12 +24,13 @@ import { isCreatorPlatformUrl } from '../../integrations/source-connector.js';
 import { validatePostForPlatform } from '../../integrations/publishing.js';
 import { buildSourceBundlePrefix, createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import type { AnalysisOutcome, AnalysisRequest, DraftMoment } from './recording-analysis.js';
+import { UnreadableMediaError } from './media-errors.js';
 import { dropNearDuplicates, extendForContext, usableModelTitle, withFlow } from './clip-context.js';
 import { momentTitle, speechTitle } from './clip-titles.js';
 import { autoPublishAllowed, publishClipPost, rankPostsForPublishing } from '../distribution/publish-clip.js';
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { withoutMadeOverlaps } from './first-pass.js';
-import { clipCaptionCacheKey, clipSpeechCues, finalCaptionModel, MAX_RENDER_ATTEMPTS, MAX_SOURCE_BYTES, RENDER_LEASE_MS, renderStoredClip, seedClipCaptions } from './render-clip.js';
+import { clipCaptionCacheKey, clipSpeechCues, finalCaptionModel, MAX_RENDER_ATTEMPTS, MAX_SOURCE_BYTES, MAX_UPLOAD_BYTES, RENDER_LEASE_MS, renderStoredClip, seedClipCaptions } from './render-clip.js';
 
 export interface SourceTranscript {
   durationSec: number;
@@ -416,7 +417,8 @@ export function selectHighlights(manifest: SourceTranscript, score: (text: strin
   // at its edges and its flow grade.
   const ordered = selected.sort((a, b) => a.startSec - b.startSec);
   return ordered.map((pick, index) => withFlow(padToPauses(extendForContext(pick, manifest.cues, manifest.durationSec, {
-    maxSec: Math.min(lengths.padMaxSec, 60) - 1, notBefore: ordered[index - 1]?.endSec, notAfter: ordered[index + 1]?.startSec,
+    // Up to the chosen range (AUTO: 59 s); longer presets may reach their setup and payoff too.
+    maxSec: lengths.padMaxSec - 1, notBefore: ordered[index - 1]?.endSec, notAfter: ordered[index + 1]?.startSec,
   }), manifest.cues, manifest.durationSec, manifest.pauses, lengths.padMaxSec), manifest.cues));
 }
 
@@ -481,6 +483,21 @@ const ANALYSIS_LEASE_MS = 3 * 60_000;
  * channel to watch (watchNewRecordings stays false) and does not count toward the plan's creator limit.
  */
 export const UPLOAD_PLATFORM = 'UPLOAD';
+
+/**
+ * Free makes this many clips of a recording on its own, best first, so one long video does not use most of the
+ * month's clips. The other moments wait under MORE_MOMENTS_HOLD until the person asks for them (POST
+ * /api/v1/replays/:id/more), which sets MORE_REQUESTED_HOLD and runs the recording again without the cap.
+ */
+export const FREE_CLIPS_PER_RECORDING = 3;
+export const MORE_MOMENTS_HOLD = 'MORE_MOMENTS';
+export const MORE_REQUESTED_HOLD = 'MORE_REQUESTED';
+
+/** How many clips this run may make: null for no cap (paid plans, or more asked for). */
+export function clipsAllowedThisRun(planTier: string | null | undefined, planHold: string | null, clipsAlreadyMade: number) {
+  if (planHold === MORE_REQUESTED_HOLD || (planTier ?? 'FREE') !== 'FREE') return null;
+  return Math.max(0, FREE_CLIPS_PER_RECORDING - clipsAlreadyMade);
+}
 const ANALYSIS_HEARTBEAT_MS = 30_000;
 
 /** Recordings waiting for analysis in one workspace, oldest first. */
@@ -677,7 +694,8 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       if (media.status === 404) throw new Error('Recording upload is missing');
       if (!media.ok) throw new Error('Source video unavailable');
       const size = Number(media.headers.get('content-length'));
-      if (size <= 0 || size > MAX_SOURCE_BYTES) throw new Error('Invalid source video size');
+      // An upload may be large (each render then cuts only its part); recording chunks never are.
+      if (size <= 0 || size > (uploaded ? MAX_UPLOAD_BYTES : MAX_SOURCE_BYTES)) throw new Error('Invalid source video size');
     }
 
     const candidate = manifest.highlight;
@@ -731,9 +749,12 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     // made best first, so when the monthly quota cannot fit them all it goes to the most valuable ones.
     const learned = await loadLearnedModel(prisma, workspaceId, creator.id).catch(() => null);
     const valuation = await valuationContext(prisma, workspaceId, creator.id);
-    const valued = highlights.map((highlight) => {
+    const ruleHooks = ruleHookScores(highlights);
+    const valued = highlights.map((highlight, position) => {
       const compliance = evaluate(highlight.transcript);
-      const scored = scoreHighlight(highlight, compliance, requiredTopics.length, choice);
+      const hook = ruleHooks[position];
+      const scored = scoreHighlight(hook === undefined ? highlight : { ...highlight, scores: { ...highlight.scores, hook } },
+        compliance, requiredTopics.length, choice);
       // Rule picks carry a computed flow score too; only a model hook score means the model ranked it.
       const highlightRankedBy = highlight.scores?.hook !== undefined ? rankedBy : 'RULES';
       const category = highlightCategory(highlight);
@@ -791,6 +812,11 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         for (const clip of existing) if (clip.sourceVideoId === source.id) firstClipId ??= clip.id;
         // How many moments were left without a clip when the monthly clip limit ran out (0: it did not run out).
         let heldMoments = 0;
+        // Free's per-recording cap (clipsAllowedThisRun): the moments past it wait until more are asked for.
+        const planTier = (await tx.workspace.findUnique({ where: { id: workspaceId }, select: { planTier: true } }))?.planTier;
+        const runCap = clipsAllowedThisRun(planTier, source.planHold, earlierClips.length);
+        let madeThisRun = 0;
+        let moreMoments = 0;
         for (const [index, candidate] of ordered.entries()) {
           const { highlight, compliance, scored, highlightRankedBy, category, signals } = candidate;
           const clipId = stableIds[index]!;
@@ -832,6 +858,10 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
             }];
           });
 
+          if (runCap !== null && madeThisRun >= runCap) {
+            moreMoments = 1 + stableIds.slice(index + 1).filter((id) => !madeIds.has(id)).length;
+            break;
+          }
           const reserved = await tx.workspace.updateMany({
             where: { id: workspaceId, clipsUsedThisPeriod: { lt: tx.workspace.fields.monthlyClipLimit } },
             data: { clipsUsedThisPeriod: { increment: 1 } },
@@ -841,6 +871,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
             break;
           }
           firstClipId ??= clipId;
+          madeThisRun += 1;
           await tx.clipJob.create({
             data: {
               id: clipId, workspaceId, creatorId: creator.id, sourceUrl: source.videoUrl, quotaChargedAt: new Date(),
@@ -886,9 +917,14 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
             },
           });
         }
+        firstClipId ??= moreMoments ? earlierClips[0]?.id ?? null : null;
         await tx.channelVideo.update({
           where: { id: source.id },
-          data: heldMoments
+          data: !heldMoments && moreMoments && firstClipId
+            // Free's cap: the clips made render as usual; the other moments are kept for "Make more clips".
+            ? { clipJobId: firstClipId, detectionStatus: 'PROCESSING', planHold: MORE_MOMENTS_HOLD, automationFailures: 0, analysisStartedAt: null,
+                automationError: `${moreMoments} more ${moreMoments === 1 ? 'moment' : 'moments'} found in this recording.` }
+            : heldMoments
             // The limit ran out: any clips already made still render, and the rest of the moments wait on a hold
             // (never dropped). Resuming runs this recording again; stable clip IDs skip the clips already made.
             ? { clipJobId: null, detectionStatus: 'SKIPPED', planHold: 'CLIP_QUOTA', analysisStartedAt: null,
@@ -920,6 +956,11 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     }
     return true;
   } catch (error) {
+    // A damaged or non-video upload: stop now with its own message (a retry reads the same file).
+    if (error instanceof UnreadableMediaError) {
+      await release({ detectionStatus: 'SKIPPED', nextAutomationAttemptAt: null, automationError: error.message });
+      return true;
+    }
     const message = describeAnalysisError(error);
     // Retries wait longer each time (10, 20, 40, 80 minutes) and stop after ANALYSIS_MAX_FAILURES in a row, so a
     // recording that can never be analysed does not take a worker every 10 minutes forever.
@@ -1092,6 +1133,26 @@ function phraseText(text: string) {
 }
 
 /** The qualities computed here (topic, campaign, length) added to whatever the model scored. */
+/**
+ * A hook grade for moments the rules picked (no model grade): their order by rule rank within this recording,
+ * spread from RULE_HOOK_TOP down to RULE_HOOK_BOTTOM. Without it a rule pick is graded only on flow and length,
+ * which are near 100 for every pick, so every clip showed 89-100. Model-graded moments keep their own grade
+ * (undefined here).
+ */
+const RULE_HOOK_TOP = 85;
+const RULE_HOOK_BOTTOM = 45;
+export function ruleHookScores(highlights: readonly Pick<SelectedHighlight, 'rank' | 'scores'>[]) {
+  const rule = highlights.map((highlight, index) => ({ index, rank: highlight.rank }))
+    .filter(({ index }) => highlights[index]!.scores?.hook === undefined)
+    .sort((a, b) => b.rank - a.rank);
+  const hooks: (number | undefined)[] = highlights.map(() => undefined);
+  rule.forEach(({ index }, order) => {
+    hooks[index] = rule.length === 1 ? RULE_HOOK_TOP
+      : Math.round(RULE_HOOK_TOP - (RULE_HOOK_TOP - RULE_HOOK_BOTTOM) * (order / (rule.length - 1)));
+  });
+  return hooks;
+}
+
 export function scoreHighlight(highlight: SelectedHighlight, report: { matchedTopics: readonly string[] }, requiredTopicCount: number,
   choice: ChoiceProfile) {
   const text = phraseText(highlight.transcript);

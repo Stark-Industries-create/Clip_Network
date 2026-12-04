@@ -1,9 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createWriteStream } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -11,6 +7,7 @@ import { groupWordsIntoCues, SENTENCE_END, timedWords, type TimedSpeechCue, type
 import { transcribeWithApi, type HostedTranscriptionConfig } from '../../integrations/hosted-transcription.js';
 import { rankWithLlm, type HighlightLlmConfig, type LlmPick } from '../../integrations/llm-highlights.js';
 import { createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
+import { UnreadableMediaError } from './media-errors.js';
 import { classifySegment, padToPauses, realtimeFactor, selectHighlight, selectHighlights, type SelectedHighlight } from './source-automation.js';
 import { detectSpokenLanguage, diarizeCues, readSilences, snapWordsToPauses, transcribeSpeech, whisperProcessPlan } from './speech-timing.js';
 import { runPool } from '../../services/run-pool.js';
@@ -273,31 +270,20 @@ export function punctuateByPauses(cues: TimedSpeechCue[], pauseSec = 0.6): Timed
   });
 }
 
-/** Largest uploaded file the analyzer reads (the upload route allows 250 MB; this leaves room for rounding). */
-const MAX_UPLOAD_BYTES = 300 * 1024 * 1024;
-
 /** Length of a media file at a URL, in seconds, or null when ffprobe cannot tell (it reads only what it needs). */
 export async function probeDurationSec(url: string) {
   const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', url],
-    { timeout: 60_000, maxBuffer: 64 * 1024 });
+    { timeout: 60_000, maxBuffer: 64 * 1024 }).catch((error: unknown) => {
+      // The file was fetched but is not a readable video: no length (the caller says so). A network or storage
+      // failure is thrown as before, so it is retried.
+      const text = error instanceof Error ? `${error.message} ${String((error as { stderr?: unknown }).stderr ?? '')}` : String(error);
+      if (/Invalid data found|moov atom not found|could not find codec|Invalid argument|End of file/i.test(text)) return { stdout: '' };
+      throw error;
+    });
   // Whole seconds, as platforms report them: later steps build timers and cut points from this figure, and nothing
   // after the last whole second is cut off by more than a frame or two of silence.
   const seconds = Math.floor(Number(stdout.trim()));
   return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
-}
-
-/** Downloads an uploaded recording to a file, refusing redirects and anything larger than MAX_UPLOAD_BYTES. */
-async function downloadMedia(url: string, file: string, signal: AbortSignal) {
-  const response = await fetch(url, { redirect: 'error', signal });
-  if (!response.ok || !response.body) throw new Error('Uploaded recording unavailable');
-  if (Number(response.headers.get('content-length') ?? 0) > MAX_UPLOAD_BYTES) throw new Error('Uploaded recording is too large');
-  let bytes = 0;
-  const body = Readable.fromWeb(response.body as WebReadableStream<Uint8Array>);
-  body.on('data', (chunk: Buffer) => {
-    bytes += chunk.byteLength;
-    if (bytes > MAX_UPLOAD_BYTES) body.destroy(new Error('Uploaded recording is too large'));
-  });
-  await pipeline(body, createWriteStream(file), { signal });
 }
 
 /** yt-dlp caption language list for a creator's spoken language. */
@@ -564,9 +550,12 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     const timer = stepTimer(started);
     const windowMs: number[] = [];
     const args = ytDlpArgs(request.platform);
+    const uploadedSec = request.mediaUrl ? await probeDurationSec(request.mediaUrl) : null;
+    // A file ffprobe cannot read never becomes readable: say so instead of waiting for it like a live recording.
+    if (request.mediaUrl && (uploadedSec === null || uploadedSec < 12)) throw new UnreadableMediaError(uploadedSec);
     const metaLines = request.mediaUrl
       // An uploaded file: only its length is known, and it is final (never live).
-      ? [JSON.stringify(await probeDurationSec(request.mediaUrl)), 'null', 'null', 'null']
+      ? [JSON.stringify(uploadedSec), 'null', 'null', 'null']
       : (await run(python, [...args, '--skip-download', '--print', '%(duration)j', '--print', '%(live_status)j',
         // The same call picks the small audio format and prints its media URL (fast-audio.ts): no second extraction.
         '--print', '%(heatmap)j', '--print', '%(language)j', ...AUDIO_SOURCE_PRINTS, request.videoUrl], { timeout: 60_000, maxBuffer: 1024 * 1024 }))
@@ -688,8 +677,10 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       // 5.5-hour broadcast. yt-dlp (fragments in parallel) when that is not possible or fails.
       let ranged = false;
       if (request.mediaUrl) {
-        // An uploaded file is read from storage whole (at most MAX_UPLOAD_BYTES); ffmpeg takes the audio from it below.
-        await downloadMedia(request.mediaUrl, join(directory, 'audio.src.mp4'), signal);
+        // Only the audio of an uploaded file is kept: ffmpeg streams the file from storage and copies its first
+        // audio track, so a video of several gigabytes never lands on disk.
+        await run('ffmpeg', ['-y', '-v', 'error', '-i', request.mediaUrl, '-vn', '-map', '0:a:0', '-c:a', 'copy', 'audio.src.mka'],
+          { cwd: directory, timeout: audioDownloadTimeoutMs(recordingSec), maxBuffer: 1024 * 1024, signal });
         ranged = true;
       }
       if (audioSource && !ranged) {

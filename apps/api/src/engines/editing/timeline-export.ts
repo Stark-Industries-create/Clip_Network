@@ -1,0 +1,129 @@
+import type { ClipJob, PrismaClient } from '@prisma/client';
+import { remapCues, subtractRanges, TRANSITION_SEC, type TimedSpeechCue, type TimeRange } from '@clip-network/clip-engine';
+import { frameSizeOf } from '@clip-network/shared';
+import { buildTenantClipObjectKey, createPresignedS3Url, listObjectKeys, type S3StorageConfig } from '../../integrations/storage.js';
+import { cachedCutJson } from './editor-assets.js';
+import { currentEdits } from './editor-captions.js';
+import { styleForClip } from './editing-styles.js';
+import { pickCachedSection, sectionCacheFolder, sourceChunkKeys } from './render-clip.js';
+
+/** Frame rate of the exported sequence; editors conform sources of another rate to it. */
+export const TIMELINE_FPS = 30;
+/** How long a signed source download link works. */
+const SOURCE_LINK_SEC = 60 * 60;
+
+/** Where the clip sits in the downloadable source file, and the edit on top of it. */
+export interface TimelineInput {
+  name: string;
+  width: number;
+  height: number;
+  /** File name the timeline points at; the source download is saved under it. */
+  sourceFileName: string;
+  /** Seconds into the source file where the uncut clip starts. */
+  clipInSec: number;
+  /** Parts of the clip kept, in clip seconds, in order. */
+  parts: readonly TimeRange[];
+}
+
+const xml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const frames = (sec: number) => Math.max(0, Math.round(sec * TIMELINE_FPS));
+
+/**
+ * The clip as an editable sequence in Final Cut Pro 7 XML (xmeml 5): Premiere Pro and DaVinci Resolve both
+ * import it. Each kept part is one video and one audio clip item cut from the source file, butted end to end.
+ */
+export function buildTimelineXml(input: TimelineInput): string {
+  const rate = `<rate><timebase>${TIMELINE_FPS}</timebase><ntsc>FALSE</ntsc></rate>`;
+  let at = 0;
+  const items = input.parts.map((part, index) => {
+    const inFrame = frames(input.clipInSec + part.startSec);
+    const outFrame = Math.max(inFrame + 1, frames(input.clipInSec + part.endSec));
+    const start = at;
+    at += outFrame - inFrame;
+    return { index: index + 1, inFrame, outFrame, start, end: at };
+  });
+  const sourceEnd = Math.max(1, ...items.map((item) => item.outFrame));
+  // The file is described once, on the first video item; every other item refers to it by id.
+  const file = (full: boolean) => full
+    ? `<file id="source-file"><name>${xml(input.sourceFileName)}</name><pathurl>${xml(encodeURI(input.sourceFileName))}</pathurl>${rate}<duration>${sourceEnd}</duration>`
+      // The editor reads the footage's own size and rate from the file once it is linked.
+      + '<media><video/><audio><channelcount>2</channelcount></audio></media></file>'
+    : '<file id="source-file"/>';
+  const clipItem = (kind: 'video' | 'audio', item: typeof items[number]) =>
+    `<clipitem id="${kind}-${item.index}"><name>${xml(input.name)}</name><enabled>TRUE</enabled><duration>${sourceEnd}</duration>${rate}`
+    + `<start>${item.start}</start><end>${item.end}</end><in>${item.inFrame}</in><out>${item.outFrame}</out>`
+    + file(kind === 'video' && item.index === 1)
+    + (kind === 'audio' ? '<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>' : '')
+    + '</clipitem>';
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="5">'
+    + `<sequence id="clip-sequence"><name>${xml(input.name)}</name><duration>${at}</duration>${rate}`
+    + '<media><video><format><samplecharacteristics>'
+    + `${rate}<width>${input.width}</width><height>${input.height}</height><pixelaspectratio>square</pixelaspectratio>`
+    + '</samplecharacteristics></format>'
+    + `<track>${items.map((item) => clipItem('video', item)).join('')}</track></video>`
+    + `<audio><track>${items.map((item) => clipItem('audio', item)).join('')}</track></audio></media>`
+    + '</sequence></xmeml>\n';
+}
+
+const srtTime = (sec: number) => {
+  const ms = Math.max(0, Math.round(sec * 1000));
+  const pad = (value: number, size = 2) => String(value).padStart(size, '0');
+  return `${pad(Math.floor(ms / 3_600_000))}:${pad(Math.floor(ms / 60_000) % 60)}:${pad(Math.floor(ms / 1000) % 60)},${pad(ms % 1000, 3)}`;
+};
+
+/** Captions as SubRip (.srt), one block per cue, for a caption track in the editor. */
+export function buildSrt(cues: readonly TimedSpeechCue[]): string {
+  return cues
+    .filter((cue) => cue.text.trim() && cue.endSec > cue.startSec)
+    .map((cue, index) => `${index + 1}\n${srtTime(cue.startSec)} --> ${srtTime(cue.endSec)}\n${cue.text.trim()}\n`)
+    .join('\n');
+}
+
+/** A file name for the download: lower-case letters, digits and dashes only. */
+export function exportFileStem(title: string) {
+  return title.normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 60).toLowerCase() || 'clip';
+}
+
+/**
+ * Everything an editor needs to finish the clip elsewhere: the sequence, its captions and a link to the
+ * source footage. Cuts made in the editor and pauses the style removed come out as separate clip items.
+ * Null when the source footage is no longer stored.
+ */
+export async function timelineExport(prisma: PrismaClient, storage: S3StorageConfig, browserStorage: S3StorageConfig, clip: ClipJob) {
+  const notes: string[] = [];
+  const stem = exportFileStem(clip.title);
+  const sourceFileName = `${stem}-source.mp4`;
+  // The source file to download, and where it starts in the recording.
+  let sourceKey: string | null = null;
+  let fileStartSec = clip.sourceOffsetSec;
+  if (clip.sourceSectionUrl) {
+    const folder = sectionCacheFolder(clip.sourceSectionUrl);
+    const section = pickCachedSection(await listObjectKeys(storage, folder), clip.sourceOffsetSec, clip.endSec);
+    if (section) { sourceKey = section.key; fileStartSec = section.fromSec; }
+  } else {
+    const keys = sourceChunkKeys(clip.automationSourceKey ?? buildTenantClipObjectKey(clip.workspaceId, clip.id, 'source.mp4'), clip.sourceChunkCount);
+    if (keys.length === 1) sourceKey = keys[0]!;
+  }
+  if (!sourceKey) return null;
+
+  const clipSec = Math.round((clip.endSec - clip.startSec) * 1000) / 1000;
+  const style = await styleForClip(prisma, clip, null);
+  const saved = await currentEdits(prisma, clip);
+  // Pauses the style removed come from the plan the last render stored; the joins become straight cuts, as
+  // editors add their own transitions.
+  const transitionMs = Math.round(TRANSITION_SEC[style.spec?.motion.transition ?? 'CUT'] * 1000);
+  const pauses = style.spec?.motion.removePauses ? await cachedCutJson<TimeRange[]>(storage, clip, 'pauses', `t${transitionMs}`) : null;
+  if (style.spec?.motion.removePauses && !pauses) notes.push('Pauses are not cut in this timeline; remove them in your editor.');
+  const kept = subtractRanges(pauses ?? [{ startSec: 0, endSec: clipSec }], saved.cuts);
+  const parts = kept.length ? kept : [{ startSec: 0, endSec: clipSec }];
+  const cues = saved.captions ?? (clip.automationSourceKey ? await cachedCutJson<TimedSpeechCue[]>(storage, clip, 'captions') : null);
+  if (!cues?.length) notes.push('No timed captions were found for this clip yet.');
+  const frame = frameSizeOf(clip.outputFormat);
+  const timeline = buildTimelineXml({ name: clip.title, width: frame.width, height: frame.height, sourceFileName, clipInSec: clip.startSec - fileStartSec, parts });
+  const srt = cues?.length ? buildSrt(remapCues(cues, parts, 0)) : '';
+  const sourceUrl = createPresignedS3Url({
+    config: browserStorage, method: 'GET', objectKey: sourceKey, expiresSec: SOURCE_LINK_SEC,
+    query: { 'response-content-disposition': `attachment; filename="${sourceFileName}"` },
+  });
+  return { stem, sourceFileName, sourceUrl, timeline, srt, parts: parts.length, notes };
+}

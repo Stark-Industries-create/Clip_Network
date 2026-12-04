@@ -122,6 +122,7 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
               <Range label="Zoom punch-ins" min={0} max={4} value={spec.motion.punchIns} onChange={(v) => set('motion.punchIns', { ...spec, motion: { ...spec.motion, punchIns: v } })} />
               <Range label="Zoom (%)" min={105} max={130} value={spec.motion.punchInZoomPct} onChange={(v) => set('motion.punchInZoomPct', { ...spec, motion: { ...spec.motion, punchInZoomPct: v } })} />
               <Toggle label="Remove pauses" checked={!!spec.motion.removePauses} onChange={(v) => set('motion.removePauses', { ...spec, motion: { ...spec.motion, removePauses: v } })} />
+              <Toggle label="Remove filler words" checked={!!spec.motion.removeFillers} onChange={(v) => set('motion.removeFillers', { ...spec, motion: { ...spec.motion, removeFillers: v } })} />
               {spec.motion.removePauses && (
                 <Select label="Between parts" value={spec.motion.transition ?? 'CUT'} options={TRANSITIONS.map((t) => [t, TRANSITION_LABELS[t]])}
                   onChange={(v) => set('motion.transition', { ...spec, motion: { ...spec.motion, transition: v as (typeof TRANSITIONS)[number] } })} />

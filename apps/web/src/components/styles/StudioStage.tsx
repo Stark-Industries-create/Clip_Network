@@ -87,10 +87,10 @@ export function StudioStage({ spec, aspect, onAspect, onPosition, editable }: {
   return (
     <div className="flex min-w-0 flex-col items-center gap-3">
       <div className="flex w-full flex-wrap items-center justify-between gap-2">
-        <div role="radiogroup" aria-label="Preview shape" className="inline-flex rounded-lg border border-border bg-card p-0.5">
+        <div role="radiogroup" aria-label="Clip shape" className="inline-flex rounded-lg border border-border bg-card p-0.5">
           {PREVIEW_ASPECTS.map((option) => (
             <button key={option.id} type="button" role="radio" aria-checked={aspect === option.id}
-              title={`${option.label}: ${option.platforms.join(', ')}`}
+              title={`${option.label} clips: ${option.platforms.join(', ')}`}
               onClick={() => onAspect(option.id)}
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
@@ -204,7 +204,7 @@ export function StudioStage({ spec, aspect, onAspect, onPosition, editable }: {
       </div>
       <p className="max-w-sm text-center text-[11px] text-muted-foreground">
         {editable && c.enabled ? 'Drag the captions, or focus them and use the arrow keys, to move them. ' : ''}
-        A close preview of the look; the shape here is for previewing only, as each clip&apos;s shape is set in the editor.
+        A close preview of the look. New clips are made in the shape chosen above; one clip can still be changed in the editor.
       </p>
     </div>
   );

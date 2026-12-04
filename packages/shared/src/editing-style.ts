@@ -128,6 +128,8 @@ export const MotionLookSchema = z.object({
   punchInZoomPct: z.number().int().min(105).max(130),
   /** Cut out pauses longer than about half a second (jump cuts). */
   removePauses: z.boolean().optional(),
+  /** Cut out filler words ("um", "uh", "er", "hmm") using the caption word timings, and drop them from the captions. */
+  removeFillers: z.boolean().optional(),
   /** How the jump cuts look (default a straight cut). */
   transition: z.enum(TRANSITIONS).optional(),
   /** Cutaway shots (B-roll) over the speaker, from the media library or stock footage; at most this many. */
@@ -149,11 +151,18 @@ export type TemplateLook = z.infer<typeof TemplateLookSchema>;
 export const NO_TEMPLATES: TemplateLook = { hookTitle: false, lowerThird: false, endCard: null };
 export type MotionLook = z.infer<typeof MotionLookSchema>;
 
+/** Shapes a clip can be made in (frames: OUTPUT_FRAME_SIZES in index.ts). */
+export const OUTPUT_FORMATS = ['VERTICAL_9_16', 'PORTRAIT_4_5', 'SQUARE_1_1', 'LANDSCAPE_16_9'] as const;
+export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
+export const OutputFormatSchema = z.enum(OUTPUT_FORMATS);
+
 export const EditingStyleSpecSchema = z.object({
   captions: CaptionLookSchema,
   audio: AudioLookSchema,
   color: ColorLookSchema,
   motion: MotionLookSchema,
+  /** Shape of the clips this style makes on their own (default 9:16); the editor can still export others. */
+  format: OutputFormatSchema.optional(),
   /** Absent on styles made before templates existed: none. */
   templates: TemplateLookSchema.optional(),
 }).strict();
@@ -233,6 +242,7 @@ export const EditingStylePatchSchema = z.object({
   color: ColorLookSchema.partial().optional(),
   motion: MotionLookSchema.partial().optional(),
   templates: TemplateLookSchema.partial().optional(),
+  format: OutputFormatSchema.optional(),
 }).strict();
 export type EditingStylePatch = z.infer<typeof EditingStylePatchSchema>;
 
@@ -243,6 +253,7 @@ export function applyStylePatch(spec: EditingStyleSpec, patch: EditingStylePatch
     color: { ...spec.color, ...patch.color },
     motion: { ...spec.motion, ...patch.motion },
     ...(spec.templates || patch.templates ? { templates: { ...NO_TEMPLATES, ...spec.templates, ...patch.templates } } : {}),
+    ...(patch.format ?? spec.format ? { format: patch.format ?? spec.format } : {}),
   });
 }
 

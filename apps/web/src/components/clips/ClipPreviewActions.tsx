@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Download, Loader2, Pencil, Send } from 'lucide-react';
+import { Captions, Clapperboard, Download, FileVideo, Loader2, Pencil, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
@@ -75,6 +75,66 @@ export function ClipPreviewActions({ clipId, onClipPage = false, className }: { 
         </Link>
       </Button>
       {connected === false && <p className="basis-full text-xs text-muted-foreground">Publishing asks you to connect a social account first.</p>}
+      {onClipPage && <TimelineExport clipId={clipId} />}
     </div>
+  );
+}
+
+interface TimelineFiles {
+  stem: string; sourceFileName: string; sourceUrl: string; timeline: string; srt: string; parts: number; notes: string[];
+}
+
+/**
+ * "Open in Premiere or DaVinci": the clip as an editable sequence (XML), its captions (SRT) and the source
+ * footage the sequence points at. Three links rather than three automatic downloads, which browsers block.
+ */
+function TimelineExport({ clipId }: { clipId: string }) {
+  const { token, notify } = useAuth();
+  const [loading, setLoading] = useState(false);
+  const [files, setFiles] = useState<TimelineFiles | null>(null);
+  const urls = useRef<string[]>([]);
+  useEffect(() => () => { urls.current.forEach((url) => URL.revokeObjectURL(url)); }, []);
+
+  async function prepare() {
+    if (!token || loading) return;
+    setLoading(true);
+    const res = await apiRequest<TimelineFiles>(`/api/v1/clips/${encodeURIComponent(clipId)}/export/timeline`, { token });
+    setLoading(false);
+    if (!res.ok || !res.json.data) {
+      notify(typeof res.json.error === 'string' ? res.json.error : 'The timeline could not be made. Try again in a moment.', 'error');
+      return;
+    }
+    setFiles(res.json.data);
+  }
+
+  const blobUrl = (text: string, type: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    urls.current.push(url);
+    return url;
+  };
+
+  if (!files) {
+    return (
+      <div className="basis-full text-center">
+        <Button variant="ghost" size="sm" onClick={() => void prepare()} disabled={loading}>
+          {loading ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Clapperboard className="mr-1.5 h-4 w-4" />} Open in Premiere or DaVinci
+        </Button>
+      </div>
+    );
+  }
+  const link = 'inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring';
+  return (
+    <section aria-label="Files for Premiere or DaVinci" className="basis-full space-y-2 rounded-lg border border-border p-3 text-left">
+      <div className="flex flex-wrap gap-2">
+        <a className={link} href={files.sourceUrl} rel="noopener"><FileVideo className="h-3.5 w-3.5" aria-hidden /> Source video</a>
+        <a className={link} href={blobUrl(files.timeline, 'application/xml')} download={`${files.stem}.xml`}><Clapperboard className="h-3.5 w-3.5" aria-hidden /> Timeline (XML)</a>
+        {files.srt && <a className={link} href={blobUrl(files.srt, 'application/x-subrip')} download={`${files.stem}.srt`}><Captions className="h-3.5 w-3.5" aria-hidden /> Captions (SRT)</a>}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Save all {files.srt ? 'three' : 'both'} in one folder, then import the XML (Premiere: File, Import; DaVinci: File, Import, Timeline).
+        {files.parts > 1 ? ` The timeline keeps your ${files.parts} cuts as separate pieces.` : ''} If asked, link the media to {files.sourceFileName}.
+      </p>
+      {files.notes.map((note) => <p key={note} className="text-xs text-muted-foreground">{note}</p>)}
+    </section>
   );
 }

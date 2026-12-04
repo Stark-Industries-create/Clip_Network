@@ -41,6 +41,44 @@ function Breadcrumbs({ trail }: { trail: { path: string; name: string }[] }) {
   );
 }
 
+/**
+ * A comparison table. Row labels sit in a narrow mono column; our column carries a lime rule so it reads as ours
+ * without shouting. On phones the table scrolls sideways inside its own focusable region.
+ */
+function CompareTable({ table }: { table: NonNullable<Block['table']> }) {
+  return (
+    <figure className="space-y-2 pt-2">
+      <div role="region" aria-label={table.caption} tabIndex={0}
+        className="overflow-x-auto rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+          <caption className="sr-only">{table.caption}</caption>
+          <thead>
+            <tr className="border-b border-border bg-muted/40">
+              {table.columns.map((column, i) => (
+                <th key={column || i} scope="col"
+                  className={`px-4 py-3 font-mono text-[11px] uppercase tracking-wider ${i === 1 ? 'border-l-2 border-l-primary text-foreground' : 'text-muted-foreground'}`}>
+                  {column || <span className="sr-only">Compared</span>}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.map(([label, ...cells]) => (
+              <tr key={label} className="border-b border-border last:border-b-0">
+                <th scope="row" className="w-[28%] px-4 py-3 align-top font-mono text-[11px] font-normal leading-relaxed text-muted-foreground">{label}</th>
+                {cells.map((cell, i) => (
+                  <td key={i} className={`px-4 py-3 align-top leading-relaxed ${i === 0 ? 'border-l-2 border-l-primary text-foreground' : 'text-muted-foreground'}`}>{cell}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {table.note && <figcaption className="font-mono text-[11px] text-muted-foreground">{table.note}</figcaption>}
+    </figure>
+  );
+}
+
 function Blocks({ blocks }: { blocks: Block[] }) {
   return (
     <div className="mx-auto max-w-3xl space-y-12 px-4 sm:px-6">
@@ -55,6 +93,7 @@ function Blocks({ blocks }: { blocks: Block[] }) {
               {b.bullets.map((item) => <li key={item}>{item}</li>)}
             </ul>
           )}
+          {b.table && <CompareTable table={b.table} />}
         </section>
       ))}
     </div>

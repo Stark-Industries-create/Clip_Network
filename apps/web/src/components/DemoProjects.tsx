@@ -13,6 +13,14 @@ export type DemoProject = {
   id: string; title: string; durationSec: number | null; creator: string; platform: string; clipCount: number; thumbnailUrl: string | null;
 };
 
+/** The project's cover frame, or a film icon when there is none or it fails to load (an expired or missing file). */
+function DemoCover({ src }: { src: string | null }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) return <Film className="absolute inset-0 m-auto h-7 w-7 text-muted-foreground" aria-hidden />;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />;
+}
+
 // Phones: a sideways row that snaps card by card. Wider screens: three even columns.
 const ROW = 'flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-2 [scrollbar-width:thin] md:grid md:grid-cols-3 md:overflow-visible md:pb-0';
 const CARD_WIDTH = 'w-[78%] shrink-0 snap-start sm:w-[46%] md:w-auto';
@@ -73,9 +81,7 @@ export function DemoProjects({ id = 'demo-projects', onLoaded }: { id?: string; 
                   className="group block rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 >
                   <div className="relative aspect-video overflow-hidden rounded-xl border border-border bg-secondary shadow-sm transition-all duration-150 ease-out group-hover:-translate-y-0.5 group-hover:border-accent/60 group-hover:shadow-lg motion-reduce:transition-none motion-reduce:group-hover:translate-y-0">
-                    {p.thumbnailUrl
-                      ? <img src={p.thumbnailUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
-                      : <Film className="absolute inset-0 m-auto h-7 w-7 text-muted-foreground" aria-hidden />}
+                    <DemoCover src={p.thumbnailUrl} />
                     {/* Bottom fade keeps the title, clip count and pill readable on any thumbnail. */}
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-background/95 via-background/50 to-transparent" aria-hidden />
                     {p.durationSec != null && (

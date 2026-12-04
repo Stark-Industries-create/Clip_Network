@@ -77,6 +77,45 @@ export function planJumpCuts(silences: readonly TimeRange[], clipDurationSec: nu
   return kept.map((part) => ({ startSec: round(part.startSec), endSec: round(part.endSec) }));
 }
 
+/** Hesitation sounds cut by `removeFillers`. Only sounds that are never real words: "like" or "so" stay. */
+const FILLER = /^(u+m+|u+h+m*|e+r+m*|a+h+|h+m+|m+h*m+)$/i;
+const bare = (text: string) => text.trim().replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
+/** Whether a recognised word is a hesitation sound. */
+export function isFillerWord(text: string) {
+  return FILLER.test(bare(text));
+}
+
+/**
+ * The stretches to cut for filler words, from the caption word timings: each filler and the short gap after it
+ * (up to 0.3 s), so the cut lands where the next word starts. Cues without word timings give nothing.
+ */
+export function fillerRanges(cues: readonly TimedSpeechCue[]): TimeRange[] {
+  const words = cues.flatMap((cue) => cue.words ?? []);
+  const ranges: TimeRange[] = [];
+  words.forEach((word, index) => {
+    if (!isFillerWord(word.text) || word.endSec <= word.startSec) return;
+    const next = words[index + 1];
+    const endSec = next && next.startSec > word.endSec ? Math.min(next.startSec, word.endSec + 0.3) : word.endSec;
+    ranges.push({ startSec: round(Math.max(0, word.startSec - 0.02)), endSec: round(endSec) });
+  });
+  return ranges;
+}
+
+/** The cues with filler words taken out of their words and text; cues left empty are dropped. */
+export function withoutFillers(cues: readonly TimedSpeechCue[]): TimedSpeechCue[] {
+  return cues.flatMap((cue) => {
+    const tokens = cue.text.split(/\s+/).filter(Boolean);
+    const kept = tokens.filter((token) => !isFillerWord(token));
+    if (kept.length === tokens.length) return [cue];
+    let text = kept.join(' ').replace(/^[,.\s]+/, '');
+    if (!text) return [];
+    // A sentence that opened with "Um," opens with its next word, capitalised like the filler was.
+    if (tokens[0] && isFillerWord(tokens[0]) && /^\p{Lu}/u.test(tokens[0])) text = text.charAt(0).toUpperCase() + text.slice(1);
+    const words = cue.words?.filter((word) => !isFillerWord(word.text));
+    return [{ ...cue, text, ...(words ? { words } : {}) }];
+  });
+}
+
 /** Where each kept part starts in the finished clip, with `transitionSec` of overlap at every join. */
 export function partOffsets(parts: readonly TimeRange[], transitionSec = 0): number[] {
   const offsets: number[] = [];

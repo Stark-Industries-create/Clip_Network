@@ -379,7 +379,7 @@ function PublishingCalendar() {
               {selected.clip.thumbnailUrl && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={selected.clip.thumbnailUrl} alt="" className={`${isLandscapeFormat(selected.clip.outputFormat) ? 'w-40' : 'w-24'} rounded object-cover`}
-                  style={{ aspectRatio: aspectOf(selected.clip.outputFormat) }} />
+                  style={{ aspectRatio: aspectOf(selected.clip.outputFormat) }} onError={(event) => { event.currentTarget.hidden = true; }} />
               )}
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <StatusBadge tone={postTone(selected)} dot>{postLabel(selected)}</StatusBadge>

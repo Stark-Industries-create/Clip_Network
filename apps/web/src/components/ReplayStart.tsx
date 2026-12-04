@@ -9,6 +9,7 @@ import { PlatformIcon } from '@/components/ui/profile-photo';
 import { humanize } from '@/lib/humanize';
 import { apiRequest } from '@/lib/saas-types';
 import { upgradeHref } from '@/lib/upgrade';
+import { importFromLink, isFileLink } from '@/lib/upload-recording';
 import { Slider } from '@/components/ui/slider';
 
 type Segment = { startSec: number; endSec: number };
@@ -54,8 +55,10 @@ export function looksLikeReplay(raw: string) {
  * plan allows asks which part to clip (the first allowed stretch is chosen to start with). "Also clip this
  * channel's future streams" watches the channel too (the same switch as "Auto-clip my next stream").
  */
-export function ReplayStart({ initialUrl = '', onSubmitted, submitLabel = 'Clip this replay', defaultWatch = false }: {
+export function ReplayStart({ initialUrl = '', onSubmitted, onImported, submitLabel = 'Clip this replay', defaultWatch = false }: {
   initialUrl?: string;
+  /** Given: a Google Drive, Dropbox or video file link is imported as an upload, and this gets the recording's id. */
+  onImported?: (videoId: string) => void;
   onSubmitted: (result: { videoId: string; creatorId: string; platform: 'TWITCH' | 'YOUTUBE' | 'KICK' }) => void | Promise<void>;
   submitLabel?: string;
   /** Whether "Also clip this channel's future streams" starts ticked. */
@@ -81,6 +84,15 @@ export function ReplayStart({ initialUrl = '', onSubmitted, submitLabel = 'Clip 
     setBusy('checking');
     setError('');
     setOverLimit(false);
+    if (onImported && isFileLink(link)) {
+      try {
+        onImported(await importFromLink(link, token));
+      } catch (problem) {
+        setError(problem instanceof Error ? problem.message : 'That link could not be imported. Try again.');
+      }
+      setBusy(null);
+      return;
+    }
     const res = await apiRequest<ReplayPreview>('/api/v1/replays/preview', { method: 'POST', token, body: { url: link.trim() } });
     setBusy(null);
     if (!res.ok || !res.json.data) {
@@ -129,7 +141,7 @@ export function ReplayStart({ initialUrl = '', onSubmitted, submitLabel = 'Clip 
           <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <input id="replay-link" value={link} autoFocus autoComplete="off" spellCheck={false}
             onChange={(e) => { setLink(e.target.value); setError(''); setPreview(null); setSegment(null); }}
-            placeholder="twitch.tv/videos/…, youtube.com/watch?v=… or kick.com/name/videos/…"
+            placeholder={onImported ? 'A Twitch, YouTube or Kick replay, or a Google Drive, Dropbox or MP4 link' : 'twitch.tv/videos/…, youtube.com/watch?v=… or kick.com/name/videos/…'}
             aria-describedby={error ? 'replay-error' : 'replay-help'} aria-invalid={Boolean(error)}
             className="h-11 w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary" />
         </div>
@@ -145,7 +157,11 @@ export function ReplayStart({ initialUrl = '', onSubmitted, submitLabel = 'Clip 
           {overLimit && <> <Link href={upgrade} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade</Link></>}
         </p>
       ) : !preview && (
-        <p id="replay-help" className="text-xs text-muted-foreground">A finished Twitch, YouTube or Kick broadcast. Its best moment is made first.</p>
+        <p id="replay-help" className="text-xs text-muted-foreground">
+          {onImported
+            ? 'A finished Twitch, YouTube or Kick broadcast, or a video shared from Google Drive or Dropbox ("Anyone with the link"), up to 2 GB. Its best moment is made first.'
+            : 'A finished Twitch, YouTube or Kick broadcast. Its best moment is made first.'}
+        </p>
       )}
 
       {preview && (

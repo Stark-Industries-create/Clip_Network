@@ -5,14 +5,21 @@ import type { EditingStyleSpec } from '@/lib/editing-style';
  * with the app, and CSS stand-ins for the renderer's fonts and colour looks.
  */
 
-/** Shapes offered for the preview. Saved styles have no shape; each clip's shape is set in the editor. */
+/**
+ * Shapes a style can make clips in. The chosen shape is saved with the style, so automatic clips come out
+ * in it; a single clip can still be changed in the editor.
+ */
 export const PREVIEW_ASPECTS = [
-  { id: '9:16', ratio: 9 / 16, label: 'Vertical', platforms: ['TikTok', 'YouTube Shorts', 'Instagram Reels'] },
-  { id: '1:1', ratio: 1, label: 'Square', platforms: ['LinkedIn', 'Facebook', 'Instagram'] },
-  { id: '16:9', ratio: 16 / 9, label: 'Landscape', platforms: ['YouTube'] },
-  { id: '4:5', ratio: 4 / 5, label: 'Portrait', platforms: ['Instagram feed'] },
+  { id: '9:16', ratio: 9 / 16, label: 'Vertical', platforms: ['TikTok', 'YouTube Shorts', 'Instagram Reels'], format: 'VERTICAL_9_16' },
+  { id: '1:1', ratio: 1, label: 'Square', platforms: ['LinkedIn', 'Facebook', 'Instagram'], format: 'SQUARE_1_1' },
+  { id: '16:9', ratio: 16 / 9, label: 'Landscape', platforms: ['YouTube'], format: 'LANDSCAPE_16_9' },
+  { id: '4:5', ratio: 4 / 5, label: 'Portrait', platforms: ['Instagram feed'], format: 'PORTRAIT_4_5' },
 ] as const;
 export type PreviewAspect = (typeof PREVIEW_ASPECTS)[number]['id'];
+export type StyleFormat = (typeof PREVIEW_ASPECTS)[number]['format'];
+/** The saved format for a shape, and the shape for a saved format (9:16 when the style names none). */
+export const formatOfAspect = (id: PreviewAspect): StyleFormat => PREVIEW_ASPECTS.find((a) => a.id === id)?.format ?? 'VERTICAL_9_16';
+export const aspectOfFormat = (format: string | null | undefined): PreviewAspect => PREVIEW_ASPECTS.find((a) => a.format === format)?.id ?? '9:16';
 export const aspectRatio = (id: PreviewAspect) => PREVIEW_ASPECTS.find((a) => a.id === id)?.ratio ?? 9 / 16;
 
 /** Built-in styles with a sample clip in public/media/styles (the same moment, edited in that style). */

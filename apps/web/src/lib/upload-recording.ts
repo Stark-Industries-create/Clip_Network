@@ -1,7 +1,7 @@
 import { apiRequest } from '@/lib/saas-types';
 
 /** Largest file the upload link accepts (the API enforces the same limit). */
-export const MAX_UPLOAD_BYTES = 250 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
 
 /** File types the file picker offers. FFmpeg reads all of them; the API stores the file as the recording's source. */
 export const UPLOAD_ACCEPT = 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm';
@@ -13,7 +13,7 @@ export function uploadProblem(file: File): string {
   if (!video) return 'Choose a video file: MP4, MOV or WebM.';
   if (!file.size) return 'This video file is empty. Choose another one.';
   if (file.size > MAX_UPLOAD_BYTES) {
-    return `This video is ${(file.size / 1024 / 1024).toFixed(0)} MB. Videos can be up to 250 MB; trim or compress it and try again.`;
+    return `This video is ${(file.size / 1024 / 1024 / 1024).toFixed(1)} GB. Videos can be up to 2 GB; trim or compress it and try again.`;
   }
   return '';
 }
@@ -51,6 +51,25 @@ export function putWithProgress(url: string, body: File, onProgress?: (percent: 
     request.ontimeout = () => resolve(false);
     request.send(body);
   });
+}
+
+/** A link to a video file rather than a platform replay: Google Drive, Dropbox, or a direct video file. */
+export function isFileLink(text: string) {
+  let url: URL;
+  try { url = new URL(text.trim()); } catch { return false; }
+  const host = url.hostname.toLowerCase();
+  return host === 'drive.google.com' || host === 'docs.google.com' || host === 'dropbox.com' || host === 'www.dropbox.com'
+    || /\.(mp4|mov|m4v|webm|mkv)$/i.test(url.pathname);
+}
+
+/**
+ * Imports a video from a public link (Google Drive, Dropbox or a direct file) and queues it for clipping. The server
+ * downloads it in the background; resolves with the recording's id, or throws an Error whose message can be shown.
+ */
+export async function importFromLink(link: string, token: string): Promise<string> {
+  const res = await apiRequest<{ videoId: string }>('/api/v1/uploads/from-link', { method: 'POST', token, body: { url: link.trim() } });
+  if (!res.ok || !res.json.data) throw new Error(typeof res.json.error === 'string' ? res.json.error : 'That link could not be imported. Try again.');
+  return res.json.data.videoId;
 }
 
 /**

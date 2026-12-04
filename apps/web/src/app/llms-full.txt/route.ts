@@ -6,9 +6,15 @@ import { HOME_FAQS, SITE_DESCRIPTION, siteUrl } from '@/lib/site-content';
  * (llmstxt.org convention; public/llms.txt is the short index). Built from lib/seo-content.ts, so it always
  * matches the pages.
  */
+/** A block's table as a Markdown table, with its source note under it. */
+function table(t: NonNullable<Block['table']>): string[] {
+  const row = (cells: string[]) => `| ${cells.map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |`;
+  return [[row(t.columns), row(t.columns.map(() => '---')), ...t.rows.map(row)].join('\n'), ...(t.note ? [t.note] : [])];
+}
+
 function blocks(list: Block[]): string {
   return list
-    .map((b) => [`### ${b.heading}`, ...b.paragraphs, ...(b.bullets ?? []).map((x) => `- ${x}`)].join('\n\n'))
+    .map((b) => [`### ${b.heading}`, ...b.paragraphs, ...(b.bullets ?? []).map((x) => `- ${x}`), ...(b.table ? table(b.table) : [])].join('\n\n'))
     .join('\n\n');
 }
 

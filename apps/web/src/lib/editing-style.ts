@@ -80,8 +80,10 @@ export interface EditingStyleSpec {
     musicTrackId?: string | null; musicVolumeDb?: number; duckMusic?: boolean;
   };
   color: { profile: (typeof COLOR_PROFILES)[number]; intensity: number; lut?: LutId | null; lutStrength?: number };
-  motion: { punchIns: number; punchInZoomPct: number; removePauses?: boolean; transition?: Transition; broll?: number };
+  motion: { punchIns: number; punchInZoomPct: number; removePauses?: boolean; removeFillers?: boolean; transition?: Transition; broll?: number };
   templates?: TemplateLook;
+  /** Shape automatic clips are made in; 9:16 when absent. */
+  format?: 'VERTICAL_9_16' | 'PORTRAIT_4_5' | 'SQUARE_1_1' | 'LANDSCAPE_16_9';
 }
 
 export interface EditingStyle {

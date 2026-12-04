@@ -12,11 +12,11 @@ import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
   containsDevanagari, DEVANAGARI_CAPTION_FONT, planSoundDesign, punchInFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
-  buildTemplateAss, editedDuration, mapTime, partOffsets, remapCues, remapShots, subtractRanges, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
+  buildTemplateAss, editedDuration, fillerRanges, mapTime, partOffsets, remapCues, remapShots, subtractRanges, TEMPLATE_ASS_FILE, TRANSITION_SEC, withoutFillers, XFADE_NAMES,
   chooseStickers, STICKER_CODES, atHeight, isLandscape, letterboxHeight, refitAss, VERTICAL_FRAME, type FrameSize, type OverlayText, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import {
-  CreateCreatorRequestSchema, CropBoxSchema, type CaptionStyleId, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId, type TextBox,
+  CreateCreatorRequestSchema, CropBoxSchema, frameSizeOf, type CaptionStyleId, type OutputFormat, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId, type TextBox,
 } from '@clip-network/shared';
 import { checkFootageLogos, fetchBroll, fetchLibraryAudio, planPauseCuts, type BrollInsert } from './media-plan.js';
 import type { SeenLogo } from '../../integrations/logo-vision.js';
@@ -63,6 +63,38 @@ import { recordStages } from '../../services/stage-stats.js';
 import { retitleFromSpeech } from './clip-titles.js';
 
 export const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
+/**
+ * Largest video a person may upload. Files above MAX_SOURCE_BYTES are never downloaded whole: the analyzer
+ * streams only their audio and each render cuts only its clip's part (cutStoredSection).
+ */
+export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
+/** Lead-in kept before a clip cut from a large stored upload. */
+const STORED_SECTION_PAD_SEC = 1;
+
+/** Size of a stored object in bytes, or 0 when storage does not say. */
+async function storedSize(storage: S3StorageConfig, key: string) {
+  const response = await fetch(createPresignedS3Url({ config: storage, method: 'HEAD', objectKey: key }), {
+    method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error('Source video upload is missing');
+  return Number(response.headers.get('content-length')) || 0;
+}
+
+/**
+ * Only [fromSec, toSec] (recording seconds) of a large stored upload that starts at `fileStartSec`: ffmpeg reads
+ * the file from storage with ranged requests and re-encodes just that part, so the cut lands exactly where asked
+ * (a stream copy would start at the keyframe before it). Returns where the written file starts in the recording.
+ */
+export async function cutStoredSection(storage: S3StorageConfig, key: string, fileStartSec: number, fromSec: number, toSec: number,
+  target: string, directory: string) {
+  const from = Math.max(fileStartSec, fromSec - STORED_SECTION_PAD_SEC);
+  const url = createPresignedS3Url({ config: storage, method: 'GET', objectKey: key, expiresSec: 3600 });
+  await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y',
+    '-ss', (from - fileStartSec).toFixed(3), '-i', url, '-t', (toSec + 1 - from).toFixed(3),
+    '-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '16', '-c:a', 'aac', '-b:a', '192k', target],
+  { cwd: directory, timeout: 300_000, maxBuffer: 256 * 1024 });
+  return from;
+}
 /**
  * How long a render holds its clip without a heartbeat. Kept short so a worker that was stopped or crashed
  * frees the workspace's job slot within minutes (on a one-job plan nothing else runs until then).
@@ -113,11 +145,16 @@ export async function refreshSourceStatus(tx: Prisma.TransactionClient, clip: Cl
     await tx.channelVideo.updateMany({ where: { workspaceId: clip.workspaceId, clipJobId: clip.id }, data: { detectionStatus: fallback } });
     return;
   }
+  // A recording queued for another analysis (a first pass's second run, or "Make more clips") is DETECTED with no
+  // clip job while its earlier clips still render. Keep it so: PROCESSING or CLIPPED here would drop it from the
+  // analysis queue (and break the lease of an analysis already running), so the rest would never be clipped.
+  const source = await tx.channelVideo.findUnique({ where: { id: clip.sourceVideoId }, select: { detectionStatus: true, clipJobId: true } });
+  const queued = source?.detectionStatus === 'DETECTED' && !source.clipJobId;
   // Serialize sibling completions before reading their combined state.
-  await tx.channelVideo.update({ where: { id: clip.sourceVideoId }, data: { detectionStatus: 'PROCESSING' } });
+  await tx.channelVideo.update({ where: { id: clip.sourceVideoId }, data: { detectionStatus: queued ? 'DETECTED' : 'PROCESSING' } });
   const jobs = await tx.clipJob.findMany({ where: { sourceVideoId: clip.sourceVideoId }, select: { executionStatus: true } });
   const pending = jobs.some(job => ['QUEUED', 'RUNNING', 'PENDING'].includes(job.executionStatus));
-  if (pending) return;
+  if (pending || queued) return;
   await tx.channelVideo.updateMany({ where: { id: clip.sourceVideoId, allClipsReadyAt: null }, data: { allClipsReadyAt: new Date() } });
   const failed = jobs.some(job => job.executionStatus !== 'COMPLETED');
   await tx.channelVideo.update({ where: { id: clip.sourceVideoId }, data: { detectionStatus: failed ? 'NEEDS_REVIEW' : 'CLIPPED' } });
@@ -548,6 +585,8 @@ export interface RenderOverrides {
   reframe?: { points: readonly { t: number; centerX: number }[] } | null;
   /** Free text boxes from the editor (clip seconds), drawn with the template graphics. */
   texts?: readonly TextBox[];
+  /** First render of an automated clip: make it in the shape the editing style asks for (9:16 when it names none). */
+  styleShape?: boolean;
   /** Size of the finished picture (another shape than 9:16 is made in the editor); 1080x1920 when absent. */
   frame?: FrameSize;
 }
@@ -699,6 +738,8 @@ interface ProducedMedia {
   footageLogos: SeenLogo[] | null;
   /** Parts of the edit that were left out (missing files, providers not set up), for the clip's log. */
   notes: string[];
+  /** The shape the style asked for, when `styleShape` was set and the style names one. */
+  format?: OutputFormat;
 }
 
 /** The clip's crop box, when a person set one and it is still valid. */
@@ -750,6 +791,12 @@ export async function produceClipMedia(
     stage.message = 'Could not render the supplied MP4. Check its format and selected timestamps.';
   }
   let downloaded = 0;
+  // A large upload is one stored file: only this clip's part of it is fetched.
+  const onlyKey = sourceKeys.length === 1 && clip.automationSourceKey ? sourceKeys[0]! : null;
+  if (onlyKey && await storedSize(storage, onlyKey) > MAX_SOURCE_BYTES) {
+    offset = await cutStoredSection(storage, onlyKey, clip.sourceOffsetSec, clip.startSec, clip.endSec, source, directory);
+    sourceKeys.length = 0;
+  }
   for (const [index, key] of sourceKeys.entries()) {
     const target = sourceKeys.length === 1 ? source : join(directory, `part-${index}.mp4`);
     downloaded += await downloadSource(storage, key, target, MAX_SOURCE_BYTES - downloaded);
@@ -820,7 +867,9 @@ export async function produceClipMedia(
   step('framing');
   const captionModel = !overrides.userCaptions && clip.automationSourceKey && finalCaptionModel();
   const captionStyle = clip.captionStyle as CaptionStyleId;
-  const frame = overrides.frame ?? VERTICAL_FRAME;
+  // An editor version names its own frame; a first render takes the style's shape.
+  const styleFormat = !overrides.frame && overrides.styleShape ? look?.format : undefined;
+  const frame = overrides.frame ?? (styleFormat ? frameSizeOf(styleFormat) : VERTICAL_FRAME);
   const { split, letterboxed } = captionFrame(clip, { cropped: cropBox !== null, facecam: facecamCrop !== undefined, speakerFaces: speakerFaces.length }, frame);
   // Colour emoji as stickers when the style asks for emoji and the worker has them; plain symbols otherwise.
   const emojiDir = look?.captions.enabled && look.captions.emoji ? await stickerDirectory() : null;
@@ -877,6 +926,19 @@ export async function produceClipMedia(
   if (overrides.cuts?.length) {
     parts = subtractRanges(parts, overrides.cuts);
     if (!parts.length) throw new Error('Nothing is left of the clip after the cuts');
+  }
+  // Filler words ("um", "uh") come out of the video and the captions, from the words the recogniser timed.
+  let fillersCut = 0;
+  if (look?.motion.removeFillers && timedCues) {
+    const fillers = fillerRanges(timedCues);
+    const trimmed = fillers.length ? subtractRanges(parts, fillers) : parts;
+    if (trimmed.length) {
+      fillersCut = fillers.length;
+      parts = trimmed;
+      timedCues = withoutFillers(timedCues);
+      if (captionUpdate) captionUpdate = { assScript: captionsFor(timedCues), transcript: timedCues.map(({ text }) => text).join(' ') };
+    }
+    if (fillersCut) notes.push(`Removed ${fillersCut} filler ${fillersCut === 1 ? 'word' : 'words'}.`);
   }
   // A cut at the very start or end leaves one part that still needs remapping.
   const cut = parts.length > 1 || parts[0]!.startSec > 0.001 || parts[0]!.endSec < clip.durationSec - 0.001;
@@ -977,7 +1039,7 @@ export async function produceClipMedia(
   });
   if (overrides.still) {
     step('render');
-    return { style, objectKey: '', thumbnailKey: null, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos: null, notes };
+    return { style, objectKey: '', thumbnailKey: null, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos: null, notes, ...(styleFormat ? { format: styleFormat } : {}) };
   }
 
   step('render');
@@ -1039,7 +1101,7 @@ export async function produceClipMedia(
       ? `Removed ${look?.motion.removePauses ? 'pauses and the parts cut in the editor' : 'the parts cut in the editor'} (${seconds} s).`
       : `Removed ${parts.length - 1} pause${parts.length === 2 ? '' : 's'} (${seconds} s).`);
   }
-  return { style, objectKey, thumbnailKey, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos, notes };
+  return { style, objectKey, thumbnailKey, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos, notes, ...(styleFormat ? { format: styleFormat } : {}) };
 }
 
 /** A still frame for the clip grid, next to the MP4. Optional: a failure only means no thumbnail. */
@@ -1098,7 +1160,7 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
   const stage: RenderStage = { message: DEFAULT_RENDER_FAILURE };
   try {
     directory = await mkdtemp(join(tmpdir(), 'clip-network-'));
-    const media = await produceClipMedia(prisma, clip, storage, directory, stage);
+    const media = await produceClipMedia(prisma, clip, storage, directory, stage, { styleShape: true });
     const { objectKey, thumbnailKey, captionUpdate, qualityIssue } = media;
     await stopHeartbeat();
     const compliancePassed = clip.compliancePassed;
@@ -1114,6 +1176,8 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
           // The campaign engine checks the clip again once it is ready.
           campaignEvaluatedAt: null,
           durationSec: media.durationSec,
+          // The grid and players take the video's shape from the clip.
+          ...(media.format ? { outputFormat: media.format } : {}),
           detectedLogosJson: media.footageLogos ? JSON.stringify(media.footageLogos) : null,
           logosCheckedAt: media.footageLogos ? new Date() : null,
           approvalStatus, qualityIssue: qualityIssue ?? null,

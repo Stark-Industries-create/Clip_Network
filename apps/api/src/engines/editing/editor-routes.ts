@@ -13,6 +13,7 @@ import { readEditorFrame, requestEditorFrame } from './editor-frames.js';
 import { stickerDirectory } from './render-clip.js';
 import { colourLookupPng } from './editor-colour.js';
 import { styleForClip } from './editing-styles.js';
+import { timelineExport } from './timeline-export.js';
 
 /** How far the "Full source" tab reaches either side of a clip cut from a platform recording. */
 const SOURCE_REACH_SEC = 60;
@@ -110,6 +111,27 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
     } catch (error) {
       request.log.warn({ err: error }, 'Editor captions unavailable');
       return reply.status(503).send({ success: false, error: 'The captions could not be prepared. Try again in a moment.' });
+    }
+  });
+
+  // The clip as an editable timeline for Premiere Pro or DaVinci Resolve: an XML sequence, its captions as SRT
+  // and a signed link to the source footage the sequence points at.
+  app.get('/api/v1/clips/:id/export/timeline', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { id } = request.params as { id: string };
+    const clip = await prisma.clipJob.findFirst({ where: { id, workspaceId: ctx.workspaceId } });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    const storage = getS3StorageConfig();
+    const browserStorage = getS3StorageConfig(true);
+    if (!storage || !browserStorage) return reply.status(503).send({ success: false, error: 'Storage is not set up, so the source footage cannot be shared.' });
+    try {
+      const result = await timelineExport(prisma, storage, browserStorage, clip);
+      if (!result) return reply.status(409).send({ success: false, error: 'The source footage for this clip is no longer stored, so a timeline cannot be made.' });
+      return { success: true, data: result };
+    } catch (error) {
+      request.log.warn({ err: error }, 'Timeline export failed');
+      return reply.status(503).send({ success: false, error: 'The timeline could not be made. Try again in a moment.' });
     }
   });
 

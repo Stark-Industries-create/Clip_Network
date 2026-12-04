@@ -1,7 +1,7 @@
 import type { ClipJob, PrismaClient } from '@prisma/client';
 import {
   applyStylePatch, BUILT_IN_EDITING_STYLES, BUILT_IN_STYLE_PREFIX, builtInEditingStyle, CAPTION_FONTS, CAPTION_ANIMATIONS,
-  COLOR_PROFILES, LUT_IDS, DEFAULT_EDITING_STYLE_SPEC, EditingStylePatchSchema, EditingStyleSpecSchema, PLAIN_STYLE_ID, SFX_PROFILES,
+  COLOR_PROFILES, LUT_IDS, DEFAULT_EDITING_STYLE_SPEC, EditingStylePatchSchema, EditingStyleSpecSchema, OUTPUT_FORMATS, PLAIN_STYLE_ID, SFX_PROFILES,
   type EditingStylePatch, type EditingStyleSpec,
 } from '@clip-network/shared';
 import { getHighlightLlmConfig } from '../../integrations/llm-highlights.js';
@@ -104,6 +104,11 @@ const RULES: readonly { pattern: RegExp; patch: EditingStylePatch; says: string 
   { pattern: /\b(more|add|lots of)\b[^.]*\b(zooms?|punch[- ]?ins?)\b/, patch: { motion: { punchIns: 3 } }, says: 'More zooms' },
   { pattern: /\b(calm|calmer|minimal|subtle)\b/, patch: { audio: { sfx: 'OFF' }, motion: { punchIns: 0 } }, says: 'Calmer edit' },
   { pattern: /\b(energetic|hype|high energy|exciting|more energy)\b/, patch: { audio: { sfx: 'PUNCHY' }, motion: { punchIns: 2 } }, says: 'More energy' },
+  { pattern: /\b(no|without|remove|cut|drop)\b[^.]*\b(filler words?|fillers|ums?|uhs?)\b/, patch: { motion: { removeFillers: true } }, says: 'Filler words removed' },
+  { pattern: /\b(square|1:1|1x1)\b/, patch: { format: 'SQUARE_1_1' }, says: 'Square clips' },
+  { pattern: /\b(landscape|horizontal|widescreen|16:9|16x9)\b/, patch: { format: 'LANDSCAPE_16_9' }, says: 'Landscape clips' },
+  { pattern: /\b(4:5|4x5|portrait feed|instagram feed)\b/, patch: { format: 'PORTRAIT_4_5' }, says: '4:5 feed clips' },
+  { pattern: /\b(vertical|9:16|9x16|portrait)\b(?! feed)/, patch: { format: 'VERTICAL_9_16' }, says: 'Vertical clips' },
 ];
 
 function mergePatch(into: EditingStylePatch, patch: EditingStylePatch): EditingStylePatch {
@@ -112,6 +117,7 @@ function mergePatch(into: EditingStylePatch, patch: EditingStylePatch): EditingS
     audio: { ...into.audio, ...patch.audio },
     color: { ...into.color, ...patch.color },
     motion: { ...into.motion, ...patch.motion },
+    ...(patch.format ?? into.format ? { format: patch.format ?? into.format } : {}),
   };
 }
 
@@ -138,7 +144,8 @@ captions: { enabled: boolean, font: one of ${CAPTION_FONTS.join(' | ')}, sizePx:
   keywordHighlight: boolean, emoji: boolean }
 audio: { denoise: boolean, voiceEq: boolean, compress: boolean, sfx: one of ${SFX_PROFILES.join(' | ')} }
 color: { profile: one of ${COLOR_PROFILES.join(' | ')}, intensity: 0-100, lut: one of ${LUT_IDS.join(' | ')} or null, lutStrength: 0-100 }
-motion: { punchIns: 0-4, punchInZoomPct: 105-130 }
+motion: { punchIns: 0-4, punchInZoomPct: 105-130, removeFillers: boolean }
+format: one of ${OUTPUT_FORMATS.join(' | ')} (the clip's shape; only when the person asks for one)
 Change only what the person asked for. If the request asks for something not listed (music, B-roll, logos,
 transitions), leave it out and do not mention it in changes.`;
 

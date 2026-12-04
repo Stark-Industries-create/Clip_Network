@@ -107,7 +107,8 @@ export async function getPipelineStatus(prisma: PrismaClient, workspaceId: strin
     // Rendered and not rejected: in the Approval Queue (or already approved) while the rest are still made.
     const ready = video.clips.filter((clip) => clip.executionStatus === 'COMPLETED' && !['REJECTED', 'DISQUALIFIED'].includes(clip.approvalStatus)).length;
     let stage: PipelineStage;
-    if (video.planHold) stage = 'HELD_BY_PLAN';
+    // MORE_MOMENTS / MORE_REQUESTED (Free's per-recording cap) are not limits waiting on an upgrade: the clips made render as usual.
+    if (video.planHold && !video.planHold.startsWith('MORE_')) stage = 'HELD_BY_PLAN';
     else if (!video.creator.autoMonitorEnabled) stage = 'PAUSED';
     else if (video.detectionStatus === 'LIVE' || video.detectionStatus === 'FINALIZING') stage = 'WAITING_FOR_STREAM';
     else if (video.detectionStatus === 'PROCESSING') {
@@ -153,7 +154,7 @@ export async function getPipelineOutcomes(prisma: PrismaClient, workspaceId: str
     const ready = video.clips.filter((clip) => clip.executionStatus === 'COMPLETED' && clip.approvalStatus !== 'REJECTED').length;
     return {
       videoId: video.id, title: video.title, clipsReady: ready,
-      outcome: ready > 0 ? 'CLIPS_READY' as const : video.planHold ? 'HELD_BY_PLAN' as const
+      outcome: ready > 0 ? 'CLIPS_READY' as const : video.planHold && !video.planHold.startsWith('MORE_') ? 'HELD_BY_PLAN' as const
         : video.detectionStatus === 'SKIPPED' ? 'NO_CLIPS' as const : 'IN_PROGRESS' as const,
       reason: ready > 0 ? null : video.automationError,
     };

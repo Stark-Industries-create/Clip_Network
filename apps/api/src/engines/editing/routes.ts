@@ -1217,7 +1217,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
           orderBy: { startSec: 'asc' },
           select: {
             id: true, executionStatus: true, approvalStatus: true, startSec: true, endSec: true, contentType: true,
-            framingMode: true, qualityIssue: true, errorMessage: true,
+            framingMode: true, qualityIssue: true, errorMessage: true, thumbnailKey: true,
             publishPosts: { select: { id: true, platform: true, status: true, errorMessage: true, externalPostId: true } },
           },
         },
@@ -1225,7 +1225,15 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       orderBy: { detectedAt: 'desc' },
       take: creatorId ? 100 : 30,
     });
-    return { success: true, data: videos };
+    // An uploaded file has no platform thumbnail: its first rendered clip's frame stands in once there is one.
+    return {
+      success: true,
+      data: videos.map((video) => ({
+        ...video,
+        thumbnailUrl: video.thumbnailUrl ?? signedThumbnail(video.clips.find((clip) => clip.thumbnailKey)?.thumbnailKey ?? null),
+        clips: video.clips.map(({ thumbnailKey: _thumbnailKey, ...clip }) => clip),
+      })),
+    };
   });
 
   /** One detected recording: its platform statistics, player embed, clips and how they performed. */
@@ -1241,13 +1249,14 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
           orderBy: { startSec: 'asc' },
           select: {
             id: true, title: true, startSec: true, endSec: true, durationSec: true, executionStatus: true, approvalStatus: true,
-            qualityIssue: true, complianceScore: true,
+            qualityIssue: true, complianceScore: true, thumbnailKey: true,
             publishPosts: { select: { id: true, platform: true, status: true, metricSnapshots: { orderBy: { capturedAt: 'desc' }, take: 1 } } },
           },
         },
       },
     });
     if (!video) return reply.status(404).send({ success: false, error: 'That video no longer exists.' });
+    const thumbnailUrl = video.thumbnailUrl ?? signedThumbnail(video.clips.find((clip) => clip.thumbnailKey)?.thumbnailKey ?? null);
     const stats = await fetchSourceVideoStats(video.creator.platform, video.externalVideoId);
     const latest = video.clips.flatMap((clip) => clip.publishPosts.flatMap((post) => post.metricSnapshots.slice(0, 1)));
     const clipPerformance = latest.reduce((sum, snap) => ({
@@ -1259,7 +1268,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       success: true,
       data: {
         video: {
-          id: video.id, title: video.title, videoUrl: video.videoUrl, thumbnailUrl: video.thumbnailUrl,
+          id: video.id, title: video.title, videoUrl: video.videoUrl, thumbnailUrl,
           externalVideoId: video.externalVideoId, detectionStatus: video.detectionStatus, automationError: video.automationError,
           publishedAt: video.publishedAt, detectedAt: video.detectedAt, durationSec: video.durationSec,
         },
@@ -1267,7 +1276,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         embed: embedFor(video.creator.platform, video.externalVideoId),
         stats,
         analysis,
-        clips: video.clips.map(({ publishPosts, ...clip }) => ({ ...clip, posts: publishPosts.length })),
+        clips: video.clips.map(({ publishPosts, thumbnailKey: _thumbnailKey, ...clip }) => ({ ...clip, posts: publishPosts.length })),
         clipPerformance: { ...clipPerformance, postsTracked: latest.length },
       },
     };

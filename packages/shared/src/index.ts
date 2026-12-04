@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { GENERIC_CLICKBAIT_PATTERNS } from './campaigns.js';
-import { ColorLookSchema, EditingStyleSpecSchema } from './editing-style.js';
+import { ColorLookSchema, EditingStyleSpecSchema, OutputFormatSchema, type OutputFormat } from './editing-style.js';
 import { captionTemplateError } from './caption-template.js';
 
 export * from './campaigns.js';
@@ -583,12 +583,10 @@ export const CropBoxSchema = z.object({
 export type CropBox = z.infer<typeof CropBoxSchema>;
 
 /**
- * Shapes a clip can be exported in, and each one's frame in pixels. 9:16 is every clip's first shape; the others
- * are made in the clip editor. Every frame's shorter side is 1080, so text and graphics keep their size.
+ * Each format's frame in pixels (OUTPUT_FORMATS lives in editing-style.ts, so a style can name its format). 9:16 is
+ * the default first shape; a style's `format` or the clip editor makes the others. Every frame's shorter side is
+ * 1080, so text and graphics keep their size.
  */
-export const OUTPUT_FORMATS = ['VERTICAL_9_16', 'PORTRAIT_4_5', 'SQUARE_1_1', 'LANDSCAPE_16_9'] as const;
-export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
-export const OutputFormatSchema = z.enum(OUTPUT_FORMATS);
 export const OUTPUT_FRAME_SIZES: Readonly<Record<OutputFormat, { width: number; height: number }>> = {
   VERTICAL_9_16: { width: 1080, height: 1920 },
   PORTRAIT_4_5: { width: 1080, height: 1350 },

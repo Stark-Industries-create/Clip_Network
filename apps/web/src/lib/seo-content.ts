@@ -10,7 +10,9 @@ import { SAAS_PLANS } from '@clip-network/shared';
 import type { LANDING_PATHS } from './hosts';
 import { SITE_NAME, siteUrl, type Faq } from './site-content';
 
-export type Block = { heading: string; paragraphs: string[]; bullets?: string[] };
+/** A comparison table: the first column names the row, the rest are one column per product or plan. */
+export type BlockTable = { caption: string; columns: string[]; rows: string[][]; note?: string };
+export type Block = { heading: string; paragraphs: string[]; bullets?: string[]; table?: BlockTable };
 
 export type LandingPage = {
   path: (typeof LANDING_PATHS)[number];
@@ -445,9 +447,46 @@ export const LANDING_PAGES: LandingPage[] = [
         ],
       },
       {
+        heading: 'Side by side',
+        paragraphs: [
+          'The two tools meter differently. Opus Clip counts the minutes of video you process. Clip Network counts the clips it makes and the hours of recordings it checks, so a long stream costs hours, not a pile of minutes.',
+        ],
+        table: {
+          caption: 'Clip Network and Opus Clip plans compared',
+          columns: ['', 'Clip Network', 'Opus Clip'],
+          rows: [
+            ['Free plan', `${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of recordings a month, no watermark`, '60 processing minutes a month, watermarked, exports kept 3 days'],
+            [`$${STARTER.priceMonthlyUsd} a month`, `Starter: ${STARTER.monthlyClipLimit} clips, ${STARTER.monthlyAnalysisHours} hours of recordings`, 'Pro: 300 processing minutes (5 hours)'],
+            [`Footage per $1 at $${STARTER.priceMonthlyUsd}`, `${Math.round((STARTER.monthlyAnalysisHours * 60) / STARTER.priceMonthlyUsd)} minutes`, `${Math.round(300 / 29)} minutes`],
+            ['Cheapest paid plan', `$${STARTER.priceMonthlyUsd} (Starter)`, '$15 (Starter, 150 processing minutes)'],
+            ['Longest recording', `${FREE.maxRecordingHours} h Free, ${STARTER.maxRecordingHours} h Starter, ${PRO.maxRecordingHours} h Pro, ${ENTERPRISE.maxRecordingHours} h Enterprise`, 'Uploads up to 10 GB (Free, Starter) or 30 GB (Pro)'],
+            ['New streams clipped on their own', 'Yes: watches Twitch, YouTube and Kick channels', 'No: you paste each link or upload each file'],
+            ['Brand rules checked on every clip', 'Yes, scored out of 100 before a clip can post', 'Brand templates for the look (1 on Free and Starter, up to 4 on Pro)'],
+            ['Team', 'Approval queue with owner, admin, member and viewer roles', 'Team workspace on Pro, up to 4 users'],
+            ['Accounts to post to', `${FREE.maxSocialAccounts} Free, ${STARTER.maxSocialAccounts} Starter, ${PRO.maxSocialAccounts} Pro, ${ENTERPRISE.maxSocialAccounts} Enterprise`, 'Scheduler on Pro; several profiles per platform on Pro'],
+            ['Formats', 'Four formats, 10 editing styles, word-by-word captions, sound effects', '9:16 on Free and Starter; 9:16, 1:1 and 16:9 on Pro'],
+          ],
+          note: 'Opus Clip figures from opus.pro/pricing and its help center, checked December 4, 2026. Plans change; check their page before you decide.',
+        },
+      },
+      {
+        heading: 'The math for long streams',
+        paragraphs: [
+          `Twenty 4-hour streams make 80 hours of footage a month. Opus Clip Pro processes 5 hours a month, and each extra pack adds 5 more. Clip Network Pro checks ${PRO.monthlyAnalysisHours} hours a month for $${PRO.priceMonthlyUsd} and takes recordings up to ${PRO.maxRecordingHours} hours long, so the whole month fits in one plan.`,
+        ],
+      },
+      {
+        heading: 'Where Opus Clip is the better fit',
+        paragraphs: ['Choose Opus Clip if you mostly need:'],
+        bullets: [
+          'A lower entry price for a few short uploads a month ($15 Starter)',
+          'Uploads over 2 GB, or importing straight from Zoom or Vimeo',
+        ],
+      },
+      {
         heading: 'What you get',
         paragraphs: [
-          'Channel watching that clips each new recording, AI moment picking from the transcript, word-by-word captions in 10 editing styles, sound effects, four formats, brand checks scored out of 100, an approval queue with owner, admin, member and viewer roles, posting rules per creator and account, Autopilot for clips that pass every check, and an API for agencies with their own tools.',
+          'Channel watching that clips each new recording, AI moment picking from the transcript, word-by-word captions in 10 editing styles, sound effects, pause and filler-word removal, four formats, a timeline export for Premiere Pro and DaVinci Resolve, brand checks scored out of 100, an approval queue with owner, admin, member and viewer roles, posting rules per creator and account, Autopilot for clips that pass every check, and an API for agencies with their own tools.',
         ],
       },
       {
@@ -461,6 +500,7 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'What is a good Opus Clip alternative for Twitch streamers?', a: 'Clip Network: it watches Twitch, YouTube and Kick channels, clips every new stream recording automatically, and posts approved clips to TikTok, Shorts and Reels.' },
       { q: 'Is there a free Opus Clip alternative with no watermark?', a: `Clip Network’s Free plan includes ${FREE.monthlyClipLimit} AI-picked clips a month and adds no watermark on any plan.` },
       { q: 'Which is better for clipping agencies?', a: 'Clip Network is built for agencies: many creators and accounts in one workspace, brand rules per client checked on every clip, and a team approval queue.' },
+      { q: 'Is Clip Network cheaper than Opus Clip?', a: `For long streams, yes: $${STARTER.priceMonthlyUsd} a month checks ${STARTER.monthlyAnalysisHours} hours of recordings on Clip Network, while Opus Clip’s $29 Pro plan processes 5 hours. For a few short uploads a month, Opus Clip’s $15 Starter plan costs less.` },
     ],
     related: ['/vizard-alternative', '/clipping-agency-software', '/free-clipping-tool', '/ai-clipping-tool'],
     updated: UPDATED,
