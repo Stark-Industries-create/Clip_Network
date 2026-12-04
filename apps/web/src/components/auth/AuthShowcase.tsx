@@ -1,95 +1,59 @@
-'use client';
-
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import Link from 'next/link';
-import { Check, Clapperboard } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { grade, scoreTone } from '@/lib/clip-scores';
-import { HeroClipWall, usePrefersReducedMotion } from '@/components/home/HeroClip';
-import { PosterTitle, Timecode } from '@/components/brand/Poster';
+import { Clapperboard } from 'lucide-react';
+import { HeroClipWall } from '@/components/home/HeroClip';
+import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
 
-/** Grades for the sample moment from the space station interview, as the review card shows them. */
-const GRADES = [
-  { label: 'Hook', score: 96 },
-  { label: 'Flow', score: 90 },
-  { label: 'Value', score: 85 },
+const POSTS_TO: { brand: Brand; name: string; color: string }[] = [
+  { brand: 'tiktok', name: 'TikTok', color: 'text-foreground' },
+  { brand: 'youtube', name: 'YouTube', color: 'text-[#FF0000]' },
+  { brand: 'instagram', name: 'Instagram', color: '' },
+  { brand: 'facebook', name: 'Facebook', color: 'text-[#0866FF]' },
+  { brand: 'x', name: 'X', color: 'text-foreground' },
 ];
 
-const SCORE = 94;
-
 /**
- * The left panel of the log-in and sign-up pages: the logo, a heading, and a real clip made by Clip Network
- * playing muted in a phone-shaped card with its score and grades on top. With reduced motion it shows the
- * still frame. The clip and badges are decoration; the caption under them says what they show.
+ * The log-in and sign-up frame: the landing page's clip wall, softened, behind one centred card. The form is
+ * the only thing to read; under it, the platforms clips are posted to, in their own marks.
  */
-export function AuthShowcase({ eyebrow, title, children }: { eyebrow: string; title: string; children?: React.ReactNode }) {
-  const video = useRef<HTMLVideoElement>(null);
-  const reduced = usePrefersReducedMotion();
-
-  useEffect(() => {
-    const element = video.current;
-    if (!element) return;
-    if (reduced) element.pause();
-    // Browsers allow muted autoplay; if one refuses, the still frame stays.
-    else void element.play().catch(() => undefined);
-  }, [reduced]);
-
+export function AuthFrame({ children }: { children: React.ReactNode }) {
   return (
-    <div className="relative hidden overflow-hidden border-r border-border bg-background lg:col-span-5 lg:flex">
-      <HeroClipWall variant="panel" />
-      <div className="relative flex w-full flex-col justify-between gap-8 p-10">
-      <Link href="/" className="flex items-center gap-2.5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
-          <Clapperboard className="h-4 w-4" />
-        </div>
-        <span className="font-display text-base font-semibold">Clip Network</span>
-      </Link>
+    <div className="relative flex min-h-screen flex-col overflow-hidden bg-background text-foreground">
+      <HeroClipWall variant="backdrop" />
 
-      <div className="space-y-8">
-        <div className="max-w-sm space-y-4">
-          <Timecode code="REC" label={eyebrow} />
-          <PosterTitle as="h2" text={title} className="text-[44px] xl:text-[52px]" />
+      <header className="relative z-10 flex items-center justify-between px-5 py-5 sm:px-10">
+        <Link href="/" className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <Clapperboard className="h-4 w-4" />
+          </span>
+          <span className="font-display text-base font-semibold">Clip Network</span>
+        </Link>
+      </header>
+
+      <main className="relative z-10 flex flex-1 flex-col items-center justify-center px-4 pb-10">
+        <div className="w-full max-w-[420px] rounded-2xl border border-border bg-card/90 p-6 shadow-2xl shadow-black/30 backdrop-blur-xl sm:p-8">
           {children}
         </div>
 
-        <figure className="w-44 xl:w-52">
-          <div aria-hidden="true" className="relative aspect-[9/16] overflow-hidden rounded-2xl border border-border bg-black shadow-2xl ring-1 ring-primary/40 shadow-black/40">
-            <video
-              ref={video}
-              className="h-full w-full object-cover"
-              src="/media/styles/high-energy.mp4"
-              poster="/media/styles/high-energy.jpg"
-              muted
-              loop
-              playsInline
-              preload={reduced ? 'none' : 'metadata'}
-            />
-            <span className="absolute left-2 top-2 rounded-lg bg-background/85 px-2 py-1 text-center backdrop-blur">
-              <span className={cn('block font-display text-xl font-bold leading-none tabular-nums', scoreTone(SCORE))}>{SCORE}</span>
-              <span className="block text-[9px] font-mono text-muted-foreground">score</span>
-            </span>
-            <div className="absolute inset-x-0 bottom-0 space-y-1.5 bg-gradient-to-t from-background/90 to-transparent p-2 pt-8">
-              <div className="flex flex-wrap gap-1">
-                {GRADES.map((g) => (
-                  <span key={g.label} className="inline-flex items-center gap-1 rounded-md bg-background/85 px-1.5 py-0.5 text-[10px] font-medium backdrop-blur">
-                    <span className="text-muted-foreground">{g.label}</span>
-                    <span className={cn('font-mono font-semibold', scoreTone(g.score))}>{grade(g.score)}</span>
-                  </span>
-                ))}
-              </div>
-              <span className="inline-flex w-full items-center justify-center gap-1 rounded-md bg-primary py-1 text-[10px] font-semibold text-primary-foreground">
-                <Check className="h-3 w-3" /> Approve
-              </span>
-            </div>
-          </div>
-          <figcaption className="mt-2.5 text-[11px] leading-snug text-muted-foreground">
-            A clip from a NASA space station interview, scored {SCORE} out of 100 with its grades. NASA does not endorse Clip Network.
-          </figcaption>
-        </figure>
-      </div>
+        <div className="mt-8 flex flex-col items-center gap-3">
+          <p className="font-mono text-[11px] text-muted-foreground">Clips post to</p>
+          <ul className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+            {POSTS_TO.map((p) => (
+              <li key={p.brand} className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground/85">
+                <BrandLogo brand={p.brand} className={`h-3.5 w-3.5 ${p.color}`} />
+                {p.name}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </main>
 
-      <div className="text-[11px] text-muted-foreground">© {new Date().getFullYear()} Clip Network</div>
-      </div>
+      <footer className="relative z-10 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 px-4 pb-6 text-[11px] text-muted-foreground">
+        <span>© {new Date().getFullYear()} Clip Network</span>
+        <Link href="/terms" className="hover:text-foreground">Terms</Link>
+        <Link href="/privacy" className="hover:text-foreground">Privacy</Link>
+        <Link href="/pricing" className="hover:text-foreground">Pricing</Link>
+      </footer>
     </div>
   );
 }

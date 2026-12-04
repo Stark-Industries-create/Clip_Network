@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
-import { AuthShowcase } from '@/components/auth/AuthShowcase';
+import { AuthFrame } from '@/components/auth/AuthShowcase';
 import { PasswordInput } from '@/components/auth/PasswordInput';
 import { GoogleSignInButton } from '@/components/GoogleSignInButton';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -77,25 +77,20 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground grid lg:grid-cols-12">
-      {/* Left panel (desktop): a live clip with its score */}
-      <AuthShowcase eyebrow="Free plan included, no credit card required" title="Your clip desk in 60 seconds.">
-          <ul className="space-y-2 text-xs text-muted-foreground">
-            <li className="flex items-center gap-2"><Check className="h-3.5 w-3.5 text-primary" /> 10 clips a month free</li>
-            <li className="flex items-center gap-2"><Check className="h-3.5 w-3.5 text-primary" /> Synced captions &amp; sound effects</li>
-            <li className="flex items-center gap-2"><Check className="h-3.5 w-3.5 text-primary" /> Brand-safety checks and approval before anything posts</li>
-          </ul>
-      </AuthShowcase>
-
-      <div className="lg:col-span-7 flex items-center justify-center p-6 sm:p-10">
-        <div className="w-full max-w-sm space-y-5">
+    <AuthFrame>
+        <div className="space-y-5">
           <div className="space-y-1">
-            <PosterTitle text="Create your workspace" className="text-3xl sm:text-4xl" />
+            <PosterTitle text="Create your workspace" className="text-[34px] sm:text-[40px]" />
             <p className="text-xs text-muted-foreground">
               {plan
                 ? `You picked ${plan.charAt(0)}${plan.slice(1).toLowerCase()}. Checkout opens as soon as your workspace is created.`
                 : 'Start on Free and upgrade anytime as your clipping network grows.'}
             </p>
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 pt-2 text-[11px] text-muted-foreground">
+              <li className="inline-flex items-center gap-1"><Check className="h-3 w-3 text-primary" /> 10 clips a month free</li>
+              <li className="inline-flex items-center gap-1"><Check className="h-3 w-3 text-primary" /> No card needed</li>
+              <li className="inline-flex items-center gap-1"><Check className="h-3 w-3 text-primary" /> Nothing posts without your OK</li>
+            </ul>
           </div>
 
           {error && (
@@ -159,7 +154,6 @@ export default function RegisterPage() {
             </Link>
           </p>
         </div>
-      </div>
-    </div>
+    </AuthFrame>
   );
 }

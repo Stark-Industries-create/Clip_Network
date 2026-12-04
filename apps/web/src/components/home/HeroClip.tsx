@@ -192,7 +192,7 @@ function PostingCard({ reduced }: { reduced: boolean }) {
  * tablets, six on wide screens. A posting card floats over them on wide screens. Videos pause when the
  * hero scrolls away; with reduced motion nothing moves and the stills show.
  */
-export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'panel' | 'band' } = {}) {
+export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'panel' | 'band' | 'backdrop' } = {}) {
   const reduced = usePrefersReducedMotion();
   const wall = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(true);
@@ -212,7 +212,7 @@ export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'panel' 
   const columns = panel ? WALL_CLIPS.slice(0, 3) : WALL_CLIPS;
   const shown = panel ? ['', '', ''] : ['', '', '', 'hidden sm:block', 'hidden lg:block', 'hidden lg:block'];
   const grid = panel ? 'grid-cols-3' : 'grid-cols-3 sm:grid-cols-4 lg:grid-cols-6';
-  const strength = variant === 'hero' ? 'opacity-100 dark:opacity-45' : 'opacity-60 dark:opacity-30';
+  const strength = variant === 'hero' || variant === 'backdrop' ? 'opacity-100 dark:opacity-45' : 'opacity-60 dark:opacity-30';
 
   return (
     <div ref={wall} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -237,6 +237,8 @@ export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'panel' 
       )}
       {/* Sign-in panel: page colour behind the heading at the top and the footer at the bottom */}
       {panel && <div className="absolute inset-0 bg-[linear-gradient(to_bottom,hsl(var(--background)/0.92)_0%,hsl(var(--background)/0.55)_45%,hsl(var(--background)/0.35)_70%,hsl(var(--background)/0.9)_100%)]" />}
+      {/* Sign-in backdrop: the wall softened behind a centred card */}
+      {variant === 'backdrop' && <div className="absolute inset-0 bg-background/70 backdrop-blur-[6px] dark:bg-background/55" />}
       {/* Page band: text sits on the left, clips show through on the right */}
       {variant === 'band' && <div className="absolute inset-0 bg-[linear-gradient(to_right,hsl(var(--background))_0%,hsl(var(--background)/0.92)_40%,hsl(var(--background)/0.4)_100%),linear-gradient(to_bottom,transparent_70%,hsl(var(--background))_100%)]" />}
     </div>

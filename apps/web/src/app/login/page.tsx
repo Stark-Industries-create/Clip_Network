@@ -3,12 +3,11 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Clapperboard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
-import { AuthShowcase } from '@/components/auth/AuthShowcase';
+import { AuthFrame } from '@/components/auth/AuthShowcase';
 import { PasswordInput } from '@/components/auth/PasswordInput';
 import { GoogleSignInButton } from '@/components/GoogleSignInButton';
 import { TwoFactorStep, type SignedInPayload } from '@/components/auth/TwoFactorStep';
@@ -63,32 +62,11 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground grid lg:grid-cols-12">
-      {/* Left panel (desktop): a live clip with its score */}
-      <AuthShowcase
-        eyebrow="Turn streams into clips and post them to TikTok, Shorts, Reels and X"
-        title="Clip it. Check it. Post it."
-      >
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          Every workspace is private to your team, uses secure account connections, and asks for
-          your approval before anything posts.
-        </p>
-      </AuthShowcase>
-
-      {/* Right Focused Form */}
-      <div className="lg:col-span-7 flex items-center justify-center p-6 sm:p-10">
-        <div className="w-full max-w-sm space-y-6">
-          <div className="lg:hidden">
-            <Link href="/" className="inline-flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                <Clapperboard className="h-3.5 w-3.5" />
-              </div>
-              <span className="font-display text-sm font-semibold">Clip Network</span>
-            </Link>
-          </div>
+    <AuthFrame>
+        <div className="space-y-6">
 
           <div className="space-y-1.5">
-            <PosterTitle text="Log in to your workspace" className="text-3xl sm:text-4xl" />
+            <PosterTitle text="Log in to your workspace" className="text-[34px] sm:text-[40px]" />
             <p className="text-xs text-muted-foreground">
               Enter your account email and password to continue.
             </p>
@@ -159,7 +137,6 @@ export default function LoginPage() {
             </Link>
           </p>
         </div>
-      </div>
-    </div>
+    </AuthFrame>
   );
 }

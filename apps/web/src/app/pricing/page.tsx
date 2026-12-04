@@ -3,15 +3,22 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Check, ShieldCheck } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 import { checkoutHref, type PaidPlan } from '@/lib/upgrade';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type PlanDef } from '@/lib/saas-types';
-import { PosterTitle, Timecode } from '@/components/brand/Poster';
-import { HeroClipWall } from '@/components/home/HeroClip';
+import { ClosingBand, FaqList, PageHero, SectionHead } from '@/components/layout/PublicSections';
+
+const BILLING_FAQ = [
+  { q: 'What do I get on Free?', a: 'Every workspace starts on Free with 10 clips a month. You can upgrade any time from Billing.' },
+  { q: 'Who takes the payment?', a: 'Paddle, our reseller, takes the payment and handles sales tax and VAT for you.' },
+  { q: 'When does my new plan start?', a: 'As soon as Paddle confirms the payment. Until then your current plan stays as it is.' },
+  { q: 'Can I cancel?', a: 'Yes, any time from Billing in your workspace settings.' },
+  { q: 'Does anything post without my OK?', a: 'No. Approval before posting and brand rules are part of every plan, Free included.' },
+];
 
 export default function PricingPage() {
   const router = useRouter();
@@ -33,32 +40,35 @@ export default function PricingPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <PublicNavbar />
-      <section className="relative overflow-hidden border-b border-border">
-        <HeroClipWall variant="band" />
-        <div className="relative mx-auto max-w-[1280px] space-y-5 px-4 py-16 sm:px-6 lg:py-24">
-          <Timecode code="00:01" label="Plans" />
-          <PosterTitle text="Start free. Pay when you need more." className="max-w-3xl text-[48px] sm:text-[72px] lg:text-[84px]" />
-          <p className="max-w-xl text-base leading-relaxed text-muted-foreground">
-            Every workspace starts on Free with 10 clips a month. Upgrade any time for more clips,
-            creators and social accounts, and cancel whenever you like.
-          </p>
-        </div>
-      </section>
-      <main className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6 space-y-16">
+      <PageHero
+        code="00:01"
+        label="Plans"
+        title="Pick a plan."
+        extra={
+          <ul className="flex flex-wrap justify-center gap-x-5 gap-y-2 pt-1 text-xs text-muted-foreground">
+            {['Free for 10 clips a month', 'No card for Free', 'Cancel any time'].map((t) => (
+              <li key={t} className="inline-flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-primary" />{t}</li>
+            ))}
+          </ul>
+        }
+      >
+        Every workspace starts on Free. Upgrade when you need more clips, creators or social accounts.
+      </PageHero>
+      <main className="mx-auto max-w-[1280px] space-y-24 px-4 pb-24 sm:px-6">
 
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+        <div className="relative -mt-10 grid items-start gap-5 md:grid-cols-2 lg:grid-cols-4">
           {plans.map((p) => {
             const isCurrent = workspace?.planTier === p.id;
             return (
               <div
                 key={p.id}
-                className={`rounded-lg border p-6 flex flex-col justify-between space-y-6 ${
-                  p.highlighted ? 'border-primary bg-card' : 'border-border bg-card/60'
+                className={`flex flex-col justify-between space-y-6 rounded-2xl border p-6 shadow-xl shadow-black/10 ${
+                  p.highlighted ? 'border-primary bg-card ring-1 ring-primary lg:-translate-y-4' : 'border-border bg-card'
                 }`}
               >
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <span className="font-display text-lg font-semibold">{p.name}</span>
+                    <span className="font-poster text-3xl">{p.name}</span>
                     {isCurrent ? (
                       <Badge variant="secondary">Current plan</Badge>
                     ) : p.highlighted ? (
@@ -66,7 +76,7 @@ export default function PricingPage() {
                     ) : null}
                   </div>
                   <div className="tabular-nums">
-                    <span className="font-display text-4xl font-bold">${p.priceMonthlyUsd}</span>
+                    <span className="font-display text-5xl font-extrabold [font-stretch:80%]">${p.priceMonthlyUsd}</span>
                     <span className="text-xs text-muted-foreground"> / month</span>
                   </div>
                   <p className="text-xs text-muted-foreground">{p.tagline}</p>
@@ -120,11 +130,11 @@ export default function PricingPage() {
         </div>
 
         {/* Plan Comparison Table */}
-        <section className="space-y-4">
-          <PosterTitle as="h2" text="Compare plans" className="text-4xl" />
-          <div className="overflow-x-auto rounded-lg border border-border">
+        <section className="space-y-8">
+          <SectionHead code="00:02" label="Compare" title="Compare every plan." />
+          <div className="overflow-x-auto rounded-2xl border border-border bg-card">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-border bg-card text-muted-foreground">
+              <thead className="border-b border-border text-muted-foreground">
                 <tr>
                   <th className="p-3.5">What you get</th>
                   {plans.map((p) => (
@@ -151,24 +161,21 @@ export default function PricingPage() {
                 </tr>
                 <tr>
                   <td className="p-3.5 font-medium">Approval before posting &amp; brand rules</td>
-                  {plans.map((p) => <td key={p.id} className="p-3.5">Included</td>)}
+                  {plans.map((p) => <td key={p.id} className="p-3.5"><Check className="h-4 w-4 text-primary" aria-label="Included" /></td>)}
                 </tr>
               </tbody>
             </table>
           </div>
         </section>
 
-        <div className="rounded-lg border border-border bg-card p-5 flex flex-wrap items-start gap-3 text-xs text-muted-foreground">
-          <ShieldCheck className="h-4 w-4 text-primary shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <div className="font-medium text-foreground">How billing works</div>
-            <p>
-              Monthly billing through Paddle, our reseller, which also handles sales tax and VAT. Your plan changes only after Paddle
-              confirms the payment, and you can cancel any time from Billing.
-            </p>
-          </div>
-        </div>
+        <section className="space-y-8">
+          <SectionHead code="00:03" label="Questions" title="Billing questions." />
+          <FaqList items={BILLING_FAQ} />
+        </section>
       </main>
+      <ClosingBand title={<>Start on <span className="italic">Free.</span></>} secondary={{ href: '/product', label: 'See how it works' }}>
+        10 clips a month, no card needed. Upgrade from Billing when you need more.
+      </ClosingBand>
       <PublicFooter />
     </div>
   );

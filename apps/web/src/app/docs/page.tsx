@@ -4,15 +4,18 @@ import React from 'react';
 import Link from 'next/link';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 import { API_BASE } from '@/lib/saas-types';
-import { PosterTitle } from '@/components/brand/Poster';
+import { ClosingBand, PageHero } from '@/components/layout/PublicSections';
 
 export default function DocsPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <PublicNavbar />
+      <PageHero code="00:01" label="Help" title="Help guide.">
+        How to add creators, set brand rules, approve clips and post them, step by step.
+      </PageHero>
       <main className="mx-auto max-w-[1100px] px-4 py-16 sm:px-6 grid gap-12 lg:grid-cols-12">
-        <aside className="lg:col-span-3 space-y-2 text-xs">
-          <div className="uppercase text-muted-foreground mb-3">Documentation</div>
+        <aside className="lg:col-span-3 space-y-1 text-sm lg:sticky lg:top-24 lg:self-start">
+          <div className="mb-3 font-mono text-xs text-muted-foreground">On this page</div>
           {[
             ['#getting-started', 'Getting started'],
             ['#brand-rules', 'Brand rules'],
@@ -30,7 +33,7 @@ export default function DocsPage() {
 
         <article className="lg:col-span-9 space-y-12 text-sm leading-relaxed">
           <section id="getting-started" className="space-y-3">
-            <PosterTitle text="Help guide" className="text-[40px] sm:text-5xl" />
+            <h2 className="font-poster text-3xl">Getting started</h2>
             <p className="text-muted-foreground">
               Clip Network turns Twitch, YouTube and Kick streams into short vertical clips with
               captions and sound effects, then posts the ones you approve to YouTube Shorts, TikTok,
@@ -60,7 +63,7 @@ export default function DocsPage() {
           </section>
 
           <section id="brand-rules" className="space-y-3 border-t border-border pt-8">
-            <h2 className="font-display text-xl font-semibold">Brand rules</h2>
+            <h2 className="font-poster text-3xl">Brand rules</h2>
             <p className="text-muted-foreground">
               Every clip is checked against the rules you set for its creator or campaign and given a
               score out of 100. A clip fails if it doesn&apos;t mention any of your required topics, uses
@@ -71,7 +74,7 @@ export default function DocsPage() {
           </section>
 
           <section id="approval" className="space-y-3 border-t border-border pt-8">
-            <h2 className="font-display text-xl font-semibold">Approval and Autopilot</h2>
+            <h2 className="font-poster text-3xl">Approval and Autopilot</h2>
             <p className="text-muted-foreground">
               With Autopilot off, clips that pass your brand rules wait in the{' '}
               <span className="text-foreground">Approval queue</span> until an Owner, Admin or Member of
@@ -82,7 +85,7 @@ export default function DocsPage() {
           </section>
 
           <section id="posting-rules" className="space-y-3 border-t border-border pt-8">
-            <h2 className="font-display text-xl font-semibold">Posting rules and clip history</h2>
+            <h2 className="font-poster text-3xl">Posting rules and clip history</h2>
             <p className="text-muted-foreground">
               Posting rules decide which connected accounts each creator&apos;s clips are sent to; set them
               on the Social accounts page or a creator&apos;s page. The history view on the{' '}
@@ -93,7 +96,7 @@ export default function DocsPage() {
           </section>
 
           <section id="billing" className="space-y-3 border-t border-border pt-8">
-            <h2 className="font-display text-xl font-semibold">Plans and limits</h2>
+            <h2 className="font-poster text-3xl">Plans and limits</h2>
             <p className="text-muted-foreground">
               Each plan includes a number of recording hours checked for clips each month and a longest
               recording it accepts. When you reach the limit, new recordings are not checked until your next billing
@@ -121,7 +124,7 @@ export default function DocsPage() {
             <div className="text-xs font-mono text-muted-foreground">
               Optional
             </div>
-            <h2 className="font-display text-xl font-semibold">Connect other apps</h2>
+            <h2 className="font-poster text-3xl">Connect other apps</h2>
             <p className="text-muted-foreground">
               You don&apos;t need this section to use Clip Network. It is for teams who want another app
               or tool to add clips to their workspace. Create a key on{' '}
@@ -164,6 +167,9 @@ export default function DocsPage() {
           </section>
         </article>
       </main>
+      <ClosingBand title={<>Ready to <span className="italic">clip?</span></>} secondary={{ href: '/pricing', label: 'See plans' }}>
+        Free for 10 clips a month, no card needed.
+      </ClosingBand>
       <PublicFooter />
     </div>
   );

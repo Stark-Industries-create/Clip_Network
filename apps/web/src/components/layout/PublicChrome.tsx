@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { ArrowRight, Clapperboard, Menu, Moon, Sun, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
 
 const NAV_LINKS = [
   { href: '/product', label: 'Product' },
@@ -129,11 +130,19 @@ export function PublicNavbar() {
   );
 }
 
+const FOOTER_PLATFORMS: [Brand, string, string][] = [
+  ['tiktok', 'TikTok', 'text-foreground'],
+  ['youtube', 'YouTube Shorts', 'text-[#FF0000]'],
+  ['instagram', 'Instagram Reels', ''],
+  ['facebook', 'Facebook Reels', 'text-[#0866FF]'],
+  ['x', 'X', 'text-foreground'],
+];
+
 export function PublicFooter() {
   return (
     <footer className="border-t border-border bg-background">
       <div className="mx-auto max-w-[1280px] px-4 py-14 sm:px-6">
-        <div className="grid gap-10 md:grid-cols-5">
+        <div className="grid gap-10 sm:grid-cols-2 md:grid-cols-6">
           <div className="md:col-span-2 space-y-3">
             <Link href="/" className="flex items-center gap-2.5">
               <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
@@ -165,6 +174,17 @@ export function PublicFooter() {
           </div>
 
           <div className="space-y-2.5 text-xs">
+            <div className="font-medium text-foreground">Posts to</div>
+            <ul className="space-y-2 text-muted-foreground">
+              {FOOTER_PLATFORMS.map(([brand, name, color]) => (
+                <li key={brand} className="inline-flex w-full items-center gap-2">
+                  <BrandLogo brand={brand} className={`h-3.5 w-3.5 ${color}`} />{name}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="space-y-2.5 text-xs">
             <div className="font-medium text-foreground">Account</div>
             <ul className="space-y-2 text-muted-foreground">
               <li><Link href="/login" className="hover:text-foreground">Log in</Link></li>
@@ -174,7 +194,11 @@ export function PublicFooter() {
           </div>
         </div>
 
-        <div className="mt-12 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-t border-border pt-6 text-[11px] text-muted-foreground">
+        <div aria-hidden="true" className="mt-14 select-none font-poster text-[clamp(3rem,13.5vw,12rem)] leading-[0.8] text-foreground/[0.06]">
+          Clip <span className="text-primary/[0.14]">Network</span>
+        </div>
+
+        <div className="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-t border-border pt-6 text-[11px] text-muted-foreground">
           <span>© {new Date().getFullYear()} Clip Network. All rights reserved.</span>
           <div className="flex items-center gap-4">
             <Link href="/privacy" className="hover:text-foreground">Privacy</Link>

@@ -1,12 +1,12 @@
 'use client';
 
-import React from 'react';
-import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import React, { useEffect, useRef } from 'react';
+import { Check, X } from 'lucide-react';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
+import { ClosingBand, PageHero, SectionHead } from '@/components/layout/PublicSections';
 import { PosterTitle, Timecode } from '@/components/brand/Poster';
-import { HeroClipWall } from '@/components/home/HeroClip';
+import { usePrefersReducedMotion } from '@/components/home/HeroClip';
+import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
 
 const PIPELINE_STAGES = [
   {
@@ -67,52 +67,131 @@ const PIPELINE_STAGES = [
   },
 ];
 
+/** A posted clip in a phone frame, muted and looping; with reduced motion it shows the still. */
+function FeatureClip({ src, children }: { src: string; children?: React.ReactNode }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const reduced = usePrefersReducedMotion();
+  useEffect(() => {
+    const element = video.current;
+    if (!element) return;
+    if (reduced) element.pause();
+    else void element.play().catch(() => undefined);
+  }, [reduced]);
+  return (
+    <div className="mx-auto w-full max-w-[280px] space-y-3">
+      <div className="aspect-[9/16] overflow-hidden rounded-2xl border border-border bg-black shadow-2xl shadow-black/30">
+        <video ref={video} className="h-full w-full object-cover" src={`${src}.mp4`} poster={`${src}.jpg`} muted loop playsInline preload="metadata" aria-hidden="true" tabIndex={-1} />
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const ROUTES: { brand: Brand; name: string; color: string }[] = [
+  { brand: 'tiktok', name: 'TikTok', color: 'text-foreground' },
+  { brand: 'youtube', name: 'YouTube Shorts', color: 'text-[#FF0000]' },
+  { brand: 'instagram', name: 'Instagram Reels', color: '' },
+  { brand: 'facebook', name: 'Facebook Reels', color: 'text-[#0866FF]' },
+  { brand: 'x', name: 'X', color: 'text-foreground' },
+];
+
+const chip = 'inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs font-medium';
+
+/** The four steps worth seeing, each beside a clip from the Double Coverage account. */
+const FEATURES: { code: string; label: string; title: string; body: string; src: string; overlay: React.ReactNode }[] = [
+  {
+    code: '00:02', label: 'Captions', title: 'Captions on every word.',
+    body: 'Captions pop up in time with each spoken word, in one of 10 editing styles. Sound effects land on the cuts so viewers keep watching.',
+    src: '/media/posted/double-coverage-1',
+    overlay: (
+      <div className="flex flex-wrap justify-center gap-1.5">
+        <span className={chip}>Word-pop captions</span>
+        <span className={chip}>Sound on cuts</span>
+      </div>
+    ),
+  },
+  {
+    code: '00:03', label: 'Brand rules', title: 'Checked against your rules.',
+    body: 'Every clip is scored out of 100 against your campaign rules: topics it must mention, words it must avoid, no clickbait captions and no added logos. A clip that breaks a rule cannot post.',
+    src: '/media/posted/double-coverage-3',
+    overlay: (
+      <div className="grid gap-1.5">
+        {['Mentions the show', 'No banned words', 'No added logos'].map((t) => (
+          <span key={t} className={`${chip} w-full`}><Check className="h-3.5 w-3.5 text-primary" />{t}</span>
+        ))}
+      </div>
+    ),
+  },
+  {
+    code: '00:04', label: 'Approval', title: 'Nothing posts without a yes.',
+    body: 'Clips wait in your approval queue until someone on your team checks the captions and the brand check, then approves or rejects them.',
+    src: '/media/posted/double-coverage-2',
+    overlay: (
+      <div className="grid grid-cols-2 gap-2">
+        <span className="inline-flex items-center justify-center gap-1 rounded-md border border-border bg-card py-2 text-xs font-semibold"><X className="h-3.5 w-3.5" /> Reject</span>
+        <span className="inline-flex items-center justify-center gap-1 rounded-md bg-[hsl(75_95%_52%)] py-2 text-xs font-semibold text-black"><Check className="h-3.5 w-3.5" /> Approve</span>
+      </div>
+    ),
+  },
+  {
+    code: '00:05', label: 'Posting', title: 'Posted everywhere, once.',
+    body: "Choose which accounts each creator's approved clips go to. Every post is tracked, so the same clip never goes up twice, and you can see where and when it went live.",
+    src: '/media/posted/double-coverage-4',
+    overlay: (
+      <div className="grid gap-1.5">
+        {ROUTES.map((r) => (
+          <span key={r.brand} className={`${chip} w-full`}><BrandLogo brand={r.brand} className={`h-3.5 w-3.5 ${r.color}`} />{r.name}</span>
+        ))}
+      </div>
+    ),
+  },
+];
+
+/** The other steps, shown as a numbered list under the features. */
+const OTHER_STEPS = ['01', '02', '03', '08'];
+
 export default function ProductPage() {
+  const steps = PIPELINE_STAGES.filter((s) => OTHER_STEPS.includes(s.step));
   return (
     <div className="min-h-screen bg-background text-foreground">
       <PublicNavbar />
-      <section className="relative overflow-hidden border-b border-border">
-        <HeroClipWall variant="band" />
-        <div className="relative mx-auto max-w-[1100px] space-y-5 px-4 py-16 sm:px-6 lg:py-24">
-          <Timecode code="00:01" label="How it works" />
-          <PosterTitle text="From long video to posted clip." className="max-w-3xl text-[48px] sm:text-[72px] lg:text-[84px]" />
-          <p className="max-w-xl text-base leading-relaxed text-muted-foreground">
-            From picking the moment to posting it, every step happens in your own private workspace,
-            and your team can see what happened to each clip.
-          </p>
-        </div>
-      </section>
-      <main className="mx-auto max-w-[1100px] px-4 py-16 sm:px-6 space-y-14">
+      <PageHero code="00:01" label="How it works" title="From long video to posted clip.">
+        Every step happens in your own private workspace, and your team can see what happened to each clip.
+      </PageHero>
 
-        <div className="divide-y divide-border border-y border-border">
-          {PIPELINE_STAGES.map((stage) => (
-            <div key={stage.step} className="grid gap-4 py-7 md:grid-cols-12">
-              <div className="md:col-span-4 space-y-1">
-                <div className="font-mono text-xs text-primary">STEP {stage.step}</div>
-                <h2 className="font-poster text-3xl">{stage.name}</h2>
+      <main>
+        {FEATURES.map((f, i) => (
+          <section key={f.code} className="border-b border-border">
+            <div className="mx-auto grid max-w-[1100px] items-center gap-12 px-4 py-20 sm:px-6 md:grid-cols-2 lg:py-24">
+              <div className={`space-y-4 ${i % 2 ? 'md:order-2' : ''}`}>
+                <Timecode code={f.code} label={f.label} />
+                <PosterTitle as="h2" text={f.title} className="text-4xl text-balance sm:text-5xl lg:text-6xl" />
+                <p className="max-w-md text-base leading-relaxed text-muted-foreground">{f.body}</p>
               </div>
-              <div className="md:col-span-8 space-y-2">
-                <div className="text-xs text-muted-foreground">{stage.tech}</div>
-                <p className="text-sm leading-relaxed text-muted-foreground">{stage.detail}</p>
-              </div>
+              <FeatureClip src={f.src}>{f.overlay}</FeatureClip>
             </div>
-          ))}
-        </div>
+          </section>
+        ))}
 
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-card p-6">
-          <div>
-            <h3 className="font-display text-lg font-semibold">Ready to make your first clip?</h3>
-            <p className="text-xs text-muted-foreground mt-1">
-              Create a free workspace and make your first clip in a few minutes.
-            </p>
+        <section className="border-b border-border bg-card/30">
+          <div className="mx-auto max-w-[1100px] space-y-12 px-4 py-20 sm:px-6">
+            <SectionHead code="00:06" label="Around it" title="The rest of the run." />
+            <ol className="grid gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-2">
+              {steps.map((stage) => (
+                <li key={stage.step} className="space-y-2 bg-background p-6">
+                  <div className="font-mono text-xs text-primary">STEP {stage.step}</div>
+                  <h3 className="font-display text-xl font-semibold">{stage.name}</h3>
+                  <p className="text-sm leading-relaxed text-muted-foreground">{stage.detail}</p>
+                </li>
+              ))}
+            </ol>
           </div>
-          <Button asChild>
-            <Link href="/register">
-              Create Free Workspace <ArrowRight className="ml-2 h-4 w-4" />
-            </Link>
-          </Button>
-        </div>
+        </section>
       </main>
+
+      <ClosingBand title={<>Make your first clip <span className="italic">today.</span></>} secondary={{ href: '/pricing', label: 'See plans' }}>
+        Create a free workspace and make your first clip in a few minutes.
+      </ClosingBand>
       <PublicFooter />
     </div>
   );
