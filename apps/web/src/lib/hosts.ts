@@ -18,6 +18,10 @@ export const LANDING_PATHS = [
   '/clipping-campaigns',
   '/auto-post-clips',
   '/ai-clipping-tool',
+  '/free-clipping-tool',
+  '/auto-clipper',
+  '/opus-clip-alternative',
+  '/vizard-alternative',
 ] as const;
 
 /** Pages that belong to the public site, plus everything under /guides/. Every other page belongs to the app. */

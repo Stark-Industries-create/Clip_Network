@@ -140,7 +140,9 @@ const FOOTER_PLATFORMS: [Brand, string, string][] = [
 
 /** Links to the search landing pages (lib/seo-content.ts), so every one is reachable from every public page. */
 const FOOTER_USE_CASES: [string, string][] = [
-  ['/ai-clipping-tool', 'Free AI clipping tool'],
+  ['/ai-clipping-tool', 'AI clipping tool'],
+  ['/free-clipping-tool', 'Free clipping tool'],
+  ['/auto-clipper', 'Auto clipper'],
   ['/twitch-clip-maker', 'Twitch clip maker'],
   ['/kick-clips-to-tiktok', 'Kick clips to TikTok'],
   ['/youtube-live-clips', 'YouTube live to Shorts'],
@@ -149,11 +151,17 @@ const FOOTER_USE_CASES: [string, string][] = [
   ['/clipping-campaigns', 'Clipping campaigns'],
 ];
 
+/** Comparison pages for people searching for other clipping tools by name. */
+const FOOTER_COMPARE: [string, string][] = [
+  ['/opus-clip-alternative', 'Opus Clip alternative'],
+  ['/vizard-alternative', 'Vizard alternative'],
+];
+
 export function PublicFooter() {
   return (
     <footer className="border-t border-border bg-background">
       <div className="mx-auto max-w-[1280px] px-4 py-14 sm:px-6">
-        <div className="grid gap-10 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-7">
+        <div className="grid gap-10 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-8">
           <div className="md:col-span-3 lg:col-span-2 space-y-3">
             <Link href={hrefFor('/')} className="flex items-center gap-2.5">
               <BrandMark size={28} />
@@ -189,6 +197,15 @@ export function PublicFooter() {
               <li><Link href={hrefFor('/guides')} className="hover:text-foreground">Guides</Link></li>
               <li><Link href={hrefFor('/docs#api-reference')} className="hover:text-foreground">Connect other apps</Link></li>
               <li><Link href={hrefFor('/support')} className="hover:text-foreground">Support</Link></li>
+            </ul>
+          </div>
+
+          <div className="space-y-2.5 text-xs">
+            <div className="font-medium text-foreground">Compare</div>
+            <ul className="space-y-2 text-muted-foreground">
+              {FOOTER_COMPARE.map(([path, name]) => (
+                <li key={path}><Link href={hrefFor(path)} className="hover:text-foreground">{name}</Link></li>
+              ))}
             </ul>
           </div>
 

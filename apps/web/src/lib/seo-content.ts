@@ -294,10 +294,10 @@ export const LANDING_PAGES: LandingPage[] = [
   },
   {
     path: '/ai-clipping-tool',
-    title: 'Free AI clipping tool for streams, with no watermark',
-    description: `An AI clipping tool that finds the best moments in Twitch, YouTube and Kick streams, captions them and posts them. Free for ${FREE.monthlyClipLimit} clips a month, no watermark on any plan.`,
+    title: 'AI clipping tool and AI clipper for live streams',
+    description: `An AI clipping tool and AI clipper for Twitch, YouTube and Kick: AI picks the best moments in each stream, captions them and posts them. Free for ${FREE.monthlyClipLimit} clips a month.`,
     label: 'AI clipping',
-    h1: 'Free AI clipping tool for streams',
+    h1: 'AI clipping tool for streams',
     answer: `Clip Network is an AI clipping tool for live streams and long videos. AI reads the transcript of each new recording on the Twitch, YouTube and Kick channels you add, picks the moments most likely to work as short clips, and cuts them to vertical video with word-by-word captions and sound effects. Clips carry no watermark on any plan. The Free plan includes ${FREE.monthlyClipLimit} clips a month, and the clips you approve post to ${POSTS_TO}.`,
     steps: [SHARED_STEPS.add, SHARED_STEPS.pick, SHARED_STEPS.make, SHARED_STEPS.approve],
     blocks: [
@@ -338,7 +338,164 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'Can it clip automatically?', a: 'Yes. Every new recording on the channels you add is clipped, and Autopilot can approve and post the clips that pass your brand rules. Clips flagged by a check always wait for a person.' },
       { q: 'Which streams does it work with?', a: 'Twitch, YouTube and Kick recordings, plus any single replay link you paste. It clips recordings, not the live feed.' },
     ],
-    related: ['/twitch-clip-maker', '/auto-post-clips', '/kick-clips-to-tiktok', '/guides/what-is-stream-clipping'],
+    related: ['/free-clipping-tool', '/auto-clipper', '/twitch-clip-maker', '/opus-clip-alternative'],
+    updated: UPDATED,
+  },
+  {
+    path: '/free-clipping-tool',
+    title: 'Free clipping tool with AI and no watermark',
+    description: `A free AI clipping tool for streams: ${FREE.monthlyClipLimit} clips a month with captions, sound effects and posting, and no watermark on any plan. No card needed.`,
+    label: 'Free',
+    h1: 'Free clipping tool, no watermark',
+    answer: `Clip Network has a free plan: ${FREE.monthlyClipLimit} AI-picked clips a month from Twitch, YouTube and Kick streams, with word-by-word captions, sound effects, brand checks and posting to ${POSTS_TO}. No plan adds a watermark or logo to your clips, the free one included, and no card is needed to start.`,
+    steps: [SHARED_STEPS.add, SHARED_STEPS.pick, SHARED_STEPS.make, SHARED_STEPS.approve],
+    blocks: [
+      {
+        heading: 'What the free plan includes',
+        paragraphs: ['Free is the same product as the paid plans, with smaller limits:'],
+        bullets: [
+          `${FREE.monthlyClipLimit} clips a month`,
+          `${FREE.monthlyAnalysisHours} hours of recordings checked a month, up to ${FREE.maxRecordingHours} hours per recording`,
+          `${FREE.maxCreators} creators and ${FREE.maxSocialAccounts} social accounts`,
+          'AI moment picking, word-by-word captions in 10 editing styles, sound effects',
+          'Vertical 9:16, square 1:1, portrait 4:5 and landscape 16:9',
+          'Brand rule checks, the approval queue and posting',
+          'No watermark and no logo on any clip',
+        ],
+      },
+      {
+        heading: 'No watermark, on any plan',
+        paragraphs: [
+          'Many free clipping tools stamp their logo on every clip until you pay. Clip Network never adds a logo or watermark to a clip, on Free or any paid plan, so free clips are ready to post as they are.',
+        ],
+      },
+      {
+        heading: 'When free is not enough',
+        paragraphs: [
+          `The cheapest paid plan is Starter at $${STARTER.priceMonthlyUsd} a month for ${STARTER.monthlyClipLimit} clips and ${STARTER.maxCreators} creators. ${PLAN_LINE} You can cancel any time.`,
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'Is there a free AI clipping tool with no watermark?', a: `Yes. Clip Network’s Free plan includes ${FREE.monthlyClipLimit} AI-picked clips a month, and no plan adds a watermark.` },
+      { q: 'Do I need a card for the free plan?', a: 'No. Create a workspace and start clipping; you only add payment details if you upgrade.' },
+      { q: 'What is the cheapest paid plan?', a: `Starter, at $${STARTER.priceMonthlyUsd} a month for ${STARTER.monthlyClipLimit} clips and ${STARTER.maxCreators} creators.` },
+      { q: 'Can free clips be posted automatically?', a: `Yes. Connect up to ${FREE.maxSocialAccounts} social accounts on Free; approved clips post at once or on a schedule.` },
+    ],
+    related: ['/ai-clipping-tool', '/auto-clipper', '/pricing', '/opus-clip-alternative'],
+    updated: UPDATED,
+  },
+  {
+    path: '/auto-clipper',
+    title: 'Auto clipper: automatically clip every stream',
+    description: 'An auto clipper for Twitch, YouTube and Kick: turn on auto-clip and every new stream recording is clipped, captioned, checked and queued, or posted, without uploading anything.',
+    label: 'Auto clip',
+    h1: 'Auto clipper for every stream',
+    answer: `Clip Network is an auto clipper: switch on “Auto-clip my next stream” for a channel and every new Twitch, YouTube or Kick recording is clipped automatically. AI picks the moments, each clip is captioned and checked against your brand rules, and clips wait for approval or, with Autopilot on, post themselves to ${POSTS_TO}.`,
+    steps: [
+      { name: 'Add the channel', text: 'Add the creator’s Twitch, YouTube or Kick channel with its framing, caption style and brand rules.' },
+      { name: 'Turn on auto-clip', text: 'Switch on “Auto-clip my next stream”. From then on each new recording on the channel is clipped without anyone starting it.' },
+      SHARED_STEPS.make,
+      { name: 'Approve or let Autopilot post', text: 'Approve clips in the queue, or turn on Autopilot to approve the ones that pass every check, at once or after a wait you choose.' },
+    ],
+    blocks: [
+      {
+        heading: 'Nothing to upload',
+        paragraphs: [
+          'Auto clipping works from the channel, not from files. Clip Network notices each new recording once it is on the channel, picks the moments, and makes the clips. Recordings from before you switched auto-clip on are listed but not clipped unless you ask.',
+        ],
+      },
+      {
+        heading: 'Automatic, but never careless',
+        paragraphs: [
+          'Every automatic clip is scored out of 100 against the creator’s brand rules. Clips that break a rule are held back with the reason shown, and flagged clips always wait for a person, even with Autopilot on. A clip is never posted twice to the same account.',
+        ],
+      },
+      {
+        heading: 'Fits a plan’s limits',
+        paragraphs: [`Auto clipping counts towards your plan’s monthly clips and recording hours. ${PLAN_LINE}`],
+      },
+    ],
+    faqs: [
+      { q: 'What is an auto clipper?', a: 'A tool that makes short clips from long videos or streams without you choosing each moment. Clip Network does it for every new recording on the channels you watch.' },
+      { q: 'Does it clip streams while they are live?', a: 'No. It clips each recording once it is on the channel, so it can choose from the whole stream.' },
+      { q: 'Can auto clips post on their own?', a: 'Yes, with Autopilot on. Clips that pass every brand check are approved and posted; flagged clips always wait for a person.' },
+    ],
+    related: ['/ai-clipping-tool', '/auto-post-clips', '/twitch-clip-maker', '/free-clipping-tool'],
+    updated: UPDATED,
+  },
+  {
+    path: '/opus-clip-alternative',
+    title: 'Opus Clip alternative for streamers and clipping teams',
+    description: 'Looking for an Opus Clip alternative? Clip Network clips Twitch, YouTube and Kick streams automatically, checks brand rules, runs a team approval queue and posts to TikTok, Shorts and Reels.',
+    label: 'Compare',
+    h1: 'An Opus Clip alternative for streams',
+    answer: `If you are comparing Opus Clip alternatives, Clip Network is built for clipping streams at volume: it watches Twitch, YouTube and Kick channels and clips every new recording automatically, scores each clip against brand rules before it can post, gives a team one approval queue with roles, and posts approved clips to ${POSTS_TO}. Free includes ${FREE.monthlyClipLimit} clips a month with no watermark.`,
+    steps: [SHARED_STEPS.add, SHARED_STEPS.pick, SHARED_STEPS.make, SHARED_STEPS.approve],
+    blocks: [
+      {
+        heading: 'When Clip Network is the better fit',
+        paragraphs: ['Choose Clip Network if most of these describe you:'],
+        bullets: [
+          'You clip live streams (Twitch, Kick, YouTube Live) every day, not the odd upload',
+          'You clip many creators and post to many accounts',
+          'Clients or campaigns give you rules each clip must follow',
+          'More than one person edits or approves clips',
+          'You want clips posted, on a schedule, without downloading and re-uploading',
+        ],
+      },
+      {
+        heading: 'What you get',
+        paragraphs: [
+          'Channel watching that clips each new recording, AI moment picking from the transcript, word-by-word captions in 10 editing styles, sound effects, four formats, brand checks scored out of 100, an approval queue with owner, admin, member and viewer roles, posting rules per creator and account, Autopilot for clips that pass every check, and an API for agencies with their own tools.',
+        ],
+      },
+      {
+        heading: 'Try it side by side',
+        paragraphs: [
+          `The fairest test is your own stream. Clip one recording in both tools and compare the moments, captions and how long it took to get them posted. Clip Network’s Free plan covers ${FREE.monthlyClipLimit} clips a month with no watermark. Opus Clip is a trademark of its owner; Clip Network is not affiliated with it.`,
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'What is a good Opus Clip alternative for Twitch streamers?', a: 'Clip Network: it watches Twitch, YouTube and Kick channels, clips every new stream recording automatically, and posts approved clips to TikTok, Shorts and Reels.' },
+      { q: 'Is there a free Opus Clip alternative with no watermark?', a: `Clip Network’s Free plan includes ${FREE.monthlyClipLimit} AI-picked clips a month and adds no watermark on any plan.` },
+      { q: 'Which is better for clipping agencies?', a: 'Clip Network is built for agencies: many creators and accounts in one workspace, brand rules per client checked on every clip, and a team approval queue.' },
+    ],
+    related: ['/vizard-alternative', '/clipping-agency-software', '/free-clipping-tool', '/ai-clipping-tool'],
+    updated: UPDATED,
+  },
+  {
+    path: '/vizard-alternative',
+    title: 'Vizard alternative for clipping live streams',
+    description: 'Looking for a Vizard alternative? Clip Network turns Twitch, YouTube and Kick streams into captioned clips automatically, checks brand rules and posts approved clips to TikTok, Shorts and Reels.',
+    label: 'Compare',
+    h1: 'A Vizard alternative for streams',
+    answer: `If you are looking for a Vizard alternative for stream content, Clip Network clips Twitch, YouTube and Kick recordings automatically as they appear on the channel, picks moments with AI, adds word-by-word captions and sound effects, checks every clip against your brand rules and posts the clips you approve to ${POSTS_TO}. Free includes ${FREE.monthlyClipLimit} clips a month with no watermark.`,
+    steps: [SHARED_STEPS.add, SHARED_STEPS.pick, SHARED_STEPS.make, SHARED_STEPS.approve],
+    blocks: [
+      {
+        heading: 'Made for streams and teams',
+        paragraphs: ['Clip Network suits you if you:'],
+        bullets: [
+          'Clip streamers on Twitch, Kick or YouTube Live as they go live, week after week',
+          'Need every clip checked against a creator’s or campaign’s rules before it posts',
+          'Work as a team, with editors and reviewers in one approval queue',
+          'Post to TikTok, Shorts, Reels, Facebook Reels and X from one place',
+        ],
+      },
+      {
+        heading: 'Compare on your own content',
+        paragraphs: [
+          `Run the same recording through both and judge the moments, captions and time to posting. Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month with no watermark. Vizard is a trademark of its owner; Clip Network is not affiliated with it.`,
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'What is a Vizard alternative for Twitch and Kick?', a: 'Clip Network watches Twitch, YouTube and Kick channels, clips each new recording automatically and posts approved clips to short-video platforms.' },
+      { q: 'Is there a free alternative with no watermark?', a: `Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month and adds no watermark on any plan.` },
+    ],
+    related: ['/opus-clip-alternative', '/auto-clipper', '/free-clipping-tool', '/clipping-agency-software'],
     updated: UPDATED,
   },
 ];
@@ -547,6 +704,57 @@ export const GUIDES: Guide[] = [
       { q: 'Can Kick clips be posted to TikTok automatically?', a: 'Yes with Clip Network: approved clips post to your connected TikTok account at once or on a schedule, and Autopilot can approve clips that pass your brand rules.' },
     ],
     related: ['/kick-clips-to-tiktok', '/auto-post-clips', '/twitch-clip-maker', '/guides/what-is-stream-clipping'],
+  },
+  {
+    slug: 'how-to-make-money-clipping',
+    title: 'How to make money clipping: campaigns, rules and tools',
+    description: 'How clippers earn money: where clipping campaigns come from, how view-based payouts usually work, the rules that get clips rejected, and the tools that let one person clip more.',
+    h1: 'How to make money clipping',
+    answer: 'Clippers make money by posting short clips of a creator’s or brand’s content under a clipping campaign that pays for results, usually per thousand verified views, or by working for a creator or agency for a fee. To earn steadily: join campaigns with clear rules, follow those rules on every clip, post consistently on TikTok, YouTube Shorts and Instagram Reels, and use tools that cut the time each clip takes.',
+    published: UPDATED,
+    updated: UPDATED,
+    blocks: [
+      {
+        heading: 'Where clipping work comes from',
+        paragraphs: ['Most paid clipping comes from three places:'],
+        bullets: [
+          'Clipping campaigns run by creators, podcasts or brands, often listed on marketplaces and creator platforms, that pay by verified views',
+          'Creators and streamers who hire a regular clipper for a monthly fee or a price per clip',
+          'Clipping agencies that hire clippers to work on their clients’ channels',
+        ],
+      },
+      {
+        heading: 'How payouts usually work',
+        paragraphs: [
+          'View-based campaigns set a rate per thousand views and count only views on clips that follow their rules, usually over a fixed period and from accounts you have registered with the campaign. Rates, minimums and payout schedules differ between campaigns, so read them before you start and keep a record of every clip you post.',
+        ],
+      },
+      {
+        heading: 'Why clips get rejected',
+        paragraphs: ['Campaigns refuse to pay for clips that break their rules. The common ones:'],
+        bullets: [
+          'Missing the required mention: the game, product, show or sponsor',
+          'Banned words or subjects',
+          'Clickbait titles that misdescribe the moment',
+          'Added logos or watermarks where the campaign forbids them',
+          'Missing sponsorship disclosure',
+          'Clipping content the campaign does not cover',
+        ],
+      },
+      {
+        heading: 'Clip more in less time',
+        paragraphs: [
+          `Earnings scale with the number of good clips you post. Clip Network finds the strongest moments in Twitch, YouTube and Kick streams with AI, captions them, checks each one against the campaign’s rules (required topics, banned words, clickbait, logos) before it can post, and posts approved clips to ${POSTS_TO}. Free includes ${FREE.monthlyClipLimit} clips a month with no watermark.`,
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'How do clippers get paid?', a: 'Usually per thousand verified views through a clipping campaign, or a fee from a creator or agency they clip for.' },
+      { q: 'Where do I find clipping campaigns?', a: 'Creators, podcasts and brands list them on creator marketplaces and their own channels; agencies also hire clippers directly.' },
+      { q: 'Why was my clip not paid?', a: 'Most often it broke a campaign rule: a missing required mention, a banned word, a clickbait title, an added logo or missing disclosure.' },
+      { q: 'Do I need permission to clip a creator?', a: 'Yes. Clip only content you have permission for, such as a creator’s own clipping campaign, and follow its rules.' },
+    ],
+    related: ['/guides/clipping-campaign-rules-checklist', '/free-clipping-tool', '/guides/what-is-stream-clipping', '/clipping-campaigns'],
   },
 ];
 
