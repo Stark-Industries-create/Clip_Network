@@ -9,11 +9,24 @@
  * returns the path unchanged.
  */
 
-/** Pages that belong to the public site. Every other page belongs to the app. */
-export const SITE_PAGES: ReadonlySet<string> = new Set(['/', '/product', '/pricing', '/docs', '/terms', '/privacy']);
+/** Search landing pages (one per search people make; content in lib/seo-content.ts). */
+export const LANDING_PATHS = [
+  '/twitch-clip-maker',
+  '/kick-clips-to-tiktok',
+  '/youtube-live-clips',
+  '/clipping-agency-software',
+  '/clipping-campaigns',
+  '/auto-post-clips',
+] as const;
+
+/** Pages that belong to the public site, plus everything under /guides/. Every other page belongs to the app. */
+export const SITE_PAGES: ReadonlySet<string> = new Set([
+  '/', '/product', '/pricing', '/docs', '/terms', '/privacy', '/guides', ...LANDING_PATHS,
+]);
 
 export function isSitePath(pathname: string): boolean {
-  return SITE_PAGES.has(pathname.length > 1 ? pathname.replace(/\/$/, '') : pathname);
+  const path = pathname.length > 1 ? pathname.replace(/\/$/, '') : pathname;
+  return SITE_PAGES.has(path) || path.startsWith('/guides/');
 }
 
 function toOrigin(raw: string | undefined): string | null {
@@ -45,6 +58,12 @@ export function siteHref(path: string): string {
 export function appHref(path: string): string {
   const split = hostSplit();
   return split ? `${split.app}${path}` : path;
+}
+
+/** True in the browser on the public site's own domain while the hosts are split (never on the server). */
+export function onPublicSiteHost(): boolean {
+  const split = hostSplit();
+  return !!split && typeof window !== 'undefined' && window.location.origin === split.site;
 }
 
 /** Whichever of siteHref / appHref the path belongs to. */

@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { siteUrl } from '@/lib/site-content';
 import { hostSplit } from '@/lib/hosts';
+import { GUIDES, LANDING_PAGES } from '@/lib/seo-content';
 
 const PAGES: { path: string; priority: number; changeFrequency: 'weekly' | 'monthly' | 'yearly' }[] = [
   { path: '/', priority: 1, changeFrequency: 'weekly' },
@@ -16,5 +17,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const url = siteUrl();
   // A sitemap lists its own host only; with the app on its own subdomain, sign-up is not on this one.
   const pages = hostSplit() ? PAGES.filter((p) => p.path !== '/register') : PAGES;
-  return pages.map((p) => ({ url: `${url}${p.path === '/' ? '' : p.path}`, changeFrequency: p.changeFrequency, priority: p.priority }));
+  const core = pages.map((p) => ({ url: `${url}${p.path === '/' ? '' : p.path}`, changeFrequency: p.changeFrequency, priority: p.priority }));
+  const newest = GUIDES.map((g) => g.updated).sort().at(-1);
+  return [
+    ...core,
+    ...LANDING_PAGES.map((p) => ({ url: `${url}${p.path}`, lastModified: p.updated, changeFrequency: 'monthly' as const, priority: 0.8 })),
+    { url: `${url}/guides`, lastModified: newest, changeFrequency: 'weekly' as const, priority: 0.6 },
+    ...GUIDES.map((g) => ({ url: `${url}/guides/${g.slug}`, lastModified: g.updated, changeFrequency: 'monthly' as const, priority: 0.6 })),
+  ];
 }

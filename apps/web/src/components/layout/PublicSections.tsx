@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { ArrowRight, ChevronDown } from 'lucide-react';
 import { HeroClipWall } from '@/components/home/HeroClip';
 import { PosterTitle, Timecode } from '@/components/brand/Poster';
+import { appHref } from '@/lib/hosts';
 
 /**
  * Building blocks for the public pages after the landing page, in its identity: a centred poster headline over
@@ -69,7 +70,7 @@ export function FaqList({ items }: { items: { q: string; a: string }[] }) {
 export function ClosingBand({
   title,
   children,
-  action = { href: '/register', label: 'Start free' },
+  action = { href: appHref('/register'), label: 'Start free' },
   secondary,
 }: {
   title: React.ReactNode;

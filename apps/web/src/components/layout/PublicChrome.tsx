@@ -139,12 +139,22 @@ const FOOTER_PLATFORMS: [Brand, string, string][] = [
   ['x', 'X', 'text-foreground'],
 ];
 
+/** Links to the search landing pages (lib/seo-content.ts), so every one is reachable from every public page. */
+const FOOTER_USE_CASES: [string, string][] = [
+  ['/twitch-clip-maker', 'Twitch clip maker'],
+  ['/kick-clips-to-tiktok', 'Kick clips to TikTok'],
+  ['/youtube-live-clips', 'YouTube live to Shorts'],
+  ['/auto-post-clips', 'Auto-post clips'],
+  ['/clipping-agency-software', 'For clipping agencies'],
+  ['/clipping-campaigns', 'Clipping campaigns'],
+];
+
 export function PublicFooter() {
   return (
     <footer className="border-t border-border bg-background">
       <div className="mx-auto max-w-[1280px] px-4 py-14 sm:px-6">
-        <div className="grid gap-10 sm:grid-cols-2 md:grid-cols-6">
-          <div className="md:col-span-2 space-y-3">
+        <div className="grid gap-10 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-7">
+          <div className="md:col-span-3 lg:col-span-2 space-y-3">
             <Link href={hrefFor('/')} className="flex items-center gap-2.5">
               <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
                 <Clapperboard className="h-3.5 w-3.5" />
@@ -166,9 +176,19 @@ export function PublicFooter() {
           </div>
 
           <div className="space-y-2.5 text-xs">
+            <div className="font-medium text-foreground">Use cases</div>
+            <ul className="space-y-2 text-muted-foreground">
+              {FOOTER_USE_CASES.map(([path, name]) => (
+                <li key={path}><Link href={hrefFor(path)} className="hover:text-foreground">{name}</Link></li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="space-y-2.5 text-xs">
             <div className="font-medium text-foreground">Developers &amp; Help</div>
             <ul className="space-y-2 text-muted-foreground">
               <li><Link href={hrefFor('/docs')} className="hover:text-foreground">Documentation</Link></li>
+              <li><Link href={hrefFor('/guides')} className="hover:text-foreground">Guides</Link></li>
               <li><Link href={hrefFor('/docs#api-reference')} className="hover:text-foreground">Connect other apps</Link></li>
               <li><Link href={hrefFor('/support')} className="hover:text-foreground">Support</Link></li>
             </ul>

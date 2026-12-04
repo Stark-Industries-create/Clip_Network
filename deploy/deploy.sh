@@ -19,6 +19,29 @@ cd "$REPO_DIR"
 
 step() { printf '==> %s\n' "$*"; }
 
+# Tells Bing, Yandex and the other IndexNow search engines that the public pages may have changed, so they
+# re-crawl them soon instead of on their own schedule. The key is public by design: search engines check it
+# against /<key>.txt on the site (apps/web/public). Best effort: a failure never fails the deploy.
+INDEXNOW_KEY=79d058a18bbce9aeb2c3113d5c601d09
+env_value() { grep -E "^$1=" "$ENV_FILE" | tail -n1 | cut -d= -f2- | tr -d '"\r'; }
+ping_indexnow() {
+  local site host urls
+  site="$(env_value PUBLIC_SITE_URL)"
+  [[ -n "$site" ]] || site="$(env_value PUBLIC_APP_URL)"
+  [[ "$site" == https://* ]] || return 0
+  site="${site%/}"
+  host="${site#https://}"
+  host="${host%%/*}"
+  # The sitemap lists absolute URLs on the public site; quote each one for the JSON body.
+  urls="$(curl -fsS --max-time 10 http://127.0.0.1:8080/sitemap.xml \
+    | grep -o '<loc>[^<]*</loc>' | sed -e 's#</*loc>##g' -e 's/.*/"&"/' | paste -sd, -)" || return 0
+  [[ -n "$urls" ]] || return 0
+  step "Asking search engines to re-crawl the public pages (IndexNow)"
+  curl -fsS --max-time 15 -o /dev/null -H 'Content-Type: application/json; charset=utf-8' \
+    -d "{\"host\":\"$host\",\"key\":\"$INDEXNOW_KEY\",\"keyLocation\":\"$site/$INDEXNOW_KEY.txt\",\"urlList\":[$urls]}" \
+    https://api.indexnow.org/indexnow || echo "IndexNow ping failed (the deploy itself is fine)." >&2
+}
+
 if [[ $EUID -eq 0 ]]; then
   echo "Warning: running as root. Deploys are meant to run as the deploy user created by setup-vps.sh." >&2
 fi
@@ -108,6 +131,7 @@ if [[ $started -eq 1 ]] && wait_until_ready; then
   docker image prune -f >/dev/null
   # The BuildKit cache otherwise grows with every deploy until the disk fills.
   docker builder prune -f --filter until=168h >/dev/null || true
+  ping_indexnow || true
   echo "Deployed."
   exit 0
 fi

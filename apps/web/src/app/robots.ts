@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { headers } from 'next/headers';
 import { siteUrl } from '@/lib/site-content';
-import { hostSplit } from '@/lib/hosts';
+import { hostSplit, LANDING_PATHS } from '@/lib/hosts';
 
 /** Public pages are open to every crawler, AI answer engines included; the signed-in app and API are not. */
 export default async function robots(): Promise<MetadataRoute.Robots> {
@@ -16,7 +16,10 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
     rules: [
       {
         userAgent: '*',
-        allow: ['/', '/product', '/pricing', '/docs', '/register', '/terms', '/privacy', '/llms.txt'],
+        allow: [
+          '/', '/product', '/pricing', '/docs', '/register', '/terms', '/privacy', '/guides', ...LANDING_PATHS,
+          '/llms.txt', '/llms-full.txt',
+        ],
         disallow: [
           '/api/', '/admin', '/dashboard', '/onboarding', '/settings', '/clips', '/campaigns', '/creators', '/sources',
           '/approvals', '/publishing', '/calendar', '/analytics', '/activity', '/social-accounts', '/routes', '/replays',

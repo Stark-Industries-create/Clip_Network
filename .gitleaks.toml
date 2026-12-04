@@ -15,4 +15,6 @@ paths = [
 # Placeholder API keys shown in curl examples in the app (docs and API key settings).
 regexes = [
   '''cn_live_YOUR_[A-Z_]*KEY''',
+  # The IndexNow key is public by design: search engines read it from /<key>.txt on the site.
+  '''INDEXNOW_KEY=79d058a18bbce9aeb2c3113d5c601d09''',
 ]

@@ -9,8 +9,8 @@ import { hostSplit, isSitePath } from '@/lib/hosts';
  */
 const PUBLIC_PATHS = new Set(['/', '/product', '/pricing', '/docs', '/register', '/terms', '/privacy']);
 
-/** Social card images are rendered on whichever host asks for them. */
-const BOTH_HOSTS = /^\/(?:opengraph-image|twitter-image|icon|apple-icon)/;
+/** Social card images (the site's own and each page's, e.g. /guides/x/opengraph-image) render on either host. */
+const BOTH_HOSTS = /(?:^|\/)(?:opengraph-image|twitter-image|icon|apple-icon)(?:[/-]|$)/;
 
 /**
  * Public pages live on the site host, everything else on the app host (lib/hosts.ts). A request on the wrong
@@ -50,7 +50,8 @@ export function middleware(request: NextRequest) {
   const response = NextResponse.next({ request: { headers } });
   response.headers.set('Content-Security-Policy', policy);
   // Only the public marketing pages belong in search results; the signed-in app never does.
-  if (!PUBLIC_PATHS.has(request.nextUrl.pathname)) response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  const path = request.nextUrl.pathname;
+  if (!PUBLIC_PATHS.has(path) && !isSitePath(path)) response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   return response;
 }
 

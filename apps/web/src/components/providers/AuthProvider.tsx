@@ -8,6 +8,7 @@ import {
   type SaasUser,
   type SaasWorkspace,
 } from '@/lib/saas-types';
+import { onPublicSiteHost } from '@/lib/hosts';
 
 /** Where the session token used to be kept; read once to move it into the httpOnly cookie, then removed. */
 const LEGACY_TOKEN_STORAGE_KEY = 'clip_network_session_token';
@@ -169,8 +170,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         for (let delay = 2_000; active && !(await hydrateMe()); delay = Math.min(delay * 2, 30_000)) {
           await new Promise((resolve) => setTimeout(resolve, delay));
         }
-      } else {
-        // No hint (new visitor, or storage cleared): one check whether a session cookie exists.
+      } else if (!onPublicSiteHost()) {
+        // No hint (new visitor, or storage cleared): one check whether a session cookie exists. Skipped on the
+        // public site's own domain: the session lives on the app's domain, so the check there only ever
+        // answered 401 (a console error on every public page).
         await hydrateMe();
       }
       if (active) setBooting(false);
