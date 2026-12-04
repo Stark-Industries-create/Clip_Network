@@ -15,6 +15,7 @@ export interface LibraryUsage {
 export interface LibraryCreator {
   id: string;
   displayName: string;
+  platform?: string;
   autoMonitorEnabled?: boolean;
   watchNewRecordings?: boolean;
 }

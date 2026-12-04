@@ -204,8 +204,8 @@ export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; o
         {/* Other ways in, as one quiet line of text: a file instead of a link, or a finished sample first. */}
         <p className="mt-3 flex flex-wrap items-center justify-center gap-x-1 gap-y-1 text-xs text-muted-foreground">
           <span>or</span>
-          <Link href="/sources" className={TEXT_TRIGGER}>
-            <Upload className="h-3.5 w-3.5" aria-hidden /> Upload an MP4
+          <Link href="/sources?upload=1" className={TEXT_TRIGGER}>
+            <Upload className="h-3.5 w-3.5" aria-hidden /> Upload a video
           </Link>
           {onTrySample && (<>
             <span aria-hidden>·</span>

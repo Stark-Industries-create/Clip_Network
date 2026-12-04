@@ -1,5 +1,9 @@
 import { execFile } from 'node:child_process';
+import { createWriteStream } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -95,6 +99,11 @@ export function stepTimer(start = Date.now()) {
 export interface AnalysisRequest {
   platform: string;
   videoUrl: string;
+  /**
+   * A media file read directly instead of through yt-dlp: an uploaded recording's signed storage URL. Its length comes
+   * from ffprobe and it has no platform captions, so the whole recording is transcribed.
+   */
+  mediaUrl?: string;
   title: string;
   spokenLanguage: string;
   requiredTopics: readonly string[];
@@ -264,10 +273,59 @@ export function punctuateByPauses(cues: TimedSpeechCue[], pauseSec = 0.6): Timed
   });
 }
 
+/** Largest uploaded file the analyzer reads (the upload route allows 250 MB; this leaves room for rounding). */
+const MAX_UPLOAD_BYTES = 300 * 1024 * 1024;
+
+/** Length of a media file at a URL, in seconds, or null when ffprobe cannot tell (it reads only what it needs). */
+export async function probeDurationSec(url: string) {
+  const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', url],
+    { timeout: 60_000, maxBuffer: 64 * 1024 });
+  // Whole seconds, as platforms report them: later steps build timers and cut points from this figure, and nothing
+  // after the last whole second is cut off by more than a frame or two of silence.
+  const seconds = Math.floor(Number(stdout.trim()));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
+/** Downloads an uploaded recording to a file, refusing redirects and anything larger than MAX_UPLOAD_BYTES. */
+async function downloadMedia(url: string, file: string, signal: AbortSignal) {
+  const response = await fetch(url, { redirect: 'error', signal });
+  if (!response.ok || !response.body) throw new Error('Uploaded recording unavailable');
+  if (Number(response.headers.get('content-length') ?? 0) > MAX_UPLOAD_BYTES) throw new Error('Uploaded recording is too large');
+  let bytes = 0;
+  const body = Readable.fromWeb(response.body as WebReadableStream<Uint8Array>);
+  body.on('data', (chunk: Buffer) => {
+    bytes += chunk.byteLength;
+    if (bytes > MAX_UPLOAD_BYTES) body.destroy(new Error('Uploaded recording is too large'));
+  });
+  await pipeline(body, createWriteStream(file), { signal });
+}
+
 /** yt-dlp caption language list for a creator's spoken language. */
-export function captionLanguages(spokenLanguage: string) {
+export function captionLanguages(spokenLanguage: string, originalLanguage?: string | null) {
   // "-orig" is YouTube's automatic transcript in the spoken language (not a machine translation).
-  return spokenLanguage === 'auto' ? '.*-orig' : `${spokenLanguage},${spokenLanguage}-orig`;
+  // An auto-dubbed video also has an "-orig" track for every dub (ar-orig, de-orig, ...), so "auto" asks for the
+  // video's own language when YouTube reports it.
+  const language = spokenLanguage === 'auto' ? baseLanguage(originalLanguage) : spokenLanguage;
+  return language ? `${language},${language}-orig` : '.*-orig';
+}
+
+/** "en-US" -> "en"; null for a missing or unusable value. YouTube caption codes use the base language. */
+function baseLanguage(language: string | null | undefined) {
+  const base = typeof language === 'string' ? language.trim().toLowerCase().split(/[-_]/)[0] : '';
+  return base && /^[a-z]{2,3}$/.test(base) ? base : null;
+}
+
+/**
+ * The caption file to read, from the json3 files yt-dlp wrote (captions.<lang>.json3). A creator-uploaded track
+ * (punctuated) wins over the automatic one. Several automatic tracks in different languages mean an auto-dubbed
+ * video whose language is unknown: none is trusted, so the recording is transcribed instead.
+ */
+export function chooseCaptionFile(files: readonly string[]) {
+  const json3 = files.filter(name => name.endsWith('.json3'));
+  const uploaded = json3.filter(name => !name.includes('-orig'));
+  if (uploaded.length === 1) return uploaded[0];
+  if (uploaded.length > 1) return null;
+  return json3.length === 1 ? json3[0] : null;
 }
 
 function ytDlpArgs(platform: string) {
@@ -506,10 +564,19 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     const timer = stepTimer(started);
     const windowMs: number[] = [];
     const args = ytDlpArgs(request.platform);
-    const { stdout } = await run(python, [...args, '--skip-download', '--print', '%(duration)j', '--print', '%(live_status)j',
-      // The same call picks the small audio format and prints its media URL (fast-audio.ts): no second extraction.
-      '--print', '%(heatmap)j', ...AUDIO_SOURCE_PRINTS, request.videoUrl], { timeout: 60_000, maxBuffer: 1024 * 1024 });
-    const [durationJson, statusJson, heatmapJson, ...audioLines] = stdout.trim().split(/\r?\n/);
+    const metaLines = request.mediaUrl
+      // An uploaded file: only its length is known, and it is final (never live).
+      ? [JSON.stringify(await probeDurationSec(request.mediaUrl)), 'null', 'null', 'null']
+      : (await run(python, [...args, '--skip-download', '--print', '%(duration)j', '--print', '%(live_status)j',
+        // The same call picks the small audio format and prints its media URL (fast-audio.ts): no second extraction.
+        '--print', '%(heatmap)j', '--print', '%(language)j', ...AUDIO_SOURCE_PRINTS, request.videoUrl], { timeout: 60_000, maxBuffer: 1024 * 1024 }))
+        .stdout.trim().split(/\r?\n/);
+    const [durationJson, statusJson, heatmapJson, languageJson, ...audioLines] = metaLines;
+    let originalLanguage: string | null = null;
+    try {
+      const parsed: unknown = JSON.parse(languageJson || 'null');
+      originalLanguage = typeof parsed === 'string' ? parsed : null;
+    } catch { /* unknown language: caption choice falls back to a single automatic track */ }
     const audioSource = parseAudioSource(audioLines);
     const recordingSec = Number(JSON.parse(durationJson || 'null'));
     const status: unknown = JSON.parse(statusJson || 'null');
@@ -581,11 +648,9 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       let words: TimedWord[] = [];
       if (request.platform === 'YOUTUBE' && !request.skipCaptions) {
         await run(python, [...args, '--skip-download', '--write-subs', '--write-auto-subs', '--sub-format', 'json3',
-          '--sub-langs', captionLanguages(request.spokenLanguage), '-o', 'captions.%(ext)s', request.videoUrl],
+          '--sub-langs', captionLanguages(request.spokenLanguage, originalLanguage), '-o', 'captions.%(ext)s', request.videoUrl],
         { cwd: directory, timeout: 120_000, maxBuffer: 1024 * 1024, signal }).catch(() => undefined);
-        const files = (await readdir(directory)).filter(name => name.endsWith('.json3'));
-        // Prefer a creator-uploaded track (punctuated) over the automatic one.
-        const chosen = files.find(name => !name.includes('-orig')) ?? files[0];
+        const chosen = chooseCaptionFile(await readdir(directory));
         if (chosen) {
           words = parseJson3Words(JSON.parse(await readFile(join(directory, chosen), 'utf8')))
             .filter((word) => word.startSec >= offsetSec && word.endSec <= offsetSec + durationSec)
@@ -622,7 +687,12 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       // The smallest speech-grade format in parallel 10 MB ranges (fast-audio.ts): 3.7 s instead of 30-145 s for a
       // 5.5-hour broadcast. yt-dlp (fragments in parallel) when that is not possible or fails.
       let ranged = false;
-      if (audioSource) {
+      if (request.mediaUrl) {
+        // An uploaded file is read from storage whole (at most MAX_UPLOAD_BYTES); ffmpeg takes the audio from it below.
+        await downloadMedia(request.mediaUrl, join(directory, 'audio.src.mp4'), signal);
+        ranged = true;
+      }
+      if (audioSource && !ranged) {
         try {
           await downloadAudioRanges(audioSource, join(directory, `audio.src.${audioSource.ext}`), { signal });
           ranged = true;
@@ -955,7 +1025,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         ? shiftManifestToRecording(manifest, highlights, offsetSec, recordingSec)
         : { manifest, highlights };
       await put('transcript.json', JSON.stringify({
-        ...output.manifest, source: cost.transcriptSource, mediaUrl: request.videoUrl, highlights: output.highlights, cost,
+        ...output.manifest, source: cost.transcriptSource, ...(request.mediaUrl ? {} : { mediaUrl: request.videoUrl }), highlights: output.highlights, cost,
         ...(segment ? { segment } : {}),
       }));
       timer.step('write');

@@ -9,6 +9,20 @@ import type { LogAudit, TrackConversion } from '../shared.js';
 import { estimateClipping, type ClipEstimate } from './clip-estimate.js';
 import { lookupRecording, parseRecordingLink, type RecordingInfo, type RecordingLink } from './recording-sources.js';
 import { embedFor } from './video-details.js';
+import { randomUUID } from 'node:crypto';
+import { buildSourceBundlePrefix, createPresignedS3Url, getS3StorageConfig } from '../../integrations/storage.js';
+import { MAX_SOURCE_BYTES } from './render-clip.js';
+import { UPLOAD_PLATFORM } from './source-automation.js';
+
+/** Longest uploaded file accepted, in seconds (the size limit usually comes first). */
+const MAX_UPLOAD_SEC = 12 * 3600;
+
+/** A display title from an uploaded file's name: no extension, separators as spaces, at most 200 characters. */
+export function uploadTitle(fileName: unknown) {
+  const raw = typeof fileName === 'string' ? fileName.trim() : '';
+  const title = raw.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+  return title || 'Uploaded video';
+}
 
 /**
  * The first run: paste one replay, watch its best clip, then choose to clip the channel's next stream.
@@ -200,7 +214,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
       const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId }, select: { id: true, planTier: true, subscriptionStatus: true } });
       const effective = await effectivePlan(prisma, workspace);
       const { plan } = effective;
-      if (await prisma.creatorAccount.count({ where: { workspaceId: ctx.workspaceId } }) >= plan.maxCreators) {
+      if (await prisma.creatorAccount.count({ where: { workspaceId: ctx.workspaceId, platform: { not: UPLOAD_PLATFORM } } }) >= plan.maxCreators) {
         return reply.status(402).send({
           success: false, errorCode: 'PLAN_LIMIT_REACHED',
           error: planLimitError(effective, `Your ${plan.name} plan allows up to ${plan.maxCreators} creators. Upgrade to clip another channel.`),
@@ -256,6 +270,107 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     });
     await logAudit('REPLAY_SUBMITTED', 'ChannelVideo', videoId, { segment }, ctx.workspaceId, ctx.userId);
     return reply.status(202).send({ success: true, data: { videoId, creatorId: creator.id, newCreator, platform: info.platform } });
+  });
+
+  /**
+   * Starts an upload: one MP4 straight from the person's computer, nothing else asked. Returns a signed URL the browser
+   * PUTs the file to (locked to the declared size), then POST .../complete queues it. The file is transcribed and
+   * clipped like a pasted replay, and its progress shows on the same replay page.
+   */
+  app.post('/api/v1/uploads', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const body = (request.body ?? {}) as { fileName?: unknown; bytes?: unknown; durationSec?: unknown; style?: unknown };
+    const bytes = Number(body.bytes);
+    if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > MAX_SOURCE_BYTES) {
+      return reply.status(400).send({ success: false, error: 'Upload an MP4 up to 250 MB.' });
+    }
+    // The browser reads the length from the file itself; the worker measures it again before charging.
+    const declared = Number(body.durationSec);
+    const durationSec = Number.isFinite(declared) && declared > 0 ? Math.min(declared, MAX_UPLOAD_SEC) : 0;
+    const style = body.style === undefined ? null : RunStyleSchema.safeParse(body.style);
+    if (style && !style.success) return reply.status(400).send({ success: false, error: 'That clip style is not one we offer.' });
+    const runStyleJson = style?.success && Object.keys(style.data).length ? JSON.stringify(style.data) : null;
+    const storage = getS3StorageConfig(true);
+    if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });
+
+    const workspace = await ensureCurrentBillingPeriod(prisma, ctx.workspaceId);
+    if (!workspace) return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
+    const plan = SAAS_PLANS[(workspace.planTier ?? 'FREE') as PlanTier] ?? SAAS_PLANS.FREE;
+    const title = uploadTitle(body.fileName);
+    const estimate = estimateClipping({
+      videoId: 'upload', title, durationSec, alreadyCharged: false, plan,
+      analysisSecondsUsed: workspace.analysisSecondsUsed, clipsUsed: workspace.clipsUsedThisPeriod, clipLimit: workspace.monthlyClipLimit,
+    });
+    if (['NO_CLIPS_LEFT', 'NOT_ENOUGH_HOURS', 'TOO_LONG'].includes(estimate.verdict)) {
+      return reply.status(402).send({ success: false, errorCode: 'PLAN_LIMIT_REACHED', error: estimate.message });
+    }
+
+    // Every upload belongs to the workspace's "Uploads" creator, made on the first upload.
+    let creator = await prisma.creatorAccount.findFirst({
+      where: { workspaceId: ctx.workspaceId, platform: UPLOAD_PLATFORM }, select: { id: true },
+    });
+    if (!creator) {
+      const created = await prisma.creatorAccount.upsert({
+        where: { workspaceId_platform_handle: { workspaceId: ctx.workspaceId, platform: UPLOAD_PLATFORM, handle: 'uploads' } },
+        create: {
+          workspaceId: ctx.workspaceId, handle: 'uploads', displayName: 'Uploads', platform: UPLOAD_PLATFORM, channelUrl: '',
+          tagsJson: '[]', watchNewRecordings: false, autoMonitorEnabled: true,
+        },
+        update: {},
+      });
+      await syncCreatorDefaultCampaign(prisma, created);
+      await linkNewCreator(prisma, ctx.workspaceId, created.id);
+      creator = { id: created.id };
+    }
+    const externalVideoId = randomUUID();
+    // SKIPPED with no error until the file is in: the worker only picks up DETECTED recordings.
+    const video = await prisma.channelVideo.create({
+      data: {
+        workspaceId: ctx.workspaceId, creatorId: creator.id, externalVideoId, videoUrl: `upload:${externalVideoId}`, title,
+        durationSec: Math.round(durationSec), publishedAt: new Date(), detectionSource: 'UPLOAD', detectionStatus: 'SKIPPED',
+        automationError: 'Uploading…', runStyleJson,
+      },
+      select: { id: true },
+    });
+    const prefix = buildSourceBundlePrefix(ctx.workspaceId, creator.id, video.id);
+    await logAudit('UPLOAD_STARTED', 'ChannelVideo', video.id, { bytes, durationSec }, ctx.workspaceId, ctx.userId);
+    return reply.status(201).send({
+      success: true,
+      data: {
+        videoId: video.id,
+        uploadUrl: createPresignedS3Url({ config: storage, method: 'PUT', objectKey: `${prefix}/source.mp4`, contentLength: bytes, expiresSec: 3600 }),
+        expiresSec: 3600,
+      },
+    });
+  });
+
+  /** The browser finished uploading: check the file is there and queue it for clipping. */
+  app.post('/api/v1/uploads/:videoId/complete', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { videoId } = request.params as { videoId: string };
+    const video = await prisma.channelVideo.findFirst({
+      where: { id: videoId, workspaceId: ctx.workspaceId, creator: { platform: UPLOAD_PLATFORM } },
+      select: { id: true, creatorId: true, detectionStatus: true, clipJobId: true },
+    });
+    if (!video) return reply.status(404).send({ success: false, error: 'That upload no longer exists.' });
+    if (video.detectionStatus !== 'SKIPPED' || video.clipJobId) return reply.status(202).send({ success: true, data: { videoId: video.id } });
+    const storage = getS3StorageConfig();
+    if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });
+    const key = `${buildSourceBundlePrefix(ctx.workspaceId, video.creatorId, video.id)}/source.mp4`;
+    const head = await fetch(createPresignedS3Url({ config: storage, method: 'HEAD', objectKey: key }), {
+      method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(15_000),
+    }).catch(() => null);
+    if (!head?.ok) return reply.status(409).send({ success: false, error: 'The upload did not finish. Choose the file again.' });
+    await prisma.channelVideo.updateMany({
+      where: { id: video.id, detectionStatus: 'SKIPPED', clipJobId: null },
+      data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null },
+    });
+    const earlier = await prisma.conversionEvent.count({ where: { workspaceId: ctx.workspaceId, eventName: 'REPLAY_SUBMITTED' } });
+    await trackConversion('REPLAY_SUBMITTED', ctx.workspaceId, { videoId: video.id, platform: UPLOAD_PLATFORM, firstRun: earlier === 0 });
+    await logAudit('UPLOAD_COMPLETED', 'ChannelVideo', video.id, {}, ctx.workspaceId, ctx.userId);
+    return reply.status(202).send({ success: true, data: { videoId: video.id } });
   });
 
   /** Where a pasted replay is: analysis progress, its clips (strongest first) and whether its channel is watched. */

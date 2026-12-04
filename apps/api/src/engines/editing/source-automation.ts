@@ -475,6 +475,12 @@ class AnalysisHoursExhausted extends Error {}
  * worker's job is retried, and its workspace job slot freed, within this time.
  */
 const ANALYSIS_LEASE_MS = 3 * 60_000;
+
+/**
+ * Creator platform of a workspace's own uploads: one "Uploads" creator per workspace holds every uploaded file. It has no
+ * channel to watch (watchNewRecordings stays false) and does not count toward the plan's creator limit.
+ */
+export const UPLOAD_PLATFORM = 'UPLOAD';
 const ANALYSIS_HEARTBEAT_MS = 30_000;
 
 /** Recordings waiting for analysis in one workspace, oldest first. */
@@ -547,7 +553,9 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     const earlierClips = await prisma.clipJob.findMany({ where: { sourceVideoId: source.id }, orderBy: { createdAt: 'asc' },
       select: { id: true, startSec: true, endSec: true } });
     let partial = false;
-    if (!manifest && analyzer && isCreatorPlatformUrl(creator.platform, source.videoUrl)) {
+    // An uploaded file (Recordings > Upload) is analysed from storage like a platform recording is from its link.
+    const uploaded = creator.platform === UPLOAD_PLATFORM;
+    if (!manifest && analyzer && (uploaded || isCreatorPlatformUrl(creator.platform, source.videoUrl))) {
       const workspace = await ensureCurrentBillingPeriod(prisma, workspaceId);
       const plan = SAAS_PLANS[(workspace?.planTier ?? 'FREE') as PlanTier] ?? SAAS_PLANS.FREE;
       const remainingSec = plan.monthlyAnalysisHours * 3600 - (workspace?.analysisSecondsUsed ?? 0);
@@ -584,6 +592,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       const outcome = await sharedAnalysis(prisma, storage, analyzer, {
         platform: creator.platform, externalVideoId: source.externalVideoId, spokenLanguage: creator.spokenLanguage, firstPass: !earlierClips.length && !paidBefore,
         videoUrl: source.videoUrl, title: source.title, maxRecordingSec, onProgress, planTier: workspace?.planTier ?? 'FREE', chatPeaks, segment: sourceSegment(source),
+        ...(uploaded ? { mediaUrl: createPresignedS3Url({ config: storage, method: 'GET', objectKey: `${prefix}/source.mp4`, expiresSec: 3600 }) } : {}),
         // The first moments, from captions, shown on the recording page while the full analysis runs.
         onDraftMoments: (moments) => {
           void prisma.channelVideo.updateMany({ where: current, data: { draftMomentsJson: JSON.stringify(moments.slice(0, 12)) } })
@@ -989,6 +998,8 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
   onDraftMoments?: (moments: DraftMoment[]) => void;
   /** Only this part of the recording; shared only with workspaces that chose the same part. */
   segment?: { startSec: number; endSec: number } | null;
+  /** An uploaded file's signed storage URL (AnalysisRequest.mediaUrl). */
+  mediaUrl?: string;
 }): Promise<SharedAnalysisResult> {
   const analysedId = sharedAnalysisId(request.externalVideoId, request.segment);
   const key = { platform: request.platform, externalVideoId: analysedId, spokenLanguage: request.spokenLanguage };
@@ -1034,6 +1045,7 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
       ...(request.planTier ? { planTier: request.planTier } : {}), ...(request.chatPeaks?.length ? { chatPeaks: request.chatPeaks } : {}),
       ...(request.segment ? { segment: request.segment } : {}),
       ...(request.onDraftMoments ? { onDraftMoments: request.onDraftMoments } : {}),
+      ...(request.mediaUrl ? { mediaUrl: request.mediaUrl } : {}),
     }, storage, prefix);
     if (outcome.status === 'NOT_READY') {
       await settle({ status: 'PENDING' });

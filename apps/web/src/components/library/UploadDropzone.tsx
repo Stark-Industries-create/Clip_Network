@@ -6,24 +6,20 @@ import { TILE_CLASSES } from '@/components/library/ProjectCard';
 import { cn } from '@/lib/utils';
 
 interface UploadDropzoneProps {
-  /** Clicked or activated from the keyboard: opens the upload form. */
+  /** Clicked or activated from the keyboard: opens the file picker. */
   onOpen: () => void;
-  /** A file was dropped on the tile. The page checks it and hands it to the upload form. */
+  /** A file was dropped on the tile: the page uploads it. */
   onFile: (file: File) => void;
-  /** Whether the upload form is showing, for screen readers. */
-  expanded: boolean;
-  /** The id of the upload form this tile opens. */
-  controls: string;
   /** Share of the video sent so far (0-100), or null when no upload is running. */
   progress: number | null;
 }
 
 /**
- * The first tile of the library: a dashed "+ Upload new video" card the same size as a project card.
- * It is a real button, so Tab, Enter and Space reach it; dropping a video on it starts the same upload
- * as the form below, and the progress of a running upload shows on it too.
+ * The first tile of the library: a dashed "+ Upload a video" card the same size as a project card.
+ * It is a real button, so Tab, Enter and Space open the file picker; dropping a video on it uploads it
+ * straight away, and the progress of a running upload shows on it too.
  */
-export function UploadDropzone({ onOpen, onFile, expanded, controls, progress }: UploadDropzoneProps) {
+export function UploadDropzone({ onOpen, onFile, progress }: UploadDropzoneProps) {
   const [over, setOver] = useState(false);
   const uploading = progress !== null;
 
@@ -32,9 +28,8 @@ export function UploadDropzone({ onOpen, onFile, expanded, controls, progress }:
       <button
         type="button"
         onClick={onOpen}
-        aria-expanded={expanded}
-        aria-controls={controls}
-        aria-label="Upload new video. Opens the upload form; you can also drop an MP4 file here."
+        disabled={uploading}
+        aria-label="Upload a video. Opens the file picker; you can also drop a video file here."
         onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setOver(true); }}
         onDragEnter={(event) => { event.preventDefault(); setOver(true); }}
         onDragLeave={(event) => {
@@ -66,10 +61,10 @@ export function UploadDropzone({ onOpen, onFile, expanded, controls, progress }:
         </span>
         <span className="space-y-1">
           <span className="block font-display text-base font-semibold">
-            {uploading ? `Uploading… ${progress}%` : over ? 'Drop to upload' : 'Upload new video'}
+            {uploading ? `Uploading… ${progress}%` : over ? 'Drop to upload' : 'Upload a video'}
           </span>
           <span className="block text-xs text-muted-foreground">
-            {uploading ? 'Keep this tab open until it finishes.' : 'Drop an MP4 here or click to choose. Up to 250 MB.'}
+            {uploading ? 'Keep this tab open until it finishes.' : 'Drop a video here or click to choose. MP4, MOV or WebM up to 250 MB.'}
           </span>
         </span>
         {uploading && (

@@ -142,7 +142,7 @@ function Replay() {
   return (
     <AppShell
       title={status?.video.title ?? 'Recording'}
-      subtitle={status ? `${status.creator.displayName} · ${humanize(status.creator.platform)}${status.video.segment ? ` · ${clock(status.video.segment.startSec)} to ${clock(status.video.segment.endSec)}` : ''}` : undefined}
+      subtitle={status ? `${status.creator.platform === 'UPLOAD' ? 'Uploaded video' : `${status.creator.displayName} · ${humanize(status.creator.platform)}`}${status.video.segment ? ` · ${clock(status.video.segment.startSec)} to ${clock(status.video.segment.endSec)}` : ''}` : undefined}
       breadcrumb={[{ label: 'Projects', href: '/sources' }]}
     >
       {loadError && (
@@ -238,7 +238,7 @@ function Replay() {
           </div>
 
           <aside className="space-y-4 lg:col-span-5">
-            {ready && !status.creator.watchNewRecordings && (
+            {ready && !status.creator.watchNewRecordings && status.creator.platform !== 'UPLOAD' && (
               <section className="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-5">
                 <h2 className="flex items-center gap-2 font-display text-sm font-semibold"><Radio className="h-4 w-4 text-primary" aria-hidden="true" /> Clip the next stream too?</h2>
                 <p className="text-xs text-muted-foreground">

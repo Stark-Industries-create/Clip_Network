@@ -132,7 +132,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
     const effective = await effectivePlan(prisma, workspace);
     const { plan } = effective;
-    const currentCount = await prisma.creatorAccount.count({ where: { workspaceId: ctx.workspaceId } });
+    // The workspace's own "Uploads" creator (UPLOAD_PLATFORM) is not a channel and does not count.
+    const currentCount = await prisma.creatorAccount.count({ where: { workspaceId: ctx.workspaceId, platform: { not: 'UPLOAD' } } });
     if (currentCount >= plan.maxCreators) {
       return reply.status(402).send({
         success: false,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { captionLanguages, parseJson3Words, punctuateByPauses } from '../engines/editing/recording-analysis.js';
+import { captionLanguages, chooseCaptionFile, parseJson3Words, punctuateByPauses } from '../engines/editing/recording-analysis.js';
 import { channelSlug, parseListingLine, recordingUrls } from '../engines/editing/recording-sources.js';
 
 describe('Twitch and Kick recording discovery', () => {
@@ -59,6 +59,20 @@ describe('Caption-first analysis', () => {
   it('requests the spoken-language transcript, never a machine translation', () => {
     expect(captionLanguages('auto')).toBe('.*-orig');
     expect(captionLanguages('ne')).toBe('ne,ne-orig');
+  });
+
+  it('asks an auto-dubbed video for its own language, not every dub', () => {
+    expect(captionLanguages('auto', 'en-US')).toBe('en,en-orig');
+    expect(captionLanguages('auto', null)).toBe('.*-orig');
+    expect(captionLanguages('auto', 'not a language')).toBe('.*-orig');
+    expect(captionLanguages('ne', 'en-US')).toBe('ne,ne-orig');
+  });
+
+  it('never reads a dub track when several automatic tracks came back', () => {
+    expect(chooseCaptionFile(['captions.ar-orig.json3', 'captions.bn-orig.json3', 'captions.en-orig.json3'])).toBeNull();
+    expect(chooseCaptionFile(['captions.en-orig.json3', 'audio.wav'])).toBe('captions.en-orig.json3');
+    expect(chooseCaptionFile(['captions.en-orig.json3', 'captions.en.json3'])).toBe('captions.en.json3');
+    expect(chooseCaptionFile([])).toBeNull();
   });
 });
 

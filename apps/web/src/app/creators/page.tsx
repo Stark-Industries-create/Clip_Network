@@ -43,7 +43,8 @@ export default function CreatorsPage() {
   const load = useCallback(async () => {
     if (!token) return;
     const res = await apiRequest<Creator[]>('/api/v1/creators', { token });
-    if (res.ok && res.json.data) setCreators(res.json.data);
+    // The workspace's "Uploads" holder is not a channel: uploaded videos are on Recordings.
+    if (res.ok && res.json.data) setCreators(res.json.data.filter((creator) => creator.platform !== 'UPLOAD'));
     setLoadState(res.ok && res.json.data ? 'ready' : 'error');
   }, [token]);
 
