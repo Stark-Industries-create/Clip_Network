@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation';
 const ADMIN_TABS = [
   { href: '/admin', label: 'Overview' },
   { href: '/admin/users', label: 'People' },
+  { href: '/admin/waitlist', label: 'Waitlist' },
   { href: '/admin/workspaces', label: 'Workspaces' },
   { href: '/admin/subscriptions', label: 'Revenue & plans' },
   { href: '/admin/operations', label: 'Clip processing' },

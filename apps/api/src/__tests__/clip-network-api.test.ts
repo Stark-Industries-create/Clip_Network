@@ -1203,7 +1203,14 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     const realFetch = globalThis.fetch;
     try {
       expect((await app.inject({ url: '/api/v1/auth/google/status' })).json().data.enabled).toBe(true);
+      // Google's state only works with the flow cookie the start call set in this browser.
+      const flowCookie = (res: { headers: Record<string, unknown> }) => {
+        const raw = res.headers['set-cookie'];
+        const all = (Array.isArray(raw) ? raw : [raw]).map(String);
+        return all.find((c) => c.startsWith('cn_google_flow='))!.split(';')[0]!;
+      };
       const start = await app.inject({ method: 'POST', url: '/api/v1/auth/google/start' });
+      const startCookie = flowCookie(start);
       const authUrl = new URL(start.json().data.url);
       expect(authUrl.hostname).toBe('accounts.google.com');
       expect(authUrl.searchParams.get('redirect_uri')).toBe('https://app.example.test/auth/google');
@@ -1222,15 +1229,18 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
         return realFetch(input);
       }) as typeof fetch;
 
-      const created = await app.inject({ method: 'POST', url: '/api/v1/auth/google/complete', payload: { state, code: 'auth-code' } });
+      // Without the starting browser's cookie the state is refused (login CSRF).
+      expect((await app.inject({ method: 'POST', url: '/api/v1/auth/google/complete', payload: { state, code: 'auth-code' } })).statusCode).toBe(409);
+      const created = await app.inject({ method: 'POST', url: '/api/v1/auth/google/complete', headers: { cookie: startCookie }, payload: { state, code: 'auth-code' } });
       expect(created.statusCode).toBe(201);
       expect(created.json().data.user.email).toBe('gina@example.test');
       expect(created.json().data.user.emailVerified).toBe(true);
       // The state is single use.
-      expect((await app.inject({ method: 'POST', url: '/api/v1/auth/google/complete', payload: { state, code: 'auth-code' } })).statusCode).toBe(409);
+      expect((await app.inject({ method: 'POST', url: '/api/v1/auth/google/complete', headers: { cookie: startCookie }, payload: { state, code: 'auth-code' } })).statusCode).toBe(409);
 
-      const again = new URL((await app.inject({ method: 'POST', url: '/api/v1/auth/google/start' })).json().data.url).searchParams.get('state')!;
-      const login = await app.inject({ method: 'POST', url: '/api/v1/auth/google/complete', payload: { state: again, code: 'auth-code-2' } });
+      const againStart = await app.inject({ method: 'POST', url: '/api/v1/auth/google/start' });
+      const again = new URL(againStart.json().data.url).searchParams.get('state')!;
+      const login = await app.inject({ method: 'POST', url: '/api/v1/auth/google/complete', headers: { cookie: flowCookie(againStart) }, payload: { state: again, code: 'auth-code-2' } });
       expect(login.statusCode).toBe(200);
       expect(login.json().data.created).toBe(false);
       const headers = { authorization: `Bearer ${login.json().data.token}` };

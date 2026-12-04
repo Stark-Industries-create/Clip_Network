@@ -44,13 +44,15 @@ export interface AuthContext {
 
 /**
  * Super admins must have two-step sign-in turned on. REQUIRE_ADMIN_2FA=false turns the rule off,
- * 'true' turns it on anywhere; otherwise it applies in production only.
+ * 'true' turns it on anywhere; otherwise it applies everywhere except development and tests.
  */
 export function adminTwoFactorRequired(): boolean {
   const flag = process.env['REQUIRE_ADMIN_2FA']?.trim().toLowerCase();
   if (flag === 'false') return false;
   if (flag === 'true') return true;
-  return process.env['NODE_ENV'] === 'production';
+  // On everywhere except local development and tests, so a server with NODE_ENV unset is still covered.
+  const nodeEnv = process.env['NODE_ENV']?.trim().toLowerCase();
+  return nodeEnv !== 'development' && nodeEnv !== 'test';
 }
 
 export function sha256Hex(input: string): string {

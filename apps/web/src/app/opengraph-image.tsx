@@ -1,0 +1,29 @@
+import { ImageResponse } from 'next/og';
+
+export const alt = 'Clip Network: turn streams into short clips and post them';
+export const size = { width: 1200, height: 630 };
+export const contentType = 'image/png';
+
+/** The link preview card for every page: the landing hero's poster type, lime on near-black. */
+export default function OpengraphImage() {
+  return new ImageResponse(
+    (
+      <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', background: '#0a0a0a', color: '#fafafa', padding: '72px 80px', fontFamily: 'sans-serif' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 18, fontSize: 34, fontWeight: 700 }}>
+          <div style={{ width: 56, height: 56, borderRadius: 12, background: '#bff910' }} />
+          Clip Network
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', fontSize: 96, fontWeight: 900, lineHeight: 0.95, textTransform: 'uppercase', letterSpacing: -2 }}>
+          <span>Streams in.</span>
+          <span style={{ display: 'flex' }}>
+            <span style={{ background: '#bff910', color: '#0a0a0a', padding: '0 14px' }}>Clips out.</span>
+          </span>
+        </div>
+        <div style={{ display: 'flex', fontSize: 28, color: '#a3a3a3' }}>
+          Captioned short clips from Twitch, YouTube and Kick, posted to TikTok, Shorts and Reels.
+        </div>
+      </div>
+    ),
+    size,
+  );
+}

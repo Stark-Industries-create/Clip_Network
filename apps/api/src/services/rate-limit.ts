@@ -103,6 +103,7 @@ export const COSTLY_ROUTE_LIMITS: Record<string, { name: string; max: number; wi
   'POST /api/v1/clips/:clipId/regenerate': { name: 'clip-render', max: 60, windowMs: 60 * 60_000 },
   'POST /api/v1/clips/bulk': { name: 'clip-bulk', max: 30, windowMs: 10 * 60_000 },
   'POST /api/v1/client-errors': { name: 'client-errors', max: 20, windowMs: 10 * 60_000 },
+  'POST /api/v1/waitlist': { name: 'waitlist', max: 5, windowMs: 10 * 60_000 },
 };
 
 export function registerCostlyRouteLimits(app: FastifyInstance, prisma: PrismaClient) {

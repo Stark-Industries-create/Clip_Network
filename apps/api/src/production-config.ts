@@ -17,7 +17,10 @@ export function assertProductionConfig(service: Service, env = process.env) {
   };
 
   checkUrl('DATABASE_URL', ['postgres:', 'postgresql:']);
-  if (!/^[a-f0-9]{64}$/i.test(value('ENCRYPTION_MASTER_KEY'))) invalid.push('ENCRYPTION_MASTER_KEY');
+  // 64 hex characters, and not the old published example key or any short repeating pattern.
+  if (!/^[a-f0-9]{64}$/i.test(value('ENCRYPTION_MASTER_KEY')) || /^(.{1,32})\1+$/i.test(value('ENCRYPTION_MASTER_KEY'))) {
+    invalid.push('ENCRYPTION_MASTER_KEY');
+  }
   checkUrl('PUBLIC_APP_URL', ['https:'], true);
   checkUrl('S3_ENDPOINT', ['https:'], true);
   for (const name of ['S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY']) requireValue(name);

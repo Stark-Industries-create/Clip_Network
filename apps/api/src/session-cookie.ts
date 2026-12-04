@@ -54,6 +54,14 @@ export function setSessionCookie(reply: FastifyReply, token: string, maxAgeMs: n
   void reply.header('set-cookie', `${SESSION_COOKIE}=${token}; ${cookieAttributes(maxAgeMs === null ? null : maxAgeMs / 1000)}`);
 }
 
+/**
+ * A short-lived httpOnly cookie that ties a sign-in attempt (for example Google's `state`) to the browser
+ * that started it, so a callback replayed in another browser cannot sign that browser in (login CSRF).
+ */
+export function setFlowCookie(reply: FastifyReply, name: string, value: string, maxAgeSec: number) {
+  void reply.header('set-cookie', `${name}=${value}; ${cookieAttributes(maxAgeSec)}`);
+}
+
 export function clearSessionCookie(reply: FastifyReply) {
   void reply.header('set-cookie', `${SESSION_COOKIE}=; ${cookieAttributes(0)}`);
 }

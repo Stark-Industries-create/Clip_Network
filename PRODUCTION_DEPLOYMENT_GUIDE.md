@@ -4,6 +4,54 @@ The production stack is PostgreSQL 16, the API, the worker, the web app and ngin
 Compose behind Caddy on one VPS. Media (uploaded sources and rendered clips) is stored in Cloudflare R2.
 See [STATUS.md](STATUS.md) for what is built and verified.
 
+## Beta on a Hostinger VPS (about 30 minutes)
+
+The shortest path to a private beta: media on the server's own disk (no Cloudflare account), sign-up
+closed behind a waitlist, deploys from GitHub on every push to `main`.
+
+1. **Order the VPS.** Hostinger KVM 2 (2 vCPU / 8 GB) works for a small beta; KVM 4 (4 vCPU / 16 GB) is
+   more comfortable for rendering. Pick the plain **Ubuntu 24.04** template (the "with Docker" template
+   also works; setup detects Docker and skips installing it). Add your SSH key while ordering.
+2. **Firewall in hPanel.** If you turn on Hostinger's VPS firewall, allow TCP 22, 80 and 443.
+3. **DNS.** In your DNS zone (Hostinger hPanel > Domains > DNS), add an `A` record for the app domain
+   (for example `app.example.com`) pointing at the VPS IPv4 address. Delete any parking `A`, `AAAA` or
+   `CNAME` record for the same name: a stale `AAAA` record makes the HTTPS certificate fail.
+4. **Set up** (as root on the VPS):
+   ```sh
+   git clone https://github.com/<you>/<repo>.git /opt/clip-network
+   cd /opt/clip-network
+   ssh-keygen -t ed25519 -N '' -f /root/clipnetwork_deploy   # the GitHub Actions deploy key
+   STORAGE=local-minio DEPLOY_SSH_PUBKEY="$(cat /root/clipnetwork_deploy.pub)" \
+     bash deploy/setup-vps.sh app.example.com you@example.com
+   ```
+   This installs Caddy (HTTPS), the firewall and (if missing) Docker, adds 4 GB of swap, sizes memory
+   limits to the server, generates every secret into `.env.production`, starts MinIO for media, builds
+   and starts the stack, and schedules nightly database backups. The first build takes 10-20 minutes.
+   Copy `.env.production` to a password manager: without its `ENCRYPTION_MASTER_KEY` saved keys and
+   connected accounts cannot be read back.
+5. **Your admin account.** Open `https://app.example.com/register` and sign up (the first account
+   always can, even with the waitlist on). Then, on the VPS:
+   ```sh
+   cd /opt/clip-network
+   docker compose -f docker-compose.prod.yml --env-file .env.production exec api node apps/api/dist/provision-admin.js you@example.com
+   ```
+   Sign in again. Admin pages ask you to turn on two-step sign-in first.
+6. **Email.** Admin > Connected services > Resend: add an API key and a sending address on a domain you
+   verified in Resend. Waitlist invites, email verification and password resets need it.
+7. **Automatic deploys.** In the GitHub repository, Settings > Secrets and variables > Actions:
+   - Secrets: `VPS_HOST` (the server IP), `VPS_SSH_KEY` (contents of `/root/clipnetwork_deploy`, the
+     private half), `VPS_KNOWN_HOSTS` (output of `ssh-keyscan -t ed25519 <server-ip>` run from your
+     computer).
+   - Variables: `VPS_USER=deploy`, `APP_DIR=/opt/clip-network`, `APP_URL=https://app.example.com`.
+   Then delete `/root/clipnetwork_deploy*` from the server. Every push to `main` now runs CI and, when it
+   passes, deploys and checks `https://app.example.com/api/readyz`.
+8. **Run the beta.** People join the waitlist from the sign-up page. Admin > Waitlist lists them:
+   select and **Approve** (each gets an email with a sign-up link), or **Export CSV**. Set
+   `WAITLIST_MODE=off` in `.env.production` and redeploy to open sign-up to everyone.
+
+Later: move media to Cloudflare R2 before the beta grows (`scripts/migrate-minio-to-r2.sh`, then set
+`STORAGE=r2`), add Paddle for payments, and add each social platform's OAuth keys.
+
 ## Quick start on a single VPS (Ubuntu, 4 vCPU / 16 GB recommended)
 
 The app runs on one domain: Caddy on the host terminates HTTPS and forwards everything to nginx, which
@@ -17,7 +65,7 @@ presigned URLs; Caddy only proxies the media links handed to social platforms (s
    [File storage](#file-storage-cloudflare-r2).
 2. **Code on the server.** Push this repository to GitHub, then on the VPS:
    ```sh
-   git clone https://github.com/Stark-Industries-create/Clip_Network.git /opt/clip-network
+   git clone https://github.com/<you>/<repo>.git /opt/clip-network
    cd /opt/clip-network
    ```
 3. **Set up and start** (installs Docker, Caddy and the firewall, generates secrets into
@@ -38,8 +86,8 @@ presigned URLs; Caddy only proxies the media links handed to social platforms (s
    ```sh
    docker compose -f docker-compose.prod.yml --env-file .env.production exec api node apps/api/dist/provision-admin.js you@example.com
    ```
-5. **Integrations.** In the app, open Control Center > Integrations and add Stripe (then "Test key and
-   create plan prices" and "Create webhook"), Resend, and each platform's OAuth keys. Register
+5. **Integrations.** In the app, open Admin > Connected services and add Resend, Paddle (see
+   [Paddle billing](#paddle-billing)), and each platform's OAuth keys. Register
    `https://app.example.com/social-accounts` and `https://app.example.com/auth/google` as redirect URIs.
 6. **Updates.** As the deploy user, `bash deploy/deploy.sh` backs up the database, pulls, builds new
    images, applies migrations and restarts. See [Deploys and rollback](#deploys-and-rollback).

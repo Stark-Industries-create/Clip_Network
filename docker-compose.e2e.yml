@@ -16,6 +16,8 @@
 services:
   minio:
     image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    # Always on here (production starts it only with the local-storage profile).
+    profiles: !reset []
     command: server /data
     ports:
       - "127.0.0.1:9000:9000"

@@ -152,7 +152,7 @@ describe('Exact edges and caption waiting', () => {
 
   it('rejects half-configured providers in production', () => {
     const base = {
-      NODE_ENV: 'production', DATABASE_URL: 'postgresql://database/clipnetwork', ENCRYPTION_MASTER_KEY: 'a'.repeat(64),
+      NODE_ENV: 'production', DATABASE_URL: 'postgresql://database/clipnetwork', ENCRYPTION_MASTER_KEY: '3f9c1e7a5b2d4086c1e9a7f35b0d2c4e8a6f1d3b5c7e9024f6a8c0e2b4d6f8a1',
       PUBLIC_APP_URL: 'https://app.example.test', S3_ENDPOINT: 'https://media.example.test', S3_BUCKET: 'clips',
       S3_ACCESS_KEY_ID: 'fixture', S3_SECRET_ACCESS_KEY: 'fixture', RESEND_API_KEY: 'fixture', EMAIL_FROM: 'test@example.test',
       PADDLE_API_KEY: 'pdl_live_apikey_fixture0123456789', PADDLE_WEBHOOK_SECRET: 'pdl_ntfset_fixture', PADDLE_PRICE_STARTER: 'pri_starter',

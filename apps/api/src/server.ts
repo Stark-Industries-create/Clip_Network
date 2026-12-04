@@ -66,6 +66,7 @@ import { registerNotificationRoutes } from './notification-routes.js';
 import { registerDeletionRoutes } from './deletion-routes.js';
 import { registerAccountExportRoutes } from './account-export-routes.js';
 import { registerClientErrorRoutes } from './client-error-routes.js';
+import { registerWaitlistRoutes, signupAllowed, WAITLIST_CLOSED_MESSAGE } from './waitlist-routes.js';
 import { reportError } from './services/error-monitor.js';
 import { cancelAccountDeletion, ensureOwnWorkspace } from './services/data-deletion.js';
 import { registerCostlyRouteLimits, SharedRateLimiter } from './services/rate-limit.js';
@@ -373,6 +374,9 @@ export function buildServer(prisma: PrismaClient, options: {
         errorCode: 'EMAIL_ALREADY_EXISTS',
         error: 'An account with this email already exists.',
       });
+    }
+    if (!(await signupAllowed(prisma, normalizedEmail))) {
+      return reply.status(403).send({ success: false, errorCode: 'WAITLIST_ONLY', error: WAITLIST_CLOSED_MESSAGE });
     }
 
     const verificationToken = generateOpaqueToken(24);
@@ -732,17 +736,27 @@ export function buildServer(prisma: PrismaClient, options: {
         error: 'This reset link is invalid or has expired.',
       });
     }
-    await prisma.$transaction([
-      prisma.user.update({
-        where: { id: user.id },
+    // Claim the token atomically so two requests with the same link cannot both succeed.
+    const claimed = await prisma.$transaction(async (tx) => {
+      const updated = await tx.user.updateMany({
+        where: { id: user.id, passwordResetToken: tokenHash, passwordResetExpiresAt: { gt: new Date() } },
         data: {
           passwordHash: hashPassword(parsed.data.newPassword),
           passwordResetToken: null,
           passwordResetExpiresAt: null,
         },
-      }),
-      prisma.session.deleteMany({ where: { userId: user.id } }),
-    ]);
+      });
+      if (updated.count !== 1) return false;
+      await tx.session.deleteMany({ where: { userId: user.id } });
+      return true;
+    });
+    if (!claimed) {
+      return reply.status(400).send({
+        success: false,
+        errorCode: 'INVALID_RESET_TOKEN',
+        error: 'This reset link is invalid or has expired.',
+      });
+    }
     await logAudit('PASSWORD_RESET', 'User', user.id, {}, undefined, user.id);
     return { success: true, data: { reset: true } };
   });
@@ -953,6 +967,7 @@ export function buildServer(prisma: PrismaClient, options: {
   registerDeletionRoutes(app, prisma, { logAudit });
   registerAccountExportRoutes(app, prisma, { logAudit });
   registerClientErrorRoutes(app);
+  registerWaitlistRoutes(app, prisma, logAudit);
   registerEditingStyleRoutes(app, prisma, { logAudit });
   registerMediaRoutes(app, prisma, { logAudit });
   registerEditorRoutes(app, prisma, { logAudit });

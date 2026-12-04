@@ -7,12 +7,13 @@
 __APP_DOMAIN__ {
 	encode zstd gzip
 
-	# Media links handed to social platforms (S3_PUBLIC_ENDPOINT = this domain) are proxied to
-	# Cloudflare R2. The URLs are signed for the R2 host, so that host is sent upstream and the
-	# signatures stay valid. Browsers use R2 directly; only platform pulls pass through here.
+	# Media under /<bucket>/. With Cloudflare R2, only links handed to social platforms
+	# (S3_PUBLIC_ENDPOINT = this domain) pass through here, sent on with the R2 host they were signed
+	# for. With STORAGE=local-minio every upload and download goes to MinIO on this server, with this
+	# domain kept as the Host so the signatures still match.
 	handle /__S3_BUCKET__/* {
-		reverse_proxy https://__S3_HOST__ {
-			header_up Host __S3_HOST__
+		reverse_proxy __S3_UPSTREAM__ {
+			header_up Host __S3_UPSTREAM_HOST__
 		}
 	}
 

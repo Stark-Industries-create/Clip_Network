@@ -1,3 +1,4 @@
+import { signupAllowed, WAITLIST_CLOSED_MESSAGE } from '../waitlist-routes.js';
 import { createHash } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
@@ -5,7 +6,7 @@ import { SAAS_PLANS } from '@clip-network/shared';
 import { isPaddleConfigured } from './paddle.js';
 import { generateOpaqueToken, hashPassword, sha256Hex } from '../auth.js';
 import { cancelAccountDeletion, ensureOwnWorkspace } from '../services/data-deletion.js';
-import { exposeTokenInBody, setSessionCookie } from '../session-cookie.js';
+import { exposeTokenInBody, readCookie, setFlowCookie, setSessionCookie } from '../session-cookie.js';
 import { createLoginChallenge } from '../two-factor.js';
 
 type Deps = {
@@ -55,6 +56,9 @@ async function exchange(config: NonNullable<ReturnType<typeof getGoogleLoginConf
   return await info.json() as GoogleProfile;
 }
 
+const GOOGLE_FLOW_COOKIE = 'cn_google_flow';
+const boundStateHash = (state: string, browserNonce: string) => sha256Hex(`${state}.${browserNonce}`);
+
 export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaClient, deps: Deps) {
   app.get('/api/v1/auth/google/status', async () => ({ success: true, data: { enabled: Boolean(getGoogleLoginConfig()) } }));
 
@@ -64,10 +68,13 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
     if (!config) return reply.code(503).send({ success: false, error: 'Google sign-in is not set up yet.' });
     const state = generateOpaqueToken();
     const verifier = generateOpaqueToken(48);
+    // The state is only usable together with this browser's flow cookie (no login CSRF).
+    const browserNonce = generateOpaqueToken();
+    setFlowCookie(reply, GOOGLE_FLOW_COOKIE, browserNonce, 10 * 60);
     await prisma.directSocialConnection.deleteMany({ where: { provider: PROVIDER, expiresAt: { lte: new Date() } } });
     // Signed-out attempts have no workspace or user yet; the state row alone binds the callback.
     await prisma.directSocialConnection.create({ data: {
-      stateHash: sha256Hex(state), workspaceId: '', userId: '', provider: PROVIDER, verifier,
+      stateHash: boundStateHash(state, browserNonce), workspaceId: '', userId: '', provider: PROVIDER, verifier,
       expiresAt: new Date(Date.now() + 10 * 60_000),
     } });
     const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
@@ -88,7 +95,10 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
       return reply.code(400).send({ success: false, error: 'Invalid Google sign-in response.' });
     }
     // Single use: the row is deleted before Google is contacted.
-    const pending = await prisma.directSocialConnection.findFirst({ where: { stateHash: sha256Hex(state), provider: PROVIDER, expiresAt: { gt: new Date() } } });
+    const browserNonce = readCookie(request, GOOGLE_FLOW_COOKIE);
+    if (!browserNonce) return reply.code(409).send({ success: false, error: 'This sign-in link expired. Try again.' });
+    setFlowCookie(reply, GOOGLE_FLOW_COOKIE, '', 0);
+    const pending = await prisma.directSocialConnection.findFirst({ where: { stateHash: boundStateHash(state, browserNonce), provider: PROVIDER, expiresAt: { gt: new Date() } } });
     const claimed = pending ? await prisma.directSocialConnection.deleteMany({ where: { stateHash: pending.stateHash } }) : null;
     if (!pending || !claimed?.count) return reply.code(409).send({ success: false, error: 'This sign-in link expired. Try again.' });
 
@@ -147,6 +157,9 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
       }, workspace } };
     }
 
+    if (!(await signupAllowed(prisma, email))) {
+      return reply.status(403).send({ success: false, errorCode: 'WAITLIST_ONLY', error: WAITLIST_CLOSED_MESSAGE });
+    }
     const name = (profile.name?.trim() || email.split('@')[0] || 'Creator').slice(0, 100);
     const workspaceName = `${name.split(' ')[0]}'s Studio`;
     const free = SAAS_PLANS.FREE;

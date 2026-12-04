@@ -17,6 +17,8 @@ IMAGES=(clip-network-api clip-network-worker clip-network-web)
 cd "$REPO_DIR"
 
 if [[ ! -f "$ENV_FILE" ]]; then echo ".env.production is missing; nothing to roll back." >&2; exit 1; fi
+# Keep on-disk media (MinIO) running when the server uses it.
+if grep -qE '^STORAGE=local-minio\s*$' "$ENV_FILE"; then COMPOSE+=(--profile local-storage); fi
 
 for image in "${IMAGES[@]}"; do
   if ! docker image inspect "$image:previous" >/dev/null 2>&1; then

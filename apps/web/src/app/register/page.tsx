@@ -15,6 +15,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type SaasUser, type SaasWorkspace } from '@/lib/saas-types';
 import { checkoutHref, parsePlanParam, rememberPlan, takePendingPlan, type PaidPlan } from '@/lib/upgrade';
 import { PosterTitle } from '@/components/brand/Poster';
+import { useWaitlistMode, WaitlistForm } from '@/components/auth/WaitlistForm';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -29,9 +30,17 @@ export default function RegisterPage() {
   const [plan, setPlan] = useState<PaidPlan | null>(null);
   useEffect(() => {
     setHydrated(true);
-    const picked = parsePlanParam(new URLSearchParams(window.location.search).get('plan'));
+    const params = new URLSearchParams(window.location.search);
+    const picked = parsePlanParam(params.get('plan'));
     if (picked) { setPlan(picked); rememberPlan(picked); }
+    // The approval email links here with ?email=, so the account form opens straight away, pre-filled.
+    const invitedEmail = params.get('email');
+    if (invitedEmail) { setEmail(invitedEmail.slice(0, 180)); setShowAccountForm(true); }
+    if (params.get('invite')) setShowAccountForm(true);
   }, []);
+  // Private beta: sign-up shows the waitlist unless this person has an invite.
+  const waitlistMode = useWaitlistMode();
+  const [showAccountForm, setShowAccountForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,6 +71,11 @@ export default function RegisterPage() {
       },
     });
     setBusy(false);
+    if (res.json.errorCode === 'WAITLIST_ONLY') {
+      setShowAccountForm(false);
+      notify('That email is not approved yet. Join the waitlist and we will email you.', 'info');
+      return;
+    }
     if (!res.ok || !res.json.data) {
       setError(
         typeof res.json.error === 'string'
@@ -74,6 +88,18 @@ export default function RegisterPage() {
     notify('Your workspace is ready.', 'success');
     const chosen = takePendingPlan() ?? plan;
     router.push(chosen ? checkoutHref(chosen) : '/onboarding');
+  }
+
+  if (waitlistMode && !showAccountForm) {
+    return (
+      <AuthFrame>
+        <WaitlistForm source="register" onHaveAccess={() => setShowAccountForm(true)} />
+        <p className="mt-5 text-center text-xs text-muted-foreground">
+          Already have an account?{' '}
+          <Link href="/login" className="font-medium text-primary hover:underline">Log in</Link>
+        </p>
+      </AuthFrame>
+    );
   }
 
   return (

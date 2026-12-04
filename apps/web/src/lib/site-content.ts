@@ -1,0 +1,105 @@
+/**
+ * Public copy that both the pages and their search data use, so the questions answered on screen and the
+ * FAQPage / SoftwareApplication data search engines and answer engines read never drift apart.
+ * Plain module (no 'use client'), so server layouts can import it for JSON-LD.
+ */
+
+export const SITE_NAME = 'Clip Network';
+
+export const SITE_DESCRIPTION =
+  'Clip Network is a stream clipping tool: it turns Twitch, YouTube and Kick streams into captioned vertical clips with sound effects, checks each one against your brand rules, and posts the ones you approve to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X.';
+
+/** The site's public origin: PUBLIC_APP_URL on the server, else a local default for development. */
+export function siteUrl(): string {
+  const raw = process.env.PUBLIC_APP_URL?.trim() || process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || 'http://localhost:3000';
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return 'http://localhost:3000';
+  }
+}
+
+export type Faq = { q: string; a: string };
+
+export const HOME_FAQS: Faq[] = [
+  {
+    q: 'What is stream clipping?',
+    a: 'Stream clipping is cutting the best moments of a long live stream or video into short vertical clips for TikTok, YouTube Shorts and Instagram Reels. Clip Network finds those moments for you, adds captions and sound effects, and posts the clips you approve.',
+  },
+  {
+    q: 'How does Clip Network work?',
+    a: 'Add the creator channels you clip, set your campaign rules, and choose where clips should post. We find the best stream moments, add captions and sound effects, check each clip against your rules, and line up approved clips for your social accounts.',
+  },
+  {
+    q: 'Which creator platforms are supported?',
+    a: 'We clip streams and videos from Twitch, YouTube, and Kick. Clips can post to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X.',
+  },
+  {
+    q: 'Can I review clips before publishing?',
+    a: 'Yes. By default every clip waits in your Approval queue until someone on your team approves it. If you turn on Autopilot, clips that pass your checks are approved for you, at once or after a wait you choose; clips flagged for a problem always wait for a person.',
+  },
+  {
+    q: 'How do brand checks work?',
+    a: 'Every clip is checked against your required campaign topics, banned words, clickbait patterns, and no-logo rule. Clips that fail are held back and never posted.',
+  },
+  {
+    q: 'Can I cancel my subscription?',
+    a: 'Yes. Workspace owners and admins can cancel anytime from Settings → Billing. Your workspace moves to the Free plan and keeps its clips.',
+  },
+  {
+    q: 'Does the platform support agencies?',
+    a: 'Yes. One workspace holds all your clients: Pro manages up to 50 creators and 50 social accounts. Invite your team as owners, admins, members, or viewers, set posting rules for each creator, and see a history of who did what.',
+  },
+];
+
+export const BILLING_FAQ: Faq[] = [
+  { q: 'What do I get on Free?', a: 'Every workspace starts on Free with 10 clips a month. You can upgrade any time from Billing.' },
+  { q: 'Who takes the payment?', a: 'Paddle, our reseller, takes the payment and handles sales tax and VAT for you.' },
+  { q: 'When does my new plan start?', a: 'As soon as Paddle confirms the payment. Until then your current plan stays as it is.' },
+  { q: 'Can I cancel?', a: 'Yes, any time from Billing in your workspace settings.' },
+  { q: 'Does anything post without my OK?', a: 'No. Approval before posting and brand rules are part of every plan, Free included.' },
+];
+
+export function faqPageJsonLd(faqs: Faq[]) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faqs.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+  };
+}
+
+/** Organization + WebSite + SoftwareApplication, for the home page. */
+export function siteJsonLd(plans: { name: string; priceMonthlyUsd: number }[]) {
+  const url = siteUrl();
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      { '@type': 'Organization', '@id': `${url}/#org`, name: SITE_NAME, url, logo: `${url}/icon.svg` },
+      { '@type': 'WebSite', '@id': `${url}/#site`, name: SITE_NAME, url, publisher: { '@id': `${url}/#org` } },
+      {
+        '@type': 'SoftwareApplication',
+        name: SITE_NAME,
+        url,
+        applicationCategory: 'MultimediaApplication',
+        applicationSubCategory: 'Video clipping and social media scheduling',
+        operatingSystem: 'Web',
+        description: SITE_DESCRIPTION,
+        publisher: { '@id': `${url}/#org` },
+        offers: plans.map((p) => ({ '@type': 'Offer', name: p.name, price: p.priceMonthlyUsd.toFixed(2), priceCurrency: 'USD' })),
+        featureList: [
+          'Finds the best moments in Twitch, YouTube and Kick streams',
+          'Word-by-word captions and sound effects',
+          'Vertical, square and landscape formats',
+          'Brand rule checks before anything posts',
+          'Approval queue or autopilot posting',
+          'Posts to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X',
+        ],
+      },
+    ],
+  };
+}
+
+/** A JSON-LD payload as a string that is safe inside a <script> element. */
+export function jsonLdString(data: unknown): string {
+  return JSON.stringify(data).replace(/</g, '\\u003c');
+}

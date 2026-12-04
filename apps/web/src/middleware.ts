@@ -6,6 +6,8 @@ import { buildContentSecurityPolicy } from '@/lib/csp';
  * the scripts it renders; the same policy goes back on the response. Static files (paths with a dot,
  * /_next/static) and prefetches skip this: they are not documents, so they carry no policy.
  */
+const PUBLIC_PATHS = new Set(['/', '/product', '/pricing', '/docs', '/register', '/terms', '/privacy']);
+
 export function middleware(request: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
   const policy = buildContentSecurityPolicy({
@@ -19,6 +21,8 @@ export function middleware(request: NextRequest) {
   headers.set('Content-Security-Policy', policy);
   const response = NextResponse.next({ request: { headers } });
   response.headers.set('Content-Security-Policy', policy);
+  // Only the public marketing pages belong in search results; the signed-in app never does.
+  if (!PUBLIC_PATHS.has(request.nextUrl.pathname)) response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   return response;
 }
 

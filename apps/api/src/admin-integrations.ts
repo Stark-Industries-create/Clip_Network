@@ -8,9 +8,9 @@ import { SETTING_GROUPS, savePlatformSettings, settingPreview, settingSource, va
 
 type LogAudit = (action: string, entityType: string, entityId: string, details: unknown, workspaceId?: string, userId?: string) => Promise<void>;
 
-/** The API's public origin, for the Paddle webhook: PUBLIC_API_URL, else the request's own host. */
+/** The API's public origin, for the Paddle webhook: PUBLIC_API_URL, else PUBLIC_APP_URL (same origin behind nginx), else the request's host. */
 function publicApiOrigin(request: { headers: Record<string, string | string[] | undefined>; protocol: string; hostname: string }) {
-  const configured = process.env['PUBLIC_API_URL']?.trim();
+  const configured = process.env['PUBLIC_API_URL']?.trim() || process.env['PUBLIC_APP_URL']?.trim();
   if (configured) return new URL(configured).origin;
   const forwarded = request.headers['x-forwarded-proto'];
   const proto = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim() || request.protocol;

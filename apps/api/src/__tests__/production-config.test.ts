@@ -4,7 +4,7 @@ import { assertProductionConfig } from '../production-config.js';
 const configured = {
   NODE_ENV: 'production',
   DATABASE_URL: 'postgresql://database/clipnetwork',
-  ENCRYPTION_MASTER_KEY: 'a'.repeat(64),
+  ENCRYPTION_MASTER_KEY: '3f9c1e7a5b2d4086c1e9a7f35b0d2c4e8a6f1d3b5c7e9024f6a8c0e2b4d6f8a1',
   PUBLIC_APP_URL: 'https://app.example.test',
   S3_ENDPOINT: 'https://media.example.test',
   S3_BUCKET: 'clips',
@@ -44,6 +44,11 @@ describe('Production startup configuration', () => {
     expect(() => assertProductionConfig('worker', {
       ...configured, POSTIZ_API_KEY: '', INSTAGRAM_CLIENT_ID: 'fixture', INSTAGRAM_CLIENT_SECRET: 'fixture',
     })).not.toThrow();
+  });
+
+  it('rejects the old published example encryption key and other repeating keys', () => {
+    expect(() => assertProductionConfig('api', { ...configured, ENCRYPTION_MASTER_KEY: '0123456789abcdef'.repeat(4) })).toThrow(/ENCRYPTION_MASTER_KEY/);
+    expect(() => assertProductionConfig('api', { ...configured, ENCRYPTION_MASTER_KEY: 'a'.repeat(64) })).toThrow(/ENCRYPTION_MASTER_KEY/);
   });
 
   it('names invalid settings without exposing values', () => {

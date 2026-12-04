@@ -1,5 +1,6 @@
 'use client';
 
+import { BILLING_FAQ } from '@/lib/site-content';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -12,13 +13,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type PlanDef } from '@/lib/saas-types';
 import { ClosingBand, FaqList, PageHero, SectionHead } from '@/components/layout/PublicSections';
 
-const BILLING_FAQ = [
-  { q: 'What do I get on Free?', a: 'Every workspace starts on Free with 10 clips a month. You can upgrade any time from Billing.' },
-  { q: 'Who takes the payment?', a: 'Paddle, our reseller, takes the payment and handles sales tax and VAT for you.' },
-  { q: 'When does my new plan start?', a: 'As soon as Paddle confirms the payment. Until then your current plan stays as it is.' },
-  { q: 'Can I cancel?', a: 'Yes, any time from Billing in your workspace settings.' },
-  { q: 'Does anything post without my OK?', a: 'No. Approval before posting and brand rules are part of every plan, Free included.' },
-];
+
 
 export default function PricingPage() {
   const router = useRouter();

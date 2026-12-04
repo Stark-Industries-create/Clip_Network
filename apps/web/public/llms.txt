@@ -1,0 +1,29 @@
+# Clip Network
+
+> Clip Network is a stream clipping tool. It turns long Twitch, YouTube and Kick streams and videos into captioned vertical short clips with sound effects, checks every clip against a team's brand rules, and posts the clips the team approves to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X.
+
+Clip Network is built for clipping agencies, creators and brands that run clipping campaigns. It is in private beta: new teams join a waitlist from the sign-up page and get an email invite.
+
+## What it does
+
+- Watches creator channels on Twitch, YouTube and Kick and finds the strongest moments in each stream.
+- Cuts each moment into a short clip in vertical (9:16), square (1:1), portrait (4:5) or landscape (16:9) format.
+- Adds word-by-word captions, sound effects and an editing style chosen per creator.
+- Checks each clip against required campaign topics, banned words, clickbait patterns and a no-logo rule; clips that fail are held back.
+- Holds every clip in an approval queue by default; optional autopilot approves clips that pass every check.
+- Posts approved clips to connected TikTok, YouTube, Instagram, Facebook and X accounts, at once or on a schedule.
+- Supports teams: owners, admins, members and viewers, with a history of who did what.
+
+## Plans
+
+- Free: 10 clips a month, approval before posting, brand rules.
+- Paid plans add more clips, creators and social accounts. See the pricing page for current prices.
+
+## Pages
+
+- [Home](/): what Clip Network is, with frequently asked questions.
+- [How it works](/product): the clipping pipeline step by step.
+- [Pricing](/pricing): plans and billing questions.
+- [Help guide](/docs): setting up channels, social accounts, brand rules and approvals.
+- [Join the beta](/register): waitlist sign-up.
+- [Terms](/terms) and [Privacy](/privacy).

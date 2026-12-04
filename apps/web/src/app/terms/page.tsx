@@ -3,7 +3,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { LEGAL_EMAIL, LegalPage } from '@/components/layout/LegalPage';
 
-export const metadata: Metadata = { title: 'Terms of Service · Clip Network' };
+export const metadata: Metadata = { title: 'Terms of Service' };
 
 export default function TermsPage() {
   return (

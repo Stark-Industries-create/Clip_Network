@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PosterTitle } from '@/components/brand/Poster';
 
-export const metadata: Metadata = { title: 'Page not found · Clip Network' };
+export const metadata: Metadata = { title: 'Page not found', robots: { index: false } };
 
 export default function NotFound() {
   return (

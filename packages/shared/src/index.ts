@@ -736,6 +736,21 @@ export const ClientErrorReportSchema = z.object({
   digest: z.string().max(100).optional(),
 }).strict();
 
+/** Joining the beta waitlist from a public page. `website` is a hidden field people never fill in. */
+export const WAITLIST_ROLES = ['CREATOR', 'AGENCY', 'BRAND', 'OTHER'] as const;
+export const WaitlistJoinSchema = z.object({
+  email: z.string().trim().email().max(180),
+  name: z.string().trim().max(100).optional(),
+  role: z.enum(WAITLIST_ROLES).optional(),
+  source: z.string().trim().max(80).optional(),
+  website: z.string().max(200).optional(),
+}).strict();
+
+export const AdminWaitlistUpdateSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(500),
+  status: z.enum(['WAITING', 'APPROVED']),
+}).strict();
+
 export const REVIEW_ACTIONS = ['APPROVE', 'REJECT', 'REQUEST_CHANGES', 'EDIT', 'REGENERATE'] as const;
 export type ReviewAction = (typeof REVIEW_ACTIONS)[number];
 

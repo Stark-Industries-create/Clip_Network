@@ -225,7 +225,7 @@ describe('Ops hardening: retention, export, uptime, source allowlist', () => {
 
   it('warns loudly (without failing) when production has no error monitor DSN', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const env = { NODE_ENV: 'production', DATABASE_URL: 'postgresql://db/x', ENCRYPTION_MASTER_KEY: 'a'.repeat(64),
+    const env = { NODE_ENV: 'production', DATABASE_URL: 'postgresql://db/x', ENCRYPTION_MASTER_KEY: '3f9c1e7a5b2d4086c1e9a7f35b0d2c4e8a6f1d3b5c7e9024f6a8c0e2b4d6f8a1',
       PUBLIC_APP_URL: 'https://app.example.test', S3_ENDPOINT: 'https://media.example.test', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's' };
     expect(() => assertProductionConfig('worker', env)).not.toThrow();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('ERROR_MONITOR_DSN is not set'));

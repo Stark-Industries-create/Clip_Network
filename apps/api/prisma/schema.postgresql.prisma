@@ -1016,3 +1016,18 @@ model ChatActivity {
 
   @@unique([platform, channel, bucketStart])
 }
+
+/// People asking to join the beta while sign-up is invite-only (WAITLIST_MODE). One row per email; a super
+/// admin approves them, after which that email can create an account.
+model WaitlistEntry {
+  id         String    @id @default(uuid())
+  email      String    @unique
+  name       String?
+  role       String? // CREATOR, AGENCY, BRAND, OTHER
+  source     String? // the page the form was on
+  status     String    @default("WAITING") // WAITING, APPROVED
+  approvedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([status, createdAt])
+}

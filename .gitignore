@@ -8,6 +8,8 @@ dist/
 data/
 renders/
 *.mp4
+# The public pages' own short loops (a few hundred KB each) ship with the site.
+!apps/web/public/media/**/*.mp4
 *.wav
 *.mp3
 *.png
@@ -20,6 +22,7 @@ backups/
 # Local tool state (dev keys, browser recordings).
 .claude/
 .playwright-mcp/
+.impeccable/
 
 # TypeScript incremental build caches.
 *.tsbuildinfo

@@ -23,15 +23,18 @@ if [[ $EUID -eq 0 ]]; then
   echo "Warning: running as root. Deploys are meant to run as the deploy user created by setup-vps.sh." >&2
 fi
 if [[ ! -f "$ENV_FILE" ]]; then echo "Run deploy/setup-vps.sh first (.env.production is missing)." >&2; exit 1; fi
-# Media lives in Cloudflare R2. A server still on the old MinIO setup must move its media first,
-# or this deploy would start the app against an empty bucket.
-if ! grep -qE '^S3_ENDPOINT=https://[^/]+\.r2\.cloudflarestorage\.com/?$' "$ENV_FILE"; then
+if grep -qE '^STORAGE=local-minio\s*$' "$ENV_FILE"; then
+  # Beta option: media in MinIO on this server (docker-compose.prod.yml, local-storage profile).
+  COMPOSE+=(--profile local-storage)
+# Otherwise media lives in Cloudflare R2. A server still on the old MinIO setup must move its media
+# first, or this deploy would start the app against an empty bucket.
+elif ! grep -qE '^S3_ENDPOINT=https://[^/]+\.r2\.cloudflarestorage\.com/?$' "$ENV_FILE"; then
   echo "S3_ENDPOINT in .env.production is not a Cloudflare R2 endpoint. Move the media first:" >&2
   echo "  R2_ACCOUNT_ID=... R2_BUCKET=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... ./scripts/migrate-minio-to-r2.sh" >&2
   echo "then 'sudo ./deploy/setup-vps.sh <domain> <email>' once (it points Caddy at R2). See PRODUCTION_DEPLOYMENT_GUIDE.md." >&2
   exit 1
 fi
-if grep -qs '127.0.0.1:9000' /etc/caddy/Caddyfile; then
+if ! grep -qE '^STORAGE=local-minio\s*$' "$ENV_FILE" && grep -qs '127.0.0.1:9000' /etc/caddy/Caddyfile; then
   echo "Caddy still sends media requests to MinIO. Run 'sudo ./deploy/setup-vps.sh <domain> <email>' once to point it at R2." >&2
   exit 1
 fi

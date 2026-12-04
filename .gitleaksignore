@@ -13,3 +13,6 @@ ba132389769b3d94d0bde666604d020d7ce672e3:apps/api/src/__tests__/providers.test.t
 ba132389769b3d94d0bde666604d020d7ce672e3:apps/api/src/__tests__/production-config.test.ts:generic-api-key:15
 ba132389769b3d94d0bde666604d020d7ce672e3:apps/api/src/__tests__/production-config.test.ts:generic-api-key:16
 ba132389769b3d94d0bde666604d020d7ce672e3:apps/api/src/__tests__/production-config.test.ts:generic-api-key:42
+# Test fixture webhook secret in the chat connector tests (not a real key).
+0675969bba54bc7e88410b9ba71a143b7bbcbaab:apps/api/src/__tests__/chat-connectors.test.ts:generic-api-key:11
+4c8ec7cbabdeaaba478d8f8ab2b6751af9bccac2:apps/api/src/__tests__/chat-connectors.test.ts:generic-api-key:11
