@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Archivo, Bricolage_Grotesque, IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 import { AuthProvider } from '@/components/providers/AuthProvider';
 import { SITE_DESCRIPTION, SITE_NAME, siteUrl } from '@/lib/site-content';
@@ -10,11 +10,39 @@ export const dynamic = 'force-dynamic';
 
 // Type system: Archivo (with its width axis) for headings, broadcast-graphics firm; IBM Plex Sans for reading;
 // IBM Plex Mono for timecodes, counts and metadata, the detail that ties the look to video.
-const plexSans = IBM_Plex_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-sans' });
-const archivo = Archivo({ subsets: ['latin'], axes: ['wdth'], style: ['normal', 'italic'], variable: '--font-display' });
+// The font files ship with the app (Fontsource packages, SIL Open Font License), so building never depends on
+// Google Fonts answering: its responses changed shape and broke next/font/google on a fresh server.
+const plexSans = localFont({
+  src: [
+    { path: '../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2', weight: '400', style: 'normal' },
+    { path: '../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2', weight: '500', style: 'normal' },
+    { path: '../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2', weight: '600', style: 'normal' },
+    { path: '../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-700-normal.woff2', weight: '700', style: 'normal' },
+  ],
+  variable: '--font-sans',
+});
+const archivo = localFont({
+  src: [
+    { path: '../../node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2', weight: '100 900', style: 'normal' },
+    { path: '../../node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-italic.woff2', weight: '100 900', style: 'italic' },
+  ],
+  // The width axis (62-125%) backs the font-stretch values in globals.css and the price/stat figures.
+  declarations: [{ prop: 'font-stretch', value: '62% 125%' }],
+  variable: '--font-display',
+});
 // Friendlier heading face for the signed-in app (see `app-calm` in globals.css).
-const bricolage = Bricolage_Grotesque({ subsets: ['latin'], weight: ['500', '600', '700'], variable: '--font-casual' });
-const plexMono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--font-mono' });
+const bricolage = localFont({
+  src: '../../node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2',
+  weight: '200 800',
+  variable: '--font-casual',
+});
+const plexMono = localFont({
+  src: [
+    { path: '../../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2', weight: '400', style: 'normal' },
+    { path: '../../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2', weight: '500', style: 'normal' },
+  ],
+  variable: '--font-mono',
+});
 
 // Runs per request (force-dynamic), so PUBLIC_APP_URL from the server's environment sets every absolute URL.
 export function generateMetadata(): Metadata {

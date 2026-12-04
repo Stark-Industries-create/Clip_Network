@@ -229,6 +229,9 @@ fi
 # The deploy user pulls, builds and backs up from the repository, so it owns it (and .env.production).
 mkdir -p "$REPO_DIR/backups"
 chown -R "$DEPLOY_USER:$DEPLOY_USER" "$REPO_DIR"
+# Root may still run git here (re-running this script after a git pull); git refuses a repository owned by
+# another user unless it is listed as safe.
+git config --system --get-all safe.directory 2>/dev/null | grep -qxF "$REPO_DIR" || git config --system --add safe.directory "$REPO_DIR"
 touch /var/log/clip-network-backup.log
 chown "$DEPLOY_USER:$DEPLOY_USER" /var/log/clip-network-backup.log
 
