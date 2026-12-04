@@ -13,6 +13,10 @@ renders/
 *.wav
 *.mp3
 *.png
+# The brand mark and app icons ship with the site.
+!apps/web/public/brand/*.png
+!apps/web/src/app/icon.png
+!apps/web/src/app/apple-icon.png
 
 # Production secrets and database dumps stay on the server.
 .env.*
