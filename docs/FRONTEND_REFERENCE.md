@@ -171,6 +171,18 @@ the design system borrows the reference's restraint and changes what it is restr
    mode, Space Grotesk plus Inter, our own copy. Patterns may be familiar; logos, wording, illustrations,
    demo footage and colours are never taken from another product.
 
+**The clip-to-internet flow (walked end to end in the reference on 2026-12-04, then matched here)**
+
+| Step | Reference | Clip Network |
+|---|---|---|
+| 1. Start | Paste a link on Home; a settings page follows (model, genre, length, prompt, timeframe, template), then "Get clips" | Paste a replay or channel link on Home; style chips sit under the box and it starts at once (no second page). A channel keeps clipping every new broadcast |
+| 2. Pick | Ranked list: score, four grades, preview, transcript, search by keyword | Same shape (`ClipRow`), search by moment, sort by score or timeline |
+| 3. Send | "Publish on Social" per clip opens a dialog: accounts, caption, time | **Post to accounts** (`components/clips/PostClipDialog.tsx`): tick connected accounts (all ticked by default), caption, now or a set time, optionally route the creator's future clips there. Approves the clip in the same click when it is waiting for review. API: `POST /api/v1/clips/:clipId/posts` |
+| 4. Schedule from the calendar | "Schedule post" picks a project, then a clip | Calendar keeps drag to move; a "+" in a day cell is still on the list (section 6) |
+| 5. Accounts | Modal list with "Add account" | Social accounts page; the post dialog links to it and returns to the clip after connecting |
+
+Rules the row follows: with posts already set by a posting rule, the main button is **Approve & post** (one click, every routed account). With nowhere set, it is **Approve & post…** (or **Post to accounts** once approved) and opens the dialog, because approving alone would send the clip nowhere. "Post or schedule" is always there as the second action.
+
 **Navigation (implemented in `components/layout/AppSidebar.tsx`)**
 
 - **Create:** Home, Creators, Livestreams, Recordings, Clips (cutting by hand is under Clips, New clip)

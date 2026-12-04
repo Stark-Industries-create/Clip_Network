@@ -1,0 +1,118 @@
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { mkdirSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PrismaClient } from '@prisma/client';
+import { prismaClientFor } from '../db.js';
+import { buildServer } from '../server.js';
+
+const DB_PATH = join(process.cwd(), 'data', 'test-post-clip.db');
+const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
+
+describe('Post a clip to picked accounts', () => {
+  let prisma: PrismaClient;
+  let app: ReturnType<typeof buildServer>;
+  let owner: Record<string, string>;
+  let workspaceId: string;
+  let creatorId: string;
+  let shorts: string;
+  let reels: string;
+
+  async function clip(title: string) {
+    const res = await app.inject({ method: 'POST', url: '/api/v1/clips/ingest', headers: owner, payload: {
+      creatorId, sourceUrl: 'https://www.twitch.tv/videos/9', title, startSec: 0, endSec: 30,
+      transcriptText: 'a clean clip about the launch window opening today.',
+    } });
+    expect(res.statusCode).toBe(201);
+    return res.json().data.clip.id as string;
+  }
+  const post = (clipId: string, payload: Record<string, unknown>) =>
+    app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/posts`, headers: owner, payload });
+
+  beforeAll(async () => {
+    rmSync(DB_PATH, { force: true });
+    const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
+    const schema = fileURLToPath(new URL('../../prisma/schema.prisma', import.meta.url));
+    const sql = execFileSync(process.execPath, [prismaCli, 'migrate', 'diff', '--from-empty', '--to-schema', schema, '--script'],
+      { encoding: 'utf8', env: { ...process.env, DATABASE_URL: DB_URL } });
+    mkdirSync(dirname(DB_PATH), { recursive: true });
+    const database = new DatabaseSync(DB_PATH);
+    try { database.exec(sql); } finally { database.close(); }
+    prisma = prismaClientFor(DB_URL);
+    await prisma.$connect();
+    app = buildServer(prisma);
+    await app.ready();
+    const reg = await app.inject({ method: 'POST', url: '/api/v1/auth/register', payload: {
+      name: 'Poster', email: 'owner@post-clip.test', password: 'Password123', workspaceName: 'Post Studio', termsAccepted: true,
+    } });
+    workspaceId = reg.json().data.workspace.id;
+    owner = { authorization: `Bearer ${reg.json().data.token}`, 'x-workspace-id': workspaceId };
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { monthlyClipLimit: 1000, planTier: 'PRO' } });
+    const creator = await app.inject({ method: 'POST', url: '/api/v1/creators', headers: owner, payload: {
+      handle: 'poster', displayName: 'Poster', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/poster',
+    } });
+    creatorId = creator.json().data.id;
+    const account = async (platform: string, handle: string) => (await app.inject({ method: 'POST', url: '/api/v1/social-accounts', headers: owner,
+      payload: { platform, accountName: handle, accountHandle: handle } })).json().data.id as string;
+    shorts = await account('YOUTUBE_SHORTS', '@post_shorts');
+    reels = await account('INSTAGRAM_REELS', '@post_reels');
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await prisma?.$disconnect();
+    rmSync(DB_PATH, { force: true });
+  });
+
+  it('readies posts on a clip in review without a posting rule, and they post when it is approved', async () => {
+    const id = await clip('In review');
+    expect(await prisma.publishPost.count({ where: { clipJobId: id } })).toBe(0);
+
+    const res = await post(id, { socialAccountIds: [shorts, reels], captionText: 'Watch this' });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().data).toMatchObject({ created: 2, skipped: 0, published: 0, waitingForApproval: true });
+    const posts = await prisma.publishPost.findMany({ where: { clipJobId: id } });
+    expect(posts.map((p) => p.status)).toEqual(['AWAITING_APPROVAL', 'AWAITING_APPROVAL']);
+    expect(posts.every((p) => p.captionText === 'Watch this')).toBe(true);
+
+    // Asking again adds nothing twice.
+    expect((await post(id, { socialAccountIds: [shorts] })).json().data).toMatchObject({ created: 0, skipped: 1 });
+
+    const decided = await app.inject({ method: 'POST', url: `/api/v1/clips/${id}/decision`, headers: owner, payload: { decision: 'APPROVED' } });
+    expect(decided.statusCode).toBe(200);
+    expect(decided.json().data.publishedPosts.length).toBe(2);
+  });
+
+  it('posts an approved clip at once, or schedules it, and can route the creator for later clips', async () => {
+    const now = await clip('Approved now');
+    await prisma.clipJob.update({ where: { id: now }, data: { approvalStatus: 'APPROVED' } });
+    const sent = await post(now, { socialAccountIds: [shorts], alsoRouteFuture: true });
+    expect(sent.json().data).toMatchObject({ created: 1, published: 1, routed: 1, waitingForApproval: false });
+    expect(await prisma.creatorRouteRule.count({ where: { creatorId, socialAccountId: shorts, enabled: true } })).toBe(1);
+    // A rule that already exists is not added again.
+    expect((await post(await clip('Next'), { socialAccountIds: [shorts], alsoRouteFuture: true })).json().data.routed).toBe(0);
+
+    const later = await clip('Approved later');
+    await prisma.clipJob.update({ where: { id: later }, data: { approvalStatus: 'APPROVED' } });
+    const at = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+    const scheduled = await post(later, { socialAccountIds: [reels], scheduledFor: at });
+    expect(scheduled.json().data).toMatchObject({ created: 1, published: 0, scheduledFor: at });
+    expect(await prisma.publishPost.findFirst({ where: { clipJobId: later, socialAccountId: reels } })).toMatchObject({ status: 'SCHEDULED' });
+  });
+
+  it('refuses what cannot be posted', async () => {
+    const id = await clip('Checks');
+    expect((await post(id, { socialAccountIds: [] })).json().error).toBe('Pick at least one account.');
+    expect((await post(id, { socialAccountIds: ['missing'] })).statusCode).toBe(404);
+    expect((await post(id, { socialAccountIds: [shorts], scheduledFor: '2001-01-01T00:00:00.000Z' })).statusCode).toBe(400);
+    await prisma.socialAccount.update({ where: { id: reels }, data: { status: 'NEEDS_RECONNECT' } });
+    expect((await post(id, { socialAccountIds: [reels] })).json().error).toBe('Sign in to @post_reels again before posting to it.');
+    await prisma.socialAccount.update({ where: { id: reels }, data: { status: 'CONNECTED' } });
+    await prisma.clipJob.update({ where: { id }, data: { approvalStatus: 'REJECTED' } });
+    expect((await post(id, { socialAccountIds: [shorts] })).statusCode).toBe(409);
+    expect((await app.inject({ method: 'POST', url: '/api/v1/clips/nope/posts', headers: owner, payload: { socialAccountIds: [shorts] } })).statusCode).toBe(404);
+  });
+});

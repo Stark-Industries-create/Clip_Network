@@ -17,6 +17,7 @@ import { ClipEditor } from '@/components/clips/ClipEditor';
 import { ReviewPanel, type Decision } from '@/components/clips/ReviewPanel';
 import { VersionHistory, type ClipVersionRow } from '@/components/clips/VersionHistory';
 import { PostEditor } from '@/components/publishing/PostEditor';
+import { PostClipDialog } from '@/components/clips/PostClipDialog';
 import { ClipPreviewActions, recordClipEvent } from '@/components/clips/ClipPreviewActions';
 import { HIGHLIGHT_CATEGORY_LABELS, SCORE_DIMENSION_LABELS, SCORE_DIMENSIONS } from '@/lib/scoring';
 import { grade, headlines, scoreTone } from '@/lib/clip-scores';
@@ -54,6 +55,7 @@ export default function ClipReviewStudioPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [mediaError, setMediaError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [posting, setPosting] = useState(false);
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [captionTrack, setCaptionTrack] = useState<{ url: string; lang: string } | null>(null);
 
@@ -308,13 +310,21 @@ export default function ClipReviewStudioPage() {
             <BrandCheckPanel clipId={id} clipReady={clip.executionStatus === 'COMPLETED'} onChanged={load} />
 
             <div id="where-it-posts" className="scroll-mt-4 rounded-lg border border-border bg-card p-5 space-y-3">
-              <h2 className="font-display text-sm font-semibold">
-                Where it posts ({clip.publishPosts.length})
-              </h2>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-display text-sm font-semibold">
+                  Where it posts ({clip.publishPosts.length})
+                </h2>
+                {permissions.includes('post.schedule') && clip.executionStatus === 'COMPLETED' && clip.compliancePassed &&
+                  !clip.archivedAt && !['REJECTED', 'DISQUALIFIED'].includes(clip.approvalStatus) && (
+                  <Button size="sm" variant={clip.publishPosts.length ? 'outline' : 'default'} onClick={() => setPosting(true)}>
+                    {clip.publishPosts.length ? 'Add accounts' : 'Post to accounts'}
+                  </Button>
+                )}
+              </div>
+              {posting && <PostClipDialog clip={clip} open={posting} onClose={() => setPosting(false)} onDone={load} />}
               {clip.publishPosts.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  This clip has nowhere to post yet. Add a posting rule for this creator in{' '}
-                  <a className="text-primary underline" href="/social-accounts">Social accounts</a>.
+                  This clip has nowhere to post yet. Pick accounts to post it to, now or at a set time.
                 </p>
               ) : (
                 <div className="space-y-2">

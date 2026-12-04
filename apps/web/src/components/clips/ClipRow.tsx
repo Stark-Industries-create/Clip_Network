@@ -13,6 +13,7 @@ import { ratioLabel } from '@/lib/formats';
 import { grade, headlines, scoreTone } from '@/lib/clip-scores';
 import { cn } from '@/lib/utils';
 import { ClipMedia } from './ClipCard';
+import { PostClipDialog } from './PostClipDialog';
 import { searchWords, stamp } from './clip-search';
 import { awaitingApproval, type ClipActions } from './useClipActions';
 
@@ -62,6 +63,9 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
   const destinations = clip.publishPosts?.length ?? 0;
   const said = clip.transcript?.trim();
   const titleId = `clip-row-${clip.id}`;
+  const [posting, setPosting] = React.useState(false);
+  // With nowhere set to post, approving alone would send it nowhere: pick the accounts first.
+  const pickAccounts = destinations === 0;
 
   return (
     <li aria-labelledby={titleId}
@@ -159,13 +163,18 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
 
         {/* Actions: the main one first, full width; the rest two to a line on phones, stacked when wide */}
         <div className={cn(wideCell, 'flex min-w-0 flex-col gap-2')}>
-          {canApprove ? (
-            <Button size="sm" className="w-full" onClick={() => void actions.approve(clip)} disabled={actions.busy !== null}>
+          {canApprove && !pickAccounts ? (
+            <Button size="sm" className="w-full" onClick={() => void actions.approve(clip)} disabled={actions.busy !== null}
+              title={`Posts to the ${destinations === 1 ? 'account' : `${destinations} accounts`} set for this creator`}>
               {actions.busy === `ok:${clip.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Approve &amp; post
+            </Button>
+          ) : (canApprove || (clip.approvalStatus === 'APPROVED' && ready)) && pickAccounts ? (
+            <Button size="sm" className="w-full" onClick={() => setPosting(true)} disabled={actions.busy !== null}>
+              <Send className="h-3.5 w-3.5" /> {canApprove ? 'Approve & post…' : 'Post to accounts'}
             </Button>
           ) : clip.approvalStatus === 'APPROVED' ? (
             <p className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-success/10 text-xs font-medium text-success">
-              <Check className="h-3.5 w-3.5" aria-hidden="true" /> Approved
+              <Check className="h-3.5 w-3.5" aria-hidden="true" /> Approved · {destinations} {destinations === 1 ? 'account' : 'accounts'}
             </p>
           ) : null}
           <div className="grid grid-cols-2 gap-2 @3xl:grid-cols-1">
@@ -176,10 +185,12 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
               aria-label={`Download ${clip.title}`}>
               {actions.busy === `dl:${clip.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} Download
             </Button>
-            <Button size="sm" variant="ghost" className="col-span-2 w-full text-muted-foreground @3xl:col-span-1" asChild>
-              <Link href={`/clips/${clip.id}#where-it-posts`} aria-label={`Schedule ${clip.title}`}><CalendarClock className="h-3.5 w-3.5" /> Schedule</Link>
+            <Button size="sm" variant="ghost" className="col-span-2 w-full text-muted-foreground @3xl:col-span-1" onClick={() => setPosting(true)}
+              disabled={!ready} aria-label={`Post or schedule ${clip.title}`}>
+              <CalendarClock className="h-3.5 w-3.5" /> Post or schedule
             </Button>
           </div>
+          {posting && <PostClipDialog clip={clip} open={posting} onClose={() => setPosting(false)} onDone={actions.refresh} />}
         </div>
       </div>
     </li>

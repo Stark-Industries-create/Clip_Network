@@ -9,5 +9,5 @@ export function approvalToast(posted: number, tiktokInbox: number) {
     : '';
   if (posted) return `Approved. Posting to ${accounts(posted)}.${inbox ? ` ${inbox}` : ''}`;
   if (tiktokInbox) return `Approved. ${inbox}`;
-  return 'Approved. Add a posting rule to send it to your accounts.';
+  return 'Approved. Use Post or schedule to pick the accounts it goes to.';
 }

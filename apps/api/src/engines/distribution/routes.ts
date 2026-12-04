@@ -5,6 +5,7 @@ import {
   CalendarQuerySchema,
   CreateRouteRuleRequestSchema,
   UpdatePublishPostRequestSchema,
+  PostClipRequestSchema,
   CreateSocialAccountRequestSchema,
   ToggleAutoPublishRequestSchema,
 } from '@clip-network/shared';
@@ -450,6 +451,119 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
       ...(parsed.data.scheduledFor !== undefined ? { scheduledFor: parsed.data.scheduledFor } : {}),
     }, ctx.workspaceId, ctx.userId);
     return { success: true, data: await prisma.publishPost.findUniqueOrThrow({ where: { id: post.id } }) };
+  });
+
+  /**
+   * Post one clip to accounts a person picks, without a posting rule: the direct "post this clip there"
+   * path. An approved clip goes out now (or waits for its time); a clip still in review gets its posts
+   * ready and they go out when it is approved. Optionally the creator's future clips follow (a rule per
+   * account, added without back-filling older clips).
+   */
+  app.post('/api/v1/clips/:clipId/posts', async (request, reply) => {
+    const ctx = await requirePermission(prisma, request, reply, 'post.schedule');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const parsed = PostClipRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ success: false, error: parsed.error.issues[0]?.message ?? 'Check the accounts, caption and time.' });
+    }
+    const d = parsed.data;
+    const clip = await prisma.clipJob.findFirst({
+      where: { id: clipId, workspaceId: ctx.workspaceId },
+      select: {
+        id: true, title: true, creatorId: true, archivedAt: true, compliancePassed: true, approvalStatus: true,
+        executionStatus: true, durationSec: true,
+        creator: { select: { tagsJson: true } },
+        publishPosts: { select: { socialAccountId: true } },
+      },
+    });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    if (clip.archivedAt) return reply.status(409).send({ success: false, error: 'Restore this clip from the archive before posting it.' });
+    if (['FAILED', 'CANCELLED', 'TIMED_OUT'].includes(clip.executionStatus)) {
+      return reply.status(409).send({ success: false, error: 'This clip could not be made, so there is nothing to post.' });
+    }
+    if (!clip.compliancePassed || ['REJECTED', 'DISQUALIFIED'].includes(clip.approvalStatus)) {
+      return reply.status(409).send({ success: false, error: 'Only clips that pass your brand rules and were not rejected can be posted.' });
+    }
+    const at = d.scheduledFor ? new Date(d.scheduledFor) : null;
+    if (at) {
+      const problem = scheduleProblem(at);
+      if (problem) return reply.status(400).send({ success: false, error: problem });
+    }
+    const ids = [...new Set(d.socialAccountIds)];
+    const accounts = await prisma.socialAccount.findMany({
+      where: { workspaceId: ctx.workspaceId, id: { in: ids } },
+      select: { id: true, platform: true, accountHandle: true, status: true, integrationMode: true },
+    });
+    if (accounts.length !== ids.length) {
+      return reply.status(404).send({ success: false, error: 'One of those accounts is no longer connected to this workspace.' });
+    }
+    const signedOut = accounts.find((a) => a.status !== 'CONNECTED');
+    if (signedOut) return reply.status(409).send({ success: false, error: `Sign in to ${signedOut.accountHandle} again before posting to it.` });
+
+    const tags = (JSON.parse(clip.creator.tagsJson) as string[])
+      .map((tag) => (tag.startsWith('#') ? tag : `#${tag.replace(/\s+/g, '')}`));
+    const captionText = d.captionText ?? [clip.title, ...tags].join(' ').trim();
+    for (const account of accounts) {
+      const check = validatePostForPlatform({ platform: account.platform, durationSec: clip.durationSec, captionText });
+      if (!check.valid) {
+        const name = (SOCIAL_PLATFORM_NAMES as Record<string, string>)[account.platform] ?? account.platform;
+        return reply.status(400).send({ success: false, error: `${name}: ${check.errors.join(' ')}` });
+      }
+    }
+
+    const approved = clip.approvalStatus === 'APPROVED' && clip.executionStatus === 'COMPLETED';
+    const already = new Set(clip.publishPosts.map((post) => post.socialAccountId));
+    const created: string[] = [];
+    let skipped = 0;
+    for (const account of accounts) {
+      if (already.has(account.id)) { skipped += 1; continue; }
+      try {
+        const post = await prisma.publishPost.create({
+          data: {
+            workspaceId: ctx.workspaceId, clipJobId: clip.id, socialAccountId: account.id, platform: account.platform,
+            idempotencyKey: `clip-${clip.id}-acct-${account.id}`, captionText, scheduledFor: at,
+            status: approved && at ? 'SCHEDULED' : 'AWAITING_APPROVAL', executionMode: account.integrationMode,
+          },
+          select: { id: true },
+        });
+        created.push(post.id);
+      } catch (error) {
+        // Another request added the same post first.
+        if ((error as { code?: string }).code !== 'P2002') throw error;
+        skipped += 1;
+      }
+    }
+
+    let published = 0;
+    if (approved && !at) {
+      for (const id of created) {
+        const result = await executePublishPost(id, ctx.workspaceId, ctx.userId);
+        if (result && ['SUBMITTED', 'PUBLISHED_LIVE', 'PUBLISHED_SANDBOX'].includes(result.status)) published += 1;
+      }
+    }
+
+    let routed = 0;
+    if (d.alsoRouteFuture) {
+      for (const account of accounts) {
+        const rule = await prisma.creatorRouteRule.findFirst({ where: { creatorId: clip.creatorId, socialAccountId: account.id } });
+        if (!rule) {
+          await prisma.creatorRouteRule.create({ data: { workspaceId: ctx.workspaceId, creatorId: clip.creatorId, socialAccountId: account.id } });
+          routed += 1;
+        } else if (!rule.enabled) {
+          await prisma.creatorRouteRule.update({ where: { id: rule.id }, data: { enabled: true } });
+          routed += 1;
+        }
+      }
+    }
+
+    await logAudit('CLIP_POSTS_ADDED', 'ClipJob', clip.id, {
+      accounts: created.length, skipped, scheduledFor: at?.toISOString() ?? null, routed,
+    }, ctx.workspaceId, ctx.userId);
+    return reply.status(201).send({
+      success: true,
+      data: { created: created.length, skipped, published, routed, waitingForApproval: !approved, scheduledFor: at?.toISOString() ?? null },
+    });
   });
 
   app.post('/api/v1/publish-queue/:postId/cancel', async (request, reply) => {

@@ -64,7 +64,10 @@ export function useClipActions(onChanged?: () => Promise<void> | void) {
     }
   }
 
-  return { busy, playing, canReview, mediaUrl, download, play, approve };
+  /** Reload the list after a change made elsewhere (for example the post dialog). */
+  const refresh = useCallback(async () => { await onChanged?.(); }, [onChanged]);
+
+  return { busy, playing, canReview, mediaUrl, download, play, approve, refresh };
 }
 
 export type ClipActions = ReturnType<typeof useClipActions>;

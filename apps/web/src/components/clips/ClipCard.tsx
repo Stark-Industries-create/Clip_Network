@@ -12,6 +12,7 @@ import { clock, scoreTone } from '@/lib/clip-scores';
 import { usePrefersReducedMotion } from '@/components/home/HeroClip';
 import { cn } from '@/lib/utils';
 import { awaitingApproval, type ClipActions } from './useClipActions';
+import { PostClipDialog } from './PostClipDialog';
 
 /**
  * A clip in its own shape: its frame, a silent preview while pointed at (after a short pause, so moving the
@@ -97,6 +98,9 @@ export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipJob
   const score = clip.highlight ? Math.round(clip.highlight.totalScore) : null;
   const canApprove = actions.canReview && awaitingApproval(clip) && clip.compliancePassed;
   const status = clip.archivedAt ? 'Archived' : humanize(clip.approvalStatus);
+  const [posting, setPosting] = useState(false);
+  // With nowhere set to post, approving alone would send it nowhere: the send icon picks accounts first.
+  const pickAccounts = (clip.publishPosts?.length ?? 0) === 0;
   return (
     <li className="flex flex-col gap-2">
       {/* Clips of every shape share the row's top edge; shorter ones leave space below. */}
@@ -110,13 +114,14 @@ export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipJob
         <div className="flex items-center">
           {canApprove && (
             <button type="button" aria-label={`Approve and post ${clip.title}`} title="Approve and post" disabled={actions.busy !== null}
-              onClick={() => void actions.approve(clip)} className={cn(iconAction, 'text-primary hover:text-primary')}>
+              onClick={() => (pickAccounts ? setPosting(true) : void actions.approve(clip))} className={cn(iconAction, 'text-primary hover:text-primary')}>
               {actions.busy === `ok:${clip.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             </button>
           )}
-          <Link href={`/clips/${clip.id}#where-it-posts`} aria-label={`Schedule ${clip.title}`} title="Schedule" className={iconAction}>
+          <button type="button" aria-label={`Post or schedule ${clip.title}`} title="Post or schedule" disabled={clip.executionStatus !== 'COMPLETED'}
+            onClick={() => setPosting(true)} className={iconAction}>
             <CalendarClock className="h-4 w-4" />
-          </Link>
+          </button>
           <button type="button" aria-label={`Download ${clip.title}`} title="Download" disabled={clip.executionStatus !== 'COMPLETED' || actions.busy !== null}
             onClick={() => void actions.download(clip)} className={iconAction}>
             {actions.busy === `dl:${clip.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
@@ -135,6 +140,7 @@ export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipJob
           </span>
         </div>
       )}
+      {posting && <PostClipDialog clip={clip} open={posting} onClose={() => setPosting(false)} onDone={actions.refresh} />}
     </li>
   );
 }

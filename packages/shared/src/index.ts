@@ -752,6 +752,18 @@ export const UpdatePublishPostRequestSchema = z.object({
   scheduledFor: z.string().datetime({ offset: true }).nullable().optional(),
 }).strict().refine((b) => b.captionText !== undefined || b.scheduledFor !== undefined, 'Change the caption or the time.');
 
+/** Post one clip to accounts a person picks, without a posting rule (the clip page's "Post to accounts"). */
+export const PostClipRequestSchema = z.object({
+  socialAccountIds: z.array(z.string().min(1)).min(1, 'Pick at least one account.').max(20),
+  /** The words that go with the post; the clip's title when left out. */
+  captionText: z.string().trim().min(1).max(5000).optional(),
+  /** When to post (ISO 8601); left out or null posts it as soon as the clip is approved. */
+  scheduledFor: z.string().datetime({ offset: true }).nullable().optional(),
+  /** Also send this creator's future clips to these accounts (adds a posting rule per account). */
+  alsoRouteFuture: z.boolean().default(false),
+}).strict();
+export type PostClipRequest = z.infer<typeof PostClipRequestSchema>;
+
 export const CalendarQuerySchema = z.object({
   from: z.string().datetime({ offset: true }),
   to: z.string().datetime({ offset: true }),
