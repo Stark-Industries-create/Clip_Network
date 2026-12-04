@@ -19,6 +19,10 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Every page renders per request, and Next.js otherwise streams the title, description, canonical and
+  // social-card tags into the body after </head> (seen in production for browsers, Googlebot and AI crawlers
+  // alike). Matching every user agent keeps them inside <head>, where search and answer engines read them.
+  htmlLimitedBots: /.*/,
   // Self-contained server bundle for the slim Docker image: Dockerfile.web sets NEXT_OUTPUT=standalone.
   // Opt-in because building it copies pnpm's symlinks, which Windows only allows with Developer Mode.
   // The tracing root is the monorepo root so workspace packages (@clip-network/shared) are included.
