@@ -1,5 +1,9 @@
 # Reviewed false positives: curl examples with placeholder keys, and the public development
 # encryption key that .env.example used to ship. None are real credentials.
+# The IndexNow key in deploy/deploy.sh is public by design: search engines check it against /<key>.txt on
+# the site. First the commit in the public production repository, then the same change in the private one.
+aecccad5d7f279a68f11c4abad6cf329cdadcf44:deploy/deploy.sh:generic-api-key:25
+49e13126feae182a43f0b78c465f6bfc1f2cb3f6:deploy/deploy.sh:generic-api-key:25
 1d57bfaa60c17ab8fe72f169a0d358171ebe9080:apps/web/src/app/docs/page.tsx:curl-auth-header:74
 1d57bfaa60c17ab8fe72f169a0d358171ebe9080:apps/web/src/app/settings/api-keys/page.tsx:curl-auth-header:119
 7ae451fc90b2f631da6d9ce15fc2fc57bd85a2e9:apps/web/src/components/SaasAccountViews.tsx:curl-auth-header:557
