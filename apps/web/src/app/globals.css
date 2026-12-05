@@ -415,36 +415,9 @@ input[type='color'] {
 :root:not(.dark) .bg-primary.text-primary { color: hsl(var(--primary-foreground)); }
 
 /*
- * Signed-in app: calmer colours for long sessions. AppShell adds `app-calm` to <html> (so dialogs and menus
- * get it too). Dark is a soft grey instead of near-black and text is a touch dimmer; the lime is the same as on
- * the public pages.
+ * Signed-in app: AppShell adds `app-calm` to <html> (so dialogs and menus get it too). The app uses the same
+ * colour palette as the public pages; only the heading type below differs.
  */
-html.app-calm:not(.dark) {
-  --background: 40 16% 96%;
-  --foreground: 240 8% 13%;
-  --card: 40 20% 99%;
-  --card-foreground: 240 8% 13%;
-  --muted-foreground: 240 5% 40%;
-  --border: 40 8% 85%;
-}
-html.app-calm.dark {
-  --background: 30 4% 9.5%;
-  --foreground: 40 8% 84%;
-  --card: 30 4% 12.5%;
-  --card-foreground: 40 10% 88%;
-  --secondary: 30 4% 16.5%;
-  --secondary-foreground: 40 10% 88%;
-  --muted: 30 4% 14.5%;
-  --muted-foreground: 35 6% 63%;
-  --border: 30 4% 19.5%;
-  --input: 30 4% 23%;
-}
-/* In the app the poster highlight is a low marker stroke rather than a solid lime block. */
-html.app-calm:not(.dark) .poster-mark {
-  background: linear-gradient(transparent 60%, hsl(var(--primary) / 0.65) 60%, hsl(var(--primary) / 0.65) 92%, transparent 92%);
-  color: inherit;
-  padding-inline: 0;
-}
 /*
  * In the app, headings use a friendlier rounded grotesque in sentence case instead of the poster capitals.
  * A heading marked `.keep-poster` (the dashboard's paste-a-link hero) keeps the landing page's poster type.
@@ -458,4 +431,14 @@ html.app-calm .font-poster:not(.keep-poster) {
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.1;
+}
+
+/* Admin console detail drawer (components/admin/console/kit.tsx): slides in from the right. */
+@keyframes admin-drawer-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.admin-drawer[open] { animation: admin-drawer-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .admin-drawer[open] { animation: none; }
 }

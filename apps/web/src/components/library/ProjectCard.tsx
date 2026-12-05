@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { Clapperboard, Clock, Scissors } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { clock } from '@/components/ReplayStart';
 import { cn } from '@/lib/utils';
+import { useSharpImage } from '@/lib/thumbnails';
 
 /** One recording as `GET /api/v1/monitor/videos` returns it; only the fields the library shows. */
 export interface LibraryRecording {
@@ -35,11 +36,11 @@ export const TILE_CLASSES = cn(
 const BODY_CLASSES = 'flex h-[4.75rem] flex-col justify-between gap-1.5 p-3';
 
 /** A recording's picture, or our own placeholder: a clapperboard on a faint lime grid. */
-function Cover({ src, title }: { src?: string | null; title: string }) {
-  const [failed, setFailed] = useState(false);
+function Cover({ src: original, title }: { src?: string | null; title: string }) {
+  const { src, failed, onError, onLoad } = useSharpImage(original);
   if (src && !failed) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)}
+    return <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={onError} onLoad={onLoad}
       className="h-full w-full object-cover" />;
   }
   return (

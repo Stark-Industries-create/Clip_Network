@@ -8,17 +8,18 @@ import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { clock } from '@/components/ReplayStart';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
+import { useSharpImage } from '@/lib/thumbnails';
 
 export type DemoProject = {
   id: string; title: string; durationSec: number | null; creator: string; platform: string; clipCount: number; thumbnailUrl: string | null;
 };
 
 /** The project's cover frame, or a film icon when there is none or it fails to load (an expired or missing file). */
-function DemoCover({ src }: { src: string | null }) {
-  const [failed, setFailed] = useState(false);
+function DemoCover({ src: original }: { src: string | null }) {
+  const { src, failed, onError, onLoad } = useSharpImage(original);
   if (!src || failed) return <Film className="absolute inset-0 m-auto h-7 w-7 text-muted-foreground" aria-hidden />;
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />;
+  return <img src={src} alt="" loading="lazy" onError={onError} onLoad={onLoad} className="h-full w-full object-cover" />;
 }
 
 // Phones: a sideways row that snaps card by card. Wider screens: three even columns.

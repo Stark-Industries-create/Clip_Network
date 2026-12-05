@@ -1,4 +1,5 @@
 import { signupAllowed, WAITLIST_CLOSED_MESSAGE } from '../waitlist-routes.js';
+import { countryFromRequest } from '../services/geo-country.js';
 import { createHash } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
@@ -117,7 +118,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
     const sessionTtlMs = 30 * 24 * 60 * 60 * 1000;
     const sessionData = {
       tokenHash: sha256Hex(sessionToken), expiresAt: new Date(Date.now() + sessionTtlMs),
-      ipAddress: request.ip, userAgent: request.headers['user-agent'] ?? null,
+      ipAddress: request.ip, userAgent: request.headers['user-agent'] ?? null, country: countryFromRequest(request),
     };
     const withWorkspaces = { memberships: { include: { workspace: true }, orderBy: { createdAt: 'asc' as const } } };
     const existing = await prisma.user.findUnique({ where: { email }, include: withWorkspaces });
@@ -168,6 +169,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
         // No password is set; a random hash keeps password login closed until the user sets one by reset.
         email, name, passwordHash: hashPassword(generateOpaqueToken(32)), systemRole: 'USER',
         emailVerifiedAt: new Date(), termsAcceptedAt: new Date(), onboardingCompleted: false, onboardingStep: 1,
+        signupCountry: sessionData.country,
       } });
       const workspace = await tx.workspace.create({ data: {
         name: workspaceName, slug: deps.slugifyWorkspace(workspaceName), planTier: free.id, monthlyClipLimit: free.monthlyClipLimit,

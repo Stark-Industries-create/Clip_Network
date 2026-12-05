@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { requireSuperAdmin } from './auth.js';
 import { getDirectConfig, isDirectProvider } from './integrations/direct-social.js';
+import { isLiveEmailConfigured, sendTransactionalEmail } from './integrations/email.js';
 import { getGoogleLoginConfig } from './integrations/google-auth.js';
 import { checkPaddleAccount, createPaddleWebhook, ensurePaddlePlanPrices, isPaddleConfigured } from './integrations/paddle.js';
 import { SETTING_GROUPS, savePlatformSettings, settingPreview, settingSource, validateSettings } from './platform-settings.js';
@@ -89,6 +90,22 @@ export function registerAdminIntegrationRoutes(app: FastifyInstance, prisma: Pri
     } catch (error) {
       return reply.code(502).send({ success: false, error: paddleError(error) });
     }
+  });
+
+  /** Sends a test email to the signed-in admin, so a wrong key or an unverified sending domain shows up now. */
+  app.post('/api/v1/admin/integrations/email/test', async (request, reply) => {
+    const ctx = await requireSuperAdmin(prisma, request, reply);
+    if (!ctx) return;
+    if (!isLiveEmailConfigured()) return reply.code(400).send({ success: false, error: 'Save a Resend API key first.' });
+    const user = await prisma.user.findUnique({ where: { id: ctx.userId }, select: { email: true, name: true } });
+    if (!user?.email) return reply.code(400).send({ success: false, error: 'Your account has no email address.' });
+    const result = await sendTransactionalEmail({
+      to: user.email, kind: 'ACTIVITY', recipientName: user.name ?? undefined,
+      headline: 'Test email from Clip Network', message: 'Email is set up: sign-up, password reset and invite emails will be sent from this address.',
+    });
+    await logAudit('ADMIN_EMAIL_TEST', 'PlatformSetting', 'email', { delivered: result.delivered }, undefined, ctx.userId);
+    if (!result.delivered) return reply.code(502).send({ success: false, error: result.error ?? 'Resend did not send the email. Check the key and the from address.' });
+    return { success: true, data: { to: user.email } };
   });
 
   /** Registers the webhook in Paddle and saves its secret key. */

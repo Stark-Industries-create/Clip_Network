@@ -79,6 +79,30 @@ export function buildSrt(cues: readonly TimedSpeechCue[]): string {
     .join('\n');
 }
 
+const assSec = (time: string) => {
+  const [h, m, sec] = time.split(':');
+  return Number(h) * 3600 + Number(m) * 60 + Number(sec);
+};
+
+/**
+ * Caption lines from a clip's burned-in ASS file (finished-timeline seconds): override tags removed, line breaks
+ * as spaces, and the repeated lines word highlighting makes joined into one. Pure, for tests.
+ */
+export function cuesFromAss(ass: string): TimedSpeechCue[] {
+  const cues: TimedSpeechCue[] = [];
+  for (const line of ass.split(/\r?\n/)) {
+    const match = /^Dialogue:\s*\d+,(\d+:\d{2}:\d{2}(?:\.\d+)?),(\d+:\d{2}:\d{2}(?:\.\d+)?),([^,]*),(?:[^,]*,){5}(.*)$/.exec(line);
+    if (!match || !/caption/i.test(match[3]!)) continue;
+    const text = match[4]!.replace(/\{[^}]*\}/g, '').replace(/\\[Nnh]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    const cue = { startSec: assSec(match[1]!), endSec: assSec(match[2]!), text };
+    const last = cues.at(-1);
+    if (last && last.text === cue.text && cue.startSec - last.endSec < 0.05) last.endSec = Math.max(last.endSec, cue.endSec);
+    else cues.push(cue);
+  }
+  return cues;
+}
+
 /** A file name for the download: lower-case letters, digits and dashes only. */
 export function exportFileStem(title: string) {
   return title.normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 60).toLowerCase() || 'clip';
@@ -117,10 +141,13 @@ export async function timelineExport(prisma: PrismaClient, storage: S3StorageCon
   const kept = subtractRanges(pauses ?? [{ startSec: 0, endSec: clipSec }], saved.cuts);
   const parts = kept.length ? kept : [{ startSec: 0, endSec: clipSec }];
   const cues = saved.captions ?? (clip.automationSourceKey ? await cachedCutJson<TimedSpeechCue[]>(storage, clip, 'captions') : null);
-  if (!cues?.length) notes.push('No timed captions were found for this clip yet.');
+  // Without word timings (uploads keep no caption cache), the captions burned into the clip stand in; they are
+  // already on the finished timeline.
+  const burned = cues?.length ? [] : cuesFromAss(clip.assScript);
+  if (!cues?.length && !burned.length) notes.push('No timed captions were found for this clip yet.');
   const frame = frameSizeOf(clip.outputFormat);
   const timeline = buildTimelineXml({ name: clip.title, width: frame.width, height: frame.height, sourceFileName, clipInSec: clip.startSec - fileStartSec, parts });
-  const srt = cues?.length ? buildSrt(remapCues(cues, parts, 0)) : '';
+  const srt = cues?.length ? buildSrt(remapCues(cues, parts, 0)) : burned.length ? buildSrt(burned) : '';
   const sourceUrl = createPresignedS3Url({
     config: browserStorage, method: 'GET', objectKey: sourceKey, expiresSec: SOURCE_LINK_SEC,
     query: { 'response-content-disposition': `attachment; filename="${sourceFileName}"` },

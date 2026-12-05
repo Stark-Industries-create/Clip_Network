@@ -1,165 +1,463 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Building2, ChevronRight, SearchX } from 'lucide-react';
-import { Input } from '@/components/ui/input';
-import { EmptyState } from '@/components/ui/empty-state';
-import { StatusBadge } from '@/components/ui/status-badge';
-import { AppShell } from '@/components/layout/AppShell';
-import { AdminSubnav } from '@/components/admin/AdminSubnav';
-import { planLabel, subscriptionLabel } from '@/components/admin/admin-labels';
+import React, { useEffect, useState } from 'react';
+import { Activity, Building2, CreditCard, Gauge, LifeBuoy, SearchX, Users } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { StatusBadge, statusTone } from '@/components/ui/status-badge';
+import {
+  billingSourceLabel, invoiceLabel, planLabel, priorityLabel, subscriptionLabel, ticketStatusLabel, accountLabel,
+} from '@/components/admin/admin-labels';
+import {
+  AdminPage, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, FactList, LoadingPanel, Panel, Pagination,
+  RefreshControl, RowButton, SearchBox, SelectFilter, Td, Th, Toolbar, queryString, useAdminData, useDebounced,
+} from '@/components/admin/console/kit';
+import { formatDate, formatDateTime, formatDuration, formatMoney, formatNumber, formatUsd, timeAgo } from '@/components/admin/console/format';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
-import { Select } from '@/components/ui/select';
+import { friendlyError, humanize } from '@/lib/humanize';
+import { cn } from '@/lib/utils';
 
-interface AdminWorkspace {
+// Shapes from apps/api/src/admin-console-routes.ts (GET /api/v1/admin/console/workspaces and /workspaces/:workspaceId).
+interface WorkspaceRow {
   id: string;
   name: string;
   slug: string;
   planTier: string;
   subscriptionStatus: string;
-  clipsUsedThisPeriod: number;
-  monthlyClipLimit: number;
-  ownerEmail: string;
-  ownerName: string;
-  counts: { members: number; creators: number; socialAccounts: number; clips: number; publishPosts: number };
+  billingProviderMode: string;
+  clipsUsed: number;
+  clipLimit: number;
+  owner: { id: string; name: string; email: string } | null;
+  members: number;
+  creators: number;
+  clips: number;
+  mrrUsd: number;
+  createdAt: string;
+  deletionScheduledAt: string | null;
 }
 
+interface WorkspacesPage {
+  total: number;
+  page: number;
+  pageSize: number;
+  items: WorkspaceRow[];
+}
+
+interface WorkspaceDetail {
+  id: string;
+  name: string;
+  slug: string;
+  planTier: string;
+  subscriptionStatus: string;
+  billingProviderMode: string;
+  billingEventAt: string | null;
+  clipsUsedThisPeriod: number;
+  monthlyClipLimit: number;
+  analysisSecondsUsed: number;
+  periodResetAt: string | null;
+  primaryPlatform: string | null;
+  autoPublishEnabled: boolean;
+  createdAt: string;
+  deletionScheduledAt: string | null;
+  hasPaddleCustomer: boolean;
+  hasPaddleSubscription: boolean;
+  mrrUsd: number;
+  members: Array<{ id: string; name: string; email: string; status: string; role: string; joinedAt: string }>;
+  invoices: Array<{ id: string; planTier: string; amountCents: number; currency: string; status: string; providerMode: string; createdAt: string }>;
+  tickets: Array<{ id: string; subject: string; status: string; priority: string; createdAt: string }>;
+  counts: { creators: number; socialAccounts: number; clips: number; publishPosts: number };
+  clipStates: Record<string, number>;
+  postStates: Record<string, number>;
+  activity: Array<{ id: string; action: string; entityType: string; createdAt: string }>;
+}
+
+const PAGE_SIZE = 25;
 const PLANS = ['FREE', 'STARTER', 'PRO', 'ENTERPRISE'] as const;
+const BILLING_STATUSES = ['ACTIVE', 'PAST_DUE', 'CANCELLED'] as const;
+
+const PLAN_OPTIONS = [{ value: '', label: 'Any plan' }, ...PLANS.map((p) => ({ value: p, label: planLabel(p) }))];
+const STATUS_OPTIONS = [{ value: '', label: 'Any' }, ...BILLING_STATUSES.map((s) => ({ value: s, label: subscriptionLabel(s).label }))];
+
+const MEMBER_ROLE: Record<string, string> = { OWNER: 'Owner', ADMIN: 'Admin', EDITOR: 'Editor', OPERATOR: 'Reviewer', VIEWER: 'Viewer' };
+
+/** Clips used against the monthly limit, with a slim bar. */
+function UsageBar({ used, limit, wide = false }: { used: number; limit: number; wide?: boolean }) {
+  const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  const tone = pct >= 100 ? 'bg-destructive' : pct >= 80 ? 'bg-warning' : 'bg-foreground/60';
+  return (
+    <div className={cn('space-y-1', wide ? 'w-full' : 'w-28')}>
+      <div className="font-mono text-[11px] tabular-nums">
+        {formatNumber(used)} <span className="text-muted-foreground">of {formatNumber(limit)}</span>
+      </div>
+      <div
+        role="meter"
+        aria-label="Clips used this month"
+        aria-valuemin={0}
+        aria-valuemax={limit}
+        aria-valuenow={Math.min(used, limit)}
+        className="h-1 overflow-hidden rounded-full bg-secondary"
+      >
+        <div className={cn('h-full rounded-full', tone)} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
 
 export default function AdminWorkspacesPage() {
-  const { token, notify, workspace: currentWorkspace, refreshSession } = useAuth();
-  const [workspaces, setWorkspaces] = useState<AdminWorkspace[]>([]);
-  const [loaded, setLoaded] = useState(false);
   const [q, setQ] = useState('');
+  const [plan, setPlan] = useState('');
+  const [status, setStatus] = useState('');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const search = useDebounced(q.trim(), 300);
 
-  const load = useCallback(async () => {
-    if (!token) return;
-    const res = await apiRequest<AdminWorkspace[]>('/api/v1/admin/workspaces', { token });
-    if (res.ok && res.json.data) setWorkspaces(res.json.data);
-    setLoaded(true);
-  }, [token]);
+  // A new search or filter starts again from the first page.
+  const filterKey = [search, plan, status].join('|');
+  const [paging, setPaging] = useState({ key: filterKey, page: 1 });
+  const page = paging.key === filterKey ? paging.page : 1;
+  const setPage = (next: number) => setPaging({ key: filterKey, page: next });
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const list = useAdminData<WorkspacesPage>(
+    `/api/v1/admin/console/workspaces${queryString({ q: search, plan, status, page, pageSize: PAGE_SIZE })}`,
+  );
+  const filtered = Boolean(search || plan || status);
 
-  async function overridePlan(workspaceId: string, planTier: string) {
-    if (!token) return;
-    const res = await apiRequest(`/api/v1/admin/workspaces/${workspaceId}/plan`, {
-      method: 'PATCH',
-      token,
-      body: { planTier, subscriptionStatus: 'ACTIVE' },
-    });
-    if (res.ok) {
-      await load();
-      // Your own workspace's plan shows in the sidebar and Billing; refresh them too.
-      if (workspaceId === currentWorkspace?.id) await refreshSession();
-      notify(`Moved to the ${planLabel(planTier)} plan.`, 'success');
-    }
+  function clearFilters() {
+    setQ(''); setPlan(''); setStatus('');
   }
 
-  const filtered = workspaces.filter(
-    (w) =>
-      !q.trim() ||
-      w.name.toLowerCase().includes(q.toLowerCase()) ||
-      w.ownerEmail.toLowerCase().includes(q.toLowerCase()),
+  return (
+    <AdminPage
+      title="Workspaces"
+      description="Every customer workspace: who owns it, how many clips it has used this month, its plan and its payment status."
+      actions={<RefreshControl updatedAt={list.updatedAt} refreshing={list.refreshing} onRefresh={list.reload} />}
+    >
+      <Toolbar>
+        <SearchBox value={q} onChange={setQ} placeholder="Workspace name or owner email…" label="Search workspaces" />
+        <SelectFilter label="Plan" value={plan} options={PLAN_OPTIONS} onChange={setPlan} />
+        <SelectFilter label="Billing" value={status} options={STATUS_OPTIONS} onChange={setStatus} />
+      </Toolbar>
+
+      <DataBoundary state={list} loading={<LoadingPanel label="Loading workspaces" rows={8} />}>
+        {(data) => (
+          <Panel title="Workspaces" meta={`${formatNumber(data.total)} in total`}>
+            {data.items.length === 0 ? (
+              filtered ? (
+                <EmptyState
+                  compact
+                  className="m-4"
+                  icon={SearchX}
+                  title="No workspace matches"
+                  description="Try another name or the owner's email, or clear the filters."
+                  action={{ label: 'Clear filters', onClick: clearFilters }}
+                />
+              ) : (
+                <EmptyState
+                  compact
+                  className="m-4"
+                  icon={Building2}
+                  title="No workspaces yet"
+                  description="A workspace is created for every customer who signs up. Check the people list for new accounts."
+                  action={{ label: 'Open people', href: '/admin/users' }}
+                />
+              )
+            ) : (
+              <>
+                <DataTable label="Workspaces">
+                  <thead>
+                    <tr>
+                      <Th>Workspace</Th>
+                      <Th>Plan</Th>
+                      <Th>Billing</Th>
+                      <Th>Clips this month</Th>
+                      <Th align="right">Members</Th>
+                      <Th align="right">Monthly value</Th>
+                      <Th>Created</Th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {data.items.map((w) => {
+                      const billing = subscriptionLabel(w.subscriptionStatus);
+                      return (
+                        <tr key={w.id} onClick={() => setOpenId(w.id)} className="cursor-pointer transition-colors hover:bg-secondary/40">
+                          <Td>
+                            <RowButton onOpen={() => setOpenId(w.id)} label={`Open details for ${w.name}`}>{w.name}</RowButton>
+                            <div className="text-xs text-muted-foreground">{w.owner?.email ?? 'No owner'}</div>
+                          </Td>
+                          <Td className="whitespace-nowrap">{planLabel(w.planTier)}</Td>
+                          <Td>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <StatusBadge tone={billing.tone} size="sm">{billing.label}</StatusBadge>
+                              {w.deletionScheduledAt && <StatusBadge tone="warning" size="sm">Deleting</StatusBadge>}
+                            </div>
+                          </Td>
+                          <Td><UsageBar used={w.clipsUsed} limit={w.clipLimit} /></Td>
+                          <Td align="right" className="font-mono text-[11px]">{formatNumber(w.members)}</Td>
+                          <Td align="right" className="font-mono text-[11px]">{formatUsd(w.mrrUsd)}</Td>
+                          <Td className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">{formatDate(w.createdAt)}</Td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </DataTable>
+                <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} />
+              </>
+            )}
+          </Panel>
+        )}
+      </DataBoundary>
+
+      <WorkspaceDrawer id={openId} onClose={() => setOpenId(null)} onChanged={list.reload} />
+    </AdminPage>
   );
+}
+
+function StateCounts({ states, empty }: { states: Record<string, number>; empty: string }) {
+  const entries = Object.entries(states).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  if (!entries.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {entries.map(([state, n]) => (
+        <StatusBadge key={state} tone={statusTone(state)} size="sm">
+          {humanize(state)} <span className="font-mono tabular-nums">{formatNumber(n)}</span>
+        </StatusBadge>
+      ))}
+    </div>
+  );
+}
+
+function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
+  const { token, notify, workspace: currentWorkspace, refreshSession } = useAuth();
+  const detail = useAdminData<WorkspaceDetail>(id ? `/api/v1/admin/console/workspaces/${id}` : null);
+  const w = detail.status === 'ready' || detail.status === 'error' ? detail.data : null;
+
+  const [planTier, setPlanTier] = useState('FREE');
+  const [billingStatus, setBillingStatus] = useState('ACTIVE');
+  const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // The form starts from the workspace's current plan whenever it (re)loads.
+  useEffect(() => {
+    if (!w) return;
+    setPlanTier(w.planTier);
+    setBillingStatus(w.subscriptionStatus);
+    setConfirming(false);
+  }, [w]);
+
+  const changed = Boolean(w && (planTier !== w.planTier || billingStatus !== w.subscriptionStatus));
+
+  async function save() {
+    if (!token || !w) return;
+    setSaving(true);
+    const res = await apiRequest(`/api/v1/admin/workspaces/${w.id}/plan`, {
+      method: 'PATCH', token, body: { planTier, subscriptionStatus: billingStatus },
+    });
+    setSaving(false);
+    setConfirming(false);
+    if (!res.ok) {
+      notify(friendlyError(res.json.error, 'Could not change the plan. Try again.'), 'error');
+      return;
+    }
+    // Your own workspace's plan shows in the sidebar and Billing; refresh them too.
+    if (w.id === currentWorkspace?.id) await refreshSession();
+    notify(`${w.name} is now on the ${planLabel(planTier)} plan (${subscriptionLabel(billingStatus).label.toLowerCase()}).`, 'success');
+    onChanged();
+    void detail.reload();
+  }
+
+  const billing = w ? subscriptionLabel(w.subscriptionStatus) : null;
 
   return (
-    <AppShell
-      title="Workspaces"
-      subtitle="Every customer workspace: who owns it, how many clips it has used this month, and its payment status."
-      breadcrumb="Admin / Workspaces"
-      requireSuperAdmin
+    <DetailDrawer
+      open={id !== null}
+      onClose={onClose}
+      title={w ? w.name : 'Workspace'}
+      subtitle={w && billing ? (
+        <span className="flex flex-wrap items-center gap-2">
+          <span>{planLabel(w.planTier)} plan</span>
+          <StatusBadge tone={billing.tone} size="sm">{billing.label}</StatusBadge>
+        </span>
+      ) : undefined}
     >
-      <AdminSubnav />
+      <DataBoundary state={detail} loading={<LoadingPanel label="Loading this workspace" rows={6} />}>
+        {(d) => {
+          const owner = d.members.find((m) => m.role === 'OWNER');
+          return (
+            <>
+              <FactList
+                items={[
+                  { label: 'Owner', value: owner ? `${owner.name || 'No name given'} · ${owner.email}` : 'No owner' },
+                  { label: 'Created', value: formatDate(d.createdAt) },
+                  { label: 'Monthly value', value: <span className="font-mono">{formatUsd(d.mrrUsd)}</span> },
+                  { label: 'Linked to Paddle', value: d.hasPaddleCustomer ? (d.hasPaddleSubscription ? 'Yes, with a subscription' : 'Yes, no subscription') : 'No' },
+                  { label: 'Paid through', value: billingSourceLabel(d.billingProviderMode) },
+                  { label: 'Last billing change', value: d.billingEventAt ? formatDateTime(d.billingEventAt) : 'None recorded' },
+                  { label: 'Posts automatically', value: d.autoPublishEnabled ? 'On' : 'Off' },
+                  ...(d.primaryPlatform ? [{ label: 'Main platform', value: humanize(d.primaryPlatform) }] : []),
+                  {
+                    label: 'Deletion scheduled',
+                    value: d.deletionScheduledAt ? <span className="text-warning">Will be deleted {formatDate(d.deletionScheduledAt)}</span> : 'No',
+                  },
+                  { label: 'Reference ID', value: <span className="font-mono text-[11px]">{d.slug}</span> },
+                ]}
+              />
 
-      <div className="space-y-4">
-        <Input
-          placeholder="Search by workspace name or owner email…"
-          aria-label="Search workspaces"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          className="max-w-sm h-9 text-xs"
-        />
+              <DrawerSection title="Usage this month" icon={Gauge}>
+                <div className="space-y-3 rounded-md border border-border p-3">
+                  <UsageBar used={d.clipsUsedThisPeriod} limit={d.monthlyClipLimit} wide />
+                  <p className="font-mono text-[11px] text-muted-foreground">
+                    {formatDuration(d.analysisSecondsUsed)} of recordings checked
+                    {d.periodResetAt ? ` · resets ${formatDate(d.periodResetAt)}` : ''}
+                  </p>
+                  <p className="font-mono text-[11px] text-muted-foreground">
+                    {formatNumber(d.counts.creators)} creators · {formatNumber(d.counts.socialAccounts)} connected accounts · {formatNumber(d.counts.clips)} clips · {formatNumber(d.counts.publishPosts)} posts
+                  </p>
+                </div>
+              </DrawerSection>
 
-        {!loaded ? (
-          <p role="status" className="text-xs text-muted-foreground">Loading workspaces…</p>
-        ) : workspaces.length === 0 ? (
-          <EmptyState icon={Building2} title="No workspaces yet" description="A workspace is created for every customer who signs up." />
-        ) : filtered.length === 0 ? (
-          <EmptyState
-            compact
-            icon={SearchX}
-            title="No workspace matches"
-            description="Try another name or the owner's email."
-            action={{ label: 'Clear search', onClick: () => setQ('') }}
-          />
-        ) : (
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border">
-                <tr className="font-mono text-[11px] text-muted-foreground">
-                  <th className="p-3.5 font-normal">Workspace</th>
-                  <th className="p-3.5 font-normal">Owner</th>
-                  <th className="p-3.5 font-normal">Contents</th>
-                  <th className="p-3.5 font-normal">Clips this month</th>
-                  <th className="p-3.5 font-normal">Payment</th>
-                  <th className="p-3.5 text-right font-normal">Plan</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border tabular-nums">
-                {filtered.map((w) => {
-                  const payment = subscriptionLabel(w.subscriptionStatus);
-                  return (
-                    <tr key={w.id} className="align-top">
-                      <td className="p-3.5">
-                        <div className="font-medium">{w.name}</div>
-                        <div className="font-mono text-[11px] text-muted-foreground" title="Reference to quote to engineering">
-                          Ref: {w.slug}
-                        </div>
-                      </td>
-                      <td className="p-3.5 text-muted-foreground">{w.ownerEmail}</td>
-                      <td className="p-3.5 text-[11px] text-muted-foreground">
-                        {w.counts.creators} creators · {w.counts.clips} clips · {w.counts.publishPosts} posts
-                      </td>
-                      <td className="p-3.5">
-                        {w.clipsUsedThisPeriod} of {w.monthlyClipLimit}
-                      </td>
-                      <td className="p-3.5">
-                        <StatusBadge tone={payment.tone} size="sm">{payment.label}</StatusBadge>
-                      </td>
-                      <td className="p-3.5 text-right">
-                        <div className="font-medium">{planLabel(w.planTier)}</div>
-                        <details className="group mt-1 inline-block text-left">
-                          <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md py-0.5 text-[11px] text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-                            <ChevronRight aria-hidden className="h-3 w-3 transition-transform group-open:rotate-90" />
-                            Change plan
-                          </summary>
-                          <div className="mt-2 w-56 space-y-2 rounded-md border border-border bg-background p-3">
-                            <p className="text-[11px] text-muted-foreground">
-                              Takes effect right away and marks the workspace as paid up. Nothing is charged.
-                            </p>
-                            <Select
-                              aria-label={`Plan for ${w.name}`}
-                              className="h-8 w-full rounded border border-input bg-background px-2 text-[11px]"
-                              value={w.planTier}
-                              onChange={(e) => overridePlan(w.id, e.target.value)}
-                            >
-                              {PLANS.map((p) => <option key={p} value={p}>{planLabel(p)}</option>)}
-                            </Select>
+              <DrawerSection title="Clips by state" icon={Activity}>
+                <StateCounts states={d.clipStates} empty="No clips yet." />
+              </DrawerSection>
+              <DrawerSection title="Posts by state">
+                <StateCounts states={d.postStates} empty="No posts yet." />
+              </DrawerSection>
+
+              <DrawerSection title={`Members (${d.members.length})`} icon={Users}>
+                {d.members.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No members.</p>
+                ) : (
+                  <ul className="divide-y divide-border rounded-md border border-border">
+                    {d.members.map((m) => {
+                      const acc = accountLabel(m.status);
+                      return (
+                        <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                          <div className="min-w-0">
+                            <div className="truncate font-medium">{m.name || 'No name given'}</div>
+                            <div className="truncate text-xs text-muted-foreground">{m.email}</div>
                           </div>
-                        </details>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </AppShell>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[11px] text-muted-foreground">{MEMBER_ROLE[m.role] ?? humanize(m.role)}</span>
+                            {m.status !== 'ACTIVE' && <StatusBadge tone={acc.tone} size="sm">{acc.label}</StatusBadge>}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </DrawerSection>
+
+              <DrawerSection title="Recent payments" icon={CreditCard}>
+                {d.invoices.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No payments recorded for this workspace.</p>
+                ) : (
+                  <ul className="divide-y divide-border rounded-md border border-border">
+                    {d.invoices.map((inv) => {
+                      const st = invoiceLabel(inv.status);
+                      return (
+                        <li key={inv.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                          <div className="min-w-0">
+                            <div className="font-mono tabular-nums">{formatMoney(inv.amountCents, inv.currency)}</div>
+                            <div className="font-mono text-[11px] text-muted-foreground">
+                              {formatDate(inv.createdAt)} · {planLabel(inv.planTier)} · {billingSourceLabel(inv.providerMode)}
+                            </div>
+                          </div>
+                          <StatusBadge tone={st.tone} size="sm">{st.label}</StatusBadge>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </DrawerSection>
+
+              <DrawerSection title={`Support requests (${d.tickets.length})`} icon={LifeBuoy}>
+                {d.tickets.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No support requests.</p>
+                ) : (
+                  <ul className="divide-y divide-border rounded-md border border-border">
+                    {d.tickets.map((t) => {
+                      const st = ticketStatusLabel(t.status);
+                      const pr = priorityLabel(t.priority);
+                      return (
+                        <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                          <div className="min-w-0">
+                            <div className="truncate">{t.subject}</div>
+                            <div className="font-mono text-[11px] text-muted-foreground">{formatDate(t.createdAt)}</div>
+                          </div>
+                          <div className="flex gap-1.5">
+                            {t.priority === 'HIGH' && <StatusBadge tone={pr.tone} size="sm">{pr.label}</StatusBadge>}
+                            <StatusBadge tone={st.tone} size="sm">{st.label}</StatusBadge>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </DrawerSection>
+
+              <DrawerSection title="Recent activity">
+                {d.activity.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Nothing recorded yet.</p>
+                ) : (
+                  <ul className="divide-y divide-border rounded-md border border-border">
+                    {d.activity.map((a) => (
+                      <li key={a.id} className="flex items-baseline justify-between gap-3 px-3 py-2 text-sm">
+                        <span className="min-w-0">{humanize(a.action)}</span>
+                        <span className="shrink-0 font-mono text-[11px] text-muted-foreground" title={formatDateTime(a.createdAt)}>{timeAgo(a.createdAt)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </DrawerSection>
+
+              <DrawerSection title="Change plan">
+                <form
+                  className="space-y-3 rounded-md border border-border p-3"
+                  onSubmit={(e) => { e.preventDefault(); if (changed) setConfirming(true); }}
+                >
+                  <p className="text-xs text-muted-foreground">
+                    Takes effect right away. Nothing is charged and Paddle is not told, so use this for fixes and gifts.
+                  </p>
+                  <div className="flex flex-wrap gap-3">
+                    <label className="flex flex-col gap-1">
+                      <span className="font-mono text-[11px] text-muted-foreground">Plan</span>
+                      <select
+                        value={planTier}
+                        onChange={(e) => { setPlanTier(e.target.value); setConfirming(false); }}
+                        className="h-9 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {PLANS.map((p) => <option key={p} value={p}>{planLabel(p)}</option>)}
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="font-mono text-[11px] text-muted-foreground">Billing status</span>
+                      <select
+                        value={billingStatus}
+                        onChange={(e) => { setBillingStatus(e.target.value); setConfirming(false); }}
+                        className="h-9 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {BILLING_STATUSES.map((s) => <option key={s} value={s}>{subscriptionLabel(s).label}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                  {confirming ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                      <p className="text-xs">
+                        Move {d.name} from {planLabel(d.planTier)} ({subscriptionLabel(d.subscriptionStatus).label.toLowerCase()}) to{' '}
+                        {planLabel(planTier)} ({subscriptionLabel(billingStatus).label.toLowerCase()})?
+                      </p>
+                      <div className="flex gap-2">
+                        <Button type="button" size="sm" variant="ghost" onClick={() => setConfirming(false)} disabled={saving}>Keep as is</Button>
+                        <Button type="button" size="sm" onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Yes, change it'}</Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <Button type="submit" size="sm" disabled={!changed}>Save</Button>
+                  )}
+                </form>
+              </DrawerSection>
+            </>
+          );
+        }}
+      </DataBoundary>
+    </DetailDrawer>
   );
 }

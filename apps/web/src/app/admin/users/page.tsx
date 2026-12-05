@@ -1,178 +1,394 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronRight, SearchX, Users } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Activity, Building2, LifeBuoy, LogOut, MonitorSmartphone, SearchX, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { EmptyState } from '@/components/ui/empty-state';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { AppShell } from '@/components/layout/AppShell';
-import { AdminSubnav } from '@/components/admin/AdminSubnav';
-import { accountLabel, roleLabel } from '@/components/admin/admin-labels';
+import { accountLabel, planLabel, priorityLabel, roleLabel, subscriptionLabel, ticketStatusLabel } from '@/components/admin/admin-labels';
+import {
+  AdminPage, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, FactList, LoadingPanel, Panel, Pagination,
+  RefreshControl, RowButton, SearchBox, Segmented, SelectFilter, Td, Th, Toolbar, queryString, useAdminData, useDebounced,
+} from '@/components/admin/console/kit';
+import { countryName, formatDate, formatDateTime, formatNumber, timeAgo } from '@/components/admin/console/format';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { friendlyError, humanize } from '@/lib/humanize';
 
-interface AdminUser {
+// Shapes from apps/api/src/admin-console-routes.ts (GET /api/v1/admin/console/users and /users/:userId).
+interface PersonRow {
   id: string;
-  email: string;
   name: string;
+  email: string;
   systemRole: string;
   status: string;
-  emailVerifiedAt?: string | null;
+  emailVerified: boolean;
   onboardingCompleted: boolean;
+  twoFactor: boolean;
+  country: string | null;
   createdAt: string;
+  lastSignInAt: string | null;
+  workspaces: number;
+  deletionScheduledAt: string | null;
 }
 
-const FILTERS = [
-  { id: 'ALL', label: 'Everyone' },
-  { id: 'ACTIVE', label: 'Can sign in' },
-  { id: 'SUSPENDED', label: 'Suspended' },
-] as const;
+interface PeoplePage {
+  total: number;
+  page: number;
+  pageSize: number;
+  items: PersonRow[];
+}
+
+interface PersonDetail {
+  id: string;
+  name: string;
+  email: string;
+  systemRole: string;
+  status: string;
+  emailVerified: boolean;
+  onboardingCompleted: boolean;
+  twoFactor: boolean;
+  country: string | null;
+  createdAt: string;
+  deletionScheduledAt: string | null;
+  workspaces: Array<{ id: string; name: string; planTier: string; subscriptionStatus: string; role: string; joinedAt: string }>;
+  sessions: Array<{ id: string; country: string | null; device: string; createdAt: string; expiresAt: string }>;
+  tickets: Array<{ id: string; subject: string; status: string; priority: string; createdAt: string }>;
+  activity: Array<{ id: string; action: string; entityType: string; createdAt: string }>;
+}
+
+const PAGE_SIZE = 25;
+
+const STATUS_OPTIONS = [
+  { value: '', label: 'Everyone' },
+  { value: 'ACTIVE', label: 'Can sign in' },
+  { value: 'SUSPENDED', label: 'Suspended' },
+];
+
+const ROLE_OPTIONS = [
+  { value: '', label: 'Any' },
+  { value: 'USER', label: 'Customer' },
+  { value: 'SUPER_ADMIN', label: 'Company admin' },
+];
+
+const VERIFIED_OPTIONS = [
+  { value: '', label: 'Any' },
+  { value: 'yes', label: 'Confirmed' },
+  { value: 'no', label: 'Not confirmed' },
+];
+
+const MEMBER_ROLE: Record<string, string> = { OWNER: 'Owner', ADMIN: 'Admin', EDITOR: 'Editor', OPERATOR: 'Reviewer', VIEWER: 'Viewer' };
+
+/** An audit action code as a sentence: ADMIN_USER_SIGNED_OUT becomes "Admin user signed out". */
+function activitySentence(action: string) {
+  return humanize(action);
+}
 
 export default function AdminUsersPage() {
-  const { token, notify } = useAuth();
-  const [users, setUsers] = useState<AdminUser[]>([]);
-  const [loaded, setLoaded] = useState(false);
   const [q, setQ] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'SUSPENDED'>('ALL');
+  const [status, setStatus] = useState('');
+  const [role, setRole] = useState('');
+  const [verified, setVerified] = useState('');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const search = useDebounced(q.trim(), 300);
 
-  const load = useCallback(async () => {
-    if (!token) return;
-    const res = await apiRequest<{ users: AdminUser[] }>('/api/v1/admin/overview', { token });
-    if (res.ok && res.json.data) setUsers(res.json.data.users);
-    setLoaded(true);
-  }, [token]);
+  // A new search or filter starts again from the first page (no extra request for the old page).
+  const filterKey = [search, status, role, verified].join('|');
+  const [paging, setPaging] = useState({ key: filterKey, page: 1 });
+  const page = paging.key === filterKey ? paging.page : 1;
+  const setPage = (next: number) => setPaging({ key: filterKey, page: next });
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const list = useAdminData<PeoplePage>(
+    `/api/v1/admin/console/users${queryString({ q: search, status, role, verified, page, pageSize: PAGE_SIZE })}`,
+  );
+  const filtered = Boolean(search || status || role || verified);
 
-  async function toggleStatus(id: string, current: string) {
-    if (!token) return;
-    const next = current === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
-    const res = await apiRequest(`/api/v1/admin/users/${id}/status`, {
-      method: 'PATCH',
-      token,
-      body: { status: next },
-    });
-    if (res.ok) {
-      await load();
-      notify(next === 'SUSPENDED' ? 'Suspended. They can no longer sign in.' : 'Reactivated. They can sign in again.', 'success');
-    }
+  function clearFilters() {
+    setQ(''); setStatus(''); setRole(''); setVerified('');
   }
 
-  const filtered = users.filter((u) => {
-    const matchStatus = statusFilter === 'ALL' || u.status === statusFilter;
-    const matchSearch =
-      !q.trim() ||
-      u.email.toLowerCase().includes(q.toLowerCase()) ||
-      u.name.toLowerCase().includes(q.toLowerCase());
-    return matchStatus && matchSearch;
-  });
+  return (
+    <AdminPage
+      title="People"
+      description="Everyone with an account. Check whether they confirmed their email, see where they sign in from, and suspend or reactivate sign-in."
+      actions={<RefreshControl updatedAt={list.updatedAt} refreshing={list.refreshing} onRefresh={list.reload} />}
+    >
+      <Toolbar>
+        <SearchBox value={q} onChange={setQ} placeholder="Search by name or email…" label="Search people" />
+        <Segmented label="Sign-in" value={status} options={STATUS_OPTIONS} onChange={setStatus} />
+        <SelectFilter label="Account type" value={role} options={ROLE_OPTIONS} onChange={setRole} />
+        <SelectFilter label="Email" value={verified} options={VERIFIED_OPTIONS} onChange={setVerified} />
+      </Toolbar>
+
+      <DataBoundary state={list} loading={<LoadingPanel label="Loading people" rows={8} />}>
+        {(data) => (
+          <Panel title="Accounts" meta={`${formatNumber(data.total)} ${data.total === 1 ? 'person' : 'people'}`}>
+            {data.items.length === 0 ? (
+              filtered ? (
+                <EmptyState
+                  compact
+                  className="m-4"
+                  icon={SearchX}
+                  title="Nobody matches"
+                  description="Try a different name or email, or clear the filters to see everyone."
+                  action={{ label: 'Clear filters', onClick: clearFilters }}
+                />
+              ) : (
+                <EmptyState
+                  compact
+                  className="m-4"
+                  icon={Users}
+                  title="No accounts yet"
+                  description="People appear here as soon as they sign up. Share the waitlist to invite the first ones."
+                  action={{ label: 'Open the waitlist', href: '/admin/waitlist' }}
+                />
+              )
+            ) : (
+              <>
+                <DataTable label="People">
+                  <thead>
+                    <tr>
+                      <Th>Person</Th>
+                      <Th>Account type</Th>
+                      <Th>Country</Th>
+                      <Th>Last sign-in</Th>
+                      <Th>Two-step sign-in</Th>
+                      <Th>Sign-in</Th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {data.items.map((u) => {
+                      const account = accountLabel(u.status);
+                      return (
+                        <tr key={u.id} onClick={() => setOpenId(u.id)} className="cursor-pointer transition-colors hover:bg-secondary/40">
+                          <Td>
+                            <RowButton onOpen={() => setOpenId(u.id)} label={`Open details for ${u.name || u.email}`}>
+                              {u.name || 'No name given'}
+                            </RowButton>
+                            <div className="text-xs text-muted-foreground">{u.email}</div>
+                          </Td>
+                          <Td className="whitespace-nowrap">{roleLabel(u.systemRole)}</Td>
+                          <Td className="whitespace-nowrap text-muted-foreground">{countryName(u.country)}</Td>
+                          <Td className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">{timeAgo(u.lastSignInAt)}</Td>
+                          <Td className="font-mono text-[11px]">{u.twoFactor ? 'On' : <span className="text-muted-foreground">Off</span>}</Td>
+                          <Td>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <StatusBadge tone={account.tone} size="sm">{account.label}</StatusBadge>
+                              {u.deletionScheduledAt && <StatusBadge tone="warning" size="sm">Deleting</StatusBadge>}
+                            </div>
+                          </Td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </DataTable>
+                <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} />
+              </>
+            )}
+          </Panel>
+        )}
+      </DataBoundary>
+
+      <PersonDrawer id={openId} onClose={() => setOpenId(null)} onChanged={list.reload} />
+    </AdminPage>
+  );
+}
+
+type Pending = 'suspend' | 'reactivate' | 'signout' | null;
+
+function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
+  const { token, notify, user: me } = useAuth();
+  const detail = useAdminData<PersonDetail>(id ? `/api/v1/admin/console/users/${id}` : null);
+  const [pending, setPending] = useState<Pending>(null);
+  const [busy, setBusy] = useState(false);
+
+  // A different person starts with no confirm step open.
+  useEffect(() => { setPending(null); }, [id]);
+
+  const person = detail.status === 'ready' || detail.status === 'error' ? detail.data : null;
+  const isMe = Boolean(person && me && person.id === me.id);
+  const isAdmin = person?.systemRole === 'SUPER_ADMIN';
+
+  async function run(action: Exclude<Pending, null>) {
+    if (!token || !person) return;
+    setBusy(true);
+    const res = action === 'signout'
+      ? await apiRequest<{ sessionsEnded: number }>(`/api/v1/admin/console/users/${person.id}/sign-out`, { method: 'POST', token })
+      : await apiRequest(`/api/v1/admin/users/${person.id}/status`, {
+        method: 'PATCH', token, body: { status: action === 'suspend' ? 'SUSPENDED' : 'ACTIVE' },
+      });
+    setBusy(false);
+    setPending(null);
+    if (!res.ok) {
+      notify(friendlyError(res.json.error, 'That did not work. Try again.'), 'error');
+      return;
+    }
+    if (action === 'signout') {
+      const ended = (res.json.data as { sessionsEnded?: number } | undefined)?.sessionsEnded ?? 0;
+      notify(ended ? `Signed out of ${ended} ${ended === 1 ? 'device' : 'devices'}.` : 'They were not signed in anywhere.', 'success');
+    } else {
+      notify(action === 'suspend' ? 'Suspended. They can no longer sign in.' : 'Reactivated. They can sign in again.', 'success');
+    }
+    onChanged();
+    void detail.reload();
+  }
+
+  const footer = person ? (
+    pending ? (
+      <div className="flex w-full flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          {pending === 'suspend' && `${person.name || person.email} will be signed out and cannot sign in until you reactivate them.`}
+          {pending === 'reactivate' && `${person.name || person.email} will be able to sign in again.`}
+          {pending === 'signout' && `Ends every sign-in for ${person.name || person.email}. They can sign in again straight away.`}
+        </p>
+        <div className="flex gap-2">
+          <Button size="sm" variant="ghost" onClick={() => setPending(null)} disabled={busy}>Keep as is</Button>
+          <Button size="sm" variant={pending === 'reactivate' ? 'default' : 'destructive'} onClick={() => void run(pending)} disabled={busy}>
+            {busy ? 'Working…' : pending === 'suspend' ? 'Suspend sign-in' : pending === 'reactivate' ? 'Reactivate' : 'Sign out everywhere'}
+          </Button>
+        </div>
+      </div>
+    ) : (
+      <>
+        {!isAdmin && (person.status === 'ACTIVE' ? (
+          <Button size="sm" variant="outline" onClick={() => setPending('suspend')}>Suspend</Button>
+        ) : (
+          <Button size="sm" onClick={() => setPending('reactivate')}>Reactivate</Button>
+        ))}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => setPending('signout')}
+          disabled={isMe}
+          title={isMe ? 'Use Settings to sign yourself out.' : undefined}
+        >
+          <LogOut aria-hidden className="h-3.5 w-3.5" />Sign out everywhere
+        </Button>
+        {isAdmin && <span className="text-[11px] text-muted-foreground">Company admins cannot be suspended here.</span>}
+      </>
+    )
+  ) : undefined;
+
+  const account = person ? accountLabel(person.status) : null;
 
   return (
-    <AppShell
-      title="People"
-      subtitle="Everyone with an account. Check whether they confirmed their email, and suspend or reactivate sign-in."
-      breadcrumb="Admin / People"
-      requireSuperAdmin
+    <DetailDrawer
+      open={id !== null}
+      onClose={onClose}
+      title={person ? person.name || 'No name given' : 'Person'}
+      subtitle={person ? (
+        <span className="flex flex-wrap items-center gap-2">
+          <span>{person.email}</span>
+          {account && <StatusBadge tone={account.tone} size="sm">{account.label}</StatusBadge>}
+        </span>
+      ) : undefined}
+      footer={footer}
     >
-      <AdminSubnav />
+      <DataBoundary state={detail} loading={<LoadingPanel label="Loading this person" rows={6} />}>
+        {(p) => (
+          <>
+            <FactList
+              items={[
+                { label: 'Account type', value: roleLabel(p.systemRole) },
+                { label: 'Joined', value: formatDate(p.createdAt) },
+                { label: 'Country', value: countryName(p.country) },
+                { label: 'Email confirmed', value: p.emailVerified ? 'Yes' : 'Not yet' },
+                { label: 'Setup finished', value: p.onboardingCompleted ? 'Yes' : 'Still setting up' },
+                { label: 'Two-step sign-in', value: p.twoFactor ? 'On' : 'Off' },
+                {
+                  label: 'Deletion scheduled',
+                  value: p.deletionScheduledAt
+                    ? <span className="text-warning">Account will be deleted {formatDate(p.deletionScheduledAt)}</span>
+                    : 'No',
+                },
+                { label: 'Reference ID', value: <span className="font-mono text-[11px]">{p.id}</span> },
+              ]}
+            />
 
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Input
-            placeholder="Search by name or email…"
-            aria-label="Search people"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            className="max-w-sm h-9 text-xs"
-          />
-          <div className="flex gap-1.5" role="group" aria-label="Show">
-            {FILTERS.map((f) => (
-              <Button
-                key={f.id}
-                size="sm"
-                variant={statusFilter === f.id ? 'default' : 'outline'}
-                aria-pressed={statusFilter === f.id}
-                onClick={() => setStatusFilter(f.id)}
-                className="h-8 text-xs"
-              >
-                {f.label}
-              </Button>
-            ))}
-          </div>
-        </div>
+            <DrawerSection title={`Workspaces (${p.workspaces.length})`} icon={Building2}>
+              {p.workspaces.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Not a member of any workspace.</p>
+              ) : (
+                <ul className="divide-y divide-border rounded-md border border-border">
+                  {p.workspaces.map((w) => {
+                    const billing = subscriptionLabel(w.subscriptionStatus);
+                    return (
+                      <li key={w.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                        <div className="min-w-0">
+                          <div className="truncate font-medium">{w.name}</div>
+                          <div className="font-mono text-[11px] text-muted-foreground">
+                            {MEMBER_ROLE[w.role] ?? humanize(w.role)} · {planLabel(w.planTier)} plan · joined {formatDate(w.joinedAt)}
+                          </div>
+                        </div>
+                        <StatusBadge tone={billing.tone} size="sm">{billing.label}</StatusBadge>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </DrawerSection>
 
-        {!loaded ? (
-          <p role="status" className="text-xs text-muted-foreground">Loading people…</p>
-        ) : users.length === 0 ? (
-          <EmptyState icon={Users} title="No accounts yet" description="People appear here as soon as they sign up." />
-        ) : filtered.length === 0 ? (
-          <EmptyState
-            compact
-            icon={SearchX}
-            title="Nobody matches"
-            description="Try a different name or email, or show everyone."
-            action={{ label: 'Show everyone', onClick: () => { setQ(''); setStatusFilter('ALL'); } }}
-          />
-        ) : (
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border">
-                <tr className="font-mono text-[11px] font-normal text-muted-foreground">
-                  <th className="p-3.5 font-normal">Person</th>
-                  <th className="p-3.5 font-normal">Account type</th>
-                  <th className="p-3.5 font-normal">Setup</th>
-                  <th className="p-3.5 font-normal">Sign-in</th>
-                  <th className="p-3.5 text-right font-normal"><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {filtered.map((u) => {
-                  const account = accountLabel(u.status);
-                  return (
-                    <tr key={u.id} className="align-top">
-                      <td className="p-3.5">
-                        <div className="font-medium">{u.name}</div>
-                        <div className="text-muted-foreground">{u.email}</div>
-                      </td>
-                      <td className="p-3.5">{roleLabel(u.systemRole)}</td>
-                      <td className="p-3.5 text-[11px] text-muted-foreground">
-                        {u.emailVerifiedAt ? 'Email confirmed' : 'Email not confirmed'} ·{' '}
-                        {u.onboardingCompleted ? 'Finished setup' : 'Still setting up'}
-                      </td>
-                      <td className="p-3.5">
-                        <StatusBadge tone={account.tone} size="sm">{account.label}</StatusBadge>
-                      </td>
-                      <td className="p-3.5 text-right">
-                        {u.systemRole !== 'SUPER_ADMIN' && (u.status === 'ACTIVE' ? (
-                          <details className="group inline-block text-left">
-                            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md py-1 text-[11px] text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-                              <ChevronRight aria-hidden className="h-3 w-3 transition-transform group-open:rotate-90" />
-                              Suspend
-                            </summary>
-                            <div className="mt-2 max-w-[14rem] space-y-2 rounded-md border border-border bg-background p-3">
-                              <p className="text-[11px] text-muted-foreground">{u.name} will not be able to sign in until you reactivate them.</p>
-                              <Button size="sm" variant="destructive" onClick={() => toggleStatus(u.id, u.status)}>
-                                Suspend sign-in
-                              </Button>
-                            </div>
-                          </details>
-                        ) : (
-                          <Button size="sm" variant="outline" onClick={() => toggleStatus(u.id, u.status)}>
-                            Reactivate
-                          </Button>
-                        ))}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+            <DrawerSection title={`Signed in on (${p.sessions.length})`} icon={MonitorSmartphone}>
+              {p.sessions.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Not signed in anywhere right now.</p>
+              ) : (
+                <ul className="divide-y divide-border rounded-md border border-border">
+                  {p.sessions.map((s) => (
+                    <li key={s.id} className="px-3 py-2 text-sm">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                        <span className="font-medium">{s.device}</span>
+                        <span className="text-xs text-muted-foreground">{countryName(s.country)}</span>
+                      </div>
+                      <div className="font-mono text-[11px] text-muted-foreground">
+                        Started {formatDateTime(s.createdAt)} · ends {formatDateTime(s.expiresAt)}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </DrawerSection>
+
+            <DrawerSection title={`Support requests (${p.tickets.length})`} icon={LifeBuoy}>
+              {p.tickets.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No support requests.</p>
+              ) : (
+                <ul className="divide-y divide-border rounded-md border border-border">
+                  {p.tickets.map((t) => {
+                    const st = ticketStatusLabel(t.status);
+                    const pr = priorityLabel(t.priority);
+                    return (
+                      <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                        <div className="min-w-0">
+                          <div className="truncate">{t.subject}</div>
+                          <div className="font-mono text-[11px] text-muted-foreground">{formatDate(t.createdAt)}</div>
+                        </div>
+                        <div className="flex gap-1.5">
+                          {t.priority === 'HIGH' && <StatusBadge tone={pr.tone} size="sm">{pr.label}</StatusBadge>}
+                          <StatusBadge tone={st.tone} size="sm">{st.label}</StatusBadge>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </DrawerSection>
+
+            <DrawerSection title="Recent activity" icon={Activity}>
+              {p.activity.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nothing recorded yet.</p>
+              ) : (
+                <ul className="divide-y divide-border rounded-md border border-border">
+                  {p.activity.map((a) => (
+                    <li key={a.id} className="flex items-baseline justify-between gap-3 px-3 py-2 text-sm">
+                      <span className="min-w-0">{activitySentence(a.action)}</span>
+                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground" title={formatDateTime(a.createdAt)}>{timeAgo(a.createdAt)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </DrawerSection>
+          </>
         )}
-      </div>
-    </AppShell>
+      </DataBoundary>
+    </DetailDrawer>
   );
 }

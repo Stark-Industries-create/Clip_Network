@@ -1,6 +1,7 @@
 import type { PrismaClient, Workspace } from '@prisma/client';
 import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
 import { resolvePlanTierFromPaddlePrice, type PaddleEvent } from '../integrations/paddle.js';
+import { normalizeCountry } from './geo-country.js';
 
 /**
  * What a verified Paddle webhook does to a workspace.
@@ -39,6 +40,9 @@ interface TransactionData {
   currency_code?: string | null;
   details?: { totals?: { grand_total?: string | null; total?: string | null } | null } | null;
   items?: { price?: { id?: string; custom_data?: Record<string, unknown> | null } | null }[];
+  // Present when the webhook includes the billing address (Paddle Billing `address`), or on older payloads.
+  address?: { country_code?: string | null } | null;
+  billing_details?: { address?: { country_code?: string | null } | null } | null;
 }
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
@@ -85,6 +89,20 @@ async function applySubscriptionState(prisma: PrismaClient, workspace: Workspace
     },
   });
   return applied.count > 0;
+}
+
+/**
+ * Country for a payment row: the billing address on the event when Paddle sends one, else where the owner
+ * signed up, else their latest sign-in. Two letters only, for the admin globe.
+ */
+async function paymentCountry(prisma: PrismaClient, workspaceId: string, txn: TransactionData) {
+  const fromPaddle = normalizeCountry(txn.address?.country_code ?? txn.billing_details?.address?.country_code);
+  if (fromPaddle) return fromPaddle;
+  const owner = await prisma.workspaceMember.findFirst({
+    where: { workspaceId, role: 'OWNER' },
+    select: { user: { select: { signupCountry: true, sessions: { where: { country: { not: null } }, orderBy: { createdAt: 'desc' }, take: 1, select: { country: true } } } } },
+  });
+  return owner?.user.signupCountry ?? owner?.user.sessions[0]?.country ?? null;
 }
 
 async function ownerEmail(prisma: PrismaClient, workspaceId: string) {
@@ -158,6 +176,7 @@ export async function handlePaddleEvent(prisma: PrismaClient, event: PaddleEvent
       workspaceId: workspace.id, externalEventId: event.event_id, planTier: workspace.planTier,
       amountCents: paddleAmountCents(txn.details?.totals?.grand_total ?? txn.details?.totals?.total),
       currency: (txn.currency_code ?? 'USD').toUpperCase(), status: failed ? 'FAILED' : 'PAID', providerMode: 'PADDLE',
+      country: await paymentCountry(prisma, workspace.id, txn),
     } });
     if (!txn.subscription_id) return { workspaceId: workspace.id };
     if (failed) {

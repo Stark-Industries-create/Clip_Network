@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Zap } from 'lucide-react';
 import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
 import { cn } from '@/lib/utils';
+import { useSharpImage } from '@/lib/thumbnails';
 
 /** A platform's profile photo, or the name's initials when there is none or it fails to load. */
 export function ProfilePhoto({ src, name, size = 36, className }: { src?: string | null; name: string; size?: number; className?: string }) {
@@ -39,10 +40,11 @@ export function PlatformIcon({ platform, className }: { platform: string; classN
 }
 
 /** A recording or clip thumbnail with a neutral placeholder when the platform gave none. */
-export function Thumbnail({ src, className }: { src?: string | null; className?: string }) {
-  const [failed, setFailed] = useState(false);
+export function Thumbnail({ src: original, className }: { src?: string | null; className?: string }) {
+  // The sharpest size the platform has (useSharpImage steps down when it is missing).
+  const { src, failed, onError, onLoad } = useSharpImage(original);
   if (!src || failed) return <span aria-hidden="true" className={cn('block shrink-0 rounded-md bg-muted', className)} />;
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)}
+  return <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={onError} onLoad={onLoad}
     className={cn('block shrink-0 rounded-md bg-muted object-cover', className)} />;
 }

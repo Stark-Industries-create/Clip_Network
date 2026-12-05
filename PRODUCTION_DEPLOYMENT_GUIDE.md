@@ -2,7 +2,9 @@
 
 The production stack is PostgreSQL 16, the API, the worker, the web app and nginx, run with Docker
 Compose behind Caddy on one VPS. Media (uploaded sources and rendered clips) is stored in Cloudflare R2.
-See [STATUS.md](STATUS.md) for what is built and verified.
+See [STATUS.md](STATUS.md) for what is built and verified, and
+[docs/VPS_DEPLOYMENT.md](docs/VPS_DEPLOYMENT.md) for what is running now, the repositories and how a
+release reaches the server.
 
 ## Beta on a Hostinger VPS (about 30 minutes)
 

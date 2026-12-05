@@ -1,12 +1,10 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { CheckCircle2, RotateCcw, SearchX, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
-import { EmptyState } from '@/components/ui/empty-state';
-import { AppShell } from '@/components/layout/AppShell';
-import { AdminSubnav } from '@/components/admin/AdminSubnav';
+import { AdminPage, DataBoundary, EmptyState, LoadingPanel, RefreshControl, queryString, useAdminData } from '@/components/admin/console/kit';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
@@ -75,29 +73,14 @@ function ago(iso: string) {
 
 export default function AdminOperationsPage() {
   const { token, notify } = useAuth();
-  const [data, setData] = useState<JobsPayload | null>(null);
-  const [loadError, setLoadError] = useState(false);
   const [state, setState] = useState<State | ''>('FAILED');
   const [kind, setKind] = useState<Kind | ''>('');
   const [busy, setBusy] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    if (!token) return;
-    const params = new URLSearchParams();
-    if (state) params.set('state', state);
-    if (kind) params.set('kind', kind);
-    const query = params.toString();
-    const res = await apiRequest<JobsPayload>(`/api/v1/admin/jobs${query ? `?${query}` : ''}`, { token });
-    if (res.ok && res.json.data) { setData(res.json.data); setLoadError(false); } else setLoadError(true);
-  }, [token, state, kind]);
-
   // Every 15 seconds while the tab is visible: jobs move on their own.
-  useEffect(() => {
-    void load();
-    const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 15_000);
-    return () => clearInterval(timer);
-  }, [load]);
+  const jobs = useAdminData<JobsPayload>(`/api/v1/admin/jobs${queryString({ state, kind })}`, { refreshMs: 15_000 });
+  const data = jobs.data;
 
   async function act(job: Job, action: 'retry' | 'cancel') {
     if (!token || busy) return;
@@ -107,17 +90,15 @@ export default function AdminOperationsPage() {
     setBusy(null);
     if (res.ok && res.json.data) notify(`${KIND_LABEL[job.kind]}: ${res.json.data.detail}.`, 'success');
     else notify(typeof res.json.error === 'string' ? res.json.error : 'That did not work. Refresh and try again.', 'error');
-    await load();
+    await jobs.reload();
   }
 
   return (
-    <AppShell
+    <AdminPage
       title="Clip processing"
-      subtitle="Every recording check, clip being made, new version and post across all workspaces. Try again on anything that failed; cancel anything that has not started."
-      breadcrumb="Admin / Clip processing"
-      requireSuperAdmin
+      description="Every recording check, clip being made, new version and post across all workspaces. Try again on anything that failed; cancel anything that has not started."
+      actions={<RefreshControl updatedAt={jobs.updatedAt} refreshing={jobs.refreshing} onRefresh={() => void jobs.reload()} />}
     >
-      <AdminSubnav />
 
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -143,16 +124,9 @@ export default function AdminOperationsPage() {
         </div>
         <p className="text-[11px] text-muted-foreground">Counts cover the latest 100 of each type.</p>
 
-        {loadError && (
-          <div role="alert" className="flex items-center gap-3 text-sm">
-            <span>Could not load the list.</span>
-            <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-          </div>
-        )}
-        {!data && !loadError && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
-
-        {data && (
-          <div className="rounded-lg border border-border bg-card overflow-hidden">
+        <DataBoundary state={jobs} loading={<LoadingPanel label="Loading clip processing" rows={8} />}>
+        {(data) => (
+          <div className="rounded-md border border-border bg-card overflow-hidden">
             {data.jobs.length === 0 ? (
               state === 'FAILED' && !kind ? (
                 <EmptyState
@@ -235,7 +209,8 @@ export default function AdminOperationsPage() {
             )}
           </div>
         )}
+        </DataBoundary>
       </div>
-    </AppShell>
+    </AdminPage>
   );
 }

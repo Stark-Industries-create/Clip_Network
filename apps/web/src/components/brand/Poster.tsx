@@ -3,8 +3,7 @@ import { cn } from '@/lib/utils';
 
 /**
  * The landing hero's type, shared by every page: condensed heavy capitals with the last word marked in lime.
- * Public pages put it on a lime block (lime type on dark); inside the signed-in app (`html.app-calm`) it is a
- * low marker stroke, easier on the eyes over a long session.
+ * It sits on a lime block in light mode and is lime type in dark mode, on public and signed-in pages alike.
  * The heading's text stays the plain title, so screen readers and search read it normally.
  */
 export function PosterTitle({

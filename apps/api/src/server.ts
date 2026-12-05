@@ -78,6 +78,8 @@ import { runCampaignEngine } from './engines/campaign/service.js';
 import { registerSuperAdminControlCenterRoutes } from './admin-routes.js';
 import { refreshPlatformSettings } from './platform-settings.js';
 import { registerAdminIntegrationRoutes } from './admin-integrations.js';
+import { registerAdminConsoleRoutes } from './admin-console-routes.js';
+import { countryFromRequest } from './services/geo-country.js';
 import { autoApproveClips, resumePlanHolds } from './engines/distribution/pipeline.js';
 import { clearSessionCookie, exposeTokenInBody, registerCookieCsrfGuard, setSessionCookie } from './session-cookie.js';
 import { createLoginChallenge, registerTwoFactorRoutes } from './two-factor.js';
@@ -397,6 +399,7 @@ export function buildServer(prisma: PrismaClient, options: {
           termsAcceptedAt: new Date(),
           onboardingCompleted: false,
           onboardingStep: 1,
+          signupCountry: countryFromRequest(request),
         },
       });
 
@@ -426,6 +429,7 @@ export function buildServer(prisma: PrismaClient, options: {
           expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
           ipAddress: request.ip,
           userAgent: request.headers['user-agent'] ?? null,
+          country: countryFromRequest(request),
         },
       });
 
@@ -573,6 +577,7 @@ export function buildServer(prisma: PrismaClient, options: {
         expiresAt: new Date(Date.now() + ttlMs),
         ipAddress: request.ip,
         userAgent: request.headers['user-agent'] ?? null,
+        country: countryFromRequest(request),
       },
     });
 
@@ -641,6 +646,7 @@ export function buildServer(prisma: PrismaClient, options: {
           expiresAt: old.expiresAt,
           ipAddress: request.ip,
           userAgent: request.headers['user-agent'] ?? null,
+          country: countryFromRequest(request),
         },
       }),
       prisma.session.delete({ where: { id: old.id } }),
@@ -1869,6 +1875,7 @@ export function buildServer(prisma: PrismaClient, options: {
     executePublishPost,
   });
   registerAdminIntegrationRoutes(app, prisma, logAudit);
+  registerAdminConsoleRoutes(app, prisma, { logAudit });
 
   return app;
 }

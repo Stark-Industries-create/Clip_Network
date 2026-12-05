@@ -49,7 +49,8 @@ export async function editorMedia(storage: S3StorageConfig, browserStorage: S3St
   const folder = sectionCacheFolder(clip.sourceSectionUrl);
   const section = pickCachedSection(await listObjectKeys(storage, folder), clip.sourceOffsetSec, clip.endSec);
   if (!section) return null;
-  const base = `${folder}editor/v1-${Math.round(section.fromSec * 1000)}-${Math.round(section.toSec * 1000)}/`;
+  // v2: the preview is made at the section's own resolution (up to 1080p); v1 was 540p and looked soft once cropped.
+  const base = `${folder}editor/v2-${Math.round(section.fromSec * 1000)}-${Math.round(section.toSec * 1000)}/`;
   const sign = (name: string) => createPresignedS3Url({ config: browserStorage, method: 'GET', objectKey: `${base}${name}` });
   const meta = await fetch(createPresignedS3Url({ config: storage, method: 'GET', objectKey: `${base}meta.json` }), { signal: AbortSignal.timeout(10_000) });
   let saved: Omit<EditorMedia, 'proxyUrl' | 'spriteUrl'> | null = meta.ok ? await meta.json() as Omit<EditorMedia, 'proxyUrl' | 'spriteUrl'> : null;
@@ -68,7 +69,8 @@ async function buildEditorMedia(storage: S3StorageConfig, sectionKey: string, ba
   try {
     await downloadSource(storage, sectionKey, join(directory, 'section.mp4'), MAX_SOURCE_BYTES);
     const ff = (args: string[]) => run('ffmpeg', ['-hide_banner', '-v', 'error', '-y', ...args], { cwd: directory, timeout: 120_000, maxBuffer: 32 * 1024 * 1024 });
-    await ff(['-i', 'section.mp4', '-vf', 'scale=-2:540', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30',
+    // The editor crops the wide shot to 9:16, so the preview keeps the full height (at most 1080) to stay sharp.
+    await ff(['-i', 'section.mp4', '-vf', 'scale=-2:min(1080\\,ih)', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
       '-g', '15', '-keyint_min', '15', '-c:a', 'aac', '-b:a', '64k', '-movflags', '+faststart', 'proxy.mp4']);
     const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', 'proxy.mp4'], { cwd: directory, timeout: 15_000 });
     const durationSec = Math.max(0.1, Number(stdout.trim()) || toSec - fromSec);

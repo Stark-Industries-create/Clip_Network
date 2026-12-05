@@ -1,0 +1,528 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { AlertTriangle, ChevronLeft, ChevronRight, Lock, RefreshCw, Search, X } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useAuth } from '@/components/providers/AuthProvider';
+import { apiRequest } from '@/lib/saas-types';
+import { cn } from '@/lib/utils';
+import { PosterTitle, Timecode } from '@/components/brand/Poster';
+import { adminPlace } from './nav';
+import { timeAgo } from './format';
+
+/*
+ * Building blocks every admin console page uses, so loading, empty, error and permission states look and read
+ * the same everywhere. Broadcast control room: ruled panels, mono figures, lime only for the primary action and
+ * the live marker.
+ */
+
+// -----------------------------------------------------------------------------------------------------------------
+// Data
+
+export type AdminDataState<T> =
+  | { status: 'loading'; data: null; error: null }
+  | { status: 'ready'; data: T; error: null }
+  | { status: 'forbidden'; data: null; error: string; code?: string }
+  | { status: 'error'; data: T | null; error: string };
+
+/**
+ * Loads one admin read model. `path` null waits. With `refreshMs` it reloads quietly while the tab is visible:
+ * the old data stays on screen, and a failed refresh keeps it and reports the error.
+ */
+export function useAdminData<T>(path: string | null, options: { refreshMs?: number } = {}) {
+  const { token } = useAuth();
+  const [state, setState] = useState<AdminDataState<T>>({ status: 'loading', data: null, error: null });
+  const [refreshing, setRefreshing] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const ticket = useRef(0);
+  const dataRef = useRef<T | null>(null);
+
+  const load = useCallback(async (quiet: boolean) => {
+    if (!token || !path) return;
+    const mine = ++ticket.current;
+    if (quiet) setRefreshing(true);
+    else setState({ status: 'loading', data: null, error: null });
+    const res = await apiRequest<T>(path, { token });
+    if (mine !== ticket.current) return;
+    setRefreshing(false);
+    if (res.ok && res.json.data !== undefined) {
+      dataRef.current = res.json.data;
+      setState({ status: 'ready', data: res.json.data, error: null });
+      setUpdatedAt(Date.now());
+      return;
+    }
+    if (res.status === 401 || res.status === 403) {
+      dataRef.current = null;
+      setState({
+        status: 'forbidden', data: null, code: res.json.errorCode,
+        error: typeof res.json.error === 'string' && res.json.error ? res.json.error : 'You do not have access to this.',
+      });
+      return;
+    }
+    const message = typeof res.json.error === 'string' && res.json.error ? res.json.error : 'Could not load this. Try again.';
+    setState({ status: 'error', data: quiet ? dataRef.current : null, error: message });
+  }, [path, token]);
+
+  // A new path (filters, page) starts from its own loading state rather than the old rows.
+  useEffect(() => { dataRef.current = null; void load(false); }, [load]);
+
+  useEffect(() => {
+    if (!options.refreshMs) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void load(true);
+    }, options.refreshMs);
+    return () => window.clearInterval(timer);
+  }, [load, options.refreshMs]);
+
+  const reload = useCallback(() => load(dataRef.current !== null), [load]);
+  return { ...state, refreshing, updatedAt, reload };
+}
+
+/** A query string from the set values only. */
+export function queryString(params: Record<string, string | number | null | undefined>) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value !== null && value !== undefined && value !== '') search.set(key, String(value));
+  const text = search.toString();
+  return text ? `?${text}` : '';
+}
+
+/** A value that settles after the person stops typing. */
+export function useDebounced<T>(value: T, ms = 300) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(value), ms);
+    return () => window.clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
+}
+
+// -----------------------------------------------------------------------------------------------------------------
+// Page frame
+
+export function AdminPage({
+  title, description, actions, children,
+}: { title: string; description?: string; actions?: React.ReactNode; children: React.ReactNode }) {
+  useEffect(() => { document.title = `${title} · Admin · Clip Network`; }, [title]);
+  const pathname = usePathname() ?? '/admin';
+  const place = adminPlace(pathname);
+  return (
+    <div className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+      {/* The landing page's masthead: a timecode section marker over a poster headline. */}
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4 border-b border-border pb-5">
+        <div className="min-w-0 max-w-3xl">
+          {place && <Timecode code={place.code} label={place.group} className="mb-3" />}
+          <PosterTitle text={title} className="keep-poster text-balance text-[34px] sm:text-[44px]" />
+          {description && <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-muted-foreground">{description}</p>}
+        </div>
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      </div>
+      <div className="space-y-6">{children}</div>
+    </div>
+  );
+}
+
+/** A ruled section: a mono label row, then content flush to the border (tables, charts, lists). */
+export function Panel({
+  title, meta, actions, children, className, bodyClassName,
+}: {
+  title: string; meta?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string; bodyClassName?: string;
+}) {
+  const id = React.useId();
+  return (
+    <section aria-labelledby={id} className={cn('min-w-0 rounded-md border border-border bg-card', className)}>
+      <header className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border px-4 py-2">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <h2 id={id} className="keep-poster font-poster text-[17px] leading-none">{title}</h2>
+          {meta && <span className="truncate font-mono text-[11px] text-muted-foreground">{meta}</span>}
+        </div>
+        {actions && <div className="flex items-center gap-2">{actions}</div>}
+      </header>
+      <div className={cn('min-w-0', bodyClassName)}>{children}</div>
+    </section>
+  );
+}
+
+// -----------------------------------------------------------------------------------------------------------------
+// Figures
+
+export type SpecItem = {
+  label: string;
+  value: React.ReactNode;
+  /** A short line under the value: the comparison or what the figure counts. */
+  note?: React.ReactNode;
+  /** Signed percentage against the previous period. */
+  change?: number | null;
+  tone?: 'default' | 'danger' | 'warning' | 'success';
+  href?: string;
+};
+
+/**
+ * Facts in a ruled spec sheet: label, mono value, one note. Values stay text sized, not poster sized,
+ * so a row of them reads as a sheet rather than a wall of big numbers.
+ */
+export function SpecSheet({ items, columns = 4, className }: { items: SpecItem[]; columns?: 2 | 3 | 4 | 6; className?: string }) {
+  const cols = { 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-3', 4: 'sm:grid-cols-2 lg:grid-cols-4', 6: 'sm:grid-cols-3 xl:grid-cols-6' }[columns];
+  return (
+    <dl className={cn('grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border', cols, className)}>
+      {items.map((item) => {
+        const body = (
+          <>
+            <dt className="font-mono text-[11px] text-muted-foreground">{item.label}</dt>
+            <dd className={cn(
+              'mt-1.5 font-mono text-lg font-medium tabular-nums leading-tight sm:text-xl',
+              item.tone === 'danger' && 'text-destructive', item.tone === 'warning' && 'text-warning', item.tone === 'success' && 'text-success',
+            )}>
+              {item.value}
+            </dd>
+            {(item.note !== undefined || item.change !== undefined) && (
+              <dd className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
+                {item.change !== undefined && <ChangeMark value={item.change} />}
+                {item.note}
+              </dd>
+            )}
+          </>
+        );
+        return (
+          <div key={item.label} className="min-w-0 bg-card">
+            {item.href ? (
+              <Link href={item.href} className="block h-full p-3.5 outline-none transition-colors hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">{body}</Link>
+            ) : (
+              <div className="h-full p-3.5">{body}</div>
+            )}
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+export function ChangeMark({ value }: { value: number | null | undefined }) {
+  if (value === undefined) return null;
+  // Nothing to compare with: no mark (a bare "new" ran into the note after it); the note says what the figure is.
+  if (value === null) return null;
+  if (value === 0) return <span className="font-mono">no change</span>;
+  return (
+    <span className={cn('font-mono', value > 0 ? 'text-success' : 'text-destructive')}>
+      <span aria-hidden>{value > 0 ? '▲' : '▼'}</span>
+      <span className="sr-only">{value > 0 ? 'up' : 'down'}</span> {Math.abs(value)}%
+    </span>
+  );
+}
+
+// -----------------------------------------------------------------------------------------------------------------
+// States
+
+export function LoadingPanel({ label = 'Loading', rows = 5, className }: { label?: string; rows?: number; className?: string }) {
+  return (
+    <div role="status" aria-live="polite" aria-busy="true" className={cn('rounded-md border border-border bg-card p-4', className)}>
+      <span className="sr-only">{label}…</span>
+      <Skeleton className="h-3 w-40" />
+      <div className="mt-4 space-y-3">
+        {Array.from({ length: rows }, (_, i) => <Skeleton key={i} className={cn('h-4', i % 3 === 2 ? 'w-2/3' : 'w-full')} />)}
+      </div>
+    </div>
+  );
+}
+
+export function LoadingSheet({ count = 4 }: { count?: number }) {
+  return (
+    <div role="status" aria-busy="true" className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border lg:grid-cols-4">
+      <span className="sr-only">Loading figures…</span>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="bg-card p-3.5">
+          <Skeleton className="h-3 w-20" />
+          <Skeleton className="mt-2.5 h-6 w-16" />
+          <Skeleton className="mt-2 h-3 w-24" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ErrorPanel({ message, onRetry, className }: { message: string; onRetry?: () => void; className?: string }) {
+  return (
+    <div role="alert" className={cn('flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm', className)}>
+      <span className="flex min-w-0 items-start gap-2">
+        <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+        <span>{message}</span>
+      </span>
+      {onRetry && <Button size="sm" variant="outline" onClick={onRetry}><RefreshCw aria-hidden className="h-3.5 w-3.5" />Try again</Button>}
+    </div>
+  );
+}
+
+/** The API refused: not a company admin, signed out, or two-step sign-in missing. */
+export function ForbiddenPanel({ message, code }: { message: string; code?: string }) {
+  const needs2fa = code === 'ADMIN_2FA_REQUIRED';
+  return (
+    <EmptyState
+      icon={Lock}
+      title={needs2fa ? 'Turn on two-step sign-in first' : 'This area is for Clip Network staff'}
+      description={needs2fa ? message : 'Your account cannot open admin tools. If you should have access, ask another company admin.'}
+      action={needs2fa ? { label: 'Open security settings', href: '/settings/profile' } : { label: 'Back to your workspace', href: '/dashboard' }}
+    />
+  );
+}
+
+/**
+ * The standard switch over a data state: loading placeholder, permission screen, error with retry (keeping
+ * any data already shown), then the content.
+ */
+export function DataBoundary<T>({
+  state, loading, children,
+}: {
+  state: { status: AdminDataState<T>['status']; data: T | null; error: string | null; code?: string; reload: () => void };
+  loading?: React.ReactNode;
+  children: (data: T) => React.ReactNode;
+}) {
+  if (state.status === 'loading') return <>{loading ?? <LoadingPanel />}</>;
+  if (state.status === 'forbidden') return <ForbiddenPanel message={state.error ?? ''} code={state.code} />;
+  if (state.status === 'error' && !state.data) return <ErrorPanel message={state.error ?? 'Could not load this.'} onRetry={state.reload} />;
+  return (
+    <>
+      {state.status === 'error' && <ErrorPanel message={`Showing the last loaded figures. ${state.error}`} onRetry={state.reload} />}
+      {state.data !== null && children(state.data)}
+    </>
+  );
+}
+
+export { EmptyState };
+
+/** "Updated 2 min ago" with a refresh button. */
+export function RefreshControl({ updatedAt, refreshing, onRefresh }: { updatedAt: number | null; refreshing: boolean; onRefresh: () => void }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => tick((n) => n + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <div className="flex items-center gap-2">
+      <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline" aria-live="polite">
+        {refreshing ? 'Updating…' : updatedAt ? `Updated ${timeAgo(updatedAt)}` : ''}
+      </span>
+      <Button size="sm" variant="outline" onClick={onRefresh} disabled={refreshing} aria-label="Refresh">
+        <RefreshCw aria-hidden className={cn('h-3.5 w-3.5', refreshing && 'animate-spin motion-reduce:animate-none')} />
+        <span className="sm:hidden">Refresh</span>
+      </Button>
+    </div>
+  );
+}
+
+// -----------------------------------------------------------------------------------------------------------------
+// Controls
+
+export function Segmented<V extends string | number>({
+  label, value, options, onChange, className,
+}: { label: string; value: V; options: Array<{ value: V; label: string }>; onChange: (value: V) => void; className?: string }) {
+  return (
+    <div role="radiogroup" aria-label={label} className={cn('inline-flex max-w-full overflow-x-auto rounded-md border border-border bg-card p-0.5', className)}>
+      {options.map((option) => {
+        const active = option.value === value;
+        return (
+          <button
+            key={String(option.value)}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => onChange(option.value)}
+            className={cn(
+              'h-7 shrink-0 rounded-[4px] px-2.5 font-mono text-[11px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+              active ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function SearchBox({ value, onChange, placeholder, label }: { value: string; onChange: (value: string) => void; placeholder: string; label: string }) {
+  return (
+    <div className="relative w-full sm:w-72">
+      <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+      <input
+        type="search"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-label={label}
+        className="h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      />
+    </div>
+  );
+}
+
+export function SelectFilter({
+  label, value, options, onChange,
+}: { label: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void }) {
+  return (
+    <label className="flex items-center gap-2 text-xs text-muted-foreground">
+      <span className="font-mono text-[11px]">{label}</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    </label>
+  );
+}
+
+export function Toolbar({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">{children}</div>;
+}
+
+export function Pagination({ page, pageSize, total, onPage }: { page: number; pageSize: number; total: number; onPage: (page: number) => void }) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const first = total ? (page - 1) * pageSize + 1 : 0;
+  const last = Math.min(total, page * pageSize);
+  return (
+    <nav aria-label="Pages" className="flex items-center justify-between gap-3 border-t border-border px-4 py-2.5">
+      <span className="font-mono text-[11px] text-muted-foreground">{first}–{last} of {total}</span>
+      <div className="flex items-center gap-1.5">
+        <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label="Previous page"><ChevronLeft aria-hidden className="h-3.5 w-3.5" /></Button>
+        <span className="font-mono text-[11px] text-muted-foreground">{page} / {pages}</span>
+        <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => onPage(page + 1)} aria-label="Next page"><ChevronRight aria-hidden className="h-3.5 w-3.5" /></Button>
+      </div>
+    </nav>
+  );
+}
+
+// -----------------------------------------------------------------------------------------------------------------
+// Tables
+
+/** `compact` drops the 640px minimum width, for short tables in half-width panels. */
+export function DataTable({ children, label, compact = false }: { children: React.ReactNode; label: string; compact?: boolean }) {
+  return (
+    <div className="overflow-x-auto">
+      <table aria-label={label} className={cn('w-full text-left text-sm', !compact && 'min-w-[640px]')}>{children}</table>
+    </div>
+  );
+}
+
+export function Th({ children, align = 'left', className }: { children?: React.ReactNode; align?: 'left' | 'right'; className?: string }) {
+  return <th scope="col" className={cn('whitespace-nowrap border-b border-border px-4 py-2 font-mono text-[11px] font-normal text-muted-foreground', align === 'right' && 'text-right', className)}>{children}</th>;
+}
+
+export function Td({ children, align = 'left', className }: { children?: React.ReactNode; align?: 'left' | 'right'; className?: string }) {
+  return <td className={cn('px-4 py-2.5 align-middle', align === 'right' && 'text-right tabular-nums', className)}>{children}</td>;
+}
+
+/** A table row that opens a detail drawer: the whole row is clickable, the name is the keyboard target. */
+export function RowButton({ onOpen, children, label }: { onOpen: () => void; children: React.ReactNode; label: string }) {
+  return (
+    <button type="button" onClick={onOpen} aria-label={label} className="text-left font-medium outline-none hover:underline focus-visible:rounded focus-visible:ring-2 focus-visible:ring-ring">
+      {children}
+    </button>
+  );
+}
+
+// -----------------------------------------------------------------------------------------------------------------
+// Detail drawer
+
+/**
+ * A detail view that slides over from the right (full width on phones). Native <dialog>: focus is trapped,
+ * Escape and the backdrop close it.
+ */
+export function DetailDrawer({
+  open, onClose, title, subtitle, children, footer,
+}: { open: boolean; onClose: () => void; title: string; subtitle?: React.ReactNode; children: React.ReactNode; footer?: React.ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = React.useId();
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (open && !el.open) el.showModal();
+    if (!open && el.open) el.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onClick={(e) => { if (e.target === ref.current) onClose(); }}
+      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-xl overflow-hidden border-l border-border bg-background p-0 text-foreground shadow-2xl backdrop:bg-black/55 admin-drawer"
+    >
+      {open && (
+        <div className="flex h-full flex-col">
+          <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
+            <div className="min-w-0">
+              <h2 id={titleId} className="truncate font-display text-lg font-semibold">{title}</h2>
+              {subtitle && <div className="mt-0.5 text-xs text-muted-foreground">{subtitle}</div>}
+            </div>
+            <Button size="icon" variant="ghost" onClick={onClose} aria-label="Close"><X aria-hidden className="h-4 w-4" /></Button>
+          </header>
+          <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">{children}</div>
+          {footer && <footer className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3">{footer}</footer>}
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+/** A labelled list of facts inside a drawer. */
+export function FactList({ items }: { items: Array<{ label: string; value: React.ReactNode }> }) {
+  return (
+    <dl className="divide-y divide-border rounded-md border border-border">
+      {items.map((item) => (
+        <div key={item.label} className="grid grid-cols-[9rem_1fr] gap-3 px-3 py-2 text-sm">
+          <dt className="font-mono text-[11px] leading-5 text-muted-foreground">{item.label}</dt>
+          <dd className="min-w-0 break-words">{item.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function DrawerSection({ title, children, icon: Icon }: { title: string; children: React.ReactNode; icon?: LucideIcon }) {
+  return (
+    <section className="space-y-2">
+      <h3 className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">{Icon && <Icon aria-hidden className="h-3.5 w-3.5" />}{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+// -----------------------------------------------------------------------------------------------------------------
+// Charts: shared colours from theme tokens, so both themes work.
+
+export const CHART = {
+  ink: 'hsl(var(--foreground))',
+  soft: 'hsl(var(--muted-foreground))',
+  grid: 'hsl(var(--border))',
+  live: 'hsl(var(--primary))',
+  good: 'hsl(var(--success))',
+  warn: 'hsl(var(--warning))',
+  bad: 'hsl(var(--destructive))',
+  card: 'hsl(var(--card))',
+  axis: { fontSize: 11, fontFamily: 'var(--font-mono), ui-monospace, monospace', fill: 'hsl(var(--muted-foreground))' },
+  tooltip: {
+    contentStyle: { background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 6, fontSize: 12 },
+    labelStyle: { color: 'hsl(var(--muted-foreground))', fontFamily: 'var(--font-mono), monospace', fontSize: 11 },
+    itemStyle: { color: 'hsl(var(--foreground))' },
+    cursor: { fill: 'hsl(var(--secondary))', opacity: 0.5 },
+  },
+} as const;
+
+/** A legend row of coloured keys (Recharts' own legend is hard to style in both themes). */
+export function ChartKey({ items }: { items: Array<{ label: string; color: string; dashed?: boolean }> }) {
+  return (
+    <ul className="flex flex-wrap gap-x-4 gap-y-1 px-4 pt-3 text-[11px] text-muted-foreground">
+      {items.map((item) => (
+        <li key={item.label} className="flex items-center gap-1.5">
+          <span aria-hidden className={cn('h-0.5 w-3.5', item.dashed && 'border-t border-dashed bg-transparent')} style={item.dashed ? { borderColor: item.color } : { background: item.color }} />
+          {item.label}
+        </li>
+      ))}
+    </ul>
+  );
+}

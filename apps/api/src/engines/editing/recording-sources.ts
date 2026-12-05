@@ -30,7 +30,8 @@ export function recordingUrls(platform: 'TWITCH' | 'KICK', slug: string) {
 /** An https thumbnail URL from a listing, with Twitch's size placeholders filled in. */
 function listingThumbnail(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
-  const filled = raw.replace('%{width}', '640').replace('%{height}', '360').replace('{width}', '640').replace('{height}', '360');
+  // 1280x720: the cards show these large enough that smaller sizes look soft.
+  const filled = raw.replace('%{width}', '1280').replace('%{height}', '720').replace('{width}', '1280').replace('{height}', '720');
   try {
     const url = new URL(filled);
     return url.protocol === 'https:' && !url.username && !url.password && filled.length < 2000 ? url.href : null;

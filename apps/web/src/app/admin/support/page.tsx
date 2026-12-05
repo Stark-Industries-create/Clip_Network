@@ -1,12 +1,10 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React from 'react';
 import { Inbox } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { EmptyState } from '@/components/ui/empty-state';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { AppShell } from '@/components/layout/AppShell';
-import { AdminSubnav } from '@/components/admin/AdminSubnav';
+import { AdminPage, DataBoundary, EmptyState, LoadingPanel, RefreshControl, useAdminData } from '@/components/admin/console/kit';
 import { planLabel, priorityLabel, ticketStatusLabel } from '@/components/admin/admin-labels';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
@@ -26,19 +24,7 @@ const STEPS = ['OPEN', 'IN_PROGRESS', 'RESOLVED'] as const;
 
 export default function AdminSupportPage() {
   const { token, notify } = useAuth();
-  const [tickets, setTickets] = useState<AdminTicket[]>([]);
-  const [loaded, setLoaded] = useState(false);
-
-  const load = useCallback(async () => {
-    if (!token) return;
-    const res = await apiRequest<AdminTicket[]>('/api/v1/admin/support', { token });
-    if (res.ok && res.json.data) setTickets(res.json.data);
-    setLoaded(true);
-  }, [token]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const state = useAdminData<AdminTicket[]>('/api/v1/admin/support');
 
   async function setStatus(ticketId: string, status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED') {
     if (!token) return;
@@ -48,30 +34,28 @@ export default function AdminSupportPage() {
       body: { status },
     });
     if (res.ok) {
-      await load();
+      await state.reload();
       notify(`Ticket marked "${ticketStatusLabel(status).label}".`, 'success');
+    } else {
+      notify(typeof res.json.error === 'string' && res.json.error ? res.json.error : 'Could not update the ticket. Try again.', 'error');
     }
   }
 
   return (
-    <AppShell
+    <AdminPage
       title="Support"
-      subtitle="Requests customers sent from any workspace. Mark each one as you work on it."
-      breadcrumb="Admin / Support"
-      requireSuperAdmin
+      description="Requests customers sent from any workspace. Mark each one as you work on it."
+      actions={<RefreshControl updatedAt={state.updatedAt} refreshing={state.refreshing} onRefresh={() => void state.reload()} />}
     >
-      <AdminSubnav />
-
-      {!loaded ? (
-        <p role="status" className="text-xs text-muted-foreground">Loading tickets…</p>
-      ) : tickets.length === 0 ? (
+      <DataBoundary state={state} loading={<LoadingPanel label="Loading tickets" />}>
+      {(tickets) => tickets.length === 0 ? (
         <EmptyState
           icon={Inbox}
           title="No support requests yet"
           description="When a customer asks for help from inside the app, their message lands here."
         />
       ) : (
-        <div className="divide-y divide-border rounded-lg border border-border bg-card">
+        <div className="divide-y divide-border rounded-md border border-border bg-card">
           {tickets.map((t) => {
             const priority = priorityLabel(t.priority);
             const status = ticketStatusLabel(t.status);
@@ -110,6 +94,7 @@ export default function AdminSupportPage() {
           })}
         </div>
       )}
-    </AppShell>
+      </DataBoundary>
+    </AdminPage>
   );
 }

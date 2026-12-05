@@ -249,4 +249,13 @@ describe('Transactional email without a Resend key', () => {
     expect(await sendTransactionalEmail({ to: 'someone@example.test', kind: 'VERIFY_EMAIL' }))
       .toEqual({ delivered: true, mode: 'SANDBOX_LOG' });
   });
+
+  it('passes on why Resend refused, without retrying', async () => {
+    process.env['RESEND_API_KEY'] = 're_test_key_123';
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(
+      JSON.stringify({ statusCode: 403, message: 'The example.test domain is not verified.' }), { status: 403 }));
+    expect(await sendTransactionalEmail({ to: 'someone@example.test', kind: 'ACTIVITY', headline: 'Test' }))
+      .toEqual({ delivered: false, mode: 'RESEND_LIVE', error: 'The example.test domain is not verified.' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

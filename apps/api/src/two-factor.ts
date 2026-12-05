@@ -4,6 +4,7 @@ import { decryptSecret, encryptSecret } from '@clip-network/shared/crypto';
 import { adminTwoFactorRequired, generateOpaqueToken, requireAuth, sha256Hex } from './auth.js';
 import { exposeTokenInBody, setSessionCookie } from './session-cookie.js';
 import { SharedRateLimiter } from './services/rate-limit.js';
+import { countryFromRequest } from './services/geo-country.js';
 import { cancelAccountDeletion, ensureOwnWorkspace, type AuditFn } from './services/data-deletion.js';
 import {
   generateRecoveryCodes,
@@ -243,6 +244,7 @@ export function registerTwoFactorRoutes(app: FastifyInstance, prisma: PrismaClie
         expiresAt: new Date(Date.now() + challenge.ttl),
         ipAddress: request.ip,
         userAgent: request.headers['user-agent'] ?? null,
+        country: countryFromRequest(request),
       },
     });
     setSessionCookie(reply, sessionToken, challenge.persistent ? challenge.ttl : null);

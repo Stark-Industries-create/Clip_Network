@@ -123,8 +123,9 @@ export async function scanWorkspaceChannels(params: {
       const created = await prisma.channelVideo.create({
         data: {
           ...metadata,
-          // YouTube thumbnails follow a fixed URL; Twitch and Kick listings report their own.
-          thumbnailUrl: metadata.thumbnailUrl ?? (youtube ? `https://i.ytimg.com/vi/${encodeURIComponent(video.externalVideoId)}/mqdefault.jpg` : null),
+          // YouTube thumbnails follow a fixed URL; Twitch and Kick listings report their own. hqdefault (480x360) exists
+          // for every video; the app asks for the 1280x720 size first and falls back to it.
+          thumbnailUrl: metadata.thumbnailUrl ?? (youtube ? `https://i.ytimg.com/vi/${encodeURIComponent(video.externalVideoId)}/hqdefault.jpg` : null),
           workspaceId,
           creatorId: creator.id,
           // Filled from the listing when the platform reports it; analysis measures it otherwise.

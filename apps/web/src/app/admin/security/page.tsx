@@ -1,13 +1,11 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { ChevronRight, History, KeyRound, MonitorSmartphone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { EmptyState } from '@/components/ui/empty-state';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { AppShell } from '@/components/layout/AppShell';
-import { AdminSubnav } from '@/components/admin/AdminSubnav';
+import { AdminPage, DataBoundary, EmptyState, LoadingPanel, RefreshControl, useAdminData } from '@/components/admin/console/kit';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
@@ -48,18 +46,8 @@ function plain(value: string) {
 
 export default function AdminSecurityPage() {
   const { token, notify } = useAuth();
-  const [data, setData] = useState<SecurityPayload | null>(null);
+  const state = useAdminData<SecurityPayload>('/api/v1/admin/security');
   const [auditFilter, setAuditFilter] = useState('');
-
-  const load = useCallback(async () => {
-    if (!token) return;
-    const res = await apiRequest<SecurityPayload>('/api/v1/admin/security', { token });
-    if (res.ok && res.json.data) setData(res.json.data);
-  }, [token]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   async function revokeSession(sessionId: string) {
     if (!token) return;
@@ -68,30 +56,28 @@ export default function AdminSecurityPage() {
       token,
     });
     if (res.ok) {
-      await load();
+      await state.reload();
       notify('Signed out on that device.', 'success');
+    } else {
+      notify(typeof res.json.error === 'string' && res.json.error ? res.json.error : 'Could not sign out that device. Try again.', 'error');
     }
   }
 
   const needle = auditFilter.trim().toLowerCase();
-  const filteredLogs = (data?.auditLogs ?? []).filter(
+  const filteredLogs = (state.data?.auditLogs ?? []).filter(
     (l) => !needle || l.action.toLowerCase().includes(needle) || plain(l.action).toLowerCase().includes(needle),
   );
 
   return (
-    <AppShell
+    <AdminPage
       title="Security & activity"
-      subtitle="Who is signed in right now, the access keys customers created, and a record of every important change."
-      breadcrumb="Admin / Security & activity"
-      requireSuperAdmin
+      description="Who is signed in right now, the access keys customers created, and a record of every important change."
+      actions={<RefreshControl updatedAt={state.updatedAt} refreshing={state.refreshing} onRefresh={() => void state.reload()} />}
     >
-      <AdminSubnav />
-
-      {!data ? (
-        <p role="status" className="text-xs text-muted-foreground">Loading…</p>
-      ) : (
+      <DataBoundary state={state} loading={<LoadingPanel label="Loading security and activity" rows={8} />}>
+      {(data) => (
         <div className="space-y-6">
-          <section className="overflow-hidden rounded-lg border border-border bg-card">
+          <section className="overflow-hidden rounded-md border border-border bg-card">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
               <div>
                 <h2 className="font-display text-sm font-semibold">
@@ -145,7 +131,7 @@ export default function AdminSecurityPage() {
           </section>
 
           <div className="grid gap-6 lg:grid-cols-12">
-            <section className="lg:col-span-7 overflow-hidden rounded-lg border border-border bg-card">
+            <section className="lg:col-span-7 overflow-hidden rounded-md border border-border bg-card">
               <h2 className="border-b border-border px-5 py-3.5 font-display text-sm font-semibold">
                 Signed in right now <span className="tabular-nums text-muted-foreground">({data.sessions.length})</span>
               </h2>
@@ -182,7 +168,7 @@ export default function AdminSecurityPage() {
               )}
             </section>
 
-            <section className="lg:col-span-5 overflow-hidden rounded-lg border border-border bg-card">
+            <section className="lg:col-span-5 overflow-hidden rounded-md border border-border bg-card">
               <div className="border-b border-border px-5 py-3.5">
                 <h2 className="font-display text-sm font-semibold">
                   Customer access keys <span className="tabular-nums text-muted-foreground">({data.apiKeys.length})</span>
@@ -212,6 +198,7 @@ export default function AdminSecurityPage() {
           </div>
         </div>
       )}
-    </AppShell>
+      </DataBoundary>
+    </AdminPage>
   );
 }

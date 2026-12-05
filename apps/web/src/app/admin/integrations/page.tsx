@@ -1,13 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { CheckCircle2, CircleDashed, Copy, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { AppShell } from '@/components/layout/AppShell';
-import { AdminSubnav } from '@/components/admin/AdminSubnav';
+import { AdminPage, DataBoundary, LoadingPanel, useAdminData } from '@/components/admin/console/kit';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { useConfirm } from '@/components/ui/dialog';
@@ -85,10 +84,20 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
     await onSaved();
   }
 
+  async function sendTestEmail() {
+    if (!token) return;
+    setBusy(true);
+    const res = await apiRequest<{ to?: string }>('/api/v1/admin/integrations/email/test', { method: 'POST', token });
+    setBusy(false);
+    if (res.ok) notify(`Test email sent to ${res.json.data?.to ?? 'your address'}. Check the inbox (and spam).`, 'success');
+    else notify(typeof res.json.error === 'string' ? res.json.error : 'The test email was not sent. Check the key and the from address.', 'error');
+  }
+
   const paddleKeySet = group.id === 'paddle' && group.fields.some((field) => field.key === 'PADDLE_API_KEY' && field.source !== 'MISSING');
+  const emailKeySet = group.id === 'email' && group.fields.some((field) => field.key === 'RESEND_API_KEY' && field.source !== 'MISSING');
 
   return (
-    <section className="rounded-lg border border-border bg-card p-5">
+    <section className="rounded-md border border-border bg-card p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
@@ -150,6 +159,11 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
               </Button>
             </>
           )}
+          {group.id === 'email' && (
+            <Button type="button" variant="outline" disabled={busy || !emailKeySet} onClick={() => void sendTestEmail()}>
+              Send me a test email
+            </Button>
+          )}
         </div>
       </form>
       {confirmDialog}
@@ -158,41 +172,28 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
 }
 
 export default function AdminIntegrationsPage() {
-  const { token } = useAuth();
-  const [data, setData] = useState<Integrations | null>(null);
-  const [error, setError] = useState('');
-
-  const load = useCallback(async () => {
-    if (!token) return;
-    const res = await apiRequest<Integrations>('/api/v1/admin/integrations', { token });
-    if (res.ok && res.json.data) setData(res.json.data);
-    else setError(typeof res.json.error === 'string' ? res.json.error : 'Could not load connected services. Refresh the page to try again.');
-  }, [token]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const state = useAdminData<Integrations>('/api/v1/admin/integrations');
+  // A save reloads quietly, so the forms stay on screen.
+  const load = async () => { await state.reload(); };
 
   return (
-    <AppShell
+    <AdminPage
       title="Connected services"
-      subtitle="The outside services used for payments, social accounts and email. Keys pasted here are stored encrypted and never shown in full again."
-      breadcrumb="Admin / Connected services"
-      requireSuperAdmin
+      description="The outside services used for payments, social accounts and email. Keys pasted here are stored encrypted and never shown in full again."
     >
-      <AdminSubnav />
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {data && !data.encryptionReady && (
+      <DataBoundary state={state} loading={<LoadingPanel label="Loading connected services" rows={8} />}>
+      {(data) => (<>
+      {!data.encryptionReady && (
         <p role="alert" className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
           Saved keys are not fully protected yet: the server is missing its own encryption key. Ask engineering to add it before going live.
           <span className="mt-1 block font-mono text-[11px] text-muted-foreground">Setting name for engineering: ENCRYPTION_MASTER_KEY</span>
         </p>
       )}
-      {data && (
-        <div className="space-y-4">
-          {data.groups.map((group) => <GroupCard key={group.id} group={group} data={data} onSaved={load} />)}
-        </div>
-      )}
-    </AppShell>
+      <div className="space-y-4">
+        {data.groups.map((group) => <GroupCard key={group.id} group={group} data={data} onSaved={load} />)}
+      </div>
+      </>)}
+      </DataBoundary>
+    </AdminPage>
   );
 }

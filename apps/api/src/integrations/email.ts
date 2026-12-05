@@ -169,7 +169,7 @@ export async function sendTransactionalEmail(params: {
   headline?: string;
   message?: string;
   actionLabel?: string;
-}): Promise<{ delivered: boolean; mode: 'RESEND_LIVE' | 'SANDBOX_LOG'; providerId?: string }> {
+}): Promise<{ delivered: boolean; mode: 'RESEND_LIVE' | 'SANDBOX_LOG'; providerId?: string; error?: string }> {
   const rendered = renderBrandedEmail(params.kind, params);
   const apiKey = process.env['RESEND_API_KEY']?.trim();
   const from = process.env['EMAIL_FROM']?.trim() || 'Clip Network <noreply@clipnetwork.io>';
@@ -207,7 +207,10 @@ export async function sendTransactionalEmail(params: {
       }
       // Retry only on transient 5xx / 429 rate-limit responses
       if (res.status < 500 && res.status !== 429) {
-        return { delivered: false, mode: 'RESEND_LIVE' };
+        // Resend says why (an unverified sending domain, a wrong key); the admin's test email shows it.
+        const body = (await res.json().catch(() => null)) as { message?: unknown } | null;
+        const reason = typeof body?.message === 'string' ? body.message.slice(0, 300) : `Resend answered ${res.status}.`;
+        return { delivered: false, mode: 'RESEND_LIVE', error: reason };
       }
     } catch {
       // Transient network error — retry below

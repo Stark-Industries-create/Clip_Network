@@ -35,6 +35,8 @@ model User {
   totpLastUsedStep       Int?
   // JSON array of SHA-256 hashes of unused recovery codes.
   totpRecoveryCodesJson  String?
+  // Two-letter country code where the account was created (server-side lookup; never the IP itself).
+  signupCountry          String?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 
@@ -52,11 +54,14 @@ model Session {
   expiresAt DateTime
   ipAddress String?
   userAgent String?
+  // Two-letter country code of the sign-in, looked up on the server (services/geo-country.ts).
+  country   String?
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([createdAt])
 }
 
 model Workspace {
@@ -193,11 +198,14 @@ model SubscriptionInvoice {
   currency        String   @default("USD")
   status          String   @default("PAID") // PAID, FAILED, REFUNDED
   providerMode    String   @default("SANDBOX_WEBHOOK")
+  // Two-letter country code: Paddle's billing address when the event carries it, else the owner's sign-up country.
+  country         String?
   createdAt       DateTime @default(now())
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
+  @@index([createdAt])
 }
 
 model SupportTicket {

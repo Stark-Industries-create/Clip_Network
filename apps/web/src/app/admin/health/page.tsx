@@ -1,0 +1,279 @@
+'use client';
+
+import React from 'react';
+import Link from 'next/link';
+import { AlertTriangle, CheckCircle2, ServerCog } from 'lucide-react';
+import { StatusBadge } from '@/components/ui/status-badge';
+import {
+  AdminPage, DataBoundary, DataTable, EmptyState, LoadingPanel, LoadingSheet, Panel, RefreshControl, SpecSheet, Td, Th,
+  useAdminData,
+} from '@/components/admin/console/kit';
+import { formatDuration, formatNumber, timeAgo } from '@/components/admin/console/format';
+import { cn } from '@/lib/utils';
+
+// Shapes from GET /api/v1/admin/console/health (apps/api/src/admin-console-routes.ts, services/queue-metrics.ts).
+interface WaitKind { count: number; oldestWaitSec: number | null; workspaces?: number }
+interface Timing { count: number; p50Ms: number | null; p95Ms: number | null }
+interface HealthData {
+  at: string;
+  uptimeSec: number;
+  database: { ok: boolean; latencyMs: number };
+  workers: { online: number; list: Array<{ id: string; seenAt: string; activeTasks: number; online: boolean }> };
+  queue: {
+    waiting: { analysis: WaitKind; render: WaitKind; versions: WaitKind; scheduledPosts: WaitKind };
+    running: { analysis: number; render: number; versions: number };
+    oldestWaitSec: number;
+    advice: string;
+    lastHour: { renders: Timing; analyses: Timing & { medianRealtimeFactor: number | null } };
+  };
+  lastDay: { failedClips: number; failedPosts: number; failedVersions: number; completedClips: number; failureRatePct: number };
+  services: { payments: boolean; email: boolean; storage: boolean };
+  location: { proxyHeader: boolean; rangeFile: boolean; rangeFileLoaded: boolean; rangeCount: number };
+}
+
+/** Thresholds behind the verdict line. */
+const FAILURE_RATE_WARN_PCT = 10;
+const OLDEST_WAIT_WARN_SEC = 15 * 60;
+
+function verdict(data: HealthData) {
+  const issues: string[] = [];
+  if (!data.database.ok) issues.push('the database is not answering');
+  if (data.workers.online === 0) issues.push('no workers are online, so clips are not being made');
+  if (data.lastDay.failureRatePct >= FAILURE_RATE_WARN_PCT) issues.push(`${data.lastDay.failureRatePct}% of clips failed in the last 24 h`);
+  if (data.queue.oldestWaitSec >= OLDEST_WAIT_WARN_SEC) issues.push(`the oldest work has waited ${formatDuration(data.queue.oldestWaitSec)}`);
+  return issues;
+}
+
+function ms(value: number | null) {
+  return value === null ? '—' : formatDuration(value / 1000);
+}
+
+function OnOff({ on, onLabel = 'On', offLabel = 'Off' }: { on: boolean; onLabel?: string; offLabel?: string }) {
+  return <StatusBadge tone={on ? 'success' : 'neutral'} size="sm" dot>{on ? onLabel : offLabel}</StatusBadge>;
+}
+
+function HealthLoading() {
+  return (
+    <div className="space-y-6">
+      <LoadingPanel rows={1} />
+      <LoadingSheet count={6} />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <LoadingPanel label="Loading workers" />
+        <LoadingPanel label="Loading waiting work" />
+      </div>
+    </div>
+  );
+}
+
+export default function AdminHealthPage() {
+  const state = useAdminData<HealthData>('/api/v1/admin/console/health', { refreshMs: 30_000 });
+  return (
+    <AdminPage
+      title="System health"
+      description="Whether clips are being made right now: the database, workers, waiting work and connected services. Updates every 30 seconds."
+      actions={<RefreshControl updatedAt={state.updatedAt} refreshing={state.refreshing} onRefresh={() => void state.reload()} />}
+    >
+      <DataBoundary state={state} loading={<HealthLoading />}>
+        {(data) => <HealthBody data={data} />}
+      </DataBoundary>
+    </AdminPage>
+  );
+}
+
+function HealthBody({ data }: { data: HealthData }) {
+  const issues = verdict(data);
+  const ok = issues.length === 0;
+  const sentence = ok ? 'Everything is running' : `Needs attention: ${issues.join('; ')}.`;
+  const { waiting, running, lastHour } = data.queue;
+  const totalWaiting = waiting.analysis.count + waiting.render.count + waiting.versions.count + waiting.scheduledPosts.count;
+  const queueRows: Array<{ label: string; kind: WaitKind; running: number | null }> = [
+    { label: 'Recording checks', kind: waiting.analysis, running: running.analysis },
+    { label: 'Clips being made', kind: waiting.render, running: running.render },
+    { label: 'New versions', kind: waiting.versions, running: running.versions },
+    { label: 'Scheduled posts', kind: waiting.scheduledPosts, running: null },
+  ];
+  const loc = data.location;
+
+  return (
+    <>
+      <div
+        role="status"
+        className={cn(
+          'flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md border px-4 py-3',
+          ok ? 'border-border bg-card' : 'border-warning/40 bg-warning/10',
+        )}
+      >
+        <p className="flex items-start gap-2 text-sm font-medium">
+          {ok
+            ? <CheckCircle2 aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+            : <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-warning" />}
+          <span>{sentence}</span>
+        </p>
+        <span className="font-mono text-[11px] text-muted-foreground">Server up for {formatDuration(data.uptimeSec)}</span>
+      </div>
+
+      <SpecSheet
+        columns={6}
+        items={[
+          {
+            label: 'Database response',
+            value: data.database.ok ? `${data.database.latencyMs} ms` : 'Not answering',
+            tone: data.database.ok ? 'default' : 'danger',
+            note: data.database.ok ? 'One small read' : 'Check the database server',
+          },
+          {
+            label: 'Workers online',
+            value: formatNumber(data.workers.online),
+            tone: data.workers.online === 0 ? 'danger' : 'default',
+            note: `Seen in the last 5 min · ${formatNumber(data.workers.list.length)} known`,
+          },
+          { label: 'Waiting work', value: formatNumber(totalWaiting), note: 'Checks, clips, versions, posts', href: '/admin/operations' },
+          {
+            label: 'Oldest wait',
+            value: totalWaiting ? formatDuration(data.queue.oldestWaitSec) : '—',
+            tone: data.queue.oldestWaitSec >= OLDEST_WAIT_WARN_SEC ? 'warning' : 'default',
+            note: totalWaiting ? 'Longest anything has waited' : 'Nothing is waiting',
+          },
+          {
+            label: 'Failed clips, 24 h',
+            value: formatNumber(data.lastDay.failedClips),
+            tone: data.lastDay.failedClips > 0 ? 'danger' : 'default',
+            note: `${formatNumber(data.lastDay.completedClips)} finished · ${formatNumber(data.lastDay.failedPosts)} posts failed`,
+            href: '/admin/operations',
+          },
+          {
+            label: 'Failure rate',
+            value: data.lastDay.completedClips + data.lastDay.failedClips ? `${data.lastDay.failureRatePct}%` : '—',
+            tone: data.lastDay.failureRatePct >= FAILURE_RATE_WARN_PCT ? 'warning' : 'default',
+            note: data.lastDay.completedClips + data.lastDay.failedClips ? 'Of clips finished in 24 h' : 'No clips finished in 24 h',
+          },
+        ]}
+      />
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Panel title="Workers" meta={`${formatNumber(data.workers.online)} online`}>
+          {data.workers.list.length === 0 ? (
+            <EmptyState
+              compact
+              icon={ServerCog}
+              className="m-4"
+              title="No workers yet"
+              description="No workers have reported in. Clips will not be made until a worker starts."
+            />
+          ) : (
+            <DataTable label="Workers" compact>
+              <thead>
+                <tr>
+                  <Th>Name</Th>
+                  <Th>Last seen</Th>
+                  <Th align="right">Tasks</Th>
+                  <Th>Status</Th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {/* Every online worker, then the most recently seen offline ones; old containers pile up otherwise. */}
+                {[...data.workers.list.filter((worker) => worker.online), ...data.workers.list.filter((worker) => !worker.online).slice(0, 6)].map((worker) => (
+                  <tr key={worker.id}>
+                    <Td className="max-w-[9rem] truncate font-mono text-[12px]">{worker.id}</Td>
+                    <Td className="whitespace-nowrap text-muted-foreground"><span title={new Date(worker.seenAt).toLocaleString('en-GB')}>{timeAgo(worker.seenAt)}</span></Td>
+                    <Td align="right" className="font-mono text-[13px]">{formatNumber(worker.activeTasks)}</Td>
+                    <Td><OnOff on={worker.online} onLabel="Online" offLabel="Offline" /></Td>
+                  </tr>
+                ))}
+              </tbody>
+            </DataTable>
+          )}
+        </Panel>
+
+        <Panel title="Waiting work" meta={`${formatNumber(totalWaiting)} waiting`}>
+          <DataTable label="Waiting work by kind" compact>
+            <thead>
+              <tr>
+                <Th>Kind</Th>
+                <Th align="right">Waiting</Th>
+                <Th align="right">Oldest wait</Th>
+                <Th align="right">Running</Th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {queueRows.map((row) => (
+                <tr key={row.label}>
+                  <Td>{row.label}</Td>
+                  <Td align="right" className="font-mono text-[13px]">{formatNumber(row.kind.count)}</Td>
+                  <Td align="right" className="font-mono text-[13px]">{row.kind.count ? formatDuration(row.kind.oldestWaitSec) : '—'}</Td>
+                  <Td align="right" className="font-mono text-[13px]">{row.running === null ? '—' : formatNumber(row.running)}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </DataTable>
+          <div className="space-y-3 border-t border-border px-4 py-3 text-sm">
+            <p><span className="font-mono text-[11px] text-muted-foreground">Advice </span>{data.queue.advice}</p>
+            <dl className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+              <div>
+                <dt className="font-mono text-[11px] text-muted-foreground">Clips made, last hour</dt>
+                <dd className="font-mono text-[13px]">
+                  {lastHour.renders.count ? `${formatNumber(lastHour.renders.count)} · typical ${ms(lastHour.renders.p50Ms)} · slowest 5% ${ms(lastHour.renders.p95Ms)}` : 'None measured'}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-[11px] text-muted-foreground">Recording checks, last hour</dt>
+                <dd className="font-mono text-[13px]">
+                  {lastHour.analyses.count ? `${formatNumber(lastHour.analyses.count)} · typical ${ms(lastHour.analyses.p50Ms)} · slowest 5% ${ms(lastHour.analyses.p95Ms)}` : 'None measured'}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </Panel>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Panel
+          title="Connected services"
+          actions={<Link href="/admin/integrations" className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">Manage</Link>}
+        >
+          <ul className="divide-y divide-border">
+            {[
+              { label: 'Payments (Paddle)', on: data.services.payments, off: 'No payments are taken and billing figures stay empty.' },
+              { label: 'Email', on: data.services.email, off: 'Invites and notices are not sent.' },
+              { label: 'File storage', on: data.services.storage, off: 'Cloud file storage has no keys yet.' },
+            ].map((service) => (
+              <li key={service.label} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                <div className="min-w-0">
+                  <div>{service.label}</div>
+                  {!service.on && <div className="text-[11px] text-muted-foreground">{service.off}</div>}
+                </div>
+                <OnOff on={service.on} onLabel="Connected" offLabel="Not set up" />
+              </li>
+            ))}
+          </ul>
+        </Panel>
+
+        <Panel title="Location sources" meta="For the live map and sign-up countries">
+          <ul className="divide-y divide-border">
+            <li className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+              <span>Country header from your CDN or proxy</span>
+              <OnOff on={loc.proxyHeader} onLabel="Trusted" offLabel="Not used" />
+            </li>
+            <li className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+              <div className="min-w-0">
+                <div>Local IP range file</div>
+                <div className="font-mono text-[11px] text-muted-foreground">
+                  {loc.rangeFileLoaded ? `${formatNumber(loc.rangeCount)} ranges loaded` : loc.rangeFile ? 'Set, but could not be read' : 'Not set'}
+                </div>
+              </div>
+              {loc.rangeFile && !loc.rangeFileLoaded
+                ? <StatusBadge tone="warning" size="sm" dot>Not loaded</StatusBadge>
+                : <OnOff on={loc.rangeFileLoaded} onLabel="Loaded" offLabel="Not used" />}
+            </li>
+          </ul>
+          <p className="border-t border-border px-4 py-3 text-[13px] leading-relaxed text-muted-foreground">
+            When someone signs up or signs in, the country comes from the connection itself: first from the country header your CDN or
+            proxy adds, otherwise by matching the address against the range file stored on this server. Only the two-letter country is
+            kept. Addresses are not stored for this, and nothing is sent to an outside service.
+            {!loc.proxyHeader && !loc.rangeFileLoaded && ' With neither source on, locations show as unknown.'}
+          </p>
+        </Panel>
+      </div>
+    </>
+  );
+}

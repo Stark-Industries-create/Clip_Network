@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSrt, buildTimelineXml, exportFileStem } from '../engines/editing/timeline-export.js';
+import { buildSrt, buildTimelineXml, cuesFromAss, exportFileStem } from '../engines/editing/timeline-export.js';
 
 describe('timeline export', () => {
   it('cuts each kept part from the source and butts them end to end', () => {
@@ -25,6 +25,18 @@ describe('timeline export', () => {
       { startSec: 1.25, endSec: 1.25, text: 'empty' },
       { startSec: 61.5, endSec: 3725.004, text: ' Late line ' },
     ])).toBe('1\n00:00:00,000 --> 00:00:01,250\nHello there\n\n2\n00:01:01,500 --> 01:02:05,004\nLate line\n');
+  });
+
+  it('reads burned-in captions when no word timings are stored', () => {
+    const ass = ['[Events]',
+      String.raw`Dialogue: 0,0:00:00.03,0:00:00.73,ClipCaption,,0,0,420,,{\kf56}OKAY, {\kf14}THANK`,
+      'Dialogue: 0,0:00:00.73,0:00:01.20,ClipCaption,,0,0,420,,OKAY, THANK',
+      String.raw`Dialogue: 0,0:00:03.58,0:00:05.93,ClipCaption,,0,0,420,,{\kf44}HUNDRED, POINTS\NWHILE`,
+      'Dialogue: 3,0:00:01.00,0:00:02.00,TextCard,,0,0,0,,Hook title'].join('\r\n');
+    expect(cuesFromAss(ass)).toEqual([
+      { startSec: 0.03, endSec: 1.2, text: 'OKAY, THANK' },
+      { startSec: 3.58, endSec: 5.93, text: 'HUNDRED, POINTS WHILE' },
+    ]);
   });
 
   it('makes safe file names', () => {

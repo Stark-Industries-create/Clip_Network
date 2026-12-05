@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Search, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { EmptyState } from '@/components/ui/empty-state';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { AppShell } from '@/components/layout/AppShell';
-import { AdminSubnav } from '@/components/admin/AdminSubnav';
+import {
+  AdminPage, DataBoundary, EmptyState, LoadingPanel, RefreshControl, Segmented, queryString, useAdminData, useDebounced,
+} from '@/components/admin/console/kit';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest } from '@/lib/saas-types';
 
@@ -44,24 +44,12 @@ export default function AdminWaitlistPage() {
   const { token, notify } = useAuth();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['value']>('WAITING');
   const [query, setQuery] = useState('');
-  const [data, setData] = useState<WaitlistData | null>(null);
-  const [failed, setFailed] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    if (!token) return;
-    const params = new URLSearchParams();
-    if (filter) params.set('status', filter);
-    if (query.trim()) params.set('q', query.trim());
-    const res = await apiRequest<WaitlistData>(`/api/v1/admin/waitlist?${params}`, { token });
-    if (res.ok && res.json.data) { setData(res.json.data); setFailed(false); } else setFailed(true);
-  }, [token, filter, query]);
-
-  useEffect(() => {
-    const t = setTimeout(() => void load(), query ? 250 : 0);
-    return () => clearTimeout(t);
-  }, [load, query]);
+  const q = useDebounced(query.trim(), 250);
+  const waitlist = useAdminData<WaitlistData>(`/api/v1/admin/waitlist${queryString({ status: filter, q })}`);
+  const data = waitlist.data;
   useEffect(() => setSelected(new Set()), [filter]);
 
   const entries = useMemo(() => data?.entries ?? [], [data]);
@@ -92,7 +80,7 @@ export default function AdminWaitlistPage() {
       'success',
     );
     setSelected(new Set());
-    await load();
+    await waitlist.reload();
   }
 
   async function exportCsv() {
@@ -107,13 +95,18 @@ export default function AdminWaitlistPage() {
   }
 
   return (
-    <AppShell
+    <AdminPage
       title="Waitlist"
-      subtitle="People asking to join the beta. Approve them and they get an email with a sign-up link."
-      breadcrumb="Admin / Waitlist"
-      requireSuperAdmin
+      description="People asking to join the beta. Approve them and they get an email with a sign-up link."
+      actions={(
+        <>
+          <RefreshControl updatedAt={waitlist.updatedAt} refreshing={waitlist.refreshing} onRefresh={() => void waitlist.reload()} />
+          <Button variant="outline" size="sm" onClick={() => void exportCsv()}>
+            <Download className="h-3.5 w-3.5" /> Export CSV
+          </Button>
+        </>
+      )}
     >
-      <AdminSubnav />
 
       <div className="space-y-5">
         <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -124,29 +117,14 @@ export default function AdminWaitlistPage() {
             <span className="font-semibold tabular-nums">{data?.counts.approved ?? '–'}</span> <span className="text-muted-foreground">approved</span>
           </span>
           {data && (
-            <span className={`rounded-md px-3 py-1.5 ${data.waitlistMode ? 'bg-primary/10 text-foreground' : 'bg-muted text-muted-foreground'}`}>
-              Sign-up is {data.waitlistMode ? 'invite only (WAITLIST_MODE=on)' : 'open to everyone'}
+            <span className={`rounded-md border border-border px-3 py-1.5 ${data.waitlistMode ? 'text-foreground' : 'text-muted-foreground'}`}>
+              Sign-up is {data.waitlistMode ? 'invite only' : 'open to everyone'}
             </span>
           )}
-          <Button variant="outline" size="sm" className="ml-auto" onClick={() => void exportCsv()}>
-            <Download className="h-3.5 w-3.5" /> Export CSV
-          </Button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div role="tablist" aria-label="Filter by status" className="flex gap-1 rounded-md border border-border bg-card p-0.5">
-            {FILTERS.map((f) => (
-              <button
-                key={f.label}
-                role="tab"
-                aria-selected={filter === f.value}
-                onClick={() => setFilter(f.value)}
-                className={`rounded px-3 py-1 text-xs font-medium transition-colors ${filter === f.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
+          <Segmented label="Filter by status" value={filter} options={FILTERS.map((f) => ({ value: f.value, label: f.label }))} onChange={setFilter} />
           <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input aria-label="Search by email" placeholder="Search email" value={query} onChange={(e) => setQuery(e.target.value)} className="h-8 pl-8 text-xs" />
@@ -160,18 +138,15 @@ export default function AdminWaitlistPage() {
           )}
         </div>
 
-        {failed && !data ? (
-          <p role="alert" className="text-xs text-destructive">Could not load the waitlist. Reload the page to try again.</p>
-        ) : !data ? (
-          <p role="status" className="text-xs text-muted-foreground">Loading the waitlist…</p>
-        ) : entries.length === 0 ? (
+        <DataBoundary state={waitlist} loading={<LoadingPanel label="Loading the waitlist" rows={6} />}>
+        {() => entries.length === 0 ? (
           <EmptyState
             icon={UserPlus}
             title={query ? 'No one matches that search' : filter === 'WAITING' ? 'No one is waiting' : 'No one here yet'}
             description="When someone joins from the sign-up page, they show up here."
           />
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <div className="overflow-x-auto rounded-md border border-border bg-card">
             <table className="w-full min-w-[640px] text-left text-xs">
               <thead className="border-b border-border text-[11px] text-muted-foreground">
                 <tr>
@@ -217,7 +192,8 @@ export default function AdminWaitlistPage() {
             </table>
           </div>
         )}
+        </DataBoundary>
       </div>
-    </AppShell>
+    </AdminPage>
   );
 }

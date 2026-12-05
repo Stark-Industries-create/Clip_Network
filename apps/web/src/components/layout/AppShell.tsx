@@ -48,7 +48,7 @@ export function AppShell({
     return () => observer.disconnect();
   }, [masthead]);
 
-  // Calmer colours while signed in (see `app-calm` in globals.css); public pages keep the full neon look.
+  // Friendlier headings while signed in (see `app-calm` in globals.css); the colours match the public pages.
   useEffect(() => {
     document.documentElement.classList.add('app-calm');
     return () => document.documentElement.classList.remove('app-calm');
