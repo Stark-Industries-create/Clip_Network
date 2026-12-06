@@ -270,9 +270,19 @@ export function punctuateByPauses(cues: TimedSpeechCue[], pauseSec = 0.6): Timed
   });
 }
 
+/**
+ * Input options for a file someone uploaded or imported, read from storage by URL. ffmpeg picks the demuxer from
+ * the bytes, not the name, so without these a playlist (HLS, concat, ...) named `source.mp4` would make the worker
+ * fetch whatever URLs it lists, internal ones included. Only plain container formats are opened, over HTTP(S).
+ */
+export const UNTRUSTED_MEDIA_INPUT = [
+  '-protocol_whitelist', 'http,https,tcp,tls,crypto',
+  '-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,flv,mpegts,avi,wav,mp3,aac,ogg,flac',
+] as const;
+
 /** Length of a media file at a URL, in seconds, or null when ffprobe cannot tell (it reads only what it needs). */
 export async function probeDurationSec(url: string) {
-  const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', url],
+  const { stdout } = await run('ffprobe', ['-v', 'error', ...UNTRUSTED_MEDIA_INPUT, '-show_entries', 'format=duration', '-of', 'csv=p=0', url],
     { timeout: 60_000, maxBuffer: 64 * 1024 }).catch((error: unknown) => {
       // The file was fetched but is not a readable video: no length (the caller says so). A network or storage
       // failure is thrown as before, so it is retried.
@@ -679,7 +689,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       if (request.mediaUrl) {
         // Only the audio of an uploaded file is kept: ffmpeg streams the file from storage and copies its first
         // audio track, so a video of several gigabytes never lands on disk.
-        await run('ffmpeg', ['-y', '-v', 'error', '-i', request.mediaUrl, '-vn', '-map', '0:a:0', '-c:a', 'copy', 'audio.src.mka'],
+        await run('ffmpeg', ['-y', '-v', 'error', ...UNTRUSTED_MEDIA_INPUT, '-i', request.mediaUrl, '-vn', '-map', '0:a:0', '-c:a', 'copy', 'audio.src.mka'],
           { cwd: directory, timeout: audioDownloadTimeoutMs(recordingSec), maxBuffer: 1024 * 1024, signal });
         ranged = true;
       }

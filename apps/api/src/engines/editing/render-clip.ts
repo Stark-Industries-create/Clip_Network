@@ -105,6 +105,7 @@ export const RENDER_HEARTBEAT_MS = 60_000;
 /** Claims a clip may use before a render that keeps dying (crash, out of memory) is given up as FAILED. */
 export const MAX_RENDER_ATTEMPTS = 3;
 const EXHAUSTED_MESSAGE = 'Rendering stopped responding several times. Review the source and retry.';
+const ABANDONED_MESSAGE = 'Rendering stopped responding. Retry the clip.';
 
 const warnedCauses = new Set<string>();
 
@@ -1255,23 +1256,28 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
 }
 
 /**
- * Renders whose lease ran out after MAX_RENDER_ATTEMPTS claims are not picked up again: the process
- * keeps dying on them. They end as FAILED (refunding the monthly clip) so a person can review them.
+ * Renders whose lease ran out and that nothing will pick up again end as FAILED (refunding the monthly clip)
+ * so a person can review or retry them:
+ * - after MAX_RENDER_ATTEMPTS claims: the process keeps dying on them;
+ * - manual clips (no automation source) at any attempt: the API renders those on a retry, and the worker pool
+ *   never claims them, so an API restart mid-render would otherwise leave them RUNNING for good.
  */
 export async function failExhaustedRenders(prisma: PrismaClient, workspaceId: string) {
   const exhausted = await prisma.clipJob.findMany({
     where: {
-      workspaceId, executionStatus: 'RUNNING', renderAttempts: { gte: MAX_RENDER_ATTEMPTS },
+      workspaceId, executionStatus: 'RUNNING',
+      OR: [{ renderAttempts: { gte: MAX_RENDER_ATTEMPTS } }, { automationSourceKey: null }],
       updatedAt: { lt: new Date(Date.now() - RENDER_LEASE_MS) },
     },
     take: 20,
   });
   let failed = 0;
   for (const clip of exhausted) {
+    const message = clip.renderAttempts >= MAX_RENDER_ATTEMPTS ? EXHAUSTED_MESSAGE : ABANDONED_MESSAGE;
     await prisma.$transaction(async (tx) => {
       const ended = await tx.clipJob.updateMany({
         where: { id: clip.id, executionStatus: 'RUNNING', updatedAt: clip.updatedAt },
-        data: { executionStatus: 'FAILED', errorMessage: EXHAUSTED_MESSAGE, qualityIssue: EXHAUSTED_MESSAGE },
+        data: { executionStatus: 'FAILED', errorMessage: message, qualityIssue: message },
       });
       if (!ended.count) return;
       failed++;

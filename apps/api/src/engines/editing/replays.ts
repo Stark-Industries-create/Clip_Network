@@ -22,6 +22,32 @@ import { MORE_MOMENTS_HOLD, MORE_REQUESTED_HOLD, UPLOAD_PLATFORM } from './sourc
 /** Longest uploaded file accepted, in seconds (the size limit usually comes first). */
 const MAX_UPLOAD_SEC = 12 * 3600;
 
+/** What a recording shows while its link import downloads (the recording page matches it). */
+export const LINK_IMPORTING = 'Importing from the link…';
+/** Longer than any import can run (download plus a 60-minute storage upload); a row still importing after this was orphaned. */
+export const LINK_IMPORT_STALE_MS = 3 * 3600_000;
+const LINK_IMPORT_ORPHANED = 'The import stopped before it finished. Try the link again.';
+/** Imports download up to 2 GB each to this process's disk: at most this many at once, per workspace and in all. */
+export const MAX_LINK_IMPORTS_PER_WORKSPACE = 2;
+export const MAX_LINK_IMPORTS_TOTAL = 6;
+const activeLinkImports = new Map<string, number>();
+let activeLinkImportsTotal = 0;
+
+/**
+ * Link imports run in the API process, so a restart mid-import leaves the recording showing "Importing" with nothing
+ * behind it. Those rows end with a reason the person can act on. Returns how many ended.
+ */
+export async function expireStaleLinkImports(prisma: PrismaClient, now = new Date()) {
+  const ended = await prisma.channelVideo.updateMany({
+    where: {
+      detectionSource: 'UPLOAD', detectionStatus: 'SKIPPED', automationError: LINK_IMPORTING,
+      detectedAt: { lt: new Date(now.getTime() - LINK_IMPORT_STALE_MS) },
+    },
+    data: { automationError: LINK_IMPORT_ORPHANED },
+  });
+  return ended.count;
+}
+
 /** A display title from an uploaded file's name: no extension, separators as spaces, at most 200 characters. */
 export function uploadTitle(fileName: unknown) {
   const raw = typeof fileName === 'string' ? fileName.trim() : '';
@@ -419,7 +445,10 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const runStyleJson = style?.success && Object.keys(style.data).length ? JSON.stringify(style.data) : null;
     const storage = getS3StorageConfig();
     if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });
-    const created = await createUpload(ctx, linkTitle(link), 0, runStyleJson, 'Importing from the link…');
+    if ((activeLinkImports.get(ctx.workspaceId) ?? 0) >= MAX_LINK_IMPORTS_PER_WORKSPACE || activeLinkImportsTotal >= MAX_LINK_IMPORTS_TOTAL) {
+      return reply.status(429).send({ success: false, errorCode: 'RATE_LIMITED', error: 'Other imports are still downloading. Try this link again once they finish.' });
+    }
+    const created = await createUpload(ctx, linkTitle(link), 0, runStyleJson, LINK_IMPORTING);
     if ('error' in created) return reply.status(created.status).send({ success: false, error: created.error, ...(created.errorCode ? { errorCode: created.errorCode } : {}) });
     // Only the host is kept: share links can carry access tokens.
     await logAudit('LINK_IMPORT_STARTED', 'ChannelVideo', created.videoId, { host: new URL(downloadUrl).hostname }, ctx.workspaceId, ctx.userId);
@@ -431,8 +460,11 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
 
   /** Downloads the link, stores it as the recording's source and queues it; on failure the recording shows why. */
   async function importFromLink(videoId: string, workspaceId: string, prefix: string, url: string, storage: S3StorageConfig) {
-    const directory = await mkdtemp(join(tmpdir(), 'clip-import-'));
+    activeLinkImports.set(workspaceId, (activeLinkImports.get(workspaceId) ?? 0) + 1);
+    activeLinkImportsTotal++;
+    let directory: string | undefined;
     try {
+      directory = await mkdtemp(join(tmpdir(), 'clip-import-'));
       const file = join(directory, 'source.mp4');
       const { bytes, fileName } = await downloadPublicVideo(url, file, { maxBytes: MAX_UPLOAD_BYTES });
       const stored = await fetch(createPresignedS3Url({ config: storage, method: 'PUT', objectKey: `${prefix}/source.mp4`, contentLength: bytes, expiresSec: 3600 }), {
@@ -450,9 +482,15 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     } catch (error) {
       const message = error instanceof LinkImportError ? error.message : 'The video could not be imported. Try again in a moment.';
       if (!(error instanceof LinkImportError)) console.warn('Link import failed', error instanceof Error ? error.message : 'unknown');
-      await prisma.channelVideo.updateMany({ where: { id: videoId, detectionStatus: 'SKIPPED' }, data: { automationError: message } }).catch(() => undefined);
+      await prisma.channelVideo.updateMany({ where: { id: videoId, detectionStatus: 'SKIPPED' }, data: { automationError: message } }).catch((writeError: unknown) => {
+        // The row keeps showing "Importing" until expireStaleLinkImports ends it.
+        console.warn('Link import failure not recorded', videoId, writeError instanceof Error ? writeError.message : 'unknown');
+      });
     } finally {
-      await rm(directory, { recursive: true, force: true });
+      const left = (activeLinkImports.get(workspaceId) ?? 1) - 1;
+      if (left > 0) activeLinkImports.set(workspaceId, left); else activeLinkImports.delete(workspaceId);
+      activeLinkImportsTotal--;
+      if (directory) await rm(directory, { recursive: true, force: true });
     }
   }
 

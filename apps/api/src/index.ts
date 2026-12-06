@@ -8,6 +8,8 @@ import { assertProductionConfig } from './production-config.js';
 import { loadPlatformSettings } from './platform-settings.js';
 import { isLiveEmailConfigured } from './integrations/email.js';
 import { installProcessErrorHandlers } from './services/error-monitor.js';
+import { expireStaleLinkImports } from './engines/editing/replays.js';
+import { sweepStaleTempDirs } from './services/worker-pool.js';
 
 assertProductionConfig('api');
 installProcessErrorHandlers('api');
@@ -18,6 +20,13 @@ const port = Number(process.env['PORT'] ?? 4100);
 const host = process.env['HOST'] ?? '0.0.0.0';
 
 let stopMonitoring: (() => Promise<void>) | undefined;
+let importUpkeep: NodeJS.Timeout | undefined;
+
+/** Link imports run here: end the ones a restart orphaned and remove their leftover downloads. */
+async function linkImportUpkeep() {
+  const [expired, swept] = await Promise.all([expireStaleLinkImports(prisma), sweepStaleTempDirs()]);
+  if (expired || swept) console.log(JSON.stringify({ event: 'LINK_IMPORT_UPKEEP', expired, swept }));
+}
 
 prisma.$connect()
   .then(() => loadPlatformSettings(prisma))
@@ -31,6 +40,12 @@ prisma.$connect()
   .then(() => app.listen({ port, host }))
   .then(() => {
     console.log(`@clip-network/api listening on http://${host}:${port}`);
+    const upkeep = () => void linkImportUpkeep().catch((error: unknown) => {
+      console.warn('Link import upkeep failed', error instanceof Error ? error.message : 'unknown');
+    });
+    upkeep();
+    importUpkeep = setInterval(upkeep, 30 * 60_000);
+    importUpkeep.unref();
     stopMonitoring = startBackgroundMonitorScheduler(prisma, async (workspaceId) => {
       await prisma.creatorAccount.updateMany({
         where: { workspaceId, autoMonitorEnabled: true },
@@ -45,6 +60,7 @@ prisma.$connect()
   });
 
 async function shutdown() {
+  if (importUpkeep) clearInterval(importUpkeep);
   try {
     await Promise.all([app.close(), stopMonitoring?.()]);
   } finally {

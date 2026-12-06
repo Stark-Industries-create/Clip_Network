@@ -316,7 +316,7 @@ export async function nextTask({ prisma, storage, analyzer, queues = new Set(WOR
 
 /** Temporary work directories older than this are left over from a crashed or killed worker. */
 export const STALE_TMP_MS = 6 * 3600_000;
-const TMP_PREFIXES = ['clip-network-', 'clip-analysis-'];
+const TMP_PREFIXES = ['clip-network-', 'clip-analysis-', 'clip-import-'];
 
 /** Remove stale `clip-network-*` and `clip-analysis-*` work directories. Returns how many were removed. */
 export async function sweepStaleTempDirs(root = tmpdir(), maxAgeMs = STALE_TMP_MS, now = Date.now()) {

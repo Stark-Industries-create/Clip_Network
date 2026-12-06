@@ -1,4 +1,4 @@
-import type { PrismaClient, Workspace } from '@prisma/client';
+import { Prisma, type PrismaClient, type Workspace } from '@prisma/client';
 import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
 import { resolvePlanTierFromPaddlePrice, type PaddleEvent } from '../integrations/paddle.js';
 import { normalizeCountry } from './geo-country.js';
@@ -76,7 +76,7 @@ const statusOf = (status: string | undefined) => (status === 'past_due' || statu
  * Applies a subscription's state if this event is the newest the workspace has seen (compare-and-set, so two
  * webhooks handled at once cannot both win). Returns whether it was applied.
  */
-async function applySubscriptionState(prisma: PrismaClient, workspace: Workspace, at: Date, state: {
+async function applySubscriptionState(prisma: PrismaClient | Prisma.TransactionClient, workspace: Workspace, at: Date, state: {
   subscriptionId: string; customerId: string | null; tier: PlanTier | null; status: 'ACTIVE' | 'PAST_DUE';
 }) {
   const plan = state.tier ? SAAS_PLANS[state.tier] : null;
@@ -122,7 +122,20 @@ function tierOf(price: { id?: string; custom_data?: Record<string, unknown> | nu
   return resolvePlanTierFromPaddlePrice(price) ?? (tagged && tagged in SAAS_PLANS && tagged !== 'FREE' ? tagged as PlanTier : null);
 }
 
+const isDuplicateEvent = (error: unknown) =>
+  error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+
 export async function handlePaddleEvent(prisma: PrismaClient, event: PaddleEvent, deps: { sendEmail: Email; publicAppUrl: string }) {
+  try {
+    return await applyPaddleEvent(prisma, event, deps);
+  } catch (error) {
+    // The same event delivered twice at once: the second one loses the unique invoice row and changes nothing.
+    if (isDuplicateEvent(error)) return { deduplicated: true };
+    throw error;
+  }
+}
+
+async function applyPaddleEvent(prisma: PrismaClient, event: PaddleEvent, deps: { sendEmail: Email; publicAppUrl: string }) {
   // Events that write an invoice row are recorded once per event ID.
   if (await prisma.subscriptionInvoice.findUnique({ where: { externalEventId: event.event_id } })) {
     return { deduplicated: true };
@@ -140,15 +153,21 @@ export async function handlePaddleEvent(prisma: PrismaClient, event: PaddleEvent
       // The newest event wins, whichever subscription is linked: a cancellation newer than everything the workspace
       // applied is the latest truth (property-models.test.ts found a second subscription's cancellation arriving
       // before its creation, which left the workspace on a paid plan). An older one changes nothing.
-      const ended = await prisma.workspace.updateMany({
-        where: { id: workspace.id, ...notOlder(at) },
-        data: { planTier: 'FREE', monthlyClipLimit: SAAS_PLANS.FREE.monthlyClipLimit, subscriptionStatus: 'CANCELLED', billingSubscriptionId: null, billingEventAt: at },
+      // The plan change and its invoice row commit together: a row without the change would make Paddle's retry
+      // look like a duplicate and skip it.
+      const ended = await prisma.$transaction(async (tx) => {
+        const changed = await tx.workspace.updateMany({
+          where: { id: workspace.id, ...notOlder(at) },
+          data: { planTier: 'FREE', monthlyClipLimit: SAAS_PLANS.FREE.monthlyClipLimit, subscriptionStatus: 'CANCELLED', billingSubscriptionId: null, billingEventAt: at },
+        });
+        if (!changed.count) return false;
+        await tx.subscriptionInvoice.create({ data: {
+          workspaceId: workspace.id, externalEventId: event.event_id, planTier: workspace.planTier,
+          amountCents: 0, status: 'CANCELLED', providerMode: 'PADDLE',
+        } });
+        return true;
       });
-      if (!ended.count) return { ignored: 'stale or not the current subscription' };
-      await prisma.subscriptionInvoice.create({ data: {
-        workspaceId: workspace.id, externalEventId: event.event_id, planTier: workspace.planTier,
-        amountCents: 0, status: 'CANCELLED', providerMode: 'PADDLE',
-      } });
+      if (!ended) return { ignored: 'stale or not the current subscription' };
       if (workspace.billingSubscriptionId === sub.id) {
         const to = await ownerEmail(prisma, workspace.id);
         if (to) void deps.sendEmail({ to, kind: 'SUBSCRIPTION_CANCELLED', workspaceName: workspace.name });
@@ -171,29 +190,29 @@ export async function handlePaddleEvent(prisma: PrismaClient, event: PaddleEvent
       subscriptionId: txn.subscription_id, workspaceId: text(txn.custom_data?.['workspaceId']), customerId: txn.customer_id,
     });
     if (!workspace) return { ignored: 'no workspace' };
-    // The money moved whatever the order: one row per payment event.
-    await prisma.subscriptionInvoice.create({ data: {
-      workspaceId: workspace.id, externalEventId: event.event_id, planTier: workspace.planTier,
-      amountCents: paddleAmountCents(txn.details?.totals?.grand_total ?? txn.details?.totals?.total),
-      currency: (txn.currency_code ?? 'USD').toUpperCase(), status: failed ? 'FAILED' : 'PAID', providerMode: 'PADDLE',
-      country: await paymentCountry(prisma, workspace.id, txn),
-    } });
-    if (!txn.subscription_id) return { workspaceId: workspace.id };
-    if (failed) {
-      // A failed renewal: that subscription, past due, when nothing newer is known.
-      const marked = await applySubscriptionState(prisma, workspace, at, {
-        subscriptionId: txn.subscription_id, customerId: txn.customer_id ?? null, tier: tierOf(txn.items?.[0]?.price, txn.custom_data), status: 'PAST_DUE',
+    const country = await paymentCountry(prisma, workspace.id, txn);
+    const tier = tierOf(txn.items?.[0]?.price, txn.custom_data);
+    // The money moved whatever the order: one row per payment event. The row and the subscription state commit
+    // together, so a failure between them cannot leave a recorded payment whose plan Paddle's retry then skips
+    // as a duplicate.
+    const marked = await prisma.$transaction(async (tx) => {
+      await tx.subscriptionInvoice.create({ data: {
+        workspaceId: workspace.id, externalEventId: event.event_id, planTier: workspace.planTier,
+        amountCents: paddleAmountCents(txn.details?.totals?.grand_total ?? txn.details?.totals?.total),
+        currency: (txn.currency_code ?? 'USD').toUpperCase(), status: failed ? 'FAILED' : 'PAID', providerMode: 'PADDLE',
+        country,
+      } });
+      if (!txn.subscription_id) return false;
+      // A failed renewal: that subscription, past due, when nothing newer is known. A completed payment: the
+      // subscription is live with the plan paid for (it may arrive before subscription.created).
+      return applySubscriptionState(tx, workspace, at, {
+        subscriptionId: txn.subscription_id, customerId: txn.customer_id ?? null, tier, status: failed ? 'PAST_DUE' : 'ACTIVE',
       });
-      if (marked) {
-        const to = await ownerEmail(prisma, workspace.id);
-        if (to) void deps.sendEmail({ to, kind: 'PAYMENT_FAILED', workspaceName: workspace.name, actionUrl: `${deps.publicAppUrl}/settings/billing` });
-      }
-      return { workspaceId: workspace.id };
-    }
-    // A completed payment: the subscription is live with the plan paid for (it may arrive before subscription.created).
-    await applySubscriptionState(prisma, workspace, at, {
-      subscriptionId: txn.subscription_id, customerId: txn.customer_id ?? null, tier: tierOf(txn.items?.[0]?.price, txn.custom_data), status: 'ACTIVE',
     });
+    if (failed && marked) {
+      const to = await ownerEmail(prisma, workspace.id);
+      if (to) void deps.sendEmail({ to, kind: 'PAYMENT_FAILED', workspaceName: workspace.name, actionUrl: `${deps.publicAppUrl}/settings/billing` });
+    }
     return { workspaceId: workspace.id };
   }
 

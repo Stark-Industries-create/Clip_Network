@@ -12,6 +12,7 @@ import type { S3StorageConfig } from '../integrations/storage.js';
 import { getUtcBillingMonthStart, rechargeClipQuota, refundClipQuota } from '../billing-period.js';
 import { PUBLISHING_STALE_MS, releaseStalePublishing } from '../engines/distribution/publish-clip.js';
 import { failExhaustedRenders, MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS, renderStoredClip } from '../engines/editing/render-clip.js';
+import { expireStaleLinkImports, LINK_IMPORT_STALE_MS, LINK_IMPORTING } from '../engines/editing/replays.js';
 import { readyClips } from '../engines/editing/source-automation.js';
 import { encodeDirectCredential, readDirectCredential } from '../integrations/direct-social.js';
 import { claimDueMetricPost, dueMetricPosts, MAX_METRICS_FAILURES, refreshPostMetrics } from '../engines/distribution/post-metrics.js';
@@ -101,6 +102,42 @@ describe('Publishing recovery, render attempts and clip quota refunds', () => {
     expect((await prisma.workspace.findUniqueOrThrow({ where: { id: ws.id } })).clipsUsedThisPeriod).toBe(1);
     // Already failed: a second pass changes nothing.
     expect(await failExhaustedRenders(prisma, ws.id)).toBe(0);
+  });
+
+  it('ends link imports a restart orphaned, and leaves recent and finished ones alone', async () => {
+    const { ws, creator } = await workspace();
+    const old = new Date(Date.now() - LINK_IMPORT_STALE_MS - 60_000);
+    const make = (externalVideoId: string, data: Record<string, unknown>) => prisma.channelVideo.create({ data: {
+      workspaceId: ws.id, creatorId: creator.id, externalVideoId, title: externalVideoId, videoUrl: `upload:${externalVideoId}`,
+      detectionSource: 'UPLOAD', detectionStatus: 'SKIPPED', automationError: LINK_IMPORTING, ...data,
+    } });
+    const orphaned = await make(`orphan-${ws.id}`, { detectedAt: old });
+    const running = await make(`running-${ws.id}`, { detectedAt: new Date() });
+    const failed = await make(`failed-${ws.id}`, { detectedAt: old, automationError: 'That link is not a video.' });
+
+    expect(await expireStaleLinkImports(prisma)).toBe(1);
+    const [a, b, c] = await Promise.all([orphaned, running, failed].map(({ id }) => prisma.channelVideo.findUniqueOrThrow({ where: { id } })));
+    expect(a!.automationError).toBe('The import stopped before it finished. Try the link again.');
+    expect(b!.automationError).toBe(LINK_IMPORTING);
+    expect(c!.automationError).toBe('That link is not a video.');
+  });
+
+  it('ends an abandoned manual-clip render on its first attempt, refunding it, since no worker reclaims it', async () => {
+    const { ws, creator } = await workspace(2);
+    const expired = new Date(Date.now() - RENDER_LEASE_MS - 60_000);
+    const common = { workspaceId: ws.id, creatorId: creator.id, automationSourceKey: null, executionStatus: 'RUNNING',
+      quotaChargedAt: new Date(), renderAttempts: 1, ...clipFields };
+    const abandoned = await prisma.clipJob.create({ data: { ...common, updatedAt: expired } });
+    const live = await prisma.clipJob.create({ data: { ...common, updatedAt: new Date() } });
+
+    expect(await failExhaustedRenders(prisma, ws.id)).toBe(1);
+    const [after, liveAfter] = await Promise.all([
+      prisma.clipJob.findUniqueOrThrow({ where: { id: abandoned.id } }),
+      prisma.clipJob.findUniqueOrThrow({ where: { id: live.id } }),
+    ]);
+    expect(after).toMatchObject({ executionStatus: 'FAILED', quotaChargedAt: null, errorMessage: 'Rendering stopped responding. Retry the clip.' });
+    expect(liveAfter.executionStatus).toBe('RUNNING');
+    expect((await prisma.workspace.findUniqueOrThrow({ where: { id: ws.id } })).clipsUsedThisPeriod).toBe(1);
   });
 
   it('refunds a failed render once, and only for a charge from this billing period', async () => {

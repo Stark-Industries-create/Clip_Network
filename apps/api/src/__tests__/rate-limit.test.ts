@@ -112,4 +112,18 @@ describe('Shared rate limits', () => {
       await Promise.all([one.close(), two.close()]);
     }
   });
+
+  it('counts public routes per address, ignoring made-up credential headers', async () => {
+    const app = buildServer(prisma);
+    await app.ready();
+    try {
+      // Client errors allow 20 per 10 minutes; a fresh fake Authorization value on each request buys nothing.
+      const send = (i: number) => app.inject({ method: 'POST', url: '/api/v1/client-errors',
+        headers: { authorization: `Bearer fake-${i}`, 'x-api-key': `key-${i}` }, payload: { message: 'boom' } });
+      for (let i = 0; i < 20; i += 1) expect((await send(i)).statusCode).not.toBe(429);
+      expect((await send(20)).statusCode).toBe(429);
+    } finally {
+      await app.close();
+    }
+  });
 });

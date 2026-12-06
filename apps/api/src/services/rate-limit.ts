@@ -92,8 +92,11 @@ export class SharedRateLimiter {
  * Limits on actions that cost real money or time (downloads, rendering, model calls, platform API calls,
  * big exports), per signed-in session or developer key (per address when neither is sent). Several routes
  * can share one budget. Method plus route pattern, as Fastify registers it.
+ *
+ * `public` routes need no sign-in, so a credential header proves nothing there and is ignored: they count per
+ * address only (otherwise a made-up Authorization value on each request would get a fresh budget).
  */
-export const COSTLY_ROUTE_LIMITS: Record<string, { name: string; max: number; windowMs: number }> = {
+export const COSTLY_ROUTE_LIMITS: Record<string, { name: string; max: number; windowMs: number; public?: true }> = {
   'POST /api/v1/monitor/scan': { name: 'channel-scan', max: 10, windowMs: 10 * 60_000 },
   'POST /api/v1/analytics/sync-metrics': { name: 'metrics-sync', max: 20, windowMs: 10 * 60_000 },
   'GET /api/v1/analytics/export': { name: 'export', max: 30, windowMs: 10 * 60_000 },
@@ -102,8 +105,10 @@ export const COSTLY_ROUTE_LIMITS: Record<string, { name: string; max: number; wi
   'POST /api/v1/clips/:clipId/versions': { name: 'clip-render', max: 60, windowMs: 60 * 60_000 },
   'POST /api/v1/clips/:clipId/regenerate': { name: 'clip-render', max: 60, windowMs: 60 * 60_000 },
   'POST /api/v1/clips/bulk': { name: 'clip-bulk', max: 30, windowMs: 10 * 60_000 },
-  'POST /api/v1/client-errors': { name: 'client-errors', max: 20, windowMs: 10 * 60_000 },
-  'POST /api/v1/waitlist': { name: 'waitlist', max: 5, windowMs: 10 * 60_000 },
+  // Each import downloads up to 2 GB to disk and stores it again.
+  'POST /api/v1/uploads/from-link': { name: 'link-import', max: 10, windowMs: 60 * 60_000 },
+  'POST /api/v1/client-errors': { name: 'client-errors', max: 20, windowMs: 10 * 60_000, public: true },
+  'POST /api/v1/waitlist': { name: 'waitlist', max: 5, windowMs: 10 * 60_000, public: true },
 };
 
 export function registerCostlyRouteLimits(app: FastifyInstance, prisma: PrismaClient) {
@@ -114,7 +119,7 @@ export function registerCostlyRouteLimits(app: FastifyInstance, prisma: PrismaCl
   app.addHook('onRequest', async (request, reply) => {
     const limit = COSTLY_ROUTE_LIMITS[`${request.method} ${request.routeOptions.url ?? ''}`];
     if (!limit) return;
-    const header = request.headers['authorization'] ?? request.headers['x-api-key'];
+    const header = limit.public ? undefined : request.headers['authorization'] ?? request.headers['x-api-key'];
     const caller = typeof header === 'string' && header ? `cred:${createHash('sha256').update(header).digest('hex')}` : `ip:${request.ip}`;
     const rate = await limiters.get(limit.name)!.check(caller);
     if (rate.allowed) return;
