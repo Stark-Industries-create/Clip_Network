@@ -48,7 +48,7 @@ import { handlePaddleEvent } from './services/paddle-billing.js';
 import { isLiveEmailConfigured, sendTransactionalEmail } from './integrations/email.js';
 import { publishClipPost } from './engines/distribution/publish-clip.js';
 import { getS3StorageConfig } from './integrations/storage.js';
-import { effectivePlan, ensureCurrentBillingPeriod, getUtcBillingMonthStart, planLimitError } from './billing-period.js';
+import { effectivePlan, ensureCurrentBillingPeriod, getUtcBillingMonthStart, planLimitError, withEffectiveLimits } from './billing-period.js';
 
 import { registerDirectSocialRoutes } from './integrations/direct-social-routes.js';
 import { registerChatActivityRoutes } from './services/chat-activity.js';
@@ -678,7 +678,8 @@ export function buildServer(prisma: PrismaClient, options: {
           onboardingCompleted: user.onboardingCompleted,
           onboardingStep: user.onboardingStep,
         },
-        workspace,
+        // Limits as they apply now: a lapsed paid plan shows its Free limits, not the paid ones it no longer gets.
+        workspace: await withEffectiveLimits(prisma, workspace),
         workspaceRole: ctx.workspaceRole,
         permissions: permissionsFor(ctx.workspaceRole),
         plan: SAAS_PLANS[(workspace.planTier as PlanTier) ?? 'FREE'],
@@ -886,7 +887,7 @@ export function buildServer(prisma: PrismaClient, options: {
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;
 
-    const [workspace, clips, creatorsCount, accountsCount, postsCount, recentAudit] =
+    const [storedWorkspace, clips, creatorsCount, accountsCount, postsCount, recentAudit] =
       await Promise.all([
         prisma.workspace.findUnique({ where: { id: ctx.workspaceId } }),
         prisma.clipJob.findMany({
@@ -903,9 +904,10 @@ export function buildServer(prisma: PrismaClient, options: {
         }),
       ]);
 
-    if (!workspace) {
+    if (!storedWorkspace) {
       return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
     }
+    const workspace = await withEffectiveLimits(prisma, storedWorkspace);
 
     const totalExecutions = clips.length;
     const completedExecutions = clips.filter((c) => c.executionStatus === 'COMPLETED').length;

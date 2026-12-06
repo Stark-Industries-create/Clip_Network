@@ -208,6 +208,11 @@ export function BillingView({
           </div>
         </CardHeader>
         <CardContent className="space-y-2">
+          {workspace.limitsRestricted && (
+            <p className="text-xs text-muted-foreground">
+              Your payment is overdue, so your workspace is on Free limits until it is paid.
+            </p>
+          )}
           <div className="flex items-center justify-between text-xs">
             <span className="text-muted-foreground">Clips this month</span>
             <span className="tabular-nums font-medium">

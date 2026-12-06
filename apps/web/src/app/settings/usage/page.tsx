@@ -31,6 +31,8 @@ export default function SettingsUsagePage() {
   }, [token]);
 
   const currentPlan = plans.find((p) => p.id === workspace?.planTier);
+  // Caps come from the plan that applies now: Free while a lapsed paid plan is overdue.
+  const limitsPlan = plans.find((p) => p.id === (workspace?.limitsPlanTier ?? workspace?.planTier)) ?? currentPlan;
   const meters = [
     {
       label: 'Clips this month',
@@ -45,17 +47,17 @@ export default function SettingsUsagePage() {
     {
       label: 'Creators',
       used: counts.creators,
-      limit: currentPlan?.maxCreators ?? 2,
+      limit: limitsPlan?.maxCreators ?? 2,
     },
     {
       label: 'Connected social accounts',
       used: counts.accounts,
-      limit: currentPlan?.maxSocialAccounts ?? 2,
+      limit: limitsPlan?.maxSocialAccounts ?? 2,
     },
     {
       label: 'Active developer keys',
       used: counts.keys,
-      limit: currentPlan?.apiKeysAllowed ?? 1,
+      limit: limitsPlan?.apiKeysAllowed ?? 1,
     },
   ];
 
@@ -77,6 +79,7 @@ export default function SettingsUsagePage() {
       {currentPlan && (
         <p className="mb-3 text-xs text-muted-foreground">
           You are on the <span className="font-medium text-foreground">{currentPlan.name}</span> plan.
+          {workspace?.limitsRestricted && ' Your payment is overdue, so Free limits apply until it is paid.'}
         </p>
       )}
       <div className="grid gap-3 md:grid-cols-2">

@@ -25,9 +25,14 @@ export interface SaasWorkspace {
   /** Set once the workspace has started paying through Paddle; enables the billing portal. */
   billingCustomerId?: string | null;
   billingSubscriptionId?: string | null;
+  /** The clip limit that applies now (the Free plan's while a paid plan is lapsed). */
   monthlyClipLimit: number;
   clipsUsedThisPeriod: number;
   primaryPlatform: string;
+  /** The plan whose limits apply now; differs from planTier while a lapsed paid plan is held to Free limits. */
+  limitsPlanTier?: 'FREE' | 'STARTER' | 'PRO' | 'ENTERPRISE';
+  /** True while an overdue or cancelled paid plan is held to Free limits. */
+  limitsRestricted?: boolean;
 }
 
 export interface PlanDef {

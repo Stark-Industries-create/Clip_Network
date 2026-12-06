@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import type { AnalyticsQuery } from '@clip-network/shared';
 import { SOCIAL_PLATFORM_NAMES } from '../../integrations/publishing.js';
 import { csvCell } from '../campaign/service.js';
+import { withEffectiveLimits } from '../../billing-period.js';
 
 /**
  * Workspace analytics with filters. Rules that keep the numbers honest:
@@ -162,7 +163,8 @@ async function filterOptions(prisma: PrismaClient, workspaceId: string) {
 export async function buildAnalytics(prisma: PrismaClient, workspaceId: string, query: AnalyticsQuery) {
   const { posts, clips, when } = await loadFiltered(prisma, workspaceId, query);
   const [workspace, detectedVideosCount, creators, options] = await Promise.all([
-    prisma.workspace.findUnique({ where: { id: workspaceId }, select: { clipsUsedThisPeriod: true, monthlyClipLimit: true } }),
+    prisma.workspace.findUnique({ where: { id: workspaceId }, select: { id: true, planTier: true, subscriptionStatus: true, clipsUsedThisPeriod: true, monthlyClipLimit: true } })
+      .then((row) => row && withEffectiveLimits(prisma, row)),
     prisma.channelVideo.count({ where: {
       workspaceId, ...(query.creatorId ? { creatorId: query.creatorId } : {}), ...(when ? { detectedAt: when } : {}),
     } }),

@@ -155,6 +155,25 @@ export async function lapsedClipCeiling(
 }
 
 /**
+ * The workspace as shown to its members, with the limits that apply now: a lapsed paid plan keeps its stored
+ * plan (so the billing page can show it and offer to pay) but its clip limit and caps are the Free plan's.
+ * limitsPlanTier names the plan whose caps apply; limitsRestricted is true while Free limits are in force.
+ */
+export async function withEffectiveLimits<W extends Pick<Workspace, 'id' | 'planTier' | 'subscriptionStatus' | 'monthlyClipLimit'>>(
+  db: PrismaClient | Prisma.TransactionClient,
+  workspace: W,
+  now = new Date(),
+): Promise<W & { limitsPlanTier: string; limitsRestricted: boolean }> {
+  const effective = await effectivePlan(db, workspace, now);
+  return {
+    ...workspace,
+    monthlyClipLimit: effective.restricted ? Math.min(workspace.monthlyClipLimit, effective.plan.monthlyClipLimit) : workspace.monthlyClipLimit,
+    limitsPlanTier: effective.plan.id,
+    limitsRestricted: effective.restricted,
+  };
+}
+
+/**
  * Takes one of the month's clips for the workspace (compare-and-set, safe under concurrency). Returns false
  * when the limit is used up. Pass the ceiling from lapsedClipCeiling when reserving several clips in a row;
  * left out, it is looked up here.

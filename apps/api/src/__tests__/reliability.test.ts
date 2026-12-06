@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
-import { getUtcBillingMonthStart, PAST_DUE_GRACE_MS, rechargeClipQuota, refundClipQuota, reserveClipQuota } from '../billing-period.js';
+import { getUtcBillingMonthStart, PAST_DUE_GRACE_MS, rechargeClipQuota, refundClipQuota, reserveClipQuota, withEffectiveLimits } from '../billing-period.js';
 import { PUBLISHING_STALE_MS, releaseStalePublishing } from '../engines/distribution/publish-clip.js';
 import { failExhaustedRenders, MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS, renderStoredClip } from '../engines/editing/render-clip.js';
 import { expireStaleLinkImports, LINK_IMPORT_STALE_MS, LINK_IMPORTING } from '../engines/editing/replays.js';
@@ -133,9 +133,14 @@ describe('Publishing recovery, render attempts and clip quota refunds', () => {
     // Past due beyond the grace period: 10 used of Free's 10, so no more, though the stored limit says 500.
     const overdue = await lapsed(PAST_DUE_GRACE_MS + 60_000);
     expect(await prisma.$transaction((tx) => reserveClipQuota(tx, overdue.id))).toBe(false);
+    // Members see the limits that apply, with the stored plan kept for the billing page.
+    const shown = await withEffectiveLimits(prisma, await prisma.workspace.findUniqueOrThrow({ where: { id: overdue.id } }));
+    expect(shown).toMatchObject({ planTier: 'PRO', monthlyClipLimit: 10, limitsPlanTier: 'FREE', limitsRestricted: true });
     // Still inside the grace period: the paid limit applies.
     const grace = await lapsed(60_000);
     expect(await prisma.$transaction((tx) => reserveClipQuota(tx, grace.id))).toBe(true);
+    expect(await withEffectiveLimits(prisma, await prisma.workspace.findUniqueOrThrow({ where: { id: grace.id } })))
+      .toMatchObject({ monthlyClipLimit: 500, limitsPlanTier: 'PRO', limitsRestricted: false });
     // Cancelled is held to Free at once; active keeps its stored limit.
     const { ws: cancelled } = await workspace(10, 500);
     await prisma.workspace.update({ where: { id: cancelled.id }, data: { planTier: 'PRO', subscriptionStatus: 'CANCELLED' } });
