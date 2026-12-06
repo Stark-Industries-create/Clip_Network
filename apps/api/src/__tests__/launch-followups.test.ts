@@ -84,6 +84,39 @@ describe('Analysis retries and stage times (database)', () => {
     expect(await analyzeSource(prisma, video.id, storage)).toBe(false);
   });
 
+  it('counts an analysis attempt when it starts, so a recording that kills the worker stops after the cap', async () => {
+    process.env['ANALYSIS_MAX_FAILURES'] = '3';
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const workspace = await prisma.workspace.create({ data: { name: 'crash', slug: `crash-${Date.now()}` } });
+    const creator = await prisma.creatorAccount.create({
+      data: { workspaceId: workspace.id, handle: 'crash', displayName: 'Crash', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/crash' },
+    });
+    const video = await prisma.channelVideo.create({
+      data: { workspaceId: workspace.id, creatorId: creator.id, externalVideoId: 'c1', title: 'Replay', videoUrl: 'https://www.twitch.tv/videos/2' },
+    });
+    // While the attempt runs, the counter already includes it: a worker killed now leaves it counted.
+    let duringAttempt = -1;
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      duringAttempt = (await prisma.channelVideo.findUniqueOrThrow({ where: { id: video.id } })).automationFailures;
+      throw new Error('storage down');
+    });
+    await analyzeSource(prisma, video.id, storage);
+    expect(duringAttempt).toBe(1);
+    expect((await prisma.channelVideo.findUniqueOrThrow({ where: { id: video.id } })).automationFailures).toBe(1);
+
+    // Three attempts that never finished (the lease simply ran out): the next claim stops the recording.
+    await prisma.channelVideo.update({ where: { id: video.id }, data: { automationFailures: 3, nextAutomationAttemptAt: new Date(Date.now() - 1000),
+      analysisStartedAt: new Date(Date.now() - 3_600_000) } });
+    const fetchCalls = fetchMock.mock.calls.length;
+    expect(await analyzeSource(prisma, video.id, storage)).toBe(true);
+    const row = await prisma.channelVideo.findUniqueOrThrow({ where: { id: video.id } });
+    expect(row.detectionStatus).toBe('SKIPPED');
+    expect(row.automationFailures).toBe(3);
+    expect(row.nextAutomationAttemptAt).toBeNull();
+    expect(row.automationError).toMatch(/stopped responding.*Stopped after 3 tries/);
+    expect(fetchMock.mock.calls.length).toBe(fetchCalls);
+  });
+
   it('keeps each worker\'s stage times on its heartbeat and merges them for the admin view', async () => {
     const now = new Date();
     await prisma.workerHeartbeat.create({ data: { id: hostname().slice(0, 100) || 'worker', seenAt: now, activeTasks: 1 } });

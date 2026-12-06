@@ -1131,22 +1131,23 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
       id: clip.id,
       OR: [
         { executionStatus: { in: ['PENDING', 'QUEUED', 'FAILED', 'TIMED_OUT', 'CANCELLED'] } },
-        { executionStatus: 'RUNNING', updatedAt: { lt: staleBefore }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } },
+        { executionStatus: 'RUNNING', renderLeaseAt: { lt: staleBefore }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } },
         { executionStatus: 'COMPLETED', outputMp4Path: null },
       ],
     },
-    data: { executionStatus: 'RUNNING', errorMessage: null, updatedAt: startedAt, renderAttempts: { increment: 1 } },
+    data: { executionStatus: 'RUNNING', errorMessage: null, renderLeaseAt: startedAt, renderAttempts: { increment: 1 } },
   });
   if (!claim.count) return null;
-  // The lease is the clip's updatedAt. Renewing it keeps other workers off a long render; every write
-  // that ends the render compares against the latest renewal, so a worker that lost the lease writes nothing.
+  // The lease is the clip's renderLeaseAt (not updatedAt: titles, campaigns and other edits write the clip
+  // mid-render). Renewing it keeps other workers off a long render; every write that ends the render compares
+  // against the latest renewal, so a worker that lost the lease writes nothing.
   let lease = startedAt;
   let renewal: Promise<void> = Promise.resolve();
   const heartbeat = setInterval(() => {
     renewal = renewal.then(async () => {
       const next = new Date();
       const kept = await prisma.clipJob.updateMany({
-        where: { id: clip.id, executionStatus: 'RUNNING', updatedAt: lease }, data: { updatedAt: next },
+        where: { id: clip.id, executionStatus: 'RUNNING', renderLeaseAt: lease }, data: { renderLeaseAt: next },
       });
       if (kept.count) lease = next;
     }).catch((error: unknown) => {
@@ -1168,7 +1169,7 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
     const approvalStatus = !compliancePassed ? 'DISQUALIFIED' : qualityIssue ? 'NEEDS_REVIEW' : 'AWAITING_APPROVAL';
     await prisma.$transaction(async (tx) => {
       const completed = await tx.clipJob.updateMany({
-        where: { id: clip.id, executionStatus: 'RUNNING', updatedAt: lease },
+        where: { id: clip.id, executionStatus: 'RUNNING', renderLeaseAt: lease },
         data: {
           executionStatus: 'COMPLETED', outputMp4Path: objectKey, thumbnailKey, durationMs: Date.now() - startedAt.getTime(), completedAt: new Date(),
           // The style is kept with the clip, so later changes to the style or the defaults never alter it.
@@ -1192,6 +1193,10 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
           ]),
         },
       });
+      if (!completed.count) {
+        // Another worker took the lease over (this one stalled past RENDER_LEASE_MS); its render wins.
+        console.warn('Render finished after losing its lease; result discarded', clip.id);
+      }
       if (completed.count) {
         // The campaign engine decides whether the clip meets its campaigns before anything posts it.
         await emitEngineEvent(tx, { workspaceId: clip.workspaceId, type: 'clip.ready', subjectId: clip.id });
@@ -1222,7 +1227,7 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
       const endSec = clip.endSec - error.tailSec;
       const durationSec = endSec - startSec;
       await prisma.clipJob.updateMany({
-        where: { id: clip.id, executionStatus: 'RUNNING', updatedAt: lease },
+        where: { id: clip.id, executionStatus: 'RUNNING', renderLeaseAt: lease },
         data: {
           executionStatus: 'QUEUED', startSec, endSec, durationSec,
           sfxCuesJson: shiftClipTimings(clip.sfxCuesJson, error.leadSec, durationSec),
@@ -1237,7 +1242,7 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
     const retryWide = Boolean(clip.automationSourceKey) && clip.framingMode !== 'WIDE';
     await prisma.$transaction(async (tx) => {
       const failed = await tx.clipJob.updateMany({
-        where: { id: clip.id, executionStatus: 'RUNNING', updatedAt: lease },
+        where: { id: clip.id, executionStatus: 'RUNNING', renderLeaseAt: lease },
         data: retryWide
           ? { executionStatus: 'QUEUED', framingMode: 'WIDE', errorMessage: null, qualityIssue: stage.message }
           : { executionStatus: 'FAILED', errorMessage: stage.message, qualityIssue: stage.message },
@@ -1267,7 +1272,7 @@ export async function failExhaustedRenders(prisma: PrismaClient, workspaceId: st
     where: {
       workspaceId, executionStatus: 'RUNNING',
       OR: [{ renderAttempts: { gte: MAX_RENDER_ATTEMPTS } }, { automationSourceKey: null }],
-      updatedAt: { lt: new Date(Date.now() - RENDER_LEASE_MS) },
+      renderLeaseAt: { lt: new Date(Date.now() - RENDER_LEASE_MS) },
     },
     take: 20,
   });
@@ -1276,7 +1281,7 @@ export async function failExhaustedRenders(prisma: PrismaClient, workspaceId: st
     const message = clip.renderAttempts >= MAX_RENDER_ATTEMPTS ? EXHAUSTED_MESSAGE : ABANDONED_MESSAGE;
     await prisma.$transaction(async (tx) => {
       const ended = await tx.clipJob.updateMany({
-        where: { id: clip.id, executionStatus: 'RUNNING', updatedAt: clip.updatedAt },
+        where: { id: clip.id, executionStatus: 'RUNNING', renderLeaseAt: clip.renderLeaseAt },
         data: { executionStatus: 'FAILED', errorMessage: message, qualityIssue: message },
       });
       if (!ended.count) return;

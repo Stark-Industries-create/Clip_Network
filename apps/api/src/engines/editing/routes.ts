@@ -43,7 +43,7 @@ import {
   createPresignedS3Url,
   getS3StorageConfig,
 } from '../../integrations/storage.js';
-import { effectivePlan, ensureCurrentBillingPeriod, planLimitError, rechargeClipQuota, refundClipQuota } from '../../billing-period.js';
+import { effectivePlan, ensureCurrentBillingPeriod, planLimitError, rechargeClipQuota, refundClipQuota, reserveClipQuota } from '../../billing-period.js';
 import { clipEstimate } from './clip-estimate.js';
 import { linkNewCreator } from '../distribution/default-routes.js';
 
@@ -517,11 +517,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     executionLogs.push(requiresRender ? 'Waiting for source MP4 upload' : 'Sandbox metadata generated');
 
     const clipJob = await prisma.$transaction(async (tx) => {
-      const reserved = await tx.workspace.updateMany({
-        where: { id: ctx.workspaceId, clipsUsedThisPeriod: { lt: tx.workspace.fields.monthlyClipLimit } },
-        data: { clipsUsedThisPeriod: { increment: 1 } },
-      });
-      if (!reserved.count) return null;
+      if (!await reserveClipQuota(tx, ctx.workspaceId)) return null;
       return tx.clipJob.create({
         data: {
           workspaceId: ctx.workspaceId,

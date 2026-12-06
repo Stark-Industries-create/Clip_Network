@@ -83,7 +83,7 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
       orderBy: { updatedAt: 'desc' }, take: PER_KIND,
       select: {
         id: true, workspaceId: true, title: true, executionStatus: true, renderAttempts: true, errorMessage: true,
-        automationSourceKey: true, updatedAt: true, workspace: { select: { name: true } },
+        automationSourceKey: true, updatedAt: true, renderLeaseAt: true, workspace: { select: { name: true } },
       },
     }) : [],
     want('VERSION') ? prisma.clipVersion.findMany({
@@ -137,7 +137,7 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
   for (const c of clips) {
     const status = c.executionStatus;
     const state: JobState = status === 'PENDING' || status === 'QUEUED' ? 'WAITING'
-      : status === 'RUNNING' ? (c.updatedAt > fresh ? 'RUNNING' : 'RETRYING')
+      : status === 'RUNNING' ? (c.renderLeaseAt && c.renderLeaseAt > fresh ? 'RUNNING' : 'RETRYING')
         : status === 'FAILED' || status === 'TIMED_OUT' ? 'FAILED'
           : status === 'CANCELLED' ? 'CANCELLED' : 'DONE';
     const automatic = Boolean(c.automationSourceKey);

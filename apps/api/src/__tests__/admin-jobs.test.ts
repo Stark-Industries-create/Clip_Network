@@ -106,7 +106,7 @@ describe('Admin job dashboard', () => {
     expect((await prisma.workspace.findUnique({ where: { id: workspaceId } }))?.clipsUsedThisPeriod).toBe(5);
 
     // A render a worker holds right now cannot be cancelled.
-    await prisma.clipJob.update({ where: { id }, data: { executionStatus: 'RUNNING', renderAttempts: 1 } });
+    await prisma.clipJob.update({ where: { id }, data: { executionStatus: 'RUNNING', renderLeaseAt: new Date(), renderAttempts: 1 } });
     expect(await find(id)).toMatchObject({ state: 'RUNNING', progress: 'Rendering (try 1 of 3)', canCancel: false });
     expect((await act('RENDER', id, 'cancel')).json().error).toBe('It is running now and cannot be stopped.');
 

@@ -343,6 +343,7 @@ model ClipJob {
   sourceSectionUrl     String? // platform URL; render downloads only [sourceOffsetSec, endSec] of it
   speakerTurnsJson     String        @default("[]") // clip-relative [{ start, end, speaker }]
   renderAttempts       Int           @default(0)
+  renderLeaseAt        DateTime? // render lease, renewed while rendering; its own column so other edits to the clip never void it
   quotaChargedAt       DateTime? // when this clip took one of the month's clips; cleared when the charge is refunded
   completedAt          DateTime? // when the render finished; "ready since" for autopilot approval
   qualityIssue         String?
@@ -391,6 +392,7 @@ model ClipJob {
   draft ClipDraft?
   editorFrames EditorFrame[]
   @@index([executionStatus, updatedAt]) // worker queue polling (20261216100000_worker_queue_indexes)
+  @@index([executionStatus, renderLeaseAt]) // render lease polling (20261231000000_clip_render_lease)
   @@index([workspaceId, executionStatus]) // worker queue polling (20261216100000_worker_queue_indexes)
 }
 

@@ -130,9 +130,9 @@ describe('Worker queue across replicas', () => {
     const live = await workspaceWithClips('live', 'PRO');
     const spent = await workspaceWithClips('spent', 'PRO');
     const old = new Date(Date.now() - RENDER_LEASE_MS - 60_000);
-    await prisma.clipJob.update({ where: { id: stale.clips[0]!.id }, data: { executionStatus: 'RUNNING', updatedAt: old, renderAttempts: 1 } });
-    await prisma.clipJob.update({ where: { id: live.clips[0]!.id }, data: { executionStatus: 'RUNNING', renderAttempts: 1 } });
-    await prisma.clipJob.update({ where: { id: spent.clips[0]!.id }, data: { executionStatus: 'RUNNING', updatedAt: old, renderAttempts: MAX_RENDER_ATTEMPTS } });
+    await prisma.clipJob.update({ where: { id: stale.clips[0]!.id }, data: { executionStatus: 'RUNNING', renderLeaseAt: old, renderAttempts: 1 } });
+    await prisma.clipJob.update({ where: { id: live.clips[0]!.id }, data: { executionStatus: 'RUNNING', renderLeaseAt: new Date(), renderAttempts: 1 } });
+    await prisma.clipJob.update({ where: { id: spent.clips[0]!.id }, data: { executionStatus: 'RUNNING', renderLeaseAt: old, renderAttempts: MAX_RENDER_ATTEMPTS } });
     const ids = (await workspacesWithWork(prisma, new Set(['render']))).map((w) => w.id);
     expect(ids).toContain(stale.workspace.id);
     expect(ids).not.toContain(live.workspace.id);
@@ -173,7 +173,7 @@ describe('Worker queue across replicas', () => {
     for (let i = 0; i < 12; i++) {
       // Served long ago (first in line), but each already runs its one FREE job.
       const at = await workspaceWithClips(`full${i}`, 'FREE', 2, new Date(Date.now() - 3_600_000 + i));
-      await prisma.clipJob.update({ where: { id: at.clips[0]!.id }, data: { executionStatus: 'RUNNING' } });
+      await prisma.clipJob.update({ where: { id: at.clips[0]!.id }, data: { executionStatus: 'RUNNING', renderLeaseAt: new Date() } });
       full.push(at);
     }
     const waiting = await workspaceWithClips('behind', 'FREE', 1, new Date(Date.now() - 10_000));

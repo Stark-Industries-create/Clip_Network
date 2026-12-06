@@ -92,7 +92,7 @@ function readyWorkFilters(queues: ReadonlySet<WorkerQueue>, now: Date): Prisma.W
   }
   if (queues.has('render')) {
     filters.push({ clips: { some: { automationSourceKey: { not: null }, creator: { autoMonitorEnabled: true },
-      OR: [{ executionStatus: 'QUEUED' }, { executionStatus: 'RUNNING', updatedAt: { lt: stale }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } }] } } });
+      OR: [{ executionStatus: 'QUEUED' }, { executionStatus: 'RUNNING', renderLeaseAt: { lt: stale }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } }] } } });
     // Edited versions of any clip (automatic or manual) are rendered here.
     filters.push({ clipVersions: { some: { OR: [{ renderStatus: 'QUEUED' }, {
       renderStatus: 'RUNNING', updatedAt: { lt: stale }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } }] } } });
@@ -142,7 +142,7 @@ async function runningJobIdsFor(prisma: PrismaClient, workspaceIds: readonly str
   const select = { id: true, workspaceId: true } as const;
   const [analyses, renders, versionRenders] = await Promise.all([
     prisma.channelVideo.findMany({ where: { workspaceId, analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } }, select }),
-    prisma.clipJob.findMany({ where: { workspaceId, executionStatus: 'RUNNING', updatedAt: { gt: fresh } }, select }),
+    prisma.clipJob.findMany({ where: { workspaceId, executionStatus: 'RUNNING', renderLeaseAt: { gt: fresh } }, select }),
     prisma.clipVersion.findMany({ where: { workspaceId, renderStatus: 'RUNNING', updatedAt: { gt: fresh } }, select }),
   ]);
   const byWorkspace = new Map<string, Map<string, TaskKind>>(workspaceIds.map((id) => [id, new Map<string, TaskKind>()]));

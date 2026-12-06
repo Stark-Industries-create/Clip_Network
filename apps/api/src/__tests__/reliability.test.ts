@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
-import { getUtcBillingMonthStart, rechargeClipQuota, refundClipQuota } from '../billing-period.js';
+import { getUtcBillingMonthStart, PAST_DUE_GRACE_MS, rechargeClipQuota, refundClipQuota, reserveClipQuota } from '../billing-period.js';
 import { PUBLISHING_STALE_MS, releaseStalePublishing } from '../engines/distribution/publish-clip.js';
 import { failExhaustedRenders, MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS, renderStoredClip } from '../engines/editing/render-clip.js';
 import { expireStaleLinkImports, LINK_IMPORT_STALE_MS, LINK_IMPORTING } from '../engines/editing/replays.js';
@@ -91,7 +91,7 @@ describe('Publishing recovery, render attempts and clip quota refunds', () => {
     const { ws, creator } = await workspace(2);
     const expired = new Date(Date.now() - RENDER_LEASE_MS - 60_000);
     const common = { workspaceId: ws.id, creatorId: creator.id, automationSourceKey: 'k', executionStatus: 'RUNNING',
-      updatedAt: expired, quotaChargedAt: new Date(), ...clipFields };
+      renderLeaseAt: expired, quotaChargedAt: new Date(), ...clipFields };
     const exhausted = await prisma.clipJob.create({ data: { ...common, renderAttempts: MAX_RENDER_ATTEMPTS } });
     const retryable = await prisma.clipJob.create({ data: { ...common, renderAttempts: 1 } });
 
@@ -122,13 +122,50 @@ describe('Publishing recovery, render attempts and clip quota refunds', () => {
     expect(c!.automationError).toBe('That link is not a video.');
   });
 
+  it('holds a paid workspace that lapsed to Free clip limits when reserving clips', async () => {
+    const lapsed = async (failedAgoMs: number) => {
+      const { ws } = await workspace(10, 500);
+      await prisma.workspace.update({ where: { id: ws.id }, data: { planTier: 'PRO', subscriptionStatus: 'PAST_DUE' } });
+      await prisma.subscriptionInvoice.create({ data: { workspaceId: ws.id, externalEventId: `evt-${ws.id}`, planTier: 'PRO',
+        amountCents: 4900, status: 'FAILED', createdAt: new Date(Date.now() - failedAgoMs) } });
+      return ws;
+    };
+    // Past due beyond the grace period: 10 used of Free's 10, so no more, though the stored limit says 500.
+    const overdue = await lapsed(PAST_DUE_GRACE_MS + 60_000);
+    expect(await prisma.$transaction((tx) => reserveClipQuota(tx, overdue.id))).toBe(false);
+    // Still inside the grace period: the paid limit applies.
+    const grace = await lapsed(60_000);
+    expect(await prisma.$transaction((tx) => reserveClipQuota(tx, grace.id))).toBe(true);
+    // Cancelled is held to Free at once; active keeps its stored limit.
+    const { ws: cancelled } = await workspace(10, 500);
+    await prisma.workspace.update({ where: { id: cancelled.id }, data: { planTier: 'PRO', subscriptionStatus: 'CANCELLED' } });
+    expect(await prisma.$transaction((tx) => reserveClipQuota(tx, cancelled.id))).toBe(false);
+    const { ws: active } = await workspace(10, 500);
+    expect(await prisma.$transaction((tx) => reserveClipQuota(tx, active.id))).toBe(true);
+    expect((await prisma.workspace.findUniqueOrThrow({ where: { id: active.id } })).clipsUsedThisPeriod).toBe(11);
+  });
+
+  it('keys the render lease on its own column, so other edits to a clip neither void nor renew it', async () => {
+    const { ws, creator } = await workspace(2);
+    const expired = new Date(Date.now() - RENDER_LEASE_MS - 60_000);
+    const common = { workspaceId: ws.id, creatorId: creator.id, automationSourceKey: 'k', executionStatus: 'RUNNING',
+      quotaChargedAt: new Date(), renderAttempts: 1, ...clipFields };
+    const stalled = await prisma.clipJob.create({ data: { ...common, renderLeaseAt: expired } });
+    const rendering = await prisma.clipJob.create({ data: { ...common, renderLeaseAt: new Date() } });
+    // A title edit mid-render bumps updatedAt on both.
+    await prisma.clipJob.updateMany({ where: { id: { in: [stalled.id, rendering.id] } }, data: { title: 'Renamed' } });
+    await prisma.$executeRawUnsafe('UPDATE "ClipJob" SET "updatedAt" = ? WHERE "id" = ?', expired.getTime(), rendering.id);
+    // The stalled render is reclaimed although it was just written; the live one is not, although its updatedAt is old.
+    expect((await readyClips(prisma, ws.id, 10)).map((clip) => clip.id)).toEqual([stalled.id]);
+  });
+
   it('ends an abandoned manual-clip render on its first attempt, refunding it, since no worker reclaims it', async () => {
     const { ws, creator } = await workspace(2);
     const expired = new Date(Date.now() - RENDER_LEASE_MS - 60_000);
     const common = { workspaceId: ws.id, creatorId: creator.id, automationSourceKey: null, executionStatus: 'RUNNING',
       quotaChargedAt: new Date(), renderAttempts: 1, ...clipFields };
-    const abandoned = await prisma.clipJob.create({ data: { ...common, updatedAt: expired } });
-    const live = await prisma.clipJob.create({ data: { ...common, updatedAt: new Date() } });
+    const abandoned = await prisma.clipJob.create({ data: { ...common, renderLeaseAt: expired } });
+    const live = await prisma.clipJob.create({ data: { ...common, renderLeaseAt: new Date() } });
 
     expect(await failExhaustedRenders(prisma, ws.id)).toBe(1);
     const [after, liveAfter] = await Promise.all([

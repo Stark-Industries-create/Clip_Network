@@ -20,7 +20,7 @@ export async function queueMetrics(prisma: PrismaClient, now = new Date()) {
   const analysisWaiting = { clipJobId: null, detectionStatus: 'DETECTED', creator: { autoMonitorEnabled: true },
     OR: [{ nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: now } }] };
   const renderWaiting = { automationSourceKey: { not: null }, creator: { autoMonitorEnabled: true },
-    OR: [{ executionStatus: 'QUEUED' }, { executionStatus: 'RUNNING', updatedAt: { lt: stale }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } }] };
+    OR: [{ executionStatus: 'QUEUED' }, { executionStatus: 'RUNNING', renderLeaseAt: { lt: stale }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } }] };
   const versionWaiting = { OR: [{ renderStatus: 'QUEUED' }, { renderStatus: 'RUNNING', updatedAt: { lt: stale }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } }] };
   const postsDue = { status: 'SCHEDULED', scheduledFor: { lte: now }, externalPostId: null };
   const hourAgo = new Date(now.getTime() - 3_600_000);
@@ -40,7 +40,7 @@ export async function queueMetrics(prisma: PrismaClient, now = new Date()) {
     prisma.publishPost.count({ where: postsDue }),
     prisma.publishPost.findFirst({ where: postsDue, orderBy: { scheduledFor: 'asc' }, select: { scheduledFor: true } }),
     prisma.channelVideo.count({ where: { analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } } }),
-    prisma.clipJob.count({ where: { executionStatus: 'RUNNING', updatedAt: { gt: stale } } }),
+    prisma.clipJob.count({ where: { executionStatus: 'RUNNING', renderLeaseAt: { gt: stale } } }),
     prisma.clipVersion.count({ where: { renderStatus: 'RUNNING', updatedAt: { gt: stale } } }),
     prisma.workerHeartbeat.findMany({ where: { seenAt: { gt: new Date(now.getTime() - 5 * 60_000) } }, select: { id: true, activeTasks: true, stagesJson: true } }),
     prisma.clipJob.findMany({ where: { completedAt: { gt: hourAgo }, automationSourceKey: { not: null }, durationMs: { gt: 0 } }, select: { durationMs: true }, take: 2000 }),

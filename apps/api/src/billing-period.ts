@@ -139,6 +139,42 @@ async function loadCurrentBillingPeriod(
 }
 
 /**
+ * The clip count a lapsed paid workspace is held to (the Free limit), or null when the stored limit applies.
+ * Atomic reservations compare against the stored monthlyClipLimit, which keeps the paid value while the plan
+ * is lapsed, so they need this extra ceiling to enforce the same standing as applyBillingStanding.
+ */
+export async function lapsedClipCeiling(
+  db: PrismaClient | Prisma.TransactionClient,
+  workspaceId: string,
+  now = new Date(),
+): Promise<number | null> {
+  const workspace = await db.workspace.findUnique({ where: { id: workspaceId }, select: { planTier: true, subscriptionStatus: true } });
+  if (!workspace || workspace.subscriptionStatus === 'ACTIVE') return null;
+  const pastDueSince = workspace.subscriptionStatus === 'PAST_DUE' ? await findPastDueSince(db, workspaceId) : null;
+  return effectivePlanFor(workspace, pastDueSince, now).restricted ? SAAS_PLANS.FREE.monthlyClipLimit : null;
+}
+
+/**
+ * Takes one of the month's clips for the workspace (compare-and-set, safe under concurrency). Returns false
+ * when the limit is used up. Pass the ceiling from lapsedClipCeiling when reserving several clips in a row;
+ * left out, it is looked up here.
+ */
+export async function reserveClipQuota(tx: Prisma.TransactionClient, workspaceId: string, ceiling?: number | null) {
+  const cap = ceiling === undefined ? await lapsedClipCeiling(tx, workspaceId) : ceiling;
+  const reserved = await tx.workspace.updateMany({
+    where: {
+      id: workspaceId,
+      AND: [
+        { clipsUsedThisPeriod: { lt: tx.workspace.fields.monthlyClipLimit } },
+        ...(cap === null ? [] : [{ clipsUsedThisPeriod: { lt: cap } }]),
+      ],
+    },
+    data: { clipsUsedThisPeriod: { increment: 1 } },
+  });
+  return reserved.count > 0;
+}
+
+/**
  * Takes one of the month's clips for a clip that was refunded earlier and is now being produced again.
  * Returns false when the monthly limit is used up. A clip that still holds its charge is not charged twice.
  */
@@ -147,11 +183,7 @@ export async function rechargeClipQuota(tx: Prisma.TransactionClient, clip: { id
   // quotaChargedAt still empty, so the workspace is charged once.
   const claimed = await tx.clipJob.updateMany({ where: { id: clip.id, quotaChargedAt: null }, data: { quotaChargedAt: new Date() } });
   if (!claimed.count) return true;
-  const reserved = await tx.workspace.updateMany({
-    where: { id: clip.workspaceId, clipsUsedThisPeriod: { lt: tx.workspace.fields.monthlyClipLimit } },
-    data: { clipsUsedThisPeriod: { increment: 1 } },
-  });
-  if (reserved.count) return true;
+  if (await reserveClipQuota(tx, clip.workspaceId)) return true;
   await tx.clipJob.update({ where: { id: clip.id }, data: { quotaChargedAt: null } });
   return false;
 }

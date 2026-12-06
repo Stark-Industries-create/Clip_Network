@@ -19,7 +19,7 @@ import {
   type ExplorationLevel, type RecentClip,
   weightedScore, type CaptionStyleId, type ClipLengths, type PlanTier, type ScoreDimension, type ScoreWeights,
 } from '@clip-network/shared';
-import { ensureCurrentBillingPeriod } from '../../billing-period.js';
+import { ensureCurrentBillingPeriod, lapsedClipCeiling, reserveClipQuota } from '../../billing-period.js';
 import { isCreatorPlatformUrl } from '../../integrations/source-connector.js';
 import { validatePostForPlatform } from '../../integrations/publishing.js';
 import { buildSourceBundlePrefix, createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
@@ -536,16 +536,33 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
   const where = { id: source.id, clipJobId: null, detectionStatus: 'DETECTED', nextAutomationAttemptAt: source.nextAutomationAttemptAt };
   const claimed = await prisma.channelVideo.updateMany({
     where: { ...where, OR: [{ nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: claimedAt } }] },
-    data: { nextAutomationAttemptAt: new Date(claimedAt.getTime() + ANALYSIS_LEASE_MS), analysisStartedAt: claimedAt, analysisProgress: 0 },
+    // The attempt counts when it is claimed, not when it fails: a recording that kills the worker (out of memory,
+    // SIGKILL) never reaches the catch below, so counting there alone would retry it forever. Every normal ending
+    // writes the counter back (release restores it, failures and successes set their own value).
+    data: {
+      nextAutomationAttemptAt: new Date(claimedAt.getTime() + ANALYSIS_LEASE_MS), analysisStartedAt: claimedAt, analysisProgress: 0,
+      automationFailures: { increment: 1 },
+    },
   });
   if (!claimed.count) return false;
   const current = { id: source.id, clipJobId: null, detectionStatus: 'DETECTED', analysisStartedAt: claimedAt };
+  const priorFailures = source.automationFailures ?? 0;
+  if (priorFailures >= analysisMaxFailures()) {
+    // Only an attempt that never finished leaves the counter this high (a normal failure stops the recording
+    // itself at the limit), so the last tries crashed or were killed. Stop instead of taking the worker down again.
+    await prisma.channelVideo.updateMany({ where: current, data: {
+      analysisStartedAt: null, detectionStatus: 'SKIPPED', nextAutomationAttemptAt: null, automationFailures: priorFailures,
+      automationError: `Analysis stopped responding. Stopped after ${priorFailures} tries. Use "Find clips" to try again.`,
+    } });
+    console.error('Source automation abandoned after repeated unfinished attempts', source.id);
+    return true;
+  }
   const heartbeat = setInterval(() => {
     void prisma.channelVideo.updateMany({ where: current, data: { nextAutomationAttemptAt: new Date(Date.now() + ANALYSIS_LEASE_MS) } })
       .catch(() => undefined);
   }, ANALYSIS_HEARTBEAT_MS);
   const release = (data: Record<string, unknown>) => prisma.channelVideo.updateMany({
-    where: current, data: { analysisStartedAt: null, ...data },
+    where: current, data: { analysisStartedAt: null, automationFailures: priorFailures, ...data },
   });
   const prefix = buildSourceBundlePrefix(workspaceId, source.creatorId, source.id);
 
@@ -794,6 +811,8 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           where: current, data: { detectionStatus: 'PROCESSING', durationSec: manifest.durationSec, automationError: null, analysisStartedAt: null },
         });
         if (!linked.count) return;
+        // A lapsed paid plan is held to Free limits; look that up once for every clip this run reserves.
+        const clipCeiling = await lapsedClipCeiling(tx, workspaceId);
         let firstClipId: string | null = null;
         const usedTitles = new Map<string, number>();
         // The style picked for this run on the home page wins over the creator's defaults.
@@ -862,11 +881,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
             moreMoments = 1 + stableIds.slice(index + 1).filter((id) => !madeIds.has(id)).length;
             break;
           }
-          const reserved = await tx.workspace.updateMany({
-            where: { id: workspaceId, clipsUsedThisPeriod: { lt: tx.workspace.fields.monthlyClipLimit } },
-            data: { clipsUsedThisPeriod: { increment: 1 } },
-          });
-          if (!reserved.count) {
+          if (!await reserveClipQuota(tx, workspaceId, clipCeiling)) {
             heldMoments = 1 + stableIds.slice(index + 1).filter((id) => !madeIds.has(id)).length;
             break;
           }
@@ -964,7 +979,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     const message = describeAnalysisError(error);
     // Retries wait longer each time (10, 20, 40, 80 minutes) and stop after ANALYSIS_MAX_FAILURES in a row, so a
     // recording that can never be analysed does not take a worker every 10 minutes forever.
-    const failures = (source.automationFailures ?? 0) + 1;
+    const failures = priorFailures + 1;
     if (failures >= analysisMaxFailures()) {
       await release({ detectionStatus: 'SKIPPED', automationFailures: failures, nextAutomationAttemptAt: null,
         automationError: `${message} Stopped after ${failures} tries. Use "Find clips" to try again.` });
@@ -1256,7 +1271,9 @@ export async function valuationContext(prisma: PrismaClient, workspaceId: string
     category: row.category, topics: parseCreativeSignals(row.creativeSignalsJson)?.topics ?? [], at: row.createdAt,
   }));
   const level = (EXPLORATION_LEVELS as readonly string[]).includes(workspace?.explorationLevel ?? '') ? workspace!.explorationLevel as ExplorationLevel : 'OFF';
-  const slots = workspace ? Math.max(0, workspace.monthlyClipLimit - workspace.clipsUsedThisPeriod) : 0;
+  const ceiling = workspace ? await lapsedClipCeiling(prisma, workspaceId, now) : null;
+  const limit = workspace ? Math.min(workspace.monthlyClipLimit, ceiling ?? Infinity) : 0;
+  const slots = workspace ? Math.max(0, limit - workspace.clipsUsedThisPeriod) : 0;
   return { now, recent, level, slots, priorityBoost: planPriorityBoost(workspace?.planTier) };
 }
 
@@ -1277,7 +1294,7 @@ export async function readyClips(prisma: PrismaClient, workspaceId: string, take
   const where = {
     workspaceId, automationSourceKey: { not: null }, creator: { autoMonitorEnabled: true },
     OR: [{ executionStatus: 'QUEUED' }, {
-      executionStatus: 'RUNNING', updatedAt: { lt: new Date(now.getTime() - RENDER_LEASE_MS) }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS },
+      executionStatus: 'RUNNING', renderLeaseAt: { lt: new Date(now.getTime() - RENDER_LEASE_MS) }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS },
     }],
   } satisfies Prisma.ClipJobWhereInput;
   const waiting = await prisma.clipJob.findMany({
