@@ -17,7 +17,7 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
       {
         userAgent: '*',
         allow: [
-          '/', '/product', '/pricing', '/docs', '/register', '/terms', '/privacy', '/guides', ...LANDING_PATHS,
+          '/', '/product', '/pricing', '/docs', '/register', '/terms', '/privacy', '/refunds', '/guides', ...LANDING_PATHS,
           '/llms.txt', '/llms-full.txt',
         ],
         disallow: [

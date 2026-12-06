@@ -241,6 +241,7 @@ export function PublicFooter() {
           <div className="flex items-center gap-4">
             <Link href={hrefFor('/privacy')} className="hover:text-foreground">Privacy</Link>
             <Link href={hrefFor('/terms')} className="hover:text-foreground">Terms</Link>
+            <Link href={hrefFor('/refunds')} className="hover:text-foreground">Refunds</Link>
           </div>
         </div>
       </div>

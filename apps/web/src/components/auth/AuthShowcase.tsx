@@ -51,6 +51,7 @@ export function AuthFrame({ children }: { children: React.ReactNode }) {
         <span>© {new Date().getFullYear()} Clip Network</span>
         <Link href={hrefFor('/terms')} className="hover:text-foreground">Terms</Link>
         <Link href={hrefFor('/privacy')} className="hover:text-foreground">Privacy</Link>
+        <Link href={hrefFor('/refunds')} className="hover:text-foreground">Refunds</Link>
         <Link href={hrefFor('/pricing')} className="hover:text-foreground">Pricing</Link>
       </footer>
     </div>

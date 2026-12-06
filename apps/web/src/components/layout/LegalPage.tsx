@@ -3,8 +3,8 @@ import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 import { PosterTitle } from '@/components/brand/Poster';
 
 /** Contact for legal and privacy requests. Set NEXT_PUBLIC_LEGAL_EMAIL before launch. */
-export const LEGAL_EMAIL = process.env.NEXT_PUBLIC_LEGAL_EMAIL || 'support@clipnetwork.app';
-export const LEGAL_UPDATED = '25 November 2026';
+export const LEGAL_EMAIL = process.env.NEXT_PUBLIC_LEGAL_EMAIL || 'support@clipnetwork.io';
+export const LEGAL_UPDATED = '6 December 2026';
 
 export function LegalPage({ title, children }: { title: string; children: React.ReactNode }) {
   return (

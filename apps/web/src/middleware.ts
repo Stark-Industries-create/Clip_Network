@@ -7,7 +7,7 @@ import { hostSplit, isSitePath } from '@/lib/hosts';
  * the scripts it renders; the same policy goes back on the response. Static files (paths with a dot,
  * /_next/static) and prefetches skip this: they are not documents, so they carry no policy.
  */
-const PUBLIC_PATHS = new Set(['/', '/product', '/pricing', '/docs', '/register', '/terms', '/privacy']);
+const PUBLIC_PATHS = new Set(['/', '/product', '/pricing', '/docs', '/register', '/terms', '/privacy', '/refunds']);
 
 /** Social card images (the site's own and each page's, e.g. /guides/x/opengraph-image) render on either host. */
 const BOTH_HOSTS = /(?:^|\/)(?:opengraph-image|twitter-image|icon|apple-icon)(?:[/-]|$)/;

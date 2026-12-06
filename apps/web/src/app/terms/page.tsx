@@ -10,8 +10,8 @@ export default function TermsPage() {
     <LegalPage title="Terms of Service">
       <p>
         These terms govern your use of Clip Network, a service that finds moments in creator recordings, turns them into
-        short vertical clips and publishes them to social accounts you connect. By creating a workspace you agree to them
-        on behalf of yourself and the organisation you represent.
+        short vertical clips and publishes them to social accounts you connect. Clip Network (&quot;we&quot;) provides the
+        service. By creating a workspace you agree to these terms on behalf of yourself and the organisation you represent.
       </p>
 
       <h2>Your content and permissions</h2>
@@ -45,10 +45,24 @@ export default function TermsPage() {
       </ul>
 
       <h2>Plans and billing</h2>
-      <p>
-        Paid plans renew monthly until cancelled. Plan limits (clips, analysed recording hours, creators and accounts) reset
-        each billing period. You can cancel at any time in Billing; access continues until the end of the paid period.
-      </p>
+      <ul>
+        <li>
+          Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our
+          orders. Paddle provides all customer service inquiries and handles returns.
+        </li>
+        <li>
+          Paid plans are billed monthly in advance and renew automatically until cancelled. Prices are shown on the{' '}
+          <Link href="/pricing">pricing page</Link>; Paddle adds sales tax or VAT where it applies.
+        </li>
+        <li>
+          Plan limits (clips, analysed recording hours, creators and accounts) reset each billing period. If a payment
+          fails, the workspace keeps its plan for 7 days and then moves to Free limits until the payment goes through.
+        </li>
+        <li>
+          You can cancel at any time in Settings &gt; Plan &amp; billing; access continues until the end of the paid period.
+          Refunds follow our <Link href="/refunds">Refund Policy</Link>.
+        </li>
+      </ul>
 
       <h2>Service and liability</h2>
       <p>
@@ -59,7 +73,7 @@ export default function TermsPage() {
       <h2>Contact</h2>
       <p>
         Questions or takedown notices: <a href={`mailto:${LEGAL_EMAIL}`}>{LEGAL_EMAIL}</a>. See also our{' '}
-        <Link href="/privacy">Privacy Policy</Link>.
+        <Link href="/privacy">Privacy Policy</Link> and <Link href="/refunds">Refund Policy</Link>.
       </p>
     </LegalPage>
   );

@@ -30,6 +30,8 @@ interface BillingViewProps {
   onWorkspaceUpdated: () => Promise<void>;
   onNotify: (msg: string) => void;
   onError: (msg: string) => void;
+  /** Called once Paddle reports the payment went through (the plan follows when the webhook lands). */
+  onPaid?: () => void;
 }
 
 export function BillingView({
@@ -39,6 +41,7 @@ export function BillingView({
   onWorkspaceUpdated,
   onNotify,
   onError,
+  onPaid,
 }: BillingViewProps) {
   const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
@@ -84,9 +87,10 @@ export function BillingView({
     if (name === 'checkout.completed') {
       onNotify('Payment received. Your plan updates as soon as Paddle confirms it.');
       refreshAfterPayment();
+      onPaid?.();
     }
     if (name === 'checkout.closed') setBusy(false);
-  }, [onNotify, refreshAfterPayment]);
+  }, [onNotify, refreshAfterPayment, onPaid]);
 
   async function initiateCheckout(planId: PlanDef['id']) {
     setBusy(true);
