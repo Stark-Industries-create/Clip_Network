@@ -233,7 +233,7 @@ to deploy until `S3_ENDPOINT` points at R2, so the app never starts against an e
    `docker volume rm <project>_minio_data` (and `<project>_redis_data` if present).
 
 ## Environment Cutover Steps
-1. `setup-vps.sh` writes `.env.production` from `deploy/env.production.example`. Add production secrets there or in Control Center > Integrations. For payments, follow "Paddle billing" below. Paddle is the merchant of record, so it calculates, collects and files sales tax and VAT; there is nothing to switch on for tax. Configure Resend with a verified sender and at least one publishing provider: production OAuth credentials for a direct social provider, or `POSTIZ_API_KEY` with connected destinations.
+1. `setup-vps.sh` writes `.env.production` from `deploy/env.production.example`. Add production secrets there or in Control Center > Integrations. For payments, follow "Paddle billing" below. Paddle is the merchant of record, so it calculates, collects and files sales tax and VAT; there is nothing to switch on for tax. Configure Resend with a verified sender and at least one publishing provider: production OAuth credentials for a direct social provider.
 2. Storage is Cloudflare R2 ([File storage](#file-storage-cloudflare-r2)): a private bucket, a bucket-scoped token, and a CORS rule for `PUBLIC_APP_URL`. Caddy forwards web and API traffic to nginx on `127.0.0.1:8080`, and platform media links (`S3_PUBLIC_ENDPOINT`) to R2.
    - A fresh PostgreSQL database gets every checked-in migration on the first deploy. For an existing database, back up and verify it matches the baseline before using `prisma migrate resolve --applied 20261123000000_baseline --schema=prisma/schema.postgresql.prisma`.
    - Review existing `SUPER_ADMIN` accounts and revoke roles and sessions for any account whose ownership you cannot establish.
@@ -328,7 +328,7 @@ Two optional providers make analysis faster and the picks better. Both use OpenA
 
 A public recording is analyzed once, however many workspaces track it. The shared analysis uses no workspace's rules and keeps three candidates per clip slot; each workspace then picks from that pool under its own compliance rules and campaign topics, in memory, with a rule-based scan of the shared transcript as a fallback. A database row (`RecordingAnalysis`) records the shared result and locks it while one worker analyzes, and the transcript lives under `shared/recordings/` in storage. Every workspace is still charged the recorded hours it uses; its stored cost shows `cacheHit` when the analysis was reused.
 
-Post engagement is read from each destination platform 24 and 72 hours after publishing, and when someone opens Analytics (posts checked in the last six hours are not fetched again). Real posts only ever show platform numbers. Instagram and TikTok analytics need the insights and video-list permissions now requested at connection time; accounts connected earlier show "Reconnect this account once to allow analytics." Posts sent through Postiz show no engagement numbers yet.
+Post engagement is read from each destination platform 24 and 72 hours after publishing, and when someone opens Analytics (posts checked in the last six hours are not fetched again). Real posts only ever show platform numbers. Instagram and TikTok analytics need the insights and video-list permissions now requested at connection time; accounts connected earlier show "Reconnect this account once to allow analytics."
 
 Each recording's stored cost records which path ran (`transcriptSource`, `rankedBy`), local and hosted transcription seconds, and LLM tokens.
 
@@ -350,19 +350,11 @@ An authenticated workspace admin can list detected videos at `GET /api/v1/monito
 
 For unattended posting, a workspace admin turns on automatic publishing (`PATCH /api/v1/workspace/automation` with `{ "autoPublishEnabled": true }`), and each destination account must also allow it. Verify provider requirements first. Without that opt-in, rendered clips wait for review. `AUTO_PUBLISH_DISABLED=true` on the worker stops automatic posting for every workspace. Keep signed URLs private and configure lifecycle rules for source and rendered objects.
 
-Use the Postiz pilot with Instagram Reels or X, or set `POSTIZ_YOUTUBE_MADE_FOR_KIDS` for unlisted YouTube Shorts. TikTok live publishing requires a separate destination settings and consent flow.
-
 ### Managed connector enrollment
 
 Set `SOURCE_CONNECTOR_WORKSPACE_ID` to the pilot workspace. Configure the worker with the connector's HTTPS `SOURCE_CONNECTOR_SUBSCRIPTIONS_URL` and `SOURCE_CONNECTOR_ADMIN_TOKEN`. With source automation enabled, the worker sends a bearer-authenticated PUT on startup and each monitor tick. The JSON body is `{ "workspaceId": "...", "subscriptions": [{ "creatorId": "...", "platform": "TWITCH", "handle": "...", "channelUrl": "https://www.twitch.tv/..." }] }`. The connector must treat this as a complete replacement for that workspace. An empty list clears subscriptions. Repeated snapshots must be safe. Use only tagged sources with creator-authorized recording access.
 
 Configure the connector with the Clip Network API origin and a separate `SOURCE_CONNECTOR_INGRESS_TOKEN`, also set on the API. Send it as `X-Source-Connector-Token` on source registration and source-upload requests. This token can access only those two endpoints for monitored creators in the configured workspace. Use the same external video ID for retries. The connector must deliver the matching MP4 and timestamped transcript automatically. Configure the connector operator's recording permissions and caption export before enabling auto-publish.
-
-### Connect Instagram
-
-Use a dedicated Postiz organization for the pilot. Set `POSTIZ_API_KEY`, `POSTIZ_INSTAGRAM_WORKSPACE_ID`, a valid 64-hex-character `ENCRYPTION_MASTER_KEY`, and `PUBLIC_APP_URL` to the browser origin. Set `POSTIZ_FRONTEND_URL` if self-hosting. Enable Instagram Standalone in Postiz.
-
-In **Social Accounts**, select **Connect Instagram**. The user approves access using their Instagram professional account. Clip Network checks the provider's integration list before saving a destination. Wait for the one-hour link to expire before opening another authorization. Keep all Instagram linking activity in the dedicated organization on this flow while a connection is pending. Auto-publish stays off until explicitly enabled.
 
 ### Direct social connections and publishing
 
@@ -373,7 +365,7 @@ Create provider apps and register `PUBLIC_APP_URL/social-accounts` as the exact 
 - YouTube uses YouTube Data API and resumable uploads. Set `YOUTUBE_MADE_FOR_KIDS` to the correct audience for this deployment. Uploads request unlisted visibility.
 - TikTok uses Login Kit and the Content Posting upload scope. Verify the media URL prefix in TikTok before using URL pull. Users explicitly send a draft from the publishing queue and finish in their TikTok inbox.
 
-Provider reviews and app permissions apply before public onboarding. Existing Postiz-linked destinations can continue to use their existing adapter. New Facebook, Instagram, YouTube, and TikTok connections from Social Accounts use direct OAuth.
+Provider reviews and app permissions apply before public onboarding. Every live destination is connected through direct OAuth from Social Accounts; without a configured provider app, posts are simulated outside production and refused in production.
 
 For a live test with the local Docker Compose file, supply S3 settings and set `LOCAL_RECONCILE_INTERVAL_MS=30000` so the API checks submitted posts. The production worker handles these checks in staging and production.
 

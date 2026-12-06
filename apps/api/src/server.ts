@@ -51,9 +51,9 @@ import { getS3StorageConfig } from './integrations/storage.js';
 import { effectivePlan, ensureCurrentBillingPeriod, getUtcBillingMonthStart, planLimitError, withEffectiveLimits } from './billing-period.js';
 
 import { registerDirectSocialRoutes } from './integrations/direct-social-routes.js';
+import { directPublishingConfigured } from './integrations/direct-social.js';
 import { registerChatActivityRoutes } from './services/chat-activity.js';
 import { ChatAggregator, kickPublicKeySource, registerChatConnectorRoutes, startChatFlush } from './services/chat-connectors.js';
-import { registerInstagramRoutes } from './integrations/instagram-connect.js';
 import { registerGoogleAuthRoutes } from './integrations/google-auth.js';
 import { registerCampaignRoutes } from './engines/campaign/routes.js';
 import { permissionsFor } from './permissions.js';
@@ -334,7 +334,7 @@ export function buildServer(prisma: PrismaClient, options: {
       version: '2.1.0-commercial',
       database: 'connected',
       billingMode: isPaddleConfigured() ? 'PADDLE' : isProd ? 'DISABLED' : 'SANDBOX_WEBHOOK',
-      publishingMode: process.env['POSTIZ_API_KEY']?.trim() ? 'LIVE_OAUTH' : 'SANDBOX_SIMULATED',
+      publishingMode: directPublishingConfigured() ? 'LIVE_OAUTH' : 'SANDBOX_SIMULATED',
       emailMode: isLiveEmailConfigured() ? 'RESEND_LIVE' : 'SANDBOX_LOG',
       storageMode: getS3StorageConfig() ? 'S3_LIVE' : 'LOCAL_SANDBOX',
       sfxPresets: Object.values(SFX_PRESETS).map((p) => p.id),
@@ -943,7 +943,6 @@ export function buildServer(prisma: PrismaClient, options: {
   // 3-7. Engine Routes (Editing, Campaign, Distribution) & Social/Google Sign-In Integrations
   // ============================================================================
 
-  registerInstagramRoutes(app, prisma);
   registerDirectSocialRoutes(app, prisma);
   // Live chat counts from a chat connector, a highlight signal (closed unless CHAT_INGEST_SECRET is set).
   registerChatActivityRoutes(app, prisma);

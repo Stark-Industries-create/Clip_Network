@@ -18,7 +18,6 @@ const configured = {
   PADDLE_PRICE_STARTER: 'pri_starter',
   PADDLE_PRICE_PRO: 'pri_pro',
   PADDLE_PRICE_ENTERPRISE: 'pri_enterprise',
-  POSTIZ_API_KEY: 'fixture',
 };
 
 describe('Production startup configuration', () => {
@@ -27,7 +26,7 @@ describe('Production startup configuration', () => {
     expect(() => assertProductionConfig('worker', configured)).not.toThrow();
     expect(() => assertProductionConfig('api', { ...configured, RESEND_API_KEY: '' })).toThrow(/RESEND_API_KEY/);
     // Paddle, social logins and email may come from the Control Center instead of the environment.
-    const adminManaged = { ...configured, POSTIZ_API_KEY: '', RESEND_API_KEY: '', EMAIL_FROM: '', PADDLE_API_KEY: '', PADDLE_CLIENT_TOKEN: '',
+    const adminManaged = { ...configured, RESEND_API_KEY: '', EMAIL_FROM: '', PADDLE_API_KEY: '', PADDLE_CLIENT_TOKEN: '',
       PADDLE_WEBHOOK_SECRET: '', PADDLE_PRICE_STARTER: '', PADDLE_PRICE_PRO: '', PADDLE_PRICE_ENTERPRISE: '' };
     expect(() => assertProductionConfig('api', adminManaged)).not.toThrow();
     expect(() => assertProductionConfig('worker', adminManaged)).not.toThrow();
@@ -42,7 +41,7 @@ describe('Production startup configuration', () => {
     expect(() => assertProductionConfig('api', { ...configured, PADDLE_API_KEY: 'pdl_sdbx_apikey_fixture0123456789' })).not.toThrow();
     expect(() => assertProductionConfig('worker', { ...configured, X_CLIENT_ID: 'fixture' })).toThrow(/X_CLIENT_SECRET/);
     expect(() => assertProductionConfig('worker', {
-      ...configured, POSTIZ_API_KEY: '', INSTAGRAM_CLIENT_ID: 'fixture', INSTAGRAM_CLIENT_SECRET: 'fixture',
+      ...configured, INSTAGRAM_CLIENT_ID: 'fixture', INSTAGRAM_CLIENT_SECRET: 'fixture',
     })).not.toThrow();
   });
 

@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { decryptSecret } from '@clip-network/shared/crypto';
 
 export interface PlatformLimits {
   maxDurationSec: number;
@@ -70,25 +69,6 @@ export interface PublishDispatchResult {
   errorCode?: string;
 }
 
-function postizSettings(platform: string, caption: string, visibility = 'public') {
-  switch (platform) {
-    case 'INSTAGRAM_REELS':
-      return { __type: 'instagram', post_type: 'post' };
-    case 'X':
-      return { __type: 'x', who_can_reply_post: 'everyone' };
-    case 'YOUTUBE_SHORTS': {
-      const audience = process.env['POSTIZ_YOUTUBE_MADE_FOR_KIDS'];
-      if (audience !== 'yes' && audience !== 'no') return null;
-      return {
-        __type: 'youtube', title: caption.trim().slice(0, 100).padEnd(2, '.'), type: ['public', 'unlisted', 'private'].includes(visibility) ? visibility : 'public',
-        selfDeclaredMadeForKids: audience, tags: [],
-      };
-    }
-    default:
-      return null;
-  }
-}
-
 export async function dispatchSocialPublish(params: {
   platform: string;
   accountHandle: string;
@@ -114,107 +94,6 @@ export async function dispatchSocialPublish(params: {
     };
   }
 
-  const postizKey = process.env['POSTIZ_API_KEY']?.trim();
-  const postizBase =
-    process.env['POSTIZ_API_BASE_URL']?.trim() || 'https://api.postiz.com/public/v1';
-
-  if (postizKey && postizKey.length > 8 && params.encryptedToken) {
-    try {
-      const credential = decryptSecret(params.encryptedToken);
-      const standalone = params.platform === 'INSTAGRAM_REELS' && credential.startsWith('instagram-standalone:');
-      const settings = standalone ? { __type: 'instagram-standalone', post_type: 'post' } : postizSettings(params.platform, params.captionText, params.visibility);
-      if (!settings) {
-        return {
-          success: false, status: 'FAILED', executionMode: 'LIVE_OAUTH',
-          errorMessage: 'This destination needs platform-specific publishing settings before it can post.',
-        };
-      }
-      const decryptedIntegrationId = standalone ? credential.slice('instagram-standalone:'.length) : credential;
-      if (!params.mediaUrl) {
-        return { success: false, status: 'FAILED', executionMode: 'LIVE_OAUTH', errorMessage: 'This clip has no finished video yet.' };
-      }
-      const assetResponse = await fetch(`${postizBase}/upload-from-url`, {
-        method: 'POST',
-        headers: { Authorization: postizKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: params.mediaUrl }),
-        redirect: 'error', signal: AbortSignal.timeout(30_000),
-      });
-      const asset = assetResponse.ok ? await assetResponse.json().catch(() => null) as { id?: string; path?: string } | null : null;
-      if (!asset?.id || !asset.path) {
-        // No post was created yet: the media upload is the first step.
-        return {
-          success: false, status: 'FAILED', executionMode: 'LIVE_OAUTH', errorMessage: 'The platform could not accept the video.',
-          retryable: true, errorCode: 'MEDIA_UPLOAD_FAILED',
-        };
-      }
-      const res = await fetch(`${postizBase}/posts`, {
-        method: 'POST',
-        redirect: 'error', signal: AbortSignal.timeout(30_000),
-        headers: {
-          Authorization: postizKey,
-          'Content-Type': 'application/json',
-          'Idempotency-Key': params.idempotencyKey,
-        },
-        body: JSON.stringify({
-          type: 'now', date: new Date().toISOString(), shortLink: false, tags: [],
-          posts: [
-            {
-              integration: { id: decryptedIntegrationId },
-              settings,
-              value: [
-                {
-                  content: params.captionText,
-                  image: [{ id: asset.id, path: asset.path }],
-                },
-              ],
-            },
-          ],
-        }),
-      });
-
-      if (!res.ok) {
-        const errText = await res.text().catch(() => `HTTP ${res.status}`);
-        console.warn('Postiz publish rejected', res.status, errText.slice(0, 500));
-        return {
-          success: false,
-          status: 'FAILED',
-          executionMode: 'LIVE_OAUTH',
-          errorMessage: res.status === 429
-            ? 'The platform asked us to slow down. We\'ll try again shortly.'
-            : 'The platform rejected this post. Check the connected account and retry.',
-          needsReconciliation: res.status >= 500,
-          // A rate limit is a refusal: nothing was posted.
-          retryable: res.status === 429,
-          errorCode: `HTTP_${res.status}`,
-        };
-      }
-
-      const body = (await res.json().catch(() => null)) as { id?: string; postId?: string } | { postId?: string }[] | null;
-      const externalPostId = Array.isArray(body) ? body[0]?.postId : body?.postId ?? body?.id;
-      if (!externalPostId) {
-        return {
-          success: false, status: 'FAILED', executionMode: 'LIVE_OAUTH', needsReconciliation: true,
-          errorMessage: 'We could not confirm this post went out. Check the platform before retrying.',
-        };
-      }
-      return {
-        success: true,
-        status: 'SUBMITTED',
-        executionMode: 'LIVE_OAUTH',
-        externalPostId,
-      };
-    } catch (err) {
-      console.warn('Postiz publish request failed', err instanceof Error ? err.message : String(err));
-      return {
-        success: false,
-        status: 'FAILED',
-        executionMode: 'LIVE_OAUTH',
-        errorMessage: 'Could not reach the platform. We\'ll try again.',
-        needsReconciliation: true,
-      };
-    }
-  }
-
   if (process.env['NODE_ENV'] === 'production') {
     return {
       success: false, status: 'FAILED', executionMode: 'LIVE_OAUTH',
@@ -229,27 +108,4 @@ export async function dispatchSocialPublish(params: {
     executionMode: 'SANDBOX_SIMULATED',
     externalPostId: `sandbox-${params.platform.toLowerCase()}-${randomUUID().slice(0, 8)}`,
   };
-}
-
-export interface PostizPostState {
-  id: string;
-  state: string;
-  publishDate?: string;
-  releaseURL?: string;
-}
-
-export async function listPostizPostStates(startDate: Date): Promise<PostizPostState[]> {
-  const key = process.env['POSTIZ_API_KEY']?.trim();
-  if (!key) return [];
-  const base = process.env['POSTIZ_API_BASE_URL']?.trim() || 'https://api.postiz.com/public/v1';
-  const url = new URL(`${base}/posts`);
-  url.searchParams.set('startDate', startDate.toISOString());
-  url.searchParams.set('endDate', new Date(Date.now() + 60_000).toISOString());
-  const response = await fetch(url, {
-    headers: { Authorization: key }, redirect: 'error', signal: AbortSignal.timeout(15_000),
-  });
-  if (!response.ok) throw new Error(`Postiz status lookup failed (${response.status})`);
-  const body = await response.json() as { posts?: PostizPostState[] };
-  if (!Array.isArray(body.posts)) throw new Error('Postiz status response contained no post list');
-  return body.posts;
 }

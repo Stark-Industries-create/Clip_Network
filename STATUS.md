@@ -44,8 +44,6 @@ See [PRODUCTION_DEPLOYMENT_GUIDE.md](PRODUCTION_DEPLOYMENT_GUIDE.md) for setup a
 - **Direct OAuth** from Social Accounts for YouTube Shorts (resumable upload, unlisted), TikTok
   (Content Posting API; the user finishes the post from their TikTok inbox), Instagram Reels
   (Instagram Login, container workflow), Facebook Reels (Page permissions) and X.
-- **Postiz** as a second adapter for destinations linked through a Postiz organisation (including the
-  hosted Instagram connection flow).
 - Each provider's app review and permissions must be approved by that provider before public onboarding.
 
 ## Campaigns (brand checks)

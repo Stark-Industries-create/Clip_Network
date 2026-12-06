@@ -26,8 +26,7 @@ export function getS3StorageConfig(browser = false): S3StorageConfig | null {
 }
 
 /**
- * A presigned URL as handed to platforms that pull the video themselves (TikTok, Instagram, Facebook,
- * Postiz). Some only accept media from a domain you verified with them, which a storage domain such
+ * A presigned URL as handed to platforms that pull the video themselves (TikTok, Instagram, Facebook). Some only accept media from a domain you verified with them, which a storage domain such
  * as *.r2.cloudflarestorage.com can never be. When S3_PUBLIC_ENDPOINT is set (normally the app's own
  * origin), the URL is served from there instead: Caddy proxies /<bucket>/* to the storage endpoint
  * and sends the storage host, so the signature, made for that host, stays valid.

@@ -26,8 +26,7 @@ import { SAFE_SOCIAL_ACCOUNT, scheduleProblem, type ExecutePublishPost, type Log
 
 /**
  * Distribution engine routes: linked social accounts, creator -> account posting rules, the publish
- * queue, pipeline status and post analytics. OAuth connect flows live in `integrations/direct-social-routes.ts`
- * and `integrations/instagram-connect.ts`.
+ * queue, pipeline status and post analytics. OAuth connect flows live in `integrations/direct-social-routes.ts`.
  */
 type Deps = {
   logAudit: LogAudit;
@@ -92,13 +91,13 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
     }
 
     const d = parsed.data;
-    if (d.platform !== 'X' && d.accessToken) {
+    // Live accounts are linked with the Connect button (direct sign-in on the platform). This route only adds
+    // simulated destinations for trying the product, so it never accepts a token.
+    if (d.accessToken) {
       return reply.status(400).send({ success: false, error: 'Use the Connect button to link this account.' });
     }
-    const encryptedToken = d.accessToken ? encryptSecret(d.accessToken) : null;
-    const postizKey = process.env['POSTIZ_API_KEY']?.trim();
-    const integrationMode =
-      postizKey && postizKey.length > 8 && encryptedToken ? 'LIVE_OAUTH' : 'SANDBOX_SIMULATED';
+    const encryptedToken = null;
+    const integrationMode = 'SANDBOX_SIMULATED';
 
     const created = await prisma.socialAccount.create({
       data: {

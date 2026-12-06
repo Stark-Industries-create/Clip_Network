@@ -102,7 +102,7 @@ export async function refreshPostMetrics(prisma: PrismaClient, postId: string, a
 
   const credential = readDirectCredential(post.socialAccount.encryptedToken);
   if (!post.directProvider) {
-    // Not a failure: Postiz posts have no metrics source. Taken off the schedule at once, with no
+    // Not a failure: posts not sent through a direct connection (simulated ones) have no metrics source. Taken off the schedule at once, with no
     // "failed attempts" wording and no warning in the logs.
     await prisma.publishPost.update({ where: { id: post.id }, data: {
       metricsCheckedAt: now, metricsFailures: MAX_METRICS_FAILURES,

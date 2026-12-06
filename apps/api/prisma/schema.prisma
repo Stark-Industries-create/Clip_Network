@@ -523,7 +523,7 @@ model AuditLog {
   @@index([workspaceId])
 }
 
-// Postiz returns a success flag without an account ID. Keep a single attempt per workspace.
+// Unused since the Postiz Instagram flow was removed; kept because migrations stay additive (no table drops).
 model InstagramConnection {
   workspaceId     String   @id
   userId          String

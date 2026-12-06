@@ -44,6 +44,14 @@ export function getDirectConfig(provider: DirectProvider) {
 }
 type Config = NonNullable<ReturnType<typeof getDirectConfig>>;
 
+/** Platforms whose sign-in app is configured, so workspaces can connect accounts and post live. */
+export function configuredDirectProviders(): DirectProvider[] {
+  return (Object.keys(providers) as DirectProvider[]).filter((provider) => getDirectConfig(provider) !== null);
+}
+export function directPublishingConfigured() {
+  return configuredDirectProviders().length > 0;
+}
+
 export function directAuthUrl(provider: DirectProvider, config: Config, state: string, verifier: string) {
   const entry = providers[provider];
   const url = new URL(provider === 'facebook' ? `https://www.facebook.com/${META_VERSION}/dialog/oauth` : entry.auth);

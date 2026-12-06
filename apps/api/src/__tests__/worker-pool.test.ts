@@ -451,9 +451,9 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     expect(JSON.parse(live.metricSnapshots[0]!.retentionJson!)).toMatchObject({ kind: 'curve', points: [[0.05, 0.9], [0.15, 0.7], [1, 0.3]] });
 
     // Without a direct connection there is no platform source: no snapshot, a clear reason instead.
-    const postiz = await publishedPost('PUBLISHED_LIVE', 30, { post: { externalPostId: 'postiz-post-1' } });
-    expect(await refreshPostMetrics(prisma, postiz.post.id)).toBe('UNSUPPORTED');
-    const none = await prisma.publishPost.findUniqueOrThrow({ where: { id: postiz.post.id }, include: { metricSnapshots: true } });
+    const indirect = await publishedPost('PUBLISHED_LIVE', 30, { post: { externalPostId: 'indirect-post-1' } });
+    expect(await refreshPostMetrics(prisma, indirect.post.id)).toBe('UNSUPPORTED');
+    const none = await prisma.publishPost.findUniqueOrThrow({ where: { id: indirect.post.id }, include: { metricSnapshots: true } });
     expect(none.metricSnapshots).toEqual([]);
     expect(none.metricsError).toBe("Stats aren't available for this account yet.");
   });

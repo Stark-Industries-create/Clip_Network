@@ -9,12 +9,10 @@ import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
 import { computeWebhookSignature } from '../auth.js';
-import { encryptSecret } from '@clip-network/shared/crypto';
 import { syncSourceConnectorSubscriptions } from '../integrations/source-connector.js';
 import { getS3StorageConfig } from '../integrations/storage.js';
 import { processWorkspaceSources, selectHighlight } from '../engines/editing/source-automation.js';
 import { scanWorkspaceChannels } from '../engines/editing/channel-monitor.js';
-import { reconcileSubmittedPosts } from '../engines/distribution/publish-clip.js';
 import { recordWorkerHeartbeat, resumePlanHolds } from '../engines/distribution/pipeline.js';
 import * as renderService from '../engines/editing/render-clip.js';
 import { runCampaignEngine } from '../engines/campaign/service.js';
@@ -357,60 +355,6 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     expect(crossDecision.statusCode).toBe(404);
   });
 
-  it('connects Instagram only after a signed-in user returns and Postiz confirms the new account', async () => {
-    const headers = { authorization: `Bearer ${tenantBToken}` };
-    const me = await app.inject({ url: '/api/v1/auth/me', headers });
-    const workspaceId = me.json().data.workspace.id;
-    const sandbox = await prisma.socialAccount.create({
-      data: { workspaceId, platform: 'INSTAGRAM_REELS', accountName: 'Sandbox', accountHandle: '@confirmed.creator', autoPublishApproved: true },
-    });
-    vi.stubEnv('POSTIZ_INSTAGRAM_WORKSPACE_ID', workspaceId);
-    vi.stubEnv('POSTIZ_API_KEY', 'mock-postiz-token');
-    vi.stubEnv('POSTIZ_API_BASE_URL', 'https://api.postiz.com/public/v1');
-    vi.stubEnv('POSTIZ_FRONTEND_URL', 'https://platform.postiz.com');
-    vi.stubEnv('PUBLIC_APP_URL', 'https://clip.example.test');
-    let returnedState = '';
-    let confirmed = false;
-    const existing = { id: 'previous', identifier: 'instagram-standalone', profile: 'previous', disabled: false };
-    const remote = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      if (String(input).endsWith('/integrations/connect')) {
-        const body = JSON.parse(String(init?.body));
-        expect(body.integration).toBe('instagram-standalone');
-        const redirect = new URL(body.redirectUrl);
-        expect(redirect.origin).toBe('https://clip.example.test');
-        returnedState = redirect.searchParams.get('instagram_state') ?? '';
-        return Response.json({ url: 'https://platform.postiz.com/integrations/connect/fixture' });
-      }
-      return Response.json(confirmed ? [existing, {
-        id: 'confirmed-fixture', identifier: 'instagram-standalone', profile: 'Confirmed.Creator',
-        disabled: false, name: 'Confirmed Creator',
-      }] : [existing]);
-    });
-    const call = (action: string, token = tenantBToken, payload?: object) => app.inject({
-      method: 'POST', url: `/api/v1/social-accounts/instagram/${action}`,
-      headers: { authorization: `Bearer ${token}` }, ...(payload ? { payload } : {}),
-    });
-    try {
-      expect((await call('connect', tenantAToken)).statusCode).toBe(503);
-      expect((await call('connect')).json().data.url).toContain('platform.postiz.com');
-      expect(returnedState.length).toBeGreaterThan(40);
-      expect((await call('connect')).statusCode).toBe(409);
-      expect((await call('complete', tenantBToken, { state: returnedState, added: 'instagram-standalone' })).statusCode).toBe(409);
-      expect((await call('complete', tenantBToken, { state: 'x'.repeat(43) })).statusCode).toBe(409);
-      confirmed = true;
-      const complete = await call('complete', tenantBToken, { state: returnedState });
-      expect(complete.statusCode).toBe(200);
-      expect(complete.json().data.accountHandle).toBe('@confirmed.creator');
-      expect(complete.json().data.id).toBe(sandbox.id);
-      expect(complete.json().data.encryptedToken).toBeUndefined();
-      expect((await prisma.socialAccount.findUniqueOrThrow({ where: { id: complete.json().data.id } })).autoPublishApproved).toBe(false);
-      expect((await call('complete', tenantBToken, { state: returnedState })).statusCode).toBe(409);
-    } finally {
-      remote.mockRestore();
-      vi.unstubAllEnvs();
-    }
-  });
-
   it('connects a selected Facebook Page directly and binds OAuth state to the initiating workspace', async () => {
     vi.stubEnv('FACEBOOK_CLIENT_ID', 'client-fixture');
     vi.stubEnv('FACEBOOK_CLIENT_SECRET', 'secret-fixture');
@@ -637,8 +581,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     expect(selectHighlight([{ startSec: 5, endSec: 22, text: 'wow wow wow wow' }], () => 100)).toBeUndefined();
     for (const [key, value] of Object.entries({
       S3_ENDPOINT: 'https://storage.example', S3_BUCKET: 'media', S3_ACCESS_KEY_ID: 'fixture',
-      S3_SECRET_ACCESS_KEY: 'fixture', POSTIZ_API_KEY: 'fixture-key',
-      POSTIZ_API_BASE_URL: 'https://publishing.example/public/v1',
+      S3_SECRET_ACCESS_KEY: 'fixture',
     })) vi.stubEnv(key, value);
     // Auto-publish is a per-workspace opt-in, changed by an admin through the API.
     const optIn = await app.inject({ method: 'PATCH', url: '/api/v1/workspace/automation',
@@ -654,12 +597,12 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
       await prisma.socialAccount.update({
         where: { id: account.id },
         data: {
-          autoPublishApproved: true, encryptedToken: encryptSecret(account.id), integrationMode: 'LIVE_OAUTH',
+          // Simulated destinations (no platform sign-in): each post is recorded as sent without leaving the test.
+          autoPublishApproved: true, encryptedToken: null, integrationMode: 'SANDBOX_SIMULATED',
           platform: account.id === autoAccountId ? 'X' : 'INSTAGRAM_REELS',
         },
       });
     }
-    let submissions = 0;
     const fetchFixture = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = new URL(String(input));
       if (url.hostname === 'storage.example') {
@@ -670,18 +613,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
         ];
         return Response.json({ durationSec: 75, cues });
       }
-      if (url.pathname.endsWith('/upload-from-url')) return Response.json({ id: 'asset', path: 'https://publishing.example/asset.mp4' });
-      if (init?.method === 'POST') {
-        submissions++;
-        const body = JSON.parse(String(init.body));
-        expect(body.posts[0].value[0].image).toEqual([{ id: 'asset', path: 'https://publishing.example/asset.mp4' }]);
-        expect(['x', 'instagram']).toContain(body.posts[0].settings.__type);
-        return Response.json([{ postId: `post-${submissions}` }]);
-      }
-      return Response.json({ posts: [
-        { id: 'post-1', state: 'PUBLISHED', releaseURL: 'https://destination.example/post-1' },
-        { id: 'post-2', state: 'ERROR' },
-      ] });
+      throw new Error(`Unexpected request to ${url.hostname}`);
     });
     const render = vi.spyOn(renderService, 'renderStoredClip').mockImplementation(async (db, clip) => {
       expect(clip.startSec).toBe(39.5); // 0.5 s lead-in pause before the first word
@@ -714,12 +646,11 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
       const after = await prisma.workspace.findUniqueOrThrow({ where: { id: tenantAWorkspaceId } });
       expect(after.clipsUsedThisPeriod).toBe(before.clipsUsedThisPeriod + 1);
       expect(render).toHaveBeenCalledTimes(1);
-      expect(submissions).toBe(2);
       const linked = await prisma.channelVideo.findUniqueOrThrow({ where: { id: source.id } });
-      const posts = () => prisma.publishPost.findMany({ where: { clipJobId: linked.clipJobId! }, orderBy: { externalPostId: 'asc' } });
-      expect((await posts()).map((post) => [post.status, post.publishedAt])).toEqual([['SUBMITTED', null], ['SUBMITTED', null]]);
-      await reconcileSubmittedPosts(prisma, tenantAWorkspaceId);
-      expect((await posts()).map((post) => post.status)).toEqual(['PUBLISHED_LIVE', 'FAILED']);
+      const sent = async () => (await prisma.publishPost.findMany({ where: { clipJobId: linked.clipJobId! } }))
+        .filter((post) => post.status === 'PUBLISHED_SANDBOX').length;
+      // Each destination got its own post, once.
+      expect(await sent()).toBe(2);
       expect((await prisma.channelVideo.findUniqueOrThrow({ where: { id: weak.id } })).detectionStatus).toBe('SKIPPED');
 
       await prisma.clipJob.update({ where: { id: linked.clipJobId! }, data: { executionStatus: 'FAILED' } });
@@ -732,7 +663,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
       vi.stubEnv('AUTO_PUBLISH_DISABLED', 'true');
       await processWorkspaceSources(prisma, tenantAWorkspaceId, storage);
       expect(render).toHaveBeenCalledTimes(2);
-      expect(submissions).toBe(2);
+      expect(await sent()).toBe(2);
     } finally {
       render.mockRestore();
       fetchFixture.mockRestore();

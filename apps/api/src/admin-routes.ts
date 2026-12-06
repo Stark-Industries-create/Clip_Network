@@ -11,6 +11,7 @@ import { retentionReport } from './services/retention-metrics.js';
 import { isPaddleConfigured, paddleEnvironment } from './integrations/paddle.js';
 import { isLiveEmailConfigured } from './integrations/email.js';
 import { getS3StorageConfig } from './integrations/storage.js';
+import { configuredDirectProviders, directPublishingConfigured } from './integrations/direct-social.js';
 import { resumePlanHolds } from './engines/distribution/pipeline.js';
 import { JOB_KINDS, JOB_STATES, listJobs, runJobAction, type JobKind, type JobState } from './services/admin-jobs.js';
 import { queueMetrics } from './services/queue-metrics.js';
@@ -256,12 +257,12 @@ export function registerSuperAdminControlCenterRoutes(
               : 'Token-redacted sandbox logging',
           },
           {
-            name: 'Postiz Publishing',
-            mode: process.env['POSTIZ_API_KEY']?.trim() ? 'LIVE_OAUTH' : 'SANDBOX_SIMULATED',
-            live: Boolean(process.env['POSTIZ_API_KEY']?.trim()),
-            detail: process.env['POSTIZ_API_KEY']?.trim()
-              ? 'Live social distribution active'
-              : 'Idempotent sandbox delivery mode',
+            name: 'Social Publishing',
+            mode: directPublishingConfigured() ? 'LIVE_OAUTH' : 'SANDBOX_SIMULATED',
+            live: directPublishingConfigured(),
+            detail: directPublishingConfigured()
+              ? `Direct sign-in configured: ${configuredDirectProviders().join(', ')}`
+              : 'No platform sign-in app configured; posts are simulated',
           },
           {
             name: 'S3 Object Storage',

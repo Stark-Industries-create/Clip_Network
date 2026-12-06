@@ -2,7 +2,7 @@ import { campaignHashtagsForClip } from '../campaign/service.js';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { allowedPlatforms, dailyLimitReached, remainingDailySlots, utcDayStart } from './campaign-limits.js';
 import { EXPLORATION_LEVELS, EXPLORATION_SD, renderCaptionTemplate, thompsonOrder, type ExplorationLevel } from '@clip-network/shared';
-import { dispatchSocialPublish, listPostizPostStates, validatePostForPlatform } from '../../integrations/publishing.js';
+import { dispatchSocialPublish, validatePostForPlatform } from '../../integrations/publishing.js';
 import { createPresignedS3Url, getS3StorageConfig, publicMediaUrl } from '../../integrations/storage.js';
 
 import {
@@ -200,7 +200,7 @@ export async function publishClipPost(prisma: PrismaClient, id: string, workspac
   const mediaUrl = storage && clip.outputMp4Path
     ? publicMediaUrl(createPresignedS3Url({ config: storage, method: 'GET', objectKey: clip.outputMp4Path, expiresSec: 3600 }))
     : null;
-  const requiresMedia = Boolean(credential) || process.env['NODE_ENV'] === 'production' || Boolean(process.env['POSTIZ_API_KEY']?.trim());
+  const requiresMedia = Boolean(credential) || process.env['NODE_ENV'] === 'production';
   if (requiresMedia && !mediaUrl) return { post, dispatched: false };
 
   // A campaign's daily posting limit moves the post to the start of the next (UTC) day.
@@ -391,12 +391,9 @@ export async function reconcileSubmittedPosts(prisma: PrismaClient, workspaceId:
     orderBy: { updatedAt: 'asc' }, take: 25,
   });
   if (!submitted.length) return;
-  const legacy = [];
   for (const post of submitted) {
-    if (!post.directProvider) {
-      legacy.push(post);
-      continue;
-    }
+    // Only posts sent through a direct platform connection can be checked.
+    if (!post.directProvider) continue;
     const current = await prisma.socialAccount.findUnique({ where: { id: post.socialAccountId } });
     const encrypted = current?.encryptedToken;
     const direct = readDirectCredential(encrypted ?? null);
@@ -434,23 +431,6 @@ export async function reconcileSubmittedPosts(prisma: PrismaClient, workspaceId:
       await prisma.publishPost.updateMany({
         where, data: { updatedAt: new Date(), errorMessage: 'Could not check the platform. We\'ll try again automatically.' },
       });
-    }
-  }
-  if (!legacy.length) return;
-  const startDate = new Date(Math.min(...legacy.map((post) => post.createdAt.getTime())) - 60_000);
-  const states = new Map((await listPostizPostStates(startDate)).map((post) => [post.id, post]));
-  for (const post of legacy) {
-    const state = states.get(post.externalPostId!);
-    const where = { id: post.id, workspaceId, status: 'SUBMITTED' };
-    if (state?.state === 'PUBLISHED' && state.releaseURL?.startsWith('https://')) {
-      const publishedAt = new Date(state.publishDate ?? '');
-      await prisma.publishPost.updateMany({
-        where, data: { status: 'PUBLISHED_LIVE', publishedAt: Number.isNaN(publishedAt.getTime()) ? new Date() : publishedAt },
-      });
-    } else if (state?.state === 'ERROR') {
-      await prisma.publishPost.updateMany({ where, data: { status: 'FAILED', errorMessage: 'The platform could not publish this clip.' } });
-    } else {
-      await prisma.publishPost.updateMany({ where, data: { updatedAt: new Date() } });
     }
   }
 }

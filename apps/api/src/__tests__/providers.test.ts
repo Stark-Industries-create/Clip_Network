@@ -156,7 +156,7 @@ describe('Exact edges and caption waiting', () => {
       PUBLIC_APP_URL: 'https://app.example.test', S3_ENDPOINT: 'https://media.example.test', S3_BUCKET: 'clips',
       S3_ACCESS_KEY_ID: 'fixture', S3_SECRET_ACCESS_KEY: 'fixture', RESEND_API_KEY: 'fixture', EMAIL_FROM: 'test@example.test',
       PADDLE_API_KEY: 'pdl_live_apikey_fixture0123456789', PADDLE_WEBHOOK_SECRET: 'pdl_ntfset_fixture', PADDLE_PRICE_STARTER: 'pri_starter',
-      PADDLE_PRICE_PRO: 'pri_pro', PADDLE_PRICE_ENTERPRISE: 'pri_enterprise', POSTIZ_API_KEY: 'fixture',
+      PADDLE_PRICE_PRO: 'pri_pro', PADDLE_PRICE_ENTERPRISE: 'pri_enterprise',
     };
     expect(() => assertProductionConfig('worker', { ...base, TRANSCRIPTION_API_URL: 'https://api.groq.com/openai/v1' })).toThrow(/TRANSCRIPTION_API_KEY/);
     expect(() => assertProductionConfig('worker', { ...base, HIGHLIGHT_LLM_API_KEY: 'k', HIGHLIGHT_LLM_MODEL: 'm' })).toThrow(/HIGHLIGHT_LLM_URL/);
