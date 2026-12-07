@@ -9,6 +9,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon, ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
 import { friendlyError } from '@/lib/humanize';
+import { isPlannedWait } from '@/components/PipelineStatus';
 import { usePolling } from '@/lib/use-polling';
 import { cn } from '@/lib/utils';
 import { apiRequest, describeChannelScan, type ChannelScanResult, type Creator } from '@/lib/saas-types';
@@ -47,6 +48,10 @@ function videoState(video: DetectedVideo): { label: string; tone: Tone } {
     if (video.planHold) return { label: 'Held by plan', tone: 'held' };
     // A first pass already found moments that can be clipped while the rest of the video is checked.
     if (video.momentsCount) return { label: `${video.momentsCount} ${video.momentsCount === 1 ? 'moment' : 'moments'} · more coming`, tone: 'ready' };
+    // Waiting on YouTube (captions not out yet, or the broadcast still processing): not a moment search yet.
+    if (isPlannedWait({ stage: 'RETRYING', detail: video.automationError })) {
+      return { label: /caption/i.test(video.automationError ?? '') ? 'Waiting for captions' : 'Waiting on YouTube', tone: 'working' };
+    }
     const progress = video.analysisProgress ?? 0;
     return video.analysisStartedAt
       ? { label: progress > 0.01 ? `Finding moments ${Math.round(progress * 100)}%` : 'Finding moments', tone: 'working' }

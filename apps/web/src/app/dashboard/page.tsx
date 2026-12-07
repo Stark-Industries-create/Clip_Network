@@ -13,7 +13,8 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { usePolling } from '@/lib/use-polling';
 import { apiRequest, describeChannelScan, type ChannelScanResult, type ClipJob, type PublishPost } from '@/lib/saas-types';
 import { humanize, friendlyError } from '@/lib/humanize';
-import { PipelineList } from '@/components/PipelineStatus';
+import { PipelineList, isPlannedWait } from '@/components/PipelineStatus';
+import { cn } from '@/lib/utils';
 import { TopClipCard } from '@/components/TopClipCard';
 import { Skeleton, SkeletonRegion, SkeletonTiles } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -36,6 +37,7 @@ interface DetectedVideo {
     publishPosts?: { id: string; platform: string; status: string; errorMessage?: string | null }[];
   }[];
   automationError?: string | null;
+  planHold?: string | null;
   clipJobId?: string | null;
   detectedAt: string;
   creator?: { id: string; displayName: string; handle: string; platform: string; sourceAccessError?: string | null };
@@ -55,6 +57,21 @@ interface AnalyticsOverview {
   };
   timeSeries: Array<{ label: string; views: number; likes: number }>;
   insights: Array<{ title: string; detail: string; category: string }>;
+}
+
+/**
+ * The line under a recent recording and the one action that fits it. A recording held by the plan points to an upgrade;
+ * one not clipped on purpose (short-form, skipped) offers "Find clips"; one still waiting on YouTube offers nothing,
+ * since it continues on its own; only a real failure offers a retry.
+ */
+function recordingNote(video: DetectedVideo): { text: string; tone: 'muted' | 'warning' | 'error'; action: 'upgrade' | 'find' | 'retry' | null } | null {
+  if (video.planHold && !video.planHold.startsWith('MORE_')) {
+    return { text: friendlyError(video.automationError, 'Over this plan’s limit.'), tone: 'warning', action: 'upgrade' };
+  }
+  if (!video.automationError) return null;
+  if (video.detectionStatus === 'SKIPPED') return { text: video.automationError, tone: 'muted', action: 'find' };
+  if (isPlannedWait({ stage: 'RETRYING', detail: video.automationError })) return { text: video.automationError, tone: 'muted', action: null };
+  return { text: friendlyError(video.automationError, 'Could not clip this recording.'), tone: 'error', action: 'retry' };
 }
 
 /** Where a recording is, in the words the Livestreams page uses. */
@@ -256,22 +273,33 @@ export default function DashboardPage() {
                 action={{ label: 'Add a creator', href: '/creators', icon: Plus }} />
             ) : (
               <div className="divide-y divide-border">
-                {videos.slice(0, 6).map((v) => (
+                {videos.slice(0, 6).map((v) => {
+                  const note = recordingNote(v);
+                  return (
                   <div key={v.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-xs">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1 basis-64">
                       <div className="font-medium truncate">{v.title}</div>
                       <div className="text-[11px] text-muted-foreground">
                         {v.creator?.displayName} · {humanize(v.creator?.platform)} · found {new Date(v.detectedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                       </div>
+                      {note && (
+                        <p role="status" className={cn('mt-1 text-[11px]', note.tone === 'error' ? 'text-destructive' : note.tone === 'warning' ? 'text-warning' : 'text-muted-foreground')}>
+                          {note.text}
+                        </p>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge variant={v.detectionStatus === 'CLIPPED' ? 'success' : 'outline'}>
-                        {RECORDING_STATE[v.detectionStatus] ?? humanize(v.detectionStatus)}
+                        {note?.action === 'upgrade' ? 'Over plan limit' : RECORDING_STATE[v.detectionStatus] ?? humanize(v.detectionStatus)}
                       </Badge>
-                      {v.automationError && (<>
-                        <span role="status">{friendlyError(v.automationError, 'Could not clip this recording.')}</span>
-                        <Button size="sm" variant="outline" onClick={() => void retryRecording(v.id)}>Retry recording</Button>
-                      </>)}
+                      {note?.action === 'upgrade' && (
+                        <Button size="sm" variant="outline" asChild><Link href="/settings/billing">Upgrade</Link></Button>
+                      )}
+                      {(note?.action === 'find' || note?.action === 'retry') && (
+                        <Button size="sm" variant="outline" onClick={() => void retryRecording(v.id)}>
+                          {note.action === 'find' ? 'Find clips' : 'Try again'}
+                        </Button>
+                      )}
                       {v.creator?.sourceAccessError && (<>
                         <span role="status" className="text-destructive">{v.creator.sourceAccessError}</span>
                         <Button size="sm" variant="outline" onClick={() => void retryChannel(v.creator!.id)}>Retry channel</Button>
@@ -289,7 +317,8 @@ export default function DashboardPage() {
                       )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

@@ -334,6 +334,26 @@ export function chooseCaptionFile(files: readonly string[]) {
   return json3.length === 1 ? json3[0] : null;
 }
 
+/**
+ * yt-dlp arguments that write the recording's caption tracks as captions.<lang>.json3. Each track is its own request,
+ * and YouTube often refuses a machine-translated one (HTTP 429) while serving the original transcript ("-orig"):
+ * --ignore-errors keeps one refused track from stopping the rest. Warnings stay on, so a refusal can be told apart
+ * from a recording that has no captions yet.
+ */
+export function captionDownloadArgs(baseArgs: readonly string[], languages: string, videoUrl: string) {
+  return [...baseArgs.filter(arg => arg !== '--no-warnings'), '--ignore-errors', '--skip-download', '--write-subs', '--write-auto-subs',
+    '--sub-format', 'json3', '--sub-langs', languages, '-o', 'captions.%(ext)s', videoUrl];
+}
+
+/** yt-dlp's output when YouTube refused a caption download for making too many requests. */
+export function isCaptionRateLimited(stderr: string) {
+  return /subtitles[^\n]*HTTP Error 429|HTTP Error 429[^\n]*subtitles/i.test(stderr);
+}
+
+export const CAPTIONS_PENDING_REASON = 'Waiting for YouTube captions (up to 45 minutes after the recording appears).';
+export const CAPTIONS_RATE_LIMITED_REASON =
+  'YouTube is limiting caption downloads right now. Trying again shortly; after 45 minutes the recording is transcribed instead.';
+
 function ytDlpArgs(platform: string) {
   return ['-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--retries', '2',
     '--no-warnings', '--output-na-placeholder', 'null', ...(platform === 'YOUTUBE' ? ['--js-runtimes', 'node', ...youTubeAccessArgs()] : [])];
@@ -674,11 +694,13 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     try {
       // 1. Platform captions (YouTube). Free, and seconds instead of CPU-hours.
       let words: TimedWord[] = [];
+      let captionsRateLimited = false;
       if (request.platform === 'YOUTUBE' && !request.skipCaptions) {
-        await run(python, [...args, '--skip-download', '--write-subs', '--write-auto-subs', '--sub-format', 'json3',
-          '--sub-langs', captionLanguages(request.spokenLanguage, originalLanguage), '-o', 'captions.%(ext)s', request.videoUrl],
-        { cwd: directory, timeout: 120_000, maxBuffer: 1024 * 1024, signal }).catch(() => undefined);
+        const captionLog = await run(python, captionDownloadArgs(args, captionLanguages(request.spokenLanguage, originalLanguage), request.videoUrl),
+          { cwd: directory, timeout: 120_000, maxBuffer: 1024 * 1024, signal })
+          .then(result => String(result.stderr), (error: { stderr?: unknown }) => String(error?.stderr ?? ''));
         const chosen = chooseCaptionFile(await readdir(directory));
+        if (!chosen && isCaptionRateLimited(captionLog)) captionsRateLimited = true;
         if (chosen) {
           words = parseJson3Words(JSON.parse(await readFile(join(directory, chosen), 'utf8')))
             .filter((word) => word.startSec >= offsetSec && word.endSec <= offsetSec + durationSec)
@@ -697,7 +719,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         const since = wait?.since ?? Date.now();
         if (!wait) await put('caption-wait.json', JSON.stringify({ since }));
         if (shouldWaitForCaptions(request.platform, captioned, captionWaitStart(since, request.publishedAtMs), Date.now())) {
-          return { status: 'NOT_READY', reason: 'Waiting for YouTube captions (up to 45 minutes after the recording appears).' };
+          return { status: 'NOT_READY', reason: captionsRateLimited ? CAPTIONS_RATE_LIMITED_REASON : CAPTIONS_PENDING_REASON };
         }
       }
       timer.step('captions');

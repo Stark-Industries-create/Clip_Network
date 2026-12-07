@@ -68,13 +68,30 @@ function minutesSince(iso: string) {
   return minutes < 1 ? 'just started' : minutes === 1 ? '1 min' : minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
 }
 
+/**
+ * Reasons a recording waits on purpose, not after a failure: YouTube's captions are not out yet (or YouTube is
+ * limiting caption downloads), or the platform is still processing the broadcast. Shown calmly, with the next check.
+ */
+const PLANNED_WAIT = /^(Waiting for YouTube captions|YouTube is limiting caption downloads|The broadcast is still live or processing|The recording is not available yet)/;
+export function isPlannedWait(item: Pick<PipelineItem, 'stage' | 'detail'>) {
+  return item.stage === 'RETRYING' && PLANNED_WAIT.test(item.detail ?? '');
+}
+
+function nextCheck(iso: string | null) {
+  if (!iso) return '';
+  const minutes = Math.round((new Date(iso).getTime() - Date.now()) / 60_000);
+  return minutes <= 0 ? ' Checking again now.' : ` Next check in ${minutes === 1 ? '1 min' : `${minutes} min`}.`;
+}
+
 /** Plain-language description of where a recording is. */
 export function describeStage(item: PipelineItem, workerOnline: boolean) {
   switch (item.stage) {
     case 'WAITING_FOR_STREAM': return 'Live now. Clipping starts when the stream ends.';
     case 'QUEUED': return workerOnline ? 'Starting shortly.' : 'Clipping is briefly paused. It resumes on its own.';
     case 'FINDING_MOMENTS': return `Finding the best moments (${minutesSince(item.since)})`;
-    case 'RETRYING': return friendlyError(item.detail, 'Hit a problem. Trying again automatically.');
+    case 'RETRYING': return isPlannedWait(item)
+      ? `${item.detail}${nextCheck(item.nextAttemptAt)}`
+      : friendlyError(item.detail, 'Hit a problem. Trying again automatically.');
     case 'RENDERING': {
       // The first clips can be reviewed while the rest are made: say so instead of a bare count.
       const ready = item.clipsReady ?? 0;
@@ -150,7 +167,7 @@ function ItemRow({ item, workerOnline, reviewLink }: { item: PipelineItem; worke
           <ProfilePhoto src={item.creator.avatarUrl} name={item.creator.displayName} size={14} />
           <span className="truncate">{item.creator.displayName}</span>
         </div>
-        <p className={cn('mt-1 text-[11px]', item.stage === 'HELD_BY_PLAN' ? 'text-warning' : item.stage === 'RETRYING' ? 'text-destructive' : 'text-muted-foreground')}>
+        <p className={cn('mt-1 text-[11px]', item.stage === 'HELD_BY_PLAN' ? 'text-warning' : item.stage === 'RETRYING' && !isPlannedWait(item) ? 'text-destructive' : 'text-muted-foreground')}>
           {describeStage(item, workerOnline)}
           {item.stage === 'HELD_BY_PLAN' && <> <Link href="/settings/billing" className="underline">Upgrade</Link></>}
         </p>

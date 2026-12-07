@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { captionLanguages, chooseCaptionFile, parseJson3Words, punctuateByPauses } from '../engines/editing/recording-analysis.js';
+import { captionDownloadArgs, captionLanguages, chooseCaptionFile, isCaptionRateLimited, parseJson3Words, punctuateByPauses } from '../engines/editing/recording-analysis.js';
 import { channelSlug, parseListingLine, recordingUrls } from '../engines/editing/recording-sources.js';
 
 describe('Twitch and Kick recording discovery', () => {
@@ -73,6 +73,17 @@ describe('Caption-first analysis', () => {
     expect(chooseCaptionFile(['captions.en-orig.json3', 'audio.wav'])).toBe('captions.en-orig.json3');
     expect(chooseCaptionFile(['captions.en-orig.json3', 'captions.en.json3'])).toBe('captions.en.json3');
     expect(chooseCaptionFile([])).toBeNull();
+  });
+
+  it('keeps downloading the other caption tracks when YouTube refuses one, and shows the refusal', () => {
+    const args = captionDownloadArgs(['-m', 'yt_dlp', '--no-warnings', '--proxy', 'http://warp:1080'], 'en,en-orig', 'https://www.youtube.com/watch?v=abc');
+    expect(args).toContain('--ignore-errors');
+    expect(args).not.toContain('--no-warnings');
+    expect(args).toEqual(expect.arrayContaining(['--proxy', 'http://warp:1080', '--sub-langs', 'en,en-orig']));
+    expect(args.at(-1)).toBe('https://www.youtube.com/watch?v=abc');
+    expect(isCaptionRateLimited("WARNING: Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests")).toBe(true);
+    expect(isCaptionRateLimited('ERROR: [youtube] abc: Video unavailable')).toBe(false);
+    expect(isCaptionRateLimited('')).toBe(false);
   });
 });
 
