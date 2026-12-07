@@ -12,6 +12,7 @@ import { humanize } from '@/lib/humanize';
 import { PLAIN_STYLE_ID, summarizeStyle, type EditingStyle, type EditingStyleList } from '@/lib/editing-style';
 import { Select } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
+import { workspaceHeader } from '@/lib/active-workspace';
 
 const LAYOUTS = ['SPLIT_FACECAM_BOTTOM', 'CENTER_CROP_9_16', 'PIP_FACECAM', 'TWO_SPEAKER_SPLIT'] as const;
 const CAPTION_STYLES = ['HIGH_ENERGY', 'BOLD_CREATOR', 'CLEAN_MINIMAL', 'PODCAST_PREMIUM'] as const;
@@ -186,7 +187,7 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
     if (!token) return;
     setCaptionsError(false);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/clips/${clip.id}/captions.vtt`, { credentials: 'include' });
+      const res = await fetch(`${API_BASE}/api/v1/clips/${clip.id}/captions.vtt`, { credentials: 'include', headers: workspaceHeader() });
       if (!res.ok) throw new Error('captions');
       const parsed = parseVtt(await res.text());
       setCues(parsed.length ? parsed : [{ startSec: 0, endSec: Math.min(3, length), text: '' }]);

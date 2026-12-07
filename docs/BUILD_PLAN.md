@@ -505,6 +505,14 @@ Goal: reviewers can fix a clip instead of rejecting it, and every decision is re
       permission matrix in `apps/api/src/permissions.ts` (`clip.review`: owner, admin, member, operator;
       `clip.edit`: owner, admin, member, editor); `requirePermission` in `auth.ts`; `/auth/me` returns
       `permissions`; team page invite and role options. Scheduling for operators comes with M3.
+- [x] `CLIENT` role for an agency's customers, weighted below VIEWER so every workspace route refuses it.
+      `ClientCampaignAccess (memberId, campaignId)` lists the campaigns a client may see; a clip belongs to a
+      campaign through its `ComplianceResult`. Client routes in `engines/editing/routes.ts`:
+      `GET /client/review`, `GET /client/clips/:id/media-url`, `POST /client/clips/:id/decision`. Invites carry
+      `campaignIds` (`WorkspaceInvite.campaignIdsJson`), and `PUT /workspace/members/:id/campaigns` changes
+      them. Account routes take `minRole 'CLIENT'`. The web app keeps the active workspace in
+      `lib/active-workspace.ts` and sends `X-Workspace-Id`. Accepting an invite opens the workspace joined, and
+      clients land on `/client`. Tests: `client-isolation.test.ts` (two clients, one agency).
 - [x] Editor API (`engines/editing/routes.ts`, service `engines/editing/clip-versions.ts`):
       `POST /clips/:id/versions` `{ baseVersion, edits: { trim, layout, captionStyle, captions, title }, notes }`
       → 202 and a queued version (409 when `baseVersion` is stale or another version is still being made);

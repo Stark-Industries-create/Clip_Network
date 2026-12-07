@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 import { API_BASE } from '@/lib/saas-types';
+import { workspaceHeader } from '@/lib/active-workspace';
 
 /** Levels per channel in the server's colour table (4096 x 64: blue slices of red across, green down). */
 const LUT_SIZE = 64;
@@ -66,7 +67,7 @@ export function GradedVideo({ video, clipId, token, color, onUnavailable }: {
         const gl = element.getContext('webgl', { premultipliedAlpha: false, preserveDrawingBuffer: false });
         if (!gl) throw new Error('WebGL unavailable');
         const res = await fetch(`${API_BASE}/api/v1/clips/${clipId}/editor/colour.png`, {
-          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...workspaceHeader() },
           body: JSON.stringify(colorJson ? { color: JSON.parse(colorJson) as unknown } : {}),
         });
         // No per-pixel colour in this look (only a vignette, say): nothing to draw, which is not a failure.

@@ -17,7 +17,10 @@ import { readCookie, SESSION_COOKIE } from './session-cookie.js';
 
 // Operators and editors see everything a viewer sees and nothing that needs MEMBER; what they may do
 // beyond that is listed per permission in permissions.ts.
+// A CLIENT ranks below VIEWER, so every workspace route (VIEWER and up) refuses it; it reaches only its own
+// account routes (minRole 'CLIENT') and the campaign-scoped review routes in engines/editing/client-routes.ts.
 const ROLE_WEIGHT: Record<WorkspaceRole, number> = {
+  CLIENT: 0.5,
   VIEWER: 1,
   EDITOR: 1.4,
   OPERATOR: 1.6,

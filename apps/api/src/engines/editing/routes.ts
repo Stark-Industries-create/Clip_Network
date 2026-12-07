@@ -3,6 +3,7 @@ import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   BulkClipActionRequestSchema,
   ClipDecisionRequestSchema,
+  ClientDecisionRequestSchema,
   CreateClipVersionRequestSchema,
   RegenerateClipRequestSchema,
   CreateCreatorRequestSchema,
@@ -857,6 +858,137 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const result = await decideClip(ctx, clipId, parsed.data.decision, parsed.data.notes, scheduledFor);
     if (!result.ok) return reply.status(result.status).send({ success: false, error: result.error });
     return { success: true, data: { clip: result.clip, publishedPosts: result.publishedPosts, tiktokInboxPosts: result.tiktokInboxPosts } };
+  });
+
+  // ============================================================================
+  // Client review: an agency's CLIENT sees and decides the clips of its assigned campaigns, and nothing else.
+  // A clip belongs to a campaign once it has a verdict for it (ComplianceResult). The client's workspace
+  // routes are all refused by the role ladder (CLIENT ranks below VIEWER), so these three are its only view.
+  // ============================================================================
+
+  /** The signed-in client and its campaigns in this workspace; null when a refusal was already sent. */
+  async function clientScope(request: FastifyRequest, reply: FastifyReply): Promise<{ ctx: AuthContext; campaignIds: string[] } | null> {
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
+    if (!ctx) return null;
+    if (ctx.workspaceRole !== 'CLIENT') {
+      reply.status(403).send({ success: false, errorCode: 'NOT_A_CLIENT', error: 'This page is for clients. Your team reviews clips in Review.' });
+      return null;
+    }
+    const access = await prisma.clientCampaignAccess.findMany({
+      where: { member: { workspaceId: ctx.workspaceId, userId: ctx.userId }, campaign: { workspaceId: ctx.workspaceId } },
+      select: { campaignId: true },
+    });
+    return { ctx, campaignIds: access.map((a) => a.campaignId) };
+  }
+
+  /** Clips a client may see: finished, not archived, with a verdict for one of its campaigns. */
+  function clientClipWhere(ctx: AuthContext, campaignIds: string[], clipId?: string): Prisma.ClipJobWhereInput {
+    return {
+      ...(clipId ? { id: clipId } : {}),
+      workspaceId: ctx.workspaceId,
+      archivedAt: null,
+      executionStatus: 'COMPLETED',
+      complianceResults: { some: { campaignId: { in: campaignIds } } },
+    };
+  }
+
+  const CLIENT_NOT_FOUND = 'That clip is not in your campaigns.';
+
+  /**
+   * Whether a client may decide a clip on its own: every campaign the clip is in is one of the client's, apart
+   * from the creator's own rules (a creator's default campaign), which every clip of that creator is checked
+   * against and which belong to the agency, not to another client.
+   */
+  function decidesAlone(results: { campaignId: string; campaign: { defaultForCreatorId: string | null } }[], campaignIds: string[]) {
+    return results.every((r) => campaignIds.includes(r.campaignId) || r.campaign.defaultForCreatorId !== null);
+  }
+
+  app.get('/api/v1/client/review', async (request, reply) => {
+    const scope = await clientScope(request, reply);
+    if (!scope) return;
+    const { ctx, campaignIds } = scope;
+    const [workspace, campaigns, clips] = await Promise.all([
+      prisma.workspace.findUnique({ where: { id: ctx.workspaceId }, select: { name: true } }),
+      prisma.campaign.findMany({
+        where: { workspaceId: ctx.workspaceId, id: { in: campaignIds } },
+        select: { id: true, name: true, brand: true, status: true },
+        orderBy: { name: 'asc' },
+      }),
+      campaignIds.length
+        ? prisma.clipJob.findMany({
+          where: clientClipWhere(ctx, campaignIds),
+          orderBy: { createdAt: 'desc' },
+          take: 200,
+          select: {
+            id: true, title: true, durationSec: true, approvalStatus: true, createdAt: true, approvedAt: true, thumbnailKey: true,
+            complianceResults: { select: { campaignId: true, status: true, score: true, campaign: { select: { defaultForCreatorId: true } } } },
+          },
+        })
+        : Promise.resolve([]),
+    ]);
+    return {
+      success: true,
+      data: {
+        workspace: { name: workspace?.name ?? '' },
+        campaigns,
+        // Only what the client needs to decide: no source links, creators, accounts or posts.
+        clips: clips.map((c) => ({
+          id: c.id,
+          title: c.title,
+          durationSec: c.durationSec,
+          approvalStatus: c.approvalStatus,
+          createdAt: c.createdAt,
+          approvedAt: c.approvedAt,
+          thumbnailUrl: signedThumbnail(c.thumbnailKey),
+          // Only the client's own campaigns' verdicts; another client's campaign is not even named.
+          campaigns: c.complianceResults
+            .filter((r) => campaignIds.includes(r.campaignId))
+            .map((r) => ({ id: r.campaignId, status: r.status, score: r.score })),
+          // A clip that is also in a campaign the client does not have is the agency's to decide.
+          canDecide: decidesAlone(c.complianceResults, campaignIds),
+        })),
+      },
+    };
+  });
+
+  app.get('/api/v1/client/clips/:clipId/media-url', async (request, reply) => {
+    const scope = await clientScope(request, reply);
+    if (!scope) return;
+    const { clipId } = request.params as { clipId: string };
+    const clip = scope.campaignIds.length
+      ? await prisma.clipJob.findFirst({ where: clientClipWhere(scope.ctx, scope.campaignIds, clipId), select: { outputMp4Path: true } })
+      : null;
+    if (!clip) return reply.status(404).send({ success: false, error: CLIENT_NOT_FOUND });
+    const s3 = getS3StorageConfig(true);
+    if (!s3 || !clip.outputMp4Path) return { success: true, data: { signedUrl: null } };
+    const signedUrl = createPresignedS3Url({ config: s3, method: 'GET', objectKey: clip.outputMp4Path, expiresSec: 900 });
+    return { success: true, data: { signedUrl, expiresSec: 900 } };
+  });
+
+  app.post('/api/v1/client/clips/:clipId/decision', async (request, reply) => {
+    const scope = await clientScope(request, reply);
+    if (!scope) return;
+    const { clipId } = request.params as { clipId: string };
+    const parsed = ClientDecisionRequestSchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.flatten() });
+    const inScope = scope.campaignIds.length
+      ? await prisma.clipJob.findFirst({
+        where: clientClipWhere(scope.ctx, scope.campaignIds, clipId),
+        select: { complianceResults: { select: { campaignId: true, campaign: { select: { defaultForCreatorId: true } } } } },
+      })
+      : null;
+    if (!inScope) return reply.status(404).send({ success: false, error: CLIENT_NOT_FOUND });
+    // Approving or rejecting changes the clip's posts for every campaign it is in, so a clip shared with a
+    // campaign this client does not have is left to the agency.
+    if (!decidesAlone(inScope.complianceResults, scope.campaignIds)) {
+      return reply.status(409).send({
+        success: false, errorCode: 'CLIP_SHARED_WITH_OTHER_CAMPAIGNS',
+        error: 'This clip is also part of another campaign, so the agency decides it.',
+      });
+    }
+    const result = await decideClip(scope.ctx, clipId, parsed.data.decision, parsed.data.notes);
+    if (!result.ok) return reply.status(result.status).send({ success: false, error: result.error });
+    return { success: true, data: { id: result.clip.id, approvalStatus: result.clip.approvalStatus } };
   });
 
   app.post('/api/v1/clips/bulk', async (request, reply) => {

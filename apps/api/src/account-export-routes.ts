@@ -148,7 +148,7 @@ export function registerAccountExportRoutes(app: FastifyInstance, prisma: Prisma
   // Big queries: a few per hour per person is plenty.
   const limiter = new SharedRateLimiter(prisma, 'account-export', 5, 60 * 60_000);
   app.get('/api/v1/account/export', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     // A developer key belongs to one workspace's integrations, not to the person: sign in to export.
     if (ctx.authMethod !== 'SESSION') {

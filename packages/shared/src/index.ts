@@ -186,7 +186,8 @@ export type ClipDecisionRequest = z.infer<typeof ClipDecisionRequestSchema>;
 export const PlanTierSchema = z.enum(['FREE', 'STARTER', 'PRO', 'ENTERPRISE']);
 export type PlanTier = z.infer<typeof PlanTierSchema>;
 
-export const WorkspaceRoleSchema = z.enum(['OWNER', 'ADMIN', 'MEMBER', 'OPERATOR', 'EDITOR', 'VIEWER']);
+// CLIENT is an agency's customer: it sees and approves only the clips of the campaigns assigned to it.
+export const WorkspaceRoleSchema = z.enum(['OWNER', 'ADMIN', 'MEMBER', 'OPERATOR', 'EDITOR', 'VIEWER', 'CLIENT']);
 export type WorkspaceRole = z.infer<typeof WorkspaceRoleSchema>;
 
 export const SystemRoleSchema = z.enum(['USER', 'SUPER_ADMIN']);
@@ -426,7 +427,9 @@ export const AdminUpdateTicketSchema = z.object({
 
 export const InviteMemberRequestSchema = z.object({
   email: z.string().trim().email().max(180),
-  role: z.enum(['ADMIN', 'MEMBER', 'OPERATOR', 'EDITOR', 'VIEWER']).default('MEMBER'),
+  role: z.enum(['ADMIN', 'MEMBER', 'OPERATOR', 'EDITOR', 'VIEWER', 'CLIENT']).default('MEMBER'),
+  /** For a CLIENT invite: the campaigns whose clips the client may see and approve. */
+  campaignIds: z.array(z.string().min(1).max(64)).max(50).optional(),
 });
 
 export const AcceptInviteRequestSchema = z.object({
@@ -434,7 +437,16 @@ export const AcceptInviteRequestSchema = z.object({
 });
 
 export const UpdateMemberRoleRequestSchema = z.object({
-  role: z.enum(['ADMIN', 'MEMBER', 'OPERATOR', 'EDITOR', 'VIEWER']),
+  role: z.enum(['ADMIN', 'MEMBER', 'OPERATOR', 'EDITOR', 'VIEWER', 'CLIENT']),
+});
+
+export const SetClientCampaignsRequestSchema = z.object({
+  campaignIds: z.array(z.string().min(1).max(64)).max(50),
+});
+
+export const ClientDecisionRequestSchema = z.object({
+  decision: z.enum(['APPROVED', 'REJECTED', 'CHANGES_REQUESTED']),
+  notes: z.string().trim().max(500).optional(),
 });
 
 export const NotificationPreferencesSchema = z.object({

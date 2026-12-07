@@ -34,7 +34,7 @@ export function AppShell({
 }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { booting, user, workspace } = useAuth();
+  const { booting, user, workspace, workspaceRole, workspaces, switchWorkspace } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   // The big poster title sits at the top of the page; once it has scrolled under the header, a small copy shows there.
@@ -67,6 +67,11 @@ export function AppShell({
       router.replace('/login');
       return;
     }
+    // A client of an agency has one page: the clips of its campaigns. Every other page's data is refused to it.
+    if (workspaceRole === 'CLIENT') {
+      router.replace('/client');
+      return;
+    }
     // A plan picked before sign-up checks out first; everything else waits for the first run.
     if (!user.onboardingCompleted && pathname !== '/onboarding' && pathname !== '/settings/billing') {
       router.replace('/onboarding');
@@ -75,9 +80,9 @@ export function AppShell({
     if (requireSuperAdmin && user.systemRole !== 'SUPER_ADMIN') {
       router.replace('/dashboard');
     }
-  }, [booting, user, workspace, pathname, requireSuperAdmin, router]);
+  }, [booting, user, workspace, workspaceRole, pathname, requireSuperAdmin, router]);
 
-  if (booting || !user || !workspace) {
+  if (booting || !user || !workspace || workspaceRole === 'CLIENT') {
     return (
       <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
         <span className="text-xs text-muted-foreground">Loading workspace...</span>
@@ -149,6 +154,16 @@ export function AppShell({
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              {workspaces.length > 1 && (
+                <select
+                  aria-label="Workspace"
+                  className="hidden h-8 max-w-40 truncate rounded-md border border-input bg-background px-2 text-[11px] md:block"
+                  value={workspace.id}
+                  onChange={(e) => switchWorkspace(e.target.value)}
+                >
+                  {workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                </select>
+              )}
               <HeaderQuota />
               <PipelineIndicator />
               <NotificationBell />

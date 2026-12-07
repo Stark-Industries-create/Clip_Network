@@ -28,6 +28,7 @@ import { humanize, friendlyError } from '@/lib/humanize';
 import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonRegion, SkeletonTiles } from '@/components/ui/skeleton';
 import { CHART_AXIS_TICK, CHART_BAR_CURSOR, CHART_GRID, CHART_LINE_CURSOR, CHART_TOOLTIP, compactNumber, seriesColor } from '@/lib/chart-colors';
+import { workspaceHeader } from '@/lib/active-workspace';
 
 function describeScope(scope: string): string {
   if (scope === 'LIVE_PLATFORM_METRICS') return 'Live platform data';
@@ -175,7 +176,7 @@ export default function AnalyticsPage() {
     if (!token || downloading) return;
     setDownloading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/analytics/export${queryString(applied)}`, { credentials: 'include' });
+      const res = await fetch(`${API_BASE}/api/v1/analytics/export${queryString(applied)}`, { credentials: 'include', headers: workspaceHeader() });
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: unknown };
         throw new Error(typeof json.error === 'string' ? json.error : 'Could not download the numbers. Try again.');

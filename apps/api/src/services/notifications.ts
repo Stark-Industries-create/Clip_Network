@@ -276,7 +276,10 @@ export async function recordEvents(prisma: PrismaClient, events: readonly Notifi
   for (const event of events) {
     for (const member of members) {
       if (member.workspaceId !== event.workspaceId) continue;
-      const reached = event.userIds ? event.userIds.includes(member.userId) : event.everyone || audience(event.kind, member.role as WorkspaceRole);
+      // "Everyone" means the agency's team: a client sees only its campaigns' clips, not workspace notices.
+      const reached = event.userIds
+        ? event.userIds.includes(member.userId)
+        : (event.everyone && member.role !== 'CLIENT') || audience(event.kind, member.role as WorkspaceRole);
       if (!reached) continue;
       if (existing.has(`${member.userId}|${event.dedupeKey}`)) continue;
       try {

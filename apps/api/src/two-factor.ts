@@ -119,7 +119,7 @@ export function registerTwoFactorRoutes(app: FastifyInstance, prisma: PrismaClie
   });
 
   app.get('/api/v1/auth/2fa/status', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     const user = await prisma.user.findUnique({ where: { id: ctx.userId } });
     if (!user) return reply.status(404).send({ success: false, error: 'This account no longer exists.' });
@@ -136,7 +136,7 @@ export function registerTwoFactorRoutes(app: FastifyInstance, prisma: PrismaClie
   });
 
   app.post('/api/v1/auth/2fa/setup', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     if (ctx.authMethod !== 'SESSION') {
       return reply.status(403).send({ success: false, errorCode: 'SESSION_REQUIRED', error: 'Sign in to change two-step sign-in.' });
@@ -156,7 +156,7 @@ export function registerTwoFactorRoutes(app: FastifyInstance, prisma: PrismaClie
   });
 
   app.post('/api/v1/auth/2fa/confirm', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     if (ctx.authMethod !== 'SESSION') {
       return reply.status(403).send({ success: false, errorCode: 'SESSION_REQUIRED', error: 'Sign in to change two-step sign-in.' });
@@ -190,7 +190,7 @@ export function registerTwoFactorRoutes(app: FastifyInstance, prisma: PrismaClie
   });
 
   app.post('/api/v1/auth/2fa/disable', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     if (ctx.authMethod !== 'SESSION') {
       return reply.status(403).send({ success: false, errorCode: 'SESSION_REQUIRED', error: 'Sign in to change two-step sign-in.' });

@@ -40,7 +40,7 @@ export function registerDeletionRoutes(app: FastifyInstance, prisma: PrismaClien
 
   /** What deleting the account would take with it, before the person confirms. */
   app.get('/api/v1/account/deletion', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     const memberships = await prisma.workspaceMember.findMany({
       where: { userId: ctx.userId },
@@ -59,7 +59,7 @@ export function registerDeletionRoutes(app: FastifyInstance, prisma: PrismaClien
   });
 
   app.post('/api/v1/account/deletion', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     // A developer key cannot delete the person behind it.
     if (ctx.authMethod !== 'SESSION') return reply.status(403).send({ success: false, error: 'Sign in to delete your account.' });

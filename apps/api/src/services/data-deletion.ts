@@ -132,7 +132,10 @@ export async function purgeAccount(prisma: PrismaClient, userId: string, logAudi
   if (!user?.deletionScheduledAt) return false;
   const owned = await prisma.workspaceMember.findMany({ where: { userId, role: 'OWNER' }, select: { workspaceId: true } });
   for (const { workspaceId } of owned) {
-    const others = await prisma.workspaceMember.findMany({ where: { workspaceId, userId: { not: userId } }, orderBy: { createdAt: 'asc' } });
+    // A client is an agency's customer, never its owner: it is not a candidate.
+    const others = await prisma.workspaceMember.findMany({
+      where: { workspaceId, userId: { not: userId }, role: { not: 'CLIENT' } }, orderBy: { createdAt: 'asc' },
+    });
     if (!others.length || others.some((member) => member.role === 'OWNER')) continue;
     // Someone joined during the grace period: they become the owner rather than being locked out.
     const heir = others.find((member) => member.role === 'ADMIN') ?? others[0]!;

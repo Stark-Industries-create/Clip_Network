@@ -11,6 +11,7 @@ import { API_BASE, apiRequest } from '@/lib/saas-types';
 import { humanize, friendlyError } from '@/lib/humanize';
 import { errorText, formatDate, type CampaignDetail, type CampaignReport } from '@/lib/campaigns';
 import { ComplianceBadge } from './ComplianceBits';
+import { workspaceHeader } from '@/lib/active-workspace';
 
 function reportQuery(from: string, to: string, csv = false) {
   const params = new URLSearchParams();
@@ -54,6 +55,7 @@ export function ReportTab({ campaign }: { campaign: CampaignDetail }) {
     try {
       const res = await fetch(`${API_BASE}/api/v1/campaigns/${campaign.id}/report${reportQuery(from, to, true)}`, {
         credentials: 'include',
+        headers: workspaceHeader(),
       });
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: unknown };

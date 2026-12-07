@@ -19,6 +19,7 @@ import {
   ResetPasswordRequestSchema,
   SAAS_PLANS,
   UpdateMemberRoleRequestSchema,
+  SetClientCampaignsRequestSchema,
   UpdateProfileRequestSchema,
   VerifyEmailRequestSchema,
   type PlanTier,
@@ -616,7 +617,7 @@ export function buildServer(prisma: PrismaClient, options: {
   app.post('/api/v1/auth/logout', async (request, reply) => {
     // The cookie goes whether or not the session is still valid.
     clearSessionCookie(reply);
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     if (ctx.sessionId) {
       await prisma.session.deleteMany({ where: { id: ctx.sessionId } });
@@ -633,7 +634,7 @@ export function buildServer(prisma: PrismaClient, options: {
     if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
       return reply.status(400).send({ success: false, errorCode: 'BEARER_REQUIRED', error: 'Nothing to move.' });
     }
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     const old = ctx.sessionId ? await prisma.session.findUnique({ where: { id: ctx.sessionId } }) : null;
     if (!old) return reply.status(401).send({ success: false, errorCode: 'UNAUTHORIZED', error: 'Your session expired. Sign in again.' });
@@ -656,7 +657,7 @@ export function buildServer(prisma: PrismaClient, options: {
   });
 
   app.get('/api/v1/auth/me', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     const workspace = await prisma.workspace.findUnique({
       where: { id: ctx.workspaceId },
@@ -679,10 +680,19 @@ export function buildServer(prisma: PrismaClient, options: {
           onboardingStep: user.onboardingStep,
         },
         // Limits as they apply now: a lapsed paid plan shows its Free limits, not the paid ones it no longer gets.
-        workspace: await withEffectiveLimits(prisma, workspace),
+        // A client sees the agency's name only, never its plan or limits.
+        workspace: ctx.workspaceRole === 'CLIENT'
+          ? { id: workspace.id, name: workspace.name }
+          : await withEffectiveLimits(prisma, workspace),
         workspaceRole: ctx.workspaceRole,
         permissions: permissionsFor(ctx.workspaceRole),
-        plan: SAAS_PLANS[(workspace.planTier as PlanTier) ?? 'FREE'],
+        plan: ctx.workspaceRole === 'CLIENT' ? null : SAAS_PLANS[(workspace.planTier as PlanTier) ?? 'FREE'],
+        // Every workspace this person belongs to, so the app can open the one they were invited to.
+        workspaces: (await prisma.workspaceMember.findMany({
+          where: { userId: ctx.userId },
+          orderBy: { createdAt: 'asc' },
+          select: { role: true, workspace: { select: { id: true, name: true } } },
+        })).map((m) => ({ id: m.workspace.id, name: m.workspace.name, role: m.role })),
       },
     };
   });
@@ -771,7 +781,7 @@ export function buildServer(prisma: PrismaClient, options: {
   });
 
   app.post('/api/v1/auth/change-password', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     const parsed = ChangePasswordRequestSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -801,7 +811,7 @@ export function buildServer(prisma: PrismaClient, options: {
   });
 
   app.patch('/api/v1/account/profile', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     const parsed = UpdateProfileRequestSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -1518,7 +1528,7 @@ export function buildServer(prisma: PrismaClient, options: {
   // ============================================================================
 
   app.post('/api/v1/auth/resend-verification', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     if (ctx.emailVerified) {
       return { success: true, data: { emailVerified: true, message: 'Email is already verified.' } };
@@ -1602,6 +1612,29 @@ export function buildServer(prisma: PrismaClient, options: {
     return { success: true, data: await automationSettings(ctx.workspaceId) };
   });
 
+  function parseCampaignIds(json: string): string[] {
+    try {
+      const value: unknown = JSON.parse(json);
+      return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** The given campaign ids, checked to be campaigns of this workspace; another workspace's id is refused. */
+  async function campaignsInWorkspace(
+    workspaceId: string, ids: string[], options: { dropMissing?: boolean } = {},
+  ): Promise<{ ok: true; ids: string[] } | { ok: false; error: string }> {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return { ok: true, ids: [] };
+    const found = await prisma.campaign.findMany({ where: { workspaceId, id: { in: unique } }, select: { id: true } });
+    if (found.length !== unique.length && !options.dropMissing) {
+      return { ok: false, error: 'One of those campaigns is not in this workspace. Reload the page and pick again.' };
+    }
+    const known = new Set(found.map((c) => c.id));
+    return { ok: true, ids: unique.filter((id) => known.has(id)) };
+  }
+
   app.get('/api/v1/workspace/members', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;
@@ -1609,6 +1642,7 @@ export function buildServer(prisma: PrismaClient, options: {
       where: { workspaceId: ctx.workspaceId },
       include: {
         user: { select: { id: true, name: true, email: true, status: true, emailVerifiedAt: true } },
+        clientCampaigns: { select: { campaignId: true } },
       },
       orderBy: { createdAt: 'asc' },
     });
@@ -1618,6 +1652,7 @@ export function buildServer(prisma: PrismaClient, options: {
         id: m.id,
         role: m.role,
         joinedAt: m.createdAt,
+        ...(m.role === 'CLIENT' ? { campaignIds: m.clientCampaigns.map((c) => c.campaignId) } : {}),
         user: {
           ...m.user,
           emailVerified: Boolean(m.user.emailVerifiedAt),
@@ -1653,6 +1688,12 @@ export function buildServer(prisma: PrismaClient, options: {
     }
     const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
     if (!workspace) return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
+    let campaignIds: string[] = [];
+    if (parsed.data.role === 'CLIENT') {
+      const checked = await campaignsInWorkspace(ctx.workspaceId, parsed.data.campaignIds ?? []);
+      if (!checked.ok) return reply.status(400).send({ success: false, error: checked.error });
+      campaignIds = checked.ids;
+    }
 
     const normalizedEmail = parsed.data.email.toLowerCase();
     const rawToken = generateOpaqueToken(24);
@@ -1661,6 +1702,7 @@ export function buildServer(prisma: PrismaClient, options: {
         workspaceId: ctx.workspaceId,
         email: normalizedEmail,
         role: parsed.data.role,
+        campaignIdsJson: JSON.stringify(campaignIds),
         tokenHash: sha256Hex(rawToken),
         invitedById: ctx.userId,
         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
@@ -1697,7 +1739,7 @@ export function buildServer(prisma: PrismaClient, options: {
   });
 
   app.post('/api/v1/workspace/invites/accept', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     const parsed = AcceptInviteRequestSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -1735,8 +1777,17 @@ export function buildServer(prisma: PrismaClient, options: {
       });
     }
 
-    const [membership] = await prisma.$transaction([
-      prisma.workspaceMember.upsert({
+    const alreadyMember = await prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId: invite.workspaceId, userId: ctx.userId } },
+      select: { id: true },
+    });
+    // A new client gets the campaigns named on the invite that still exist in the workspace.
+    const clientCampaignIds = !alreadyMember && invite.role === 'CLIENT'
+      ? await campaignsInWorkspace(invite.workspaceId, parseCampaignIds(invite.campaignIdsJson), { dropMissing: true })
+      : null;
+    // One transaction: the invite is used up only together with the membership and the client's campaigns.
+    const membership = await prisma.$transaction(async (tx) => {
+      const member = await tx.workspaceMember.upsert({
         where: {
           workspaceId_userId: { workspaceId: invite.workspaceId, userId: ctx.userId },
         },
@@ -1747,12 +1798,18 @@ export function buildServer(prisma: PrismaClient, options: {
           userId: ctx.userId,
           role: invite.role,
         },
-      }),
-      prisma.workspaceInvite.update({
+      });
+      await tx.workspaceInvite.update({
         where: { id: invite.id },
         data: { acceptedAt: new Date() },
-      }),
-    ]);
+      });
+      if (member.role === 'CLIENT' && clientCampaignIds?.ok && clientCampaignIds.ids.length) {
+        await tx.clientCampaignAccess.createMany({
+          data: clientCampaignIds.ids.map((campaignId) => ({ memberId: member.id, campaignId })),
+        });
+      }
+      return member;
+    });
 
     await logAudit(
       'WORKSPACE_INVITE_ACCEPTED',
@@ -1788,6 +1845,10 @@ export function buildServer(prisma: PrismaClient, options: {
       where: { id: existing.id },
       data: { role: parsed.data.role },
     });
+    // Campaign access belongs to the CLIENT role: leaving it, or coming back to it later, starts from none.
+    if (existing.role !== updated.role && (existing.role === 'CLIENT' || updated.role === 'CLIENT')) {
+      await prisma.clientCampaignAccess.deleteMany({ where: { memberId: existing.id } });
+    }
     await logAudit(
       'WORKSPACE_MEMBER_ROLE_UPDATED',
       'WorkspaceMember',
@@ -1797,6 +1858,31 @@ export function buildServer(prisma: PrismaClient, options: {
       ctx.userId,
     );
     return { success: true, data: updated };
+  });
+
+  // The campaigns a client may see and approve. The list replaces the one the client had.
+  app.put('/api/v1/workspace/members/:memberId/campaigns', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'ADMIN');
+    if (!ctx) return;
+    if (ctx.authMethod !== 'SESSION') {
+      return reply.status(403).send({ success: false, error: 'API keys cannot manage workspace members.' });
+    }
+    const { memberId } = request.params as { memberId: string };
+    const parsed = SetClientCampaignsRequestSchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.flatten() });
+    const member = await prisma.workspaceMember.findFirst({ where: { id: memberId, workspaceId: ctx.workspaceId } });
+    if (!member) return reply.status(404).send({ success: false, error: 'That person is no longer in this workspace.' });
+    if (member.role !== 'CLIENT') {
+      return reply.status(400).send({ success: false, error: 'Only clients have campaigns. Make this person a Client first.' });
+    }
+    const checked = await campaignsInWorkspace(ctx.workspaceId, parsed.data.campaignIds);
+    if (!checked.ok) return reply.status(400).send({ success: false, error: checked.error });
+    await prisma.$transaction([
+      prisma.clientCampaignAccess.deleteMany({ where: { memberId: member.id } }),
+      prisma.clientCampaignAccess.createMany({ data: checked.ids.map((campaignId) => ({ memberId: member.id, campaignId })) }),
+    ]);
+    await logAudit('WORKSPACE_CLIENT_CAMPAIGNS_UPDATED', 'WorkspaceMember', member.id, { campaignIds: checked.ids }, ctx.workspaceId, ctx.userId);
+    return { success: true, data: { id: member.id, campaignIds: checked.ids } };
   });
 
   app.delete('/api/v1/workspace/members/:memberId', async (request, reply) => {
@@ -1830,7 +1916,7 @@ export function buildServer(prisma: PrismaClient, options: {
   });
 
   app.get('/api/v1/account/notifications', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     const user = await prisma.user.findUnique({ where: { id: ctx.userId } });
     const parsed = NotificationPreferencesSchema.safeParse(
@@ -1845,7 +1931,7 @@ export function buildServer(prisma: PrismaClient, options: {
   });
 
   app.patch('/api/v1/account/notifications', async (request, reply) => {
-    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
     if (!ctx) return;
     const parsed = NotificationPreferencesSchema.safeParse(request.body);
     if (!parsed.success) {

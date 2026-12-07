@@ -11,6 +11,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest } from '@/lib/saas-types';
 import { AccountDeletion } from '@/components/settings/DangerZone';
 import { TwoFactorSettings } from '@/components/settings/TwoFactorSettings';
+import { workspaceHeader } from '@/lib/active-workspace';
 
 export default function ProfileSettingsPage() {
   const { token, user, refreshSession, notify } = useAuth();
@@ -33,6 +34,7 @@ export default function ProfileSettingsPage() {
       const res = await fetch(`${API_BASE}/api/v1/account/export`, {
         // The browser session is the httpOnly cookie; `token` is only a signed-in marker now.
         credentials: 'include',
+        headers: workspaceHeader(),
       });
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: unknown };

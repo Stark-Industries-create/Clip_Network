@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { API_BASE } from '@/lib/saas-types';
 import { friendlyError } from '@/lib/humanize';
+import { workspaceHeader } from '@/lib/active-workspace';
 
 /** Wait this long after a pause or a seek before asking for a frame, so scrubbing does not queue every moment. */
 const SETTLE_MS = 350;
@@ -38,7 +39,7 @@ export function ExactFrame({ clipId, token, time, playing, draft = null }: {
       let res: Response;
       try {
         res = await fetch(`${API_BASE}/api/v1/clips/${clipId}/editor/frame`, {
-          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...workspaceHeader() },
           body: `{"t":${(frame / 30).toFixed(3)},"draft":${draftJson ?? 'null'}}`,
         });
       } catch {

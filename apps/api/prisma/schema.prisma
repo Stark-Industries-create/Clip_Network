@@ -132,21 +132,37 @@ model WorkspaceMember {
   id          String   @id @default(uuid())
   workspaceId String
   userId      String
-  role        String   @default("OWNER") // OWNER, ADMIN, MEMBER, OPERATOR, EDITOR, VIEWER
+  role        String   @default("OWNER") // OWNER, ADMIN, MEMBER, OPERATOR, EDITOR, VIEWER, CLIENT
   createdAt   DateTime @default(now())
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace       Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientCampaigns ClientCampaignAccess[]
 
   @@unique([workspaceId, userId])
   @@index([userId])
+}
+
+// The campaigns a CLIENT member may see and approve clips for. A client sees nothing else in the workspace.
+model ClientCampaignAccess {
+  memberId   String
+  campaignId String
+  createdAt  DateTime @default(now())
+
+  member   WorkspaceMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  campaign Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@id([memberId, campaignId])
+  @@index([campaignId])
 }
 
 model WorkspaceInvite {
   id          String    @id @default(uuid())
   workspaceId String
   email       String
-  role        String    @default("MEMBER") // ADMIN, MEMBER, VIEWER
+  role        String    @default("MEMBER") // ADMIN, MEMBER, OPERATOR, EDITOR, VIEWER, CLIENT
+  // A CLIENT invite's campaigns, given to the client when the invite is accepted.
+  campaignIdsJson String @default("[]")
   tokenHash   String    @unique
   invitedById String
   expiresAt   DateTime
@@ -653,8 +669,9 @@ model Campaign {
   workspace  Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   creators   CampaignCreator[]
   rules      CampaignRule[]
-  results    ComplianceResult[]
-  exceptions ComplianceException[]
+  results      ComplianceResult[]
+  exceptions   ComplianceException[]
+  clientAccess ClientCampaignAccess[]
 
   @@index([workspaceId, status])
 }

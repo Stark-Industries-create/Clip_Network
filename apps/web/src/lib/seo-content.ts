@@ -265,7 +265,7 @@ export const LANDING_PAGES: LandingPage[] = [
     ],
     faqs: [
       { q: 'Can one workspace handle many clients?', a: `Yes. Pro holds up to ${PRO.maxCreators} creators and ${PRO.maxSocialAccounts} social accounts; Enterprise up to ${ENTERPRISE.maxCreators} of each.` },
-      { q: 'Can clients see the clips without changing anything?', a: 'Invite them as viewers: viewers can see clips and their status but cannot approve, post or change settings. A viewer sees every clip in the workspace, so give a client viewer access only in a workspace that holds just their clips.' },
+      { q: 'Can clients review only their own clips?', a: 'Yes. Invite them with the Client role and pick their campaigns. A client sees only the clips made for those campaigns, and can approve them or send them back with a note. They do not see your other clients, creators, accounts or settings.' },
       { q: 'Does anything post without a person approving it?', a: 'Not by default. Autopilot is optional, and even with it on, clips flagged by a brand check always wait for a person.' },
     ],
     related: ['/guides/clip-approval-workflow', '/clipping-campaigns', '/guides/how-to-start-a-clipping-agency', '/guides/clipping-campaign-rules-checklist'],

@@ -23,6 +23,7 @@ import { HIGHLIGHT_CATEGORY_LABELS, SCORE_DIMENSION_LABELS, SCORE_DIMENSIONS } f
 import { grade, headlines, scoreTone } from '@/lib/clip-scores';
 import { cn } from '@/lib/utils';
 import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
+import { workspaceHeader } from '@/lib/active-workspace';
 
 interface ClipDetail extends ClipJob {
   /** Why the clip could not be made, when it failed. */
@@ -66,7 +67,7 @@ export default function ClipReviewStudioPage() {
     if (!token || !id || !signedUrl) return;
     let url: string | null = null;
     let active = true;
-    void fetch(`${API_BASE}/api/v1/clips/${id}/captions.vtt`, { credentials: 'include' })
+    void fetch(`${API_BASE}/api/v1/clips/${id}/captions.vtt`, { credentials: 'include', headers: workspaceHeader() })
       .then(async (res) => {
         if (!active || !res.ok) return;
         const lang = res.headers.get('X-Caption-Language') ?? 'und';

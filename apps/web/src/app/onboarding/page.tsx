@@ -45,7 +45,7 @@ type ApprovalId = (typeof APPROVAL)[number]['id'];
  */
 export default function OnboardingPage() {
   const router = useRouter();
-  const { booting, token, user, workspace, devVerificationToken, refreshSession, notify } = useAuth();
+  const { booting, token, user, workspace, workspaceRole, devVerificationToken, refreshSession, notify } = useAuth();
   const [step, setStep] = useState<1 | 2>(1);
   const [link, setLink] = useState('');
   const [creator, setCreator] = useState<{ id: string; name: string; platform: 'TWITCH' | 'YOUTUBE' | 'KICK' } | null>(null);
@@ -61,7 +61,9 @@ export default function OnboardingPage() {
 
   useEffect(() => {
     if (!booting && !user) router.replace('/login');
-  }, [booting, user, router]);
+    // A client working in an agency's workspace has nothing to set up: it reviews that agency's clips.
+    else if (!booting && workspaceRole === 'CLIENT') router.replace('/client');
+  }, [booting, user, workspaceRole, router]);
 
   // A link pasted on the home page before signing up is the one to start with. It is read straight from
   // storage here, in one effect, so nothing depends on a render where it is still empty.

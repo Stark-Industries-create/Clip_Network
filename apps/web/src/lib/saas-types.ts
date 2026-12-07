@@ -1,4 +1,5 @@
 import { looksTechnical } from '@/lib/humanize';
+import { activeWorkspaceId } from '@/lib/active-workspace';
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4100';
 
@@ -240,6 +241,8 @@ export async function apiRequest<T = unknown>(
     ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     // The browser session is an httpOnly cookie; a real bearer token is only sent when one is passed.
     ...(options.token && options.token !== COOKIE_SESSION ? { Authorization: `Bearer ${options.token}` } : {}),
+    // The workspace this tab works in (lib/active-workspace.ts); without it the API uses the oldest membership.
+    ...(activeWorkspaceId() ? { 'X-Workspace-Id': activeWorkspaceId() as string } : {}),
     ...(options.extraHeaders ?? {}),
   };
   let res: Response;

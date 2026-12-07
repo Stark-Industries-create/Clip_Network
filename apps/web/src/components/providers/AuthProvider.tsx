@@ -10,6 +10,15 @@ import {
 } from '@/lib/saas-types';
 import { onPublicSiteHost } from '@/lib/hosts';
 import { capturePendingLinkFromUrl } from '@/lib/pending-link';
+import {
+  activeWorkspaceId,
+  capturePendingInviteFromUrl,
+  clearPendingInvite,
+  homeFor,
+  setActiveWorkspaceId,
+  takePendingInvite,
+  type WorkspaceChoice,
+} from '@/lib/active-workspace';
 
 /** Where the session token used to be kept; read once to move it into the httpOnly cookie, then removed. */
 const LEGACY_TOKEN_STORAGE_KEY = 'clip_network_session_token';
@@ -58,6 +67,10 @@ interface AuthContextValue {
   user: SaasUser | null;
   workspace: SaasWorkspace | null;
   workspaceRole: string | null;
+  /** Every workspace this person belongs to, with their role in each. */
+  workspaces: WorkspaceChoice[];
+  /** Opens another of the person's workspaces (a full page load, so no page keeps the old one's data). */
+  switchWorkspace: (id: string) => void;
   /** What the signed-in person's role allows beyond reading, e.g. 'clip.review', 'clip.edit'. */
   permissions: string[];
   plans: PlanDef[];
@@ -87,13 +100,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [workspace, setWorkspace] = useState<SaasWorkspace | null>(null);
   const [workspaceRole, setWorkspaceRole] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
+  const [workspaces, setWorkspaces] = useState<WorkspaceChoice[]>([]);
   const [plans, setPlans] = useState<PlanDef[]>([]);
   const [devVerificationToken, setDevVerificationToken] = useState<string | null>(null);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
 
   // A link pasted on the home page arrives as ?link= on sign-up, sign-in or the dashboard (lib/pending-link.ts).
-  useEffect(() => { capturePendingLinkFromUrl(); }, []);
+  // An invite opened from its email arrives as /settings/team?invite= (lib/active-workspace.ts).
+  useEffect(() => { capturePendingLinkFromUrl(); capturePendingInviteFromUrl(); }, []);
 
   const notify = useCallback((message: string, tone: 'info' | 'success' | 'error' = 'info', action?: ToastAction) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -126,23 +141,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   /** Loads the signed-in user. Returns false only when the server could not be reached or failed. */
-  const hydrateMe = useCallback(async () => {
+  const hydrateMe = useCallback(async (): Promise<boolean> => {
     const res = await apiRequest<{
       user: SaasUser;
       workspace: SaasWorkspace;
       workspaceRole: string;
       permissions?: string[];
+      workspaces?: WorkspaceChoice[];
     }>('/api/v1/auth/me');
     if (!res.ok || !res.json.data) {
       // Only the server rejecting the session signs the user out. A network error or a restart during a
       // deploy (status 0 or 5xx) keeps the session so the app can recover once the API is back.
       if (res.status !== 401 && res.status !== 403) return false;
+      // The kept workspace may be one this person was removed from: try their own before signing out.
+      if (res.status === 401 && activeWorkspaceId()) {
+        setActiveWorkspaceId(null);
+        return hydrateMe();
+      }
       writeStorage(SIGNED_IN_HINT_KEY, null);
       setToken(null);
       setUser(null);
       setWorkspace(null);
       setWorkspaceRole(null);
       setPermissions([]);
+      setWorkspaces([]);
       return true;
     }
     writeStorage(SIGNED_IN_HINT_KEY, '1');
@@ -150,9 +172,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(res.json.data.user);
     setWorkspace(res.json.data.workspace);
     setWorkspaceRole(res.json.data.workspaceRole);
+    const choices = res.json.data.workspaces ?? [];
+    // Signed in with no workspace chosen in this browser: open the one most recently joined (an agency the
+    // person was invited to) rather than the empty one every sign-up starts with.
+    const latest = choices[choices.length - 1];
+    if (!activeWorkspaceId() && choices.length > 1 && latest && latest.id !== res.json.data.workspace.id) {
+      setActiveWorkspaceId(latest.id);
+      return hydrateMe();
+    }
     setPermissions(res.json.data.permissions ?? []);
+    setWorkspaces(choices);
     return true;
   }, []);
+
+  const switchWorkspace = useCallback((id: string) => {
+    const choice = workspaces.find((w) => w.id === id);
+    if (!choice) return;
+    setActiveWorkspaceId(id);
+    window.location.assign(homeFor(choice.role));
+  }, [workspaces]);
+
+  // An invite opened from its email is accepted once the person is signed in with a verified address, and
+  // the app then opens the workspace they joined.
+  const emailVerified = Boolean(user?.emailVerified);
+  useEffect(() => {
+    if (!token || !emailVerified) return;
+    const inviteToken = takePendingInvite();
+    if (!inviteToken) return;
+    // Taken before the request, so a second run of this effect cannot send the same invite again.
+    clearPendingInvite();
+    void (async () => {
+      const res = await apiRequest<{ workspaceId: string; role: string }>('/api/v1/workspace/invites/accept', {
+        method: 'POST', token, body: { token: inviteToken },
+      });
+      if (res.ok && res.json.data) {
+        setActiveWorkspaceId(res.json.data.workspaceId);
+        window.location.assign(homeFor(res.json.data.role));
+      } else {
+        notify(typeof res.json.error === 'string' ? res.json.error : 'Could not accept the invitation.', 'error');
+      }
+    })();
+  }, [token, emailVerified, notify]);
 
   useEffect(() => {
     let active = true;
@@ -221,11 +281,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await apiRequest('/api/v1/auth/logout', { method: 'POST' });
     writeStorage(SIGNED_IN_HINT_KEY, null);
     writeStorage(LEGACY_TOKEN_STORAGE_KEY, null);
+    setActiveWorkspaceId(null);
     setToken(null);
     setUser(null);
     setWorkspace(null);
     setWorkspaceRole(null);
     setPermissions([]);
+    setWorkspaces([]);
     setDevVerificationToken(null);
   }, []);
 
@@ -237,6 +299,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         workspace,
         workspaceRole,
+        workspaces,
+        switchWorkspace,
         permissions,
         plans,
         devVerificationToken,
