@@ -27,11 +27,16 @@ export function PageHero({
 }) {
   return (
     <section className="relative overflow-hidden border-b border-border">
-      <HeroClipWall variant="backdrop" />
+      <HeroClipWall variant="page" />
       <div className="relative mx-auto flex max-w-4xl flex-col items-center space-y-5 px-4 py-20 text-center sm:px-6 lg:py-28">
         <Timecode code={code} label={label} />
         <PosterTitle text={title} className="text-[44px] text-balance sm:text-[68px] lg:text-[84px]" />
-        {children && <p className="max-w-xl text-base leading-relaxed text-muted-foreground">{children}</p>}
+        {/* Same treatment as the home hero's line, so it reads over the moving clips. */}
+        {children && (
+          <p className="max-w-xl text-base font-medium leading-relaxed text-foreground/85 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] dark:font-normal dark:[text-shadow:none]">
+            {children}
+          </p>
+        )}
         {extra}
       </div>
     </section>

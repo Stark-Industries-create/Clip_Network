@@ -199,7 +199,7 @@ function PostingCard({ reduced, paused }: { reduced: boolean; paused: boolean })
  * tablets, six on wide screens. A posting card floats over them on wide screens. Videos pause when the
  * hero scrolls away; with reduced motion nothing moves and the stills show.
  */
-export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'panel' | 'band' | 'backdrop' } = {}) {
+export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'page' | 'panel' | 'band' | 'backdrop' } = {}) {
   const reduced = usePrefersReducedMotion();
   const wall = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(true);
@@ -220,7 +220,7 @@ export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'panel' 
   const columns = panel ? WALL_CLIPS.slice(0, 3) : WALL_CLIPS;
   const shown = panel ? ['', '', ''] : ['', '', '', 'hidden sm:block', 'hidden lg:block', 'hidden lg:block'];
   const grid = panel ? 'grid-cols-3' : 'grid-cols-3 sm:grid-cols-4 lg:grid-cols-6';
-  const strength = variant === 'hero' || variant === 'backdrop' ? 'opacity-100 dark:opacity-45' : 'opacity-60 dark:opacity-30';
+  const strength = variant === 'hero' || variant === 'page' || variant === 'backdrop' ? 'opacity-100 dark:opacity-45' : 'opacity-60 dark:opacity-30';
 
   return (
     <div ref={wall} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -237,14 +237,17 @@ export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'panel' 
           </div>
         ))}
       </div>
-      {variant === 'hero' && (
+      {/* The home hero and the page heroes after it share one look: clips clear at the sides, page colour behind the text. */}
+      {(variant === 'hero' || variant === 'page') && (
         <>
           {/* Page colour in the middle behind the text, clips showing at the sides; fade into the nav and ticker */}
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_48%_58%_at_50%_52%,hsl(var(--background)/0.88)_0%,hsl(var(--background)/0.6)_55%,transparent_100%)] dark:bg-[radial-gradient(ellipse_55%_60%_at_50%_50%,hsl(var(--background)/0.75)_0%,hsl(var(--background)/0.45)_55%,transparent_100%)]" />
           <div className="absolute inset-0 bg-[linear-gradient(to_bottom,hsl(var(--background))_0%,transparent_16%,transparent_80%,hsl(var(--background))_100%)]" />
-          <div className="absolute bottom-[14%] right-[4%] hidden xl:block">
-            <PostingCard reduced={reduced} paused={!visible} />
-          </div>
+          {variant === 'hero' && (
+            <div className="absolute bottom-[14%] right-[4%] hidden xl:block">
+              <PostingCard reduced={reduced} paused={!visible} />
+            </div>
+          )}
         </>
       )}
       {/* Sign-in panel: page colour behind the heading at the top and the footer at the bottom */}
