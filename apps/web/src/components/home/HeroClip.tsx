@@ -105,16 +105,19 @@ const WALL_CLIPS: string[][] = [
   ['/media/wall/podcast-host', '/media/wall/gamer-headset'],
 ];
 
-function WallVideo({ src, play }: { src: string; play: boolean }) {
+function WallVideo({ src, play, order }: { src: string; play: boolean; order: number }) {
   const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const element = video.current;
     if (!element) return;
+    if (!play) { element.pause(); return; }
     // Columns hidden at this screen width (display: none) have no boxes: they never play, so their files
     // are never downloaded. With preload="none" a video fetches nothing until it plays; the still shows.
-    if (play && element.getClientRects().length > 0) void element.play().catch(() => undefined);
-    else element.pause();
-  }, [play]);
+    if (element.getClientRects().length === 0) return;
+    // Starting every video in the same frame stalls scrolling back up to the hero, so they start one after another.
+    const start = window.setTimeout(() => { void element.play().catch(() => undefined); }, order * 70);
+    return () => window.clearTimeout(start);
+  }, [play, order]);
   return (
     <video
       ref={video}
@@ -146,13 +149,15 @@ function compact(n: number) {
  * One floating card over the wall: "Posted to TikTok" then the view count rolling up, then the next
  * platform. The numbers are illustrative.
  */
-function PostingCard({ reduced }: { reduced: boolean }) {
+function PostingCard({ reduced, paused }: { reduced: boolean; paused: boolean }) {
   const [index, setIndex] = useState(0);
   const [views, setViews] = useState(0);
   const post = POSTS[index];
 
   useEffect(() => {
     if (reduced) { setViews(post.views); return; }
+    // Off screen the count stops: no re-render every frame while the visitor reads further down.
+    if (paused) return;
     let frame = 0;
     const start = performance.now();
     const tick = (now: number) => {
@@ -163,7 +168,7 @@ function PostingCard({ reduced }: { reduced: boolean }) {
     frame = requestAnimationFrame(tick);
     const next = window.setTimeout(() => setIndex((i) => (i + 1) % POSTS.length), 3200);
     return () => { cancelAnimationFrame(frame); window.clearTimeout(next); };
-  }, [index, post.views, reduced]);
+  }, [index, post.views, reduced, paused]);
 
   return (
     <div className="w-56 rounded-lg border border-white/10 bg-black/80 p-3 text-white shadow-2xl backdrop-blur-md">
@@ -202,7 +207,8 @@ export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'panel' 
   useEffect(() => {
     const element = wall.current;
     if (!element || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    // A margin so the wall is already moving again by the time it scrolls back into view.
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: '300px 0px' });
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -221,8 +227,12 @@ export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'panel' 
       <div className={`absolute inset-0 grid gap-3 px-3 ${grid} ${strength}`}>
         {columns.map((column, i) => (
           <div key={i} className={`overflow-hidden ${shown[i]}`}>
-            <div className={`flex flex-col gap-3 ${play ? (i % 2 ? 'animate-wall-down' : 'animate-wall-up') : ''}`} style={{ animationDuration: `${seconds[i]}s` }}>
-              {[...column, ...column].map((src, j) => <WallVideo key={`${src}-${j}`} src={src} play={play} />)}
+            {/* Paused, not removed, off screen: removing the animation snapped the columns back and restyled the whole wall on return. */}
+            <div
+              className={`flex flex-col gap-3 will-change-transform ${i % 2 ? 'animate-wall-down' : 'animate-wall-up'}`}
+              style={{ animationDuration: `${seconds[i]}s`, animationPlayState: play ? 'running' : 'paused' }}
+            >
+              {[...column, ...column].map((src, j) => <WallVideo key={`${src}-${j}`} src={src} play={play} order={j * columns.length + i} />)}
             </div>
           </div>
         ))}
@@ -233,7 +243,7 @@ export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'panel' 
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_48%_58%_at_50%_52%,hsl(var(--background)/0.88)_0%,hsl(var(--background)/0.6)_55%,transparent_100%)] dark:bg-[radial-gradient(ellipse_55%_60%_at_50%_50%,hsl(var(--background)/0.75)_0%,hsl(var(--background)/0.45)_55%,transparent_100%)]" />
           <div className="absolute inset-0 bg-[linear-gradient(to_bottom,hsl(var(--background))_0%,transparent_16%,transparent_80%,hsl(var(--background))_100%)]" />
           <div className="absolute bottom-[14%] right-[4%] hidden xl:block">
-            <PostingCard reduced={reduced} />
+            <PostingCard reduced={reduced} paused={!visible} />
           </div>
         </>
       )}
