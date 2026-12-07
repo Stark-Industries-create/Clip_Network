@@ -121,4 +121,59 @@ describe('Queue controls and plan limits', () => {
     expect(adds.filter(res => res.statusCode === 402)).toHaveLength(4);
     expect(await prisma.creatorAccount.count({ where: { workspaceId, platform: { not: 'UPLOAD' } } })).toBe(2);
   });
+
+  it('clips the plan\'s longest stretch of a recording that is too long, instead of holding it', async () => {
+    const plan = await prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId }, select: { planTier: true } });
+    expect(plan.planTier).toBe('FREE');
+    const long = await video({ detectionStatus: 'SKIPPED', planHold: 'RECORDING_LENGTH', durationSec: 5 * 3600, automationError: 'Too long' });
+    const part = (id: string, payload: Record<string, unknown> = {}, headers = owner) =>
+      app.inject({ method: 'POST', url: `/api/v1/monitor/videos/${id}/clip-part`, headers, payload });
+
+    expect((await part(long.id, {}, other)).statusCode).toBe(404);
+    const res = await part(long.id);
+    expect(res.statusCode).toBe(202);
+    const after = await prisma.channelVideo.findUniqueOrThrow({ where: { id: long.id } });
+    expect(after.detectionStatus).toBe('DETECTED');
+    expect(after.planHold).toBeNull();
+    expect(after.segmentStartSec).toBe(0);
+    expect(after.segmentEndSec! - after.segmentStartSec!).toBe(res.json().data.endSec - res.json().data.startSec);
+    expect(after.segmentEndSec).toBeLessThan(5 * 3600);
+
+    // A later start keeps the plan's length; a start past the end is refused; a recording that fits is told to use Find clips.
+    const later = await video({ detectionStatus: 'SKIPPED', planHold: 'RECORDING_LENGTH', durationSec: 5 * 3600 });
+    const fromLater = await part(later.id, { startSec: 4.5 * 3600 });
+    expect(fromLater.statusCode).toBe(202);
+    expect(fromLater.json().data.endSec).toBe(5 * 3600);
+    const bad = await video({ detectionStatus: 'SKIPPED', planHold: 'RECORDING_LENGTH', durationSec: 5 * 3600 });
+    expect((await part(bad.id, { startSec: 6 * 3600 })).statusCode).toBe(400);
+    const short = await video({ detectionStatus: 'SKIPPED', durationSec: 600 });
+    expect((await part(short.id)).statusCode).toBe(400);
+  });
+
+  it('pauses, resumes and clears the whole workspace queue', async () => {
+    const waiting = await video();
+    const pause = (paused: unknown) => app.inject({ method: 'POST', url: '/api/v1/monitor/pause', headers: owner, payload: { paused } });
+    expect((await pause('yes')).statusCode).toBe(400);
+    expect((await pause(true)).statusCode).toBe(200);
+    expect(await prisma.creatorAccount.count({ where: { workspaceId, platform: { not: 'UPLOAD' }, autoMonitorEnabled: true } })).toBe(0);
+    const status = await app.inject({ method: 'GET', url: '/api/v1/pipeline/status', headers: owner });
+    expect(status.json().data.paused).toBe(true);
+    expect((await pause(false)).statusCode).toBe(200);
+    expect(await prisma.creatorAccount.count({ where: { workspaceId, platform: { not: 'UPLOAD' }, autoMonitorEnabled: false } })).toBe(0);
+
+    const cleared = await app.inject({ method: 'POST', url: '/api/v1/monitor/clear-queue', headers: owner });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json().data.skipped).toBeGreaterThan(0);
+    expect((await prisma.channelVideo.findUniqueOrThrow({ where: { id: waiting.id } })).detectionStatus).toBe('SKIPPED');
+  });
+
+  it('keeps a workspace posting pace between 1 and 50 posts a day, or none', async () => {
+    const set = (maxPostsPerDay: unknown) => app.inject({ method: 'PATCH', url: '/api/v1/workspace/automation', headers: owner, payload: { maxPostsPerDay } });
+    expect((await set(0)).statusCode).toBe(400);
+    expect((await set(51)).statusCode).toBe(400);
+    const ok = await set(3);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().data.maxPostsPerDay).toBe(3);
+    expect((await set(null)).json().data.maxPostsPerDay).toBeNull();
+  });
 });

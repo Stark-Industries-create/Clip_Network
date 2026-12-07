@@ -49,6 +49,10 @@ interface AnalyticsData {
   revenueByPlan: Array<{ tier: string; cents: number }>;
   funnel: Array<{ eventName: string; count: number }>;
   signupCountries: Array<{ code: string; count: number }>;
+  activation?: {
+    steps: Array<{ step: string; workspaces: number }>;
+    medianHoursToFirstApprovedClip: number | null;
+  };
 }
 
 type Range = 7 | 30 | 90 | 365;
@@ -324,6 +328,8 @@ function AnalyticsBody({ data, rangeLabel }: { data: AnalyticsData; rangeLabel: 
         )}
       </Panel>
 
+      <ActivationPanel activation={data.activation} period={period} />
+
       <div className="grid gap-6 lg:grid-cols-3">
         <Panel title="Revenue by plan" meta={`US dollar payments · ${period.toLowerCase()}`}>
           {data.revenueByPlan.length === 0 ? (
@@ -364,5 +370,48 @@ function AnalyticsBody({ data, rangeLabel }: { data: AnalyticsData; rangeLabel: 
         </Panel>
       </div>
     </>
+  );
+}
+
+/** How far the workspaces created in the period got toward their first post, as a share of those that signed up. */
+function ActivationPanel({ activation, period }: { activation: AnalyticsData['activation']; period: string }) {
+  if (!activation) return null;
+  const base = activation.steps[0]?.workspaces ?? 0;
+  const median = activation.medianHoursToFirstApprovedClip;
+  const meta = `Workspaces created · ${period.toLowerCase()}${median !== null ? ` · median ${median} h to first approved clip` : ''}`;
+  return (
+    <Panel title="Activation" meta={meta}>
+      {base === 0 ? (
+        <ChartEmpty icon={UserPlus} title="No new workspaces in this period" description="Each step toward a first post shows here once people sign up." />
+      ) : (
+        <DataTable label="Activation">
+          <thead>
+            <tr>
+              <Th>Step</Th>
+              <Th align="right">Workspaces</Th>
+              <Th align="right">Of signed up</Th>
+              <Th><span className="sr-only">Share</span></Th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {activation.steps.map((row) => {
+              const pct = Math.round((row.workspaces / base) * 100);
+              return (
+                <tr key={row.step}>
+                  <Td className="font-medium">{row.step}</Td>
+                  <Td align="right" className="font-mono text-[13px]">{formatNumber(row.workspaces)}</Td>
+                  <Td align="right" className="font-mono text-[13px]">{pct}%</Td>
+                  <Td className="w-1/2">
+                    <span aria-hidden className="block h-1.5 overflow-hidden rounded-full bg-secondary">
+                      <span className="block h-full rounded-full" style={{ width: `${Math.max(row.workspaces > 0 ? 2 : 0, pct)}%`, background: CHART.soft }} />
+                    </span>
+                  </Td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </DataTable>
+      )}
+    </Panel>
   );
 }

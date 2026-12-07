@@ -8,8 +8,8 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 
 /**
- * The path from an empty workspace to clips posting: paste a channel (the box just above), connect where
- * clips post, then approve the first clip. Posting rules are made automatically when there is one creator;
+ * The path from an empty workspace to clips posting: paste a channel (the box just above), then approve the
+ * first clip. Connecting where clips post is asked for at approve time, in the Approval queue. Posting rules are made automatically when there is one creator;
  * the step to choose them only shows when the server could not (several creators and accounts). Shown on the
  * dashboard until every step is done; the next step links to where it is done.
  */
@@ -35,7 +35,6 @@ export function SetupChecklist({ clipsReady, approved }: { clipsReady: number; a
   const needsRules = counts.creators > 0 && counts.accounts > 0 && counts.routes === 0;
   const steps = [
     { done: counts.creators > 0, label: 'Paste a channel to clip', detail: 'Use the box above: a Twitch, YouTube or Kick channel link.', href: '#quick-start-link', action: 'Paste a channel' },
-    { done: counts.accounts > 0, label: 'Connect where clips post', detail: 'TikTok, YouTube Shorts, Instagram Reels, Facebook Reels or X.', href: '/social-accounts', action: 'Connect an account' },
     ...(needsRules ? [{ done: false, label: 'Choose which creator posts where', detail: 'You have several creators or accounts, so pick which clips go to which account.', href: '/social-accounts', action: 'Set posting rules' }] : []),
     {
       done: approved > 0, label: 'Approve your first clip',

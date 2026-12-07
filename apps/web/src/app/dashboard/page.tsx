@@ -38,6 +38,8 @@ interface DetectedVideo {
   }[];
   automationError?: string | null;
   planHold?: string | null;
+  /** VIDEO, STREAM, SHORT or LIVE: Shorts are already short-form and stay off the home page. */
+  kind?: string;
   clipJobId?: string | null;
   detectedAt: string;
   creator?: { id: string; displayName: string; handle: string; platform: string; sourceAccessError?: string | null };
@@ -74,11 +76,28 @@ function recordingNote(video: DetectedVideo): { text: string; tone: 'muted' | 'w
   return { text: friendlyError(video.automationError, 'Could not clip this recording.'), tone: 'error', action: 'retry' };
 }
 
-/** Where a recording is, in the words the Livestreams page uses. */
-const RECORDING_STATE: Record<string, string> = {
-  LIVE: 'Live now', FINALIZING: 'Just ended', DETECTED: 'Waiting', PROCESSING: 'Making clips', CLIPPED: 'Clips ready', SKIPPED: 'Not clipped',
-  MOMENTS_READY: 'Moments ready',
-};
+/**
+ * Four states a person cares about, instead of every engine status: something waits on them (clips to review, a plan
+ * limit, a failure), we are working on it, it is done, or it was left out on purpose. The detail is the line under it.
+ */
+type RecordingGroup = 'NEEDS_YOU' | 'WORKING' | 'READY' | 'SKIPPED';
+const RECORDING_GROUPS: { key: RecordingGroup; label: string; short: string; badge: 'warning' | 'outline' | 'success' | 'secondary' }[] = [
+  { key: 'NEEDS_YOU', label: 'Needs you', short: 'Needs you', badge: 'warning' },
+  { key: 'WORKING', label: 'Working on it', short: 'Working', badge: 'outline' },
+  { key: 'READY', label: 'Done', short: 'Ready', badge: 'success' },
+  { key: 'SKIPPED', label: 'Skipped', short: 'Skipped', badge: 'secondary' },
+];
+const AWAITING_REVIEW = ['AWAITING_APPROVAL', 'NEEDS_REVIEW'];
+
+function recordingGroup(video: DetectedVideo): RecordingGroup {
+  const note = recordingNote(video);
+  if (note?.action === 'upgrade' || note?.action === 'retry') return 'NEEDS_YOU';
+  if (video.detectionStatus === 'MOMENTS_READY') return 'NEEDS_YOU';
+  if (video.clips?.some((clip) => clip.executionStatus === 'COMPLETED' && AWAITING_REVIEW.includes(clip.approvalStatus ?? ''))) return 'NEEDS_YOU';
+  if (['LIVE', 'FINALIZING', 'DETECTED', 'PROCESSING'].includes(video.detectionStatus)) return 'WORKING';
+  if (video.detectionStatus === 'SKIPPED') return 'SKIPPED';
+  return 'READY';
+}
 
 export default function DashboardPage() {
   const { token, workspace, notify } = useAuth();
@@ -153,8 +172,12 @@ export default function DashboardPage() {
     await load();
   }
 
-  // Samples stay up while the first real replay is still being clipped; gone once a clip is ready.
-  const showDemos = clipsLoaded && !clips.some((c) => c.executionStatus === 'COMPLETED');
+  // Samples only before anything was pasted: once a real recording is in, its own progress is the thing to watch.
+  const showDemos = clipsLoaded && loaded && videos.length === 0 && !clips.some((c) => c.executionStatus === 'COMPLETED');
+  // Until the first clip is approved, Home shows only the path to it (paste, progress, review); numbers come after.
+  const firstRun = loaded && !clips.some((c) => c.approvalStatus === 'APPROVED');
+  // Shorts are already short-form: they stay on the channel page, not here.
+  const recent = videos.filter((v) => v.kind !== 'SHORT').slice(0, 8);
   // How many samples the demo row found; the hero only offers "Try a sample project" when there are some.
   const [demoCount, setDemoCount] = useState(0);
 
@@ -189,7 +212,7 @@ export default function DashboardPage() {
             clipsReady={clips.filter((c) => c.executionStatus === 'COMPLETED').length}
             approved={clips.filter((c) => c.approvalStatus === 'APPROVED').length} />
         )}
-        <TopClipCard />
+        {!firstRun && <TopClipCard />}
         <PipelineList />
         {loadFailed && (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3 text-sm">
@@ -198,7 +221,7 @@ export default function DashboardPage() {
           </div>
         )}
         {/* Numbers, each a door to the page that moves it. The views chart and insights live on Analytics. */}
-        {!loaded ? <SkeletonRegion label="Loading your numbers"><SkeletonTiles /></SkeletonRegion> : (
+        {!loaded ? <SkeletonRegion label="Loading your numbers"><SkeletonTiles /></SkeletonRegion> : firstRun ? null : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
             {
@@ -273,7 +296,13 @@ export default function DashboardPage() {
                 action={{ label: 'Add a creator', href: '/creators', icon: Plus }} />
             ) : (
               <div className="divide-y divide-border">
-                {videos.slice(0, 6).map((v) => {
+                {RECORDING_GROUPS.map((group) => {
+                  const rows = recent.filter((v) => recordingGroup(v) === group.key);
+                  if (!rows.length) return null;
+                  return (
+                  <div key={group.key} role="group" aria-label={group.label} className="divide-y divide-border">
+                    <h3 className="bg-muted/30 px-5 py-1.5 font-mono text-[11px] text-muted-foreground">{group.label} · {rows.length}</h3>
+                {rows.map((v) => {
                   const note = recordingNote(v);
                   return (
                   <div key={v.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-xs">
@@ -289,9 +318,7 @@ export default function DashboardPage() {
                       )}
                     </div>
                     <div className="flex items-center gap-2">
-                      <Badge variant={v.detectionStatus === 'CLIPPED' ? 'success' : 'outline'}>
-                        {note?.action === 'upgrade' ? 'Over plan limit' : RECORDING_STATE[v.detectionStatus] ?? humanize(v.detectionStatus)}
-                      </Badge>
+                      <Badge variant={group.badge}>{group.short}</Badge>
                       {note?.action === 'upgrade' && (
                         <Button size="sm" variant="outline" asChild><Link href="/settings/billing">Upgrade</Link></Button>
                       )}
@@ -316,6 +343,9 @@ export default function DashboardPage() {
                         </Button>
                       )}
                     </div>
+                  </div>
+                  );
+                })}
                   </div>
                   );
                 })}

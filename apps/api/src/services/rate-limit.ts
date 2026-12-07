@@ -113,6 +113,7 @@ export const COSTLY_ROUTE_LIMITS: Record<string, { name: string; max: number; wi
   'POST /api/v1/monitor/videos/:videoId/clip': { name: 'clip-start', max: 60, windowMs: 60 * 60_000 },
   'POST /api/v1/monitor/videos/:videoId/queue': { name: 'clip-start', max: 60, windowMs: 60 * 60_000 },
   'POST /api/v1/replays/:videoId/more': { name: 'clip-start', max: 60, windowMs: 60 * 60_000 },
+  'POST /api/v1/monitor/videos/:videoId/clip-part': { name: 'clip-start', max: 60, windowMs: 60 * 60_000 },
   // Each reads a link's metadata from the platform.
   'POST /api/v1/replays': { name: 'link-lookup', max: 60, windowMs: 10 * 60_000 },
   'POST /api/v1/replays/preview': { name: 'link-lookup', max: 60, windowMs: 10 * 60_000 },
@@ -121,6 +122,8 @@ export const COSTLY_ROUTE_LIMITS: Record<string, { name: string; max: number; wi
   'POST /api/v1/creators': { name: 'creator-add', max: 30, windowMs: 60 * 60_000 },
   'POST /api/v1/monitor/videos/:videoId/skip': { name: 'queue-edit', max: 300, windowMs: 10 * 60_000 },
   'POST /api/v1/creators/:id/clear-queue': { name: 'queue-edit', max: 300, windowMs: 10 * 60_000 },
+  'POST /api/v1/monitor/clear-queue': { name: 'queue-edit', max: 300, windowMs: 10 * 60_000 },
+  'POST /api/v1/monitor/pause': { name: 'queue-edit', max: 300, windowMs: 10 * 60_000 },
   // Each import downloads up to 2 GB to disk and stores it again.
   'POST /api/v1/uploads/from-link': { name: 'link-import', max: 10, windowMs: 60 * 60_000 },
   'POST /api/v1/client-errors': { name: 'client-errors', max: 20, windowMs: 10 * 60_000, public: true },

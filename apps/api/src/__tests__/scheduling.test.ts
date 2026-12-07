@@ -229,6 +229,26 @@ describe('Scheduling, retries and the calendar', () => {
     await prisma.campaign.update({ where: { id: campaignId }, data: { status: 'ENDED' } });
   });
 
+  it('holds posts to the workspace posting pace, per platform', async () => {
+    const earlier = new Date(Date.now() - 3 * 86_400_000);
+    await prisma.publishPost.updateMany({ where: { workspaceId, status: { in: ['PUBLISHED_SANDBOX', 'PUBLISHING'] } }, data: { publishedAt: earlier, updatedAt: earlier } });
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { maxPostsPerDay: 1 } });
+    try {
+      const first = await routedClip('Paced one');
+      const second = await routedClip('Paced two');
+      for (const clip of [first, second]) await prisma.clipJob.update({ where: { id: clip.clipId }, data: { approvalStatus: 'APPROVED' } });
+      expect((await publishClipPost(prisma, first.reels!, workspaceId))!.post.status).toBe('PUBLISHED_SANDBOX');
+      // Another platform has its own count.
+      expect((await publishClipPost(prisma, first.shorts!, workspaceId))!.post.status).toBe('PUBLISHED_SANDBOX');
+      const held = await publishClipPost(prisma, second.reels!, workspaceId);
+      expect(held!.dispatched).toBe(false);
+      expect(held!.post.errorMessage).toMatch(/^Waiting for \d{4}-\d\d-\d\d: this workspace posts up to 1 post a day to each platform\.$/);
+      expect(await prisma.publishAttempt.findFirst({ where: { postId: second.reels! } })).toMatchObject({ outcome: 'DEFERRED', errorCode: 'WORKSPACE_DAILY_LIMIT' });
+    } finally {
+      await prisma.workspace.update({ where: { id: workspaceId }, data: { maxPostsPerDay: null } });
+    }
+  });
+
   it('lets reviewers schedule but not editors, and manages default accounts', async () => {
     const { shorts } = await routedClip('Roles post');
     const operator = await teammate('OPERATOR', 'operator@sched.test');

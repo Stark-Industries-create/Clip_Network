@@ -6,6 +6,7 @@ import { ChevronRight, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
 import { AppShell } from '@/components/layout/AppShell';
 import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import { AutopilotButton } from '@/components/AutopilotButton';
@@ -26,7 +27,10 @@ export default function WorkspaceSettingsPage() {
   const [automation, setAutomation] = useState<{
     autoPublishEnabled: boolean; autoPublishGloballyDisabled: boolean; autoApproveAfterHours: number | null;
     analysisHoursUsed: number; monthlyAnalysisHours: number; maxRecordingHours: number; workerConcurrency: number;
+    maxPostsPerDay: number | null;
   } | null>(null);
+  const [paceBusy, setPaceBusy] = useState(false);
+  const canManage = workspaceRole === 'OWNER' || workspaceRole === 'ADMIN';
 
   useEffect(() => {
     if (!token) return;
@@ -52,10 +56,29 @@ export default function WorkspaceSettingsPage() {
     }
   }
 
+  async function savePace(maxPostsPerDay: number | null) {
+    if (!token) return;
+    setPaceBusy(true);
+    const res = await apiRequest<{ maxPostsPerDay: number | null }>('/api/v1/workspace/automation', {
+      method: 'PATCH', token, body: { maxPostsPerDay },
+    });
+    setPaceBusy(false);
+    if (res.ok && res.json.data) {
+      const next = res.json.data.maxPostsPerDay ?? null;
+      setAutomation((prev) => (prev ? { ...prev, maxPostsPerDay: next } : prev));
+      notify(next === null ? 'No daily posting limit.' : `Posting up to ${next} ${next === 1 ? 'clip' : 'clips'} a day to each platform.`, 'success');
+    } else {
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save the posting pace. Try again.', 'error');
+    }
+  }
+
+  // The usual choices, plus the saved value when it was set to something else.
+  const paceOptions = [...new Set([1, 2, 3, 5, 10, 20, ...(automation?.maxPostsPerDay ? [automation.maxPostsPerDay] : [])])].sort((a, b) => a - b);
+
   return (
     <AppShell
       title="Settings"
-      subtitle="Your workspace name and Autopilot."
+      subtitle="Your workspace name, Autopilot and posting pace."
       breadcrumb="SETTINGS / WORKSPACE"
       actions={(workspaceRole === 'OWNER' || workspaceRole === 'ADMIN') && (
         <Button size="sm" variant="outline" asChild>
@@ -105,6 +128,31 @@ export default function WorkspaceSettingsPage() {
               ({automation.analysisHoursUsed} used), {automation.maxRecordingHours} hours per recording,
               clipping {automation.workerConcurrency} {automation.workerConcurrency === 1 ? 'recording' : 'recordings'} at a time.{' '}
               <Link href="/settings/usage" className="rounded-sm text-primary underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">See usage</Link>
+            </p>
+          </section>
+        )}
+
+        {automation && (
+          <section className="space-y-2 rounded-xl border border-border bg-card/60 p-5" aria-labelledby="pace-heading">
+            <h2 id="pace-heading" className="text-[11px] font-mono text-muted-foreground">Posting pace</h2>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <Label htmlFor="max-posts-per-day" className="font-normal">Post up to</Label>
+              <Select
+                id="max-posts-per-day"
+                size="sm"
+                className="w-auto"
+                value={automation.maxPostsPerDay ?? ''}
+                disabled={paceBusy || !canManage}
+                onChange={(event) => void savePace(event.target.value === '' ? null : Number(event.target.value))}
+              >
+                <option value="">No limit</option>
+                {paceOptions.map((n) => <option key={n} value={n}>{n}</option>)}
+              </Select>
+              <span>clips a day to each platform</span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Extra approved clips wait for the next day. Days start at midnight UTC.
+              {!canManage && ' Only workspace owners and admins can change this.'}
             </p>
           </section>
         )}

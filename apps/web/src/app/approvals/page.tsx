@@ -3,14 +3,14 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { CalendarDays, CheckCircle2, Inbox, PartyPopper, PlayCircle, Plus, Radio, XCircle } from 'lucide-react';
+import { CalendarDays, CheckCircle2, Inbox, Link2, PartyPopper, PlayCircle, Plus, Radio, X, XCircle } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Button } from '@/components/ui/button';
 import { AutopilotButton } from '@/components/AutopilotButton';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { approvalToast } from '@/lib/approval-toast';
-import { apiRequest, type ClipJob } from '@/lib/saas-types';
+import { apiRequest, type ClipJob, type SocialAccount } from '@/lib/saas-types';
 import { PipelineList } from '@/components/PipelineStatus';
 import { ReviewCard, type ClipDestinations } from '@/components/clips/ReviewCard';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
@@ -20,6 +20,9 @@ interface Speed {
   approveMinutes: number | null; approveCount: number;
   postMinutes: number | null; postCount: number;
 }
+
+/** The bulk endpoint takes at most this many clips per request. */
+const BULK_CHUNK = 100;
 
 /** Minutes as the largest unit that reads well: 40 min, 3.5 h, 2 days. */
 function duration(minutes: number) {
@@ -48,6 +51,10 @@ function ApprovalsQueue() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [confirmBulkReject, setConfirmBulkReject] = useState(false);
+  const [confirmApproveAll, setConfirmApproveAll] = useState(false);
+  // Connected posting accounts; when there are none, approving says where to connect one.
+  const [accountCount, setAccountCount] = useState<number | null>(null);
+  const [connectHint, setConnectHint] = useState(false);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [deciding, setDeciding] = useState<string | null>(null);
 
@@ -83,6 +90,18 @@ function ApprovalsQueue() {
     void apiRequest<Speed>('/api/v1/pipeline/speed', { token }).then((res) => setSpeed(res.ok ? res.json.data ?? null : null));
   }, [token]);
 
+  useEffect(() => {
+    if (!token) return;
+    void apiRequest<SocialAccount[]>('/api/v1/social-accounts', { token })
+      .then((res) => setAccountCount(res.ok ? res.json.data?.length ?? 0 : null))
+      .catch(() => setAccountCount(null));
+  }, [token]);
+
+  /** After an approval, point to Social accounts when nothing is connected yet. Approving is never blocked. */
+  const afterApprove = () => {
+    if (accountCount === 0) setConnectHint(true);
+  };
+
   async function decide(id: string, decision: 'APPROVED' | 'REJECTED') {
     if (!token || deciding) return;
     setDeciding(id);
@@ -92,6 +111,7 @@ function ApprovalsQueue() {
       body: { decision },
     });
     if (res.ok) {
+      if (decision === 'APPROVED') afterApprove();
       notify(decision === 'REJECTED' ? 'Clip rejected.'
         : approvalToast(res.json.data?.publishedPosts?.length ?? 0, res.json.data?.tiktokInboxPosts?.length ?? 0), 'success');
     } else {
@@ -102,25 +122,39 @@ function ApprovalsQueue() {
     setDeciding(null);
   }
 
-  async function decideSelected(action: 'APPROVE' | 'REJECT') {
-    if (!token || bulkBusy || selected.size === 0) return;
+  /** Approve or reject clips in requests of up to 100, the most the endpoint takes at once. */
+  async function decideMany(action: 'APPROVE' | 'REJECT', ids: string[]) {
+    if (!token || bulkBusy || ids.length === 0) return;
     setBulkBusy(true);
-    const res = await apiRequest<{ succeeded: number; failed: number; results: { clipId: string; ok: boolean; error?: string }[] }>(
-      '/api/v1/clips/bulk', { method: 'POST', token, body: { action, clipIds: [...selected] } },
-    );
+    let succeeded = 0;
+    let failed = 0;
+    let firstError: string | null = null;
+    for (let i = 0; i < ids.length; i += BULK_CHUNK) {
+      const chunk = ids.slice(i, i + BULK_CHUNK);
+      const res = await apiRequest<{ succeeded: number; failed: number; results: { clipId: string; ok: boolean; error?: string }[] }>(
+        '/api/v1/clips/bulk', { method: 'POST', token, body: { action, clipIds: chunk } },
+      );
+      if (!res.ok || !res.json.data) {
+        // Stop at the first refused request (for example the rate limit); the rest stay waiting.
+        failed += ids.length - i;
+        firstError ??= typeof res.json.error === 'string' ? res.json.error : 'Could not save your decisions. Try again.';
+        break;
+      }
+      succeeded += res.json.data.succeeded;
+      failed += res.json.data.failed;
+      firstError ??= res.json.data.results.find((r) => !r.ok)?.error ?? null;
+    }
     setBulkBusy(false);
     setConfirmBulkReject(false);
-    if (!res.ok || !res.json.data) {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save your decisions. Try again.', 'error');
-      return;
-    }
-    const { succeeded, failed, results } = res.json.data;
+    setConfirmApproveAll(false);
     const verb = action === 'APPROVE' ? 'Approved' : 'Rejected';
+    if (action === 'APPROVE' && succeeded > 0) afterApprove();
     if (failed === 0) {
       notify(`${verb} ${succeeded} ${succeeded === 1 ? 'clip' : 'clips'}.`, 'success');
+    } else if (succeeded === 0) {
+      notify(firstError ?? 'Could not save your decisions. Try again.', 'error');
     } else {
-      const firstError = results.find((r) => !r.ok)?.error ?? 'Some clips could not be decided.';
-      notify(`${verb} ${succeeded}. ${failed} not changed: ${firstError}`, 'error');
+      notify(`${verb} ${succeeded}. ${failed} not changed: ${firstError ?? 'Some clips could not be decided.'}`, 'error');
     }
     setSelected(new Set());
     await load();
@@ -128,11 +162,11 @@ function ApprovalsQueue() {
 
   const selectable = clips.filter((c) => c.compliancePassed);
   const allSelected = selectable.length > 0 && selectable.every((c) => selected.has(c.id));
-  const toggle = (id: string) => setSelected((prev) => {
+  const toggle = (id: string) => { setConfirmApproveAll(false); setSelected((prev) => {
     const next = new Set(prev);
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
-  });
+  }); };
 
   /** Bring the first waiting clip into view and move focus to it, so the reviewer can start straight away. */
   const reviewNext = () => {
@@ -167,6 +201,17 @@ function ApprovalsQueue() {
           <span>Showing clips from one recording{clips[0]?.sourceVideo ? `: ${clips[0].sourceVideo.title}` : ''}.</span>
           <Link href="/approvals" className="text-primary hover:underline">Show all</Link>
         </p>
+      )}
+      {connectHint && (
+        <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-sm">
+          <span className="flex-1">Approved. Connect where clips post to publish it.</span>
+          <Button size="sm" variant="secondary" asChild>
+            <Link href="/social-accounts"><Link2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Connect an account</Link>
+          </Button>
+          <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Dismiss" onClick={() => setConnectHint(false)}>
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
+        </div>
       )}
       {loadState === 'error' && (
         <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
@@ -206,13 +251,28 @@ function ApprovalsQueue() {
             <div className="flex flex-wrap items-center gap-3 p-3 text-xs">
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={allSelected} disabled={bulkBusy || selectable.length === 0}
-                  onChange={() => setSelected(allSelected ? new Set() : new Set(selectable.map((c) => c.id)))} />
+                  onChange={() => { setConfirmApproveAll(false); setSelected(allSelected ? new Set() : new Set(selectable.map((c) => c.id))); }} />
                 Select all that pass their checks ({selectable.length})
               </label>
+              {/* Clips that fail their checks cannot be approved, so "all" means every clip shown that passes. */}
+              {selected.size === 0 && selectable.length >= 2 && (
+                <div className="ml-auto flex items-center gap-2">
+                  {confirmApproveAll && (
+                    <Button size="sm" variant="ghost" disabled={bulkBusy} onClick={() => setConfirmApproveAll(false)}>Cancel</Button>
+                  )}
+                  <Button size="sm" variant={confirmApproveAll ? 'default' : 'outline'} disabled={bulkBusy}
+                    onClick={() => (confirmApproveAll
+                      ? void decideMany('APPROVE', selectable.map((c) => c.id))
+                      : setConfirmApproveAll(true))}>
+                    <CheckCircle2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                    {confirmApproveAll ? `Approve ${selectable.length} clips? Confirm` : `Approve all ${selectable.length}`}
+                  </Button>
+                </div>
+              )}
               {selected.size > 0 && (
                 <div className="ml-auto flex items-center gap-2">
                   <span className="text-muted-foreground">{selected.size} selected</span>
-                  <Button size="sm" disabled={bulkBusy} onClick={() => void decideSelected('APPROVE')}>
+                  <Button size="sm" disabled={bulkBusy} onClick={() => void decideMany('APPROVE', [...selected])}>
                     <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Approve selected
                   </Button>
                   {!confirmBulkReject ? (
@@ -220,7 +280,7 @@ function ApprovalsQueue() {
                       <XCircle className="mr-1 h-3.5 w-3.5" /> Reject selected
                     </Button>
                   ) : (
-                    <Button size="sm" variant="destructive" disabled={bulkBusy} onClick={() => void decideSelected('REJECT')}>
+                    <Button size="sm" variant="destructive" disabled={bulkBusy} onClick={() => void decideMany('REJECT', [...selected])}>
                       Confirm reject {selected.size}
                     </Button>
                   )}

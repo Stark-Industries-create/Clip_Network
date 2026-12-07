@@ -1502,6 +1502,49 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
   });
 
   /**
+   * Clips a part of a recording that is longer than the plan allows, instead of holding it for an upgrade: the
+   * stretch the person picked, or the plan's longest stretch from the start.
+   */
+  app.post('/api/v1/monitor/videos/:videoId/clip-part', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { videoId } = request.params as { videoId: string };
+    const body = (request.body ?? {}) as { startSec?: unknown };
+    const video = await prisma.channelVideo.findFirst({
+      where: { id: videoId, workspaceId: ctx.workspaceId },
+      select: { id: true, durationSec: true, clipJobId: true, detectionStatus: true, planHold: true },
+    });
+    if (!video) return reply.status(404).send({ success: false, error: 'That recording no longer exists.' });
+    if (video.clipJobId || !['SKIPPED', 'DETECTED'].includes(video.detectionStatus)) {
+      return reply.status(409).send({ success: false, error: 'This video is already clipped or being processed.' });
+    }
+    const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId }, select: { id: true, planTier: true, subscriptionStatus: true } });
+    const { plan } = await effectivePlan(prisma, workspace);
+    const maxSec = plan.maxRecordingHours * 3600;
+    const durationSec = video.durationSec ?? 0;
+    if (durationSec <= maxSec) {
+      return reply.status(400).send({ success: false, error: 'This recording fits the plan: use "Find clips" to clip all of it.' });
+    }
+    const startInput = body.startSec === undefined ? 0 : Number(body.startSec);
+    if (!Number.isFinite(startInput) || startInput < 0 || startInput >= durationSec) {
+      return reply.status(400).send({ success: false, error: 'Pick a start inside the recording.' });
+    }
+    // The part ends at the recording's end when the plan's stretch would run past it.
+    const startSec = Math.floor(Math.min(startInput, durationSec - 60));
+    const endSec = Math.min(durationSec, startSec + maxSec);
+    const queued = await prisma.channelVideo.updateMany({
+      where: { id: videoId, workspaceId: ctx.workspaceId, clipJobId: null, detectionStatus: { in: ['SKIPPED', 'DETECTED'] } },
+      data: {
+        detectionStatus: 'DETECTED', segmentStartSec: startSec, segmentEndSec: endSec, nextAutomationAttemptAt: REQUESTED_ATTEMPT_AT,
+        automationError: null, planHold: null, automationFailures: 0, analysisStartedAt: null,
+      },
+    });
+    if (!queued.count) return reply.status(409).send({ success: false, error: 'This video is already clipped or being processed.' });
+    await logAudit('VIDEO_PART_QUEUED_FOR_CLIPPING', 'ChannelVideo', videoId, { startSec, endSec }, ctx.workspaceId, ctx.userId);
+    return reply.status(202).send({ success: true, data: { id: videoId, detectionStatus: 'DETECTED', startSec, endSec } });
+  });
+
+  /**
    * Waiting recordings a person takes out of the queue: found, live or finalizing, not yet clipped, and not held by
    * a worker right now (a start time whose lease is still running); and recordings held by the plan, which would
    * otherwise continue on their own after an upgrade. "Find clips" puts one back.
@@ -1555,6 +1598,39 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     });
     await logAudit('CREATOR_QUEUE_CLEARED', 'CreatorAccount', id, { skipped: skipped.count, running }, ctx.workspaceId, ctx.userId);
     return { success: true, data: { skipped: skipped.count, running } };
+  });
+
+  /** Takes every waiting recording of the workspace out of the queue; ones being checked right now finish. */
+  app.post('/api/v1/monitor/clear-queue', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const now = new Date();
+    const skipped = await prisma.channelVideo.updateMany({
+      where: { workspaceId: ctx.workspaceId, ...skippable(now) },
+      data: { detectionStatus: 'SKIPPED', automationError: SKIPPED_BY_USER, nextAutomationAttemptAt: null, analysisStartedAt: null, planHold: null },
+    });
+    const running = await prisma.channelVideo.count({
+      where: { workspaceId: ctx.workspaceId, detectionStatus: 'DETECTED', clipJobId: null, analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } },
+    });
+    await logAudit('WORKSPACE_QUEUE_CLEARED', 'Workspace', ctx.workspaceId, { skipped: skipped.count, running }, ctx.workspaceId, ctx.userId);
+    return { success: true, data: { skipped: skipped.count, running } };
+  });
+
+  /**
+   * Pauses or resumes automatic clipping for every channel in the workspace at once. Recordings already being
+   * checked finish; paused channels are not checked for new recordings and their waiting ones stay put.
+   */
+  app.post('/api/v1/monitor/pause', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const paused = (request.body as { paused?: unknown } | null)?.paused;
+    if (typeof paused !== 'boolean') return reply.status(400).send({ success: false, error: 'Choose pause or resume.' });
+    const changed = await prisma.creatorAccount.updateMany({
+      where: { workspaceId: ctx.workspaceId, platform: { not: 'UPLOAD' } },
+      data: { autoMonitorEnabled: !paused },
+    });
+    await logAudit(paused ? 'WORKSPACE_CLIPPING_PAUSED' : 'WORKSPACE_CLIPPING_RESUMED', 'Workspace', ctx.workspaceId, { creators: changed.count }, ctx.workspaceId, ctx.userId);
+    return { success: true, data: { paused, creators: changed.count } };
   });
 
   async function requireSourceWorkspace(request: FastifyRequest, reply: FastifyReply) {

@@ -64,8 +64,21 @@ export async function remainingDailySlots(db: Db, workspaceId: string, creatorId
  * Whether one more post of the creator's clips may go out today under every campaign's daily limit. When
  * not, says which campaign and when the next day starts, so the post can wait until then.
  */
-export async function dailyLimitReached(db: Db, workspaceId: string, creatorId: string, now = new Date()) {
+export async function dailyLimitReached(db: Db, workspaceId: string, creatorId: string, now = new Date(), platform?: string) {
   const dayStart = utcDayStart(now);
+  // The workspace's own pace (posts per platform per day), when one is set.
+  if (platform) {
+    const workspace = await db.workspace.findUnique({ where: { id: workspaceId }, select: { maxPostsPerDay: true } });
+    if (workspace?.maxPostsPerDay) {
+      const posted = await db.publishPost.count({
+        where: {
+          workspaceId, platform, status: { in: COUNTED },
+          OR: [{ publishedAt: { gte: dayStart } }, { publishedAt: null, updatedAt: { gte: dayStart } }],
+        },
+      });
+      if (posted >= workspace.maxPostsPerDay) return { campaign: null, limit: workspace.maxPostsPerDay, nextAt: new Date(dayStart.getTime() + 86_400_000) };
+    }
+  }
   for (const campaign of await activeCampaigns(db, workspaceId, creatorId, now)) {
     if (!campaign.maxPostsPerDay) continue;
     const posted = await db.publishPost.count({

@@ -79,6 +79,7 @@ model Workspace {
   analysisSecondsUsed   Float     @default(0) // recorded seconds analyzed this billing period
   autoPublishEnabled    Boolean   @default(false) // workspace opt-in; each destination still needs autoPublishApproved
   clipMode              String    @default("AUTOPILOT") // MOMENTS: analysis finds moments and a person picks which to render (new workspaces); AUTOPILOT: every moment is rendered
+  maxPostsPerDay        Int? // Posts per platform per (UTC) day; more wait for the next day. Empty = no workspace limit
   autoApproveAfterHours Int? // Autopilot: approve compliant clips nobody reviewed within this many hours (0 = at once; empty = never)
   // Thompson-sampling exploration when the clip quota cannot fit every candidate: OFF, LOW or NORMAL (packages/shared/src/total-value.ts).
   explorationLevel      String   @default("LOW")

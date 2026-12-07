@@ -1567,6 +1567,7 @@ export function buildServer(prisma: PrismaClient, options: {
     return {
       autoPublishEnabled: workspace.autoPublishEnabled,
       autoApproveAfterHours: workspace.autoApproveAfterHours,
+      maxPostsPerDay: workspace.maxPostsPerDay,
       clipMode: workspace.clipMode === 'AUTOPILOT' ? 'AUTOPILOT' as const : 'MOMENTS' as const,
       connectedAccounts: accounts,
       autoPostingAccounts,
@@ -1589,7 +1590,11 @@ export function buildServer(prisma: PrismaClient, options: {
   app.patch('/api/v1/workspace/automation', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'ADMIN');
     if (!ctx) return;
-    const body = (request.body ?? {}) as { autoPublishEnabled?: unknown; autoApproveAfterHours?: unknown; postToAllAccounts?: unknown; clipMode?: unknown };
+    const body = (request.body ?? {}) as { autoPublishEnabled?: unknown; autoApproveAfterHours?: unknown; postToAllAccounts?: unknown; clipMode?: unknown; maxPostsPerDay?: unknown };
+    const pace = body.maxPostsPerDay;
+    if (pace !== undefined && pace !== null && !(Number.isInteger(pace) && (pace as number) >= 1 && (pace as number) <= 50)) {
+      return reply.status(400).send({ success: false, error: 'Post 1 to 50 clips a day to each platform, or turn the limit off.' });
+    }
     const hours = body.autoApproveAfterHours;
     if (body.autoPublishEnabled !== undefined && typeof body.autoPublishEnabled !== 'boolean') {
       return reply.status(400).send({ success: false, error: 'Choose on or off.' });
@@ -1600,13 +1605,14 @@ export function buildServer(prisma: PrismaClient, options: {
     if (body.clipMode !== undefined && body.clipMode !== 'MOMENTS' && body.clipMode !== 'AUTOPILOT') {
       return reply.status(400).send({ success: false, error: 'Choose moments or Autopilot.' });
     }
-    if (body.autoPublishEnabled === undefined && hours === undefined && body.postToAllAccounts !== true && body.clipMode === undefined) {
+    if (body.autoPublishEnabled === undefined && hours === undefined && body.postToAllAccounts !== true && body.clipMode === undefined && pace === undefined) {
       return reply.status(400).send({ success: false, error: 'Nothing to change.' });
     }
     const updated = await prisma.workspace.update({ where: { id: ctx.workspaceId }, data: {
       ...(typeof body.autoPublishEnabled === 'boolean' ? { autoPublishEnabled: body.autoPublishEnabled } : {}),
       ...(hours !== undefined ? { autoApproveAfterHours: hours as number | null } : {}),
       ...(body.clipMode === 'MOMENTS' || body.clipMode === 'AUTOPILOT' ? { clipMode: body.clipMode } : {}),
+      ...(pace !== undefined ? { maxPostsPerDay: pace as number | null } : {}),
     } });
     // Autopilot clips and posts everything by itself; with it off, a person picks which moments become clips.
     if (body.clipMode === undefined && (body.autoPublishEnabled !== undefined || hours !== undefined)) {
@@ -1618,7 +1624,7 @@ export function buildServer(prisma: PrismaClient, options: {
       await prisma.socialAccount.updateMany({ where: { workspaceId: ctx.workspaceId, integrationMode: 'LIVE_OAUTH' }, data: { autoPublishApproved: true } });
     }
     await logAudit('WORKSPACE_AUTO_PUBLISH_CHANGED', 'Workspace', ctx.workspaceId,
-      { autoPublishEnabled: body.autoPublishEnabled, autoApproveAfterHours: hours, postToAllAccounts: body.postToAllAccounts === true, clipMode: body.clipMode },
+      { autoPublishEnabled: body.autoPublishEnabled, autoApproveAfterHours: hours, maxPostsPerDay: pace, postToAllAccounts: body.postToAllAccounts === true, clipMode: body.clipMode },
       ctx.workspaceId, ctx.userId);
     // Turning autopilot on approves anything already waiting longer than the chosen time.
     if (hours !== undefined && hours !== null) await autoApproveClips(prisma, ctx.workspaceId);

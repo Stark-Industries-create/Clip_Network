@@ -121,19 +121,25 @@ export async function getPipelineStatus(prisma: PrismaClient, workspaceId: strin
     return [{
       videoId: video.id, title: video.title, thumbnailUrl: video.thumbnailUrl,
       creator: { id: video.creator.id, displayName: video.creator.displayName, avatarUrl: video.creator.avatarUrl },
-      stage, detail: video.automationError, since: (video.analysisStartedAt ?? video.detectedAt).toISOString(),
+      stage, detail: video.automationError, hold: video.planHold && !video.planHold.startsWith('MORE_') ? video.planHold : null, since: (video.analysisStartedAt ?? video.detectedAt).toISOString(),
       nextAttemptAt: stage === 'RETRYING' ? video.nextAutomationAttemptAt?.toISOString() ?? null : null,
       clipsTotal: total, clipsFinished: finished, clipsReady: ready,
     }];
   });
 
   const workerOnline = Boolean(heartbeat && now - heartbeat.seenAt.getTime() < WORKER_STALE_MS);
+  // Paused: every channel's automatic clipping is off (the workspace-wide pause, or each one by hand).
+  const [channels, watched] = await Promise.all([
+    prisma.creatorAccount.count({ where: { workspaceId, platform: { not: 'UPLOAD' } } }),
+    prisma.creatorAccount.count({ where: { workspaceId, platform: { not: 'UPLOAD' }, autoMonitorEnabled: true } }),
+  ]);
   const working = items.filter((item) => !['HELD_BY_PLAN', 'PAUSED'].includes(item.stage)).length;
   return {
     items,
     working,
     held: items.filter((item) => item.stage === 'HELD_BY_PLAN').length,
     workerOnline,
+    paused: channels > 0 && watched === 0,
     workerSeenAt: heartbeat?.seenAt.toISOString() ?? null,
   };
 }

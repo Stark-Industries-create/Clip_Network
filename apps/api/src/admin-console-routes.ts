@@ -544,6 +544,33 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
     for (const inv of invoices) if (inv.status === 'PAID' && inv.currency === 'USD') revenueByPlan.set(inv.planTier, (revenueByPlan.get(inv.planTier) ?? 0) + inv.amountCents);
     const clipMinutes = Math.round(clips.reduce((sum, c) => sum + (c.durationSec || 0), 0) / 6) / 10;
 
+    // New-workspace activation: of the workspaces created in the range, how many reached each step of the first-clip
+    // path, and how long the first approved clip took (median hours from sign-up).
+    const fresh = { createdAt: { gte: from } };
+    const [created, withChannel, withMoments, withClip, withApproved, withPost, firstApprovals] = await Promise.all([
+      prisma.workspace.count({ where: fresh }),
+      prisma.workspace.count({ where: { ...fresh, creators: { some: { platform: { not: 'UPLOAD' } } } } }),
+      prisma.workspace.count({ where: { ...fresh, highlights: { some: {} } } }),
+      prisma.workspace.count({ where: { ...fresh, clips: { some: { executionStatus: 'COMPLETED' } } } }),
+      prisma.workspace.count({ where: { ...fresh, clips: { some: { approvedAt: { not: null } } } } }),
+      prisma.workspace.count({ where: { ...fresh, publishPosts: { some: { status: { in: ['PUBLISHED_LIVE', 'PUBLISHED_SANDBOX'] } } } } }),
+      prisma.workspace.findMany({
+        where: { ...fresh, clips: { some: { approvedAt: { not: null } } } }, take: 10_000,
+        select: { createdAt: true, clips: { where: { approvedAt: { not: null } }, orderBy: { approvedAt: 'asc' }, take: 1, select: { approvedAt: true } } },
+      }),
+    ]);
+    const hoursToFirst = firstApprovals
+      .map((w) => (w.clips[0]?.approvedAt ? (w.clips[0].approvedAt.getTime() - w.createdAt.getTime()) / 3_600_000 : null))
+      .filter((h): h is number => h !== null && h >= 0).sort((x, y) => x - y);
+    const activation = {
+      steps: [
+        { step: 'Signed up', workspaces: created }, { step: 'Added a channel', workspaces: withChannel },
+        { step: 'Moments found', workspaces: withMoments }, { step: 'Clip made', workspaces: withClip },
+        { step: 'Clip approved', workspaces: withApproved }, { step: 'Posted', workspaces: withPost },
+      ],
+      medianHoursToFirstApprovedClip: hoursToFirst.length ? Math.round(hoursToFirst[Math.floor(hoursToFirst.length / 2)]! * 10) / 10 : null,
+    };
+
     return {
       success: true,
       data: {
@@ -555,6 +582,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
         },
         plans,
         revenueByPlan: [...revenueByPlan.entries()].map(([tier, cents]) => ({ tier, cents })).sort((a, b) => b.cents - a.cents),
+        activation,
         funnel: funnel.map((row) => ({ eventName: row.eventName, count: row._count._all })).sort((a, b) => b.count - a.count),
         signupCountries: countries.map((row) => ({ code: row.signupCountry ?? '', count: row._count._all })).sort((a, b) => b.count - a.count).slice(0, 12),
       },

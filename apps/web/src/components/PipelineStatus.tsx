@@ -17,8 +17,14 @@ export type PipelineItem = {
   clipsTotal: number; clipsFinished: number;
   /** Rendered and in review (or approved) while the rest are still being made. */
   clipsReady?: number;
+  /** Why the plan holds it: RECORDING_LENGTH (longer than the plan allows), ANALYSIS_HOURS or CLIP_QUOTA. */
+  hold?: string | null;
 };
-type PipelineStatus = { items: PipelineItem[]; working: number; held: number; workerOnline: boolean; workerSeenAt: string | null };
+type PipelineStatus = {
+  items: PipelineItem[]; working: number; held: number; workerOnline: boolean; workerSeenAt: string | null;
+  /** Every channel's automatic clipping is off. */
+  paused?: boolean;
+};
 
 /*
  * One poller shared by every component on the page: every 8 seconds while something is being worked
@@ -130,6 +136,27 @@ function Steps({ stage }: { stage: Stage }) {
 /** Stages a recording can be taken out of the queue at: not while it is being checked or its clips are made. */
 const SKIPPABLE: readonly Stage[] = ['WAITING_FOR_STREAM', 'QUEUED', 'RETRYING', 'HELD_BY_PLAN', 'PAUSED'];
 
+/** Clips the plan's longest stretch from the start of a recording that is longer than the plan allows. */
+function ClipPartButton({ videoId }: { videoId: string }) {
+  const { token, notify } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const clipPart = async () => {
+    setBusy(true);
+    const res = await apiRequest<{ startSec: number; endSec: number }>(`/api/v1/monitor/videos/${encodeURIComponent(videoId)}/clip-part`, { method: 'POST', token }).catch(() => null);
+    setBusy(false);
+    if (!res?.ok) { notify(friendlyError(res?.json.error, 'Could not clip a part of it. Try again.'), 'error'); return; }
+    const hours = Math.round(((res.json.data?.endSec ?? 0) - (res.json.data?.startSec ?? 0)) / 360) / 10;
+    notify(`Clipping the first ${hours} ${hours === 1 ? 'hour' : 'hours'}. Pick another part from the video's page.`, 'success');
+    void poll();
+  };
+  return (
+    <button type="button" onClick={() => void clipPart()} disabled={busy}
+      className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50">
+      {busy ? 'Starting' : 'Clip first part'}
+    </button>
+  );
+}
+
 /** Takes one recording out of the queue ("Find clips" on its page puts it back). */
 function SkipButton({ videoId }: { videoId: string }) {
   const { token } = useAuth();
@@ -179,8 +206,66 @@ function ItemRow({ item, workerOnline, reviewLink }: { item: PipelineItem; worke
           Review {ready}
         </Link>
       )}
+      {item.stage === 'HELD_BY_PLAN' && item.hold === 'RECORDING_LENGTH' && (
+        <div className="shrink-0 self-center"><ClipPartButton videoId={item.videoId} /></div>
+      )}
       {SKIPPABLE.includes(item.stage) && !(reviewLink && ready > 0) && <SkipButton videoId={item.videoId} />}
     </li>
+  );
+}
+
+/** Pause or resume automatic clipping for every channel, and take every waiting recording out of the queue. */
+function QueueControls({ paused, canClear }: { paused: boolean; canClear: boolean }) {
+  const { token, notify } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const act = async (path: string, body: unknown, done: (data: Record<string, number | boolean>) => string) => {
+    setBusy(true);
+    const res = await apiRequest<Record<string, number | boolean>>(path, { method: 'POST', token, body }).catch(() => null);
+    setBusy(false);
+    setConfirmClear(false);
+    if (!res?.ok) { notify(friendlyError(res?.json.error, 'That did not work. Try again.'), 'error'); return; }
+    notify(done(res.json.data ?? {}), 'success');
+    void poll();
+  };
+  const button = 'rounded-md border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-50';
+  const cleared = (data: Record<string, number | boolean>) => {
+    const skipped = Number(data.skipped ?? 0);
+    const running = Number(data.running ?? 0);
+    return `${skipped} ${skipped === 1 ? 'recording' : 'recordings'} taken out of the queue.${running ? ` ${running} being checked right now will finish.` : ''}`;
+  };
+  return (
+    <div className="flex items-center gap-1.5">
+      <button type="button" disabled={busy} className={button}
+        onClick={() => void act('/api/v1/monitor/pause', { paused: !paused },
+          () => (paused ? 'Auto clipping is on again.' : 'Auto clipping is paused. Recordings being checked right now finish.'))}>
+        {paused ? 'Resume' : 'Pause'}
+      </button>
+      {canClear && (confirmClear ? (
+        <button type="button" disabled={busy} className={cn(button, 'border-destructive/50 text-destructive hover:text-destructive')}
+          onClick={() => void act('/api/v1/monitor/clear-queue', undefined, cleared)}>
+          Clear all? Confirm
+        </button>
+      ) : (
+        <button type="button" disabled={busy} className={button} onClick={() => setConfirmClear(true)}
+          title="Take every waiting recording out of the queue. Find clips on a recording puts it back.">
+          Clear queue
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Offers a browser notification when clips are ready, so nobody has to keep the page open. */
+function NotifyOptIn() {
+  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('unsupported');
+  useEffect(() => { setPermission(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission); }, []);
+  if (permission !== 'default') return null;
+  return (
+    <button type="button" className="text-[11px] text-primary underline-offset-2 hover:underline"
+      onClick={() => void Notification.requestPermission().then(setPermission)}>
+      Notify me when clips are ready
+    </button>
   );
 }
 
@@ -196,7 +281,20 @@ export function PipelineList({ className, reviewLinks, hideHint }: {
   if (!status) return null;
   const working = status.items.filter((item) => item.stage !== 'HELD_BY_PLAN' && item.stage !== 'PAUSED');
   const held = status.items.filter((item) => item.stage === 'HELD_BY_PLAN');
-  if (!working.length && !held.length) return null;
+  const pausedItems = status.items.filter((item) => item.stage === 'PAUSED');
+  if (!working.length && !held.length) {
+    // Paused with nothing moving: still show how to resume.
+    if (!status.paused) return null;
+    return (
+      <section className={cn('flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-4 py-3', className)}>
+        <p className="text-xs text-muted-foreground">
+          Auto clipping is paused{pausedItems.length ? `: ${pausedItems.length} ${pausedItems.length === 1 ? 'recording waits' : 'recordings wait'}` : ''}. New recordings are not checked.
+        </p>
+        <QueueControls paused canClear={pausedItems.length > 0} />
+      </section>
+    );
+  }
+  const partable = held.some((item) => item.hold === 'RECORDING_LENGTH');
   return (
     <section className={cn('rounded-lg border border-border bg-card', className)} aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
@@ -204,7 +302,13 @@ export function PipelineList({ className, reviewLinks, hideHint }: {
           {working.length > 0 && <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />}
           {working.length ? `Making clips from ${working.length} ${working.length === 1 ? 'video' : 'videos'}` : 'Waiting on your plan'}
         </h2>
-        {!hideHint && <span className="text-[11px] text-muted-foreground">Clips appear in the Approval queue as soon as they are ready.</span>}
+        <QueueControls paused={Boolean(status.paused)} canClear />
+        {!hideHint && (
+          <p className="flex w-full flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <span>Clips appear in the Approval queue as soon as they are ready.</span>
+            {working.length > 0 && <NotifyOptIn />}
+          </p>
+        )}
       </div>
       {!status.workerOnline && working.length > 0 && (
         <p className="flex items-center gap-2 border-b border-border bg-warning/10 px-4 py-2 text-xs text-warning">
@@ -220,7 +324,8 @@ export function PipelineList({ className, reviewLinks, hideHint }: {
         <details className="border-t border-border first:border-t-0" open={!working.length}>
           <summary className="cursor-pointer px-4 py-2.5 text-xs text-muted-foreground">
             <Lock className="mr-1.5 inline h-3 w-3" aria-hidden="true" />
-            {held.length} {held.length === 1 ? 'video is' : 'videos are'} over this plan’s limits. They continue automatically after an upgrade.
+            {held.length} {held.length === 1 ? 'video is' : 'videos are'} over this plan’s limits.
+            {partable ? ' Clip a part of a long one now, or upgrade to clip all of it.' : ' They continue automatically after an upgrade.'}
           </summary>
           <ul className="divide-y divide-border">
             {held.map((item) => <ItemRow key={item.videoId} item={item} workerOnline={status.workerOnline} />)}
@@ -229,6 +334,31 @@ export function PipelineList({ className, reviewLinks, hideHint }: {
       )}
     </section>
   );
+}
+
+/**
+ * While the tab is in the background, new clips show in its title ("(3) ...") and, when the person allowed it, as a
+ * browser notification. The count clears when they come back to the tab.
+ */
+let unseenReady = 0;
+let baseTitle: string | null = null;
+function announceReady(count: number, title: string) {
+  if (typeof document === 'undefined' || document.visibilityState === 'visible') return;
+  unseenReady += count;
+  baseTitle ??= document.title;
+  document.title = `(${unseenReady}) ${baseTitle}`;
+  const reset = () => {
+    if (document.visibilityState !== 'visible') return;
+    unseenReady = 0;
+    if (baseTitle) document.title = baseTitle;
+    baseTitle = null;
+    document.removeEventListener('visibilitychange', reset);
+  };
+  document.addEventListener('visibilitychange', reset);
+  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    const note = new Notification(`${count} ${count === 1 ? 'clip is' : 'clips are'} ready`, { body: `From "${title}". Open the Approval queue to review.`, tag: 'clips-ready' });
+    note.onclick = () => { window.focus(); window.location.assign('/approvals'); note.close(); };
+  }
 }
 
 /** Header pill: shows the engine is working, and tells the user when new clips are ready. */
@@ -255,6 +385,7 @@ export function PipelineIndicator() {
       for (const result of res.ok && res.json.data ? res.json.data : []) {
         const title = result.title.length > 60 ? `${result.title.slice(0, 57)}…` : result.title;
         if (result.outcome === 'CLIPS_READY') {
+          announceReady(result.clipsReady, title);
           notify(`${result.clipsReady} new ${result.clipsReady === 1 ? 'clip' : 'clips'} from "${title}" ${result.clipsReady === 1 ? 'is' : 'are'} ready in the Approval queue.`, 'success');
         } else if (result.outcome === 'NO_CLIPS' || result.outcome === 'HELD_BY_PLAN') {
           notify(`No clips from "${title}". ${friendlyError(result.reason, 'Nothing in it passed the creator’s rules.')}`, 'info');

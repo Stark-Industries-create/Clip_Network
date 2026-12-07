@@ -204,16 +204,19 @@ export async function publishClipPost(prisma: PrismaClient, id: string, workspac
   if (requiresMedia && !mediaUrl) return { post, dispatched: false };
 
   // A campaign's daily posting limit moves the post to the start of the next (UTC) day.
-  const limit = await dailyLimitReached(prisma, workspaceId, clip.creatorId, now);
+  const limit = await dailyLimitReached(prisma, workspaceId, clip.creatorId, now, post.platform);
   if (limit) {
-    const message = `Waiting for ${limit.nextAt.toISOString().slice(0, 10)}: the "${limit.campaign}" campaign allows ${limit.limit} ${limit.limit === 1 ? 'post' : 'posts'} a day.`;
+    const perDay = `${limit.limit} ${limit.limit === 1 ? 'post' : 'posts'} a day`;
+    const message = limit.campaign
+      ? `Waiting for ${limit.nextAt.toISOString().slice(0, 10)}: the "${limit.campaign}" campaign allows ${perDay}.`
+      : `Waiting for ${limit.nextAt.toISOString().slice(0, 10)}: this workspace posts up to ${perDay} to each platform.`;
     const deferred = await prisma.publishPost.updateMany({
       where: { id, workspaceId, status: { in: ['AWAITING_APPROVAL', 'SCHEDULED', 'FAILED'] }, externalPostId: null },
       data: { status: 'SCHEDULED', scheduledFor: limit.nextAt, errorMessage: message },
     });
     if (deferred.count) {
       await prisma.publishAttempt.create({
-        data: { workspaceId, postId: id, finishedAt: now, outcome: 'DEFERRED', errorCode: 'CAMPAIGN_DAILY_LIMIT', errorDetail: message, retryAt: limit.nextAt },
+        data: { workspaceId, postId: id, finishedAt: now, outcome: 'DEFERRED', errorCode: limit.campaign ? 'CAMPAIGN_DAILY_LIMIT' : 'WORKSPACE_DAILY_LIMIT', errorDetail: message, retryAt: limit.nextAt },
       });
     }
     const current = await prisma.publishPost.findUnique({ where: { id } });
