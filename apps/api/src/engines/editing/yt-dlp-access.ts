@@ -7,8 +7,12 @@ import { join } from 'node:path';
  * bot", common on data-centre IPs). Both settings are optional and apply to YouTube only; Twitch and Kick are not
  * blocked and never pay for proxy traffic.
  *
- * - YTDLP_PROXY: an http(s) or socks5 proxy URL (http://user:pass@host:port). A residential or ISP proxy works;
- *   a data-centre one is usually blocked too. Every YouTube request then goes through it, including the media
+ * - YTDLP_PROXY: in docker-compose.prod.yml http://warp:1080 (Cloudflare WARP, the warp service) unless set; "off"
+ *   goes straight from this server. Otherwise an http(s) or socks5 proxy URL (http://user:pass@host:port), or several separated by commas
+ *   (characters such as a comma in a password are percent-encoded). A residential or static ISP proxy works; a
+ *   data-centre one is usually blocked too. Each yt-dlp run uses one proxy for everything it fetches, the next run
+ *   the next proxy, and a proxy YouTube bot-checks is left out for a while (noteYouTubeBlocked). Every YouTube
+ *   request then goes through a proxy, including the media
  *   itself: YouTube's media URLs only work from the address that asked for them, so the fast paths that fetch
  *   media URLs directly (fast-audio.ts, fast-section.ts) are skipped and yt-dlp downloads instead. An http(s)
  *   proxy is also passed on to ffmpeg for section downloads; socks5 is not, so prefer http(s).
@@ -25,7 +29,8 @@ import { join } from 'node:path';
  * refused by YouTube: with a proxy, everything for that recording goes through it.
  */
 
-const PROXY_PATTERN = /^(https?|socks5h?):\/\/[^\s]+$/i;
+// scheme://[user:pass@]host:port, with a numeric port: a placeholder such as host:port is refused, not tried.
+const PROXY_PATTERN = /^(https?|socks5h?):\/\/([^\s@\/]+@)?[^\s:@\/]+:\d{1,5}\/?$/i;
 const HTTP_URL_PATTERN = /^https?:\/\/[\w.-]+(:\d+)?\/?$/i;
 const CLIENTS_PATTERN = /^[a-z_]+(,[a-z_]+)*$/;
 const warned = new Set<string>();
@@ -37,13 +42,46 @@ function warnOnce(key: string, message: string) {
   console.warn(message);
 }
 
-function proxyUrl(): string | null {
+/** Proxies YouTube bot-checked, and when each may be tried again. */
+const benched = new Map<string, number>();
+let nextProxy = 0;
+export const PROXY_BENCH_MS = 15 * 60_000;
+
+function proxyPool(): string[] {
   const value = process.env['YTDLP_PROXY']?.trim();
-  if (!value) return null;
-  if (PROXY_PATTERN.test(value)) return value;
-  // Never log the value: it carries the proxy's password.
-  warnOnce('proxy', 'YTDLP_PROXY is not an http(s):// or socks5:// URL; YouTube is reached without a proxy');
-  return null;
+  // "off": straight from this server, even where docker-compose.prod.yml would route through the warp service.
+  if (!value || value.toLowerCase() === 'off') return [];
+  const entries = value.split(/[\s,]+/).filter(Boolean);
+  const valid = entries.filter((entry) => PROXY_PATTERN.test(entry));
+  // Never log the values: they carry the proxies' passwords.
+  if (valid.length < entries.length) {
+    warnOnce('proxy', `${entries.length - valid.length} YTDLP_PROXY entr${entries.length - valid.length === 1 ? 'y is' : 'ies are'} not an http(s):// or socks5:// URL and ${entries.length - valid.length === 1 ? 'is' : 'are'} left out`);
+  }
+  return valid;
+}
+
+/** The next proxy in turn that YouTube has not bot-checked lately; when all have been, the one benched longest ago. */
+function proxyUrl(now = Date.now()): string | null {
+  const pool = proxyPool();
+  if (!pool.length) return null;
+  for (let step = 0; step < pool.length; step += 1) {
+    const candidate = pool[(nextProxy + step) % pool.length]!;
+    if ((benched.get(candidate) ?? 0) <= now) {
+      nextProxy = (nextProxy + step + 1) % pool.length;
+      return candidate;
+    }
+  }
+  return pool.reduce((best, candidate) => (benched.get(candidate) ?? 0) < (benched.get(best) ?? 0) ? candidate : best);
+}
+
+/** Leaves the proxy in these yt-dlp arguments out for a while, after YouTube bot-checked a run through it. */
+export function noteYouTubeBlocked(args: readonly string[], now = Date.now()) {
+  const at = args.indexOf('--proxy');
+  const proxy = at >= 0 ? args[at + 1] : undefined;
+  if (!proxy) return;
+  benched.set(proxy, now + PROXY_BENCH_MS);
+  const pool = proxyPool();
+  console.warn(`YouTube bot-checked YTDLP_PROXY entry ${pool.indexOf(proxy) + 1} of ${pool.length}; it rests for 15 minutes`);
 }
 
 /** A writable copy of the cookies file, refreshed when the original changes; null when none is set or readable. */
@@ -100,7 +138,7 @@ export function youTubeAccessArgs(): string[] {
  * server's own address would be refused, so yt-dlp downloads instead.
  */
 export function youTubeProxied(): boolean {
-  return proxyUrl() !== null;
+  return proxyPool().length > 0;
 }
 
 /** yt-dlp's words for YouTube refusing this server (a bot check or a sign-in wall), as opposed to a removed video. */

@@ -22,7 +22,7 @@ import { audioEventPeaks, audioEventsConfig, detectAudioEvents } from './audio-e
 import { cascadeEnabled, discoverHighlights, discoveryTierFor, modelPrices, type CascadeCost } from '../discovery/cascade.js';
 import { getJudgeConfig } from '../discovery/judge.js';
 import type { PrismaClient } from '@prisma/client';
-import { isYouTubeBlocked, YOUTUBE_BLOCKED_REASON, youTubeAccessArgs, youTubeProxied } from './yt-dlp-access.js';
+import { isYouTubeBlocked, noteYouTubeBlocked, YOUTUBE_BLOCKED_REASON, youTubeAccessArgs, youTubeProxied } from './yt-dlp-access.js';
 
 /** A pause this long in caption audio is treated as the end of a sentence. */
 const CAPTION_SENTENCE_PAUSE_SEC = 0.45;
@@ -605,6 +605,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       // so a server the platform blocks is visible instead of retrying silently.
       console.warn('Recording metadata had no duration', request.platform, request.videoUrl, String(meta.stderr).trim().slice(-600));
       if (request.platform === 'YOUTUBE' && isYouTubeBlocked(String(meta.stderr))) {
+        noteYouTubeBlocked(args);
         return { status: 'NOT_READY', reason: YOUTUBE_BLOCKED_REASON, unreachable: true, blocked: true };
       }
       return { status: 'NOT_READY', reason: 'The recording is not available yet.', unreachable: true };
