@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -10,8 +10,9 @@ import { join } from 'node:path';
  * - YTDLP_PROXY: in docker-compose.prod.yml http://warp:1080 (Cloudflare WARP, the warp service) unless set; "off"
  *   goes straight from this server. Otherwise an http(s) or socks5 proxy URL (http://user:pass@host:port), or several separated by commas
  *   (characters such as a comma in a password are percent-encoded). A residential or static ISP proxy works; a
- *   data-centre one is usually blocked too. Each yt-dlp run uses one proxy for everything it fetches, the next run
- *   the next proxy, and a proxy YouTube bot-checks is left out for a while (noteYouTubeBlocked). Every YouTube
+ *   data-centre one is usually blocked too. Each yt-dlp run uses one proxy for everything it fetches, later entries
+ *   are backups used while earlier ones rest, and a proxy YouTube bot-checks rests for a while (noteYouTubeBlocked);
+ *   when it is the warp service, WARP is also asked for a new address. Every YouTube
  *   request then goes through a proxy, including the media
  *   itself: YouTube's media URLs only work from the address that asked for them, so the fast paths that fetch
  *   media URLs directly (fast-audio.ts, fast-section.ts) are skipped and yt-dlp downloads instead. An http(s)
@@ -44,7 +45,6 @@ function warnOnce(key: string, message: string) {
 
 /** Proxies YouTube bot-checked, and when each may be tried again. */
 const benched = new Map<string, number>();
-let nextProxy = 0;
 export const PROXY_BENCH_MS = 15 * 60_000;
 
 function proxyPool(): string[] {
@@ -60,18 +60,15 @@ function proxyPool(): string[] {
   return valid;
 }
 
-/** The next proxy in turn that YouTube has not bot-checked lately; when all have been, the one benched longest ago. */
+/**
+ * The first proxy, in the order listed, that YouTube has not bot-checked lately: later entries are backups, used only
+ * while earlier ones rest (for example WARP first, a paid proxy after it). When all rest, the one whose rest ends first.
+ */
 function proxyUrl(now = Date.now()): string | null {
   const pool = proxyPool();
   if (!pool.length) return null;
-  for (let step = 0; step < pool.length; step += 1) {
-    const candidate = pool[(nextProxy + step) % pool.length]!;
-    if ((benched.get(candidate) ?? 0) <= now) {
-      nextProxy = (nextProxy + step + 1) % pool.length;
-      return candidate;
-    }
-  }
-  return pool.reduce((best, candidate) => (benched.get(candidate) ?? 0) < (benched.get(best) ?? 0) ? candidate : best);
+  return pool.find((candidate) => (benched.get(candidate) ?? 0) <= now) ??
+    pool.reduce((best, candidate) => (benched.get(candidate) ?? 0) < (benched.get(best) ?? 0) ? candidate : best);
 }
 
 /** Leaves the proxy in these yt-dlp arguments out for a while, after YouTube bot-checked a run through it. */
@@ -82,6 +79,29 @@ export function noteYouTubeBlocked(args: readonly string[], now = Date.now()) {
   benched.set(proxy, now + PROXY_BENCH_MS);
   const pool = proxyPool();
   console.warn(`YouTube bot-checked YTDLP_PROXY entry ${pool.indexOf(proxy) + 1} of ${pool.length}; it rests for 15 minutes`);
+  if (isWarpProxy(proxy)) requestWarpRotation(now);
+}
+
+function isWarpProxy(proxy: string) {
+  try {
+    return new URL(proxy).hostname === 'warp';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Asks the warp service for a new WARP registration, which usually leaves from another Cloudflare address: it watches
+ * WARP_CONTROL_DIR (a volume both share) for a "rotate" file, and rotates at most every 15 minutes itself.
+ */
+function requestWarpRotation(now: number) {
+  const dir = process.env['WARP_CONTROL_DIR']?.trim();
+  if (!dir) return;
+  try {
+    writeFileSync(join(dir, 'rotate'), String(now));
+  } catch (error) {
+    warnOnce('warp-control', `Cannot ask the warp service for a new address: ${(error as NodeJS.ErrnoException).code ?? 'error'}`);
+  }
 }
 
 /** A writable copy of the cookies file, refreshed when the original changes; null when none is set or readable. */

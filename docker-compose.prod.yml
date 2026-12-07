@@ -84,11 +84,13 @@ services:
     # A pasted YouTube replay is looked up here (yt-dlp), so the API reaches YouTube the same way as the worker.
     volumes:
       - ./secrets:/run/clip-secrets:ro
+      - warp_control:/run/warp-control
     environment:
       NODE_ENV: production
       PORT: 4100
       # YouTube through the warp service unless a proxy of your own is set; YTDLP_PROXY=off goes direct.
       YTDLP_PROXY: ${YTDLP_PROXY:-http://warp:1080}
+      WARP_CONTROL_DIR: /run/warp-control
       YTDLP_COOKIES_FILE: ${YTDLP_COOKIES_FILE:-}
       YTDLP_POT_URL: ${YTDLP_POT_URL-http://pot-provider:4416}
       YTDLP_YOUTUBE_CLIENTS: ${YTDLP_YOUTUBE_CLIENTS:-}
@@ -190,6 +192,8 @@ services:
     pids_limit: 256
     volumes:
       - warp_data:/var/lib/cloudflare-warp
+      # The worker and API write a "rotate" file here when YouTube bot-checks WARP (yt-dlp-access.ts).
+      - warp_control:/run/warp-control
     networks:
       - default
       - worker
@@ -224,6 +228,7 @@ services:
     # Files the worker reads but must never be committed (a YouTube cookies file): ./secrets on the server.
     volumes:
       - ./secrets:/run/clip-secrets:ro
+      - warp_control:/run/warp-control
     healthcheck:
       # The heartbeat file is in the worker's TMPDIR (os.tmpdir()), /dev/shm below.
       test: ["CMD", "node", "-e", "const fs=require('node:fs'); const p=require('node:path').join(require('node:os').tmpdir(),'clip-network-worker-heartbeat'); const m=fs.statSync(p).mtimeMs; if(Date.now()-m>Math.max(600000,3*Number(process.env.CHANNEL_MONITOR_INTERVAL_MS||300000))) process.exit(1)"]
@@ -285,6 +290,7 @@ services:
       # placed in ./secrets on the server (mounted read-only below).
       # YouTube through the warp service unless a proxy of your own is set; YTDLP_PROXY=off goes direct.
       YTDLP_PROXY: ${YTDLP_PROXY:-http://warp:1080}
+      WARP_CONTROL_DIR: /run/warp-control
       YTDLP_COOKIES_FILE: ${YTDLP_COOKIES_FILE:-}
       # PO tokens from the pot-provider service below. Set YTDLP_POT_URL= (empty) to turn them off.
       YTDLP_POT_URL: ${YTDLP_POT_URL-http://pot-provider:4416}
@@ -439,6 +445,8 @@ volumes:
   postgres_data:
   # The WARP device registration (the warp service).
   warp_data:
+  # Requests from the worker and API to the warp service for a new address.
+  warp_control:
   # Used only with STORAGE=local-minio (the local-storage profile). On a server that moved to R2, an old
   # volume stays in place until scripts/migrate-minio-to-r2.sh has copied it.
   minio_data:

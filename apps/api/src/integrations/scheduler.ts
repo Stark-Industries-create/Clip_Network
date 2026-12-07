@@ -39,14 +39,18 @@ export function parseYouTubeAtomLatestVideo(xml: string): ParsedFeedVideo | null
   return parseYouTubeAtomVideos(xml)[0] ?? null;
 }
 
+const channelIdByHandle = new Map<string, string>();
+
 /** Returns null when the channel URL is unsupported or the feed could not be read. */
 export async function tryFetchYouTubeChannelVideos(channelUrl: string): Promise<ParsedFeedVideo[] | null> {
   try {
     const url = new URL(channelUrl);
     if (!['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname)) return null;
     let channelId = url.pathname.match(/^\/channel\/(UC[\w-]+)\/?$/)?.[1];
+    const handle = channelId ? undefined : url.pathname.match(/^\/(@[^/]+)(?:\/(?:streams|videos|shorts))?\/?$/)?.[1];
+    // A handle's channel ID never changes: the channel page is read once per process, not on every scan.
+    if (handle) channelId = channelIdByHandle.get(handle.toLowerCase());
     if (!channelId) {
-      const handle = url.pathname.match(/^\/(@[^/]+)(?:\/(?:streams|videos))?\/?$/)?.[1];
       if (!handle) return null;
       const page = await fetch(new URL(`/${handle}`, 'https://www.youtube.com'), {
         signal: AbortSignal.timeout(8_000), redirect: 'error',
@@ -55,6 +59,7 @@ export async function tryFetchYouTubeChannelVideos(channelUrl: string): Promise<
       const html = await page.text();
       channelId = html.match(/<meta\s+itemprop="channelId"\s+content="(UC[\w-]{22})"/i)?.[1] ??
         html.match(/"externalId"\s*:\s*"(UC[\w-]{22})"/)?.[1];
+      if (channelId && channelIdByHandle.size < 10_000) channelIdByHandle.set(handle.toLowerCase(), channelId);
     }
     if (!channelId) return null;
     const feedUrl = new URL('https://www.youtube.com/feeds/videos.xml');

@@ -14,10 +14,51 @@ until cli status >/dev/null 2>&1; do
   if [ "$tries" -gt 30 ]; then echo 'warp-svc did not start' >&2; tail -20 /var/log/warp-svc.log >&2; exit 1; fi
   sleep 1
 done
+up() {
+  cli mode proxy && cli proxy port 40000 && cli connect
+}
 cli registration show >/dev/null 2>&1 || cli registration new
-cli mode proxy
-cli proxy port 40000
-cli connect
+up
 echo 'WARP proxy is up on :1080'
+
+# Kept healthy without a restart, every 10 seconds:
+# - a "rotate" file in the control directory (written by the worker when YouTube bot-checks a run through WARP)
+#   replaces the registration, which usually leaves from another Cloudflare address; at most every 15 minutes, so a
+#   burst of blocked runs gives one new address, not one per run;
+# - three failed checks in a row (WARP not reaching Cloudflare) reconnect it.
+CONTROL=/run/warp-control
+mkdir -p "$CONTROL"
+chmod 1777 "$CONTROL"
+(
+  set +e
+  rotated=0
+  failed=0
+  while sleep 10; do
+    now=$(date +%s)
+    if [ -f "$CONTROL/rotate" ]; then
+      find "$CONTROL" -maxdepth 1 -name rotate -delete
+      if [ $((now - rotated)) -ge 900 ]; then
+        echo 'YouTube bot-checked this WARP address: registering again for a new one'
+        cli disconnect >/dev/null 2>&1
+        cli registration delete >/dev/null 2>&1
+        cli registration new >/dev/null 2>&1 && up >/dev/null 2>&1
+        rotated=$now
+        failed=0
+        continue
+      fi
+    fi
+    if curl -fsS -m 8 -x http://127.0.0.1:40000 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | grep -q '^warp=on'; then
+      failed=0
+    else
+      failed=$((failed + 1))
+      if [ "$failed" -ge 3 ]; then
+        echo 'WARP is not reaching Cloudflare: reconnecting'
+        cli disconnect >/dev/null 2>&1
+        up >/dev/null 2>&1
+        failed=0
+      fi
+    fi
+  done
+) &
 # warp-svc only listens on 127.0.0.1; this relays the compose network to it.
 exec socat TCP-LISTEN:1080,fork,reuseaddr TCP:127.0.0.1:40000

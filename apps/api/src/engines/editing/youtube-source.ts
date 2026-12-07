@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import type { ParsedFeedVideo } from '../../integrations/scheduler.js';
+import { tryFetchYouTubeChannelVideos, type ParsedFeedVideo } from '../../integrations/scheduler.js';
 import { youTubeAccessArgs } from './yt-dlp-access.js';
 
 const run = promisify(execFile);
@@ -66,11 +66,32 @@ async function listYouTubeTab(base: string, tab: YouTubeTab, cursor?: string): P
   });
 }
 
+/** When each channel's tabs were last read in full, in this process. */
+const lastTabScan = new Map<string, number>();
+
+/**
+ * Longest wait between full reads of a channel's tabs (YOUTUBE_FULL_SCAN_MS, default 30 minutes). In between, the
+ * channel's public upload feed decides: the tabs are read only when it shows a video the cursors have not seen.
+ * A broadcast that is live, or a premiere still to come, is never a cursor, so those channels keep being read on
+ * every scan. This keeps yt-dlp's requests to YouTube few, which keeps the shared proxy address from being flagged.
+ */
+function fullScanEveryMs() {
+  const value = Number(process.env['YOUTUBE_FULL_SCAN_MS']);
+  return Number.isFinite(value) && value >= 0 ? value : 30 * 60_000;
+}
+
+/** Test hook: forget when channels were read. */
+export function resetYouTubeScanTimes() {
+  lastTabScan.clear();
+}
+
 /**
  * A channel's newest uploads, broadcasts and Shorts, read from its Videos, Live and Shorts tabs. A link to one tab
- * (/@name/streams) reads only that tab. With cursors, each tab stops at the last video it already listed.
+ * (/@name/streams) reads only that tab. With cursors, each tab stops at the last video it already listed. Between
+ * full reads, an upload feed whose newest video is already a cursor means nothing is new: no tab is read.
  */
-export async function discoverYouTubeReplays(channelUrl: string, cursor?: string | null): Promise<ParsedFeedVideo[]> {
+export async function discoverYouTubeReplays(channelUrl: string, cursor?: string | null,
+  readFeed: (url: string) => Promise<ParsedFeedVideo[] | null> = tryFetchYouTubeChannelVideos): Promise<ParsedFeedVideo[]> {
   const channel = new URL(channelUrl);
   if (channel.protocol !== 'https:' || !['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(channel.hostname) ||
     channel.username || channel.password || channel.port) return [];
@@ -79,9 +100,20 @@ export async function discoverYouTubeReplays(channelUrl: string, cursor?: string
   const base = new URL(path[1]!, 'https://www.youtube.com').href;
   const tabs: readonly YouTubeTab[] = path[2] ? [path[2] as YouTubeTab] : YOUTUBE_TABS;
   const cursors = parseTabCursors(cursor);
+  const seenIds = new Set(Object.values(cursors));
+  const readAt = lastTabScan.get(base);
+  if (seenIds.size && readAt !== undefined && Date.now() - readAt < fullScanEveryMs()) {
+    const feed = await readFeed(channelUrl).catch(() => null);
+    if (feed?.[0] && seenIds.has(feed[0].externalVideoId)) return [];
+  }
+  // One tab after another rather than all at once: fewer requests to YouTube at the same moment.
   // Only the first tab must work; a failing Live or Shorts tab leaves those kinds for the next scan.
-  const lists = await Promise.all(tabs.map((tab, index) => listYouTubeTab(base, tab, cursors[tab])
-    .catch((error: unknown) => { if (index === 0) throw error; return [] as ParsedFeedVideo[]; })));
+  const lists: ParsedFeedVideo[][] = [];
+  for (const [index, tab] of tabs.entries()) {
+    lists.push(await listYouTubeTab(base, tab, cursors[tab])
+      .catch((error: unknown) => { if (index === 0) throw error; return [] as ParsedFeedVideo[]; }));
+  }
+  lastTabScan.set(base, Date.now());
   // Newest first across tabs; a video listed on two tabs keeps its first entry.
   const seen = new Set<string>();
   return lists.flat().filter(video => !seen.has(video.externalVideoId) && Boolean(seen.add(video.externalVideoId)))

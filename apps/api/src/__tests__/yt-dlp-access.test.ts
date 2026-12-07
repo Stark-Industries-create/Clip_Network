@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -47,20 +47,32 @@ describe('reaching YouTube from a blocked server', () => {
     expect(youTubeProxied()).toBe(false);
   });
 
-  it('takes turns over several proxies and rests one YouTube bot-checked', () => {
+  it('uses proxies in the order listed, a backup only while one YouTube bot-checked rests', () => {
     vi.stubEnv('YTDLP_COOKIES_FILE', '');
     vi.stubEnv('YTDLP_PROXY', 'http://a:1@one.example:1, http://b:2@two.example:2,not-a-proxy');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const picks = Array.from({ length: 4 }, () => youTubeAccessArgs()[1]);
-    expect(new Set(picks)).toEqual(new Set(['http://a:1@one.example:1', 'http://b:2@two.example:2']));
-    expect(picks[0]).not.toBe(picks[1]);
+    expect(Array.from({ length: 3 }, () => youTubeAccessArgs()[1])).toEqual(Array(3).fill('http://a:1@one.example:1'));
 
     noteYouTubeBlocked(['--proxy', 'http://a:1@one.example:1']);
     expect(Array.from({ length: 3 }, () => youTubeAccessArgs()[1])).toEqual(Array(3).fill('http://b:2@two.example:2'));
     noteYouTubeBlocked(['--proxy', 'http://b:2@two.example:2'], Date.now() + 1000);
-    // Both resting: the one that rests the shortest is used rather than none.
+    // Both resting: the one whose rest ends first is used rather than none.
     expect(youTubeAccessArgs()[1]).toBe('http://a:1@one.example:1');
     expect(warn.mock.calls.flat().join(' ')).not.toMatch(/a:1|b:2|not-a-proxy/);
+  });
+
+  it('asks the warp service for a new address when YouTube bot-checks it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'warp-control-'));
+    try {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      vi.stubEnv('WARP_CONTROL_DIR', dir);
+      noteYouTubeBlocked(['--proxy', 'http://paid:1@proxy.example:8080']);
+      expect(existsSync(join(dir, 'rotate'))).toBe(false);
+      noteYouTubeBlocked(['--proxy', 'http://warp:1080']);
+      expect(existsSync(join(dir, 'rotate'))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('gives yt-dlp a writable copy of the cookies file, refreshed when it changes', () => {
