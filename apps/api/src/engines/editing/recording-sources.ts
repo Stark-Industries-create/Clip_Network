@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import type { ParsedFeedVideo } from '../../integrations/scheduler.js';
 import { isCreatorPlatformUrl } from '../../integrations/source-connector.js';
 import { discoverYouTubeReplays } from './youtube-source.js';
+import { youTubeAccessArgs } from './yt-dlp-access.js';
 
 const run = promisify(execFile);
 
@@ -220,7 +221,7 @@ export function parseRecordingInfo(link: RecordingLink, output: string): Recordi
 
 /** Looks a pasted replay up on its platform (no download). Throws when the platform cannot be reached. */
 export async function lookupRecording(link: RecordingLink): Promise<RecordingInfo | null> {
-  const { stdout } = await run(python(), [...ytDlp, ...(link.platform === 'YOUTUBE' ? ['--js-runtimes', 'node'] : []), '--skip-download', '--no-playlist',
+  const { stdout } = await run(python(), [...ytDlp, ...(link.platform === 'YOUTUBE' ? ['--js-runtimes', 'node', ...youTubeAccessArgs()] : []), '--skip-download', '--no-playlist',
     '--print', RECORDING_FIELDS, link.videoUrl],
     { timeout: 60_000, maxBuffer: 1024 * 1024 });
   return parseRecordingInfo(link, stdout);

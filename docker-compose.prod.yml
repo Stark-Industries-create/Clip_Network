@@ -81,9 +81,16 @@ services:
     deploy:
       replicas: ${API_REPLICAS:-1}
     command: ["sh", "-ec", "cd /app/apps/api && node node_modules/prisma/build/index.js migrate deploy --schema=prisma/schema.postgresql.prisma && exec node dist/index.js"]
+    # A pasted YouTube replay is looked up here (yt-dlp), so the API reaches YouTube the same way as the worker.
+    volumes:
+      - ./secrets:/run/clip-secrets:ro
     environment:
       NODE_ENV: production
       PORT: 4100
+      YTDLP_PROXY: ${YTDLP_PROXY:-}
+      YTDLP_COOKIES_FILE: ${YTDLP_COOKIES_FILE:-}
+      YTDLP_POT_URL: ${YTDLP_POT_URL-http://pot-provider:4416}
+      YTDLP_YOUTUBE_CLIENTS: ${YTDLP_YOUTUBE_CLIENTS:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       AUTO_PUBLISH_DISABLED: ${AUTO_PUBLISH_DISABLED:-false}
       # The sample projects new workspaces can try (scripts/seed-demo.ts prints it). Empty hides them.
@@ -154,6 +161,19 @@ services:
       timeout: 5s
       retries: 3
 
+  # Proof-of-origin tokens for YouTube's BotGuard (yt-dlp's bgutil plugin asks it; yt-dlp-access.ts). Small:
+  # one Node process, no state. The plugin in Dockerfile.api is pinned to the same version.
+  pot-provider:
+    image: brainicism/bgutil-ytdlp-pot-provider:2.0.2
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: ${POT_PROVIDER_MEM_LIMIT:-512m}
+    cpus: 0.5
+    pids_limit: 256
+    networks:
+      - default
+      - worker
+
   worker:
     image: clip-network-worker:latest
     build:
@@ -181,6 +201,9 @@ services:
     # platforms on the internet), so they are unreachable from it. depends_on below is start order only.
     networks:
       - worker
+    # Files the worker reads but must never be committed (a YouTube cookies file): ./secrets on the server.
+    volumes:
+      - ./secrets:/run/clip-secrets:ro
     healthcheck:
       # The heartbeat file is in the worker's TMPDIR (os.tmpdir()), /dev/shm below.
       test: ["CMD", "node", "-e", "const fs=require('node:fs'); const p=require('node:path').join(require('node:os').tmpdir(),'clip-network-worker-heartbeat'); const m=fs.statSync(p).mtimeMs; if(Date.now()-m>Math.max(600000,3*Number(process.env.CHANNEL_MONITOR_INTERVAL_MS||300000))) process.exit(1)"]
@@ -238,6 +261,13 @@ services:
       # processes of WHISPER_THREADS_PER_PROCESS threads that transcribe windows in parallel.
       WHISPER_SCAN_THREADS: ${WHISPER_SCAN_THREADS:-}
       WHISPER_THREADS_PER_PROCESS: ${WHISPER_THREADS_PER_PROCESS:-2}
+      # Reaching YouTube from a server it blocks (yt-dlp-access.ts): a proxy, or a spare account's cookies file
+      # placed in ./secrets on the server (mounted read-only below).
+      YTDLP_PROXY: ${YTDLP_PROXY:-}
+      YTDLP_COOKIES_FILE: ${YTDLP_COOKIES_FILE:-}
+      # PO tokens from the pot-provider service below. Set YTDLP_POT_URL= (empty) to turn them off.
+      YTDLP_POT_URL: ${YTDLP_POT_URL-http://pot-provider:4416}
+      YTDLP_YOUTUBE_CLIENTS: ${YTDLP_YOUTUBE_CLIENTS:-}
       # 1 transcribes every window that is not near-silent; lower values transcribe the most promising part first.
       ANALYSIS_TRANSCRIBE_SHARE: ${ANALYSIS_TRANSCRIBE_SHARE:-1}
       # Empty means all work. Set publish,analysis,metrics,upkeep here when extra render workers run.

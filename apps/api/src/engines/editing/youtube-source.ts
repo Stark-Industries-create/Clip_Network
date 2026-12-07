@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import type { ParsedFeedVideo } from '../../integrations/scheduler.js';
+import { youTubeAccessArgs } from './yt-dlp-access.js';
 
 const run = promisify(execFile);
 
@@ -41,7 +42,7 @@ export function youTubeVideoKind(tab: YouTubeTab, liveStatus: string | null, dur
 async function listYouTubeTab(base: string, tab: YouTubeTab, cursor?: string): Promise<ParsedFeedVideo[]> {
   // Exit code 101 means --break-match-filters stopped at the cursor: caught up, not a failure.
   const stdout = await run(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
-    '-m', 'yt_dlp', '--ignore-config', '--js-runtimes', 'node', '--flat-playlist',
+    '-m', 'yt_dlp', '--ignore-config', '--js-runtimes', 'node', ...youTubeAccessArgs(), '--flat-playlist',
     ...(cursor ? ['--break-match-filters', `id != ${cursor}`, '--playlist-end', '50'] : ['--playlist-end', String(TAB_DEPTH[tab])]),
     '--socket-timeout', '10', '--retries', '0', '--no-warnings', '--output-na-placeholder', 'null',
     '--print', '[%(id)j,%(live_status)j,%(title)j,%(timestamp)j,%(duration)j]', `${base}/${tab}`,

@@ -111,6 +111,8 @@ are not recorded here; check Admin > Connected services on the live site.
 | Paddle | Admin | Payments. Start in sandbox. "Connect payment notifications" only works from the live HTTPS site. |
 | YouTube, Google sign-in, TikTok, Facebook, Instagram, X | Admin | Connecting accounts and posting. Each section shows the return address to register with the platform. |
 | Pexels, logo detection, Sentry | Admin | Stock cutaways, Brand Check, error reports. |
+| `YTDLP_POT_URL`, `YTDLP_YOUTUBE_CLIENTS` | `.env.production` only | PO tokens from the `pot-provider` service (on by default; empty `YTDLP_POT_URL=` turns them off) and an optional player-client list for yt-dlp. Free first step against YouTube's bot check; not always enough on a flagged address. |
+| `YTDLP_PROXY`, `YTDLP_COOKIES_FILE` | `.env.production` only | YouTube blocks the VPS's address (data-centre IP: "Sign in to confirm you're not a bot"). A residential or ISP proxy for YouTube only, or the cookies of a spare YouTube account in `/opt/clip-network/secrets/` (read in the worker as `/run/clip-secrets/<file>`). Restart the worker after changing them. |
 | `HIGHLIGHT_LLM_*`, `TRANSCRIPTION_*` | `.env.production` only | AI clip ranking and hosted transcription. The worker reads them at start and refuses to start if one is half set; restart the worker after changing them. |
 | `HEALTHCHECK_PING_URL` | `.env.production` | Uptime alerts. |
 

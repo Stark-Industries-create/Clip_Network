@@ -1,0 +1,80 @@
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isYouTubeBlocked, youTubeAccessArgs, youTubeProxied } from '../engines/editing/yt-dlp-access.js';
+
+describe('reaching YouTube from a blocked server', () => {
+  beforeEach(() => {
+    vi.stubEnv('YTDLP_POT_URL', '');
+    vi.stubEnv('YTDLP_YOUTUBE_CLIENTS', '');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('adds nothing when no access setting is set', () => {
+    vi.stubEnv('YTDLP_PROXY', '');
+    vi.stubEnv('YTDLP_COOKIES_FILE', '');
+    vi.stubEnv('YTDLP_POT_URL', '');
+    vi.stubEnv('YTDLP_YOUTUBE_CLIENTS', '');
+    expect(youTubeAccessArgs()).toEqual([]);
+    expect(youTubeProxied()).toBe(false);
+  });
+
+  it('passes a proxy URL on, and ignores a value that is not one without logging it', () => {
+    vi.stubEnv('YTDLP_COOKIES_FILE', '');
+    vi.stubEnv('YTDLP_PROXY', 'http://user:secret@proxy.example:8080');
+    expect(youTubeAccessArgs()).toEqual(['--proxy', 'http://user:secret@proxy.example:8080']);
+    expect(youTubeProxied()).toBe(true);
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.stubEnv('YTDLP_PROXY', 'user:secret@proxy.example:8080');
+    expect(youTubeAccessArgs()).toEqual([]);
+    expect(youTubeProxied()).toBe(false);
+    expect(warn.mock.calls.flat().join(' ')).not.toContain('secret');
+  });
+
+  it('gives yt-dlp a writable copy of the cookies file, refreshed when it changes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yt-cookies-'));
+    try {
+      const source = join(dir, 'cookies.txt');
+      writeFileSync(source, '# Netscape HTTP Cookie File\nfirst\n');
+      vi.stubEnv('YTDLP_PROXY', '');
+      vi.stubEnv('YTDLP_COOKIES_FILE', source);
+      const [flag, copy] = youTubeAccessArgs();
+      expect(flag).toBe('--cookies');
+      expect(copy).not.toBe(source);
+      expect(readFileSync(copy!, 'utf8')).toContain('first');
+
+      writeFileSync(source, '# Netscape HTTP Cookie File\nsecond\n');
+      const later = new Date(Date.now() + 5000);
+      utimesSync(source, later, later);
+      expect(readFileSync(youTubeAccessArgs()[1]!, 'utf8')).toContain('second');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('points the bgutil plugin at the PO token server and passes player clients on, ignoring bad values', () => {
+    vi.stubEnv('YTDLP_PROXY', '');
+    vi.stubEnv('YTDLP_COOKIES_FILE', '');
+    vi.stubEnv('YTDLP_POT_URL', 'http://pot-provider:4416/');
+    vi.stubEnv('YTDLP_YOUTUBE_CLIENTS', 'web, mweb');
+    expect(youTubeAccessArgs()).toEqual([
+      '--extractor-args', 'youtubepot-bgutilhttp:base_url=http://pot-provider:4416',
+      '--extractor-args', 'youtube:player_client=web,mweb',
+    ]);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.stubEnv('YTDLP_POT_URL', 'pot-provider:4416');
+    vi.stubEnv('YTDLP_YOUTUBE_CLIENTS', 'web;rm -rf');
+    expect(youTubeAccessArgs()).toEqual([]);
+  });
+
+  it('tells a bot check apart from a removed video', () => {
+    expect(isYouTubeBlocked('ERROR: [youtube] rb3N-HIODGM: Sign in to confirm you’re not a bot. This helps protect our community.')).toBe(true);
+    expect(isYouTubeBlocked('[debug] [youtube] x: web player response playability status: LOGIN_REQUIRED')).toBe(true);
+    expect(isYouTubeBlocked('ERROR: [youtube] x: Video unavailable. This video has been removed by the uploader')).toBe(false);
+  });
+});

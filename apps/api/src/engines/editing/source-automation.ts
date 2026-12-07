@@ -650,6 +650,12 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         return true;
       }
       if (outcome.status === 'NOT_READY') {
+        if (outcome.blocked) {
+          // YouTube refuses this server, not this recording: wait without counting it against the recording, so
+          // nothing is given up while access is being fixed (a proxy or cookies), and check again in half an hour.
+          await release({ nextAutomationAttemptAt: new Date(Date.now() + 30 * 60_000), automationError: outcome.reason });
+          return true;
+        }
         if (outcome.unreachable) {
           // The platform keeps returning no recording: stop after about an hour instead of checking forever.
           const misses = priorFailures + 1;
@@ -1206,7 +1212,7 @@ const SHARED_CANDIDATE_POOL = 3;
 export type SharedAnalysisResult =
   | { status: 'READY'; manifest: SourceTranscript; cost: Record<string, unknown>; cacheHit: boolean; partial?: boolean }
   | { status: 'BUSY' }
-  | { status: 'NOT_READY'; reason: string; unreachable?: boolean }
+  | { status: 'NOT_READY'; reason: string; unreachable?: boolean; blocked?: boolean }
   | { status: 'TOO_LONG'; durationSec: number };
 
 /** Storage prefix for one public recording's shared analysis. IDs are platform video IDs (letters, digits, - _). */

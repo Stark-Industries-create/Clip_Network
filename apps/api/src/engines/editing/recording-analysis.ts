@@ -22,6 +22,7 @@ import { audioEventPeaks, audioEventsConfig, detectAudioEvents } from './audio-e
 import { cascadeEnabled, discoverHighlights, discoveryTierFor, modelPrices, type CascadeCost } from '../discovery/cascade.js';
 import { getJudgeConfig } from '../discovery/judge.js';
 import type { PrismaClient } from '@prisma/client';
+import { isYouTubeBlocked, YOUTUBE_BLOCKED_REASON, youTubeAccessArgs, youTubeProxied } from './yt-dlp-access.js';
 
 /** A pause this long in caption audio is treated as the end of a sentence. */
 const CAPTION_SENTENCE_PAUSE_SEC = 0.45;
@@ -219,8 +220,11 @@ function discoveryBand(env: NodeJS.ProcessEnv = process.env) {
 export type AnalysisOutcome =
   /** `partial`: a first pass; the recording is analysed again for the rest (first-pass.ts). */
   | { status: 'READY'; cost: AnalysisCost; partial?: boolean }
-  /** `unreachable`: the platform returned no recording at all (blocked, removed or private), not one still processing. */
-  | { status: 'NOT_READY'; reason: string; unreachable?: boolean }
+  /**
+   * `unreachable`: the platform returned no recording at all (blocked, removed or private), not one still processing.
+   * `blocked`: YouTube refused this server itself (a bot check), so every recording fails the same way until access is fixed.
+   */
+  | { status: 'NOT_READY'; reason: string; unreachable?: boolean; blocked?: boolean }
   | { status: 'TOO_LONG'; durationSec: number };
 
 /**
@@ -332,7 +336,7 @@ export function chooseCaptionFile(files: readonly string[]) {
 
 function ytDlpArgs(platform: string) {
   return ['-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--retries', '2',
-    '--no-warnings', '--output-na-placeholder', 'null', ...(platform === 'YOUTUBE' ? ['--js-runtimes', 'node'] : [])];
+    '--no-warnings', '--output-na-placeholder', 'null', ...(platform === 'YOUTUBE' ? ['--js-runtimes', 'node', ...youTubeAccessArgs()] : [])];
 }
 
 /** YouTube usually publishes automatic captions within this long after a recording becomes available. */
@@ -580,7 +584,9 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     const meta = request.mediaUrl
       // An uploaded file: only its length is known, and it is final (never live).
       ? { stdout: [JSON.stringify(uploadedSec), 'null', 'null', 'null'].join('\n'), stderr: '' }
-      : await run(python, [...args, '--skip-download', '--print', '%(duration)j', '--print', '%(live_status)j',
+      // Warnings kept here: with --ignore-no-formats-error (AUDIO_SOURCE_PRINTS) a bot check is only a warning, and
+      // it is the one place that says why a recording has no length.
+      : await run(python, [...args.filter(arg => arg !== '--no-warnings'), '--skip-download', '--print', '%(duration)j', '--print', '%(live_status)j',
         // The same call picks the small audio format and prints its media URL (fast-audio.ts): no second extraction.
         '--print', '%(heatmap)j', '--print', '%(language)j', ...AUDIO_SOURCE_PRINTS, request.videoUrl], { timeout: 60_000, maxBuffer: 1024 * 1024 });
     const metaLines = String(meta.stdout).trim().split(/\r?\n/);
@@ -598,6 +604,9 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       // No length and not live: yt-dlp got no recording. Log what it said (a sign-in or bot check, a removed video),
       // so a server the platform blocks is visible instead of retrying silently.
       console.warn('Recording metadata had no duration', request.platform, request.videoUrl, String(meta.stderr).trim().slice(-600));
+      if (request.platform === 'YOUTUBE' && isYouTubeBlocked(String(meta.stderr))) {
+        return { status: 'NOT_READY', reason: YOUTUBE_BLOCKED_REASON, unreachable: true, blocked: true };
+      }
       return { status: 'NOT_READY', reason: 'The recording is not available yet.', unreachable: true };
     }
     // A segment is analysed as if it were the whole recording; times move back to the recording at the end.
@@ -712,7 +721,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           { cwd: directory, timeout: audioDownloadTimeoutMs(recordingSec), maxBuffer: 1024 * 1024, signal });
         ranged = true;
       }
-      if (audioSource && !ranged) {
+      // Through a proxy, YouTube's media URL only works from the proxy's address: yt-dlp downloads instead.
+      if (audioSource && !ranged && !(request.platform === 'YOUTUBE' && youTubeProxied())) {
         try {
           await downloadAudioRanges(audioSource, join(directory, `audio.src.${audioSource.ext}`), { signal });
           ranged = true;

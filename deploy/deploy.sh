@@ -9,6 +9,9 @@
 # the migrations or the readiness check fails, the previous images are put back automatically;
 # deploy/rollback.sh does the same by hand later.
 set -euo pipefail
+# Nothing here reads input. Without this, `sudo ... deploy.sh | tail` from a web console gave docker compose exec a
+# terminal it could not read in the background, and the database backup stopped (state T) forever.
+exec </dev/null
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="$REPO_DIR/.env.production"

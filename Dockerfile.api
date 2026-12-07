@@ -108,7 +108,7 @@ USER root
 RUN apt-get update && apt-get install -y --no-install-recommends curl python3 python3-venv \
  && rm -rf /var/lib/apt/lists/* \
  && python3 -m venv /opt/clip-python \
- && /opt/clip-python/bin/pip install --no-cache-dir 'yt-dlp[default]==2026.10.26' 'opencv-python-headless==4.14.0.94'
+ && /opt/clip-python/bin/pip install --no-cache-dir 'yt-dlp[default]==2026.10.26' 'opencv-python-headless==4.14.0.94' 'bgutil-ytdlp-pot-provider==2.0.2'
 COPY --from=whisper /build/out/bin/whisper-cli /usr/local/bin/whisper-cli
 RUN mkdir -p /opt/clip-models \
  && curl -fsSL --retry 3 -o /opt/clip-models/base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin \
@@ -177,7 +177,7 @@ FROM runner AS api
 # A pasted replay is looked up (title, length, channel) while the person waits, so the API needs the same pinned
 # yt-dlp as the worker. Only yt-dlp: no models, no OpenCV.
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv  && rm -rf /var/lib/apt/lists/*  && python3 -m venv /opt/clip-python  && /opt/clip-python/bin/pip install --no-cache-dir 'yt-dlp[default]==2026.10.26'
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv  && rm -rf /var/lib/apt/lists/*  && python3 -m venv /opt/clip-python  && /opt/clip-python/bin/pip install --no-cache-dir 'yt-dlp[default]==2026.10.26' 'bgutil-ytdlp-pot-provider==2.0.2'
 ENV YOUTUBE_SOURCE_PYTHON=/opt/clip-python/bin/python
 USER app
 # The same sticker images as the worker: captions leave emoji out as renders do, and the editor shows the stickers.

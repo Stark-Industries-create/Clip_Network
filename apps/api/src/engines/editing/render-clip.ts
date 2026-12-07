@@ -61,6 +61,7 @@ export function shiftClipTimings(json: string, leadSec: number, durationSec: num
 import { downloadHlsSection, downloadMp4Section, hlsCutArgs, isHlsMediaUrl, isYouTubeMediaUrl, sectionMuxArgs } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
 import { retitleFromSpeech } from './clip-titles.js';
+import { youTubeAccessArgs, youTubeProxied } from './yt-dlp-access.js';
 
 export const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
 /**
@@ -311,7 +312,7 @@ const SECTION_FORMAT = 'bv*[height<=1080][ext=mp4][vcodec^=avc1][protocol^=http]
 async function downloadSectionRanges(url: string, fromSec: number, toSec: number, directory: string) {
   const { stdout } = await promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
     '-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--no-warnings', '--js-runtimes', 'node',
-    '-f', SECTION_FORMAT, '-g', url,
+    ...youTubeAccessArgs(), '-f', SECTION_FORMAT, '-g', url,
   ], { timeout: 60_000, maxBuffer: 1024 * 1024 });
   const [videoUrl, audioUrl, extra] = stdout.trim().split(/\r?\n/);
   if (!videoUrl || !audioUrl || extra || !isYouTubeMediaUrl(videoUrl) || !isYouTubeMediaUrl(audioUrl)) return false;
@@ -352,7 +353,8 @@ async function downloadSectionSegments(url: string, fromSec: number, toSec: numb
 async function downloadSection(url: string, fromSec: number, toSec: number, directory: string) {
   const youtube = /(^|\.)youtube\.com$|^youtu\.be$/.test(new URL(url).hostname);
   try {
-    if (await (youtube ? downloadSectionRanges : downloadSectionSegments)(url, fromSec, toSec, directory)) {
+    // Through a proxy, YouTube's media URLs only work from the proxy's address: yt-dlp downloads the section instead.
+    if (!(youtube && youTubeProxied()) && await (youtube ? downloadSectionRanges : downloadSectionSegments)(url, fromSec, toSec, directory)) {
       if ((await stat(join(directory, 'source.mp4'))).size > MAX_SOURCE_BYTES) throw new Error('Recording section is too large');
       return;
     }
@@ -363,7 +365,7 @@ async function downloadSection(url: string, fromSec: number, toSec: number, dire
   }
   await promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
     '-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--retries', '2', '--no-warnings',
-    '--no-progress', ...(youtube ? ['--js-runtimes', 'node'] : []),
+    '--no-progress', ...(youtube ? ['--js-runtimes', 'node', ...youTubeAccessArgs()] : []),
     // ffmpeg reads the remote section itself here: reconnect instead of failing on a dropped connection.
     '--downloader-args', 'ffmpeg_i:-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5',
     // No --force-keyframes-at-cuts: it re-encodes the whole section (29 s of 34 s on Twitch, 95 s on YouTube).

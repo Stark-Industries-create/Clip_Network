@@ -185,6 +185,29 @@ describe('moments first: analysis keeps moments, a click renders one', () => {
     expect(moments.map((row) => [row.startSec, row.clipId !== null])).toEqual([[3600, true], [7200, false]]);
   });
 
+  it('keeps a recording waiting, never given up, while YouTube refuses the server itself', async () => {
+    counter += 1;
+    const stamp = `${Date.now()}${counter}`;
+    const workspace = await prisma.workspace.create({ data: { name: 'b', slug: `b-${stamp}`, clipMode: 'MOMENTS' } });
+    const creator = await prisma.creatorAccount.create({
+      data: { workspaceId: workspace.id, handle: `b${stamp}`, displayName: 'Streamer', platform: 'YOUTUBE', channelUrl: 'https://www.youtube.com/@b' },
+    });
+    const source = await prisma.channelVideo.create({
+      data: { workspaceId: workspace.id, creatorId: creator.id, externalVideoId: `b${stamp}`, title: 'Blocked',
+        videoUrl: `https://www.youtube.com/watch?v=b${stamp}`, detectionStatus: 'DETECTED', automationFailures: 3 },
+    });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 404 }));
+    const analyzer = vi.fn(async (): Promise<AnalysisOutcome> =>
+      ({ status: 'NOT_READY', reason: 'YouTube is refusing downloads from this server.', unreachable: true, blocked: true }));
+    const before = Date.now();
+    expect(await analyzeSource(prisma, source.id, storage, analyzer)).toBe(true);
+    const after = await prisma.channelVideo.findUniqueOrThrow({ where: { id: source.id } });
+    // A miss that is the server's fault does not count against the recording: still waiting, the count unchanged.
+    expect(after).toMatchObject({ detectionStatus: 'DETECTED', automationFailures: 3, analysisStartedAt: null,
+      automationError: 'YouTube is refusing downloads from this server.' });
+    expect(after.nextAutomationAttemptAt!.getTime()).toBeGreaterThanOrEqual(before + 29 * 60_000);
+  });
+
   it('analyses a video asked for by hand ahead of the ones the channel check queued', async () => {
     counter += 1;
     const stamp = `${Date.now()}${counter}`;
