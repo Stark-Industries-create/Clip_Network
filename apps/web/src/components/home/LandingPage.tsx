@@ -18,6 +18,7 @@ import { AudienceResults, ProofStrip } from '@/components/home/ProofStrip';
 import type { PlanDef } from '@/lib/saas-types';
 import { Timecode } from '@/components/brand/Poster';
 import { appHref, hrefFor } from '@/lib/hosts';
+import { PENDING_LINK_KEY, withPendingLink } from '@/lib/pending-link';
 
 /**
  * The plans as the code defines them, shown while the live list loads or if it cannot be fetched, so the
@@ -108,9 +109,6 @@ function Ticker() {
   );
 }
 
-/** Key under which a channel pasted on the home page waits for the dashboard's paste box after sign-up. */
-const PENDING_CHANNEL_KEY = 'cn.pendingChannel';
-
 /**
  * Paste a channel link on the home page: it is kept for after sign-up (or sign-in), where the dashboard's
  * paste box starts clipping it. Nothing is clipped before an account exists.
@@ -123,8 +121,9 @@ function HomePasteBox({ id = 'home-channel', className = '', glass = false }: { 
     event.preventDefault();
     const value = link.trim();
     if (!value) { document.getElementById(id)?.focus(); return; }
-    try { window.sessionStorage.setItem(PENDING_CHANNEL_KEY, value.slice(0, 300)); } catch { /* still go on */ }
-    router.push(appHref(token ? '/dashboard' : '/register'));
+    // Same host: session storage carries it. Split hosts: the app reads it from ?link= (lib/pending-link.ts).
+    try { window.sessionStorage.setItem(PENDING_LINK_KEY, value.slice(0, 300)); } catch { /* still go on */ }
+    router.push(appHref(withPendingLink(token ? '/dashboard' : '/register', value)));
   }
   return (
     <form onSubmit={start} className={`flex w-full max-w-xl flex-col gap-2 rounded-xl border p-2 shadow-sm sm:flex-row ${glass ? 'border-foreground/10 bg-card/45 backdrop-blur-md' : 'border-border bg-card'} ${className}`}>

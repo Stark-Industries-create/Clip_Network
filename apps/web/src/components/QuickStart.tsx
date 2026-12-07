@@ -1,5 +1,6 @@
 'use client';
 
+import { capturePendingLinkFromUrl, PENDING_LINK_KEY } from '@/lib/pending-link';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -71,11 +72,12 @@ export function QuickStart({ onAdded }: { onAdded?: () => void }) {
   // done it is left for the onboarding page, where the dashboard is about to send the person.
   useEffect(() => {
     if (!user?.onboardingCompleted) return;
+    capturePendingLinkFromUrl();
     try {
-      const pending = window.sessionStorage.getItem('cn.pendingChannel');
+      const pending = window.sessionStorage.getItem(PENDING_LINK_KEY);
       if (pending) {
         setLink(pending);
-        window.sessionStorage.removeItem('cn.pendingChannel');
+        window.sessionStorage.removeItem(PENDING_LINK_KEY);
       }
     } catch { /* storage blocked: the box stays empty */ }
   }, [user?.onboardingCompleted]);

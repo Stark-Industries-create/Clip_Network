@@ -1,5 +1,6 @@
 'use client';
 
+import { capturePendingLinkFromUrl, PENDING_LINK_KEY } from '@/lib/pending-link';
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
@@ -65,8 +66,9 @@ export default function OnboardingPage() {
   // A link pasted on the home page before signing up is the one to start with. It is read straight from
   // storage here, in one effect, so nothing depends on a render where it is still empty.
   useEffect(() => {
+    capturePendingLinkFromUrl();
     try {
-      const pending = window.sessionStorage.getItem('cn.pendingChannel');
+      const pending = window.sessionStorage.getItem(PENDING_LINK_KEY);
       if (pending) {
         setLink(pending);
         const parsed = looksLikeReplay(pending) ? null : parseChannelLink(pending);
@@ -108,7 +110,7 @@ export default function OnboardingPage() {
       method: 'POST', token,
       body: { workspaceName: workspace?.name || 'My Studio', primaryPlatform: result.platform, selectedPlan: 'FREE' },
     });
-    try { window.sessionStorage.removeItem('cn.pendingChannel'); } catch { /* optional */ }
+    try { window.sessionStorage.removeItem(PENDING_LINK_KEY); } catch { /* optional */ }
     await refreshSession();
     router.push(`/replays/${result.videoId}?first=1`);
   }
@@ -176,7 +178,7 @@ export default function OnboardingPage() {
     setBusy(false);
     // Already in the workspace counts as done: the point is to have it.
     if ((res.ok || res.status === 409) && res.json.data) {
-      try { window.sessionStorage.removeItem('cn.pendingChannel'); } catch { /* optional */ }
+      try { window.sessionStorage.removeItem(PENDING_LINK_KEY); } catch { /* optional */ }
       setCreator({ id: res.json.data.id, name: res.json.data.displayName ?? parsed.handle, platform: parsed.platform });
       setStep(2);
     } else {

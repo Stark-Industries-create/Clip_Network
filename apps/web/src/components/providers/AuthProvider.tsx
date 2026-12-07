@@ -9,6 +9,7 @@ import {
   type SaasWorkspace,
 } from '@/lib/saas-types';
 import { onPublicSiteHost } from '@/lib/hosts';
+import { capturePendingLinkFromUrl } from '@/lib/pending-link';
 
 /** Where the session token used to be kept; read once to move it into the httpOnly cookie, then removed. */
 const LEGACY_TOKEN_STORAGE_KEY = 'clip_network_session_token';
@@ -90,6 +91,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [devVerificationToken, setDevVerificationToken] = useState<string | null>(null);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
+
+  // A link pasted on the home page arrives as ?link= on sign-up, sign-in or the dashboard (lib/pending-link.ts).
+  useEffect(() => { capturePendingLinkFromUrl(); }, []);
 
   const notify = useCallback((message: string, tone: 'info' | 'success' | 'error' = 'info', action?: ToastAction) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
