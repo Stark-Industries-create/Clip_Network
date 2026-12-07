@@ -1,3 +1,4 @@
+import { createCreatorWithinPlan } from './creator-limit.js';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { RunStyleSchema, SAAS_PLANS, type PlanTier } from '@clip-network/shared';
@@ -263,13 +264,18 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
           error: planLimitError(effective, `Your ${plan.name} plan allows up to ${plan.maxCreators} creators. Upgrade to clip another channel.`),
         });
       }
-      const created = await prisma.creatorAccount.create({
-        data: {
-          workspaceId: ctx.workspaceId, handle: info.channel.handle.toLowerCase(), displayName: info.channel.displayName,
-          platform: info.platform, channelUrl: info.channel.channelUrl, tagsJson: JSON.stringify([info.channel.handle]),
-          watchNewRecordings: false,
-        },
+      const created = await createCreatorWithinPlan(prisma, ctx.workspaceId, plan.maxCreators, {
+        workspaceId: ctx.workspaceId, handle: info.channel.handle.toLowerCase(), displayName: info.channel.displayName,
+        platform: info.platform, channelUrl: info.channel.channelUrl, tagsJson: JSON.stringify([info.channel.handle]),
+        watchNewRecordings: false,
       });
+      // Another add took the last place between the check above and this one.
+      if (!created) {
+        return reply.status(402).send({
+          success: false, errorCode: 'PLAN_LIMIT_REACHED',
+          error: planLimitError(effective, `Your ${plan.name} plan allows up to ${plan.maxCreators} creators. Upgrade to clip another channel.`),
+        });
+      }
       await syncCreatorDefaultCampaign(prisma, created);
       await linkNewCreator(prisma, ctx.workspaceId, created.id);
       creator = { id: created.id, displayName: created.displayName, platform: created.platform };

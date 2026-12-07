@@ -110,6 +110,33 @@ function Steps({ stage }: { stage: Stage }) {
   );
 }
 
+/** Stages a recording can be taken out of the queue at: not while it is being checked or its clips are made. */
+const SKIPPABLE: readonly Stage[] = ['WAITING_FOR_STREAM', 'QUEUED', 'RETRYING', 'HELD_BY_PLAN', 'PAUSED'];
+
+/** Takes one recording out of the queue ("Find clips" on its page puts it back). */
+function SkipButton({ videoId }: { videoId: string }) {
+  const { token } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const skip = async () => {
+    setBusy(true);
+    setError(null);
+    const res = await apiRequest(`/api/v1/monitor/videos/${encodeURIComponent(videoId)}/skip`, { method: 'POST', token }).catch(() => null);
+    setBusy(false);
+    if (!res?.ok) setError(friendlyError(res?.json.error, 'Could not skip it. Try again.'));
+    else void poll();
+  };
+  return (
+    <div className="shrink-0 self-center text-right">
+      <button type="button" onClick={() => void skip()} disabled={busy} aria-label="Skip this recording"
+        className="rounded-md border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-50">
+        {busy ? 'Skipping' : 'Skip'}
+      </button>
+      {error && <p role="alert" className="mt-1 max-w-40 text-[11px] text-destructive">{error}</p>}
+    </div>
+  );
+}
+
 function ItemRow({ item, workerOnline, reviewLink }: { item: PipelineItem; workerOnline: boolean; reviewLink?: boolean }) {
   const ready = item.clipsReady ?? 0;
   return (
@@ -135,6 +162,7 @@ function ItemRow({ item, workerOnline, reviewLink }: { item: PipelineItem; worke
           Review {ready}
         </Link>
       )}
+      {SKIPPABLE.includes(item.stage) && !(reviewLink && ready > 0) && <SkipButton videoId={item.videoId} />}
     </li>
   );
 }

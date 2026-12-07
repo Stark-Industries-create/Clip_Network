@@ -1,3 +1,4 @@
+import { createCreatorWithinPlan } from './creator-limit.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
@@ -164,8 +165,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (duplicate) {
       return reply.status(409).send({ success: false, errorCode: 'CREATOR_EXISTS', error: 'This channel is already in your workspace.', data: duplicate });
     }
-    const created = await withChannelPhoto(prisma, await prisma.creatorAccount.create({
-      data: {
+    const added = await createCreatorWithinPlan(prisma, ctx.workspaceId, plan.maxCreators, {
         workspaceId: ctx.workspaceId,
         handle: d.handle.toLowerCase(),
         displayName: d.displayName,
@@ -180,8 +180,16 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         enableSfx: d.enableSfx,
         spokenLanguage: d.spokenLanguage,
         facecamCropJson: d.facecamCrop ? JSON.stringify(d.facecamCrop) : null,
-      },
-    }));
+    });
+    // Another add took the last place between the check above and this one.
+    if (!added) {
+      return reply.status(402).send({
+        success: false,
+        errorCode: 'PLAN_LIMIT_REACHED',
+        error: planLimitError(effective, `Your ${plan.name} plan allows up to ${plan.maxCreators} creators. Upgrade to add more.`),
+      });
+    }
+    const created = await withChannelPhoto(prisma, added);
     await syncCreatorDefaultCampaign(prisma, created);
     // First-time setup: the first creator posts to every account already connected.
     await linkNewCreator(prisma, ctx.workspaceId, created.id);
@@ -642,7 +650,9 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     logs.push(`[${new Date().toISOString()}] CANCELLED by user ${ctx.email}`);
     const updated = await prisma.$transaction(async (tx) => {
       const cancelled = await tx.clipJob.updateMany({
-        where: { id: clip.id, executionStatus: { not: 'RUNNING' } },
+        // Only from the state read above: a render that started or finished since then is not cancelled (and so not
+        // refunded) on stale facts.
+        where: { id: clip.id, executionStatus: clip.executionStatus, outputMp4Path: clip.outputMp4Path },
         data: { executionStatus: 'CANCELLED', approvalStatus: 'REJECTED', executionLogsJson: JSON.stringify(logs) },
       });
       if (!cancelled.count) return null;
@@ -1489,6 +1499,62 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (!queued.count) return reply.status(409).send({ success: false, error: 'This video is already clipped or being processed.' });
     await logAudit('VIDEO_QUEUED_FOR_CLIPPING', 'ChannelVideo', videoId, {}, ctx.workspaceId, ctx.userId);
     return reply.status(202).send({ success: true, data: { id: videoId, detectionStatus: 'DETECTED' } });
+  });
+
+  /**
+   * Waiting recordings a person takes out of the queue: found, live or finalizing, not yet clipped, and not held by
+   * a worker right now (a start time whose lease is still running); and recordings held by the plan, which would
+   * otherwise continue on their own after an upgrade. "Find clips" puts one back.
+   */
+  const skippable = (now: Date) => ({
+    clipJobId: null,
+    OR: [
+      {
+        detectionStatus: { in: ['DETECTED', 'LIVE', 'FINALIZING'] },
+        OR: [{ analysisStartedAt: null }, { nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: now } }],
+      },
+      { detectionStatus: 'SKIPPED', planHold: { not: null }, NOT: { planHold: { startsWith: 'MORE_' } } },
+    ],
+  });
+  const SKIPPED_BY_USER = 'Skipped. Use "Find clips" to clip it.';
+
+  /** Takes one waiting recording out of the queue. */
+  app.post('/api/v1/monitor/videos/:videoId/skip', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { videoId } = request.params as { videoId: string };
+    const skipped = await prisma.channelVideo.updateMany({
+      where: { id: videoId, workspaceId: ctx.workspaceId, ...skippable(new Date()) },
+      data: { detectionStatus: 'SKIPPED', automationError: SKIPPED_BY_USER, nextAutomationAttemptAt: null, analysisStartedAt: null, planHold: null },
+    });
+    if (!skipped.count) {
+      const video = await prisma.channelVideo.findFirst({ where: { id: videoId, workspaceId: ctx.workspaceId }, select: { detectionStatus: true, clipJobId: true } });
+      if (!video) return reply.status(404).send({ success: false, error: 'That recording no longer exists.' });
+      return reply.status(409).send({ success: false, error: video.detectionStatus === 'DETECTED' && !video.clipJobId
+        ? 'It is being checked right now. Skip it again in a few minutes, or pause the creator.'
+        : 'This recording is not waiting in the queue.' });
+    }
+    await logAudit('VIDEO_SKIPPED', 'ChannelVideo', videoId, {}, ctx.workspaceId, ctx.userId);
+    return { success: true, data: { id: videoId, detectionStatus: 'SKIPPED' } };
+  });
+
+  /** Takes every waiting recording of one creator out of the queue; one being checked right now finishes. */
+  app.post('/api/v1/creators/:id/clear-queue', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { id } = request.params as { id: string };
+    const creator = await prisma.creatorAccount.findFirst({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true } });
+    if (!creator) return reply.status(404).send({ success: false, error: 'That creator no longer exists.' });
+    const now = new Date();
+    const skipped = await prisma.channelVideo.updateMany({
+      where: { creatorId: id, workspaceId: ctx.workspaceId, ...skippable(now) },
+      data: { detectionStatus: 'SKIPPED', automationError: SKIPPED_BY_USER, nextAutomationAttemptAt: null, analysisStartedAt: null, planHold: null },
+    });
+    const running = await prisma.channelVideo.count({
+      where: { creatorId: id, workspaceId: ctx.workspaceId, detectionStatus: 'DETECTED', clipJobId: null, analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } },
+    });
+    await logAudit('CREATOR_QUEUE_CLEARED', 'CreatorAccount', id, { skipped: skipped.count, running }, ctx.workspaceId, ctx.userId);
+    return { success: true, data: { skipped: skipped.count, running } };
   });
 
   async function requireSourceWorkspace(request: FastifyRequest, reply: FastifyReply) {

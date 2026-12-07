@@ -43,6 +43,7 @@ export default function CreatorDetailPage() {
   const [disallowLogos, setDisallowLogos] = useState(true);
   const [autoMonitorEnabled, setAutoMonitorEnabled] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -137,6 +138,22 @@ export default function CreatorDetailPage() {
     if (!res.ok || !res.json.data) notify(typeof res.json.error === 'string' ? res.json.error : 'Could not check the channel. Try again.', 'error');
     else if (res.json.data.unavailableChannels.length) notify('The channel could not be read. Check its link.', 'error');
     else notify(`Channel checked: ${res.json.data.detectedVideos.length} new recording(s).`, 'success');
+  }
+
+  /** Takes every recording of this creator that is waiting to be clipped out of the queue. */
+  async function handleClearQueue() {
+    if (!token || !id || clearing) return;
+    setClearing(true);
+    const res = await apiRequest<{ skipped: number; running: number }>(`/api/v1/creators/${id}/clear-queue`, { method: 'POST', token });
+    setClearing(false);
+    if (!res.ok || !res.json.data) {
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not clear the queue. Try again.', 'error');
+      return;
+    }
+    const { skipped, running } = res.json.data;
+    notify(`${skipped ? `${skipped} recording${skipped === 1 ? '' : 's'} taken out of the queue.` : 'Nothing was waiting in the queue.'}${
+      running ? ` ${running} being checked right now will finish.` : ''}`, 'success');
+    await load();
   }
 
   async function handleDelete() {
@@ -324,7 +341,13 @@ export default function CreatorDetailPage() {
                 </div>
               </details>
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
-                <Button type="submit" size="sm" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</Button>
+                <span className="flex items-center gap-2">
+                  <Button type="submit" size="sm" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</Button>
+                  <Button type="button" size="sm" variant="outline" disabled={clearing} onClick={() => void handleClearQueue()}
+                    title="Stop clipping this creator's waiting recordings. Find clips on a recording puts it back.">
+                    {clearing ? 'Clearing…' : 'Clear queue'}
+                  </Button>
+                </span>
                 {!confirmDelete ? (
                   <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>
                     <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Delete creator
