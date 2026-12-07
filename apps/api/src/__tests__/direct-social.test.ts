@@ -28,6 +28,16 @@ describe('Direct social providers', () => {
     expect(await getDirectVideoStatus(account, 'container')).toBe('finish-instagram');
     expect(await finishInstagramVideo(account, 'container')).toBe('reel');
     expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).hostname)).toEqual(Array(3).fill('graph.instagram.com'));
+    expect((fetcher.mock.calls[0]![1]!.body as URLSearchParams).has('cover_url')).toBe(false);
+  });
+
+  it('gives an Instagram Reel the clip still as its cover', async () => {
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ id: 'container' }));
+    const account = { provider: 'instagram' as const, id: '123', accessToken: 'token' };
+    await submitDirectVideo(account, 'https://media.example/clip.mp4', 'Caption', 'public', { coverUrl: 'https://media.example/still.jpg' });
+    const body = fetcher.mock.calls[0]![1]!.body as URLSearchParams;
+    expect(body.get('media_type')).toBe('REELS');
+    expect(body.get('cover_url')).toBe('https://media.example/still.jpg');
   });
 
   it('uploads and finishes Facebook Page Reels', async () => {

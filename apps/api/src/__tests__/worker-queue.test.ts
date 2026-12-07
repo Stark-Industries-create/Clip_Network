@@ -252,6 +252,8 @@ describe('Fast analysis audio', () => {
 
   it('picks the video encoder from the environment, CPU by default', () => {
     expect(videoEncoderArgs('libx264').slice(0, 4)).toEqual(['-c:v', 'libx264', '-preset', 'veryfast']);
+    // Reels-safe H.264: High@4.1, capped bitrate, two-second keyframes.
+    expect(videoEncoderArgs('libx264').join(' ')).toContain('-maxrate 8M -bufsize 16M -profile:v high -level:v 4.1 -g 60 -pix_fmt yuv420p');
     expect(videoEncoderArgs('h264_nvenc')[1]).toBe('h264_nvenc');
     expect(videoEncoderArgs('h264_qsv')[1]).toBe('h264_qsv');
   });

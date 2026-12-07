@@ -85,14 +85,18 @@ export const VISIBILITIES: readonly Visibility[] = ['public', 'unlisted', 'priva
 
 export async function submitDirectVideo(
   credential: DirectCredential, mediaUrl: string, caption: string, visibility: Visibility = 'public',
-  /** YouTube and Facebook: upload now and let the platform publish it at this time. */
-  options: { publishAt?: Date } = {},
+  /**
+   * publishAt (YouTube and Facebook): upload now and let the platform publish it at this time.
+   * coverUrl (Instagram): a JPEG the Reel uses as its cover, fetched by Instagram while it processes the video.
+   */
+  options: { publishAt?: Date; coverUrl?: string } = {},
 ): Promise<string> {
   const { provider, id, accessToken } = credential;
   switch (provider) {
     case 'instagram': {
       const media = await providerRequest<{ id: string }>(`${ig}/${id}/media`, form({
         media_type: 'REELS', video_url: mediaUrl, caption, share_to_feed: 'true',
+        ...(options.coverUrl ? { cover_url: options.coverUrl } : {}),
       }, accessToken));
       return requiredId(media.id);
     }

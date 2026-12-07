@@ -319,7 +319,12 @@ export async function publishClipPost(prisma: PrismaClient, id: string, workspac
     }
     try {
       const visibility = (VISIBILITIES as readonly string[]).includes(post.socialAccount.visibility) ? post.socialAccount.visibility as Visibility : 'public';
-      const remoteId = await submitDirectVideo(refreshed, mediaUrl, post.captionText, visibility, publishAt ? { publishAt } : {});
+      // The clip's still frame as the Reel's cover; Instagram fetches it while processing, well within the hour.
+      const coverUrl = credential.provider === 'instagram' && storage && clip.thumbnailKey
+        ? createPresignedS3Url({ config: storage, method: 'GET', objectKey: clip.thumbnailKey, expiresSec: 3600 }) : undefined;
+      const remoteId = await submitDirectVideo(refreshed, mediaUrl, post.captionText, visibility, {
+        ...(publishAt ? { publishAt } : {}), ...(coverUrl ? { coverUrl } : {}),
+      });
       // The clip's still frame as the YouTube thumbnail; a refusal (unverified channel) does not undo the post.
       const thumbnail = credential.provider === 'youtube' && storage && clip.thumbnailKey
         ? await setYouTubeThumbnail(refreshed, remoteId, createPresignedS3Url({ config: storage, method: 'GET', objectKey: clip.thumbnailKey, expiresSec: 600 }))

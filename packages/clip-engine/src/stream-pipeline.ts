@@ -157,7 +157,10 @@ export function videoEncoderArgs(encoder = process.env['CLIP_VIDEO_ENCODER']?.tr
   const wanted = process.env['CLIP_X264_PRESET']?.trim() ?? '';
   const preset = /^(ultrafast|superfast|veryfast|faster|fast|medium)$/.test(wanted) ? wanted : 'veryfast';
   const threads = encoderThreads();
-  return ['-c:v', 'libx264', '-preset', preset, '-crf', '20', '-pix_fmt', 'yuv420p', ...(threads ? ['-threads', String(threads)] : [])];
+  // High profile, level 4.1, capped at 8 Mb/s: what Instagram, Facebook, TikTok and YouTube Shorts take for 1080x1920
+  // without a heavy re-encode. Two-second keyframes (60 frames at 30 fps) keep seeking and their own transcode clean.
+  return ['-c:v', 'libx264', '-preset', preset, '-crf', '20', '-maxrate', '8M', '-bufsize', '16M',
+    '-profile:v', 'high', '-level:v', '4.1', '-g', '60', '-pix_fmt', 'yuv420p', ...(threads ? ['-threads', String(threads)] : [])];
 }
 
 /**
@@ -334,9 +337,16 @@ export async function renderVerticalShortWithSfx(
       '-map', '[vout]',
       '-map', `[${sfxGraph.outputLabel}]`,
       ...encoder,
+      // Constant 30 fps (the filter graph already makes 30), stereo AAC-LC at 48 kHz.
+      '-fps_mode', 'cfr',
       '-c:a', 'aac',
       '-b:a', '192k',
       '-ar', '48000',
+      '-ac', '2',
+      // No tags or chapters carried over from the source recording; the file says when it was made.
+      '-map_metadata', '-1',
+      '-map_chapters', '-1',
+      '-metadata', `creation_time=${new Date().toISOString()}`,
       '-movflags', '+faststart',
       path.resolve(opts.outputMp4Path),
     ],
