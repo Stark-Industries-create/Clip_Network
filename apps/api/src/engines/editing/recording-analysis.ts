@@ -121,6 +121,11 @@ export interface AnalysisRequest {
    * outcome with the best moments there (first-pass.ts). Set while the recording has no clips yet.
    */
   firstPass?: boolean;
+  /**
+   * When the platform published the recording (ms since epoch), if known. Captions are waited for only within
+   * CAPTION_WAIT_MS of the earlier of this and the first analysis attempt, so an old upload never waits.
+   */
+  publishedAtMs?: number;
   /** Called with how far the scan is (0-1) as it goes; it must not throw. */
   onProgress?: (fraction: number) => void;
   /** Plan of the workspace that asked for the analysis: how deep the discovery cascade evaluates. */
@@ -214,7 +219,8 @@ function discoveryBand(env: NodeJS.ProcessEnv = process.env) {
 export type AnalysisOutcome =
   /** `partial`: a first pass; the recording is analysed again for the rest (first-pass.ts). */
   | { status: 'READY'; cost: AnalysisCost; partial?: boolean }
-  | { status: 'NOT_READY'; reason: string }
+  /** `unreachable`: the platform returned no recording at all (blocked, removed or private), not one still processing. */
+  | { status: 'NOT_READY'; reason: string; unreachable?: boolean }
   | { status: 'TOO_LONG'; durationSec: number };
 
 /**
@@ -338,6 +344,14 @@ export const CAPTION_WAIT_MS = 45 * 60_000;
  */
 export function shouldWaitForCaptions(platform: string, captioned: boolean, waitingSinceMs: number, nowMs: number) {
   return platform === 'YOUTUBE' && !captioned && nowMs - waitingSinceMs < CAPTION_WAIT_MS;
+}
+
+/**
+ * When the caption wait started: the first analysis attempt, or the publish time when that is earlier. A recording
+ * published long ago has had its chance at captions, so it is transcribed now instead of waiting.
+ */
+export function captionWaitStart(firstAttemptMs: number, publishedAtMs?: number) {
+  return typeof publishedAtMs === 'number' && Number.isFinite(publishedAtMs) ? Math.min(firstAttemptMs, publishedAtMs) : firstAttemptMs;
 }
 
 /**
@@ -563,13 +577,13 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     const uploadedSec = request.mediaUrl ? await probeDurationSec(request.mediaUrl) : null;
     // A file ffprobe cannot read never becomes readable: say so instead of waiting for it like a live recording.
     if (request.mediaUrl && (uploadedSec === null || uploadedSec < 12)) throw new UnreadableMediaError(uploadedSec);
-    const metaLines = request.mediaUrl
+    const meta = request.mediaUrl
       // An uploaded file: only its length is known, and it is final (never live).
-      ? [JSON.stringify(uploadedSec), 'null', 'null', 'null']
-      : (await run(python, [...args, '--skip-download', '--print', '%(duration)j', '--print', '%(live_status)j',
+      ? { stdout: [JSON.stringify(uploadedSec), 'null', 'null', 'null'].join('\n'), stderr: '' }
+      : await run(python, [...args, '--skip-download', '--print', '%(duration)j', '--print', '%(live_status)j',
         // The same call picks the small audio format and prints its media URL (fast-audio.ts): no second extraction.
-        '--print', '%(heatmap)j', '--print', '%(language)j', ...AUDIO_SOURCE_PRINTS, request.videoUrl], { timeout: 60_000, maxBuffer: 1024 * 1024 }))
-        .stdout.trim().split(/\r?\n/);
+        '--print', '%(heatmap)j', '--print', '%(language)j', ...AUDIO_SOURCE_PRINTS, request.videoUrl], { timeout: 60_000, maxBuffer: 1024 * 1024 });
+    const metaLines = String(meta.stdout).trim().split(/\r?\n/);
     const [durationJson, statusJson, heatmapJson, languageJson, ...audioLines] = metaLines;
     let originalLanguage: string | null = null;
     try {
@@ -580,7 +594,12 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     const recordingSec = Number(JSON.parse(durationJson || 'null'));
     const status: unknown = JSON.parse(statusJson || 'null');
     if (['is_live', 'is_upcoming', 'post_live'].includes(String(status))) return { status: 'NOT_READY', reason: 'The broadcast is still live or processing.' };
-    if (!Number.isFinite(recordingSec) || recordingSec < 12) return { status: 'NOT_READY', reason: 'The recording is not available yet.' };
+    if (!Number.isFinite(recordingSec) || recordingSec < 12) {
+      // No length and not live: yt-dlp got no recording. Log what it said (a sign-in or bot check, a removed video),
+      // so a server the platform blocks is visible instead of retrying silently.
+      console.warn('Recording metadata had no duration', request.platform, request.videoUrl, String(meta.stderr).trim().slice(-600));
+      return { status: 'NOT_READY', reason: 'The recording is not available yet.', unreachable: true };
+    }
     // A segment is analysed as if it were the whole recording; times move back to the recording at the end.
     const segment = clampSegment(request.segment, recordingSec);
     const offsetSec = segment?.startSec ?? 0;
@@ -667,7 +686,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         const wait = await getJson<{ since: number }>('caption-wait.json');
         const since = wait?.since ?? Date.now();
         if (!wait) await put('caption-wait.json', JSON.stringify({ since }));
-        if (shouldWaitForCaptions(request.platform, captioned, since, Date.now())) {
+        if (shouldWaitForCaptions(request.platform, captioned, captionWaitStart(since, request.publishedAtMs), Date.now())) {
           return { status: 'NOT_READY', reason: 'Waiting for YouTube captions (up to 45 minutes after the recording appears).' };
         }
       }

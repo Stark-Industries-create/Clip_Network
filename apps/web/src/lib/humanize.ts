@@ -1,5 +1,6 @@
 const SPECIAL: Record<string, string> = {
   DRAFT: 'Changes requested',
+  MOMENTS_READY: 'Moments ready',
   OPERATOR: 'Reviewer',
   // Layouts: the same names as the editor's Crop tab and the creator settings.
   CENTER_CROP_9_16: 'Follow the speaker',

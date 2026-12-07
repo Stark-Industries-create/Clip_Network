@@ -78,6 +78,7 @@ model Workspace {
   clipsUsedThisPeriod   Int       @default(0)
   analysisSecondsUsed   Float     @default(0) // recorded seconds analyzed this billing period
   autoPublishEnabled    Boolean   @default(false) // workspace opt-in; each destination still needs autoPublishApproved
+  clipMode              String    @default("AUTOPILOT") // MOMENTS: analysis finds moments and a person picks which to render (new workspaces); AUTOPILOT: every moment is rendered
   autoApproveAfterHours Int? // Autopilot: approve compliant clips nobody reviewed within this many hours (0 = at once; empty = never)
   // Thompson-sampling exploration when the clip quota cannot fit every candidate: OFF, LOW or NORMAL (packages/shared/src/total-value.ts).
   explorationLevel      String   @default("LOW")
@@ -459,7 +460,8 @@ model ChannelVideo {
   thumbnailUrl            String?
   durationSec             Float     @default(1800)
   detectionSource         String    @default("CHANNEL_FEED_SCAN") // YOUTUBE_ATOM_FEED, CHANNEL_FEED_SCAN
-  detectionStatus         String    @default("DETECTED") // DETECTED, PROCESSING, CLIPPED, SKIPPED
+  detectionStatus         String    @default("DETECTED") // DETECTED, PROCESSING, CLIPPED, SKIPPED, MOMENTS_READY (moments found, none rendered yet)
+  kind                    String    @default("VIDEO") // VIDEO (upload), STREAM (finished broadcast), SHORT, LIVE (broadcasting now)
   clipJobId               String?
   clips                   ClipJob[]
   automationError         String?
@@ -880,6 +882,8 @@ model Highlight {
   reasonsJson    String? // why each headline grade (hook, flow, value, trend) is what it is
   // Creative DNA of the candidate (packages/shared/src/creative-signals.ts): hook type, pacing, energy, topics.
   creativeSignalsJson String?
+  // A moment not rendered yet (Workspace.clipMode MOMENTS): what its clip will be made from once someone asks for it.
+  clipDataJson   String?
   createdAt      DateTime @default(now())
 
   workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)

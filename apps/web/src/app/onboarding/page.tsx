@@ -28,9 +28,9 @@ const DESTINATIONS = [
 
 /** How clips get approved: by a person, by Autopilot after a wait, or by Autopilot at once. */
 const APPROVAL = [
-  { id: 'manual', hours: null, label: 'I approve each clip', detail: 'Clips wait in the Approval queue until someone approves them.' },
-  { id: 'wait', hours: 2, label: 'Autopilot after 2 hours', detail: 'Clips that pass your checks post on their own if nobody reviews them within 2 hours.' },
-  { id: 'now', hours: 0, label: 'Autopilot at once', detail: 'Clips that pass your checks post as soon as they are made.' },
+  { id: 'manual', hours: null, label: 'I pick the moments', detail: "Each video's best moments are found. You choose which become clips, and where they post." },
+  { id: 'wait', hours: 2, label: 'Autopilot after 2 hours', detail: 'Every moment is clipped. Clips that pass your checks post on their own if nobody reviews them within 2 hours.' },
+  { id: 'now', hours: 0, label: 'Autopilot at once', detail: 'Every moment is clipped, and clips that pass your checks post as soon as they are made.' },
 ] as const;
 type ApprovalId = (typeof APPROVAL)[number]['id'];
 
@@ -214,17 +214,19 @@ export default function OnboardingPage() {
     // Look at the channel now instead of waiting for the next scheduled check (as the dashboard's paste box does).
     if (creator) void apiRequest('/api/v1/monitor/scan', { method: 'POST', token, body: { creatorId: creator.id } }).catch(() => undefined);
     await refreshSession();
+    // A channel just added opens on its own page, where its videos load and the best moments of each are found.
+    const next = creator ? `/clips/new/creator/${creator.id}` : '/dashboard';
     if (connectProvider) {
       const res = await apiRequest<{ url: string }>(`/api/v1/social-accounts/direct/${connectProvider}/connect`, { method: 'POST', token });
       if (res.ok && res.json.data?.url) {
-        // After the platform's sign-in, Social Accounts finishes the connection and sends the user home.
-        try { window.sessionStorage.setItem('clipnetwork.afterConnect', '/dashboard'); } catch { /* optional */ }
+        // After the platform's sign-in, Social Accounts finishes the connection and sends the user on.
+        try { window.sessionStorage.setItem('clipnetwork.afterConnect', next); } catch { /* optional */ }
         window.location.assign(res.json.data.url);
         return;
       }
       notify('That platform could not be opened. Connect it later from Social accounts.', 'error');
     }
-    router.push('/dashboard');
+    router.push(next);
   }
 
   return (
@@ -319,7 +321,7 @@ export default function OnboardingPage() {
             </div>
             {creator && (
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                <CheckCircle2 className="h-3.5 w-3.5 text-success" aria-hidden="true" /> {creator.name} added. Its first clips appear in the Approval queue.
+                <CheckCircle2 className="h-3.5 w-3.5 text-success" aria-hidden="true" /> {creator.name} added. Its videos and their best moments appear on the channel page.
               </p>
             )}
           </div>

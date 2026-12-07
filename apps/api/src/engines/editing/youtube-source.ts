@@ -5,33 +5,86 @@ import type { ParsedFeedVideo } from '../../integrations/scheduler.js';
 
 const run = promisify(execFile);
 
-export async function discoverYouTubeReplays(channelUrl: string, cursor?: string | null): Promise<ParsedFeedVideo[]> {
-  const channel = new URL(channelUrl);
-  if (channel.protocol !== 'https:' || !['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(channel.hostname) ||
-    channel.username || channel.password || channel.port) return [];
-  const path = channel.pathname.match(/^(\/(?:@[^/]+|channel\/UC[\w-]+))(?:\/(streams|videos))?\/?$/);
-  if (!path) return [];
-  const url = new URL(`${path[1]}/${path[2] || 'videos'}`, 'https://www.youtube.com').href;
+/** YouTube channel tabs read by discovery, and the kind of video each lists. */
+export const YOUTUBE_TABS = ['videos', 'streams', 'shorts'] as const;
+export type YouTubeTab = typeof YOUTUBE_TABS[number];
+/** Newest entries read from each tab on a first scan (or when its cursor is unknown). */
+const TAB_DEPTH: Record<YouTubeTab, number> = { videos: 15, streams: 15, shorts: 10 };
+
+/**
+ * Discovery cursors, one per tab, kept in CreatorAccount.discoveryCursor as "videos=ID,streams=ID,shorts=ID".
+ * A plain video ID (the format before tabs) is the cursor of the videos tab.
+ */
+export function parseTabCursors(cursor: string | null | undefined): Partial<Record<YouTubeTab, string>> {
+  if (!cursor) return {};
+  if (/^[\w-]{11}$/.test(cursor)) return { videos: cursor };
+  const cursors: Partial<Record<YouTubeTab, string>> = {};
+  for (const part of cursor.split(',')) {
+    const [tab, id] = part.split('=');
+    if ((YOUTUBE_TABS as readonly string[]).includes(tab ?? '') && id && /^[\w-]{11}$/.test(id)) cursors[tab as YouTubeTab] = id;
+  }
+  return cursors;
+}
+
+export function formatTabCursors(cursors: Partial<Record<YouTubeTab, string>>) {
+  return YOUTUBE_TABS.flatMap(tab => cursors[tab] ? [`${tab}=${cursors[tab]}`] : []).join(',') || null;
+}
+
+/** The kind of a listed YouTube video, from the tab it was listed on, its live state and its length. */
+export function youTubeVideoKind(tab: YouTubeTab, liveStatus: string | null, durationSec?: number): 'VIDEO' | 'STREAM' | 'SHORT' | 'LIVE' {
+  if (liveStatus === 'is_live' || liveStatus === 'post_live') return 'LIVE';
+  if (tab === 'shorts') return 'SHORT';
+  if (tab === 'streams' || liveStatus === 'was_live') return 'STREAM';
+  return typeof durationSec === 'number' && durationSec > 0 && durationSec < 180 ? 'SHORT' : 'VIDEO';
+}
+
+async function listYouTubeTab(base: string, tab: YouTubeTab, cursor?: string): Promise<ParsedFeedVideo[]> {
   // Exit code 101 means --break-match-filters stopped at the cursor: caught up, not a failure.
   const stdout = await run(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
-    '-m', 'yt_dlp', '--ignore-config', '--js-runtimes', 'node', '--flat-playlist', ...(cursor && /^[\w-]{11}$/.test(cursor)
-      ? ['--break-match-filters', `id != ${cursor}`] : ['--playlist-end', '15']),
+    '-m', 'yt_dlp', '--ignore-config', '--js-runtimes', 'node', '--flat-playlist',
+    ...(cursor ? ['--break-match-filters', `id != ${cursor}`, '--playlist-end', '50'] : ['--playlist-end', String(TAB_DEPTH[tab])]),
     '--socket-timeout', '10', '--retries', '0', '--no-warnings', '--output-na-placeholder', 'null',
-    '--print', '[%(id)j,%(live_status)j,%(title)j,%(timestamp)j,%(duration)j]', url,
-  ], { timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }).then(result => result.stdout, (error: { code?: number; stdout?: string }) => {
+    '--print', '[%(id)j,%(live_status)j,%(title)j,%(timestamp)j,%(duration)j]', `${base}/${tab}`,
+  ], { timeout: 90_000, maxBuffer: 4 * 1024 * 1024 }).then(result => result.stdout, (error: { code?: number; stdout?: string; stderr?: string }) => {
     if (error.code === 101 && typeof error.stdout === 'string') return error.stdout;
+    // A channel without this tab (no Shorts, never streamed) is not an error.
+    if (/does not have an? .*tab/i.test(String(error.stderr ?? ''))) return '';
     throw error;
   });
   return stdout.trim().split(/\r?\n/).flatMap((line) => {
     if (!line.startsWith('[')) return [];
-    const [id, status, title, timestamp, duration] = JSON.parse(line) as [string, string, string, number | null, unknown];
-    if (!/^[\w-]{11}$/.test(id) || !title || status === 'is_upcoming' ||
-      (path[2] === 'streams' && !['is_live', 'post_live', 'was_live'].includes(status))) return [];
-    const streamStatus = status === 'is_live' ? 'LIVE' : status === 'post_live' ? 'FINALIZING' : 'REPLAY';
+    const [id, status, title, timestamp, duration] = JSON.parse(line) as [string, string | null, string, number | null, unknown];
+    if (!/^[\w-]{11}$/.test(id) || !title || status === 'is_upcoming') return [];
+    if (tab === 'streams' && status && !['is_live', 'post_live', 'was_live'].includes(status)) return [];
+    const durationSec = typeof duration === 'number' && Number.isFinite(duration) && duration > 0 ? duration : undefined;
+    const streamStatus = status === 'is_live' ? 'LIVE' as const : status === 'post_live' ? 'FINALIZING' as const : 'REPLAY' as const;
     return [{ externalVideoId: id, videoUrl: `https://www.youtube.com/watch?v=${id}`,
-      title, streamStatus, publishedAt: new Date(typeof timestamp === 'number' ? timestamp * 1000 : Date.now()),
-      ...(typeof duration === 'number' && Number.isFinite(duration) && duration > 0 ? { durationSec: duration } : {}) }];
+      title, streamStatus, kind: youTubeVideoKind(tab, status, durationSec), discoveryTab: tab,
+      publishedAt: new Date(typeof timestamp === 'number' ? timestamp * 1000 : Date.now()),
+      ...(durationSec ? { durationSec } : {}) }];
   });
+}
+
+/**
+ * A channel's newest uploads, broadcasts and Shorts, read from its Videos, Live and Shorts tabs. A link to one tab
+ * (/@name/streams) reads only that tab. With cursors, each tab stops at the last video it already listed.
+ */
+export async function discoverYouTubeReplays(channelUrl: string, cursor?: string | null): Promise<ParsedFeedVideo[]> {
+  const channel = new URL(channelUrl);
+  if (channel.protocol !== 'https:' || !['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(channel.hostname) ||
+    channel.username || channel.password || channel.port) return [];
+  const path = channel.pathname.match(/^(\/(?:@[^/]+|channel\/UC[\w-]+))(?:\/(streams|videos|shorts))?\/?$/);
+  if (!path) return [];
+  const base = new URL(path[1]!, 'https://www.youtube.com').href;
+  const tabs: readonly YouTubeTab[] = path[2] ? [path[2] as YouTubeTab] : YOUTUBE_TABS;
+  const cursors = parseTabCursors(cursor);
+  // Only the first tab must work; a failing Live or Shorts tab leaves those kinds for the next scan.
+  const lists = await Promise.all(tabs.map((tab, index) => listYouTubeTab(base, tab, cursors[tab])
+    .catch((error: unknown) => { if (index === 0) throw error; return [] as ParsedFeedVideo[]; })));
+  // Newest first across tabs; a video listed on two tabs keeps its first entry.
+  const seen = new Set<string>();
+  return lists.flat().filter(video => !seen.has(video.externalVideoId) && Boolean(seen.add(video.externalVideoId)))
+    .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
 }
 
 /**

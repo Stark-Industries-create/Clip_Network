@@ -50,7 +50,7 @@ const LENGTHS: { id: string | null; label: string }[] = [
   { id: '90', label: '1½ min' },
 ];
 
-const DONE = new Set(['CLIPPED', 'NEEDS_REVIEW']);
+const DONE = new Set(['CLIPPED', 'NEEDS_REVIEW', 'MOMENTS_READY']);
 
 /** The recording the first scan is clipping: the newest one that was not skipped. */
 function current(recordings: Recording[]) {
@@ -71,6 +71,7 @@ function status(r: Recording | null, name: string): { text: string; share: numbe
   if (r.detectionStatus === 'PROCESSING') {
     return { text: `Making clips: ${ready} of ${r.clips.length} ready`, share: r.clips.length ? ready / r.clips.length : null, busy: true };
   }
+  if (r.detectionStatus === 'MOMENTS_READY') return { text: `The best moments of "${r.title}" are found. Pick which become clips.`, share: 1, busy: false };
   if (r.detectionStatus === 'CLIPPED') return { text: `${ready} ${ready === 1 ? 'clip is' : 'clips are'} ready from "${r.title}".`, share: 1, busy: false };
   if (r.detectionStatus === 'NEEDS_REVIEW') return { text: `${ready} of ${r.clips.length} clips were made; some need a look.`, share: 1, busy: false };
   return { text: friendlyError(r.automationError, 'Waiting for the next broadcast.'), share: null, busy: false };
@@ -150,7 +151,9 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
           </div>
         )}
         {finished && (
-          <Link href="/livestreams" className="mt-2 inline-block text-xs font-medium text-primary underline-offset-4 hover:underline">Review the clips</Link>
+          recording.detectionStatus === 'MOMENTS_READY'
+            ? <Link href={`/clips/new/video/${recording.id}`} className="mt-2 inline-block text-xs font-medium text-primary underline-offset-4 hover:underline">Pick moments to clip</Link>
+            : <Link href="/livestreams" className="mt-2 inline-block text-xs font-medium text-primary underline-offset-4 hover:underline">Review the clips</Link>
         )}
       </div>
 

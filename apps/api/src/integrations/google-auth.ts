@@ -173,7 +173,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
       } });
       const workspace = await tx.workspace.create({ data: {
         name: workspaceName, slug: deps.slugifyWorkspace(workspaceName), planTier: free.id, monthlyClipLimit: free.monthlyClipLimit,
-        subscriptionStatus: 'ACTIVE', billingProviderMode: isPaddleConfigured() ? 'PADDLE' : 'SANDBOX_WEBHOOK',
+        subscriptionStatus: 'ACTIVE', billingProviderMode: isPaddleConfigured() ? 'PADDLE' : 'SANDBOX_WEBHOOK', clipMode: 'MOMENTS',
       } });
       await tx.workspaceMember.create({ data: { workspaceId: workspace.id, userId: user.id, role: 'OWNER' } });
       await tx.session.create({ data: { userId: user.id, ...sessionData } });

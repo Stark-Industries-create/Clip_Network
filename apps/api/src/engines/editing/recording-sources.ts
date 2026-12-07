@@ -69,7 +69,7 @@ export function parseListingLine(platform: 'TWITCH' | 'KICK', slug: string, line
     ? `https://www.twitch.tv/videos/${id.slice(1)}`
     : `https://kick.com/${slug}/videos/${id}`;
   return {
-    externalVideoId: id, videoUrl, title: (title || `${slug} broadcast`).slice(0, 300), streamStatus: 'REPLAY',
+    externalVideoId: id, videoUrl, title: (title || `${slug} broadcast`).slice(0, 300), streamStatus: 'REPLAY', kind: 'STREAM',
     publishedAt: new Date(typeof timestamp === 'number' ? timestamp * 1000 : (thumbnailEpoch(thumbnail) ?? Date.now())),
     thumbnailUrl: listingThumbnail(thumbnail),
     ...(typeof duration === 'number' && Number.isFinite(duration) && duration > 0 ? { durationSec: duration } : {}),
@@ -127,7 +127,7 @@ export async function discoverRecordings(platform: string, channelUrl: string, c
     const parsed = parseListingLine(platform, slug, line.trim());
     return parsed ? [parsed] : [];
   });
-  if (live && videos[0]) videos[0] = { ...videos[0], streamStatus: 'LIVE' };
+  if (live && videos[0]) videos[0] = { ...videos[0], streamStatus: 'LIVE', kind: 'LIVE' };
   return videos;
 }
 

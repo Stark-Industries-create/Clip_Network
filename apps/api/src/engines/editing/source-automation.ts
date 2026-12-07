@@ -500,19 +500,31 @@ export function clipsAllowedThisRun(planTier: string | null | undefined, planHol
 }
 const ANALYSIS_HEARTBEAT_MS = 30_000;
 
-/** Recordings waiting for analysis in one workspace, oldest first. */
-export function readySources(prisma: PrismaClient, workspaceId: string, take = 8) {
+/**
+ * The attempt time of a recording someone asked for by hand ("Find moments"): long past, so it is due at once,
+ * and earlier than any retry, so it goes ahead of the recordings found automatically.
+ */
+export const REQUESTED_ATTEMPT_AT = new Date(0);
+
+/** Recordings waiting for analysis in one workspace: the ones asked for by hand first, then oldest first. */
+export async function readySources(prisma: PrismaClient, workspaceId: string, take = 8) {
   const now = new Date();
-  return prisma.channelVideo.findMany({
+  const base = { workspaceId, clipJobId: null, detectionStatus: 'DETECTED', creator: { autoMonitorEnabled: true } } satisfies Prisma.ChannelVideoWhereInput;
+  const requested = await prisma.channelVideo.findMany({
+    where: { ...base, nextAutomationAttemptAt: { lte: REQUESTED_ATTEMPT_AT } },
+    orderBy: { detectedAt: 'asc' }, take, select: { id: true },
+  });
+  if (requested.length >= take) return requested;
+  const rest = await prisma.channelVideo.findMany({
     where: {
-      workspaceId, clipJobId: null, detectionStatus: 'DETECTED',
-      creator: { autoMonitorEnabled: true },
+      ...base, id: { notIn: requested.map((row) => row.id) },
       OR: [{ nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: now } }],
     },
     orderBy: [{ nextAutomationAttemptAt: { sort: 'asc', nulls: 'first' } }, { detectedAt: 'asc' }],
-    take,
+    take: take - requested.length,
     select: { id: true },
   });
+  return [...requested, ...rest];
 }
 
 /**
@@ -532,6 +544,8 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
   });
   if (!source || source.clipJobId || source.detectionStatus !== 'DETECTED' || !source.creator.autoMonitorEnabled) return false;
   const workspaceId = source.workspaceId;
+  // Asked for by hand: the rest of a first pass keeps its place at the front of the queue.
+  const requeueAt = source.nextAutomationAttemptAt && source.nextAutomationAttemptAt <= REQUESTED_ATTEMPT_AT ? REQUESTED_ATTEMPT_AT : null;
   const claimedAt = new Date();
   const where = { id: source.id, clipJobId: null, detectionStatus: 'DETECTED', nextAutomationAttemptAt: source.nextAutomationAttemptAt };
   const claimed = await prisma.channelVideo.updateMany({
@@ -568,16 +582,14 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
 
   try {
     const creator = source.creator;
-    const requiredTopics = JSON.parse(creator.requiredTopicsJson) as string[];
-    const bannedKeywords = JSON.parse(creator.bannedKeywordsJson) as string[];
-    const evaluate = (transcript: string, caption = '') => evaluateClipCompliance({
-      transcript, caption, requiredTopics, bannedKeywords, disallowLogos: creator.disallowLogos, hasAddedLogos: false,
-    });
+    const { requiredTopics, bannedKeywords, evaluate } = creatorCompliance(creator);
     const score = (text: string) => {
       const compliance = evaluate(text);
       return compliance.passed ? compliance.score + 5 * compliance.matchedTopics.length : 0;
     };
 
+    // An uploaded file (Recordings > Upload) is analysed from storage like a platform recording is from its link.
+    const uploaded = creator.platform === UPLOAD_PLATFORM;
     const transcriptKey = `${prefix}/transcript.json`;
     let manifest = await readTranscript(storage, transcriptKey);
     let manifestKey = transcriptKey;
@@ -587,14 +599,13 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     const earlierClips = await prisma.clipJob.findMany({ where: { sourceVideoId: source.id }, orderBy: { createdAt: 'asc' },
       select: { id: true, startSec: true, endSec: true } });
     let partial = false;
-    // An uploaded file (Recordings > Upload) is analysed from storage like a platform recording is from its link.
-    const uploaded = creator.platform === UPLOAD_PLATFORM;
     if (!manifest && analyzer && (uploaded || isCreatorPlatformUrl(creator.platform, source.videoUrl))) {
       const workspace = await ensureCurrentBillingPeriod(prisma, workspaceId);
       const plan = SAAS_PLANS[(workspace?.planTier ?? 'FREE') as PlanTier] ?? SAAS_PLANS.FREE;
       const remainingSec = plan.monthlyAnalysisHours * 3600 - (workspace?.analysisSecondsUsed ?? 0);
-      // Held recordings resume by themselves once an upgrade or the monthly reset makes room (pipeline.ts).
-      if (workspace && workspace.clipsUsedThisPeriod >= workspace.monthlyClipLimit) {
+      // Held recordings resume by themselves once an upgrade or the monthly reset makes room (pipeline.ts). Moments-first
+      // analysis makes no clips, so it still finds moments; only clipping one needs a clip left.
+      if (workspace && workspace.clipMode === 'AUTOPILOT' && workspace.clipsUsedThisPeriod >= workspace.monthlyClipLimit) {
         await release({ detectionStatus: 'SKIPPED', planHold: 'CLIP_QUOTA',
           automationError: `This month's ${workspace.monthlyClipLimit} clips are used up. Upgrade the plan to clip it now; it continues automatically.` });
         return true;
@@ -626,6 +637,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       const outcome = await sharedAnalysis(prisma, storage, analyzer, {
         platform: creator.platform, externalVideoId: source.externalVideoId, spokenLanguage: creator.spokenLanguage, firstPass: !earlierClips.length && !paidBefore,
         videoUrl: source.videoUrl, title: source.title, maxRecordingSec, onProgress, planTier: workspace?.planTier ?? 'FREE', chatPeaks, segment: sourceSegment(source),
+        ...(source.publishedAt ? { publishedAtMs: source.publishedAt.getTime() } : {}),
         ...(uploaded ? { mediaUrl: createPresignedS3Url({ config: storage, method: 'GET', objectKey: `${prefix}/source.mp4`, expiresSec: 3600 }) } : {}),
         // The first moments, from captions, shown on the recording page while the full analysis runs.
         onDraftMoments: (moments) => {
@@ -638,6 +650,17 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         return true;
       }
       if (outcome.status === 'NOT_READY') {
+        if (outcome.unreachable) {
+          // The platform keeps returning no recording: stop after about an hour instead of checking forever.
+          const misses = priorFailures + 1;
+          if (misses >= UNREACHABLE_MAX_TRIES) {
+            await release({ detectionStatus: 'SKIPPED', nextAutomationAttemptAt: null, automationFailures: misses,
+              automationError: 'The platform did not return this recording to our server (removed, private, or access refused). Use "Find clips" to try again.' });
+            return true;
+          }
+          await release({ nextAutomationAttemptAt: new Date(Date.now() + 10 * 60_000), automationFailures: misses, automationError: outcome.reason });
+          return true;
+        }
         await release({ nextAutomationAttemptAt: new Date(Date.now() + 10 * 60_000), automationError: outcome.reason });
         return true;
       }
@@ -727,7 +750,18 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       : pickForRecording(manifest, score, choice.lengths);
     // After a first pass, only moments that do not overlap its clips (an identical range is the same clip, linked).
     const highlights = withoutMadeOverlaps(selected, earlierClips).filter(highlight => evaluate(highlight.transcript).passed);
-    if (!highlights.length && earlierClips.length) {
+    // Moments first (the default): keep the moments and render none. A person picks which become clips
+    // (clipMoment), and only those use the monthly clip quota. Autopilot renders every moment.
+    // A replay pasted or a file uploaded by hand asked for clips of that one video: it is clipped whole, as before.
+    const clipMode = (await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { clipMode: true } }))?.clipMode;
+    const momentsFirst = clipMode !== 'AUTOPILOT' && !['UPLOAD', 'PASTED_REPLAY'].includes(source.detectionSource);
+    if (!highlights.length && earlierClips.length && momentsFirst && !partial) {
+      // Every moment left is one somebody already clipped: nothing new to pick.
+      await release({ detectionStatus: 'MOMENTS_READY', nextAutomationAttemptAt: null, durationSec: manifest.durationSec,
+        planHold: null, automationError: null, automationFailures: 0 });
+      return true;
+    }
+    if (!highlights.length && earlierClips.length && !momentsFirst) {
       await release({ detectionStatus: 'PROCESSING', clipJobId: earlierClips[0]!.id, durationSec: manifest.durationSec,
         planHold: null, automationError: null, automationFailures: 0 });
       return true;
@@ -735,7 +769,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     // A first pass found nothing usable in its stretches: straight back for the whole recording (it is charged now, so
     // the next run is never a first pass again).
     if (!highlights.length && partial) {
-      await release({ nextAutomationAttemptAt: null, durationSec: manifest.durationSec });
+      await release({ nextAutomationAttemptAt: requeueAt, durationSec: manifest.durationSec });
       return true;
     }
     if (!highlights.length) {
@@ -805,6 +839,99 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           : null;
       }));
     }
+    // The style picked for this run on the home page wins over the creator's defaults.
+    const runStyle = parseRunStyle(source.runStyleJson);
+    const enableSfx = runStyle.enableSfx ?? creator.enableSfx;
+    const usedTitles = new Map<string, number>();
+    const tags = JSON.parse(creator.tagsJson) as string[];
+    const createdBase = Date.now();
+    const stableIds = ordered.map(({ highlight }) => stableClipId(source.id, highlight.startSec, highlight.endSec));
+    // Everything each moment's clip is made from, in Total Value order (titles numbered in that order).
+    const momentClips: MomentClip[] = ordered.map((candidate) => {
+      const { highlight, compliance } = candidate;
+      const chunk = manifest.chunkSeconds ? Math.floor(highlight.startSec / manifest.chunkSeconds) : 0;
+      // A moment that crosses a chunk boundary renders from the adjacent chunks joined together.
+      const lastChunk = manifest.chunkSeconds ? Math.floor((highlight.endSec - 0.001) / manifest.chunkSeconds) : 0;
+      // Section downloads start a second early so the first frame is never cut short.
+      const offset = sectionUrl ? Math.max(0, Math.floor(highlight.startSec) - 1) : chunk * (manifest.chunkSeconds ?? 0);
+      const captionStyle = (runStyle.captionStyle ?? creator.defaultCaptionStyle) as CaptionStyleId;
+      const beat = pickSfxBeat(manifest, highlight);
+      const sfxCues = enableSfx && beat !== undefined
+        ? [{ preset: 'POP', atSec: beat - highlight.startSec, gainDb: -22 }] : [];
+      // Each clip is titled from what is said in it; two clips with the same line get a part number.
+      // The model's short title when it wrote a usable one, else the best sentence said in the clip, else
+      // (no usable speech, e.g. gameplay) the recording's title and the moment's position. The render
+      // replaces that stand-in once it has transcribed the clip (retitleFromSpeech).
+      const baseTitle = usableModelTitle(highlight.title) ?? speechTitle(highlight.transcript)
+        ?? momentTitle(source.title, highlight.startSec);
+      const seen = (usedTitles.get(baseTitle) ?? 0) + 1;
+      usedTitles.set(baseTitle, seen);
+      return {
+        title: seen > 1 ? `${baseTitle} (part ${seen})` : baseTitle,
+        sourceUrl: source.videoUrl, startSec: highlight.startSec, endSec: highlight.endSec,
+        durationSec: highlight.endSec - highlight.startSec, transcript: highlight.transcript,
+        layout: runStyle.layout ?? creator.defaultLayout, captionStyle, enableSfx, sfxCuesJson: JSON.stringify(sfxCues),
+        assScript: buildWordSyncedAss(highlight.cues, captionStyle), sourceOffsetSec: offset,
+        sourceChunkCount: sectionUrl ? 1 : lastChunk - chunk + 1, contentType: highlight.contentType,
+        speakerTurnsJson: JSON.stringify(speakerTurns(highlight.cues)),
+        // Marks an automatic clip; for section renders the media comes from sourceSectionUrl instead.
+        automationSourceKey: sectionUrl ? `${prefix}/section` : manifest.chunkSeconds ? `${prefix}/chunks/${chunk}.mp4` : sourceKey,
+        sourceSectionUrl: sectionUrl,
+        complianceScore: compliance.score, complianceReportJson: JSON.stringify(compliance),
+        // Renders and posts of this workspace go highest Total Value first (readyClips, readyPosts), plus
+        // the plan's queue boost (PLAN_PRIORITY_BOOST). The logged decision keeps the plain value.
+        priority: candidate.value.value + valuation.priorityBoost,
+      };
+    });
+    const decisionFor = (index: number): MomentDecision => {
+      const candidate = ordered[index]!;
+      return {
+        predictedValue: candidate.value.value, propensity: candidate.propensity, explored: candidate.explored,
+        featuresJson: JSON.stringify({
+          scores: candidate.scored.scores, ruleTotal: candidate.scored.total, rank: candidate.highlight.rank, rankedBy: candidate.highlightRankedBy,
+          position: index, candidates: ordered.length, slots: valuation.slots, exploration: valuation.level,
+          totalValue: candidate.value, engagementFrom: candidate.ruleEngagement ? 'RULES' : 'LEARNED', learned: candidate.learnedPrediction,
+        }),
+      };
+    };
+    const highlightRow = (index: number) => {
+      const { highlight, scored, highlightRankedBy, category, signals } = ordered[index]!;
+      return {
+        workspaceId, channelVideoId: source.id, startSec: highlight.startSec, endSec: highlight.endSec,
+        category, scoresJson: JSON.stringify(scored.scores), totalScore: scored.total,
+        rankedBy: highlightRankedBy, reason: highlight.reason ?? null,
+        reasonsJson: highlight.reasons ? JSON.stringify(highlight.reasons) : null,
+        creativeSignalsJson: JSON.stringify(signals),
+      };
+    };
+
+    // Moments first: store the moments (see momentsFirst above); Autopilot renders every moment below.
+    if (momentsFirst) {
+      await prisma.$transaction(async (tx) => {
+        const linked = await tx.channelVideo.updateMany({
+          where: current,
+          data: partial
+            // A first pass: back in the queue for the rest of the recording; its moments can be clipped meanwhile.
+            ? { analysisStartedAt: null, nextAutomationAttemptAt: requeueAt, durationSec: manifest.durationSec, automationError: null, automationFailures: 0 }
+            : { detectionStatus: 'MOMENTS_READY', analysisStartedAt: null, nextAutomationAttemptAt: null, durationSec: manifest.durationSec,
+                automationError: null, automationFailures: 0, planHold: null },
+        });
+        if (!linked.count) return;
+        // A later (full) analysis replaces the moments nobody picked; moments already clipped stay.
+        await tx.highlight.deleteMany({ where: { channelVideoId: source.id, clipId: null } });
+        const kept = new Set((await tx.highlight.findMany({ where: { id: { in: stableIds } }, select: { id: true } })).map((row) => row.id));
+        for (const [index, id] of stableIds.entries()) {
+          if (kept.has(id)) continue;
+          kept.add(id);
+          await tx.highlight.create({ data: {
+            id, ...highlightRow(index), clipId: null,
+            clipDataJson: JSON.stringify({ clip: momentClips[index]!, decision: decisionFor(index), tags } satisfies StoredMoment),
+          } });
+        }
+      });
+      return true;
+    }
+
     try {
       await prisma.$transaction(async (tx) => {
         const linked = await tx.channelVideo.updateMany({
@@ -814,18 +941,12 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         // A lapsed paid plan is held to Free limits; look that up once for every clip this run reserves.
         const clipCeiling = await lapsedClipCeiling(tx, workspaceId);
         let firstClipId: string | null = null;
-        const usedTitles = new Map<string, number>();
-        // The style picked for this run on the home page wins over the creator's defaults.
-        const runStyle = parseRunStyle(source.runStyleJson);
-        const enableSfx = runStyle.enableSfx ?? creator.enableSfx;
         // Campaigns that name target platforms keep the clips off the others.
         const campaignPlatforms = await allowedPlatforms(tx, workspaceId, creator.id);
         // Clip IDs are stable per moment. A moment listed twice, or a clip an earlier run of this recording
         // already made, is linked instead of created again: a duplicate insert would fail the whole
         // transaction (P2002) and retry the recording forever.
         // Best Total Value first (Thompson-sampled order): created, charged and rendered in that order.
-        const createdBase = Date.now();
-        const stableIds = ordered.map(({ highlight }) => stableClipId(source.id, highlight.startSec, highlight.endSec));
         const existing = await tx.clipJob.findMany({ where: { id: { in: stableIds } }, select: { id: true, sourceVideoId: true } });
         const madeIds = new Set(existing.map((clip) => clip.id));
         for (const clip of existing) if (clip.sourceVideoId === source.id) firstClipId ??= clip.id;
@@ -836,45 +957,14 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         const runCap = clipsAllowedThisRun(planTier, source.planHold, earlierClips.length);
         let madeThisRun = 0;
         let moreMoments = 0;
-        for (const [index, candidate] of ordered.entries()) {
-          const { highlight, compliance, scored, highlightRankedBy, category, signals } = candidate;
+        for (const [index, { highlight }] of ordered.entries()) {
           const clipId = stableIds[index]!;
           if (madeIds.has(clipId)) continue;
           madeIds.add(clipId);
-          const chunk = manifest.chunkSeconds ? Math.floor(highlight.startSec / manifest.chunkSeconds) : 0;
-          // A moment that crosses a chunk boundary renders from the adjacent chunks joined together.
-          const lastChunk = manifest.chunkSeconds ? Math.floor((highlight.endSec - 0.001) / manifest.chunkSeconds) : 0;
-          // Section downloads start a second early so the first frame is never cut short.
-          const offset = sectionUrl ? Math.max(0, Math.floor(highlight.startSec) - 1) : chunk * (manifest.chunkSeconds ?? 0);
-          const captionStyle = (runStyle.captionStyle ?? creator.defaultCaptionStyle) as CaptionStyleId;
-          const tags = JSON.parse(creator.tagsJson) as string[];
-          const beat = pickSfxBeat(manifest, highlight);
-          const sfxCues = enableSfx && beat !== undefined
-            ? [{ preset: 'POP', atSec: beat - highlight.startSec, gainDb: -22 }] : [];
-          // Each clip is titled from what is said in it; two clips with the same line get a part number.
-          // The model's short title when it wrote a usable one, else the best sentence said in the clip, else
-          // (no usable speech, e.g. gameplay) the recording's title and the moment's position. The render
-          // replaces that stand-in once it has transcribed the clip (retitleFromSpeech).
-          const baseTitle = usableModelTitle(highlight.title) ?? speechTitle(highlight.transcript)
-            ?? momentTitle(source.title, highlight.startSec);
-          const seen = (usedTitles.get(baseTitle) ?? 0) + 1;
-          usedTitles.set(baseTitle, seen);
-          const title = seen > 1 ? `${baseTitle} (part ${seen})` : baseTitle;
-          const posts = creator.routes.flatMap((route) => {
-            const hashtags = [...tags, ...(JSON.parse(route.hashtagsJson) as string[])].map((tag) =>
-              tag.startsWith('#') ? tag : `#${tag.replace(/\s+/g, '')}`);
-            const captionText = renderCaptionTemplate(route.captionTemplate, { hook: title, tags: hashtags.join(' ') });
-            const report = evaluate(highlight.transcript, captionText);
-            if (!report.passed || report.score < route.minComplianceScore) return [];
-            if (campaignPlatforms && !campaignPlatforms.has(route.socialAccount.platform)) return [];
-            // Per destination: a clip longer than the platform takes, or a caption it rejects, gets no post there
-            // (instead of a post that can only fail when it goes out).
-            if (!validatePostForPlatform({ platform: route.socialAccount.platform, durationSec: highlight.endSec - highlight.startSec, captionText }).valid) return [];
-            return [{
-              workspaceId, socialAccountId: route.socialAccountId, platform: route.socialAccount.platform,
-              idempotencyKey: `clip-${clipId}-acct-${route.socialAccountId}`,
-              captionText, status: 'AWAITING_APPROVAL', executionMode: route.socialAccount.integrationMode,
-            }];
+          const clipData = momentClips[index]!;
+          const posts = routePostsFor({
+            workspaceId, clipId, title: clipData.title, transcript: highlight.transcript, durationSec: clipData.durationSec,
+            tags, routes: creator.routes, evaluate, campaignPlatforms,
           });
 
           if (runCap !== null && madeThisRun >= runCap) {
@@ -889,47 +979,17 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           madeThisRun += 1;
           await tx.clipJob.create({
             data: {
-              id: clipId, workspaceId, creatorId: creator.id, sourceUrl: source.videoUrl, quotaChargedAt: new Date(),
+              ...clipData, id: clipId, workspaceId, creatorId: creator.id, quotaChargedAt: new Date(),
               // The render queue takes the oldest first; a millisecond apart keeps the strongest at the front.
-              createdAt: new Date(createdBase + index),
-              title, startSec: highlight.startSec, endSec: highlight.endSec,
-              durationSec: highlight.endSec - highlight.startSec, transcript: highlight.transcript,
-              layout: runStyle.layout ?? creator.defaultLayout, captionStyle, enableSfx, sfxCuesJson: JSON.stringify(sfxCues),
-              assScript: buildWordSyncedAss(highlight.cues, captionStyle), sourceVideoId: source.id, sourceOffsetSec: offset,
-              sourceChunkCount: sectionUrl ? 1 : lastChunk - chunk + 1, contentType: highlight.contentType,
-              speakerTurnsJson: JSON.stringify(speakerTurns(highlight.cues)),
-              // Marks an automatic clip; for section renders the media comes from sourceSectionUrl instead.
-              automationSourceKey: sectionUrl ? `${prefix}/section` : manifest.chunkSeconds ? `${prefix}/chunks/${chunk}.mp4` : sourceKey,
-              sourceSectionUrl: sectionUrl,
-              executionStatus: 'QUEUED', compliancePassed: true, complianceScore: compliance.score,
-              complianceReportJson: JSON.stringify(compliance),
-              // Renders and posts of this workspace go highest Total Value first (readyClips, readyPosts), plus
-              // the plan's queue boost (PLAN_PRIORITY_BOOST). The logged decision keeps the plain value.
-              priority: candidate.value.value + valuation.priorityBoost,
+              createdAt: new Date(createdBase + index), sourceVideoId: source.id,
+              executionStatus: 'QUEUED', compliancePassed: true,
               publishPosts: { create: posts },
             },
           });
-          await tx.highlight.create({
-            data: {
-              workspaceId, channelVideoId: source.id, clipId, startSec: highlight.startSec, endSec: highlight.endSec,
-              category, scoresJson: JSON.stringify(scored.scores), totalScore: scored.total,
-              rankedBy: highlightRankedBy, reason: highlight.reason ?? null,
-              reasonsJson: highlight.reasons ? JSON.stringify(highlight.reasons) : null,
-              creativeSignalsJson: JSON.stringify(signals),
-            },
-          });
+          await tx.highlight.create({ data: { ...highlightRow(index), clipId } });
           // The probability this clip was among those the quota could fit, so later policies can be evaluated offline.
           await tx.rankDecision.create({
-            data: {
-              workspaceId, clipId, stage: 'CHOOSE', policyVersion: RANKING_POLICY_VERSION, predictedValue: candidate.value.value,
-              propensity: candidate.propensity, explored: candidate.explored,
-              featuresJson: JSON.stringify({
-                scores: scored.scores, ruleTotal: scored.total, rank: highlight.rank, rankedBy: highlightRankedBy, position: index,
-                candidates: ordered.length, slots: valuation.slots, exploration: valuation.level,
-                totalValue: candidate.value, engagementFrom: candidate.ruleEngagement ? 'RULES' : 'LEARNED',
-                learned: candidate.learnedPrediction,
-              }),
-            },
+            data: { workspaceId, clipId, stage: 'CHOOSE', policyVersion: RANKING_POLICY_VERSION, ...decisionFor(index) },
           });
         }
         firstClipId ??= moreMoments ? earlierClips[0]?.id ?? null : null;
@@ -948,7 +1008,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
             ? partial
               // A first pass: back in the queue for the rest of the recording. The worker renders the new clips
               // before it starts another analysis, so they are ready first.
-              ? { clipJobId: null, detectionStatus: 'DETECTED', analysisStartedAt: null, nextAutomationAttemptAt: null, planHold: null, automationFailures: 0 }
+              ? { clipJobId: null, detectionStatus: 'DETECTED', analysisStartedAt: null, nextAutomationAttemptAt: requeueAt, planHold: null, automationFailures: 0 }
               : { clipJobId: firstClipId, detectionStatus: 'PROCESSING', planHold: null, automationFailures: 0 }
             // The monthly clip limit ran out before any clip was made: hold it until the plan allows more.
             : { detectionStatus: 'SKIPPED', planHold: 'CLIP_QUOTA', analysisStartedAt: null,
@@ -1007,6 +1067,137 @@ export function analysisRetryDelayMs(failures: number) {
   return Math.min(6 * 3_600_000, 10 * 60_000 * 2 ** Math.max(0, failures - 1));
 }
 
+/** Brand rules of a creator, as analysis and clipping a moment both check them. */
+export function creatorCompliance(creator: { requiredTopicsJson: string; bannedKeywordsJson: string; disallowLogos: boolean }) {
+  const requiredTopics = JSON.parse(creator.requiredTopicsJson) as string[];
+  const bannedKeywords = JSON.parse(creator.bannedKeywordsJson) as string[];
+  const evaluate = (transcript: string, caption = '') => evaluateClipCompliance({
+    transcript, caption, requiredTopics, bannedKeywords, disallowLogos: creator.disallowLogos, hasAddedLogos: false,
+  });
+  return { requiredTopics, bannedKeywords, evaluate };
+}
+
+/** Everything a moment's clip is made from: a ClipJob without its ID, owner, quota or posts. */
+export type MomentClip = {
+  title: string; sourceUrl: string; startSec: number; endSec: number; durationSec: number; transcript: string;
+  layout: string; captionStyle: string; enableSfx: boolean; sfxCuesJson: string; assScript: string;
+  sourceOffsetSec: number; sourceChunkCount: number; contentType: string; speakerTurnsJson: string;
+  automationSourceKey: string; sourceSectionUrl: string | null; complianceScore: number; complianceReportJson: string; priority: number;
+};
+/** How the moment was ranked, logged as a RankDecision when it becomes a clip. */
+type MomentDecision = { predictedValue: number; propensity: number; explored: boolean; featuresJson: string };
+/** Highlight.clipDataJson of a moment not rendered yet. */
+type StoredMoment = { clip: MomentClip; decision: MomentDecision; tags: string[] };
+
+type RouteForPosts = {
+  socialAccountId: string; hashtagsJson: string; captionTemplate: string; minComplianceScore: number;
+  socialAccount: { platform: string; integrationMode: string };
+};
+
+/**
+ * One post per routing rule that may receive this clip: its caption passes the creator's rules and the rule's
+ * minimum score, its campaign allows the platform, and the platform takes a clip this long with this caption.
+ */
+export function routePostsFor(params: {
+  workspaceId: string; clipId: string; title: string; transcript: string; durationSec: number; tags: readonly string[];
+  routes: readonly RouteForPosts[]; evaluate: (transcript: string, caption?: string) => { passed: boolean; score: number };
+  campaignPlatforms: ReadonlySet<string> | null;
+  /** Only these accounts (clipping a moment for chosen accounts); all routed accounts otherwise. */
+  accountIds?: readonly string[];
+  /** SCHEDULED with a time posts once the clip is rendered (a person already approved it). */
+  status?: 'AWAITING_APPROVAL' | 'SCHEDULED'; scheduledFor?: Date | null;
+}) {
+  const { workspaceId, clipId, title, routes } = params;
+  return routes.flatMap((route) => {
+    if (params.accountIds && !params.accountIds.includes(route.socialAccountId)) return [];
+    const hashtags = [...params.tags, ...(JSON.parse(route.hashtagsJson) as string[])].map((tag) =>
+      tag.startsWith('#') ? tag : `#${tag.replace(/\s+/g, '')}`);
+    const captionText = renderCaptionTemplate(route.captionTemplate, { hook: title, tags: hashtags.join(' ') });
+    const report = params.evaluate(params.transcript, captionText);
+    if (!report.passed || report.score < route.minComplianceScore) return [];
+    if (params.campaignPlatforms && !params.campaignPlatforms.has(route.socialAccount.platform)) return [];
+    // Per destination: a clip longer than the platform takes, or a caption it rejects, gets no post there
+    // (instead of a post that can only fail when it goes out).
+    if (!validatePostForPlatform({ platform: route.socialAccount.platform, durationSec: params.durationSec, captionText }).valid) return [];
+    return [{
+      workspaceId, socialAccountId: route.socialAccountId, platform: route.socialAccount.platform,
+      idempotencyKey: `clip-${clipId}-acct-${route.socialAccountId}`,
+      captionText, status: params.status ?? 'AWAITING_APPROVAL', executionMode: route.socialAccount.integrationMode,
+      ...(params.status === 'SCHEDULED' ? { scheduledFor: params.scheduledFor ?? new Date() } : {}),
+    }];
+  });
+}
+
+export type ClipMomentResult =
+  | { ok: true; clipId: string; created: boolean; posts: number }
+  | { ok: false; status: number; error: string };
+
+/**
+ * Turn one moment found by analysis into a clip and queue its render (moments-first clipping). The clip is charged
+ * to the monthly quota now. With `post`, the person's click is the approval: the clip is approved at once and its
+ * posts are scheduled (now, or at `scheduledFor`), so they go out as soon as the render is done and passes its checks.
+ * Clicking a moment that is already a clip returns that clip.
+ */
+export async function clipMoment(prisma: PrismaClient, params: {
+  workspaceId: string; highlightId: string; post?: boolean; accountIds?: readonly string[]; scheduledFor?: Date | null;
+}): Promise<ClipMomentResult> {
+  const { workspaceId, highlightId } = params;
+  const moment = await prisma.highlight.findFirst({
+    where: { id: highlightId, workspaceId },
+    include: { channelVideo: { include: { creator: { include: { routes: { where: { enabled: true }, include: { socialAccount: true } } } } } } },
+  });
+  if (!moment) return { ok: false, status: 404, error: 'That moment no longer exists.' };
+  if (moment.clipId) return { ok: true, clipId: moment.clipId, created: false, posts: 0 };
+  let stored: StoredMoment | null = null;
+  try { stored = moment.clipDataJson ? JSON.parse(moment.clipDataJson) as StoredMoment : null; } catch { stored = null; }
+  if (!stored?.clip) return { ok: false, status: 409, error: 'This moment can no longer be clipped. Find moments in the video again.' };
+  const { clip, decision, tags } = stored;
+  const video = moment.channelVideo;
+  const creator = video.creator;
+  const { evaluate } = creatorCompliance(creator);
+  const now = new Date();
+  const clipId = moment.id;
+  await ensureCurrentBillingPeriod(prisma, workspaceId);
+  try {
+    return await prisma.$transaction(async (tx) => {
+      // Claim the moment first: a second click (or another tab) finds it taken and gets the same clip.
+      const claimed = await tx.highlight.updateMany({ where: { id: moment.id, clipId: null }, data: { clipId: null } });
+      if (!claimed.count) return { ok: true as const, clipId, created: false, posts: 0 };
+      if (!await reserveClipQuota(tx, workspaceId, await lapsedClipCeiling(tx, workspaceId))) {
+        return { ok: false as const, status: 402, error: 'The monthly clip limit is used up. Upgrade the plan to make more clips.' };
+      }
+      const campaignPlatforms = await allowedPlatforms(tx, workspaceId, creator.id);
+      const posts = routePostsFor({
+        workspaceId, clipId, title: clip.title, transcript: clip.transcript, durationSec: clip.durationSec, tags,
+        routes: creator.routes, evaluate, campaignPlatforms,
+        ...(params.accountIds?.length ? { accountIds: params.accountIds } : {}),
+        ...(params.post ? { status: 'SCHEDULED' as const, scheduledFor: params.scheduledFor ?? now } : {}),
+      });
+      await tx.clipJob.create({
+        data: {
+          ...clip, id: clipId, workspaceId, creatorId: creator.id, sourceVideoId: video.id, quotaChargedAt: now, createdAt: now,
+          executionStatus: 'QUEUED', compliancePassed: true,
+          ...(params.post ? { approvalStatus: 'APPROVED', approvedAt: now } : {}),
+          publishPosts: { create: posts },
+        },
+      });
+      await tx.highlight.update({ where: { id: moment.id }, data: { clipId } });
+      await tx.rankDecision.create({ data: { workspaceId, clipId, stage: 'CHOOSE', policyVersion: RANKING_POLICY_VERSION, ...decision } });
+      // The first clip of the recording is its link to Review; later ones keep it. Not while the recording is still
+      // being checked (a first pass's moments can be clipped meanwhile): a linked recording leaves the analysis queue.
+      await tx.channelVideo.updateMany({ where: { id: video.id, clipJobId: null, detectionStatus: { not: 'DETECTED' } }, data: { clipJobId: clipId } });
+      return { ok: true as const, clipId, created: true, posts: posts.length };
+    });
+  } catch (error) {
+    // Two clicks at the same moment: the clip already exists.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return { ok: true, clipId, created: false, posts: 0 };
+    throw error;
+  }
+}
+
+/** Tries (10 minutes apart) before a recording the platform never returns is given up on. */
+export const UNREACHABLE_MAX_TRIES = 6;
+
 /** Generic quality for shared analyses: no workspace's rules may shape what every workspace can see. */
 const SHARED_SCORE = () => 50;
 /** Shared analyses keep this many candidates per clip slot so each workspace can choose under its own rules. */
@@ -1015,7 +1206,7 @@ const SHARED_CANDIDATE_POOL = 3;
 export type SharedAnalysisResult =
   | { status: 'READY'; manifest: SourceTranscript; cost: Record<string, unknown>; cacheHit: boolean; partial?: boolean }
   | { status: 'BUSY' }
-  | { status: 'NOT_READY'; reason: string }
+  | { status: 'NOT_READY'; reason: string; unreachable?: boolean }
   | { status: 'TOO_LONG'; durationSec: number };
 
 /** Storage prefix for one public recording's shared analysis. IDs are platform video IDs (letters, digits, - _). */
@@ -1056,6 +1247,8 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
   segment?: { startSec: number; endSec: number } | null;
   /** An uploaded file's signed storage URL (AnalysisRequest.mediaUrl). */
   mediaUrl?: string;
+  /** When the platform published the recording (AnalysisRequest.publishedAtMs). */
+  publishedAtMs?: number;
 }): Promise<SharedAnalysisResult> {
   const analysedId = sharedAnalysisId(request.externalVideoId, request.segment);
   const key = { platform: request.platform, externalVideoId: analysedId, spokenLanguage: request.spokenLanguage };
@@ -1102,6 +1295,7 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
       ...(request.segment ? { segment: request.segment } : {}),
       ...(request.onDraftMoments ? { onDraftMoments: request.onDraftMoments } : {}),
       ...(request.mediaUrl ? { mediaUrl: request.mediaUrl } : {}),
+      ...(request.publishedAtMs ? { publishedAtMs: request.publishedAtMs } : {}),
     }, storage, prefix);
     if (outcome.status === 'NOT_READY') {
       await settle({ status: 'PENDING' });

@@ -88,7 +88,8 @@ export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; o
       },
     });
     if (created.status === 409 && created.json.data) {
-      notify(`${created.json.data.displayName} is already being watched.`, 'info');
+      notify(`${created.json.data.displayName} is already being watched.`, 'info',
+        { label: 'Open channel', href: `/clips/new/creator/${created.json.data.id}` });
       setLink('');
       return;
     }
@@ -99,7 +100,8 @@ export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; o
     const c = created.json.data;
     // Look at the channel now instead of waiting for the next scheduled check.
     void apiRequest('/api/v1/monitor/scan', { method: 'POST', token, body: { creatorId: c.id } }).catch(() => undefined);
-    notify(`Watching ${c.displayName}. Their newest broadcast is being clipped; new ones are clipped automatically.`, 'success');
+    notify(`Watching ${c.displayName}. Their videos are loading, and the best moments of the newest one are being found.`, 'success',
+      { label: 'Open channel', href: `/clips/new/creator/${c.id}` });
     setLink('');
     setAdded({
       id: c.id, displayName: c.displayName, editingStyleId: c.editingStyleId ?? null,

@@ -10,6 +10,10 @@ export interface ParsedFeedVideo {
   thumbnailUrl?: string | null;
   /** Length in seconds, when the platform listing reports it. */
   durationSec?: number;
+  /** VIDEO (upload), STREAM (finished broadcast), SHORT or LIVE, when the listing tells them apart. */
+  kind?: 'VIDEO' | 'STREAM' | 'SHORT' | 'LIVE';
+  /** The channel tab it was listed on (YouTube), so each tab keeps its own discovery cursor. */
+  discoveryTab?: 'videos' | 'streams' | 'shorts';
 }
 
 /** Parses usable entries from a public YouTube Atom feed in feed order. */

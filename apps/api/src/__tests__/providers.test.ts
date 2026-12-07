@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getHostedTranscriptionConfig, parseVerboseTranscription, transcribeWithApi } from '../integrations/hosted-transcription.js';
 import { formatTranscriptLines, getHighlightLlmConfig, parseLlmPicks, rankWithLlm } from '../integrations/llm-highlights.js';
 import { assertProductionConfig } from '../production-config.js';
-import { CAPTION_WAIT_MS, picksToHighlights, shouldWaitForCaptions, snapToSentences } from '../engines/editing/recording-analysis.js';
+import { CAPTION_WAIT_MS, captionWaitStart, picksToHighlights, shouldWaitForCaptions, snapToSentences } from '../engines/editing/recording-analysis.js';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -148,6 +148,15 @@ describe('Exact edges and caption waiting', () => {
     expect(shouldWaitForCaptions('YOUTUBE', true, 0, 0)).toBe(false);
     expect(shouldWaitForCaptions('TWITCH', false, 0, 0)).toBe(false);
     expect(shouldWaitForCaptions('KICK', false, 0, 0)).toBe(false);
+  });
+
+  it('does not wait for captions on a recording published long before it was first analysed', () => {
+    const firstAttempt = Date.UTC(2026, 11, 7);
+    const twoWeeksEarlier = firstAttempt - 14 * 24 * 3600_000;
+    expect(shouldWaitForCaptions('YOUTUBE', false, captionWaitStart(firstAttempt, twoWeeksEarlier), firstAttempt)).toBe(false);
+    expect(shouldWaitForCaptions('YOUTUBE', false, captionWaitStart(firstAttempt, firstAttempt - 60_000), firstAttempt)).toBe(true);
+    expect(captionWaitStart(firstAttempt)).toBe(firstAttempt);
+    expect(captionWaitStart(firstAttempt, firstAttempt + 60_000)).toBe(firstAttempt);
   });
 
   it('rejects half-configured providers in production', () => {

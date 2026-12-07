@@ -51,6 +51,9 @@ function progress(r: Recording) {
     const done = r.clips.filter((c) => c.executionStatus === 'COMPLETED').length;
     return { label: 'Making clips', tone: 'default' as const, detail: `${done} of ${r.clips.length} clips ready.` };
   }
+  if (r.detectionStatus === 'MOMENTS_READY') {
+    return { label: 'Moments ready', tone: 'default' as const, detail: 'Its best moments are found. Open it under New clip to pick which become clips.' };
+  }
   if (r.detectionStatus === 'CLIPPED') return { label: 'Clipped', tone: 'secondary' as const, detail: `${r.clips.length} ${r.clips.length === 1 ? 'clip' : 'clips'}.` };
   if (r.detectionStatus === 'NEEDS_REVIEW') return { label: 'Needs a look', tone: 'destructive' as const, detail: 'Some clips could not be made.' };
   if (r.detectionStatus === 'SKIPPED') {

@@ -1,6 +1,48 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { tryFetchYouTubeChannelVideos, type ParsedFeedVideo } from '../../integrations/scheduler.js';
 import { refreshCreatorProfile } from './channel-profile.js';
+import { formatTabCursors, parseTabCursors } from './youtube-source.js';
+
+/**
+ * Watched-channel videos shorter than this are not clipped automatically: they are Shorts or other short-form
+ * already, and analysing them only delays the long recordings behind them. "Find clips" still clips one on request.
+ */
+export const MIN_WATCHED_RECORDING_SEC = 180;
+
+/** Whether a newly found video is too short to clip by itself (its length known from the listing). */
+export function isShortForm(durationSec: number | null | undefined) {
+  return typeof durationSec === 'number' && durationSec > 0 && durationSec < MIN_WATCHED_RECORDING_SEC;
+}
+
+/** Why a Short was not clipped automatically. */
+export function shortFormMessage(durationSec: number | null | undefined) {
+  const length = typeof durationSec === 'number' && durationSec > 0 ? `${Math.round(durationSec)}-second ` : '';
+  return `This ${length}video is already short-form, so it was not clipped automatically. Use "Find clips" to clip it.`;
+}
+
+/** The kind stored for a listed video: what the listing says, or else its live state and length. */
+export function videoKind(video: Pick<ParsedFeedVideo, 'kind' | 'streamStatus' | 'durationSec'>) {
+  if (video.kind) return video.kind;
+  if (video.streamStatus === 'LIVE' || video.streamStatus === 'FINALIZING') return 'LIVE';
+  return isShortForm(video.durationSec) ? 'SHORT' : 'VIDEO';
+}
+
+/**
+ * The cursor stored after a scan. Videos listed by tab (YouTube) keep one cursor per tab: the newest finished video
+ * that tab listed, or its earlier cursor when it listed nothing new. Other listings keep the newest recording.
+ */
+export function nextDiscoveryCursor(previous: string | null | undefined, videos: readonly ParsedFeedVideo[], newestReplayId?: string) {
+  if (!videos.some(video => video.discoveryTab)) return newestReplayId ?? previous ?? null;
+  const cursors = parseTabCursors(previous);
+  const updated = new Set<string>();
+  for (const video of videos) {
+    const tab = video.discoveryTab;
+    if (!tab || updated.has(tab) || video.streamStatus === 'LIVE' || video.streamStatus === 'FINALIZING') continue;
+    updated.add(tab);
+    cursors[tab] = video.externalVideoId;
+  }
+  return formatTabCursors(cursors);
+}
 
 export interface ChannelScanResult {
   creatorsScanned: number;
@@ -90,7 +132,8 @@ export async function scanWorkspaceChannels(params: {
       continue;
     }
     creatorsScanned++;
-    const newestReplay = videos.find(video => !video.streamStatus || video.streamStatus === 'REPLAY');
+    // The newest finished recording worth clipping: a Short posted after it does not take its place.
+    const newestReplay = videos.find(video => (!video.streamStatus || video.streamStatus === 'REPLAY') && videoKind(video) !== 'SHORT');
     const firstWorkerScan = replayDiscoverySucceeded && !creator.discoveryCursor;
     // Watching switched on by hand ("Auto-clip my next stream"): the first scan clips nothing already
     // published, not even the newest replay; it only sets where the next scan starts.
@@ -98,12 +141,12 @@ export async function scanWorkspaceChannels(params: {
 
     const existing = await prisma.channelVideo.findMany({
       where: { creatorId: creator.id, externalVideoId: { in: videos.map((video) => video.externalVideoId) } },
-      select: { id: true, externalVideoId: true, detectionStatus: true, durationSec: true },
+      select: { id: true, externalVideoId: true, detectionStatus: true, durationSec: true, kind: true, analysisStartedAt: true },
     });
     const known = new Map(existing.map((video) => [video.externalVideoId, video]));
 
     for (const video of videos) {
-      const { streamStatus, ...metadata } = video;
+      const { streamStatus, discoveryTab: _tab, kind: _kind, ...metadata } = video;
       const detectionStatus = streamStatus === 'LIVE' || streamStatus === 'FINALIZING' ? streamStatus : 'DETECTED';
       const previous = known.get(video.externalVideoId);
       if (previous) {
@@ -111,15 +154,27 @@ export async function scanWorkspaceChannels(params: {
         if (video.durationSec && previous.durationSec <= 0 && streamStatus !== 'LIVE') {
           await prisma.channelVideo.updateMany({ where: { id: previous.id, durationSec: { lte: 0 } }, data: { durationSec: video.durationSec } });
         }
+        // First listed by the upload feed (no kind), now by its tab: store the kind it really is. A Short that was
+        // waiting to be analysed is left for "Find clips" instead, like any Short found by watching.
+        if (video.kind && video.kind !== previous.kind && video.kind !== 'LIVE') {
+          const heldShort = video.kind === 'SHORT' && previous.detectionStatus === 'DETECTED' && !previous.analysisStartedAt;
+          await prisma.channelVideo.updateMany({
+            where: { id: previous.id, ...(heldShort ? { detectionStatus: 'DETECTED', analysisStartedAt: null, clipJobId: null } : {}) },
+            data: { kind: video.kind, ...(heldShort ? { detectionStatus: 'SKIPPED', automationError: shortFormMessage(video.durationSec) } : {}) },
+          });
+        }
         if (streamStatus && ['LIVE', 'FINALIZING', 'DETECTED'].includes(previous.detectionStatus) &&
           previous.detectionStatus !== detectionStatus) {
           await prisma.channelVideo.updateMany({
             where: { id: previous.id, clipJobId: null, detectionStatus: previous.detectionStatus },
-            data: { detectionStatus, nextAutomationAttemptAt: null },
+            // A broadcast that ended is a finished stream now.
+            data: { detectionStatus, nextAutomationAttemptAt: null, ...(detectionStatus === 'DETECTED' ? { kind: 'STREAM' } : {}) },
           });
         }
         continue;
       }
+      const kind = videoKind(video);
+      const shortForm = detectionStatus === 'DETECTED' && kind === 'SHORT';
       const created = await prisma.channelVideo.create({
         data: {
           ...metadata,
@@ -131,9 +186,11 @@ export async function scanWorkspaceChannels(params: {
           // Filled from the listing when the platform reports it; analysis measures it otherwise.
           durationSec: video.durationSec ?? 0,
           detectionSource: !replayDiscoverySucceeded ? 'YOUTUBE_ATOM_FEED' : `${creator.platform}_REPLAY_MONITOR`,
-          detectionStatus: detectionStatus === 'DETECTED' && (
+          detectionStatus: detectionStatus === 'DETECTED' && (shortForm ||
             (firstWorkerScan && (baselineOnly || video !== newestReplay)) || publishedBeforeWatching(creator.watchStartedAt, video.publishedAt)
           ) ? 'SKIPPED' : detectionStatus,
+          kind,
+          ...(shortForm ? { automationError: shortFormMessage(video.durationSec) } : {}),
         },
       }).catch((error: unknown) => {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return null;
@@ -153,7 +210,7 @@ export async function scanWorkspaceChannels(params: {
         lastPolledAt: new Date(), sourceAccessCheckedAt: new Date(),
         sourceAccessError: params.discoverReplays && !replayDiscoverySucceeded
           ? 'We could only check recent uploads this time. We\'ll catch up automatically, or press Scan to try now.' : null,
-        ...(replayDiscoverySucceeded && newestReplay ? { discoveryCursor: newestReplay.externalVideoId } : {}) },
+        ...(replayDiscoverySucceeded ? { discoveryCursor: nextDiscoveryCursor(creator.discoveryCursor, videos, newestReplay?.externalVideoId) } : {}) },
     });
   }
 

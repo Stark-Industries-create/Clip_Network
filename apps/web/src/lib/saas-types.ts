@@ -236,7 +236,7 @@ export async function apiRequest<T = unknown>(
     body?: unknown;
     extraHeaders?: Record<string, string>;
   } = {},
-): Promise<{ ok: boolean; status: number; json: { success?: boolean; data?: T; error?: unknown; errorCode?: string } }> {
+): Promise<{ ok: boolean; status: number; json: { success?: boolean; data?: T; meta?: Record<string, unknown>; error?: unknown; errorCode?: string } }> {
   const headers: Record<string, string> = {
     ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     // The browser session is an httpOnly cookie; a real bearer token is only sent when one is passed.

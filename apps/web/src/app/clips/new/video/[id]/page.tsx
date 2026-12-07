@@ -13,12 +13,15 @@ import { humanize, friendlyError } from '@/lib/humanize';
 import { usePolling } from '@/lib/use-polling';
 import { apiRequest } from '@/lib/saas-types';
 import { ClipRecordingConfirm } from '@/components/clips/ClipRecordingConfirm';
+import { MomentList, type Moment } from '@/components/clips/MomentList';
 
 type Details = {
   video: {
     id: string; title: string; videoUrl: string; thumbnailUrl: string | null; externalVideoId: string;
     detectionStatus: string; automationError: string | null; publishedAt: string; detectedAt: string; durationSec: number;
+    kind: string; analysisProgress: number | null; draftMomentsJson: string | null;
   };
+  moments: Moment[];
   creator: { id: string; displayName: string; handle: string; platform: string; avatarUrl: string | null; channelUrl: string };
   embed: { kind: 'YOUTUBE' | 'TWITCH'; id: string } | null;
   stats: {
@@ -58,6 +61,8 @@ export default function VideoDetailPage() {
   const [error, setError] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [host, setHost] = useState('');
+  // The moment playing in the player: the player starts at it and stops at its end.
+  const [preview, setPreview] = useState<Moment | null>(null);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -67,10 +72,19 @@ export default function VideoDetailPage() {
   }, [id, token]);
 
   useEffect(() => { setHost(window.location.hostname); void load(); }, [load]);
-  usePolling(load, 10_000, Boolean(data && ACTIVE.includes(data.video.detectionStatus)));
+  usePolling(load, 10_000, Boolean(data && (ACTIVE.includes(data.video.detectionStatus) || data.clips.some((clip) => ['QUEUED', 'RUNNING', 'PENDING'].includes(clip.executionStatus)))));
 
   const stats = data?.stats;
   const duration = stats?.durationSec ?? (data?.video.durationSec || null);
+  const analysing = Boolean(data && data.video.detectionStatus === 'DETECTED');
+  let drafts: { startSec: number; endSec: number; transcript: string }[] = [];
+  try { drafts = data?.video.draftMomentsJson ? JSON.parse(data.video.draftMomentsJson) as typeof drafts : []; } catch { drafts = []; }
+  const canFind = Boolean(data && data.video.detectionStatus === 'SKIPPED' && data.clips.length === 0 && data.moments.length === 0);
+  const start = preview ? Math.max(0, Math.floor(preview.startSec)) : 0;
+  const youtubeSrc = data?.embed?.kind === 'YOUTUBE'
+    ? `https://www.youtube-nocookie.com/embed/${data.embed.id}?rel=0${preview ? `&start=${start}&end=${Math.ceil(preview.endSec)}&autoplay=1` : ''}` : '';
+  const twitchSrc = data?.embed?.kind === 'TWITCH' && host
+    ? `https://player.twitch.tv/?video=${data.embed.id}&parent=${encodeURIComponent(host)}&autoplay=${preview ? 'true' : 'false'}${preview ? `&time=${Math.floor(start / 3600)}h${Math.floor((start % 3600) / 60)}m${start % 60}s` : ''}` : '';
 
   return (
     <AppShell
@@ -82,9 +96,9 @@ export default function VideoDetailPage() {
           <Button size="sm" variant="ghost" asChild>
             <Link href={`/clips/new/creator/${data.creator.id}`}><ArrowLeft className="mr-1.5 h-3.5 w-3.5" /> {data.creator.displayName}</Link>
           </Button>
-          {data.video.detectionStatus === 'SKIPPED' && data.clips.length === 0 && !confirming && (
+          {canFind && !confirming && (
             <Button size="sm" onClick={() => setConfirming(true)}>
-              <Scissors className="mr-1.5 h-3.5 w-3.5" /> Find clips in this video
+              <Scissors className="mr-1.5 h-3.5 w-3.5" /> Find moments in this video
             </Button>
           )}
         </div>
@@ -101,13 +115,13 @@ export default function VideoDetailPage() {
           <div className="space-y-4 lg:col-span-8">
             <div className="aspect-video overflow-hidden rounded-lg border border-border bg-black">
               {data.embed?.kind === 'YOUTUBE' ? (
-                <iframe className="h-full w-full" title={data.video.title} loading="lazy"
-                  src={`https://www.youtube-nocookie.com/embed/${data.embed.id}?rel=0`}
+                <iframe key={youtubeSrc} className="h-full w-full" title={data.video.title} loading="lazy"
+                  src={youtubeSrc}
                   allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                   referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />
               ) : data.embed?.kind === 'TWITCH' && host ? (
-                <iframe className="h-full w-full" title={data.video.title} loading="lazy" allowFullScreen
-                  src={`https://player.twitch.tv/?video=${data.embed.id}&parent=${encodeURIComponent(host)}&autoplay=false`} />
+                <iframe key={twitchSrc} className="h-full w-full" title={data.video.title} loading="lazy" allowFullScreen
+                  allow="autoplay; fullscreen" src={twitchSrc} />
               ) : (
                 <a href={data.video.videoUrl} target="_blank" rel="noreferrer" className="relative block h-full w-full">
                   <Thumbnail src={data.video.thumbnailUrl} className="h-full w-full rounded-none" />
@@ -129,13 +143,51 @@ export default function VideoDetailPage() {
               </a>
             </div>
 
+            {(data.moments.length > 0 || analysing) && (
+              <section className="space-y-3" aria-live="polite">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="font-display text-sm font-semibold">
+                    {analysing ? 'Finding the best moments' : `Best moments (${data.moments.length})`}
+                  </h2>
+                  <span className="text-[11px] text-muted-foreground">
+                    {analysing ? `${Math.round((data.video.analysisProgress ?? 0) * 100)}% scanned` : 'Strongest first. Nothing is rendered until you pick it.'}
+                  </span>
+                </div>
+                {analysing && (
+                  <div className="space-y-2">
+                    <div aria-hidden className="h-1 overflow-hidden rounded-full bg-muted">
+                      <div className="h-full bg-primary transition-[width] duration-700" style={{ width: `${Math.max(3, Math.round((data.video.analysisProgress ?? 0) * 100))}%` }} />
+                    </div>
+                    {data.moments.length === 0 && (
+                      drafts.length > 0 ? (
+                        <ul className="space-y-1 text-xs text-muted-foreground">
+                          {drafts.slice(0, 5).map((draft) => (
+                            <li key={draft.startSec} className="flex gap-3"><span className="font-mono tabular-nums">{clock(draft.startSec)}</span><span className="line-clamp-1">&ldquo;{draft.transcript}&rdquo;</span></li>
+                          ))}
+                          <li className="text-[11px]">First picks from the captions. Checking the rest of the video…</li>
+                        </ul>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">Moments appear here as soon as they are found. You can leave this page.</p>
+                      )
+                    )}
+                  </div>
+                )}
+                {data.moments.length > 0 && (
+                  <MomentList moments={data.moments} playing={preview?.id ?? null}
+                    onPreview={(moment) => { setPreview(moment); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                    onClipped={load} />
+                )}
+              </section>
+            )}
+
             <section className="space-y-3">
               <h2 className="font-display text-sm font-semibold">Clips from this video ({data.clips.length})</h2>
               {data.clips.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
-                  {ACTIVE.includes(data.video.detectionStatus) ? "We're finding the best moments in this video. Clips appear here when it's done."
-                    : data.video.detectionStatus === 'SKIPPED' ? 'Only the newest video is clipped automatically. Use "Find clips in this video" to clip this one.'
-                      : 'No clips were cut from this video.'}
+                  {data.moments.length ? 'Pick a moment above to make your first clip from this video.'
+                    : ACTIVE.includes(data.video.detectionStatus) ? "We're finding the best moments in this video."
+                      : data.video.detectionStatus === 'SKIPPED' ? 'Only the newest video is checked automatically. Use "Find moments in this video" to check this one.'
+                        : 'No clips were cut from this video.'}
                 </p>
               ) : (
                 <ul className="divide-y divide-border rounded-lg border border-border bg-card">

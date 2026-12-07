@@ -60,6 +60,7 @@ interface AnalyticsOverview {
 /** Where a recording is, in the words the Livestreams page uses. */
 const RECORDING_STATE: Record<string, string> = {
   LIVE: 'Live now', FINALIZING: 'Just ended', DETECTED: 'Waiting', PROCESSING: 'Making clips', CLIPPED: 'Clips ready', SKIPPED: 'Not clipped',
+  MOMENTS_READY: 'Moments ready',
 };
 
 export default function DashboardPage() {

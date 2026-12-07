@@ -24,6 +24,8 @@ export interface ClipEstimate {
   maxRecordingHours: number;
   clipsLeft: number;
   verdict: EstimateVerdict;
+  /** MOMENTS: the video is checked for moments and a person picks which become clips; AUTOPILOT: every moment is clipped. */
+  clipMode?: 'MOMENTS' | 'AUTOPILOT';
   /** One plain sentence for the person about to queue it. */
   message: string;
   /** Already charged: clipping it again uses no more hours. */
@@ -78,11 +80,12 @@ export async function clipEstimate(prisma: PrismaClient, workspaceId: string, vi
   const workspace = await ensureCurrentBillingPeriod(prisma, workspaceId);
   if (!workspace) return null;
   const plan = SAAS_PLANS[(workspace.planTier ?? 'FREE') as PlanTier] ?? SAAS_PLANS.FREE;
-  return estimateClipping({
+  const estimate = estimateClipping({
     videoId: video.id, title: video.title,
     // A pasted replay with a chosen part uses that part's length.
     durationSec: video.segmentEndSec != null && video.segmentStartSec != null ? video.segmentEndSec - video.segmentStartSec : video.durationSec,
     alreadyCharged: video.analysisCostJson !== '{}',
     plan, analysisSecondsUsed: workspace.analysisSecondsUsed, clipsUsed: workspace.clipsUsedThisPeriod, clipLimit: workspace.monthlyClipLimit,
   });
+  return { ...estimate, clipMode: workspace.clipMode === 'AUTOPILOT' ? 'AUTOPILOT' : 'MOMENTS' };
 }

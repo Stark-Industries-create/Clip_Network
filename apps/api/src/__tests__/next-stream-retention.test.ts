@@ -12,7 +12,7 @@ import { parseRecordingInfo, parseRecordingLink, type RecordingInfo, type Record
 import { parseDraftMoments, planForReplay } from '../engines/editing/replays.js';
 import { audioDownloadTimeoutMs, clampSegment, draftMoments, shiftManifestToRecording } from '../engines/editing/recording-analysis.js';
 import { clipBudget, sharedAnalysisId, sourceSegment } from '../engines/editing/source-automation.js';
-import { publishedBeforeWatching, scanWorkspaceChannels } from '../engines/editing/channel-monitor.js';
+import { isShortForm, publishedBeforeWatching, scanWorkspaceChannels } from '../engines/editing/channel-monitor.js';
 import { cohortWeek, computeRetention, onboardingVariant, percentile } from '../services/retention-metrics.js';
 import { collectEvents, recordEvents, short } from '../services/notifications.js';
 import { clipCaptionCacheKey, clipSpeechCues } from '../engines/editing/render-clip.js';
@@ -98,6 +98,16 @@ describe('Next-stream retention: long replays on a small plan', () => {
     expect(publishedBeforeWatching(on, new Date('2026-11-19T00:00:00Z'))).toBe(true);
     expect(publishedBeforeWatching(on, new Date('2026-11-21T00:00:00Z'))).toBe(false);
     expect(publishedBeforeWatching(null, new Date('2026-11-19T00:00:00Z'))).toBe(false);
+  });
+
+  it('leaves Shorts and other short-form videos for "Find clips" instead of clipping them automatically', () => {
+    expect(isShortForm(29)).toBe(true);
+    expect(isShortForm(179)).toBe(true);
+    expect(isShortForm(180)).toBe(false);
+    expect(isShortForm(1610)).toBe(false);
+    // Unknown length (a live broadcast, or a listing without lengths) is measured by the analysis instead.
+    expect(isShortForm(0)).toBe(false);
+    expect(isShortForm(undefined)).toBe(false);
   });
 });
 

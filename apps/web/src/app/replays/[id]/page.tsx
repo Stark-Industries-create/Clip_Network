@@ -56,6 +56,9 @@ function stage(status: ReplayStatus): { label: string; progress: number; stuck: 
   if (limitHold(video.planHold) || (video.detectionStatus === 'SKIPPED' && video.automationError)) {
     return { label: friendlyError(video.automationError, 'This recording is on hold.'), progress: 0, stuck: true };
   }
+  if (video.detectionStatus === 'MOMENTS_READY' && !clips.length) {
+    return { label: 'Its best moments are found. Open it under New clip to pick which become clips.', progress: 1, stuck: true };
+  }
   if (clips.length) return { label: `Making your strongest clip first (${clips.length} ${clips.length === 1 ? 'moment' : 'moments'} found)`, progress: 0.95, stuck: false };
   if (status.draftMoments.length) return { label: `${status.draftMoments.length} ${status.draftMoments.length === 1 ? 'moment' : 'moments'} found. Checking their exact edges, then making the clips`, progress: Math.max(0.2, (video.analysisProgress ?? 0) * 0.9), stuck: false };
   if (video.analysisProgress != null) return { label: 'Finding the best moments', progress: Math.max(0.03, video.analysisProgress * 0.9), stuck: false };

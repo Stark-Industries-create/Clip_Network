@@ -65,7 +65,7 @@ export function AutopilotButton({ onChange }: { onChange?: (automation: Automati
   const title = blocked
     ? (canManage ? 'Automatic posting is paused for now. Every clip waits for your approval.' : 'Only workspace owners and admins can change Autopilot.')
     : on ? 'Autopilot is on: clips that pass your checks are approved and posted to your connected accounts. Flagged clips still wait for you. To leave an account out, turn it off on Social accounts.'
-      : 'Autopilot is off: every clip waits for approval. Turn it on to approve clips that pass your checks and post them to your connected accounts. You can leave accounts out on Social accounts.';
+      : "Autopilot is off: each video's best moments are found, and you pick which become clips. Turn it on to clip every moment, approve the clips that pass your checks and post them to your connected accounts.";
 
   return (
     <div className="flex items-center gap-2">

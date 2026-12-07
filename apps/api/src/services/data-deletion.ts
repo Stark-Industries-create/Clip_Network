@@ -186,7 +186,7 @@ export async function ensureOwnWorkspace(prisma: PrismaClient, user: { id: strin
   const workspace = await prisma.$transaction(async (tx) => {
     const created = await tx.workspace.create({ data: {
       name, slug, planTier: SAAS_PLANS.FREE.id, monthlyClipLimit: SAAS_PLANS.FREE.monthlyClipLimit, subscriptionStatus: 'ACTIVE',
-      billingProviderMode: isPaddleConfigured() ? 'PADDLE' : 'SANDBOX_WEBHOOK',
+      billingProviderMode: isPaddleConfigured() ? 'PADDLE' : 'SANDBOX_WEBHOOK', clipMode: 'MOMENTS',
     } });
     await tx.workspaceMember.create({ data: { workspaceId: created.id, userId: user.id, role: 'OWNER' } });
     return created;

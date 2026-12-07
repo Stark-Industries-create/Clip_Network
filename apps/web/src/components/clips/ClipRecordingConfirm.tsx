@@ -18,6 +18,7 @@ interface Estimate {
   monthlyHours: number;
   maxRecordingHours: number;
   clipsLeft: number;
+  clipMode?: 'MOMENTS' | 'AUTOPILOT';
   verdict: 'OK' | 'UNKNOWN_LENGTH' | 'TOO_LONG' | 'NOT_ENOUGH_HOURS' | 'NO_CLIPS_LEFT';
   message: string;
 }
@@ -54,14 +55,17 @@ export function ClipRecordingConfirm({ videoId, creatorId, onDone, onCancel, cla
     const res = await apiRequest(`/api/v1/monitor/videos/${encodeURIComponent(videoId)}/clip`, { method: 'POST', token });
     setQueueing(false);
     if (res.ok) {
-      notify('Added. Its first clips appear in the Approval queue as soon as they are ready.', 'success');
+      notify(moments ? 'Added. Its best moments appear on the video page as soon as they are found.'
+        : 'Added. Its first clips appear in the Approval queue as soon as they are ready.', 'success');
       await onDone();
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not start clipping this recording. Try again.', 'error');
     }
   }
 
-  const waits = estimate && ['TOO_LONG', 'NOT_ENOUGH_HOURS', 'NO_CLIPS_LEFT'].includes(estimate.verdict);
+  // Moments first: finding moments uses no clips, so only the recording's length and hours can make it wait.
+  const moments = estimate?.clipMode !== 'AUTOPILOT';
+  const waits = estimate && (moments ? ['TOO_LONG', 'NOT_ENOUGH_HOURS'] : ['TOO_LONG', 'NOT_ENOUGH_HOURS', 'NO_CLIPS_LEFT']).includes(estimate.verdict);
   return (
     <div role="region" aria-label="Clip this recording" className={cn('space-y-2 rounded-md border border-border bg-background p-3 text-xs', className)}>
       {!estimate && !failed && <p role="status" className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking your plan…</p>}
@@ -84,7 +88,7 @@ export function ClipRecordingConfirm({ videoId, creatorId, onDone, onCancel, cla
       )}
       <div className="flex gap-2 pt-1">
         <Button size="sm" disabled={queueing || (!estimate && !failed)} onClick={() => void queue()}>
-          {queueing ? 'Adding…' : waits ? 'Add it and wait' : 'Clip it'}
+          {queueing ? 'Adding…' : waits ? 'Add it and wait' : moments ? 'Find moments' : 'Clip it'}
         </Button>
         <Button size="sm" variant="ghost" disabled={queueing} onClick={onCancel}>Cancel</Button>
       </div>

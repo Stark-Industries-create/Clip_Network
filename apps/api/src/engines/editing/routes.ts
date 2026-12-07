@@ -49,12 +49,15 @@ import { clipEstimate } from './clip-estimate.js';
 import { linkNewCreator } from '../distribution/default-routes.js';
 
 /** Platform names as people write them, for messages. */
+/** Kinds of channel video (ChannelVideo.kind): the tabs of a channel page. */
+export const VIDEO_KINDS = ['VIDEO', 'STREAM', 'SHORT', 'LIVE'] as const;
+export type VideoKind = typeof VIDEO_KINDS[number];
 const PLATFORM_NAMES: Record<string, string> = { TWITCH: 'Twitch', YOUTUBE: 'YouTube', KICK: 'Kick' };
 import { isCreatorPlatformUrl, resolveSourceConnectorWorkspace } from '../../integrations/source-connector.js';
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { campaignHashtagsForClip, evaluateClipCampaigns, syncCreatorDefaultCampaign } from '../campaign/service.js';
 import { scanWorkspaceChannels } from './channel-monitor.js';
-import { readTranscript } from './source-automation.js';
+import { clipMoment, readTranscript, REQUESTED_ATTEMPT_AT } from './source-automation.js';
 import { refreshCreatorProfile } from './channel-profile.js';
 import { embedFor, fetchSourceVideoStats } from './video-details.js';
 import { SAFE_SOCIAL_ACCOUNT, scheduleProblem, type ExecutePublishPost, type LogAudit, type TrackConversion } from '../shared.js';
@@ -1335,10 +1338,14 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
   app.get('/api/v1/monitor/videos', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;
-    const { creatorId } = request.query as { creatorId?: string };
+    const { creatorId, kind } = request.query as { creatorId?: string; kind?: string };
+    const scope = { workspaceId: ctx.workspaceId, ...(typeof creatorId === 'string' && creatorId ? { creatorId } : {}) };
+    const kindFilter = typeof kind === 'string' && VIDEO_KINDS.includes(kind as VideoKind) ? { kind } : {};
     const videos = await prisma.channelVideo.findMany({
-      where: { workspaceId: ctx.workspaceId, ...(typeof creatorId === 'string' && creatorId ? { creatorId } : {}) },
+      where: { ...scope, ...kindFilter },
       include: {
+        // Moments found and not rendered yet (moments-first clipping): shown as a count on the video.
+        _count: { select: { highlights: { where: { clipId: null } } } },
         creator: { select: { id: true, displayName: true, handle: true, platform: true, avatarUrl: true, sourceAccessError: true } },
         transcript: { select: { source: true, cueCount: true } },
         clips: {
@@ -1350,14 +1357,18 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
           },
         },
       },
-      orderBy: { detectedAt: 'desc' },
+      orderBy: creatorId ? { publishedAt: 'desc' } : { detectedAt: 'desc' },
       take: creatorId ? 100 : 30,
     });
+    // How many videos of each kind the channel has, for the tabs of the channel page.
+    const kinds = await prisma.channelVideo.groupBy({ by: ['kind'], where: scope, _count: { _all: true } });
     // An uploaded file has no platform thumbnail: its first rendered clip's frame stands in once there is one.
     return {
       success: true,
-      data: videos.map((video) => ({
+      meta: { kindCounts: Object.fromEntries(VIDEO_KINDS.map((k) => [k, kinds.find((row) => row.kind === k)?._count._all ?? 0])) },
+      data: videos.map(({ _count, ...video }) => ({
         ...video,
+        momentsCount: _count.highlights,
         thumbnailUrl: video.thumbnailUrl ?? signedThumbnail(video.clips.find((clip) => clip.thumbnailKey)?.thumbnailKey ?? null),
         clips: video.clips.map(({ thumbnailKey: _thumbnailKey, ...clip }) => clip),
       })),
@@ -1381,9 +1392,19 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
             publishPosts: { select: { id: true, platform: true, status: true, metricSnapshots: { orderBy: { capturedAt: 'desc' }, take: 1 } } },
           },
         },
+        // Moments found and not rendered yet (moments-first clipping), strongest first.
+        highlights: {
+          where: { clipId: null, clipDataJson: { not: null } }, orderBy: { totalScore: 'desc' }, take: 40,
+          select: { id: true, startSec: true, endSec: true, category: true, totalScore: true, reason: true, clipDataJson: true },
+        },
       },
     });
     if (!video) return reply.status(404).send({ success: false, error: 'That video no longer exists.' });
+    const moments = video.highlights.map(({ clipDataJson, ...moment }) => {
+      let clip: { title?: string; transcript?: string } = {};
+      try { clip = (JSON.parse(clipDataJson ?? '{}') as { clip?: typeof clip }).clip ?? {}; } catch { /* shown without words */ }
+      return { ...moment, durationSec: moment.endSec - moment.startSec, title: clip.title ?? null, transcript: clip.transcript ?? '' };
+    });
     const thumbnailUrl = video.thumbnailUrl ?? signedThumbnail(video.clips.find((clip) => clip.thumbnailKey)?.thumbnailKey ?? null);
     const stats = await fetchSourceVideoStats(video.creator.platform, video.externalVideoId);
     const latest = video.clips.flatMap((clip) => clip.publishPosts.flatMap((post) => post.metricSnapshots.slice(0, 1)));
@@ -1398,8 +1419,10 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         video: {
           id: video.id, title: video.title, videoUrl: video.videoUrl, thumbnailUrl,
           externalVideoId: video.externalVideoId, detectionStatus: video.detectionStatus, automationError: video.automationError,
-          publishedAt: video.publishedAt, detectedAt: video.detectedAt, durationSec: video.durationSec,
+          publishedAt: video.publishedAt, detectedAt: video.detectedAt, durationSec: video.durationSec, kind: video.kind,
+          analysisProgress: video.analysisProgress, draftMomentsJson: video.draftMomentsJson,
         },
+        moments,
         creator: video.creator,
         embed: embedFor(video.creator.platform, video.externalVideoId),
         stats,
@@ -1408,6 +1431,39 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         clipPerformance: { ...clipPerformance, postsTracked: latest.length },
       },
     };
+  });
+
+  /**
+   * Make a clip of one moment found in a video (moments-first clipping): it is rendered now and uses one clip of
+   * this month's plan. With `post`, the click approves it too and its posts go out once it is rendered.
+   */
+  app.post('/api/v1/highlights/:highlightId/clip', async (request, reply) => {
+    const body = (request.body ?? {}) as { post?: unknown; accountIds?: unknown; scheduledFor?: unknown };
+    const post = body.post === true;
+    // Posting needs the right to approve clips; making one only needs to be a member.
+    const ctx = post ? await requirePermission(prisma, request, reply, 'clip.review') : await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { highlightId } = request.params as { highlightId: string };
+    if (body.accountIds !== undefined && !(Array.isArray(body.accountIds) && body.accountIds.every((id) => typeof id === 'string'))) {
+      return reply.status(400).send({ success: false, error: 'Choose the accounts to post to.' });
+    }
+    let scheduledFor: Date | null = null;
+    if (body.scheduledFor !== undefined && body.scheduledFor !== null) {
+      scheduledFor = new Date(String(body.scheduledFor));
+      const problem = Number.isNaN(scheduledFor.getTime()) ? 'Pick a valid posting time.' : scheduleProblem(scheduledFor);
+      if (problem) return reply.status(400).send({ success: false, error: problem });
+      if (!post) return reply.status(400).send({ success: false, error: 'Only a clip that is posted can have a posting time.' });
+    }
+    const result = await clipMoment(prisma, {
+      workspaceId: ctx.workspaceId, highlightId, post, scheduledFor,
+      ...(Array.isArray(body.accountIds) ? { accountIds: body.accountIds as string[] } : {}),
+    });
+    if (!result.ok) return reply.status(result.status).send({ success: false, error: result.error });
+    if (result.created) {
+      await logAudit(post ? 'MOMENT_CLIPPED_AND_APPROVED' : 'MOMENT_CLIPPED', 'ClipJob', result.clipId,
+        { highlightId, posts: result.posts, ...(scheduledFor ? { scheduledFor: scheduledFor.toISOString() } : {}) }, ctx.workspaceId, ctx.userId);
+    }
+    return reply.status(result.created ? 201 : 200).send({ success: true, data: result });
   });
 
   /** What clipping a recording by hand would use from this month's plan, shown before it is queued. */
@@ -1427,7 +1483,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const { videoId } = request.params as { videoId: string };
     const queued = await prisma.channelVideo.updateMany({
       where: { id: videoId, workspaceId: ctx.workspaceId, clipJobId: null, clips: { none: {} }, detectionStatus: { in: ['SKIPPED', 'DETECTED'] } },
-      data: { detectionStatus: 'DETECTED', nextAutomationAttemptAt: null, automationError: null, planHold: null, automationFailures: 0 },
+      // Asked for by hand: analysed ahead of the recordings the channel check queued on its own.
+      data: { detectionStatus: 'DETECTED', nextAutomationAttemptAt: REQUESTED_ATTEMPT_AT, automationError: null, planHold: null, automationFailures: 0 },
     });
     if (!queued.count) return reply.status(409).send({ success: false, error: 'This video is already clipped or being processed.' });
     await logAudit('VIDEO_QUEUED_FOR_CLIPPING', 'ChannelVideo', videoId, {}, ctx.workspaceId, ctx.userId);
