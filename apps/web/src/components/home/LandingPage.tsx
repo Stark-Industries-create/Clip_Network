@@ -298,65 +298,54 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* SECTION 9: LIVE PRICING PREVIEW (FROM BACKEND SAAS_PLANS) */}
+        {/* PRICING: four plans, each told by price, who it is for and clips a month; the full comparison is on /pricing */}
         <section className="border-b border-border bg-card/30">
-          <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6 space-y-10">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="mx-auto max-w-[1280px] space-y-8 px-4 py-20 sm:px-6">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
               <div className="space-y-2">
                 <Timecode code="00:05" label="Pricing" />
-                <h2 className="font-poster text-4xl text-balance sm:text-5xl lg:text-6xl">
-                  Start free. Pay monthly when you need more clips.
-                </h2>
+                <h2 className="font-poster text-4xl text-balance sm:text-5xl lg:text-6xl">Start free. Upgrade when you need more.</h2>
               </div>
-              <Button variant="outline" asChild>
-                <Link href="/pricing">Compare plans</Link>
-              </Button>
+              <Link href="/pricing" className="inline-flex items-center gap-1.5 text-sm font-semibold underline decoration-2 underline-offset-4 hover:decoration-primary">
+                Compare every plan <ArrowRight className="h-4 w-4" aria-hidden />
+              </Link>
             </div>
 
-            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {shownPlans.map((p) => (
                 <div
                   key={p.id}
-                  className={`rounded-lg border p-6 flex flex-col justify-between space-y-6 ${
-                    p.highlighted
-                      ? 'border-primary bg-background'
-                      : 'border-border bg-card'
+                  className={`relative flex flex-col gap-5 rounded-lg border p-6 transition-[transform,border-color] duration-300 hover:-translate-y-1 motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${
+                    p.highlighted ? 'border-primary bg-background' : 'border-border bg-card hover:border-foreground/30'
                   }`}
                 >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-display text-base font-semibold">{p.name}</span>
-                      {p.highlighted && <Badge>Recommended</Badge>}
-                    </div>
-                    <div className="tabular-nums">
-                      <span className="font-display text-3xl font-bold">${p.priceMonthlyUsd}</span>
-                      <span className="text-xs text-muted-foreground"> / month</span>
-                    </div>
-                    <p className="text-xs text-muted-foreground">{p.tagline}</p>
-                    <div className="border-t border-border pt-3 space-y-1.5 text-xs tabular-nums">
-                      <div>{p.monthlyClipLimit.toLocaleString()} clips / month</div>
-                      <div>{p.maxCreators} creators • {p.maxSocialAccounts} social accounts</div>
-                      <div>{p.apiKeysAllowed} API key{p.apiKeysAllowed === 1 ? '' : 's'}</div>
-                    </div>
-                    <ul className="space-y-1.5 pt-2 text-xs text-muted-foreground">
-                      {p.features.map((f) => (
-                        <li key={f} className="flex items-start gap-2">
-                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                          <span>{f}</span>
-                        </li>
-                      ))}
-                    </ul>
+                  {p.highlighted && (
+                    <span className="absolute -top-2.5 left-6 rounded-sm bg-primary px-2 py-0.5 font-mono text-[11px] font-bold text-primary-foreground">Recommended</span>
+                  )}
+                  <div className="space-y-1">
+                    <div className="font-display text-base font-semibold">{p.name}</div>
+                    <p className="text-sm text-muted-foreground">{p.tagline}</p>
                   </div>
-                  <Button
-                    variant={p.highlighted ? 'default' : 'outline'}
-                    className="w-full"
-                    asChild
-                  >
-                    <Link href={appHref(p.id === 'FREE' ? '/register' : `/register?plan=${p.id.toLowerCase()}`)}>{p.id === 'FREE' ? 'Start Free' : `Choose ${p.name}`}</Link>
+                  <div className="tabular-nums">
+                    <span className="font-poster text-5xl">${p.priceMonthlyUsd}</span>
+                    <span className="text-sm text-muted-foreground"> / month</span>
+                  </div>
+                  <div className="space-y-1 border-t border-border pt-4 tabular-nums">
+                    <div className="text-lg font-semibold">{p.monthlyClipLimit.toLocaleString()} clips a month</div>
+                    <div className="text-sm text-muted-foreground">{p.maxCreators} creators · {p.maxSocialAccounts} social accounts</div>
+                  </div>
+                  <Button variant={p.highlighted ? 'default' : 'outline'} className="mt-auto w-full" asChild>
+                    <Link href={appHref(p.id === 'FREE' ? '/register' : `/register?plan=${p.id.toLowerCase()}`)}>{p.id === 'FREE' ? 'Start free' : `Choose ${p.name}`}</Link>
                   </Button>
                 </div>
               ))}
             </div>
+
+            {/* What every plan shares, said once instead of on each card. */}
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+              <Check className="h-4 w-4 text-primary" aria-hidden />
+              Every plan: all editing styles, brand checks, approvals and posting to 5 apps. Free needs no card.
+            </p>
           </div>
         </section>
 

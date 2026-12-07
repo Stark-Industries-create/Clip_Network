@@ -11,9 +11,8 @@ import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
 import { hrefFor } from '@/lib/hosts';
 
 const NAV_LINKS = [
-  { href: hrefFor('/product'), label: 'Product' },
-  { href: hrefFor('/#how-it-works'), label: 'How It Works' },
-  { href: hrefFor('/#features'), label: 'Features' },
+  { href: hrefFor('/product'), label: 'How It Works' },
+  { href: hrefFor('/features'), label: 'Features' },
   { href: hrefFor('/pricing'), label: 'Pricing' },
   { href: hrefFor('/docs'), label: 'Docs' },
 ];
@@ -176,7 +175,7 @@ export function PublicFooter() {
             <div className="font-medium text-foreground">Product</div>
             <ul className="space-y-2 text-muted-foreground">
               <li><Link href={hrefFor('/product')} className="hover:text-foreground">How It Works</Link></li>
-              <li><Link href={hrefFor('/#features')} className="hover:text-foreground">Features</Link></li>
+              <li><Link href={hrefFor('/features')} className="hover:text-foreground">Features</Link></li>
               <li><Link href={hrefFor('/pricing')} className="hover:text-foreground">Pricing</Link></li>
             </ul>
           </div>

@@ -6,6 +6,7 @@ import { GUIDES, LANDING_PAGES } from '@/lib/seo-content';
 const PAGES: { path: string; priority: number; changeFrequency: 'weekly' | 'monthly' | 'yearly' }[] = [
   { path: '/', priority: 1, changeFrequency: 'weekly' },
   { path: '/product', priority: 0.9, changeFrequency: 'monthly' },
+  { path: '/features', priority: 0.8, changeFrequency: 'monthly' },
   { path: '/pricing', priority: 0.9, changeFrequency: 'monthly' },
   { path: '/docs', priority: 0.7, changeFrequency: 'monthly' },
   { path: '/register', priority: 0.6, changeFrequency: 'monthly' },

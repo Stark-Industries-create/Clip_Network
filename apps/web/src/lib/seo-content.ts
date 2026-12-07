@@ -1065,7 +1065,7 @@ export function guide(slug: string): Guide | undefined {
 
 /** Title of any public page this content links to (landing page, guide or a core page). */
 export function pageTitle(path: string): string {
-  const core: Record<string, string> = { '/pricing': 'Pricing', '/product': 'How it works', '/docs': 'Help guide', '/guides': 'Guides' };
+  const core: Record<string, string> = { '/pricing': 'Pricing', '/product': 'How it works', '/features': 'Features', '/docs': 'Help guide', '/guides': 'Guides' };
   if (core[path]) return core[path];
   const lp = landingPage(path);
   if (lp) return lp.h1;
