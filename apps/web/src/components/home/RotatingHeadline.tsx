@@ -5,7 +5,7 @@ import { BrandLogo, type Brand } from './BrandLogo';
 import { usePrefersReducedMotion } from './HeroClip';
 
 /** What goes in: any long video, not only streams. */
-const CONTENT = ['Streams', 'Podcasts', 'Movies', 'Music videos', 'Interviews', 'Vlogs'];
+const CONTENT = ['Videos', 'Podcasts', 'Streams', 'Interviews', 'Webinars', 'Vlogs'];
 
 /** Where it comes out, each in its own mark and brand colour (black ones turn white on the dark theme). */
 const PLATFORMS: { brand: Brand; name: string; color: string }[] = [
@@ -19,7 +19,7 @@ const PLATFORMS: { brand: Brand; name: string; color: string }[] = [
 /**
  * The hero headline. The first line cycles through kinds of video and the last through the platforms we
  * post to, each with its logo. Screen readers get one stable sentence; with reduced motion the words stay
- * on "Streams in. Clips out. Posted everywhere."
+ * on "Videos in. Clips out. Posted everywhere."
  */
 export function RotatingHeadline() {
   const reduced = usePrefersReducedMotion();
@@ -31,13 +31,13 @@ export function RotatingHeadline() {
     return () => window.clearInterval(id);
   }, [reduced]);
 
-  const content = reduced ? 'Streams' : CONTENT[tick % CONTENT.length];
+  const content = reduced ? 'Videos' : CONTENT[tick % CONTENT.length];
   const platform = reduced ? null : PLATFORMS[tick % PLATFORMS.length];
 
   return (
     <h1 className="font-poster text-[54px] sm:text-[80px] lg:text-[96px]">
       <span className="sr-only">
-        Streams, podcasts, movies and music videos in. Clips out. Posted to TikTok, YouTube, Instagram, Facebook and X.
+        Videos, podcasts, streams and interviews in. Clips out. Posted to TikTok, YouTube, Instagram, Facebook and X.
       </span>
       <span aria-hidden="true">
         <span className="inline-block whitespace-nowrap text-[min(1em,calc((100vw-40px)/9))]">

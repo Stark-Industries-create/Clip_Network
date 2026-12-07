@@ -7,7 +7,7 @@
 export const SITE_NAME = 'Clip Network';
 
 export const SITE_DESCRIPTION =
-  'Clip Network is a stream clipping tool: it turns Twitch, YouTube and Kick streams into captioned vertical clips with sound effects, checks each one against your brand rules, and posts the ones you approve to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X.';
+  'Clip Network is an AI clipping tool: it turns Twitch, YouTube and Kick streams, podcasts and any long video you upload into captioned vertical clips with sound effects, checks each one against your brand rules, and posts the ones you approve to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X.';
 
 /**
  * The public site's origin: PUBLIC_SITE_URL (the apex domain when the site and the app are on separate hosts),
@@ -36,7 +36,7 @@ export const HOME_FAQS: Faq[] = [
   },
   {
     q: 'Which creator platforms are supported?',
-    a: 'We clip streams and videos from Twitch, YouTube, and Kick. Clips can post to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X.',
+    a: 'We clip streams and videos from Twitch, YouTube and Kick, and any long video you upload, such as a podcast, interview or webinar. Clips can post to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X.',
   },
   {
     q: 'Can I review clips before publishing?',
@@ -89,7 +89,7 @@ export function siteJsonLd(plans: { name: string; priceMonthlyUsd: number }[]) {
         alternateName,
         url,
         logo: `${url}/brand/logo-512.png`,
-        description: 'Clip Network makes stream clipping software for clipping agencies, creators and brands.',
+        description: 'Clip Network makes AI clipping software for streams, podcasts and long videos, for solo clippers, creators and agencies.',
       },
       { '@type': 'WebSite', '@id': `${url}/#site`, name: SITE_NAME, alternateName, url, publisher: { '@id': `${url}/#org` } },
       {
@@ -105,7 +105,7 @@ export function siteJsonLd(plans: { name: string; priceMonthlyUsd: number }[]) {
         publisher: { '@id': `${url}/#org` },
         offers: plans.map((p) => ({ '@type': 'Offer', name: p.name, price: p.priceMonthlyUsd.toFixed(2), priceCurrency: 'USD' })),
         featureList: [
-          'Finds the best moments in Twitch, YouTube and Kick streams',
+          'Finds the best moments in streams, podcasts and long videos',
           'Word-by-word captions and sound effects',
           'Vertical, square and landscape formats',
           'Brand rule checks before anything posts',

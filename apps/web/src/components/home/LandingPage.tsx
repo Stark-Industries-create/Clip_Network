@@ -13,6 +13,7 @@ import { useRouter } from 'next/navigation';
 import { HeroClipWall } from '@/components/home/HeroClip';
 import { RotatingHeadline } from '@/components/home/RotatingHeadline';
 import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
+import { SignalFlow } from '@/components/home/SignalFlow';
 import { StyleGallery } from '@/components/home/StyleGallery';
 import { ProductPreview } from '@/components/home/ProductTour';
 import { AudienceResults, ProofStrip } from '@/components/home/ProofStrip';
@@ -41,18 +42,18 @@ const FALLBACK_PLANS: PlanDef[] = Object.values(SAAS_PLANS).map((p) => ({
 const WORKFLOW_STEPS = [
   {
     num: '01',
-    title: 'Paste a channel once',
-    desc: 'Add a Twitch, YouTube or Kick channel. Every new broadcast is picked up on its own, so there is nothing to download or re-upload.',
+    title: 'Add a channel or a video',
+    desc: 'Paste a YouTube, Twitch or Kick channel, or upload any long video: streams, podcasts, interviews, webinars. New ones get picked up on their own.',
   },
   {
     num: '02',
-    title: 'Approve the best moments',
-    desc: 'Clips arrive ranked, captioned word by word, with sound on the cuts and a brand check on each. Approve, trim or fix captions in one place.',
+    title: 'Get your best moments',
+    desc: 'We find the moments people will watch, cut them to vertical and add captions that pop. Tap approve, or tweak anything first.',
   },
   {
     num: '03',
-    title: 'Post everywhere, on schedule',
-    desc: 'Approved clips go to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X, once each, at the times you pick. Results come back to one dashboard.',
+    title: 'Post everywhere, on autopilot',
+    desc: 'Clips go out to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X at the times you pick. Every view lands in one dashboard.',
   },
 ];
 
@@ -64,11 +65,13 @@ type TickerItem = string | { from: [Brand, string]; to: [Brand, string] };
 /** Routes show both platforms' real marks; logos keep their brand colour where it reads on lime. */
 const TICKER: TickerItem[] = [
   { from: ['twitch', 'Twitch'], to: ['tiktok', 'TikTok'] },
+  'Podcasts, streams, webinars, vlogs',
   { from: ['kick', 'Kick'], to: ['youtube', 'YouTube Shorts'] },
   'Captions on every word',
   { from: ['youtube', 'YouTube'], to: ['instagram', 'Instagram Reels'] },
   'Brand-checked before posting',
   { from: ['twitch', 'Twitch'], to: ['facebook', 'Facebook Reels'] },
+  'For clippers, creators and agencies',
   'Posted on your schedule',
   { from: ['kick', 'Kick'], to: ['x', 'X'] },
   'Nothing goes out without your OK',
@@ -195,9 +198,9 @@ export default function LandingPage() {
                 </p>
 
                 <p className="max-w-xl text-base font-medium leading-relaxed text-foreground/85 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] sm:text-lg dark:font-normal dark:[text-shadow:none]">
-                  Follow a channel or upload any long video. Clip Network cuts the best moments into captioned shorts
-                  and posts them to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X, but only the ones
-                  you approve.
+                  Follow a channel or upload any long video: streams, podcasts, interviews, webinars. Clip Network cuts the
+                  best moments into captioned shorts and posts them to TikTok, YouTube Shorts, Instagram Reels, Facebook
+                  Reels and X, but only the ones you approve. Run one channel or a whole creator network.
                 </p>
               </div>
             </div>
@@ -207,27 +210,27 @@ export default function LandingPage() {
         {/* TICKER: what goes in, what comes out, in a lime band like a broadcast lower third */}
         <Ticker />
 
-        {/* WHO IT IS FOR: streamers, clippers and agencies, using only facts true of the product today */}
+        {/* WHO IT IS FOR: clippers, creators and agencies, using only facts true of the product today */}
         <section aria-labelledby="audience-title" className="border-b border-border">
           <div className="mx-auto max-w-[1280px] space-y-10 px-4 py-20 sm:px-6">
             <div className="max-w-3xl space-y-3">
               <Timecode code="00:01" label="Who it is for" />
               <h2 id="audience-title" className="font-poster text-4xl text-balance sm:text-5xl lg:text-6xl">
-                Made for everyone who lives on stream.
+                Made for clippers, creators and agencies.
               </h2>
             </div>
             <AudienceResults />
           </div>
         </section>
 
-        {/* HOW IT WORKS: three steps, stream to every feed */}
+        {/* HOW IT WORKS: three steps, long video to every feed */}
         <section id="how-it-works" className="bg-[hsl(40_16%_91%)] text-[hsl(240_10%_7%)] dark:bg-[hsl(40_23%_97%)]">
           <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6 space-y-12">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="max-w-3xl space-y-3">
                 <Timecode code="00:02" label="How it works" onLime />
                 <h2 className="font-poster text-4xl text-balance sm:text-5xl lg:text-6xl">
-                  Three steps from stream to every feed.
+                  One long video in. Clips everywhere.
                 </h2>
               </div>
               <Link href="/product" className="inline-flex items-center gap-1.5 text-sm font-semibold underline decoration-2 underline-offset-4 hover:decoration-[hsl(75_95%_42%)]">
@@ -246,6 +249,9 @@ export default function LandingPage() {
                 </li>
               ))}
             </ol>
+
+            {/* The same three steps as one signal path: channels in, clips made, posted everywhere. */}
+            <SignalFlow />
           </div>
         </section>
 
@@ -443,7 +449,7 @@ export default function LandingPage() {
         <section className="bg-primary text-primary-foreground">
           <div className="mx-auto max-w-[1280px] space-y-7 px-4 py-20 text-center sm:px-6 lg:py-24">
             <h2 className="font-poster mx-auto max-w-4xl text-5xl text-balance sm:text-6xl lg:text-7xl">
-              Your next stream is <span className="italic">already clips.</span>
+              Your next video is <span className="italic">already clips.</span>
             </h2>
             <p className="mx-auto max-w-lg text-base text-black/75">
               Paste a channel to get your first clips. Free for 10 clips a month, no card needed.

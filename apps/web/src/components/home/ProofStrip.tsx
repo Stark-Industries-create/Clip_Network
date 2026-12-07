@@ -1,6 +1,7 @@
 import React from 'react';
 import { Building2, Check, Scissors, UserRound } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
+import { AudienceMedia } from './AudienceMedia';
 
 /**
  * Right under the hero: what the product does in numbers (each one true of the product today), and the
@@ -61,36 +62,47 @@ export function ProofStrip() {
 }
 
 /**
- * Results by audience: what the product does for a creator and for an agency. Every line describes the
+ * Results by audience: what the product does for a solo clipper, a creator and an agency. Every line describes the
  * product as it is today (no customer names, quotes or usage numbers).
  */
-const AUDIENCES: { id: string; icon: typeof UserRound; who: string; title: string; points: string[] }[] = [
-  {
-    id: 'creators',
-    icon: UserRound,
-    who: 'For creators',
-    title: 'Every stream becomes a week of shorts, without the editing.',
-    points: [
-      'Paste your channel once; we clip its newest broadcast and every new one after it',
-      'Captions follow every word in your style, with sound effects on the cuts',
-      'Approve once and each clip posts to TikTok, Shorts, Reels, Facebook Reels and X',
-    ],
-  },
+const AUDIENCES: {
+  id: string;
+  icon: typeof UserRound;
+  who: string;
+  title: string;
+  points: string[];
+  /** Own clip and still for this card only (Pexels), never reused elsewhere on the site. */
+  media: { src: string; poster: string; label: string; position?: string };
+}[] = [
   {
     id: 'clippers',
     icon: Scissors,
     who: 'For clippers',
-    title: 'Run more pages without more hours.',
+    media: { src: '/media/audience/clippers.mp4', poster: '/media/audience/clippers.jpg', label: '12 pages · 1 queue', position: 'center 20%' },
+    title: 'Clip for more creators without more hours.',
     points: [
-      'Follow every channel you clip; new broadcasts are picked up on their own',
+      'Follow every channel you clip, from streamers to podcasts; new videos are picked up on their own',
       'One queue for every page you run, with each clip posted to each account once',
       'Schedule a week of posts in one sitting from the calendar',
+    ],
+  },
+  {
+    id: 'creators',
+    icon: UserRound,
+    who: 'For creators',
+    media: { src: '/media/audience/creators.mp4', poster: '/media/audience/creators.jpg', label: 'Podcast · 1h episode' },
+    title: 'Every stream, podcast or long video becomes a week of shorts.',
+    points: [
+      'Paste a channel or upload any long video; new episodes and broadcasts are clipped on their own',
+      'Captions follow every word in your style, with sound effects on the cuts',
+      'Approve once and each clip posts to TikTok, Shorts, Reels, Facebook Reels and X',
     ],
   },
   {
     id: 'agencies',
     icon: Building2,
     who: 'For agencies',
+    media: { src: '/media/audience/agencies.mp4', poster: '/media/audience/agencies.jpg', label: '50 creators · 1 workspace' },
     title: 'Many creators, one workspace, your brand rules on every clip.',
     points: [
       'Up to 50 creators and 50 social accounts on Pro, 500 of each on Enterprise',
@@ -106,18 +118,25 @@ export function AudienceResults() {
       {AUDIENCES.map((a) => {
         const Icon = a.icon;
         return (
-          <article key={a.id} aria-labelledby={`audience-${a.id}`} className="flex min-w-0 flex-col gap-5 rounded-lg border border-border bg-card p-5 sm:p-6">
+          <article
+            key={a.id}
+            aria-labelledby={`audience-${a.id}`}
+            className="group relative flex min-w-0 flex-col gap-5 overflow-hidden rounded-lg border border-border bg-card p-5 transition-[transform,border-color,box-shadow] duration-300 ease-out hover:-translate-y-1 hover:border-[hsl(75_95%_52%)]/60 hover:shadow-[0_18px_40px_-20px_hsl(75_95%_52%/0.45)] sm:p-6 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+          >
+            <AudienceMedia {...a.media} />
+            {/* A lime bar runs along the bottom edge on hover, like a progress bar on a clip. */}
+            <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] origin-left scale-x-0 bg-[hsl(75_95%_52%)] transition-transform duration-500 ease-out group-hover:scale-x-100 motion-reduce:transition-none" />
             <div className="space-y-2">
               <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
-                <Icon className="h-4 w-4" aria-hidden /> {a.who}
+                <Icon className="h-4 w-4 transition-colors group-hover:text-[hsl(75_95%_52%)]" aria-hidden /> {a.who}
               </div>
               <h3 id={`audience-${a.id}`} className="font-display text-xl font-semibold leading-snug">{a.title}</h3>
             </div>
             <ul className="space-y-2.5 text-sm">
               {a.points.map((point) => (
                 <li key={point} className="flex items-start gap-2.5">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="text-muted-foreground">{point}</span>
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-colors duration-300 group-hover:text-[hsl(75_95%_52%)]" aria-hidden />
+                  <span className="text-muted-foreground transition-colors duration-300 group-hover:text-foreground/85">{point}</span>
                 </li>
               ))}
             </ul>
