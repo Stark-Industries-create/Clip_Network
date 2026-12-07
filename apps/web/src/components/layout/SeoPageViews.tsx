@@ -11,6 +11,7 @@ import {
   guideJsonLd,
   landingJsonLd,
   pageTitle,
+  splitInlineLinks,
   type Block,
   type Guide,
   type LandingPage,
@@ -48,8 +49,24 @@ function Breadcrumbs({ trail }: { trail: { path: string; name: string }[] }) {
 function CompareTable({ table }: { table: NonNullable<Block['table']> }) {
   return (
     <figure className="space-y-2 pt-2">
+      {/* Phones: one card per row, each product's answer under its name, so nothing scrolls sideways. */}
+      <div className="space-y-3 sm:hidden">
+        {table.rows.map(([label, ...cells]) => (
+          <section key={label} aria-label={label} className="rounded-md border border-border p-4">
+            <h3 className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">{label}</h3>
+            <dl className="mt-3 space-y-3 text-sm leading-relaxed">
+              {cells.map((cell, i) => (
+                <div key={i} className={i === 0 ? 'border-l-2 border-l-primary pl-3' : 'pl-3.5'}>
+                  <dt className="font-semibold text-foreground">{table.columns[i + 1]}</dt>
+                  <dd className={i === 0 ? 'text-foreground' : 'text-muted-foreground'}><Rich text={cell} /></dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
       <div role="region" aria-label={table.caption} tabIndex={0}
-        className="overflow-x-auto rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        className="hidden overflow-x-auto rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring sm:block">
         <table className="w-full min-w-[560px] border-collapse text-left text-sm">
           <caption className="sr-only">{table.caption}</caption>
           <thead>
@@ -67,15 +84,44 @@ function CompareTable({ table }: { table: NonNullable<Block['table']> }) {
               <tr key={label} className="border-b border-border last:border-b-0">
                 <th scope="row" className="w-[28%] px-4 py-3 align-top font-mono text-[11px] font-normal leading-relaxed text-muted-foreground">{label}</th>
                 {cells.map((cell, i) => (
-                  <td key={i} className={`px-4 py-3 align-top leading-relaxed ${i === 0 ? 'border-l-2 border-l-primary text-foreground' : 'text-muted-foreground'}`}>{cell}</td>
+                  <td key={i} className={`px-4 py-3 align-top leading-relaxed ${i === 0 ? 'border-l-2 border-l-primary text-foreground' : 'text-muted-foreground'}`}><Rich text={cell} /></td>
                 ))}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {table.note && <figcaption className="font-mono text-[11px] text-muted-foreground">{table.note}</figcaption>}
+      {(table.note || table.sources?.length) && (
+        <figcaption className="space-y-2 text-xs text-muted-foreground">
+          {table.note && <p>{table.note}</p>}
+          {table.sources?.length ? (
+            <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Comparison sources">
+              {table.sources.map(({ href, label }) => (
+                <li key={href}><a className="underline underline-offset-4 hover:text-foreground" href={href}>{label}</a></li>
+              ))}
+            </ul>
+          ) : null}
+        </figcaption>
+      )}
     </figure>
+  );
+}
+
+/**
+ * Copy with inline links written as Markdown, `[anchor](/path)`. Site paths go through hrefFor so they stay on
+ * the right host; external links are plain anchors.
+ */
+function Rich({ text }: { text: string }) {
+  return (
+    <>
+      {splitInlineLinks(text).map((part, i) => {
+        if (typeof part === 'string') return <React.Fragment key={i}>{part}</React.Fragment>;
+        const cls = 'font-medium text-foreground underline decoration-primary/70 underline-offset-4 hover:decoration-primary';
+        return part.href.startsWith('/')
+          ? <Link key={i} href={hrefFor(part.href)} className={cls}>{part.label}</Link>
+          : <a key={i} href={part.href} className={cls} rel="noopener">{part.label}</a>;
+      })}
+    </>
   );
 }
 
@@ -86,12 +132,28 @@ function Blocks({ blocks }: { blocks: Block[] }) {
         <section key={b.heading} className="space-y-3 text-[15px] leading-relaxed">
           <h2 className="font-poster text-3xl text-balance">{b.heading}</h2>
           {b.paragraphs.map((p) => (
-            <p key={p} className="text-muted-foreground">{p}</p>
+            <p key={p} className="text-muted-foreground"><Rich text={p} /></p>
           ))}
           {b.bullets && (
             <ul className="space-y-1.5 pl-5 text-muted-foreground [list-style:square] marker:text-primary">
-              {b.bullets.map((item) => <li key={item}>{item}</li>)}
+              {b.bullets.map((item) => <li key={item}><Rich text={item} /></li>)}
             </ul>
+          )}
+          {b.ordered && (
+            <ol className="space-y-2 pl-5 text-muted-foreground [list-style:decimal] marker:font-mono marker:text-primary">
+              {b.ordered.map((item) => <li key={item} className="pl-1"><Rich text={item} /></li>)}
+            </ol>
+          )}
+          {b.after?.map((p) => (
+            <p key={p} className="text-muted-foreground"><Rich text={p} /></p>
+          ))}
+          {b.cta && (
+            <p className="pt-2">
+              <Link href={appHref('/register')}
+                className="inline-flex h-11 items-center gap-2 rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground outline-none transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+                {b.cta} <ArrowRight aria-hidden className="h-4 w-4" />
+              </Link>
+            </p>
           )}
           {b.table && <CompareTable table={b.table} />}
         </section>
@@ -121,20 +183,20 @@ function Related({ paths }: { paths: string[] }) {
   );
 }
 
-function HeroActions() {
+function HeroActions({ comparison }: { comparison?: boolean }) {
   return (
     <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
       <Link
         href={appHref('/register')}
         className="inline-flex h-12 items-center gap-2 rounded-md bg-primary px-6 text-sm font-semibold text-primary-foreground outline-none transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
-        Start free <ArrowRight aria-hidden className="h-4 w-4" />
+        {comparison ? 'Try Clip Network free' : 'Start free'} <ArrowRight aria-hidden className="h-4 w-4" />
       </Link>
       <Link
-        href={hrefFor('/product')}
+        href={comparison ? '#comparison' : hrefFor('/product')}
         className="inline-flex h-12 items-center rounded-md border border-border px-6 text-sm font-semibold outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
       >
-        See how it works
+        {comparison ? 'See the comparison' : 'See how it works'}
       </Link>
     </div>
   );
@@ -149,13 +211,25 @@ export function LandingView({ page }: { page: LandingPage }) {
       <JsonLd data={faqPageJsonLd(page.faqs)} />
       <PublicNavbar />
       <main>
-        <PageHero code="00:01" label={page.label} title={page.h1} extra={<HeroActions />}>
+        <PageHero code="00:01" label={page.label} title={page.h1} extra={<HeroActions comparison={page.comparison} />}>
           {page.answer}
         </PageHero>
         <Breadcrumbs trail={trail} />
+        {page.disclosure && (
+          <p className="mx-auto max-w-3xl px-4 pt-4 text-xs leading-relaxed text-muted-foreground sm:px-6">
+            <span className="font-mono uppercase tracking-wider text-foreground">Disclosure</span>{' '}
+            <Rich text={page.disclosure} />
+          </p>
+        )}
 
+        {page.comparison && (
+          <div id="comparison" className="scroll-mt-24 pt-12">
+            <Blocks blocks={page.blocks} />
+          </div>
+        )}
         <section className="mx-auto max-w-[1100px] px-4 py-16 sm:px-6">
-          <SectionHead code="00:02" label="How it works" title="Four steps." />
+          <SectionHead code="00:02" label={page.comparison ? 'Try it yourself' : 'How it works'}
+            title={page.comparison ? 'Compare with your own recording' : 'Four steps.'} />
           <ol className="mt-10 grid gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
             {page.steps.map((s, i) => (
               <li key={s.name} className="space-y-2 bg-background p-5">
@@ -167,7 +241,7 @@ export function LandingView({ page }: { page: LandingPage }) {
           </ol>
         </section>
 
-        <Blocks blocks={page.blocks} />
+        {!page.comparison && <Blocks blocks={page.blocks} />}
 
         <section className="space-y-8 px-4 py-20 sm:px-6">
           <SectionHead code="00:03" label="Questions" title="Asked often." />

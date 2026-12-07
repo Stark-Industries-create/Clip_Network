@@ -11,11 +11,54 @@ import type { LANDING_PATHS } from './hosts';
 import { SITE_NAME, siteUrl, type Faq } from './site-content';
 
 /** A comparison table: the first column names the row, the rest are one column per product or plan. */
-export type BlockTable = { caption: string; columns: string[]; rows: string[][]; note?: string };
-export type Block = { heading: string; paragraphs: string[]; bullets?: string[]; table?: BlockTable };
+export type BlockTable = { caption: string; columns: string[]; rows: string[][]; note?: string; sources?: { href: string; label: string }[] };
+/**
+ * A section of a page. Paragraphs, list items and table cells may carry inline links written as Markdown,
+ * `[anchor](/path)`; splitInlineLinks parses them for the page, plainText strips them for search data.
+ */
+export type Block = {
+  heading: string;
+  paragraphs: string[];
+  bullets?: string[];
+  /** A numbered sequence, for steps that happen in order. */
+  ordered?: string[];
+  table?: BlockTable;
+  /** Paragraphs after the list or table. */
+  after?: string[];
+  /** Label of a sign-up button closing the section. */
+  cta?: string;
+};
+
+const INLINE_LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+
+/** Text split into plain runs and `[label](href)` links, in order. */
+export function splitInlineLinks(text: string): (string | { label: string; href: string })[] {
+  const out: (string | { label: string; href: string })[] = [];
+  let last = 0;
+  for (const m of text.matchAll(INLINE_LINK)) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push({ label: m[1], href: m[2] });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+/** Text with its inline links reduced to their anchors (for JSON-LD and meta tags). */
+export function plainText(text: string): string {
+  return text.replace(INLINE_LINK, '$1');
+}
+
+/** Text with its inline site links made absolute (for llms-full.txt). */
+export function absoluteLinks(text: string, origin: string): string {
+  return text.replace(INLINE_LINK, (_, label: string, href: string) => `[${label}](${href.startsWith('/') ? origin + href : href})`);
+}
 
 export type LandingPage = {
   path: (typeof LANDING_PATHS)[number];
+  comparison?: boolean;
+  /** Who wrote the page and what it is based on, shown under the headline (comparison pages). */
+  disclosure?: string;
   /** The <title> (the site name is added by the layout template). */
   title: string;
   description: string;
@@ -57,6 +100,11 @@ const SHARED_STEPS = {
 };
 
 const UPDATED = '2026-12-04';
+/** The stream clipping hub and the guides added with it. */
+const GUIDES_UPDATED = '2026-12-07';
+/** When the OpusClip comparison's prices and features were last checked against both products' own pages. */
+const COMPARISON_CHECKED = '2026-12-07';
+const COMPARISON_CHECKED_LABEL = 'December 7, 2026';
 
 export const LANDING_PAGES: LandingPage[] = [
   {
@@ -85,6 +133,7 @@ export const LANDING_PAGES: LandingPage[] = [
         paragraphs: [
           'Clip Network works from the stream recording (the VOD) once it is available on the channel, not from the live feed. That gives it the whole stream to pick from, and nothing is cut while the streamer is still live.',
           'Each clip shows its status while it is made (waiting, in progress, ready or needs attention), and each post shows where and when it went live. A clip is never uploaded twice to the same account, even when a post is retried.',
+          'Follow the channel to have each new past broadcast picked up, or paste a single VOD link (twitch.tv/videos/…) to clip just that stream. Twitch clip links are not accepted: Clip Network starts from the full recording. To see one recording go from VOD to finished post, follow the guide to [turn Twitch VOD into TikTok clips](/guides/twitch-vod-to-tiktok). The [stream clipping guide](/guides/what-is-stream-clipping) covers the whole workflow, and the [YouTube live stream clip maker](/youtube-live-clips) does the same job for YouTube.',
         ],
       },
       {
@@ -100,7 +149,7 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'Is there a free plan?', a: `Yes. ${PLAN_LINE}` },
       { q: 'Where can the clips be posted?', a: `To connected ${POSTS_TO} accounts, at once or on a schedule, after approval.` },
     ],
-    related: ['/kick-clips-to-tiktok', '/youtube-live-clips', '/auto-post-clips', '/guides/what-is-stream-clipping'],
+    related: ['/guides/twitch-vod-to-tiktok', '/kick-clips-to-tiktok', '/youtube-live-clips', '/guides/what-is-stream-clipping'],
     updated: UPDATED,
   },
   {
@@ -109,12 +158,12 @@ export const LANDING_PAGES: LandingPage[] = [
     description: 'Turn Kick stream recordings into captioned vertical clips and post them to TikTok, YouTube Shorts and Instagram Reels after a brand check and your approval.',
     label: 'Kick',
     h1: 'Kick clips to TikTok, Shorts and Reels',
-    answer: `To turn Kick streams into TikToks with Clip Network, add the Kick channel, let it suggest the best moments from each new recording (or pick them yourself), and approve the captioned vertical clips it makes. Approved clips post straight to the TikTok account you connected, and to YouTube Shorts, Instagram Reels, Facebook Reels and X if you connect those too.`,
+    answer: `To turn Kick streams into TikToks with Clip Network, add the Kick channel, let it suggest the best moments from each new recording (or pick them yourself), and approve the captioned vertical clips it makes. Approved clips go to the TikTok inbox of the account you connected, where you finish the post in the TikTok app, and straight to YouTube Shorts, Instagram Reels, Facebook Reels and X if you connect those too.`,
     steps: [
       { name: 'Add the Kick channel', text: 'Paste the Kick channel link on the Creators page and set the framing, captions and brand rules for that streamer.' },
       SHARED_STEPS.pick,
       SHARED_STEPS.make,
-      { name: 'Connect TikTok and approve', text: 'Connect the TikTok account once on the Social accounts page (you sign in on TikTok, so Clip Network never sees the password). Approved clips post there at once or on your schedule.' },
+      { name: 'Connect TikTok and approve', text: 'Connect the TikTok account once on the Social accounts page (you sign in on TikTok, so Clip Network never sees the password). Approved clips are sent to its TikTok inbox, when you send them or at the time you schedule, and you finish the post in the TikTok app.' },
     ],
     blocks: [
       {
@@ -137,7 +186,7 @@ export const LANDING_PAGES: LandingPage[] = [
     ],
     faqs: [
       { q: 'Do I need Kick’s own clip button?', a: 'No. Clip Network works from the full stream recording on the Kick channel, so you are not limited to clips viewers made during the stream.' },
-      { q: 'Does it post to TikTok automatically?', a: 'It posts approved clips to the TikTok account you connected. Approval is manual by default; turn on Autopilot to approve clips that pass your brand rules.' },
+      { q: 'Does it post to TikTok automatically?', a: 'It sends approved clips to the connected account’s TikTok inbox, where you finish the post in the TikTok app. Approval is manual by default; turn on Autopilot to approve clips that pass your brand rules.' },
       { q: 'Can I clip someone else’s Kick stream?', a: 'Only with the streamer’s permission. Many streamers run clipping programs with rules about what may be posted; put those rules into Clip Network’s brand checks.' },
       { q: 'How much does it cost?', a: PLAN_LINE },
     ],
@@ -146,11 +195,11 @@ export const LANDING_PAGES: LandingPage[] = [
   },
   {
     path: '/youtube-live-clips',
-    title: 'YouTube live stream clips: turn streams and long videos into Shorts',
+    title: 'YouTube Shorts maker for streams and long videos',
     description: 'Clip Network cuts YouTube live streams and long videos into captioned vertical Shorts with sound effects, checks your brand rules and posts approved clips to YouTube Shorts, TikTok and Reels.',
     label: 'YouTube',
-    h1: 'YouTube live streams to Shorts',
-    answer: `Clip Network turns YouTube live stream recordings and long videos into vertical Shorts. Add the YouTube channel; for each new recording it suggests the best moments (or you choose them), adds word-by-word captions and sound effects, checks your brand rules and posts the clips you approve to YouTube Shorts and to TikTok, Instagram Reels, Facebook Reels and X.`,
+    h1: 'YouTube Shorts maker for streams and long videos',
+    answer: `Clip Network is a YouTube Shorts maker that turns stream recordings and long videos into captioned vertical Shorts. Add the YouTube channel; for each new recording it suggests the best moments (or you choose them), adds word-by-word captions and sound effects, checks your brand rules and posts the clips you approve to YouTube Shorts and to TikTok, Instagram Reels, Facebook Reels and X.`,
     steps: [SHARED_STEPS.add, SHARED_STEPS.pick, SHARED_STEPS.make, SHARED_STEPS.approve],
     blocks: [
       {
@@ -164,6 +213,7 @@ export const LANDING_PAGES: LandingPage[] = [
         heading: 'Captions people can read with the sound off',
         paragraphs: [
           'Many Shorts are watched muted at first. Captions appear in time with each spoken word, in one of 10 editing styles, and sound effects land on the cuts for viewers who turn the sound on.',
+          'The steps are the same as for any stream, and the [stream clipping guide](/guides/what-is-stream-clipping) walks through one recording from start to finish. Clipping on other platforms too? See the [Twitch clip maker](/twitch-clip-maker) or [how to clip Kick streams for TikTok](/guides/how-to-clip-kick-streams-for-tiktok).',
         ],
       },
     ],
@@ -199,6 +249,7 @@ export const LANDING_PAGES: LandingPage[] = [
         heading: 'A record of who did what',
         paragraphs: [
           'Each clip keeps its status, its score and where and when it was posted, and the workspace keeps a history of who approved what. When a client asks what went out, the answer is on the Clips page.',
+          'The [clip approval workflow](/guides/clip-approval-workflow) guide follows one flagged clip from editor to reviewer to publisher, and the [clipping campaign rules checklist](/guides/clipping-campaign-rules-checklist) covers what to agree with each client first. Once clips are approved, you can [auto post clips](/auto-post-clips) to each client’s accounts. New to clipping? Start with the [stream clipping guide](/guides/what-is-stream-clipping).',
         ],
         bullets: [
           'Team roles: owner, admin, member, viewer',
@@ -214,10 +265,10 @@ export const LANDING_PAGES: LandingPage[] = [
     ],
     faqs: [
       { q: 'Can one workspace handle many clients?', a: `Yes. Pro holds up to ${PRO.maxCreators} creators and ${PRO.maxSocialAccounts} social accounts; Enterprise up to ${ENTERPRISE.maxCreators} of each.` },
-      { q: 'Can clients see the clips without changing anything?', a: 'Yes. Invite them as viewers: they can see clips and their status but cannot approve, post or change settings.' },
+      { q: 'Can clients see the clips without changing anything?', a: 'Invite them as viewers: viewers can see clips and their status but cannot approve, post or change settings. A viewer sees every clip in the workspace, so give a client viewer access only in a workspace that holds just their clips.' },
       { q: 'Does anything post without a person approving it?', a: 'Not by default. Autopilot is optional, and even with it on, clips flagged by a brand check always wait for a person.' },
     ],
-    related: ['/clipping-campaigns', '/auto-post-clips', '/guides/how-to-start-a-clipping-agency', '/guides/clipping-campaign-rules-checklist'],
+    related: ['/guides/clip-approval-workflow', '/clipping-campaigns', '/guides/how-to-start-a-clipping-agency', '/guides/clipping-campaign-rules-checklist'],
     updated: UPDATED,
   },
   {
@@ -277,6 +328,8 @@ export const LANDING_PAGES: LandingPage[] = [
         heading: 'Safe to leave running',
         paragraphs: [
           'A clip is never uploaded twice to the same account, even when a post is retried. Each social account can be left out of Autopilot, so a client’s main account can always need a person while other accounts post on their own.',
+          'TikTok works differently: approved TikTok clips are sent to the account’s TikTok inbox, when you send them or at the scheduled time, and you finish the post in the TikTok app.',
+          'Deciding who approves before anything posts? The [clip approval workflow](/guides/clip-approval-workflow) guide shows a flagged clip moving from editor to reviewer to publisher, and [clipping agency software](/clipping-agency-software) covers posting for many clients. The [stream clipping guide](/guides/what-is-stream-clipping) puts posting in the context of the whole workflow.',
         ],
       },
       {
@@ -291,16 +344,16 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'Do you see my social media passwords?', a: 'No. You sign in on each platform when you connect it, and the connection is stored encrypted and never shown in the browser.' },
       { q: 'Can I schedule posts?', a: 'Yes. Approved clips post at once or at the times you schedule.' },
     ],
-    related: ['/kick-clips-to-tiktok', '/twitch-clip-maker', '/clipping-agency-software', '/guides/how-to-clip-kick-streams-for-tiktok'],
+    related: ['/guides/clip-approval-workflow', '/clipping-agency-software', '/kick-clips-to-tiktok', '/twitch-clip-maker'],
     updated: UPDATED,
   },
   {
     path: '/ai-clipping-tool',
-    title: 'AI clipping tool and AI clipper for live streams',
+    title: 'AI video clipping tool for stream recordings',
     description: `An AI clipping tool and AI clipper for Twitch, YouTube and Kick: AI picks the best moments in each stream, captions them and posts them. Free for ${FREE.monthlyClipLimit} clips a month.`,
     label: 'AI clipping',
     h1: 'AI clipping tool for streams',
-    answer: `Clip Network is an AI clipping tool for live streams and long videos. AI reads the transcript of each new recording on the Twitch, YouTube and Kick channels you add, picks the moments most likely to work as short clips, and cuts them to vertical video with word-by-word captions and sound effects. Clips carry no watermark on any plan. The Free plan includes ${FREE.monthlyClipLimit} clips a month, and the clips you approve post to ${POSTS_TO}.`,
+    answer: `Clip Network is an AI video clipping tool for stream recordings and long videos. Clipping starts after a recording is available. AI reads the transcript of each new recording on the Twitch, YouTube and Kick channels you add, picks the moments most likely to work as short clips, and cuts them to vertical video with word-by-word captions and sound effects. Clips carry no watermark on any plan. The Free plan includes ${FREE.monthlyClipLimit} clips a month, and the clips you approve post to ${POSTS_TO}.`,
     steps: [SHARED_STEPS.add, SHARED_STEPS.pick, SHARED_STEPS.make, SHARED_STEPS.approve],
     blocks: [
       {
@@ -327,6 +380,7 @@ export const LANDING_PAGES: LandingPage[] = [
         heading: 'Built for streams, not just uploads',
         paragraphs: [
           'Many AI clipping tools start from a single video you upload. Clip Network watches the channels you add, so every new stream recording is clipped without uploading anything, and posting rules send each creator’s approved clips to the right accounts automatically.',
+          'Accepted inputs: Twitch, YouTube and Kick channels; single Twitch VOD, YouTube video and Kick VOD links; and long-video links from Google Drive, Dropbox or a direct MP4. To try it at no cost, see the [free AI clipping tool](/free-clipping-tool). To clip every new stream without starting each one, see the [auto clipper](/auto-clipper). The [stream clipping guide](/guides/what-is-stream-clipping) explains the workflow these tools automate.',
         ],
       },
       {
@@ -340,7 +394,7 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'Can it clip automatically?', a: 'Yes. Every new recording on the channels you add is clipped, and Autopilot can approve and post the clips that pass your brand rules. Clips flagged by a check always wait for a person.' },
       { q: 'Which streams does it work with?', a: 'Twitch, YouTube and Kick recordings, plus any single replay link you paste. It clips recordings, not the live feed.' },
     ],
-    related: ['/free-clipping-tool', '/auto-clipper', '/twitch-clip-maker', '/opus-clip-alternative'],
+    related: ['/free-clipping-tool', '/auto-clipper', '/twitch-clip-maker', '/vs-opusclip'],
     updated: UPDATED,
   },
   {
@@ -369,12 +423,14 @@ export const LANDING_PAGES: LandingPage[] = [
         heading: 'No watermark, on any plan',
         paragraphs: [
           'Many free clipping tools stamp their logo on every clip until you pay. Clip Network never adds a logo or watermark to a clip, on Free or any paid plan, so free clips are ready to post as they are.',
+          'That holds whether you download the MP4 or publish from Clip Network, and a download needs no connected social account. Some competitors watermark free exports: [Clip Network vs OpusClip](/vs-opusclip) compares the two free plans side by side.',
         ],
       },
       {
         heading: 'When free is not enough',
         paragraphs: [
           `The cheapest paid plan is Starter at $${STARTER.priceMonthlyUsd} a month for ${STARTER.monthlyClipLimit} clips and ${STARTER.maxCreators} creators. ${PLAN_LINE} You can cancel any time.`,
+          'If you want every new stream clipped without starting each one, the [auto clipper](/auto-clipper) page explains auto-clip. The [stream clipping guide](/guides/what-is-stream-clipping) covers the workflow from recording to posted clip.',
         ],
       },
     ],
@@ -384,7 +440,7 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'What is the cheapest paid plan?', a: `Starter, at $${STARTER.priceMonthlyUsd} a month for ${STARTER.monthlyClipLimit} clips and ${STARTER.maxCreators} creators.` },
       { q: 'Can free clips be posted automatically?', a: `Yes. Connect up to ${FREE.maxSocialAccounts} social accounts on Free; approved clips post at once or on a schedule.` },
     ],
-    related: ['/ai-clipping-tool', '/auto-clipper', '/pricing', '/opus-clip-alternative'],
+    related: ['/ai-clipping-tool', '/auto-clipper', '/vs-opusclip', '/guides/what-is-stream-clipping'],
     updated: UPDATED,
   },
   {
@@ -411,6 +467,7 @@ export const LANDING_PAGES: LandingPage[] = [
         heading: 'Automatic, but never careless',
         paragraphs: [
           'Every automatic clip is scored out of 100 against the creator’s brand rules. Clips that break a rule are held back with the reason shown, and flagged clips always wait for a person, even with Autopilot on. A clip is never posted twice to the same account.',
+          'Auto clipping is one part of the [AI clipping tool](/ai-clipping-tool), and the [stream clipping guide](/guides/what-is-stream-clipping) explains the steps it automates. Comparing tools for recurring streams? [Clip Network vs OpusClip](/vs-opusclip) covers channel monitoring against link-by-link imports.',
         ],
       },
       {
@@ -423,87 +480,124 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'Does it clip streams while they are live?', a: 'No. It clips each recording once it is on the channel, so it can choose from the whole stream.' },
       { q: 'Can auto clips post on their own?', a: 'Yes, with Autopilot on. Clips that pass every brand check are approved and posted; flagged clips always wait for a person.' },
     ],
-    related: ['/ai-clipping-tool', '/auto-post-clips', '/twitch-clip-maker', '/free-clipping-tool'],
+    related: ['/ai-clipping-tool', '/vs-opusclip', '/auto-post-clips', '/guides/what-is-stream-clipping'],
     updated: UPDATED,
   },
   {
-    path: '/opus-clip-alternative',
-    title: 'Opus Clip alternative for streamers and clipping teams',
-    description: 'Looking for an Opus Clip alternative? Clip Network clips Twitch, YouTube and Kick streams automatically, checks brand rules, runs a team approval queue and posts to TikTok, Shorts and Reels.',
-    label: 'Compare',
-    h1: 'An Opus Clip alternative for streams',
-    answer: `If you are comparing Opus Clip alternatives, Clip Network is built for clipping streams at volume: it watches Twitch, YouTube and Kick channels and clips every new recording automatically, scores each clip against brand rules before it can post, gives a team one approval queue with roles, and posts approved clips to ${POSTS_TO}. Free includes ${FREE.monthlyClipLimit} clips a month with no watermark.`,
-    steps: [SHARED_STEPS.add, SHARED_STEPS.pick, SHARED_STEPS.make, SHARED_STEPS.approve],
+    path: '/vs-opusclip',
+    comparison: true,
+    title: 'Clip Network vs OpusClip: Pricing & Workflow',
+    description: 'Compare Clip Network and OpusClip on Twitch and YouTube imports, free limits, watermarks, editing, approvals and publishing, with prices checked December 2026.',
+    disclosure: `Clip Network publishes this page and makes one of the two tools compared. It is based on each product’s public pricing and help documentation, checked ${COMPARISON_CHECKED_LABEL}. We have not run a side-by-side test of output quality or speed, so the page makes no claims about either.`,
+    label: 'Comparison',
+    h1: 'Clip Network vs OpusClip',
+    answer: `Choose Clip Network if you regularly clip Twitch, YouTube or Kick recordings and want campaign rules and an approval step before anything is published. Choose OpusClip if you want to prompt for specific moments, edit clips in a timeline, or repurpose many kinds of video beyond streams. Both turn long videos into captioned vertical clips, and OpusClip’s Pro plan also accepts Twitch links.`,
+    steps: [
+      { name: 'Pick one recording', text: 'Use a stream or long video you have permission to clip, one that represents a normal week of work.' },
+      { name: 'Clip it in both tools', text: 'Generate vertical clips from the same recording and compare the moments chosen, the captions and the framing.' },
+      { name: 'Review before publishing', text: 'Correct a caption, check a clip that breaks one of your rules, and see what each tool needs from you before the clip goes out.' },
+      { name: 'Price your real month', text: 'Count recording hours, finished clips, seats and destinations, then check the plan each tool needs for that month.' },
+    ],
     blocks: [
       {
-        heading: 'When Clip Network is the better fit',
-        paragraphs: ['Choose Clip Network if most of these describe you:'],
-        bullets: [
-          'You clip live streams (Twitch, Kick, YouTube Live) every day, not the odd upload',
-          'You clip many creators and post to many accounts',
-          'Clients or campaigns give you rules each clip must follow',
-          'More than one person edits or approves clips',
-          'You want clips posted, on a schedule, without downloading and re-uploading',
+        heading: 'Quick verdict',
+        paragraphs: [
+          'These tools start from different jobs. Clip Network is built around a recurring stream workflow: follow the channels you clip, process each new recording once it is available, check clips against campaign rules, and approve before publishing. OpusClip is built around repurposing a video you bring to it: it accepts many link sources and uploads, lets you prompt for the moment you want, and offers more editing on its paid plans.',
+          'For a streamer, clipper or agency working through the same channels every week, Clip Network fits the routine. For a creator turning podcasts, webinars or one-off videos into polished shorts, OpusClip’s editing tools are the stronger fit.',
         ],
       },
       {
-        heading: 'Side by side',
+        heading: 'Pricing and features at a glance',
         paragraphs: [
-          'The two tools meter differently. Opus Clip counts the minutes of video you process. Clip Network counts the clips it makes and the hours of recordings it checks, so a long stream costs hours, not a pile of minutes.',
+          `US dollar prices on monthly billing, checked ${COMPARISON_CHECKED_LABEL}. The two products count allowances in different units, so compare them against your own month of footage rather than treating a credit as a finished clip.`,
         ],
         table: {
-          caption: 'Clip Network and Opus Clip plans compared',
-          columns: ['', 'Clip Network', 'Opus Clip'],
+          caption: 'Clip Network and OpusClip plans and workflow compared',
+          columns: ['What to compare', 'Clip Network', 'OpusClip'],
           rows: [
-            ['Free plan', `${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of recordings a month, no watermark`, '60 processing minutes a month, watermarked, exports kept 3 days'],
-            [`$${STARTER.priceMonthlyUsd} a month`, `Starter: ${STARTER.monthlyClipLimit} clips, ${STARTER.monthlyAnalysisHours} hours of recordings`, 'Pro: 300 processing minutes (5 hours)'],
-            [`Footage per $1 at $${STARTER.priceMonthlyUsd}`, `${Math.round((STARTER.monthlyAnalysisHours * 60) / STARTER.priceMonthlyUsd)} minutes`, `${Math.round(300 / 29)} minutes`],
-            ['Cheapest paid plan', `$${STARTER.priceMonthlyUsd} (Starter)`, '$15 (Starter, 150 processing minutes)'],
-            ['Longest recording', `${FREE.maxRecordingHours} h Free, ${STARTER.maxRecordingHours} h Starter, ${PRO.maxRecordingHours} h Pro, ${ENTERPRISE.maxRecordingHours} h Enterprise`, 'Uploads up to 10 GB (Free, Starter) or 30 GB (Pro)'],
-            ['New streams clipped on their own', 'Yes: watches Twitch, YouTube and Kick channels', 'No: you paste each link or upload each file'],
-            ['Brand rules checked on every clip', 'Yes, scored out of 100 before a clip can post', 'Brand templates for the look (1 on Free and Starter, up to 4 on Pro)'],
-            ['Team', 'Approval queue with owner, admin, member and viewer roles', 'Team workspace on Pro, up to 4 users'],
-            ['Accounts to post to', `${FREE.maxSocialAccounts} Free, ${STARTER.maxSocialAccounts} Starter, ${PRO.maxSocialAccounts} Pro, ${ENTERPRISE.maxSocialAccounts} Enterprise`, 'Scheduler on Pro; several profiles per platform on Pro'],
-            ['Formats', 'Four formats, 10 editing styles, word-by-word captions, sound effects', '9:16 on Free and Starter; 9:16, 1:1 and 16:9 on Pro'],
+            ['Recurring recordings', 'Follow Twitch, YouTube and Kick channels. Each new recording is picked up once it is available.', 'Automatic import from a verified YouTube account on Starter and Pro. Other sources are imported link by link.'],
+            ['Twitch', 'Follow the channel, or paste a past broadcast (VOD) link. Any plan.', 'Twitch link import on Pro and Business.'],
+            ['Free plan', `$0. ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of footage analyzed per month. Recordings up to ${FREE.maxRecordingHours} hours.`, '$0. 60 credits per month. Imports from YouTube and local files.'],
+            ['Free exports', 'No Clip Network watermark. Download or publish.', 'Watermarked. Exports available for three days.'],
+            ['Entry paid plan', `Starter, $${STARTER.priceMonthlyUsd}/month: ${STARTER.monthlyClipLimit} clips and ${STARTER.monthlyAnalysisHours} analysis hours. Recordings up to ${STARTER.maxRecordingHours} hours.`, 'Starter, $15/month: 150 credits, no watermark, posting to Shorts, TikTok and Instagram.'],
+            ['Pro', `$${PRO.priceMonthlyUsd}/month: ${PRO.monthlyClipLimit} clips and ${PRO.monthlyAnalysisHours} analysis hours. Recordings up to ${PRO.maxRecordingHours} hours, ${PRO.maxCreators} creators.`, '$29/month: 300 credits, two seats (up to four with add-on packs), scheduler, prompt to clip, Premiere Pro and DaVinci Resolve export.'],
+            ['Editing', 'Word-by-word captions you can correct, 10 editing styles, four aspect ratios, sound effects, and an XML timeline for Premiere Pro or DaVinci Resolve.', 'AI captions and reframing on every plan. Pro lists prompt to clip, topic search, motion graphics and B-roll.'],
+            ['Review and publishing', 'Manual approval by default. Optional Autopilot for clips that pass every check. Flagged clips wait for a person.', 'Starter posts to Shorts, TikTok and Instagram. Pro adds more destinations and a scheduler.'],
           ],
-          note: 'Opus Clip figures from opus.pro/pricing and its help center, checked December 4, 2026. Plans change; check their page before you decide.',
+          note: `Checked ${COMPARISON_CHECKED_LABEL}. Prices are in US dollars on monthly billing; taxes may be added at checkout. OpusClip also lists annual billing and a custom Business plan. Plans change, so check both pricing pages before you buy.`,
+          sources: [
+            { href: '/pricing', label: 'Clip Network pricing' },
+            { href: '/docs', label: 'Clip Network help guide' },
+            { href: 'https://www.opus.pro/pricing', label: 'OpusClip pricing and feature matrix' },
+            { href: 'https://help.opus.pro/docs/article/plans-and-credits', label: 'OpusClip plans and credits' },
+            { href: 'https://help.opus.pro/docs/article/video-sources-supported', label: 'OpusClip supported video sources' },
+          ],
         },
+        cta: 'Try one recording free',
       },
       {
-        heading: 'The math for long streams',
+        heading: 'Credits versus clips and analysis hours',
         paragraphs: [
-          `Twenty 4-hour streams make 80 hours of footage a month. Opus Clip Pro processes 5 hours a month, and each extra pack adds 5 more. Clip Network Pro checks ${PRO.monthlyAnalysisHours} hours a month for $${PRO.priceMonthlyUsd} and takes recordings up to ${PRO.maxRecordingHours} hours long, so the whole month fits in one plan.`,
+          'OpusClip meters processing in credits. Its help center describes the monthly allowance in processing minutes: 60 on Free, 150 on Starter and 300 on Pro, with Pro packs adding more.',
+          `Clip Network meters two things: finished clips and hours of footage analyzed. A month on Starter covers ${STARTER.monthlyClipLimit} clips and ${STARTER.monthlyAnalysisHours} hours of recordings. A long stream uses analysis hours, and only the clips you make count against the clip limit.`,
+          `To compare, take a typical month. Twelve three-hour streams is 36 hours of footage. If you want five clips from each, that is 60 clips. On Clip Network that fits Starter (${STARTER.monthlyAnalysisHours} hours, ${STARTER.monthlyClipLimit} clips). On OpusClip, check how many credits 36 hours of footage would use against each plan’s allowance, and whether you would need extra packs.`,
         ],
       },
       {
-        heading: 'Where Opus Clip is the better fit',
-        paragraphs: ['Choose Opus Clip if you mostly need:'],
-        bullets: [
-          'A lower entry price for a few short uploads a month ($15 Starter)',
-          'Uploads over 2 GB, or importing straight from Zoom or Vimeo',
-        ],
-      },
-      {
-        heading: 'What you get',
+        heading: 'Twitch, YouTube and Kick inputs',
         paragraphs: [
-          'Channel watching that clips each new recording, AI moment picking from the transcript, word-by-word captions in 10 editing styles, sound effects, pause and filler-word removal, four formats, a timeline export for Premiere Pro and DaVinci Resolve, brand checks scored out of 100, an approval queue with owner, admin, member and viewer roles, posting rules per creator and account, Autopilot for clips that pass every check, and an API for agencies with their own tools.',
+          'OpusClip documents Twitch link import on its Pro and Business plans, along with Kick and many other sources such as Zoom, Vimeo and Google Drive. That is an individual import: you paste each video link and OpusClip processes it. Its automatic import works from a verified YouTube account, on Starter and above.',
+          'Clip Network works the other way around. You add a Twitch, YouTube or Kick channel once, and each new recording on it is listed when it becomes available; with auto-clip on, it is clipped without anyone starting it. You can also paste a single past broadcast, YouTube video or Kick VOD link on any plan. Clip Network does not clip the live feed, and it does not take Twitch clip links.',
+          'If most of your footage is YouTube, both tools can bring it in automatically. If it is Twitch or Kick and arrives every week, the difference is between pasting each link and following the channel. The [YouTube live stream clip maker](/youtube-live-clips) page covers the YouTube workflow in more detail.',
         ],
       },
       {
-        heading: 'Try it side by side',
+        heading: 'Choosing moments and editing the result',
         paragraphs: [
-          `The fairest test is your own stream. Clip one recording in both tools and compare the moments, captions and how long it took to get them posted. Clip Network’s Free plan covers ${FREE.monthlyClipLimit} clips a month with no watermark. Opus Clip is a trademark of its owner; Clip Network is not affiliated with it.`,
+          'Clip Network suggests moments from the transcript of each recording, with timestamps you can keep, trim or replace, and you can set a start and end yourself. OpusClip offers the same kind of suggestion, and on Pro you can also prompt for a particular event, which helps when you know exactly what you want from a long video.',
+          'For finishing, OpusClip’s paid plans include a timeline editor and features such as motion graphics and B-roll. If you want to restyle clips heavily inside one tool, that is where OpusClip is the better fit. Clip Network focuses on getting a captioned clip ready to review: corrected captions, a consistent framing per creator, sound effects and four aspect ratios. When a clip needs more, it exports an XML timeline and captions to finish in Premiere Pro or DaVinci Resolve; OpusClip offers editor export on Pro.',
+          'A fair practical test: put the same gameplay segment through both tools and compare the framing, how long caption corrections take, and how cleanly the clip hands off to your editor.',
         ],
+      },
+      {
+        heading: 'Team review and publishing',
+        paragraphs: [
+          'Clip Network is designed for a shared handoff. An editor prepares clips, every clip is checked against the creator’s or campaign’s rules (required topics, banned words, clickbait, logos), and a reviewer approves, rejects or sends it back. Approval is manual by default. With Autopilot on, clips that pass every check can be approved for you, while flagged clips still wait for a person. The [clip approval workflow](/guides/clip-approval-workflow) guide shows one flagged clip through that process.',
+          'OpusClip’s Pro plan includes a team workspace (two seats, up to four with add-on packs) and a social scheduler. Its pricing page does not describe rule checks or an approval step before posting.',
+          'For an agency with several creators and client accounts, that review step is usually the deciding factor; see [clipping agency software](/clipping-agency-software). For publishing once clips are approved, see [auto post clips](/auto-post-clips).',
+        ],
+      },
+      {
+        heading: 'Which plan fits your workload?',
+        paragraphs: ['Work it out from one representative month:'],
+        ordered: [
+          'Add up the hours of recordings you clip, and note the longest single recording.',
+          'Count the finished clips you actually post, not the ones you generate and discard.',
+          'List the social accounts and the people who edit or approve.',
+          `Check each tool’s limits against those numbers. On Clip Network, recording length sets the floor: Free takes recordings up to ${FREE.maxRecordingHours} hours, Starter ${STARTER.maxRecordingHours}, Pro ${PRO.maxRecordingHours}. On OpusClip, credits and seats usually decide the plan.`,
+        ],
+        after: [
+          `If your month is a handful of short videos with heavy editing, OpusClip Starter is the cheaper entry point. If it is dozens of hours of streams with clips to review and publish, compare Clip Network Starter or Pro on our [pricing](/pricing) page, or test with the [free clipping tool](/free-clipping-tool) first.`,
+        ],
+      },
+      {
+        heading: 'Our recommendation',
+        paragraphs: [
+          'Pick Clip Network for recurring stream clipping where rules and approval matter, especially across several creators. Pick OpusClip for editing-led repurposing of varied video, or if prompt-based clipping and an in-app timeline editor are what you need. If you are also weighing Vizard, see the [Vizard alternative](/vizard-alternative) page. For the wider picture of the workflow, read the [stream clipping guide](/guides/what-is-stream-clipping), or compare the general [AI clipping tool](/ai-clipping-tool) and [free AI clipping tool](/free-clipping-tool) pages.',
+        ],
+        cta: 'Try Clip Network free',
       },
     ],
     faqs: [
-      { q: 'What is a good Opus Clip alternative for Twitch streamers?', a: 'Clip Network: it watches Twitch, YouTube and Kick channels, clips every new stream recording automatically, and posts approved clips to TikTok, Shorts and Reels.' },
-      { q: 'Is there a free Opus Clip alternative with no watermark?', a: `Clip Network’s Free plan includes ${FREE.monthlyClipLimit} AI-picked clips a month and adds no watermark on any plan.` },
-      { q: 'Which is better for clipping agencies?', a: 'Clip Network is built for agencies: many creators and accounts in one workspace, brand rules per client checked on every clip, and a team approval queue.' },
-      { q: 'Is Clip Network cheaper than Opus Clip?', a: `For long streams, yes: $${STARTER.priceMonthlyUsd} a month checks ${STARTER.monthlyAnalysisHours} hours of recordings on Clip Network, while Opus Clip’s $29 Pro plan processes 5 hours. For a few short uploads a month, Opus Clip’s $15 Starter plan costs less.` },
+      { q: 'Does OpusClip support Twitch?', a: 'Yes. OpusClip lists Twitch link import on its Pro and Business plans. You paste each video link; its automatic import works from a verified YouTube account.' },
+      { q: 'Which free plan exports without a watermark?', a: `Clip Network Free includes ${FREE.monthlyClipLimit} clips a month with no Clip Network watermark. OpusClip’s Free plan exports are watermarked and available for three days.` },
+      { q: 'Which tool can follow recurring stream recordings?', a: 'Clip Network follows Twitch, YouTube and Kick channels and picks up each new recording once it is available. OpusClip imports automatically from a verified YouTube account on Starter and above.' },
+      { q: 'Does either tool clip a stream while it is live?', a: 'Clip Network starts once a recording is available on the channel. OpusClip works from video links and uploads.' },
+      { q: 'Can I review clips before they are published?', a: 'In Clip Network, yes: clips wait for approval by default, and flagged clips always wait for a person even with Autopilot on.' },
+      { q: 'Can I finish clips in Premiere Pro or DaVinci Resolve?', a: 'Both offer it. OpusClip lists editor export on Pro. Clip Network exports an XML timeline with captions from the clip page.' },
     ],
-    related: ['/vizard-alternative', '/clipping-agency-software', '/free-clipping-tool', '/ai-clipping-tool'],
-    updated: UPDATED,
+    related: ['/guides/what-is-stream-clipping', '/ai-clipping-tool', '/free-clipping-tool', '/youtube-live-clips'],
+    updated: COMPARISON_CHECKED,
   },
   {
     path: '/vizard-alternative',
@@ -535,7 +629,7 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'What is a Vizard alternative for Twitch and Kick?', a: 'Clip Network watches Twitch, YouTube and Kick channels, clips each new recording automatically and posts approved clips to short-video platforms.' },
       { q: 'Is there a free alternative with no watermark?', a: `Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month and adds no watermark on any plan.` },
     ],
-    related: ['/opus-clip-alternative', '/auto-clipper', '/free-clipping-tool', '/clipping-agency-software'],
+    related: ['/vs-opusclip', '/auto-clipper', '/free-clipping-tool', '/clipping-agency-software'],
     updated: UPDATED,
   },
 ];
@@ -543,30 +637,34 @@ export const LANDING_PAGES: LandingPage[] = [
 export const GUIDES: Guide[] = [
   {
     slug: 'what-is-stream-clipping',
-    title: 'What is stream clipping? A plain guide for streamers and clippers',
-    description: 'Stream clipping explained: what it is, why streamers and brands pay for it, how a clip is made, what makes a good one and what permission you need.',
+    title: 'What is stream clipping? From recording to approved short',
+    description: 'Stream clipping explained with a worked example: how a finished stream recording becomes a captioned, reviewed short on TikTok, Shorts and Reels, and what permission you need.',
     h1: 'What is stream clipping?',
-    answer: 'Stream clipping is cutting the best moments of a long live stream into short vertical videos for TikTok, YouTube Shorts and Instagram Reels. A good clip is usually 15 to 60 seconds long, starts on the moment itself, has captions you can read with the sound off and is posted with the streamer’s permission.',
+    answer: 'Stream clipping is cutting the best moments of a finished live stream or long video into short vertical videos for TikTok, YouTube Shorts and Instagram Reels. A good clip is usually 15 to 60 seconds long, starts on the moment itself, has captions you can read with the sound off, is checked before it goes out and is posted with the creator’s permission.',
     published: UPDATED,
-    updated: UPDATED,
+    updated: GUIDES_UPDATED,
     blocks: [
       {
         heading: 'Why clipping exists',
         paragraphs: [
           'A live stream can run for hours, but many people discover creators through short videos. Clips carry the best moments to people who would never sit through a full stream, and send some of them back to the channel.',
-          'That is why streamers clip their own streams, hire editors to do it, or run clipping programs where independent clippers post clips and are paid for the views they bring.',
+          'That is why streamers clip their own streams, hire editors to do it, and run clipping programs where independent clippers post clips under the creator’s rules. Agencies do the same work for several creators at once.',
         ],
       },
       {
-        heading: 'How a clip is made',
-        paragraphs: ['Whether by hand or with a tool, the steps are the same:'],
-        bullets: [
-          'Find the moment: a reaction, a play, a line people will repeat',
-          'Cut it tight: start on the action, end before the energy drops',
-          'Reframe for a phone: vertical 9:16, with the facecam kept in frame',
-          'Add captions timed to the words, and a hook title if it helps',
-          'Check it against the creator’s or campaign’s rules',
-          'Post it to TikTok, Shorts and Reels with a title that tells the truth',
+        heading: 'From recording to approved short: one example',
+        paragraphs: [
+          'Here is one clip followed from start to finish. A streamer has finished a three-hour gaming stream and given their editor permission to clip it. The recording is now on the channel.',
+        ],
+        ordered: [
+          'Start from the finished recording. Clipping works from the recording, not the live feed, so the whole stream is available to choose from. On Twitch that is the past broadcast (VOD); the guide to [turn Twitch VOD into TikTok clips](/guides/twitch-vod-to-tiktok) walks through that case.',
+          'Choose the highlight. Around the two-hour mark the streamer reacts to a near-miss and chat explodes. The editor marks a 40-second window: start just before the play, end on the reaction. A tool can suggest moments like this from the transcript; a person still decides which ones are worth posting.',
+          'Reframe and caption it. The wide gameplay frame becomes vertical 9:16 with the facecam on top and the gameplay below. Captions are timed to each word, and the editor fixes the one word the transcription misheard.',
+          'Review it against the rules. The campaign requires the game’s name in each clip and bans clickbait titles. The first title, “You won’t BELIEVE this”, is flagged; the editor rewrites it to describe the play, and a reviewer approves the clip. The [clip approval workflow](/guides/clip-approval-workflow) guide follows a flagged clip through that handoff in detail.',
+          'Publish it. The approved clip goes to the accounts the creator agreed to, now or at a scheduled time, with sponsorship disclosed where it applies.',
+        ],
+        after: [
+          'Everything else in clipping is a variation of these five steps: more creators, more accounts, stricter rules or more automation.',
         ],
       },
       {
@@ -582,9 +680,32 @@ export const GUIDES: Guide[] = [
         ],
       },
       {
-        heading: 'Doing it with a tool',
-        paragraphs: [
-          `Clip Network does these steps for Twitch, YouTube and Kick streams: it suggests the strongest moments of each recording (or you pick them), frames and captions them, checks them against your brand rules and posts the ones you approve to ${POSTS_TO}.`,
+        heading: 'Clipping by platform',
+        paragraphs: ['The steps are the same everywhere. What changes is where the recording lives and how vertical framing works for that kind of stream.'],
+        bullets: [
+          'Twitch: a [Twitch clip maker](/twitch-clip-maker) works from past broadcasts, and the guide to [turn Twitch VOD into TikTok clips](/guides/twitch-vod-to-tiktok) shows one recording end to end.',
+          'YouTube: a [YouTube live stream clip maker](/youtube-live-clips) turns stream recordings and long videos into Shorts.',
+          'Kick: [how to clip Kick streams for TikTok](/guides/how-to-clip-kick-streams-for-tiktok) covers the manual and the automatic route.',
+        ],
+      },
+      {
+        heading: 'Clipping as a team or agency',
+        paragraphs: ['Once more than one person touches a clip, the handoffs matter as much as the editing.'],
+        bullets: [
+          '[Clipping agency software](/clipping-agency-software) keeps many creators, accounts and team roles in one workspace.',
+          'The [clipping campaign rules checklist](/guides/clipping-campaign-rules-checklist) covers what to agree before the first clip.',
+          'The [clip approval workflow](/guides/clip-approval-workflow) shows how a flagged clip moves from editor to reviewer to publisher.',
+          'To [auto post clips](/auto-post-clips) once they are approved, connect each account once and set where each creator’s clips go.',
+        ],
+      },
+      {
+        heading: 'Choosing a clipping tool',
+        paragraphs: ['Tools differ mainly in where the video comes from, how much is automated and what happens before a clip is published.'],
+        bullets: [
+          'An [AI clipping tool](/ai-clipping-tool) suggests moments from a recording and does the framing and captions.',
+          'A [free AI clipping tool](/free-clipping-tool) lets you test that on real recordings. Check its monthly limits and whether it adds a watermark.',
+          'An [auto clipper](/auto-clipper) watches channels and clips each new recording without you starting it.',
+          'A head-to-head such as [Clip Network vs OpusClip](/vs-opusclip) sets out when an editing-led tool fits better than a stream workflow, and the reverse.',
         ],
       },
     ],
@@ -592,8 +713,142 @@ export const GUIDES: Guide[] = [
       { q: 'How long should a stream clip be?', a: 'Usually 15 to 60 seconds: long enough for the moment to land, short enough to watch to the end.' },
       { q: 'Is clipping someone else’s stream allowed?', a: 'Only with permission, such as a creator’s clipping program. Without it, clips can be taken down and accounts penalised.' },
       { q: 'What is a clipper?', a: 'Someone who cuts and posts clips of creators’ streams, often paid per view through a clipping program or campaign.' },
+      { q: 'Can a stream be clipped while it is still live?', a: 'Most clipping workflows, Clip Network’s included, start from the finished recording, so the whole stream is available to choose from.' },
     ],
-    related: ['/twitch-clip-maker', '/guides/how-to-start-a-clipping-agency', '/guides/clipping-campaign-rules-checklist', '/clipping-campaigns'],
+    related: ['/guides/twitch-vod-to-tiktok', '/guides/clip-approval-workflow', '/twitch-clip-maker', '/clipping-agency-software'],
+  },
+  {
+    slug: 'twitch-vod-to-tiktok',
+    title: 'How to turn a Twitch VOD into TikTok clips, step by step',
+    description: 'Turn a Twitch VOD you have permission to use into a vertical, captioned TikTok clip: find the moment, frame it 9:16, caption it and post it. Plus what to do if you already have a Twitch clip.',
+    h1: 'Turn a Twitch VOD into TikTok clips',
+    answer: 'To turn a Twitch VOD into a TikTok clip, start from a past broadcast you have permission to use, find a 15 to 60 second moment, reframe it to vertical 9:16 with the facecam kept in frame, add captions timed to the words, then post it on TikTok with a caption that describes the moment. If you already have a Twitch clip, skip the search: reframe, caption and post that clip instead.',
+    published: GUIDES_UPDATED,
+    updated: GUIDES_UPDATED,
+    blocks: [
+      {
+        heading: 'Before you start',
+        paragraphs: [
+          'You need permission and the recording. Clip your own channel, a channel that hired you, or a streamer whose clipping program allows it, and follow that program’s rules about which moments may be posted and how they are labelled.',
+          'The recording is the past broadcast on the Twitch channel, with a link like twitch.tv/videos/ followed by a number. Twitch does not keep past broadcasts forever, and how long it keeps them depends on the account, so clip a stream while its VOD is still up, or save the part you need as a highlight first.',
+        ],
+      },
+      {
+        heading: 'Worked example: one moment from a three-hour VOD',
+        paragraphs: ['A streamer finished a three-hour stream last night and asked you for a TikTok of the best moment. In Clip Network it goes like this:'],
+        ordered: [
+          'Paste the VOD link. Copy the past broadcast’s link (twitch.tv/videos/…) and paste it into the replay box on the dashboard. Clip Network checks its length against your plan.',
+          `Pick the part to clip. Free takes recordings up to ${FREE.maxRecordingHours} hours (Starter ${STARTER.maxRecordingHours}, Pro ${PRO.maxRecordingHours}). For a longer VOD, choose a segment of at least 10 minutes around the moment you remember, here the hour from 1:30 to 2:30.`,
+          'Review the suggested moments. Clip Network transcribes that segment and suggests clips with their timestamps. Keep the 40-second reaction at 1:52, trim its start so it opens on the play, and drop the rest.',
+          'Frame it vertically. Choose 9:16 with the facecam on top and the gameplay below. Clip Network keeps that framing for later clips from the channel.',
+          'Fix the captions. Captions are timed to each word. Read them once with the sound off and correct names or game terms the transcription got wrong.',
+          'Post it, or download it. Approve the clip and send it to the connected TikTok account: it arrives in that account’s TikTok inbox, where you add the caption and finish the post in the TikTok app. Or download the MP4 and upload it yourself, with no social account connected.',
+        ],
+        after: [
+          'The same approval can send the clip to YouTube Shorts and Instagram Reels too. For several VODs a week, a [Twitch clip maker](/twitch-clip-maker) that follows the channel saves pasting each link.',
+        ],
+      },
+      {
+        heading: 'Doing it by hand',
+        paragraphs: ['Without a clipping tool, the same steps happen in a video editor:'],
+        ordered: [
+          'Get the past broadcast, or the part you need, with the creator’s permission.',
+          'Cut the moment: open on the action, end before the energy drops.',
+          'Change the canvas to 9:16 and stack the facecam above the gameplay, or crop to the speaker on a just-chatting stream.',
+          'Add captions timed to the words and check them with the sound off.',
+          'Export an MP4 and upload it in the TikTok app with a caption that describes the moment.',
+        ],
+      },
+      {
+        heading: 'If you already have a Twitch clip',
+        paragraphs: [
+          'A Twitch clip is a short piece someone already cut from the stream, with its own link. Starting from one is a different job: the moment is chosen, so the work is reframing it to 9:16, adding captions and posting, in whatever editor you use.',
+          'Clip Network does not take Twitch clip links. It works from the full past broadcast, which is the better starting point when you want several clips from one stream or a moment nobody clipped live.',
+        ],
+      },
+      {
+        heading: 'Before you post',
+        paragraphs: [
+          'Check that the caption describes the moment truthfully, that sponsored moments are disclosed the way TikTok requires, and that the clip follows the creator’s rules. If several people work on one channel, the [clip approval workflow](/guides/clip-approval-workflow) shows how to review clips before they go out.',
+          'For where this fits in the bigger picture, read the [stream clipping guide](/guides/what-is-stream-clipping). For other platforms, see the [YouTube live stream clip maker](/youtube-live-clips) and [how to clip Kick streams for TikTok](/guides/how-to-clip-kick-streams-for-tiktok).',
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'Can I turn any Twitch VOD into TikTok clips?', a: 'Only VODs you have permission to clip: your own channel, a channel that hired you, or a streamer whose clipping program allows it.' },
+      { q: 'What aspect ratio should a TikTok clip be?', a: 'Vertical 9:16. For gaming streams, put the facecam above the gameplay so both stay readable on a phone.' },
+      { q: 'Does Clip Network post to TikTok for me?', a: 'Approved clips are sent to the connected account’s TikTok inbox, where you finish the post in the TikTok app. You can also download the MP4.' },
+      { q: 'Can I paste a Twitch clip link instead of a VOD?', a: 'Not in Clip Network: it works from the past broadcast (twitch.tv/videos/…). If you already have a Twitch clip, reframe and caption it in an editor.' },
+    ],
+    related: ['/twitch-clip-maker', '/guides/what-is-stream-clipping', '/youtube-live-clips', '/guides/how-to-clip-kick-streams-for-tiktok'],
+  },
+  {
+    slug: 'clip-approval-workflow',
+    title: 'Clip approval workflow: editor, reviewer and publisher handoff',
+    description: 'How a clip approval workflow works, with one flagged clip followed from editor to reviewer to publisher: the flag, the correction, the approval and the publishing decision.',
+    h1: 'Clip approval workflow',
+    answer: 'A clip approval workflow is the path every clip takes between being made and being published: an editor prepares it, automatic checks flag anything that breaks the campaign’s rules, a reviewer approves it, rejects it or sends it back with a note, and only approved clips are scheduled or posted. Deciding who does each step keeps a rushed clip off a client’s account.',
+    published: GUIDES_UPDATED,
+    updated: GUIDES_UPDATED,
+    blocks: [
+      {
+        heading: 'Three roles, three decisions',
+        paragraphs: ['Small teams often have one person in two roles. The decisions stay separate:'],
+        bullets: [
+          'Editor: makes the clip and fixes problems. Decides what the clip is.',
+          'Reviewer: checks it against the campaign’s rules. Decides whether it may go out.',
+          'Publisher: chooses the account and the time. Decides where and when it goes out.',
+        ],
+        after: [
+          'The rules themselves belong in the [clipping campaign rules checklist](/guides/clipping-campaign-rules-checklist). This guide covers what happens to a clip once those rules exist.',
+        ],
+      },
+      {
+        heading: 'One flagged clip, start to finish',
+        paragraphs: [
+          'An agency clips a cooking streamer for a kitchenware sponsor. The campaign says each clip must mention the sponsor, bans the words “worst” and “scam”, and forbids clickbait titles. Here is one clip through the handoff:',
+        ],
+        ordered: [
+          'The editor makes the clip: a 35-second moment where the streamer rescues a burnt sauce, titled “The WORST kitchen fail ever?!”.',
+          'The check flags it. The title uses a banned word and reads as clickbait, and the sponsor is never mentioned. The clip is held back with each reason listed.',
+          'The editor corrects it. The title becomes “Saving a burnt sauce in 30 seconds”, and the trim is extended by four seconds to include the streamer naming the pan. The new version is checked again, passes and goes back for review.',
+          'The reviewer decides. They watch it once with the sound off, confirm the captions spell the sponsor’s name correctly and approve it. Had something still been wrong, they would reject it or request changes with a note for the editor.',
+          'The publisher schedules it. The approved clip goes to the account the sponsor agreed to, in the evening slot, with the paid partnership disclosed.',
+        ],
+      },
+      {
+        heading: 'How it works in Clip Network',
+        paragraphs: [
+          'Each clip is checked against the creator’s or campaign’s rules: required topics, banned words, clickbait and logos. A clip that breaks a blocking rule cannot be approved until it is fixed, and a clip marked for review waits for a person.',
+          'Approval is manual by default. Reviewers approve, reject or request changes from the approval queue, one clip at a time or in bulk. Owners, admins, members and operators can review and schedule. Editors fix clips, and each new version goes back for review. Viewers can only look. Each decision is recorded with who made it.',
+          'Approved clips publish to the accounts set in the posting rules, at once or on a schedule. For TikTok, the approved clip is sent to the account’s TikTok inbox and finished in the TikTok app. See [auto post clips](/auto-post-clips) for the destinations and how to connect them.',
+        ],
+      },
+      {
+        heading: 'When Autopilot applies',
+        paragraphs: [
+          'Autopilot is off until it is turned on in the workspace settings. With it on, clips that pass every check can be approved for you, at once or after a wait of some hours so a person can still step in.',
+        ],
+        bullets: [
+          'Clips flagged for review, or blocked by a rule, always wait for a person.',
+          'Each social account can be left out of Autopilot, so a client’s main account can always need a human approval.',
+          'Posting rules set a minimum brand score per account before a clip posts automatically.',
+        ],
+      },
+      {
+        heading: 'Choosing the setup for your team',
+        paragraphs: [
+          'A solo clipper can approve their own work from the queue. An agency with several editors usually keeps manual approval on client accounts and uses Autopilot only where a mistake is cheap. [Clipping agency software](/clipping-agency-software) covers running many creators this way, and the [stream clipping guide](/guides/what-is-stream-clipping) shows where review fits in the whole process.',
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'What is a clip approval workflow?', a: 'The steps a clip goes through between being made and being published: editing, automatic rule checks, a reviewer’s decision and scheduling.' },
+      { q: 'Who should approve clips?', a: 'Someone other than the editor when the account belongs to a client. In Clip Network, owners, admins, members and operators can approve; editors and viewers cannot.' },
+      { q: 'Can flagged clips be approved automatically?', a: 'No. In Clip Network, clips flagged by a check always wait for a person, even with Autopilot on.' },
+      { q: 'What happens to a rejected clip?', a: 'It does not publish. A reviewer can request changes instead, with a note, and the editor fixes the clip and sends the new version back.' },
+    ],
+    related: ['/guides/clipping-campaign-rules-checklist', '/clipping-agency-software', '/auto-post-clips', '/guides/what-is-stream-clipping'],
   },
   {
     slug: 'how-to-start-a-clipping-agency',
@@ -696,6 +951,7 @@ export const GUIDES: Guide[] = [
         heading: 'Making the rules enforce themselves',
         paragraphs: [
           'Rules on paper are only as good as the person checking each clip. In Clip Network the required topics, banned words, clickbait rule and logo rule are set on the creator or campaign, every clip is scored out of 100 against them, and a clip that breaks one cannot post.',
+          'What happens after a rule flags a clip, who corrects it and who approves it, is covered in the [clip approval workflow](/guides/clip-approval-workflow). To [auto post clips](/auto-post-clips) that pass, connect each account once. The [stream clipping guide](/guides/what-is-stream-clipping) shows where rules fit in the whole workflow.',
         ],
       },
     ],
@@ -703,7 +959,7 @@ export const GUIDES: Guide[] = [
       { q: 'What rules should a clipping campaign have?', a: 'Permission and scope, required topics, banned words, truthful titles, a logo rule, sponsorship disclosure, the accounts clips post to and how views are reported.' },
       { q: 'How do you stop off-brand clips from posting?', a: 'Make the rules checkable (lists of topics and words, a clear logo rule) and check every clip before it posts. Clip Network blocks clips that break a rule.' },
     ],
-    related: ['/clipping-campaigns', '/clipping-agency-software', '/guides/how-to-start-a-clipping-agency', '/guides/what-is-stream-clipping'],
+    related: ['/guides/clip-approval-workflow', '/clipping-campaigns', '/clipping-agency-software', '/guides/what-is-stream-clipping'],
   },
   {
     slug: 'how-to-clip-kick-streams-for-tiktok',
@@ -728,20 +984,21 @@ export const GUIDES: Guide[] = [
       {
         heading: 'With Clip Network',
         paragraphs: [
-          'Add the Kick channel once with its framing, caption style and brand rules. For each new recording Clip Network suggests the strongest moments (or you set the times), makes captioned vertical clips with sound effects, scores them against your rules and posts the ones you approve to the TikTok, YouTube, Instagram, Facebook and X accounts you connected, at once or on a schedule.',
+          'Add the Kick channel once with its framing, caption style and brand rules. For each new recording Clip Network suggests the strongest moments (or you set the times), makes captioned vertical clips with sound effects, scores them against your rules and publishes the ones you approve to the accounts you connected, at once or on a schedule. TikTok clips arrive in the account’s TikTok inbox, where you finish the post in the TikTok app.',
         ],
       },
       {
         heading: 'Before you post',
         paragraphs: [
           'Make sure you have the streamer’s permission (many run clipping programs with their own rules), that the title describes the moment truthfully, and that sponsored clips are disclosed the way each platform requires.',
+          'Clipping Twitch too? The [Twitch clip maker](/twitch-clip-maker) follows Twitch channels, and the guide to [turn Twitch VOD into TikTok clips](/guides/twitch-vod-to-tiktok) walks through one recording. The [stream clipping guide](/guides/what-is-stream-clipping) covers the workflow on every platform.',
         ],
       },
     ],
     faqs: [
       { q: 'What size should a TikTok clip be?', a: 'Vertical 9:16, usually 1080 by 1920 pixels.' },
       { q: 'How long should a Kick clip on TikTok be?', a: 'Usually 15 to 60 seconds. Start on the moment itself rather than the build-up.' },
-      { q: 'Can Kick clips be posted to TikTok automatically?', a: 'Yes with Clip Network: approved clips post to your connected TikTok account at once or on a schedule, and Autopilot can approve clips that pass your brand rules.' },
+      { q: 'Can Kick clips be posted to TikTok automatically?', a: 'Partly. Clip Network sends approved clips to your connected TikTok account’s inbox, when you send them or at a scheduled time, and you finish the post in the TikTok app. Autopilot can approve clips that pass your brand rules.' },
     ],
     related: ['/kick-clips-to-tiktok', '/auto-post-clips', '/twitch-clip-maker', '/guides/what-is-stream-clipping'],
   },
@@ -834,6 +1091,48 @@ export function breadcrumbJsonLd(trail: { path: string; name: string }[]) {
 /** WebPage + HowTo for a landing page: the answer is the page's description, the steps its how-to. */
 export function landingJsonLd(page: LandingPage) {
   const url = `${siteUrl()}${page.path}`;
+  if (page.comparison) {
+    // One graph for the page: the page itself, both products it compares, and who published it. The site's
+    // own entities keep the @ids the home page uses, so search engines can join the two.
+    const origin = siteUrl();
+    return {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'WebPage',
+          '@id': url,
+          url,
+          name: page.h1,
+          headline: page.title,
+          description: page.description,
+          dateModified: page.updated,
+          inLanguage: 'en',
+          isPartOf: { '@id': `${origin}/#site` },
+          publisher: { '@id': `${origin}/#org` },
+          about: [{ '@id': `${origin}/#app` }, { '@id': 'https://www.opus.pro/#software' }],
+        },
+        { '@type': 'Organization', '@id': `${origin}/#org`, name: SITE_NAME, url: origin },
+        { '@type': 'WebSite', '@id': `${origin}/#site`, name: SITE_NAME, url: origin, publisher: { '@id': `${origin}/#org` } },
+        {
+          '@type': 'SoftwareApplication',
+          '@id': `${origin}/#app`,
+          name: SITE_NAME,
+          url: origin,
+          applicationCategory: 'MultimediaApplication',
+          operatingSystem: 'Web',
+          publisher: { '@id': `${origin}/#org` },
+        },
+        {
+          '@type': 'SoftwareApplication',
+          '@id': 'https://www.opus.pro/#software',
+          name: 'OpusClip',
+          url: 'https://www.opus.pro/',
+          applicationCategory: 'MultimediaApplication',
+          operatingSystem: 'Web',
+        },
+      ],
+    };
+  }
   return {
     '@context': 'https://schema.org',
     '@graph': [

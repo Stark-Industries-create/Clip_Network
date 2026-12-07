@@ -1,4 +1,4 @@
-import { GUIDES, LANDING_PAGES, type Block } from '@/lib/seo-content';
+import { absoluteLinks, GUIDES, LANDING_PAGES, type Block } from '@/lib/seo-content';
 import { HOME_FAQS, SITE_DESCRIPTION, siteUrl } from '@/lib/site-content';
 
 /**
@@ -9,12 +9,21 @@ import { HOME_FAQS, SITE_DESCRIPTION, siteUrl } from '@/lib/site-content';
 /** A block's table as a Markdown table, with its source note under it. */
 function table(t: NonNullable<Block['table']>): string[] {
   const row = (cells: string[]) => `| ${cells.map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |`;
-  return [[row(t.columns), row(t.columns.map(() => '---')), ...t.rows.map(row)].join('\n'), ...(t.note ? [t.note] : [])];
+  return [[row(t.columns), row(t.columns.map(() => '---')), ...t.rows.map(row)].join('\n'), ...(t.note ? [t.note] : []),
+    ...(t.sources ?? []).map(({ href, label }) => `- [${label}](${new URL(href, siteUrl())})`),
+  ];
 }
 
 function blocks(list: Block[]): string {
   return list
-    .map((b) => [`### ${b.heading}`, ...b.paragraphs, ...(b.bullets ?? []).map((x) => `- ${x}`), ...(b.table ? table(b.table) : [])].join('\n\n'))
+    .map((b) => [
+      `### ${b.heading}`,
+      ...b.paragraphs,
+      ...(b.bullets ?? []).map((x) => `- ${x}`),
+      ...(b.ordered ?? []).map((x, i) => `${i + 1}. ${x}`),
+      ...(b.table ? table(b.table) : []),
+      ...(b.after ?? []),
+    ].map((x) => absoluteLinks(x, siteUrl())).join('\n\n'))
     .join('\n\n');
 }
 
@@ -33,6 +42,7 @@ export function GET() {
     ...LANDING_PAGES.flatMap((p) => [
       `## ${p.h1}`,
       `URL: ${url}${p.path}. Updated ${p.updated}.`,
+      ...(p.disclosure ? [p.disclosure] : []),
       p.answer,
       '### Steps',
       p.steps.map((s, i) => `${i + 1}. ${s.name}: ${s.text}`).join('\n'),

@@ -14,6 +14,10 @@ const PAGES: { path: string; priority: number; changeFrequency: 'weekly' | 'mont
   { path: '/refunds', priority: 0.2, changeFrequency: 'yearly' },
 ];
 
+// Built per request like every page (see app/layout.tsx), so its URLs use the server's PUBLIC_SITE_URL at run
+// time. Prerendered, it would keep whatever origin the build happened to see.
+export const dynamic = 'force-dynamic';
+
 export default function sitemap(): MetadataRoute.Sitemap {
   const url = siteUrl();
   // A sitemap lists its own host only; with the app on its own subdomain, sign-up is not on this one.

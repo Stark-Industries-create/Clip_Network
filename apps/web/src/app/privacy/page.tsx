@@ -1,13 +1,21 @@
 import React from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
+import { JsonLd } from '@/components/seo/JsonLd';
+import { publicPageJsonLd } from '@/lib/site-content';
 import { LEGAL_EMAIL, LegalPage } from '@/components/layout/LegalPage';
 
-export const metadata: Metadata = { title: 'Privacy Policy' };
+const description = 'Learn what Clip Network collects, how it uses recording and account data, and how to manage your privacy choices.';
+export const metadata: Metadata = {
+  title: 'Privacy Policy',
+  description,
+  alternates: { canonical: '/privacy' },
+};
 
 export default function PrivacyPage() {
   return (
     <LegalPage title="Privacy Policy">
+      <JsonLd data={publicPageJsonLd('/privacy', 'Privacy Policy', description)} />
       <p>This policy explains what Clip Network collects, why, who processes it for us, and your choices.</p>
 
       <h2>What we collect</h2>

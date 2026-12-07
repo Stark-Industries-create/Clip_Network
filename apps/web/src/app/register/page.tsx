@@ -116,7 +116,7 @@ export default function RegisterPage() {
             <ul className="flex flex-wrap gap-x-4 gap-y-1 pt-2 text-[11px] text-muted-foreground">
               <li className="inline-flex items-center gap-1"><Check className="h-3 w-3 text-primary" /> 10 clips a month free</li>
               <li className="inline-flex items-center gap-1"><Check className="h-3 w-3 text-primary" /> No card needed</li>
-              <li className="inline-flex items-center gap-1"><Check className="h-3 w-3 text-primary" /> Nothing posts without your OK</li>
+              <li className="inline-flex items-center gap-1"><Check className="h-3 w-3 text-primary" /> Manual approval by default</li>
             </ul>
           </div>
 

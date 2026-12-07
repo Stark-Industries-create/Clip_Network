@@ -1,5 +1,7 @@
 import React from 'react';
-import { Building2, Check, Scissors, UserRound } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowRight, Building2, Check, Scissors, UserRound } from 'lucide-react';
+import { hrefFor } from '@/lib/hosts';
 import { BrandLogo } from './BrandLogo';
 
 /**
@@ -64,7 +66,7 @@ export function ProofStrip() {
  * Results by audience: what the product does for a creator and for an agency. Every line describes the
  * product as it is today (no customer names, quotes or usage numbers).
  */
-const AUDIENCES: { id: string; icon: typeof UserRound; who: string; title: string; points: string[] }[] = [
+const AUDIENCES: { id: string; icon: typeof UserRound; who: string; title: string; points: string[]; links: [string, string][] }[] = [
   {
     id: 'creators',
     icon: UserRound,
@@ -75,6 +77,7 @@ const AUDIENCES: { id: string; icon: typeof UserRound; who: string; title: strin
       'Captions follow every word in your style, with sound effects on the cuts',
       'Approve once and each clip posts to TikTok, Shorts, Reels, Facebook Reels and X',
     ],
+    links: [['/twitch-clip-maker', 'Twitch clip maker'], ['/youtube-live-clips', 'YouTube Shorts maker'], ['/kick-clips-to-tiktok', 'Kick clips to TikTok']],
   },
   {
     id: 'clippers',
@@ -86,6 +89,7 @@ const AUDIENCES: { id: string; icon: typeof UserRound; who: string; title: strin
       'One queue for every page you run, with each clip posted to each account once',
       'Schedule a week of posts in one sitting from the calendar',
     ],
+    links: [['/auto-clipper', 'Auto clipper'], ['/auto-post-clips', 'Auto-post clips'], ['/free-clipping-tool', 'Free clipping tool']],
   },
   {
     id: 'agencies',
@@ -97,6 +101,7 @@ const AUDIENCES: { id: string; icon: typeof UserRound; who: string; title: strin
       'Owners, admins, members and viewers, with an approval queue and a history of who approved what',
       'Required topics, banned words and a no-logo rule per creator, checked before anything posts',
     ],
+    links: [['/clipping-agency-software', 'Clipping agency software'], ['/guides/clip-approval-workflow', 'Clip approval workflow'], ['/clipping-campaigns', 'Clipping campaigns']],
   },
 ];
 
@@ -118,6 +123,15 @@ export function AudienceResults() {
                 <li key={point} className="flex items-start gap-2.5">
                   <Check className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                   <span className="text-muted-foreground">{point}</span>
+                </li>
+              ))}
+            </ul>
+            <ul aria-label={`More for ${a.who.replace('For ', '').toLowerCase()}`} className="mt-auto space-y-1.5 border-t border-border pt-4 text-sm">
+              {a.links.map(([href, label]) => (
+                <li key={href}>
+                  <Link href={hrefFor(href)} className="group inline-flex items-center gap-1.5 font-medium underline decoration-primary/60 underline-offset-4 hover:decoration-primary">
+                    {label} <ArrowRight aria-hidden className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
+                  </Link>
                 </li>
               ))}
             </ul>

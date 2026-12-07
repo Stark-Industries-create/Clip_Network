@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { JsonLd } from '@/components/seo/JsonLd';
+import { publicPageJsonLd } from '@/lib/site-content';
 
 export const metadata: Metadata = {
   title: 'Help guide',
@@ -7,5 +9,8 @@ export const metadata: Metadata = {
 };
 
 export default function DocsLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  return <>
+    <JsonLd data={publicPageJsonLd('/docs', 'Clip Network help guide', metadata.description ?? '', 'WebPage')} />
+    {children}
+  </>;
 }

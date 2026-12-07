@@ -153,7 +153,7 @@ const FOOTER_USE_CASES: [string, string][] = [
 
 /** Comparison pages for people searching for other clipping tools by name. */
 const FOOTER_COMPARE: [string, string][] = [
-  ['/opus-clip-alternative', 'Opus Clip alternative'],
+  ['/vs-opusclip', 'Clip Network vs OpusClip'],
   ['/vizard-alternative', 'Vizard alternative'],
 ];
 

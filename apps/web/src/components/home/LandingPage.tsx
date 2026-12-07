@@ -11,14 +11,13 @@ import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useRouter } from 'next/navigation';
 import { HeroClipWall } from '@/components/home/HeroClip';
-import { RotatingHeadline } from '@/components/home/RotatingHeadline';
 import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
 import { StyleGallery } from '@/components/home/StyleGallery';
 import { ProductPreview } from '@/components/home/ProductTour';
 import { AudienceResults, ProofStrip } from '@/components/home/ProofStrip';
 import type { PlanDef } from '@/lib/saas-types';
 import { Timecode } from '@/components/brand/Poster';
-import { appHref } from '@/lib/hosts';
+import { appHref, hrefFor } from '@/lib/hosts';
 
 /**
  * The plans as the code defines them, shown while the live list loads or if it cannot be fetched, so the
@@ -185,19 +184,20 @@ export default function LandingPage() {
           <div className="relative mx-auto max-w-[1280px] px-4 py-20 sm:px-6 lg:py-32">
             <div>
               <div className="mx-auto flex max-w-6xl flex-col items-center space-y-7 text-center">
-                <RotatingHeadline />
+                <h1 className="max-w-4xl text-balance font-poster text-[clamp(2.75rem,8vw,6rem)] leading-[0.95]">
+                  AI clipping software for streams and long videos
+                </h1>
 
                 <p className="max-w-xl text-base font-medium leading-relaxed text-foreground/85 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] sm:text-lg dark:font-normal dark:[text-shadow:none]">
-                  Follow a channel or upload any long video. Clip Network cuts the best moments into captioned shorts
-                  and posts them to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X, but only the ones
-                  you approve.
+                  Follow a channel or paste a link to a long video. Clip Network turns the best moments into captioned shorts
+                  for TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X. Review clips manually or enable Autopilot for eligible clips.
                 </p>
 
                 <div id="hero-cta" className="flex w-full justify-center"><HomePasteBox glass className="mx-auto text-left" /></div>
 
                 <p className="font-mono text-xs text-foreground/75 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] dark:text-muted-foreground dark:[text-shadow:none]">
                   10 clips a month free <span aria-hidden className="px-1.5 text-border">/</span> no card
-                  <span aria-hidden className="px-1.5 text-border">/</span> nothing posts without your OK
+                  <span aria-hidden className="px-1.5 text-border">/</span> manual approval by default
                 </p>
               </div>
             </div>
@@ -299,7 +299,11 @@ export default function LandingPage() {
                 </h2>
                 <p className="text-sm leading-relaxed text-muted-foreground">
                   Brand campaigns and creator networks can’t afford a bad upload. Clip Network
-                  checks every clip against your rules and waits for your approval by default.
+                  checks every clip against your rules and waits for your approval by default. See how a flagged clip
+                  moves through the{' '}
+                  <Link href={hrefFor('/guides/clip-approval-workflow')} className="font-medium text-foreground underline decoration-primary/60 underline-offset-4 hover:decoration-primary">clip approval workflow</Link>, or
+                  start with the{' '}
+                  <Link href={hrefFor('/guides/clipping-campaign-rules-checklist')} className="font-medium text-foreground underline decoration-primary/60 underline-offset-4 hover:decoration-primary">campaign rules checklist</Link>.
                 </p>
                 <ul className="space-y-2.5 pt-2 text-sm">
                   {[

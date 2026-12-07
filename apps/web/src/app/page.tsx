@@ -7,7 +7,7 @@ import { HOME_FAQS, faqPageJsonLd, siteJsonLd } from '@/lib/site-content';
 export const metadata: Metadata = {
   title: { absolute: 'Clip Network: AI clipping software for streams, free to start' },
   description:
-    'Clip Network is AI clipping software for Twitch, YouTube and Kick streams: AI picks the best moments, adds captions and sound effects, checks brand rules and posts clips to TikTok, Shorts and Reels. Free for 10 clips a month, no watermark.',
+    'Turn long streams and videos into captioned vertical clips, review each one before it posts, then publish to TikTok, Shorts and Reels. Free for 10 clips a month.',
   alternates: { canonical: '/' },
 };
 

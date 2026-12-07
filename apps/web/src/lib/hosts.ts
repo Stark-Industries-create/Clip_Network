@@ -20,7 +20,7 @@ export const LANDING_PATHS = [
   '/ai-clipping-tool',
   '/free-clipping-tool',
   '/auto-clipper',
-  '/opus-clip-alternative',
+  '/vs-opusclip',
   '/vizard-alternative',
 ] as const;
 

@@ -2,7 +2,7 @@
 
 > Clip Network is a stream clipping tool. It turns long Twitch, YouTube and Kick streams and videos into captioned vertical short clips with sound effects, checks every clip against a team's brand rules, and posts the clips the team approves to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X.
 
-Clip Network is built for clipping agencies, creators and brands that run clipping campaigns. It is in private beta: new teams join a waitlist from the sign-up page and get an email invite.
+Clip Network is built for clipping agencies, creators and brands that run clipping campaigns. The Free plan includes 10 clips a month without a Clip Network watermark. The signup page shows current availability.
 
 ## What it does
 
@@ -25,7 +25,7 @@ Clip Network is built for clipping agencies, creators and brands that run clippi
 - [How it works](/product): the clipping pipeline step by step.
 - [Pricing](/pricing): plans and billing questions.
 - [Help guide](/docs): setting up channels, social accounts, brand rules and approvals.
-- [Join the beta](/register): waitlist sign-up.
+- [Get started](/register): signup and access.
 - [Terms](/terms) and [Privacy](/privacy).
 
 ## Use cases
@@ -33,10 +33,11 @@ Clip Network is built for clipping agencies, creators and brands that run clippi
 - [AI clipping tool](/ai-clipping-tool): AI picks the best moments in streams and clips them.
 - [Free clipping tool](/free-clipping-tool): 10 clips a month free, no watermark on any plan, no card.
 - [Auto clipper](/auto-clipper): every new stream recording clipped automatically.
-- [Opus Clip alternative](/opus-clip-alternative) and [Vizard alternative](/vizard-alternative): when Clip Network fits better.
+- [Clip Network vs OpusClip](/vs-opusclip): compare editing, stream workflows, free plans and publishing.
+- [Vizard alternative](/vizard-alternative): compare stream clipping workflows.
 - [Twitch clip maker](/twitch-clip-maker): Twitch stream recordings into captioned vertical clips.
 - [Kick clips to TikTok](/kick-clips-to-tiktok): clip Kick streams and post them to TikTok, Shorts and Reels.
-- [YouTube live streams to Shorts](/youtube-live-clips): YouTube streams and long videos into Shorts.
+- [YouTube Shorts maker](/youtube-live-clips): turn YouTube stream recordings and long videos into Shorts.
 - [Auto-post clips](/auto-post-clips): posting approved clips to TikTok, Shorts, Reels, Facebook Reels and X on a schedule.
 - [Clipping agency software](/clipping-agency-software): many creators, brand rules and one approval queue for a team.
 - [Clipping campaigns](/clipping-campaigns): brand checks that keep campaign clips on brand.

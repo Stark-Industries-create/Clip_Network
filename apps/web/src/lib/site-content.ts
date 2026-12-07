@@ -11,10 +11,11 @@ export const SITE_DESCRIPTION =
 
 /**
  * The public site's origin: PUBLIC_SITE_URL (the apex domain when the site and the app are on separate hosts),
- * else PUBLIC_APP_URL, else a local default for development.
+ * else PUBLIC_APP_URL (one host serves both), else a local default for development.
+ * The API's origin is never a fallback: canonical URLs, the sitemap and JSON-LD must name a host that serves pages.
  */
 export function siteUrl(): string {
-  const raw = process.env.PUBLIC_SITE_URL?.trim() || process.env.NEXT_PUBLIC_SITE_URL?.trim() || process.env.PUBLIC_APP_URL?.trim() || process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || 'http://localhost:3000';
+  const raw = process.env.PUBLIC_SITE_URL?.trim() || process.env.NEXT_PUBLIC_SITE_URL?.trim() || process.env.PUBLIC_APP_URL?.trim() || process.env.NEXT_PUBLIC_APP_URL?.trim() || 'http://localhost:3000';
   try {
     return new URL(raw).origin;
   } catch {
@@ -61,7 +62,7 @@ export const BILLING_FAQ: Faq[] = [
   { q: 'When does my new plan start?', a: 'As soon as Paddle confirms the payment. Until then your current plan stays as it is.' },
   { q: 'Can I cancel?', a: 'Yes, any time from Billing in your workspace settings. Your plan stays active until the end of the period you paid for.' },
   { q: 'Can I get a refund?', a: 'Yes. Ask within 14 days of a charge and you get it back in full, first payment or renewal. See the Refund Policy.' },
-  { q: 'Does anything post without my OK?', a: 'No. Approval before posting and brand rules are part of every plan, Free included.' },
+  { q: 'Does anything post without my OK?', a: 'Manual approval is the default on every plan. If you enable Autopilot, eligible clips that pass your checks can post automatically. Flagged clips still wait for a person.' },
 ];
 
 export function faqPageJsonLd(faqs: Faq[]) {
@@ -93,6 +94,7 @@ export function siteJsonLd(plans: { name: string; priceMonthlyUsd: number }[]) {
       { '@type': 'WebSite', '@id': `${url}/#site`, name: SITE_NAME, alternateName, url, publisher: { '@id': `${url}/#org` } },
       {
         '@type': 'SoftwareApplication',
+        '@id': `${url}/#app`,
         name: SITE_NAME,
         alternateName,
         url,
@@ -112,6 +114,21 @@ export function siteJsonLd(plans: { name: string; priceMonthlyUsd: number }[]) {
         ],
       },
     ],
+  };
+}
+
+export function publicPageJsonLd(path: string, name: string, description: string, type = 'WebPage') {
+  const origin = siteUrl();
+  const url = `${origin}${path}`;
+  return {
+    '@context': 'https://schema.org',
+    '@type': type,
+    '@id': url,
+    url,
+    name,
+    description,
+    isPartOf: { '@id': `${origin}/#site` },
+    ...(path === '/product' || path === '/docs' ? { about: { '@id': `${origin}/#app` } } : {}),
   };
 }
 

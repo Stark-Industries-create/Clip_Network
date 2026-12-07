@@ -1,13 +1,21 @@
 import React from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
+import { JsonLd } from '@/components/seo/JsonLd';
+import { publicPageJsonLd } from '@/lib/site-content';
 import { LEGAL_EMAIL, LegalPage } from '@/components/layout/LegalPage';
 
-export const metadata: Metadata = { title: 'Terms of Service' };
+const description = 'Read the Clip Network terms for content permissions, automatic publishing, billing and use of the service.';
+export const metadata: Metadata = {
+  title: 'Terms of Service',
+  description,
+  alternates: { canonical: '/terms' },
+};
 
 export default function TermsPage() {
   return (
     <LegalPage title="Terms of Service">
+      <JsonLd data={publicPageJsonLd('/terms', 'Terms of Service', description)} />
       <p>
         These terms govern your use of Clip Network, a service that finds moments in creator recordings, turns them into
         short vertical clips and publishes them to social accounts you connect. Clip Network (&quot;we&quot;) provides the

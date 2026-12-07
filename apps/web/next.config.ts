@@ -28,6 +28,9 @@ const nextConfig: NextConfig = {
   // The tracing root is the monorepo root so workspace packages (@clip-network/shared) are included.
   output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
   outputFileTracingRoot: path.join(__dirname, '../..'),
+  async redirects() {
+    return [{ source: '/opus-clip-alternative', destination: '/vs-opusclip', permanent: true }];
+  },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },
