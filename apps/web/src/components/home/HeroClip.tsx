@@ -97,32 +97,56 @@ export function HeroClip() {
  */
 // Stock footage from Pexels (free for commercial use), cut to 5 s, 540x960, no sound.
 const WALL_CLIPS: string[][] = [
-  ['/media/wall/gamer-cheer', '/media/wall/podcast-mic'],
-  ['/media/wall/esports-team', '/media/wall/vlogger'],
-  ['/media/wall/gamer-headset', '/media/wall/podcast-host'],
-  ['/media/wall/podcast-mic', '/media/wall/esports-team'],
-  ['/media/wall/vlogger', '/media/wall/gamer-cheer'],
-  ['/media/wall/podcast-host', '/media/wall/gamer-headset'],
+  // Twelve different clips, none repeated across columns: podcasts, classes, talks, vlogs and a little gaming,
+  // because people clip far more than streams. New clips from Pexels (free licence).
+  ['/media/wall/podcast-duo', '/media/wall/gamer-cheer'],
+  ['/media/wall/webinar-teacher', '/media/wall/travel-vlog'],
+  ['/media/wall/talking-head', '/media/wall/podcast-host'],
+  ['/media/wall/cooking-vlog', '/media/wall/gamer-headset'],
+  ['/media/wall/keynote', '/media/wall/vlogger'],
+  ['/media/wall/podcast-mic', '/media/wall/podcast-guest'],
 ];
 
-function WallVideo({ src, play, order }: { src: string; play: boolean; order: number }) {
+/**
+ * One observer for every wall tile: a tile decodes only while it is actually on screen. The columns slide,
+ * so tiles come and go; at most the ones in view play instead of all of them.
+ */
+const tileListeners = new Map<Element, (onScreen: boolean) => void>();
+let tileObserver: IntersectionObserver | null = null;
+function watchTile(element: Element, listener: (onScreen: boolean) => void) {
+  if (typeof IntersectionObserver === 'undefined') { listener(true); return () => undefined; }
+  tileObserver ??= new IntersectionObserver((entries) => {
+    for (const entry of entries) tileListeners.get(entry.target)?.(entry.isIntersecting);
+  });
+  tileListeners.set(element, listener);
+  tileObserver.observe(element);
+  return () => { tileListeners.delete(element); tileObserver?.unobserve(element); };
+}
+
+function WallVideo({ src, play, order, still }: { src: string; play: boolean; order: number; still: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
+  const [onScreen, setOnScreen] = useState(false);
+
+  useEffect(() => {
+    const element = video.current;
+    if (!element || still) return;
+    return watchTile(element, setOnScreen);
+  }, [still]);
+
   useEffect(() => {
     const element = video.current;
     if (!element) return;
-    if (!play) { element.pause(); return; }
-    // Columns hidden at this screen width (display: none) have no boxes: they never play, so their files
-    // are never downloaded. With preload="none" a video fetches nothing until it plays; the still shows.
-    if (element.getClientRects().length === 0) return;
-    // Starting every video in the same frame stalls scrolling back up to the hero, so they start one after another.
-    const start = window.setTimeout(() => { void element.play().catch(() => undefined); }, order * 70);
+    if (!play || !onScreen || still) { element.pause(); return; }
+    // Starting several videos in the same frame stalls scrolling, so they start one after another.
+    const start = window.setTimeout(() => { void element.play().catch(() => undefined); }, order * 90);
     return () => window.clearTimeout(start);
-  }, [play, order]);
+  }, [play, onScreen, still, order]);
+
   return (
     <video
       ref={video}
       className="aspect-[9/16] w-full rounded-lg object-cover"
-      src={`${src}.mp4`}
+      src={still ? undefined : `${src}.mp4`}
       poster={`${src}.jpg`}
       muted
       loop
@@ -131,6 +155,19 @@ function WallVideo({ src, play, order }: { src: string; play: boolean; order: nu
       tabIndex={-1}
     />
   );
+}
+
+/** True on wide screens, where the two middle columns sit behind the headline and barely show. */
+function useWide() {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 1024px)');
+    setWide(query.matches);
+    const change = () => setWide(query.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+  return wide;
 }
 
 /** The posting status that cycles on the example card: where the clip went, and its views climbing. */
@@ -201,8 +238,12 @@ function PostingCard({ reduced, paused }: { reduced: boolean; paused: boolean })
  */
 export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'page' | 'panel' | 'band' | 'backdrop' } = {}) {
   const reduced = usePrefersReducedMotion();
+  const wide = useWide();
   const wall = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(true);
+  // Videos wait until the wall has been in view for a moment: resuming them while the visitor is still
+  // scrolling back up was what made the return to the hero stutter. The slide itself resumes at once.
+  const [settled, setSettled] = useState(true);
 
   useEffect(() => {
     const element = wall.current;
@@ -213,7 +254,16 @@ export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'page' |
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    if (!visible) { setSettled(false); return; }
+    const id = window.setTimeout(() => setSettled(true), 450);
+    return () => window.clearTimeout(id);
+  }, [visible]);
+
   const play = visible && !reduced;
+  const playVideos = play && settled;
+  // Behind the headline the page colour covers the middle columns, so on wide screens they show stills.
+  const stillColumn = (i: number) => wide && (variant === 'hero' || variant === 'page') && (i === 2 || i === 3);
   const seconds = [38, 46, 42, 50, 40, 44];
   // The hero spreads six columns edge to edge; the sign-in panel has room for three; a page band uses all six, dimmer.
   const panel = variant === 'panel';
@@ -232,7 +282,7 @@ export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'page' |
               className={`flex flex-col gap-3 will-change-transform ${i % 2 ? 'animate-wall-down' : 'animate-wall-up'}`}
               style={{ animationDuration: `${seconds[i]}s`, animationPlayState: play ? 'running' : 'paused' }}
             >
-              {[...column, ...column].map((src, j) => <WallVideo key={`${src}-${j}`} src={src} play={play} order={j * columns.length + i} />)}
+              {[...column, ...column].map((src, j) => <WallVideo key={`${src}-${j}`} src={src} play={playVideos} still={stillColumn(i)} order={j * columns.length + i} />)}
             </div>
           </div>
         ))}
