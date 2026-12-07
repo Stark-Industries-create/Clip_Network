@@ -186,17 +186,18 @@ export default function LandingPage() {
               <div className="mx-auto flex max-w-6xl flex-col items-center space-y-7 text-center">
                 <RotatingHeadline />
 
-                <p className="max-w-xl text-base font-medium leading-relaxed text-foreground/85 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] sm:text-lg dark:font-normal dark:[text-shadow:none]">
-                  Follow a channel or upload any long video. Clip Network cuts the best moments into captioned shorts
-                  and posts them to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X, but only the ones
-                  you approve.
-                </p>
-
+                {/* The paste box sits right under the headline; the explanation follows it. */}
                 <div id="hero-cta" className="flex w-full justify-center"><HomePasteBox glass className="mx-auto text-left" /></div>
 
                 <p className="font-mono text-xs text-foreground/75 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] dark:text-muted-foreground dark:[text-shadow:none]">
                   10 clips a month free <span aria-hidden className="px-1.5 text-border">/</span> no card
                   <span aria-hidden className="px-1.5 text-border">/</span> nothing posts without your OK
+                </p>
+
+                <p className="max-w-xl text-base font-medium leading-relaxed text-foreground/85 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] sm:text-lg dark:font-normal dark:[text-shadow:none]">
+                  Follow a channel or upload any long video. Clip Network cuts the best moments into captioned shorts
+                  and posts them to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X, but only the ones
+                  you approve.
                 </p>
               </div>
             </div>
