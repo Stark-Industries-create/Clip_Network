@@ -15,7 +15,6 @@ import { RotatingHeadline } from '@/components/home/RotatingHeadline';
 import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
 import { SignalFlow } from '@/components/home/SignalFlow';
 import { StyleGallery } from '@/components/home/StyleGallery';
-import { ProductPreview } from '@/components/home/ProductTour';
 import { AudienceResults, ProofStrip } from '@/components/home/ProofStrip';
 import type { PlanDef } from '@/lib/saas-types';
 import { Timecode } from '@/components/brand/Poster';
@@ -38,27 +37,6 @@ const FALLBACK_PLANS: PlanDef[] = Object.values(SAAS_PLANS).map((p) => ({
   features: [...p.features],
   highlighted: p.highlighted,
 }));
-
-const WORKFLOW_STEPS = [
-  {
-    num: '01',
-    title: 'Add a channel or a video',
-    desc: 'Paste a YouTube, Twitch or Kick channel, or upload any long video: streams, podcasts, interviews, webinars. New ones get picked up on their own.',
-  },
-  {
-    num: '02',
-    title: 'Get your best moments',
-    desc: 'We find the moments people will watch, cut them to vertical and add captions that pop. Tap approve, or tweak anything first.',
-  },
-  {
-    num: '03',
-    title: 'Post everywhere, on autopilot',
-    desc: 'Clips go out to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X at the times you pick. Every view lands in one dashboard.',
-  },
-];
-
-
-
 
 type TickerItem = string | { from: [Brand, string]; to: [Brand, string] };
 
@@ -223,7 +201,7 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* HOW IT WORKS: three steps, long video to every feed */}
+        {/* HOW IT WORKS: one sentence and the signal path, long video to every feed */}
         <section id="how-it-works" className="bg-[hsl(40_16%_91%)] text-[hsl(240_10%_7%)] dark:bg-[hsl(40_23%_97%)]">
           <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6 space-y-12">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -232,25 +210,17 @@ export default function LandingPage() {
                 <h2 className="font-poster text-4xl text-balance sm:text-5xl lg:text-6xl">
                   One long video in. Clips everywhere.
                 </h2>
+                <p className="max-w-2xl text-base leading-relaxed text-black/70">
+                  Add a channel or upload a video. We find and caption the best moments. You approve, and they post
+                  to 5 apps on your schedule.
+                </p>
               </div>
               <Link href="/product" className="inline-flex items-center gap-1.5 text-sm font-semibold underline decoration-2 underline-offset-4 hover:decoration-[hsl(75_95%_42%)]">
                 See the full tour <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
             </div>
 
-            <ol className="grid gap-10 md:grid-cols-3 md:gap-8">
-              {WORKFLOW_STEPS.map((s, index) => (
-                <li key={s.num} className="relative space-y-3 border-t-2 border-black/80 pt-5">
-                  {/* A tick on the ruler, like a marker on a stream's timeline. */}
-                  <span aria-hidden className={`absolute -top-[2px] left-0 h-1 w-16 ${index === 0 ? 'bg-[hsl(75_95%_45%)]' : 'bg-black'}`} />
-                  <div className="font-poster text-6xl text-black/90">{s.num}</div>
-                  <h3 className="font-display text-xl font-bold">{s.title}</h3>
-                  <p className="max-w-sm text-sm leading-relaxed text-black/65">{s.desc}</p>
-                </li>
-              ))}
-            </ol>
-
-            {/* The same three steps as one signal path: channels in, clips made, posted everywhere. */}
+            {/* The three steps as one signal path: videos in, clips made, posted everywhere. */}
             <SignalFlow />
           </div>
         </section>
@@ -279,27 +249,12 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* INTERACTIVE PRODUCT PREVIEW: the dashboard bar, the score review card and the calendar */}
-        <section id="product" aria-labelledby="product-title" className="border-b border-border bg-card/30">
-          <div className="mx-auto max-w-[1280px] space-y-8 px-4 py-16 sm:px-6">
-            <div className="max-w-3xl space-y-3">
-              <Timecode code="00:04" label="Inside the app" />
-              <h2 id="product-title" className="font-poster text-4xl text-balance sm:text-5xl lg:text-6xl">Paste a link. Review the score. Watch it post.</h2>
-              <p className="text-base leading-relaxed text-muted-foreground">
-                The three screens you use most, drawn from the app. Every clip is captioned, sound-designed and
-                brand-checked before it reaches you.
-              </p>
-            </div>
-            <ProductPreview />
-          </div>
-        </section>
-
         {/* SECTION 7: APPROVAL & COMPLIANCE DIFFERENTIATOR */}
         <section className="border-b border-border">
           <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6">
             <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-6 space-y-4">
-                <Timecode code="00:05" label="Brand safety" />
+                <Timecode code="00:04" label="Brand safety" />
                 <h2 className="font-poster text-4xl text-balance sm:text-5xl lg:text-6xl">
                   Nothing posts until it passes your checks.
                 </h2>
@@ -348,7 +303,7 @@ export default function LandingPage() {
           <div className="mx-auto max-w-[1280px] px-4 py-20 sm:px-6 space-y-10">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="space-y-2">
-                <Timecode code="00:06" label="Pricing" />
+                <Timecode code="00:05" label="Pricing" />
                 <h2 className="font-poster text-4xl text-balance sm:text-5xl lg:text-6xl">
                   Start free. Pay monthly when you need more clips.
                 </h2>
@@ -409,7 +364,7 @@ export default function LandingPage() {
         <section className="border-b border-border">
           <div className="mx-auto max-w-[960px] px-4 py-20 sm:px-6 space-y-8">
             <div className="space-y-2">
-              <Timecode code="00:07" label="Questions" />
+              <Timecode code="00:06" label="Questions" />
               <h2 className="font-poster text-4xl text-balance sm:text-5xl lg:text-6xl">
                 Questions about clips, brand safety, and billing.
               </h2>

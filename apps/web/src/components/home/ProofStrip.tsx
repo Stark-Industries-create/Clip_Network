@@ -1,11 +1,10 @@
 import React from 'react';
 import { Building2, Check, Scissors, UserRound } from 'lucide-react';
-import { BrandLogo } from './BrandLogo';
 import { AudienceMedia } from './AudienceMedia';
 
 /**
- * Right under the hero: what the product does in numbers (each one true of the product today), and the
- * platforms it clips from and posts to, with their marks.
+ * What the product does in numbers, each one true of the product today. The platforms are shown in the
+ * signal path just above, so they are not listed again here.
  */
 
 const FACTS = [
@@ -16,18 +15,6 @@ const FACTS = [
 ] as const;
 
 
-function Mark({ name }: { name: string }) {
-  const brand = ({ Twitch: 'twitch', YouTube: 'youtube', 'YouTube Shorts': 'youtube', Kick: 'kick', TikTok: 'tiktok', 'Instagram Reels': 'instagram', 'Facebook Reels': 'facebook', X: 'x' } as const)[name as 'X'];
-  const color = ({ twitch: 'text-[#9146FF]', youtube: 'text-[#FF0000]', facebook: 'text-[#0866FF]' } as Record<string, string>)[brand] ?? 'text-foreground';
-  const icon = brand ? <BrandLogo brand={brand} className={`h-3.5 w-3.5 ${color}`} /> : null;
-  return (
-    <li className="inline-flex items-center gap-1.5 text-sm text-foreground/85">
-      <span aria-hidden>{icon}</span>
-      {name}
-    </li>
-  );
-}
-
 /**
  * A spec sheet rather than a wall of big numbers: each fact on one ruled row, label in mono, value plain.
  * Reads like equipment specs, which suits a tool people run every day.
@@ -35,27 +22,15 @@ function Mark({ name }: { name: string }) {
 export function ProofStrip() {
   return (
     <section aria-label="Clip Network at a glance" className="border-b border-border">
-      <div className="mx-auto grid max-w-[1280px] gap-10 px-4 py-12 sm:px-6 lg:grid-cols-12">
-        <dl className="divide-y divide-border border-y border-border lg:col-span-7">
+      <div className="mx-auto max-w-[1280px] px-4 py-10 sm:px-6">
+        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border lg:grid-cols-4">
           {FACTS.map((fact) => (
-            <div key={fact.key} className="grid grid-cols-[6.5rem_1fr] items-baseline gap-4 py-3 sm:grid-cols-[8rem_1fr]">
-              <dt className="font-mono text-sm text-foreground">{fact.value}</dt>
+            <div key={fact.key} className="flex flex-col gap-1 bg-background p-4 sm:p-5">
+              <dt className="font-poster text-3xl text-foreground sm:text-4xl">{fact.value}</dt>
               <dd className="text-sm text-muted-foreground">{fact.label}</dd>
             </div>
           ))}
         </dl>
-        <div className="space-y-6 lg:col-span-5 lg:pl-6">
-          <div className="space-y-2.5">
-            <p className="font-mono text-xs text-muted-foreground">Clips streams from</p>
-            <ul className="flex flex-wrap gap-x-5 gap-y-2">{['Twitch', 'YouTube', 'Kick'].map((p) => <Mark key={p} name={p} />)}</ul>
-          </div>
-          <div className="space-y-2.5">
-            <p className="font-mono text-xs text-muted-foreground">Posts clips to</p>
-            <ul className="flex flex-wrap gap-x-5 gap-y-2">
-              {['TikTok', 'YouTube Shorts', 'Instagram Reels', 'Facebook Reels', 'X'].map((p) => <Mark key={p} name={p} />)}
-            </ul>
-          </div>
-        </div>
       </div>
     </section>
   );
@@ -81,9 +56,8 @@ const AUDIENCES: {
     media: { src: '/media/audience/clippers.mp4', poster: '/media/audience/clippers.jpg', label: '12 pages · 1 queue', position: 'center 20%' },
     title: 'Clip for more creators without more hours.',
     points: [
-      'Follow every channel you clip, from streamers to podcasts; new videos are picked up on their own',
-      'One queue for every page you run, with each clip posted to each account once',
-      'Schedule a week of posts in one sitting from the calendar',
+      'Follow every channel you clip; new videos come in on their own',
+      'One queue and one calendar for every page you run',
     ],
   },
   {
@@ -93,9 +67,8 @@ const AUDIENCES: {
     media: { src: '/media/audience/creators.mp4', poster: '/media/audience/creators.jpg', label: 'Podcast · 1h episode' },
     title: 'Every stream, podcast or long video becomes a week of shorts.',
     points: [
-      'Paste a channel or upload any long video; new episodes and broadcasts are clipped on their own',
-      'Captions follow every word in your style, with sound effects on the cuts',
-      'Approve once and each clip posts to TikTok, Shorts, Reels, Facebook Reels and X',
+      'Captions on every word, in your style',
+      'Approve once; it posts to all 5 apps',
     ],
   },
   {
@@ -105,9 +78,8 @@ const AUDIENCES: {
     media: { src: '/media/audience/agencies.mp4', poster: '/media/audience/agencies.jpg', label: '50 creators · 1 workspace' },
     title: 'Many creators, one workspace, your brand rules on every clip.',
     points: [
-      'Up to 50 creators and 50 social accounts on Pro, 500 of each on Enterprise',
-      'Owners, admins, members and viewers, with an approval queue and a history of who approved what',
-      'Required topics, banned words and a no-logo rule per creator, checked before anything posts',
+      'Up to 50 creators on Pro, 500 on Enterprise',
+      'Team roles, approvals and brand rules per creator',
     ],
   },
 ];
