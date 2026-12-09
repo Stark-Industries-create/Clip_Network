@@ -10,27 +10,27 @@
   },
   "dependencies": {
     "@clip-network/shared": "workspace:*",
-    "@radix-ui/react-label": "^2.1.1",
-    "@radix-ui/react-slot": "^1.1.1",
-    "@radix-ui/react-switch": "^1.1.2",
-    "@radix-ui/react-tabs": "^1.1.2",
+    "@radix-ui/react-label": "^2.1.18",
+    "@radix-ui/react-slot": "^1.5.1",
+    "@radix-ui/react-switch": "^1.4.2",
+    "@radix-ui/react-tabs": "^1.2.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "jassub": "2.5.37",
+    "jassub": "2.5.38",
     "lucide-react": "^0.468.0",
     "next": "^15.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "recharts": "^3.11.0",
-    "tailwind-merge": "^3.7.2"
+    "recharts": "^3.11.3",
+    "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^22.10.2",
-    "@types/react": "^19.0.6",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.0.3",
     "fast-check": "4.11.0",
-    "postcss": "^8.4.49",
+    "postcss": "^8.5.34",
     "tailwindcss": "^4.3.5",
     "typescript": "npm:@typescript/typescript6@^6.0.2"
   }
