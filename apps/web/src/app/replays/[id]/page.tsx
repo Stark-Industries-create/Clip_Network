@@ -56,6 +56,13 @@ function stage(status: ReplayStatus): { label: string; progress: number; stuck: 
   if (limitHold(video.planHold) || (video.detectionStatus === 'SKIPPED' && video.automationError)) {
     return { label: friendlyError(video.automationError, 'This recording is on hold.'), progress: 0, stuck: true };
   }
+  // A broadcast still going out has no replay to clip yet: say so, instead of looking queued and stuck.
+  if (video.detectionStatus === 'LIVE') {
+    return { label: 'Live now. Clipping starts on its own once the broadcast ends', progress: 0.02, stuck: false };
+  }
+  if (video.detectionStatus === 'FINALIZING') {
+    return { label: 'The broadcast ended. Waiting for the platform to finish the replay', progress: 0.02, stuck: false };
+  }
   if (video.detectionStatus === 'MOMENTS_READY' && !clips.length) {
     return { label: 'Its best moments are found. Open it under New clip to pick which become clips.', progress: 1, stuck: true };
   }

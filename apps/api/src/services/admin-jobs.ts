@@ -109,10 +109,16 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
     const leased = v.nextAutomationAttemptAt && v.nextAutomationAttemptAt.getTime() > now;
     let state: JobState;
     let progress: string;
-    if (v.detectionStatus === 'DETECTED' && v.analysisStartedAt && leased) {
-      state = 'RUNNING'; progress = `Finding moments (${minutesSince(v.analysisStartedAt, now)} min)`;
+    if (v.detectionStatus === 'LIVE') {
+      // Still broadcasting: nothing runs until it ends and the replay is up.
+      state = 'WAITING'; progress = 'Live now; clipped once the broadcast ends';
+    } else if (v.detectionStatus === 'FINALIZING') {
+      state = 'WAITING'; progress = 'Broadcast ended; waiting for the platform to finish the replay';
     } else if (v.detectionStatus === 'DETECTED' && v.automationError && leased) {
+      // Checked and released with a reason (a live broadcast, captions not ready): it waits, nothing is running.
       state = 'RETRYING'; progress = `Tries again at ${at(v.nextAutomationAttemptAt!)}`;
+    } else if (v.detectionStatus === 'DETECTED' && v.analysisStartedAt && leased) {
+      state = 'RUNNING'; progress = `Finding moments (${minutesSince(v.analysisStartedAt, now)} min)`;
     } else if (v.detectionStatus === 'DETECTED') {
       state = 'WAITING'; progress = 'Waiting for a free job slot';
     } else if (v.detectionStatus === 'PROCESSING') {
@@ -129,7 +135,9 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
     jobs.push({
       kind: 'ANALYSIS', id: v.id, workspaceId: v.workspaceId, workspaceName: v.workspace.name, title: v.title, state, progress,
       error: v.automationError, attempts: null, maxAttempts: null, updatedAt: (v.analysisStartedAt ?? v.detectedAt).toISOString(),
-      canRetry: state === 'FAILED' || state === 'RETRYING', canCancel: state === 'WAITING' || state === 'RETRYING',
+      canRetry: state === 'FAILED' || state === 'RETRYING',
+      // A live broadcast is not queued work: it starts by itself once the replay is up.
+      canCancel: v.detectionStatus === 'DETECTED' && (state === 'WAITING' || state === 'RETRYING'),
       note: state === 'HELD' ? 'Upgrade the plan or raise its limits to continue.' : null,
       speed: jobSpeed(v),
     });

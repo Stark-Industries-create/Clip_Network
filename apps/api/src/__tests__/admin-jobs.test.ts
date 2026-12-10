@@ -131,6 +131,15 @@ describe('Admin job dashboard', () => {
     expect(await find(running.id)).toMatchObject({ state: 'RUNNING', canCancel: false });
     expect(await find(held.id)).toMatchObject({ state: 'HELD', canRetry: false, note: 'Upgrade the plan or raise its limits to continue.' });
 
+    // A broadcast still live is waiting for its replay, not stuck finding moments, and support cannot cancel it.
+    const live = await make('live', { detectionStatus: 'LIVE' });
+    const finalizing = await make('finalizing', { detectionStatus: 'FINALIZING' });
+    const checkedLive = await make('checked-live', { analysisStartedAt: new Date(Date.now() - 39 * 60_000),
+      nextAutomationAttemptAt: new Date(Date.now() + 10 * 60_000), automationError: 'The broadcast is still live or processing.' });
+    expect(await find(live.id)).toMatchObject({ state: 'WAITING', progress: 'Live now; clipped once the broadcast ends', canCancel: false, canRetry: false });
+    expect(await find(finalizing.id)).toMatchObject({ state: 'WAITING', canCancel: false });
+    expect((await find(checkedLive.id)).state).toBe('RETRYING');
+
     expect((await act('ANALYSIS', failed.id, 'retry')).statusCode).toBe(200);
     expect(await prisma.channelVideo.findUnique({ where: { id: failed.id } })).toMatchObject({ detectionStatus: 'DETECTED', automationError: null });
     expect((await act('ANALYSIS', waiting.id, 'cancel')).statusCode).toBe(200);
