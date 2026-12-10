@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
-  AdminPage, DataBoundary, EmptyState, Frame, LoadingPanel, RefreshControl, Section, Segmented, StatStrip, queryString, useAdminData,
+  AdminPage, DataBoundary, EmptyState, Frame, LoadingPanel, Panel, RefreshControl, Section, Segmented, StatStrip, queryString, useAdminData,
   useDebounced,
 } from '@/components/admin/console/kit';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -21,11 +21,15 @@ interface WaitlistEntry {
   status: 'WAITING' | 'APPROVED';
   approvedAt: string | null;
   createdAt: string;
+  country: string | null;
+  confirmedAt: string | null;
+  /** Friends who joined with this person's invite link and confirmed their email. */
+  referrals: number;
 }
 
 interface WaitlistData {
   entries: WaitlistEntry[];
-  counts: { waiting: number; approved: number };
+  counts: { waiting: number; approved: number; fromUs: number };
   waitlistMode: boolean;
 }
 
@@ -113,10 +117,20 @@ export default function AdminWaitlistPage() {
           stats={[
             { label: 'Waiting', value: data?.counts.waiting ?? '–' },
             { label: 'Approved', value: data?.counts.approved ?? '–' },
+            { label: 'From the US', value: data?.counts.fromUs ?? '–', sub: 'Everyone, any status' },
             { label: 'Sign-up is', value: data ? (data.waitlistMode ? 'invite only' : 'open to everyone') : '–' },
           ]}
         />
       </Section>
+
+      {entries.length > 0 && (
+        <Section title="Where sign-ups come from" description="The page each person joined from and their country, for the people listed below.">
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Breakdown title="By page" rows={tally(entries.map((e) => e.source ?? 'Unknown'))} />
+            <Breakdown title="By country" rows={tally(entries.map((e) => e.country ?? 'Unknown'))} />
+          </div>
+        </Section>
+      )}
 
       <Section title="People" count={data ? entries.length : undefined}>
         <div className="flex flex-wrap items-center gap-2">
@@ -157,6 +171,9 @@ export default function AdminWaitlistPage() {
                   <th className="px-3 py-2.5 font-medium">Email</th>
                   <th className="px-3 py-2.5 font-medium">Name</th>
                   <th className="px-3 py-2.5 font-medium">Type</th>
+                  <th className="px-3 py-2.5 font-medium">Page</th>
+                  <th className="px-3 py-2.5 font-medium">Country</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Friends</th>
                   <th className="px-3 py-2.5 font-medium">Joined</th>
                   <th className="px-3 py-2.5 font-medium">Status</th>
                   <th className="px-3 py-2.5"><span className="sr-only">Actions</span></th>
@@ -171,6 +188,9 @@ export default function AdminWaitlistPage() {
                     <td className="max-w-[240px] truncate px-3 py-2.5 font-medium">{e.email}</td>
                     <td className="px-3 py-2.5 text-muted-foreground">{e.name ?? '—'}</td>
                     <td className="px-3 py-2.5 text-muted-foreground">{e.role ? ROLE_LABELS[e.role] ?? e.role : '—'}</td>
+                    <td className="max-w-[180px] truncate px-3 py-2.5 font-mono text-[11px] text-muted-foreground" title={e.source ?? undefined}>{e.source ?? '—'}</td>
+                    <td className="px-3 py-2.5 font-mono text-[11px] text-muted-foreground">{e.country ?? '—'}</td>
+                    <td className="px-3 py-2.5 text-right font-mono text-[11px] tabular-nums text-muted-foreground">{e.referrals || '—'}</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{new Date(e.createdAt).toLocaleDateString()}</td>
                     <td className="px-3 py-2.5">
                       <StatusBadge status={e.status} tone={e.status === 'APPROVED' ? 'success' : 'neutral'} size="sm">
@@ -191,5 +211,34 @@ export default function AdminWaitlistPage() {
         </DataBoundary>
       </Section>
     </AdminPage>
+  );
+}
+
+/** Counts per value, largest first; the top eight, then the rest together. */
+function tally(values: string[]): { label: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+  const sorted = [...counts].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
+  if (sorted.length <= 9) return sorted;
+  const rest = sorted.slice(8).reduce((sum, row) => sum + row.count, 0);
+  return [...sorted.slice(0, 8), { label: 'Everything else', count: rest }];
+}
+
+function Breakdown({ title, rows }: { title: string; rows: { label: string; count: number }[] }) {
+  const max = Math.max(1, ...rows.map((r) => r.count));
+  return (
+    <Panel title={title} as="h3" count={rows.length}>
+      <ul className="divide-y divide-border">
+        {rows.map((row) => (
+          <li key={row.label} className="flex items-center gap-3 px-5 py-2 text-sm">
+            <span className="min-w-0 flex-1 truncate font-mono text-[11px]" title={row.label}>{row.label}</span>
+            <span aria-hidden className="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-muted">
+              <span className="block h-full bg-foreground/60" style={{ width: `${(row.count / max) * 100}%` }} />
+            </span>
+            <span className="w-8 shrink-0 text-right font-mono text-[11px] tabular-nums">{row.count}</span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }

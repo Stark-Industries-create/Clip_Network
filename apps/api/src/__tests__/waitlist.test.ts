@@ -84,7 +84,8 @@ describe('Private beta waitlist', () => {
 
     const list = await app.inject({ method: 'GET', url: '/api/v1/admin/waitlist?status=WAITING', headers: admin });
     expect(list.statusCode).toBe(200);
-    expect(list.json().data.counts).toEqual({ waiting: 2, approved: 0 });
+    expect(list.json().data.counts).toEqual({ waiting: 2, approved: 0, fromUs: 0 });
+    expect(list.json().data.entries.every((e: Record<string, unknown>) => !('accessToken' in e))).toBe(true);
     const member = list.json().data.entries.find((e: { email: string }) => e.email === 'member@beta.test');
 
     const approved = await app.inject({ method: 'PATCH', url: '/api/v1/admin/waitlist', headers: admin, payload: { ids: [member.id], status: 'APPROVED' } });
@@ -100,7 +101,52 @@ describe('Private beta waitlist', () => {
     const csv = await app.inject({ method: 'GET', url: '/api/v1/admin/waitlist/export', headers: admin });
     expect(csv.statusCode).toBe(200);
     expect(csv.headers['content-type']).toContain('text/csv');
-    expect(csv.body.split('\n')[0]).toBe('"email","name","role","source","status","joined","approved"');
+    expect(csv.body.split('\n')[0]).toBe('"email","name","role","source","country","status","joined","confirmed","approved"');
     expect(csv.body).toContain(`"'=HYPERLINK(""http://evil"")"`);
+  });
+
+  it('records the country, emails a place-in-line link, and moves people up for confirmed referrals', async () => {
+    vi.stubEnv('TRUST_PROXY_HOPS', '1');
+    const from = (ip: string, payload: Record<string, unknown>) => app.inject({
+      method: 'POST', url: '/api/v1/waitlist', payload, remoteAddress: ip, headers: { 'cf-ipcountry': 'US' },
+    });
+    expect((await from('203.0.113.10', { email: 'sharer@beta.test', source: '/twitch-clip-maker' })).statusCode).toBe(202);
+    const sharer = await prisma.waitlistEntry.findUniqueOrThrow({ where: { email: 'sharer@beta.test' } });
+    expect(sharer).toMatchObject({ country: 'US', source: '/twitch-clip-maker', confirmedAt: null });
+    expect(sharer.referralCode).toMatch(/^[A-Z2-9]{8}$/);
+    expect(sharer.accessToken).toMatch(/^[a-f0-9]{48}$/);
+
+    const me = (token: string) => app.inject({ method: 'POST', url: '/api/v1/waitlist/me', payload: { token }, remoteAddress: '203.0.113.20' });
+    expect((await me('f'.repeat(48))).statusCode).toBe(404);
+    expect((await me('not-a-token')).statusCode).toBe(404);
+    const before = (await me(sharer.accessToken!)).json().data;
+    expect(before).toMatchObject({ status: 'WAITING', referralCode: sharer.referralCode, referrals: 0, jump: 5 });
+    expect((await prisma.waitlistEntry.findUniqueOrThrow({ where: { id: sharer.id } })).confirmedAt).not.toBeNull();
+
+    // Seven people join after the sharer, two of them with the sharer's link (one in lower case).
+    for (let i = 0; i < 7; i += 1) {
+      const ref = i === 0 ? sharer.referralCode! : i === 1 ? sharer.referralCode!.toLowerCase() : undefined;
+      expect((await from(`198.51.100.${i + 1}`, { email: `friend${i}@beta.test`, ...(ref ? { ref } : {}) })).statusCode).toBe(202);
+    }
+    const friends = await prisma.waitlistEntry.findMany({ where: { referredById: sharer.id }, orderBy: { email: 'asc' } });
+    expect(friends.map((f) => f.email)).toEqual(['friend0@beta.test', 'friend1@beta.test']);
+    // An unknown code is ignored, and nobody can refer themselves after the fact by joining again.
+    expect((await from('198.51.100.50', { email: 'friend8@beta.test', ref: 'ZZZZZZZZ' })).statusCode).toBe(202);
+    expect((await prisma.waitlistEntry.findUniqueOrThrow({ where: { email: 'friend8@beta.test' } })).referredById).toBeNull();
+
+    // Referrals count only once the friend confirms their email by opening their own link.
+    expect((await me(sharer.accessToken!)).json().data.referrals).toBe(0);
+    await me(friends[0]!.accessToken!);
+    const after = (await me(sharer.accessToken!)).json().data;
+    expect(after.referrals).toBe(1);
+    expect(after.position).toBe(Math.max(1, before.position - 5));
+
+    // Someone who joined after the sharer stays behind them.
+    const later = (await me(friends[1]!.accessToken!)).json().data;
+    expect(later.position).toBeGreaterThan(after.position);
+
+    const list = await app.inject({ method: 'GET', url: '/api/v1/admin/waitlist', headers: admin });
+    expect(list.json().data.counts.fromUs).toBe(9);
+    expect(list.json().data.entries.find((e: { email: string }) => e.email === 'sharer@beta.test').referrals).toBe(2); // the second friend confirmed by opening their link above
   });
 });

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { ArrowRight, ChevronDown } from 'lucide-react';
 import { HeroClipWall } from '@/components/home/HeroClip';
 import { PosterTitle, Timecode } from '@/components/brand/Poster';
+import { SiteWaitlist } from '@/components/site/SiteWaitlist';
 import { appHref } from '@/lib/hosts';
 
 /**
@@ -77,30 +78,38 @@ export function ClosingBand({
   children,
   action = { href: appHref('/register'), label: 'Start free' },
   secondary,
+  waitlistSource,
 }: {
   title: React.ReactNode;
   children?: React.ReactNode;
   action?: { href: string; label: string };
   secondary?: { href: string; label: string };
+  /** Show the beta email form (reporting this page) instead of the action while the waitlist is on. */
+  waitlistSource?: string;
 }) {
+  const buttons = (
+    <div className="flex flex-wrap items-center justify-center gap-3">
+      <Link
+        href={action.href}
+        className="inline-flex h-12 items-center gap-2 rounded-md bg-black px-6 text-sm font-semibold text-[hsl(75_95%_52%)] outline-none transition-colors hover:bg-black/85 focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(75_95%_50%)]"
+      >
+        {action.label} <ArrowRight className="h-4 w-4" />
+      </Link>
+      {secondary && (
+        <Link href={secondary.href} className="inline-flex h-12 items-center rounded-md border border-black/25 px-6 text-sm font-semibold text-black outline-none hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-black">
+          {secondary.label}
+        </Link>
+      )}
+    </div>
+  );
   return (
     <section className="bg-primary text-primary-foreground">
       <div className="mx-auto max-w-[1280px] space-y-6 px-4 py-20 text-center sm:px-6 lg:py-24">
         <h2 className="font-poster mx-auto max-w-4xl text-5xl text-balance sm:text-6xl lg:text-7xl">{title}</h2>
         {children && <p className="mx-auto max-w-lg text-base text-black/75">{children}</p>}
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <Link
-            href={action.href}
-            className="inline-flex h-12 items-center gap-2 rounded-md bg-black px-6 text-sm font-semibold text-[hsl(75_95%_52%)] outline-none transition-colors hover:bg-black/85 focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(75_95%_50%)]"
-          >
-            {action.label} <ArrowRight className="h-4 w-4" />
-          </Link>
-          {secondary && (
-            <Link href={secondary.href} className="inline-flex h-12 items-center rounded-md border border-black/25 px-6 text-sm font-semibold text-black outline-none hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-black">
-              {secondary.label}
-            </Link>
-          )}
-        </div>
+        {waitlistSource
+          ? <SiteWaitlist source={waitlistSource} tone="lime" className="mx-auto" fallback={buttons} />
+          : buttons}
       </div>
     </section>
   );

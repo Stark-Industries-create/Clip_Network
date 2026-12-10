@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PosterTitle } from '@/components/brand/Poster';
 import { apiRequest } from '@/lib/saas-types';
+import { rememberReferral } from '@/lib/referral';
 
 const ROLES = [
   { value: 'CREATOR', label: 'Creator' },
@@ -15,14 +16,22 @@ const ROLES = [
   { value: 'OTHER', label: 'Something else' },
 ] as const;
 
+// One request per page load, however many forms and bars ask.
+let modeRequest: Promise<boolean> | null = null;
+
+function fetchWaitlistMode(): Promise<boolean> {
+  modeRequest ??= apiRequest<{ waitlistMode: boolean }>('/api/v1/waitlist/status')
+    .then((res) => Boolean(res.ok && res.json.data?.waitlistMode))
+    .catch(() => { modeRequest = null; return false; });
+  return modeRequest;
+}
+
 /** Is sign-up closed for the private beta? `null` while the API answers. */
 export function useWaitlistMode(): boolean | null {
   const [mode, setMode] = useState<boolean | null>(null);
   useEffect(() => {
     let alive = true;
-    apiRequest<{ waitlistMode: boolean }>('/api/v1/waitlist/status')
-      .then((res) => { if (alive) setMode(Boolean(res.ok && res.json.data?.waitlistMode)); })
-      .catch(() => { if (alive) setMode(false); });
+    void fetchWaitlistMode().then((value) => { if (alive) setMode(value); });
     return () => { alive = false; };
   }, []);
   return mode;
@@ -45,9 +54,13 @@ export function WaitlistForm({ source = 'register', onHaveAccess }: { source?: s
     e.preventDefault();
     setBusy(true);
     setError(null);
+    const ref = rememberReferral();
     const res = await apiRequest('/api/v1/waitlist', {
       method: 'POST',
-      body: { email, ...(name.trim() ? { name: name.trim() } : {}), ...(role ? { role } : {}), source, ...(website ? { website } : {}) },
+      body: {
+        email, ...(name.trim() ? { name: name.trim() } : {}), ...(role ? { role } : {}), source,
+        ...(website ? { website } : {}), ...(ref ? { ref } : {}),
+      },
     }).catch(() => null);
     setBusy(false);
     if (!res?.ok) {
@@ -65,7 +78,7 @@ export function WaitlistForm({ source = 'register', onHaveAccess }: { source?: s
         </span>
         <PosterTitle text="You're on the list" className="text-[32px] sm:text-[38px]" />
         <p className="text-sm text-muted-foreground">
-          We&rsquo;ll email <span className="font-medium text-foreground">{email}</span> when your spot opens. The email has a link to create your workspace.
+          We sent your place in line and an invite link to <span className="font-medium text-foreground">{email}</span>. Already on the list? The link is in our first email. We&rsquo;ll email again when your spot opens.
         </p>
       </div>
     );

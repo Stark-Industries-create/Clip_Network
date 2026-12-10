@@ -19,6 +19,8 @@ import { AudienceResults, ProofStrip } from '@/components/home/ProofStrip';
 import type { PlanDef } from '@/lib/saas-types';
 import { Timecode } from '@/components/brand/Poster';
 import { appHref } from '@/lib/hosts';
+import { SiteWaitlist } from '@/components/site/SiteWaitlist';
+import { useWaitlistMode } from '@/components/auth/WaitlistForm';
 import { PENDING_LINK_KEY, withPendingLink } from '@/lib/pending-link';
 
 /**
@@ -118,12 +120,29 @@ function HomePasteBox({ id = 'home-channel', className = '', glass = false }: { 
   );
 }
 
+/** The hero's main action: the beta email form for visitors, the channel paste box for signed-in people. */
+function HeroSignup() {
+  const { token } = useAuth();
+  if (token) return <HomePasteBox glass className="mx-auto text-left" />;
+  return <SiteWaitlist source="/" glass className="mx-auto" fallback={<HomePasteBox glass className="mx-auto text-left" />} />;
+}
+
+/** The closing band's action, on lime: the same choice as the hero. */
+function FinalSignup() {
+  const { token } = useAuth();
+  const paste = <HomePasteBox id="final-channel-link" className="mx-auto border-black/20 text-left text-foreground" />;
+  if (token) return paste;
+  return <SiteWaitlist source="/#end" tone="lime" className="mx-auto" fallback={paste} />;
+}
+
 /**
  * On phones, once the hero paste box has scrolled away, a slim bar at the bottom keeps the main action one tap
  * away. It hides again over the final call to action, which offers the same thing.
  */
 function StickyCta() {
   const { token } = useAuth();
+  // During the beta the bar takes people back up to the email form instead of to sign-up.
+  const beta = useWaitlistMode() !== false && !token;
   const [show, setShow] = useState(false);
   useEffect(() => {
     const hero = document.getElementById('hero-cta');
@@ -142,9 +161,15 @@ function StickyCta() {
     <div aria-hidden={!show}
       className={`fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/90 p-3 backdrop-blur-md transition-transform duration-200 ease-out motion-reduce:transition-none sm:hidden ${show ? 'translate-y-0' : 'pointer-events-none translate-y-full'}`}>
       <Button className="h-11 w-full font-medium" asChild tabIndex={show ? 0 : -1}>
-        <Link href={appHref(token ? '/dashboard' : '/register')}>{token ? 'Open workspace' : 'Get clips free'} <ArrowRight className="h-4 w-4" aria-hidden /></Link>
+        {beta
+          ? <a href="#hero-cta">Join the beta <ArrowRight className="h-4 w-4" aria-hidden /></a>
+          : <Link href={appHref(token ? '/dashboard' : '/register')}>{token ? 'Open workspace' : 'Get clips free'} <ArrowRight className="h-4 w-4" aria-hidden /></Link>}
       </Button>
-      {!token && <p className="mt-1.5 text-center text-[11px] text-muted-foreground">10 clips a month free · No card needed</p>}
+      {!token && (
+        <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
+          {beta ? 'Private beta · Friends you invite move you up' : '10 clips a month free · No card needed'}
+        </p>
+      )}
     </div>
   );
 }
@@ -168,7 +193,9 @@ export default function LandingPage() {
                 <RotatingHeadline />
 
                 {/* The paste box sits right under the headline; the explanation follows it. */}
-                <div id="hero-cta" className="flex w-full justify-center"><HomePasteBox glass className="mx-auto text-left" /></div>
+                <div id="hero-cta" className="flex w-full scroll-mt-28 justify-center">
+                  <HeroSignup />
+                </div>
 
                 <p className="font-mono text-xs text-foreground/75 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] dark:text-muted-foreground dark:[text-shadow:none]">
                   10 clips a month free <span aria-hidden className="px-1.5 text-border">/</span> no card
@@ -398,7 +425,7 @@ export default function LandingPage() {
             <p className="mx-auto max-w-lg text-base text-black/75">
               Paste a channel to get your first clips. Free for 10 clips a month, no card needed.
             </p>
-            <HomePasteBox id="final-channel" className="mx-auto border-black/20 text-left text-foreground" />
+            <div id="final-channel" className="flex justify-center"><FinalSignup /></div>
           </div>
         </section>
       </main>

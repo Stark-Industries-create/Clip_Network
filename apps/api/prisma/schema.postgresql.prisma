@@ -1093,6 +1093,18 @@ model WaitlistEntry {
   status     String    @default("WAITING") // WAITING, APPROVED
   approvedAt DateTime?
   createdAt  DateTime  @default(now())
+  /// Two-letter country of the request that joined (services/geo-country.ts), when known.
+  country      String?
+  /// Public code in the invite link (clipnetwork.io/?ref=CODE).
+  referralCode String?   @unique
+  /// Secret for the place-in-line page; only ever sent to the email address itself.
+  accessToken  String?   @unique
+  /// The entry whose invite link brought this person.
+  referredById String?
+  /// Set when the person opens the place-in-line link from their email, which proves the address is theirs.
+  /// Only confirmed referrals move the referrer up the line.
+  confirmedAt  DateTime?
 
   @@index([status, createdAt])
+  @@index([referredById])
 }

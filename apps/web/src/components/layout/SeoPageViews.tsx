@@ -4,6 +4,7 @@ import { ArrowRight } from 'lucide-react';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 import { ClosingBand, FaqList, PageHero, SectionHead } from '@/components/layout/PublicSections';
 import { JsonLd } from '@/components/seo/JsonLd';
+import { SiteWaitlist } from '@/components/site/SiteWaitlist';
 import { appHref, hrefFor } from '@/lib/hosts';
 import { faqPageJsonLd } from '@/lib/site-content';
 import {
@@ -183,20 +184,32 @@ function Related({ paths }: { paths: string[] }) {
   );
 }
 
-function HeroActions({ comparison }: { comparison?: boolean }) {
+function HeroActions({ comparison, path }: { comparison?: boolean; path: string }) {
+  // While the beta waitlist is on, the page's own email form replaces the sign-up button.
+  const secondary = (
+    <Link
+      href={comparison ? '#comparison' : hrefFor('/product')}
+      className="rounded-sm text-sm font-semibold text-foreground/85 underline underline-offset-4 outline-none [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {comparison ? 'See the comparison' : 'See how it works'}
+    </Link>
+  );
   return (
-    <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+    <div className="flex w-full flex-col items-center gap-4 pt-2">
+      <SiteWaitlist source={path} className="mx-auto" fallback={<OpenSignup comparison={comparison} />} />
+      {secondary}
+    </div>
+  );
+}
+
+function OpenSignup({ comparison }: { comparison?: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-3">
       <Link
         href={appHref('/register')}
         className="inline-flex h-12 items-center gap-2 rounded-md bg-primary px-6 text-sm font-semibold text-primary-foreground outline-none transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         {comparison ? 'Try Clip Network free' : 'Start free'} <ArrowRight aria-hidden className="h-4 w-4" />
-      </Link>
-      <Link
-        href={comparison ? '#comparison' : hrefFor('/product')}
-        className="inline-flex h-12 items-center rounded-md border border-border px-6 text-sm font-semibold outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {comparison ? 'See the comparison' : 'See how it works'}
       </Link>
     </div>
   );
@@ -211,7 +224,7 @@ export function LandingView({ page }: { page: LandingPage }) {
       <JsonLd data={faqPageJsonLd(page.faqs)} />
       <PublicNavbar />
       <main>
-        <PageHero code="00:01" label={page.label} title={page.h1} extra={<HeroActions comparison={page.comparison} />}>
+        <PageHero code="00:01" label={page.label} title={page.h1} extra={<HeroActions comparison={page.comparison} path={page.path} />}>
           {page.answer}
         </PageHero>
         <Breadcrumbs trail={trail} />
@@ -252,7 +265,8 @@ export function LandingView({ page }: { page: LandingPage }) {
           <Related paths={page.related} />
         </div>
       </main>
-      <ClosingBand title={<>Make your first clip <span className="italic">today.</span></>} secondary={{ href: hrefFor('/pricing'), label: 'See plans' }}>
+      <ClosingBand title={<>Make your first clip <span className="italic">today.</span></>} secondary={{ href: hrefFor('/pricing'), label: 'See plans' }}
+        waitlistSource={`${page.path}#end`}>
         Free plan, no card. Every clip waits for your approval until you say otherwise.
       </ClosingBand>
       <PublicFooter />

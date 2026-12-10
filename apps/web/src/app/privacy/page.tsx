@@ -21,6 +21,10 @@ export default function PrivacyPage() {
       <h2>What we collect</h2>
       <ul>
         <li>Account details: name, email address and a securely hashed password.</li>
+        <li>
+          Waitlist details: your email address, the name and role you give, the page you joined from, your country (worked out from your
+          connection, two letters only) and whether you joined with a friend&rsquo;s invite link.
+        </li>
         <li>Workspace data: tagged channels, campaign rules, routing rules, clips and their review history.</li>
         <li>
           Connected accounts: the sign-in connection (access token) for each social account you connect, encrypted at rest and never shown in the

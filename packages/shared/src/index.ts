@@ -768,6 +768,13 @@ export const WaitlistJoinSchema = z.object({
   role: z.enum(WAITLIST_ROLES).optional(),
   source: z.string().trim().max(80).optional(),
   website: z.string().max(200).optional(),
+  /** The invite code from a friend's link (clipnetwork.io/?ref=CODE). An unknown code is ignored. */
+  ref: z.string().trim().regex(/^[A-Za-z0-9]{6,16}$/).optional(),
+}).strict();
+
+/** The secret from the place-in-line link in the waitlist email. */
+export const WaitlistAccessSchema = z.object({
+  token: z.string().regex(/^[a-f0-9]{48}$/),
 }).strict();
 
 export const AdminWaitlistUpdateSchema = z.object({

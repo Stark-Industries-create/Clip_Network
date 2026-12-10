@@ -109,8 +109,8 @@ const COMPARISON_CHECKED_LABEL = 'December 7, 2026';
 export const LANDING_PAGES: LandingPage[] = [
   {
     path: '/twitch-clip-maker',
-    title: 'Twitch clip maker: turn Twitch streams into TikToks and Shorts',
-    description: 'Clip Network is a Twitch clip maker that cuts stream recordings into captioned vertical clips with sound effects, checks your brand rules and posts approved clips to TikTok, Shorts and Reels.',
+    title: 'Free Twitch clip maker for TikTok and Shorts',
+    description: `Free Twitch clip generator: AI picks the best moments of each stream and cuts them into captioned vertical clips for TikTok, Shorts and Reels. ${FREE.monthlyClipLimit} clips a month free.`,
     label: 'Twitch',
     h1: 'Twitch clip maker for vertical video',
     answer: `Clip Network turns Twitch stream recordings into captioned vertical clips. Add a Twitch channel, and each new recording is listed; Clip Network suggests the strongest moments (or you pick them), frames them for 9:16 with the facecam above the gameplay, adds word-by-word captions and sound effects, checks your brand rules and posts the clips you approve to ${POSTS_TO}.`,
@@ -273,8 +273,8 @@ export const LANDING_PAGES: LandingPage[] = [
   },
   {
     path: '/clipping-campaigns',
-    title: 'Clipping campaigns: brand-safe clips at scale',
-    description: 'Run a clipping campaign without losing control: required topics, banned words, no clickbait and no logos are checked on every clip before it can post to TikTok, Shorts or Reels.',
+    title: 'Clipping campaigns, checked before every post',
+    description: 'How a clipping campaign works, and how to run one without losing control: required topics, banned words, clickbait and logos are checked on every clip before it can post.',
     label: 'Campaigns',
     h1: 'Clipping campaigns that stay on brand',
     answer: 'A clipping campaign pays for short clips of a creator, show or brand to be posted across TikTok, YouTube Shorts and Instagram Reels. Clip Network keeps a campaign on brand: every clip is scored out of 100 against the campaign’s rules (topics it must mention, words it must avoid, no clickbait captions, no added logos) and a clip that breaks a rule cannot post.',
@@ -349,7 +349,7 @@ export const LANDING_PAGES: LandingPage[] = [
   },
   {
     path: '/ai-clipping-tool',
-    title: 'AI video clipping tool for stream recordings',
+    title: 'AI clipping tool for Twitch, YouTube and Kick',
     description: `An AI clipping tool and AI clipper for Twitch, YouTube and Kick: AI picks the best moments in each stream, captions them and posts them. Free for ${FREE.monthlyClipLimit} clips a month.`,
     label: 'AI clipping',
     h1: 'AI clipping tool for streams',
@@ -399,8 +399,8 @@ export const LANDING_PAGES: LandingPage[] = [
   },
   {
     path: '/free-clipping-tool',
-    title: 'Free clipping tool with AI and no watermark',
-    description: `A free AI clipping tool for streams: ${FREE.monthlyClipLimit} clips a month with captions, sound effects and posting, and no watermark on any plan. No card needed.`,
+    title: 'Free AI clipping tool, no watermark',
+    description: `Free AI clipping tool for Twitch, YouTube and Kick streams: ${FREE.monthlyClipLimit} clips a month with captions, sound effects and posting. No watermark, no card needed.`,
     label: 'Free',
     h1: 'Free clipping tool, no watermark',
     answer: `Clip Network has a free plan: ${FREE.monthlyClipLimit} AI-picked clips a month from Twitch, YouTube and Kick streams, with word-by-word captions, sound effects, brand checks and posting to ${POSTS_TO}. No plan adds a watermark or logo to your clips, the free one included, and no card is needed to start.`,
@@ -445,7 +445,7 @@ export const LANDING_PAGES: LandingPage[] = [
   },
   {
     path: '/auto-clipper',
-    title: 'Auto clipper: automatically clip every stream',
+    title: 'Auto clipper: clip every Twitch and Kick stream',
     description: 'An auto clipper for Twitch, YouTube and Kick: turn on auto-clip and every new stream recording is clipped, captioned, checked and queued, or posted, without uploading anything.',
     label: 'Auto clip',
     h1: 'Auto clipper for every stream',

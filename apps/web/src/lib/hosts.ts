@@ -26,7 +26,7 @@ export const LANDING_PATHS = [
 
 /** Pages that belong to the public site, plus everything under /guides/. Every other page belongs to the app. */
 export const SITE_PAGES: ReadonlySet<string> = new Set([
-  '/', '/product', '/features', '/pricing', '/docs', '/terms', '/privacy', '/refunds', '/guides', ...LANDING_PATHS,
+  '/', '/product', '/features', '/pricing', '/docs', '/terms', '/privacy', '/refunds', '/guides', '/waitlist', ...LANDING_PATHS,
 ]);
 
 export function isSitePath(pathname: string): boolean {
