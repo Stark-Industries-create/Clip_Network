@@ -25,6 +25,7 @@ const SPECIAL: Record<string, string> = {
   CLIPPED: 'Clips ready',
   SKIPPED: 'Not clipped',
   WAITING_FOR_STREAM: 'Waiting for the stream',
+  CLIPPING_LIVE: 'Clipping live',
   FINDING_MOMENTS: 'Finding moments',
   CAPTIONS: "The video's own captions",
   WHISPER: 'Our own transcription',

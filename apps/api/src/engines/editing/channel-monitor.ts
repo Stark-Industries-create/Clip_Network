@@ -2,6 +2,8 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import { tryFetchYouTubeChannelVideos, type ParsedFeedVideo } from '../../integrations/scheduler.js';
 import { refreshCreatorProfile } from './channel-profile.js';
 import { formatTabCursors, parseTabCursors } from './youtube-source.js';
+import { effectivePlan } from '../../billing-period.js';
+import { liveClippingAllowed } from './live-automation.js';
 
 /**
  * Watched-channel videos shorter than this are not clipped automatically: they are Shorts or other short-form
@@ -83,8 +85,11 @@ export async function scanWorkspaceChannels(params: {
   ) => Promise<void>;
 }): Promise<ChannelScanResult | null> {
   const { prisma, workspaceId, userId, creatorId } = params;
-  const workspace = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { id: true } });
+  const workspace = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { id: true, planTier: true, subscriptionStatus: true } });
   if (!workspace) return null;
+  // Whether a broadcast first seen live now is clipped while live: the server's LIVE_CLIPPING switch and the plan.
+  // Fixed per broadcast when it is first seen live, so a plan change midway never half-clips one.
+  const { plan } = await effectivePlan(prisma, workspace);
 
   const creators = await prisma.creatorAccount.findMany({
     where: {
@@ -165,10 +170,21 @@ export async function scanWorkspaceChannels(params: {
         }
         if (streamStatus && ['LIVE', 'FINALIZING', 'DETECTED'].includes(previous.detectionStatus) &&
           previous.detectionStatus !== detectionStatus) {
+          const wasLive = previous.detectionStatus === 'LIVE' || previous.detectionStatus === 'FINALIZING';
+          const goesLive = detectionStatus === 'LIVE' && previous.detectionStatus === 'DETECTED';
           await prisma.channelVideo.updateMany({
-            where: { id: previous.id, clipJobId: null, detectionStatus: previous.detectionStatus },
-            // A broadcast that ended is a finished stream now.
-            data: { detectionStatus, nextAutomationAttemptAt: null, ...(detectionStatus === 'DETECTED' ? { kind: 'STREAM' } : {}) },
+            // Clips made while live never link the broadcast (clipJobId stays empty until the final pass), so a live
+            // broadcast always moves on; a finished one already linked to its clips is left alone.
+            where: { id: previous.id, detectionStatus: previous.detectionStatus, ...(wasLive ? {} : { clipJobId: null }) },
+            // A broadcast that ended is a finished stream now: the analysis of its replay starts at once, and a plan
+            // hold from live clipping is lifted (that analysis checks the plan again).
+            data: {
+              detectionStatus, nextAutomationAttemptAt: null,
+              ...(detectionStatus === 'DETECTED' ? { kind: 'STREAM' } : {}),
+              ...(wasLive && detectionStatus === 'DETECTED' ? { clipJobId: null, planHold: null } : {}),
+              ...(goesLive && liveClippingAllowed(creator.platform, plan) && creator.autoMonitorEnabled
+                ? { liveClipping: true, liveStartedAt: new Date() } : {}),
+            },
           });
         }
         continue;
@@ -191,6 +207,9 @@ export async function scanWorkspaceChannels(params: {
           ) ? 'SKIPPED' : detectionStatus,
           kind,
           ...(shortForm ? { automationError: shortFormMessage(video.durationSec) } : {}),
+          // First seen live: clip it while it is live when the server and the plan allow it.
+          ...(detectionStatus === 'LIVE' && creator.autoMonitorEnabled && liveClippingAllowed(creator.platform, plan)
+            ? { liveClipping: true, liveStartedAt: new Date() } : {}),
         },
       }).catch((error: unknown) => {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return null;

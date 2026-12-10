@@ -1,3 +1,5 @@
+import { invalidLiveClippingSettings } from './engines/editing/live-windows.js';
+
 type Service = 'api' | 'worker';
 
 /** Reject invalid production settings before opening sockets or claiming jobs. */
@@ -81,6 +83,15 @@ export function assertProductionConfig(service: Service, env = process.env) {
     for (const removed of ['SOURCE_AUTOMATION_PUBLISH_WORKSPACE_ID', 'YOUTUBE_AUTO_CLIP_WORKSPACE_ID']) {
       if (value(removed)) invalid.push(`${removed} (replaced by workspace settings; remove it)`);
     }
+  }
+
+  // Live clipping (docs/LIVE_CLIPPING_PLAN.md): off or youtube, and window settings inside their ranges.
+  invalid.push(...invalidLiveClippingSettings(env));
+  // Live segments are fetched by Node through the same proxy as yt-dlp; only an http(s) proxy can carry them, and from
+  // the server's own address YouTube refuses the stream (signed URLs are tied to the address that asked).
+  const firstProxy = (value('YTDLP_PROXY').split(/[\s,]+/)[0] ?? '').toLowerCase();
+  if (value('LIVE_CLIPPING').toLowerCase() === 'youtube' && !/^https?:\/\//.test(firstProxy)) {
+    invalid.push('LIVE_CLIPPING (needs YTDLP_PROXY to start with an http(s) proxy, such as http://warp:1080)');
   }
 
   if (invalid.length) throw new Error(`Invalid production ${service} settings: ${[...new Set(invalid)].join(', ')}`);

@@ -11,9 +11,12 @@ import { autoPublishAllowed, dueScheduledPosts, publishClipPost } from '../engin
 import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS, renderStoredClip } from '../engines/editing/render-clip.js';
 import { analyzeSource, readyClips, readyPosts, readySources, type RecordingAnalyzer } from '../engines/editing/source-automation.js';
 import { readyVersions, renderClipVersion } from '../engines/editing/clip-versions.js';
+import { analyzeLiveWindow, liveReadyWhere, readyLiveSources } from '../engines/editing/live-automation.js';
+import { liveClippingConfig } from '../engines/editing/live-windows.js';
 import { recordDuration } from './stage-stats.js';
 
-export type TaskKind = 'PUBLISH' | 'RENDER' | 'ANALYZE' | 'METRICS';
+/** LIVE_ANALYZE: one window of a broadcast that is still live (live-automation.ts); it counts as an analysis. */
+export type TaskKind = 'PUBLISH' | 'RENDER' | 'ANALYZE' | 'LIVE_ANALYZE' | 'METRICS';
 
 /**
  * Which work a worker process takes (`WORKER_QUEUES`, comma separated; empty means all of them).
@@ -24,7 +27,7 @@ export type TaskKind = 'PUBLISH' | 'RENDER' | 'ANALYZE' | 'METRICS';
  */
 export const WORKER_QUEUES = ['publish', 'render', 'analysis', 'metrics', 'upkeep'] as const;
 export type WorkerQueue = (typeof WORKER_QUEUES)[number];
-const QUEUE_OF: Record<TaskKind, WorkerQueue> = { PUBLISH: 'publish', RENDER: 'render', ANALYZE: 'analysis', METRICS: 'metrics' };
+const QUEUE_OF: Record<TaskKind, WorkerQueue> = { PUBLISH: 'publish', RENDER: 'render', ANALYZE: 'analysis', LIVE_ANALYZE: 'analysis', METRICS: 'metrics' };
 
 export function parseWorkerQueues(raw: string | undefined): ReadonlySet<WorkerQueue> {
   const names = (raw ?? '').split(',').map((name) => name.trim().toLowerCase()).filter(Boolean);
@@ -89,6 +92,8 @@ function readyWorkFilters(queues: ReadonlySet<WorkerQueue>, now: Date): Prisma.W
   if (queues.has('analysis')) {
     filters.push({ channelVideos: { some: { clipJobId: null, detectionStatus: 'DETECTED', creator: { autoMonitorEnabled: true },
       OR: [{ nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: now } }] } } });
+    // Broadcasts clipped while live with a window due (LIVE_CLIPPING=youtube only).
+    if (liveClippingConfig().enabled) filters.push({ channelVideos: { some: liveReadyWhere(now) } });
   }
   if (queues.has('render')) {
     filters.push({ clips: { some: { automationSourceKey: { not: null }, creator: { autoMonitorEnabled: true },
@@ -140,14 +145,17 @@ async function runningJobIdsFor(prisma: PrismaClient, workspaceIds: readonly str
   const fresh = new Date(now.getTime() - RENDER_LEASE_MS);
   const workspaceId = { in: [...workspaceIds] };
   const select = { id: true, workspaceId: true } as const;
-  const [analyses, renders, versionRenders] = await Promise.all([
+  const [analyses, renders, versionRenders, liveWindows] = await Promise.all([
     prisma.channelVideo.findMany({ where: { workspaceId, analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } }, select }),
     prisma.clipJob.findMany({ where: { workspaceId, executionStatus: 'RUNNING', renderLeaseAt: { gt: fresh } }, select }),
     prisma.clipVersion.findMany({ where: { workspaceId, renderStatus: 'RUNNING', updatedAt: { gt: fresh } }, select }),
+    // A live window under lease: keyed by its broadcast, the subject the task reserved, so it is counted once.
+    prisma.liveWindow.findMany({ where: { workspaceId, status: 'RUNNING', leaseUntil: { gt: now } }, select: { sourceId: true, workspaceId: true } }),
   ]);
   const byWorkspace = new Map<string, Map<string, TaskKind>>(workspaceIds.map((id) => [id, new Map<string, TaskKind>()]));
   for (const row of analyses) byWorkspace.get(row.workspaceId)?.set(row.id, 'ANALYZE');
   for (const row of [...renders, ...versionRenders]) byWorkspace.get(row.workspaceId)?.set(row.id, 'RENDER');
+  for (const row of liveWindows) byWorkspace.get(row.workspaceId)?.set(row.sourceId, 'LIVE_ANALYZE');
   return byWorkspace;
 }
 
@@ -193,8 +201,17 @@ function countRunning(dbJobs: ReadonlyMap<string, TaskKind>, workspaceId: string
   const running = new Map(dbJobs);
   for (const [id, kind] of inFlight.get(workspaceId) ?? []) running.set(id, kind);
   const counts: RunningCounts = { total: running.size, ANALYZE: 0, RENDER: 0 };
-  for (const kind of running.values()) if (kind === 'ANALYZE' || kind === 'RENDER') counts[kind]++;
+  for (const kind of running.values()) {
+    const capped = cappedKind(kind);
+    if (capped) counts[capped]++;
+  }
   return counts;
+}
+
+/** The per-kind cap a task falls under: a live window is an analysis (one at a time per workspace). */
+function cappedKind(kind: TaskKind): CappedWorkKind | null {
+  if (kind === 'ANALYZE' || kind === 'LIVE_ANALYZE') return 'ANALYZE';
+  return kind === 'RENDER' ? 'RENDER' : null;
 }
 
 /**
@@ -204,7 +221,8 @@ function countRunning(dbJobs: ReadonlyMap<string, TaskKind>, workspaceId: string
 export function hasRoomFor(kind: TaskKind, running: RunningCounts, plan: { workerConcurrency: number }) {
   if (running.total >= plan.workerConcurrency) return false;
   const caps = planKindCaps(plan);
-  return kind === 'ANALYZE' || kind === 'RENDER' ? running[kind as CappedWorkKind] < caps[kind as CappedWorkKind] : true;
+  const capped = cappedKind(kind);
+  return capped ? running[capped] < caps[capped] : true;
 }
 
 /**
@@ -285,6 +303,11 @@ export async function nextTask({ prisma, storage, analyzer, queues = new Set(WOR
         if (version) return { kind: 'RENDER', subjectId: version.id, run: () => renderClipVersion(prisma, version.id, storage) };
       }
       if (takes('ANALYZE') && hasRoomFor('ANALYZE', running, plan)) {
+        // A live window first: its clips are time-sensitive, and a finished recording can wait a few minutes.
+        if (liveClippingConfig().enabled) {
+          const live = (await readyLiveSources(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
+          if (live) return { kind: 'LIVE_ANALYZE', subjectId: live.id, run: () => analyzeLiveWindow(prisma, live.id, storage, analyzer) };
+        }
         const source = (await readySources(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
         if (source) return { kind: 'ANALYZE', subjectId: source.id, run: () => analyzeSource(prisma, source.id, storage, analyzer) };
       }

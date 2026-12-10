@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { isCreatorPlatformUrl } from '../../integrations/source-connector.js';
+import { youTubeFetch } from './yt-dlp-access.js';
 
 export type ChannelProfile = { avatarUrl: string | null; displayName: string | null };
 
@@ -40,7 +41,8 @@ async function readPage(url: string, platform: string) {
   for (let hop = 0; hop < 5; hop++) {
     const target = new URL(next);
     if (target.protocol !== 'https:' || !PROFILE_HOSTS[platform]!.test(target.hostname)) return null;
-    const response = await fetch(target, { headers: BROWSER_HEADERS, redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+    // YouTube's channel page goes through the same proxy as every other YouTube request (yt-dlp-access.ts).
+    const response = await (platform === 'YOUTUBE' ? youTubeFetch : fetch)(target, { headers: BROWSER_HEADERS, redirect: 'manual', signal: AbortSignal.timeout(10_000) });
     const location = response.headers.get('location');
     if (response.status >= 300 && response.status < 400 && location) {
       await response.body?.cancel();

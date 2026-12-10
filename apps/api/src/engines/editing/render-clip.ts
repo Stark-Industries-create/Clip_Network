@@ -62,6 +62,7 @@ import { downloadHlsSection, downloadMp4Section, hlsCutArgs, isHlsMediaUrl, isYo
 import { recordStages } from '../../services/stage-stats.js';
 import { retitleFromSpeech } from './clip-titles.js';
 import { youTubeAccessArgs, youTubeProxied } from './yt-dlp-access.js';
+import { fetchLiveSection, NotLiveError } from './live-fetch.js';
 
 export const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
 /**
@@ -151,6 +152,10 @@ export async function refreshSourceStatus(tx: Prisma.TransactionClient, clip: Cl
   // clip job while its earlier clips still render. Keep it so: PROCESSING or CLIPPED here would drop it from the
   // analysis queue (and break the lease of an analysis already running), so the rest would never be clipped.
   const source = await tx.channelVideo.findUnique({ where: { id: clip.sourceVideoId }, select: { detectionStatus: true, clipJobId: true } });
+  // A broadcast still live (or just ended and not yet a replay) keeps its state: the channel monitor moves it on when
+  // the stream ends, and the final pass on the replay needs it to stay out of PROCESSING and CLIPPED until then. Only
+  // firstClipReadyAt is written for a live clip (by the render itself).
+  if (source?.detectionStatus === 'LIVE' || source?.detectionStatus === 'FINALIZING') return;
   const queued = source?.detectionStatus === 'DETECTED' && !source.clipJobId;
   // Serialize sibling completions before reading their combined state.
   await tx.channelVideo.update({ where: { id: clip.sourceVideoId }, data: { detectionStatus: queued ? 'DETECTED' : 'PROCESSING' } });
@@ -350,13 +355,25 @@ async function downloadSectionSegments(url: string, fromSec: number, toSec: numb
   return true;
 }
 
-async function downloadSection(url: string, fromSec: number, toSec: number, directory: string) {
+async function downloadSection(url: string, fromSec: number, toSec: number, directory: string, live = false): Promise<number> {
   const youtube = /(^|\.)youtube\.com$|^youtu\.be$/.test(new URL(url).hostname);
+  if (live && youtube) {
+    // A clip made while the broadcast is live: its section comes from the live HLS playlist by segment number
+    // (live-fetch.ts), through the proxy. Once the broadcast has ended the replay is fetched as usual below.
+    try {
+      const { startSec } = await fetchLiveSection(url, fromSec, toSec, directory);
+      if ((await stat(join(directory, 'source.mp4'))).size > MAX_SOURCE_BYTES) throw new Error('Recording section is too large');
+      return startSec;
+    } catch (error) {
+      if (!(error instanceof NotLiveError)) throw error;
+      await rm(join(directory, 'source.mp4'), { force: true });
+    }
+  }
   try {
     // Through a proxy, YouTube's media URLs only work from the proxy's address: yt-dlp downloads the section instead.
     if (!(youtube && youTubeProxied()) && await (youtube ? downloadSectionRanges : downloadSectionSegments)(url, fromSec, toSec, directory)) {
       if ((await stat(join(directory, 'source.mp4'))).size > MAX_SOURCE_BYTES) throw new Error('Recording section is too large');
-      return;
+      return fromSec;
     }
   } catch (error) {
     if (error instanceof Error && error.message === 'Recording section is too large') throw error;
@@ -382,6 +399,7 @@ async function downloadSection(url: string, fromSec: number, toSec: number, dire
     '-c:v', 'copy', '-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', 'source.mp4'],
   { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
   if ((await stat(join(directory, 'source.mp4'))).size > MAX_SOURCE_BYTES) throw new Error('Recording section is too large');
+  return fromSec;
 }
 
 /**
@@ -468,7 +486,7 @@ export function pickCachedSection(keys: readonly string[], fromSec: number, toSe
  * version or retry already fetched it, otherwise downloaded and then cached. Returns where the file starts
  * in the recording and whether the cache was used. A cache failure never fails the render.
  */
-async function fetchSection(storage: S3StorageConfig, url: string, fromSec: number, toSec: number, directory: string) {
+async function fetchSection(storage: S3StorageConfig, url: string, fromSec: number, toSec: number, directory: string, live = false) {
   try {
     const cached = pickCachedSection(await listObjectKeys(storage, sectionCacheFolder(url)), fromSec, toSec);
     if (cached) {
@@ -478,13 +496,14 @@ async function fetchSection(storage: S3StorageConfig, url: string, fromSec: numb
   } catch (error) {
     warnOnce('Section cache read', error);
   }
-  await downloadSection(url, fromSec, toSec, directory);
+  // A live section starts on a segment boundary, at most one segment before fromSec.
+  const startSec = await downloadSection(url, fromSec, toSec, directory, live);
   try {
-    await putFile(storage, sectionCacheKey(url, fromSec, toSec), join(directory, 'source.mp4'), 'video/mp4');
+    await putFile(storage, sectionCacheKey(url, startSec, toSec), join(directory, 'source.mp4'), 'video/mp4');
   } catch (error) {
     warnOnce('Section cache write', error);
   }
-  return { startSec: fromSec, cached: false };
+  return { startSec, cached: false };
 }
 
 /**
@@ -788,7 +807,8 @@ export async function produceClipMedia(
     sectionCache = 'HIT';
   } else if (clip.sourceSectionUrl) {
     stage.message = 'Could not download this section of the recording. Check that it is still available.';
-    const section = await fetchSection(storage, clip.sourceSectionUrl, clip.sourceOffsetSec, clip.endSec + 1, directory);
+    const section = await fetchSection(storage, clip.sourceSectionUrl, clip.sourceOffsetSec, clip.endSec + 1, directory,
+      clip.liveWindowIndex !== null && clip.liveWindowIndex !== undefined);
     offset = section.startSec;
     sectionCache = section.cached ? 'HIT' : 'MISS';
     stage.message = 'Could not render the supplied MP4. Check its format and selected timestamps.';

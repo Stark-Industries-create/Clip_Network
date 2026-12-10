@@ -25,6 +25,8 @@ interface ReplayStatus {
     id: string; title: string; thumbnailUrl: string | null; videoUrl: string; durationSec: number;
     detectionStatus: string; analysisProgress: number | null; automationError: string | null; planHold: string | null;
     detectedAt: string; firstClipReadyAt: string | null; segment: { startSec: number; endSec: number } | null;
+    /** Clipped while the broadcast is live, and how far into the stream that has looked (seconds). */
+    liveClipping?: boolean; liveCoveredSec?: number;
   };
   creator: { id: string; displayName: string; platform: string; channelUrl: string; watchNewRecordings: boolean };
   clips: {
@@ -46,6 +48,16 @@ function limitHold(planHold: string | null) {
   return Boolean(planHold && !planHold.startsWith('MORE_'));
 }
 
+/** Stream time as 1:40:00 (or 25:00 under an hour). */
+function streamTime(seconds: number) {
+  const total = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}
+
 /** Where the recording is, in one line, while there is no clip to show yet. */
 function stage(status: ReplayStatus): { label: string; progress: number; stuck: boolean } {
   const { video, clips } = status;
@@ -57,6 +69,15 @@ function stage(status: ReplayStatus): { label: string; progress: number; stuck: 
     return { label: friendlyError(video.automationError, 'This recording is on hold.'), progress: 0, stuck: true };
   }
   // A broadcast still going out has no replay to clip yet: say so, instead of looking queued and stuck.
+  // Clipped while live: clips arrive every 20 minutes or so of stream, and the rest once the stream ends.
+  if (video.detectionStatus === 'LIVE' && video.liveClipping) {
+    const covered = video.liveCoveredSec ?? 0;
+    if (!covered) return { label: 'Clipping live. The first clips arrive about 25 minutes into the stream', progress: 0.02, stuck: false };
+    return {
+      label: `Clipping live: covered up to ${streamTime(covered)}, ${clips.length} ${clips.length === 1 ? 'clip' : 'clips'}`,
+      progress: 0.5, stuck: false,
+    };
+  }
   if (video.detectionStatus === 'LIVE') {
     return { label: 'Live now. Clipping starts on its own once the broadcast ends', progress: 0.02, stuck: false };
   }

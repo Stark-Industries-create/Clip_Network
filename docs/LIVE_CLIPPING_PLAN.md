@@ -1,6 +1,30 @@
 # Live clipping plan: clips while a YouTube broadcast is still live
 
-Status: proposed, 2026-12-10. Nothing built yet.
+Status: built behind `LIVE_CLIPPING=off|youtube` (default off), 2026-12-10. Rollout steps 1 to 7 are in the code; step 7's
+"internal workspaces first" is left to whoever turns the switch on. Not done yet: timestamp mapping (`vodOffsetSec`,
+see "Timestamp mapping" below), the optional summary alert when a stream ends, and the live wording on the
+Livestreams page (the recording page and the pipeline status have it).
+
+## What was built
+
+| Piece | Where |
+|---|---|
+| `LiveWindow` table, live fields on `ChannelVideo`, `ClipJob.liveWindowIndex` | both Prisma schemas, migration `20270104000000_live_clipping` |
+| Window grid, ownership, charging, settings (pure) | `apps/api/src/engines/editing/live-windows.ts` |
+| Live playlist, DVR depth, paced segment download, live render sections | `apps/api/src/engines/editing/live-fetch.ts` |
+| Live mode of the analyzer (`request.live`) | `recording-analysis.ts` |
+| `analyzeLiveWindow`, window claim, plan holds | `apps/api/src/engines/editing/live-automation.ts` |
+| Task kind `LIVE_ANALYZE`, live work filter and job counting | `services/worker-pool.ts` |
+| A clip finishing on a live broadcast leaves it live | `render-clip.ts` `refreshSourceStatus` |
+| Final pass charges only `durationSec - liveChargedSec`, never refused once live hours were paid | `source-automation.ts` `analyzeSource` |
+| Monitor sets `liveClipping` when it first sees a stream live; the end-of-stream move no longer needs an empty `clipJobId` for a live row | `channel-monitor.ts` |
+| Stage `CLIPPING_LIVE`, recording page wording, live alert wording | `pipeline.ts`, `PipelineStatus.tsx`, `humanize.ts`, `app/replays/[id]/page.tsx`, `notifications.ts` |
+| Plan feature `liveClipping` (Starter, Pro, Enterprise) | `packages/shared` `SAAS_PLANS` |
+
+Every request to YouTube, live or not, goes through the proxy: yt-dlp with `youTubeAccessArgs()`, and every playlist
+and segment through `youTubeFetch`. Alongside this, the channel photo lookup for YouTube now goes through
+`youTubeFetch`, and shared scan helpers no longer receive YouTube media URLs while a proxy is set (they would have
+fetched them straight from the server).
 
 ## Goal
 
@@ -139,6 +163,11 @@ New `ClipJob` field: `liveWindowIndex`. Migrate both the SQLite and the Postgres
 7. **Timestamp mapping.** Cross-correlate about 20 s of audio around one live clip between the live window
    and the replay to find `vodOffsetSec`; shift earlier clips by it before dedupe. On a weak match assume 0
    and log it. Rendered live clips are never re-cut.
+   **TODO (not built):** the column exists and stays 0; the final pass compares live clips with replay moments
+   as if both used the same timeline. The spike found the live sequence time and the stream's start time agree
+   within a few seconds, which `withoutMadeOverlaps` tolerates for moments that overlap; a moment that only
+   touches a live clip across a larger shift could be clipped twice. Measure on a real replay (see "Not yet
+   checked" above) before building the cross-correlation.
 8. **Plan limits.** Stop planning windows at `maxRecordingHours` or when hours run out; set `planHold` and
    keep the status LIVE.
 

@@ -187,17 +187,23 @@ export async function collectEvents(
     // Recordings whose first clip just finished: one alert for the whole recording, not one per clip.
     prisma.channelVideo.findMany({
       where: { firstClipReadyAt: { gte: since } },
-      select: { id: true, workspaceId: true, title: true, _count: { select: { clips: true } } }, take: 500,
+      select: { id: true, workspaceId: true, title: true, detectionStatus: true, liveClipping: true, _count: { select: { clips: true } } }, take: 500,
     }),
   ]);
 
   const events: NotificationEvent[] = await securityEvents(prisma, since);
   for (const video of recordings) {
     const count = video._count.clips;
+    // Clipped while still live: the same single alert, saying more clips follow while the stream runs.
+    const live = video.liveClipping && (video.detectionStatus === 'LIVE' || video.detectionStatus === 'FINALIZING');
     events.push({
       workspaceId: video.workspaceId, kind: 'CLIP_NEEDS_REVIEW', dedupeKey: `recording-ready:${video.id}`,
-      title: count === 1 ? 'A clip from your recording is ready' : `${count} clips from your recording are ready`,
-      body: short(`${video.title}. The strongest one is first; the rest follow as they finish.`), link: `/replays/${video.id}`,
+      title: live
+        ? 'Your first clip from the live stream is ready'
+        : count === 1 ? 'A clip from your recording is ready' : `${count} clips from your recording are ready`,
+      body: short(live
+        ? `${video.title}. More clips follow while you stream, and the rest once the stream ends.`
+        : `${video.title}. The strongest one is first; the rest follow as they finish.`), link: `/replays/${video.id}`,
     });
   }
   // A recording's first versions are covered by its recording alert (now or earlier); edited versions still get their own.

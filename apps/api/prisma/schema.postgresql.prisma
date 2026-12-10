@@ -359,6 +359,7 @@ model ClipJob {
   contentType          String        @default("CONVERSATION") // CONVERSATION, GAMEPLAY, COMMENTARY
   framingMode          String        @default("AUTO") // AUTO, WIDE
   sourceSectionUrl     String? // platform URL; render downloads only [sourceOffsetSec, endSec] of it
+  liveWindowIndex      Int? // made from this live window while the broadcast was still live (LiveWindow.index); null otherwise
   speakerTurnsJson     String        @default("[]") // clip-relative [{ start, end, speaker }]
   renderAttempts       Int           @default(0)
   renderLeaseAt        DateTime? // render lease, renewed while rendering; its own column so other edits to the clip never void it
@@ -483,11 +484,18 @@ model ChannelVideo {
   nextAutomationAttemptAt DateTime?
   publishedAt             DateTime  @default(now())
   detectedAt              DateTime  @default(now())
+  // Live clipping (docs/LIVE_CLIPPING_PLAN.md): clips made while the broadcast is still live, in rolling windows.
+  liveClipping            Boolean   @default(false) // fixed when the monitor first sees the broadcast live (LIVE_CLIPPING and the plan allow it)
+  liveStartedAt           DateTime? // when the monitor first saw the broadcast live
+  liveCoveredSec          Float     @default(0) // stream seconds from the start that live windows have covered (done or lost)
+  liveChargedSec          Float     @default(0) // analysis seconds charged for live windows; the final pass charges only the rest
+  vodOffsetSec            Float     @default(0) // replay time minus live time; 0 until measured
 
-  workspace  Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  creator    CreatorAccount @relation(fields: [creatorId], references: [id], onDelete: Cascade)
-  transcript Transcript?
-  highlights Highlight[]
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creator     CreatorAccount @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  transcript  Transcript?
+  highlights  Highlight[]
+  liveWindows LiveWindow[]
 
   @@unique([creatorId, externalVideoId])
   @@index([workspaceId])
@@ -643,6 +651,31 @@ model RecordingAnalysis {
   updatedAt       DateTime  @updatedAt
 
   @@unique([platform, externalVideoId, spokenLanguage])
+}
+
+/// One window of a broadcast analysed while it is still live (docs/LIVE_CLIPPING_PLAN.md). The row is the window's
+/// lease, so retries across worker replicas never analyse, charge or clip the same window twice.
+model LiveWindow {
+  id          String       @id @default(uuid())
+  workspaceId String
+  sourceId    String // ChannelVideo.id
+  source      ChannelVideo @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  index       Int
+  startSec    Float // seconds since the stream started
+  endSec      Float
+  status      String       @default("PENDING") // PENDING, RUNNING, DONE, FAILED, LOST (fell out of the stream's DVR)
+  leaseUntil  DateTime?
+  manifestKey String?
+  chargedSec  Float        @default(0)
+  clipsMade   Int          @default(0)
+  attempts    Int          @default(0)
+  error       String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@unique([sourceId, index])
+  @@index([status, leaseUntil])
+  @@index([workspaceId, status])
 }
 
 // ---- Campaign Intelligence Engine -------------------------------------------------------------

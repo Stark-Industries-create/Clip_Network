@@ -9,7 +9,7 @@ import { apiRequest } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
 import { friendlyError } from '@/lib/humanize';
 
-type Stage = 'WAITING_FOR_STREAM' | 'QUEUED' | 'FINDING_MOMENTS' | 'RETRYING' | 'RENDERING' | 'HELD_BY_PLAN' | 'PAUSED';
+type Stage = 'WAITING_FOR_STREAM' | 'CLIPPING_LIVE' | 'QUEUED' | 'FINDING_MOMENTS' | 'RETRYING' | 'RENDERING' | 'HELD_BY_PLAN' | 'PAUSED';
 export type PipelineItem = {
   videoId: string; title: string; thumbnailUrl: string | null;
   creator: { id: string; displayName: string; avatarUrl: string | null };
@@ -19,6 +19,8 @@ export type PipelineItem = {
   clipsReady?: number;
   /** Why the plan holds it: RECORDING_LENGTH (longer than the plan allows), ANALYSIS_HOURS or CLIP_QUOTA. */
   hold?: string | null;
+  /** CLIPPING_LIVE: how far into the stream live clipping has looked, in seconds. */
+  liveCoveredSec?: number | null;
 };
 type PipelineStatus = {
   items: PipelineItem[]; working: number; held: number; workerOnline: boolean; workerSeenAt: string | null;
@@ -89,10 +91,24 @@ function nextCheck(iso: string | null) {
   return minutes <= 0 ? ' Checking again now.' : ` Next check in ${minutes === 1 ? '1 min' : `${minutes} min`}.`;
 }
 
+/** Stream time as 1:40:00 (or 25:00 under an hour). */
+function streamTime(seconds: number) {
+  const total = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h ? `${h}:${pad(m)}:${pad(total % 60)}` : `${m}:${pad(total % 60)}`;
+}
+
 /** Plain-language description of where a recording is. */
 export function describeStage(item: PipelineItem, workerOnline: boolean) {
   switch (item.stage) {
     case 'WAITING_FOR_STREAM': return 'Live now. Clipping starts when the stream ends.';
+    case 'CLIPPING_LIVE': {
+      const covered = item.liveCoveredSec ?? 0;
+      if (!covered) return 'Clipping live. First clips arrive about 25 minutes in.';
+      return `Clipping live: covered up to ${streamTime(covered)}, ${item.clipsTotal} ${item.clipsTotal === 1 ? 'clip' : 'clips'}`;
+    }
     case 'QUEUED': return workerOnline ? 'Starting shortly.' : 'Clipping is briefly paused. It resumes on its own.';
     case 'FINDING_MOMENTS': return `Finding the best moments (${minutesSince(item.since)})`;
     case 'RETRYING': return isPlannedWait(item)
@@ -114,7 +130,7 @@ export function describeStage(item: PipelineItem, workerOnline: boolean) {
 const STEPS = ['Found', 'Finding moments', 'Making clips', 'Ready for review'] as const;
 function stepIndex(stage: Stage) {
   if (stage === 'RENDERING') return 2;
-  if (stage === 'FINDING_MOMENTS') return 1;
+  if (stage === 'FINDING_MOMENTS' || stage === 'CLIPPING_LIVE') return 1;
   return 0;
 }
 

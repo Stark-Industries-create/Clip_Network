@@ -220,6 +220,11 @@ export interface SaasPlanDefinition {
   maxSocialAccounts: number;
   apiKeysAllowed: number;
   features: readonly string[];
+  /**
+   * Clips made while a YouTube broadcast is still live (docs/LIVE_CLIPPING_PLAN.md), when the server also has
+   * LIVE_CLIPPING=youtube. Every live window is transcribed (live streams have no captions), so paid plans only.
+   */
+  liveClipping: boolean;
   highlighted?: boolean;
 }
 
@@ -236,6 +241,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     maxCreators: 2,
     maxSocialAccounts: 2,
     apiKeysAllowed: 1,
+    liveClipping: false,
     features: [
       '5 hours of recordings checked a month',
       'Recordings up to 2 hours long',
@@ -254,6 +260,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     maxCreators: 10,
     maxSocialAccounts: 10,
     apiKeysAllowed: 3,
+    liveClipping: true,
     features: [
       '40 hours of recordings checked a month',
       'Recordings up to 6 hours long',
@@ -273,6 +280,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     maxSocialAccounts: 50,
     apiKeysAllowed: 10,
     highlighted: true,
+    liveClipping: true,
     features: [
       '200 hours of recordings checked a month',
       'Recordings up to 12 hours long',
@@ -291,6 +299,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     maxCreators: 500,
     maxSocialAccounts: 500,
     apiKeysAllowed: 50,
+    liveClipping: true,
     features: [
       '2,000 hours of recordings checked a month',
       'Recordings up to 24 hours long',
@@ -305,6 +314,11 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
  * the render starvation guard and least-recently-served turns cap how long any workspace waits.
  */
 export const PLAN_PRIORITY_BOOST: Readonly<Record<PlanTier, number>> = { FREE: 0, STARTER: 0.05, PRO: 0.15, ENTERPRISE: 0.3 };
+
+/** Whether a plan tier may clip broadcasts while they are live (unknown tiers get Free's answer: no). */
+export function planAllowsLiveClipping(tier: string | null | undefined) {
+  return SAAS_PLANS[(tier ?? 'FREE') as PlanTier]?.liveClipping === true;
+}
 
 /** The queue-priority boost of a plan tier (unknown tiers get Free's). */
 export function planPriorityBoost(tier: string | null | undefined) {

@@ -296,6 +296,12 @@ services:
       YTDLP_YOUTUBE_CLIENTS: ${YTDLP_YOUTUBE_CLIENTS:-}
       # 1 transcribes every window that is not near-silent; lower values transcribe the most promising part first.
       ANALYSIS_TRANSCRIBE_SHARE: ${ANALYSIS_TRANSCRIBE_SHARE:-1}
+      # Clips while a YouTube broadcast is still live (docs/LIVE_CLIPPING_PLAN.md): off or youtube, paid plans only.
+      # Every live request goes through YTDLP_PROXY like the rest of YouTube. Empty keeps the window defaults.
+      LIVE_CLIPPING: ${LIVE_CLIPPING:-off}
+      LIVE_WINDOW_SEC: ${LIVE_WINDOW_SEC:-}
+      LIVE_OVERLAP_SEC: ${LIVE_OVERLAP_SEC:-}
+      LIVE_EDGE_LAG_SEC: ${LIVE_EDGE_LAG_SEC:-}
       # Empty means all work. Set publish,analysis,metrics,upkeep here when extra render workers run.
       WORKER_QUEUES: ${WORKER_QUEUES:-}
       # Scale-out and speed knobs (PRODUCTION_DEPLOYMENT_GUIDE.md, "Scaling workers"). Empty keeps the defaults.

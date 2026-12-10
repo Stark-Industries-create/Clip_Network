@@ -67,4 +67,9 @@ describe('Production startup configuration', () => {
     expect(() => assertProductionConfig('worker', { ...configured, SOURCE_CONNECTOR_ADMIN_TOKEN: 'fixture' }))
       .toThrow(/SOURCE_CONNECTOR_WORKSPACE_ID.*SOURCE_CONNECTOR_SUBSCRIPTIONS_URL.*SOURCE_AUTOMATION_ENABLED/);
   });
+  it('turns live clipping on only behind an http(s) proxy', () => {
+    expect(() => assertProductionConfig('worker', { ...configured, LIVE_CLIPPING: 'youtube', YTDLP_PROXY: 'http://warp:1080' })).not.toThrow();
+    expect(() => assertProductionConfig('worker', { ...configured, LIVE_CLIPPING: 'youtube', YTDLP_PROXY: 'off' })).toThrow(/LIVE_CLIPPING/);
+    expect(() => assertProductionConfig('worker', { ...configured, LIVE_CLIPPING: 'youtube', YTDLP_PROXY: 'socks5://proxy.example:1080' })).toThrow(/LIVE_CLIPPING/);
+  });
 });

@@ -23,6 +23,7 @@ import { cascadeEnabled, discoverHighlights, discoveryTierFor, modelPrices, type
 import { getJudgeConfig } from '../discovery/judge.js';
 import type { PrismaClient } from '@prisma/client';
 import { isYouTubeBlocked, noteYouTubeBlocked, YOUTUBE_BLOCKED_REASON, youTubeAccessArgs, youTubeProxied } from './yt-dlp-access.js';
+import { fetchLiveAudioWindow, LiveBlockedError, NotLiveError } from './live-fetch.js';
 
 /** A pause this long in caption audio is treated as the end of a sentence. */
 const CAPTION_SENTENCE_PAUSE_SEC = 0.45;
@@ -144,7 +145,17 @@ export interface AnalysisRequest {
    * It must not throw.
    */
   onDraftMoments?: (moments: DraftMoment[]) => void;
+  /**
+   * The broadcast is still live (live clipping, docs/LIVE_CLIPPING_PLAN.md): `segment` is the window to analyse and
+   * `edgeSec` the live edge in stream seconds, which stands in for the recording's length. The window's audio comes
+   * from the live HLS playlist by segment number (live-fetch.ts), and captions and the heatmap are skipped (a live
+   * stream has neither), so every window is transcribed.
+   */
+  live?: { edgeSec: number; audioPlaylistUrl?: string } | null;
 }
+
+/** Reason shown while a live window waits because the broadcast is no longer served live. */
+export const LIVE_ENDED_REASON = 'The broadcast is no longer live. Its replay is clipped once it is ready.';
 
 /** A moment picked from captions alone, before the full analysis: what is said and where, in recording seconds. */
 export interface DraftMoment { startSec: number; endSec: number; transcript: string }
@@ -571,6 +582,8 @@ export interface AnalyzerOptions {
   scanModelPathEn?: string | undefined;
   asr?: HostedTranscriptionConfig | null | undefined;
   llm?: HighlightLlmConfig | null | undefined;
+  /** Fetches a live window's audio (live-fetch.ts); replaceable in tests. */
+  fetchLiveAudio?: typeof fetchLiveAudioWindow | undefined;
 }
 
 /**
@@ -598,12 +611,15 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     const timer = stepTimer(started);
     const windowMs: number[] = [];
     const args = ytDlpArgs(request.platform);
+    const live = request.live && request.segment ? request.live : null;
     const uploadedSec = request.mediaUrl ? await probeDurationSec(request.mediaUrl) : null;
     // A file ffprobe cannot read never becomes readable: say so instead of waiting for it like a live recording.
     if (request.mediaUrl && (uploadedSec === null || uploadedSec < 12)) throw new UnreadableMediaError(uploadedSec);
     const meta = request.mediaUrl
       // An uploaded file: only its length is known, and it is final (never live).
       ? { stdout: [JSON.stringify(uploadedSec), 'null', 'null', 'null'].join('\n'), stderr: '' }
+      // A live window: the live edge stands in for the length, and there is no heatmap or language yet.
+      : live ? { stdout: [JSON.stringify(Math.floor(live.edgeSec)), JSON.stringify('is_live'), 'null', 'null'].join('\n'), stderr: '' }
       // Warnings kept here: with --ignore-no-formats-error (AUDIO_SOURCE_PRINTS) a bot check is only a warning, and
       // it is the one place that says why a recording has no length.
       : await run(python, [...args.filter(arg => arg !== '--no-warnings'), '--skip-download', '--print', '%(duration)j', '--print', '%(live_status)j',
@@ -619,7 +635,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     const audioSource = parseAudioSource(audioLines);
     const recordingSec = Number(JSON.parse(durationJson || 'null'));
     const status: unknown = JSON.parse(statusJson || 'null');
-    if (['is_live', 'is_upcoming', 'post_live'].includes(String(status))) return { status: 'NOT_READY', reason: 'The broadcast is still live or processing.' };
+    if (!live && ['is_live', 'is_upcoming', 'post_live'].includes(String(status))) return { status: 'NOT_READY', reason: 'The broadcast is still live or processing.' };
     if (!Number.isFinite(recordingSec) || recordingSec < 12) {
       // No length and not live: yt-dlp got no recording. Log what it said (a sign-in or bot check, a removed video),
       // so a server the platform blocks is visible instead of retrying silently.
@@ -695,7 +711,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       // 1. Platform captions (YouTube). Free, and seconds instead of CPU-hours.
       let words: TimedWord[] = [];
       let captionsRateLimited = false;
-      if (request.platform === 'YOUTUBE' && !request.skipCaptions) {
+      if (request.platform === 'YOUTUBE' && !request.skipCaptions && !live) {
         const captionLog = await run(python, captionDownloadArgs(args, captionLanguages(request.spokenLanguage, originalLanguage), request.videoUrl),
           { cwd: directory, timeout: 120_000, maxBuffer: 1024 * 1024, signal })
           .then(result => String(result.stderr), (error: { stderr?: unknown }) => String(error?.stderr ?? ''));
@@ -712,7 +728,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       if (captioned && request.onDraftMoments) {
         try { request.onDraftMoments(draftMoments(words, durationSec, offsetSec, request.score)); } catch { /* only shown */ }
       }
-      if (request.platform === 'YOUTUBE' && !captioned && !request.skipCaptions) {
+      if (request.platform === 'YOUTUBE' && !captioned && !request.skipCaptions && !live) {
         // YouTube adds automatic captions some minutes after a recording appears. Waiting is free;
         // transcribing the whole recording is not. Twitch and Kick never get captions, so they never wait.
         const wait = await getJson<{ since: number }>('caption-wait.json');
@@ -727,8 +743,10 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       // 2. Audio only, decoded once to 16 kHz mono PCM (about 115 MB an hour): every later step cuts exact spans from
       // it without decoding the recording again.
       const audio = 'audio.wav';
+      // Where the downloaded file starts in the recording: 0, or for a live window the start of its first segment.
+      let fileStartSec = 0;
       const decode = (input: string) => run('ffmpeg', ['-y', '-v', 'error',
-        ...(segment ? ['-ss', String(segment.startSec), '-t', String(durationSec)] : []),
+        ...(segment ? ['-ss', String(Math.max(0, segment.startSec - fileStartSec)), '-t', String(durationSec)] : []),
         '-i', input, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', audio],
       { cwd: directory, timeout: Math.max(300_000, durationSec * 200), signal });
       // A part is not read straight from the platform's media URL: YouTube serves a plain read at about real time (a
@@ -737,6 +755,19 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       // The smallest speech-grade format in parallel 10 MB ranges (fast-audio.ts): 3.7 s instead of 30-145 s for a
       // 5.5-hour broadcast. yt-dlp (fragments in parallel) when that is not possible or fails.
       let ranged = false;
+      if (live && segment) {
+        // Only the window, by segment number from the live playlist, every request through the proxy (live-fetch.ts).
+        try {
+          const fetched = await (options.fetchLiveAudio ?? fetchLiveAudioWindow)(request.videoUrl, segment.startSec, segment.endSec,
+            directory, 'audio.src.m4a', { signal, ...(live.audioPlaylistUrl ? { playlistUrl: live.audioPlaylistUrl } : {}) });
+          fileStartSec = fetched.startSec;
+        } catch (error) {
+          if (error instanceof LiveBlockedError) return { status: 'NOT_READY', reason: YOUTUBE_BLOCKED_REASON, blocked: true };
+          if (error instanceof NotLiveError) return { status: 'NOT_READY', reason: LIVE_ENDED_REASON };
+          throw error;
+        }
+        ranged = true;
+      }
       if (request.mediaUrl) {
         // Only the audio of an uploaded file is kept: ffmpeg streams the file from storage and copies its first
         // audio track, so a video of several gigabytes never lands on disk.
@@ -885,7 +916,10 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         // Idle workers help with long recordings: they fetch each window's audio from the platform themselves
         // (shared-scan.ts). Only local whisper, and only media they can cut a window from.
         const media = options.prisma && !hosted && modelPath
-          ? shareableMedia({ mp4Url: audioSource?.ext === 'm4a' ? audioSource.url : null, hlsUrl: hlsAudio }, offsetSec) : null;
+          // Through a proxy, YouTube's media URLs only work from the proxy's address, and helpers fetch them directly:
+          // YouTube windows are then transcribed by this worker alone.
+          ? shareableMedia({ mp4Url: audioSource?.ext === 'm4a' && !(request.platform === 'YOUTUBE' && youTubeProxied()) ? audioSource.url : null,
+            hlsUrl: hlsAudio }, offsetSec) : null;
         if (media) {
           const scanPlan: ScanPlan = { windowSec, durationSec, language: spokenLanguage, media, silences };
           await put('scan-plan.json', JSON.stringify(scanPlan));

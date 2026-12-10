@@ -3,6 +3,7 @@ import type { PrismaClient } from '@prisma/client';
 import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
 import { ensureCurrentBillingPeriod } from '../../billing-period.js';
 import { ensureRoutePosts } from './publish-clip.js';
+import { liveClippingConfig } from '../editing/live-windows.js';
 
 /**
  * Requeues recordings that a plan limit held back once the workspace's current plan and usage allow
@@ -12,8 +13,8 @@ import { ensureRoutePosts } from './publish-clip.js';
 export async function resumePlanHolds(prisma: PrismaClient, workspaceId: string) {
   const held = await prisma.channelVideo.findMany({
     // A clip-limit hold may already have clips (the limit ran out partway); resuming skips the ones made.
-    where: { workspaceId, planHold: { not: null }, clipJobId: null, OR: [{ clips: { none: {} } }, { planHold: 'CLIP_QUOTA' }] },
-    select: { id: true, planHold: true, durationSec: true },
+    where: { workspaceId, planHold: { not: null }, clipJobId: null, OR: [{ clips: { none: {} } }, { planHold: 'CLIP_QUOTA' }, { detectionStatus: 'LIVE' }] },
+    select: { id: true, planHold: true, durationSec: true, detectionStatus: true },
     take: 200,
   });
   if (!held.length) return 0;
@@ -28,13 +29,30 @@ export async function resumePlanHolds(prisma: PrismaClient, workspaceId: string)
     if (hold === 'ANALYSIS_HOURS') return remainingSec > 0 && (durationSec <= 0 || durationSec <= remainingSec);
     return durationSec <= plan.maxRecordingHours * 3600 && durationSec <= remainingSec;
   };
-  const ids = held.filter((video) => fits(video.planHold, video.durationSec)).map((video) => video.id);
-  if (!ids.length) return 0;
-  const resumed = await prisma.channelVideo.updateMany({
-    where: { id: { in: ids }, workspaceId, planHold: { not: null }, clipJobId: null },
+  // A broadcast held while it was being clipped live stays live: only its hold is lifted, so live windows continue.
+  const isLive = (status: string) => status === 'LIVE' || status === 'FINALIZING';
+  // A live broadcast has no length yet, so the checks above would always pass and lift its hold on every tick, only for
+  // the next window to be held again after fetching the playlist through the proxy. Lift it only when a whole window
+  // fits; a length hold stays until the broadcast ends (the monitor clears it then and the replay is checked again).
+  const fitsLive = (hold: string | null) => {
+    if (clipsLeft <= 0) return false;
+    if (hold === 'CLIP_QUOTA') return true;
+    if (hold === 'ANALYSIS_HOURS') return remainingSec >= liveClippingConfig().windowSec;
+    return false;
+  };
+  const fitting = held.filter((video) => isLive(video.detectionStatus) ? fitsLive(video.planHold) : fits(video.planHold, video.durationSec));
+  const ids = fitting.filter((video) => !isLive(video.detectionStatus)).map((video) => video.id);
+  const liveIds = fitting.filter((video) => isLive(video.detectionStatus)).map((video) => video.id);
+  if (!ids.length && !liveIds.length) return 0;
+  const resumed = ids.length ? await prisma.channelVideo.updateMany({
+    where: { id: { in: ids }, workspaceId, planHold: { not: null }, clipJobId: null, detectionStatus: { notIn: ['LIVE', 'FINALIZING'] } },
     data: { detectionStatus: 'DETECTED', planHold: null, automationError: null, nextAutomationAttemptAt: null, analysisStartedAt: null },
-  });
-  return resumed.count;
+  }) : { count: 0 };
+  const resumedLive = liveIds.length ? await prisma.channelVideo.updateMany({
+    where: { id: { in: liveIds }, workspaceId, planHold: { not: null }, detectionStatus: { in: ['LIVE', 'FINALIZING'] } },
+    data: { planHold: null, automationError: null, nextAutomationAttemptAt: null },
+  }) : { count: 0 };
+  return resumed.count + resumedLive.count;
 }
 
 /**
@@ -67,7 +85,7 @@ export async function recordWorkerHeartbeat(prisma: PrismaClient, activeTasks = 
   await prisma.workerHeartbeat.upsert({ where: { id }, update: { seenAt, activeTasks }, create: { id, seenAt, activeTasks } });
 }
 
-export type PipelineStage = 'WAITING_FOR_STREAM' | 'QUEUED' | 'FINDING_MOMENTS' | 'RETRYING' | 'RENDERING' | 'HELD_BY_PLAN' | 'PAUSED';
+export type PipelineStage = 'WAITING_FOR_STREAM' | 'CLIPPING_LIVE' | 'QUEUED' | 'FINDING_MOMENTS' | 'RETRYING' | 'RENDERING' | 'HELD_BY_PLAN' | 'PAUSED';
 
 const ACTIVE_STATUSES = ['LIVE', 'FINALIZING', 'DETECTED', 'PROCESSING'];
 /** A worker that has not reported in for this long is treated as stopped. */
@@ -93,7 +111,7 @@ export async function getPipelineStatus(prisma: PrismaClient, workspaceId: strin
       take: 40,
       select: {
         id: true, title: true, thumbnailUrl: true, detectionStatus: true, automationError: true, planHold: true,
-        analysisStartedAt: true, nextAutomationAttemptAt: true, detectedAt: true,
+        analysisStartedAt: true, nextAutomationAttemptAt: true, detectedAt: true, liveClipping: true, liveCoveredSec: true,
         creator: { select: { id: true, displayName: true, avatarUrl: true, autoMonitorEnabled: true } },
         clips: { select: { executionStatus: true, approvalStatus: true } },
       },
@@ -110,6 +128,8 @@ export async function getPipelineStatus(prisma: PrismaClient, workspaceId: strin
     // MORE_MOMENTS / MORE_REQUESTED (Free's per-recording cap) are not limits waiting on an upgrade: the clips made render as usual.
     if (video.planHold && !video.planHold.startsWith('MORE_')) stage = 'HELD_BY_PLAN';
     else if (!video.creator.autoMonitorEnabled) stage = 'PAUSED';
+    // Clipped while live (docs/LIVE_CLIPPING_PLAN.md): clips arrive window by window until the stream ends.
+    else if (video.detectionStatus === 'LIVE' && video.liveClipping) stage = 'CLIPPING_LIVE';
     else if (video.detectionStatus === 'LIVE' || video.detectionStatus === 'FINALIZING') stage = 'WAITING_FOR_STREAM';
     else if (video.detectionStatus === 'PROCESSING') {
       // All clips rendered: the recording is done and its clips are in review.
@@ -124,6 +144,8 @@ export async function getPipelineStatus(prisma: PrismaClient, workspaceId: strin
       stage, detail: video.automationError, hold: video.planHold && !video.planHold.startsWith('MORE_') ? video.planHold : null, since: (video.analysisStartedAt ?? video.detectedAt).toISOString(),
       nextAttemptAt: stage === 'RETRYING' ? video.nextAutomationAttemptAt?.toISOString() ?? null : null,
       clipsTotal: total, clipsFinished: finished, clipsReady: ready,
+      // How far into the stream live clipping has looked, in seconds (CLIPPING_LIVE only).
+      liveCoveredSec: stage === 'CLIPPING_LIVE' ? video.liveCoveredSec : null,
     }];
   });
 
