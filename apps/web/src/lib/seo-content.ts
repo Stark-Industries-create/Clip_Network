@@ -747,6 +747,7 @@ export const GUIDES: Guide[] = [
         paragraphs: ['Once more than one person touches a clip, the handoffs matter as much as the editing.'],
         bullets: [
           '[Clipping agency software](/clipping-agency-software) keeps many creators, accounts and team roles in one workspace.',
+          '[What is a clipping agency?](/guides/what-is-a-clipping-agency) explains how agencies work and are paid, for anyone hiring one.',
           'The [clipping campaign rules checklist](/guides/clipping-campaign-rules-checklist) covers what to agree before the first clip.',
           'The [clip approval workflow](/guides/clip-approval-workflow) shows how a flagged clip moves from editor to reviewer to publisher.',
           'To [auto post clips](/auto-post-clips) once they are approved, connect each account once and set where each creator’s clips go.',
@@ -917,6 +918,7 @@ export const GUIDES: Guide[] = [
         heading: '1. Pick a niche',
         paragraphs: [
           'Gaming, just-chatting, podcasts and sports each need a different eye for moments and a different editing style. Starting in one niche lets you learn what works there and show examples that match the next client you pitch.',
+          'Clients compare agencies on the questions in [what is a clipping agency](/guides/what-is-a-clipping-agency), so have answers ready, and [clipping pay rates](/guides/clipping-pay-rates) shows which categories pay the most per view.',
         ],
       },
       {
@@ -1218,6 +1220,33 @@ export const GUIDES: Guide[] = [
         ],
       },
       {
+        heading: 'Rates by category, and crypto',
+        paragraphs: [
+          'Campaigns list a category, and some categories pay more. In the November 2026 snapshot, technology and health campaigns had the highest median rates; music, entertainment and podcasts paid the typical $1.00.',
+        ],
+        table: {
+          caption: 'Median listed rate per 1,000 views by campaign category, November 2026',
+          columns: ['Category', 'Campaigns', 'Median per 1,000 views'],
+          rows: [
+            ['Technology', '25', '$2.00'],
+            ['Health and wellness', '22', '$2.00'],
+            ['Finance', '17', '$1.50'],
+            ['Sports', '13', '$1.50'],
+            ['Gaming', '28', '$1.41'],
+            ['Lifestyle', '16', '$1.10'],
+            ['Music', '105', '$1.00'],
+            ['Entertainment', '105', '$1.00'],
+            ['Podcasts', '15', '$1.00'],
+          ],
+          note: 'Categories as each campaign listed them; 122 campaigns listed none. Only categories with at least 10 campaigns are shown.',
+          sources: [RATES_SOURCES[0]],
+        },
+        after: [
+          'Crypto has no published median of its own: the snapshot files crypto projects under finance or technology, or under no category at all. Clipping agencies and marketplaces advertise crypto rates of several dollars per 1,000 views, but those are their own claims, not measured medians, so check a campaign’s terms rather than expect a premium.',
+          'Crypto and other financial promotions also carry the strictest rules: a clear paid-promotion disclosure on every clip, no promises of returns, and each platform’s own limits on financial and crypto content. A clip that breaks them is rejected or removed, and earns nothing. The [campaign rules checklist](/guides/clipping-campaign-rules-checklist) covers disclosure.',
+        ],
+      },
+      {
         heading: 'Earn more from the same streams',
         paragraphs: [
           'At around $1 per 1,000 views, earnings come from volume: more good clips, on every platform a campaign counts, that keep its rules. [How to make money clipping](/guides/how-to-make-money-clipping) covers where the work comes from, and [Whop clipping campaigns](/guides/whop-clipping-campaigns) explains how the biggest marketplace pays.',
@@ -1231,8 +1260,81 @@ export const GUIDES: Guide[] = [
       { q: 'How much does a clip with 100,000 views earn?', a: 'At $1.00 per 1,000 views, $100 before fees and $90 after a 10% fee, if all the views count and the campaign’s cap per clip is higher.' },
       { q: 'Which platform pays clippers the most?', a: 'In the November 2026 snapshot, YouTube campaigns had the highest median listed rate ($1.43 per 1,000 views), then Instagram ($1.20), TikTok and X ($1.00).' },
       { q: 'Are listed rates what clippers earn?', a: 'No. Fees, per-clip caps and minimums, and views that do not count all lower what a clip earns.' },
+      { q: 'Do crypto clipping campaigns pay more?', a: 'Sometimes, but there is no published median for crypto. In November 2026 finance campaigns had a median of $1.50 per 1,000 views and technology $2.00, against $1.00 overall. Crypto clips also have the strictest disclosure rules.' },
     ],
     related: ['/guides/whop-clipping-campaigns', '/guides/how-to-make-money-clipping', '/clipping-campaigns', '/free-clipping-tool'],
+  },
+  {
+    slug: 'what-is-a-clipping-agency',
+    title: 'What is a clipping agency? How they work and how to choose one',
+    description: 'What a clipping agency does, how agencies are paid (retainers, per clip, per 1,000 views), and the questions to ask before you hire one for a creator, brand or crypto project.',
+    h1: 'What is a clipping agency?',
+    answer: 'A clipping agency is a team that turns a creator’s or brand’s long videos and streams into short clips and posts them on TikTok, YouTube Shorts, Instagram Reels and X, usually from many accounts at once, to bring views and followers back to the original. Agencies are paid a monthly retainer, a price per clip, or per 1,000 views through a clipping campaign. Choose one by its permission and disclosure practice, how it checks clips before they post, and how it proves its views.',
+    published: RATES_CHECKED,
+    updated: RATES_CHECKED,
+    blocks: [
+      {
+        heading: 'What a clipping agency does',
+        paragraphs: ['The work is the same whatever the client:'],
+        ordered: [
+          'Watch or monitor the client’s streams, podcasts and videos for moments worth clipping.',
+          'Cut each moment to a vertical short with captions and a hook.',
+          'Check every clip against the client’s rules: required mentions, banned subjects, disclosure, logos.',
+          'Post across the agency’s own clipping accounts, the client’s accounts, or a network of clippers.',
+          'Report views, followers and clicks for each clip, so the client can see what worked.',
+        ],
+      },
+      {
+        heading: 'Agency, clipper or campaign?',
+        paragraphs: ['There are three ways to get clips made, and they suit different budgets:'],
+        table: {
+          caption: 'Ways to get a creator or brand clipped',
+          columns: ['', 'Clipping agency', 'Single clipper', 'Clipping campaign'],
+          rows: [
+            ['Who does the work', 'A managed team', 'One person', 'Many independent clippers'],
+            ['How it is paid', 'Retainer, per clip or per view', 'Per clip or monthly fee', 'Per 1,000 verified views'],
+            ['Who checks clips', 'The agency', 'You or the clipper', 'The campaign’s rules and review'],
+            ['Best for', 'Brands wanting it done for them', 'One creator on a small budget', 'Reach from many accounts at once'],
+          ],
+          note: 'Many agencies also run clipping campaigns for their clients, so the lines overlap.',
+        },
+        after: [
+          'Campaigns on marketplaces such as Content Rewards most often pay $1.00 per 1,000 views: [clipping pay rates](/guides/clipping-pay-rates) has the numbers, and [Whop clipping campaigns](/guides/whop-clipping-campaigns) explains how that marketplace works.',
+        ],
+      },
+      {
+        heading: 'How to choose a clipping agency',
+        paragraphs: ['Ask every agency the same questions before you sign:'],
+        bullets: [
+          'Whose accounts do clips post on, and who keeps those accounts if you stop working together?',
+          'How is each clip checked before it posts, and can you approve clips yourself?',
+          'How are views counted, and how does the agency find and exclude fake or bought views?',
+          'How does every clip disclose that it is a paid promotion?',
+          'What does a month cost in total, including any per-view budget on top of the retainer?',
+          'Can you see clips and results for a client like you, with that client’s permission?',
+        ],
+      },
+      {
+        heading: 'Crypto and finance clipping agencies',
+        paragraphs: [
+          'Crypto projects use clipping agencies to reach short-video audiences, and finance and technology campaigns list some of the highest rates per view. They also carry the strictest rules: a clear paid-promotion disclosure on every clip, no promises of returns, and each platform’s own limits on financial and crypto content. Ask a crypto clipping agency how it handles those rules before anything else; a clip that breaks them is removed, and its views are lost.',
+        ],
+      },
+      {
+        heading: 'Run it yourself instead',
+        paragraphs: [
+          `If you would rather keep clipping in-house, or you are building an agency, Clip Network does the mechanical part: it watches Twitch, YouTube and Kick channels, cuts and captions the best moments with AI, checks every clip against each client’s rules before it can post, and posts approved clips to ${POSTS_TO}. [Clipping agency software](/clipping-agency-software) covers the team features, and [how to start a clipping agency](/guides/how-to-start-a-clipping-agency) the business side.`,
+        ],
+        cta: 'Join the beta',
+      },
+    ],
+    faqs: [
+      { q: 'What is a clipping agency?', a: 'A team that turns a creator’s or brand’s long videos and streams into short clips and posts them across TikTok, YouTube Shorts, Instagram Reels and X to grow views and followers.' },
+      { q: 'How much does a clipping agency cost?', a: 'Agencies charge a monthly retainer, a price per clip, or a budget paid per 1,000 views. Per-view campaigns most often pay clippers $1.00 per 1,000 views, before the agency’s own fee.' },
+      { q: 'Is a clipping agency the same as a clipping campaign?', a: 'No. An agency is a team you hire; a campaign pays many independent clippers per view. Many agencies run campaigns for their clients.' },
+      { q: 'What should a crypto project ask a clipping agency?', a: 'How every clip discloses the paid promotion, how it avoids promises of returns, how it follows each platform’s rules on crypto content, and how it excludes fake views.' },
+    ],
+    related: ['/clipping-agency-software', '/guides/how-to-start-a-clipping-agency', '/guides/clipping-pay-rates', '/clipping-campaigns'],
   },
 ];
 

@@ -145,6 +145,7 @@ function Blocks({ blocks }: { blocks: Block[] }) {
               {b.ordered.map((item) => <li key={item} className="pl-1"><Rich text={item} /></li>)}
             </ol>
           )}
+          {b.table && <CompareTable table={b.table} />}
           {b.after?.map((p) => (
             <p key={p} className="text-muted-foreground"><Rich text={p} /></p>
           ))}
@@ -156,7 +157,6 @@ function Blocks({ blocks }: { blocks: Block[] }) {
               </Link>
             </p>
           )}
-          {b.table && <CompareTable table={b.table} />}
         </section>
       ))}
     </div>
