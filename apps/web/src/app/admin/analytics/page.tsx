@@ -226,7 +226,7 @@ function AnalyticsBody({ data, rangeLabel }: { data: AnalyticsData; rangeLabel: 
             <ChartEmpty
               icon={CreditCard}
               title="No payments in this period"
-              description="Payments show here once Paddle is connected and customers pay. Nothing is estimated."
+              description="Payments show here once Dodo Payments is connected and customers pay. Nothing is estimated."
               action={{ label: 'Open connected services', href: '/admin/integrations' }}
             />
           ) : (
@@ -333,7 +333,7 @@ function AnalyticsBody({ data, rangeLabel }: { data: AnalyticsData; rangeLabel: 
       <div className="grid gap-6 lg:grid-cols-3">
         <Panel title="Revenue by plan" meta={`US dollar payments · ${period.toLowerCase()}`}>
           {data.revenueByPlan.length === 0 ? (
-            <ChartEmpty icon={CreditCard} title="No payments in this period" description="Paid invoices per plan show here once customers pay through Paddle." />
+            <ChartEmpty icon={CreditCard} title="No payments in this period" description="Paid invoices per plan show here once customers pay through Dodo Payments." />
           ) : (
             <BarList
               label="Revenue by plan"

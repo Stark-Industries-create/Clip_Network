@@ -108,7 +108,7 @@ are not recorded here; check Admin > Connected services on the live site.
 | Service | Where | Needed for |
 | --- | --- | --- |
 | Resend | Admin | Waitlist invites, email verification, password reset. Verify the sending domain in Resend first (DNS records on `clipnetwork.io`), then use "Send me a test email". |
-| Paddle | Admin | Payments. Start in sandbox. "Connect payment notifications" only works from the live HTTPS site. |
+| Dodo Payments | Admin | Payments. Start in test mode. "Connect payment notifications" only works from the live HTTPS site. |
 | YouTube, Google sign-in, TikTok, Facebook, Instagram, X | Admin | Connecting accounts and posting. Each section shows the return address to register with the platform. |
 | Pexels, logo detection, Sentry | Admin | Stock cutaways, Brand Check, error reports. |
 | `YTDLP_POT_URL`, `YTDLP_YOUTUBE_CLIENTS` | `.env.production` only | PO tokens from the `pot-provider` service (on by default; empty `YTDLP_POT_URL=` turns them off) and an optional player-client list for yt-dlp. Free first step against YouTube's bot check; not always enough on a flagged address. |

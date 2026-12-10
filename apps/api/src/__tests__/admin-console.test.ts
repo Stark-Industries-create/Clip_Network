@@ -91,13 +91,13 @@ describe('Admin console API', () => {
     await prisma.user.update({ where: { id: adminId }, data: { systemRole: 'SUPER_ADMIN', emailVerifiedAt: new Date() } });
     admin = { authorization: `Bearer ${adminReg.token}` };
 
-    // Payments: one with a Paddle billing country, one without (falls back to the owner's sign-up country),
+    // Payments: one with a Dodo billing country, one without (falls back to the owner's sign-up country),
     // one failed, one in another currency.
     await prisma.subscriptionInvoice.createMany({ data: [
-      { workspaceId, externalEventId: 'evt_1', planTier: 'PRO', amountCents: 7900, currency: 'USD', status: 'PAID', providerMode: 'PADDLE', country: 'FR' },
-      { workspaceId, externalEventId: 'evt_2', planTier: 'PRO', amountCents: 7900, currency: 'USD', status: 'PAID', providerMode: 'PADDLE' },
-      { workspaceId: secondWorkspaceId, externalEventId: 'evt_3', planTier: 'STARTER', amountCents: 2900, currency: 'USD', status: 'FAILED', providerMode: 'PADDLE' },
-      { workspaceId: secondWorkspaceId, externalEventId: 'evt_4', planTier: 'STARTER', amountCents: 2500, currency: 'EUR', status: 'PAID', providerMode: 'PADDLE', country: 'NL' },
+      { workspaceId, externalEventId: 'evt_1', planTier: 'PRO', amountCents: 7900, currency: 'USD', status: 'PAID', providerMode: 'DODO', country: 'FR' },
+      { workspaceId, externalEventId: 'evt_2', planTier: 'PRO', amountCents: 7900, currency: 'USD', status: 'PAID', providerMode: 'DODO' },
+      { workspaceId: secondWorkspaceId, externalEventId: 'evt_3', planTier: 'STARTER', amountCents: 2900, currency: 'USD', status: 'FAILED', providerMode: 'DODO' },
+      { workspaceId: secondWorkspaceId, externalEventId: 'evt_4', planTier: 'STARTER', amountCents: 2500, currency: 'EUR', status: 'PAID', providerMode: 'DODO', country: 'NL' },
     ] });
   });
 
@@ -210,7 +210,7 @@ describe('Admin console API', () => {
 
     await prisma.workspace.update({ where: { id: workspaceId }, data: { billingCustomerId: 'ctm_secret', billingSubscriptionId: 'sub_secret' } });
     const detail = await get(`/api/v1/admin/console/workspaces/${workspaceId}`);
-    expect(detail).toMatchObject({ id: workspaceId, mrrUsd: 99, hasPaddleCustomer: true, hasPaddleSubscription: true });
+    expect(detail).toMatchObject({ id: workspaceId, mrrUsd: 99, hasBillingCustomer: true, hasBillingSubscription: true });
     expect(detail.members[0]).toMatchObject({ email: 'owner@console.test', role: 'OWNER' });
     expect(detail.invoices).toHaveLength(2);
     expect(JSON.stringify(detail)).not.toContain('ctm_secret');

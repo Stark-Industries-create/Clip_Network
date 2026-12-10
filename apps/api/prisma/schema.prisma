@@ -70,10 +70,10 @@ model Workspace {
   slug                  String    @unique
   planTier              String    @default("FREE") // FREE, STARTER, PRO, ENTERPRISE
   subscriptionStatus    String    @default("ACTIVE") // ACTIVE, PAST_DUE, CANCELLED
-  billingProviderMode   String    @default("SANDBOX_WEBHOOK") // SANDBOX_WEBHOOK, PADDLE
-  billingCustomerId     String? // Paddle customer (ctm_…)
-  billingSubscriptionId String? // Paddle subscription (sub_…)
-  billingEventAt        DateTime? // occurred_at of the newest Paddle event applied; older ones change nothing
+  billingProviderMode   String    @default("SANDBOX_WEBHOOK") // SANDBOX_WEBHOOK, DODO (PADDLE on workspaces from before the move)
+  billingCustomerId     String? // Dodo Payments customer
+  billingSubscriptionId String? // Dodo Payments subscription (sub_…)
+  billingEventAt        DateTime? // timestamp of the newest billing event applied; older ones change nothing
   monthlyClipLimit      Int       @default(10)
   clipsUsedThisPeriod   Int       @default(0)
   analysisSecondsUsed   Float     @default(0) // recorded seconds analyzed this billing period
@@ -126,7 +126,7 @@ model Workspace {
   clipDrafts ClipDraft[]
   editorFrames EditorFrame[]
   @@index([lastServedAt]) // worker queue polling (20261216100000_worker_queue_indexes)
-  @@index([billingSubscriptionId]) // Paddle webhooks (20261218000000_paddle_billing)
+  @@index([billingSubscriptionId]) // billing webhooks (20261218000000_paddle_billing)
   @@index([billingCustomerId])
 }
 
@@ -216,7 +216,7 @@ model SubscriptionInvoice {
   currency        String   @default("USD")
   status          String   @default("PAID") // PAID, FAILED, REFUNDED
   providerMode    String   @default("SANDBOX_WEBHOOK")
-  // Two-letter country code: Paddle's billing address when the event carries it, else the owner's sign-up country.
+  // Two-letter country code: the payment's billing country when the event carries it, else the owner's sign-up country.
   country         String?
   createdAt       DateTime @default(now())
 

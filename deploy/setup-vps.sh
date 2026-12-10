@@ -315,7 +315,7 @@ Next:
        ${COMPOSE[*]} exec api node apps/api/dist/provision-admin.js your@email.com
      Sign in again, then turn on two-step sign-in when the admin pages ask for it.
   3. In the app: Admin > Connected services. Add Resend for email first (waitlist invites and
-     password resets need it), then Paddle when you want to take payments, and each platform's
+     password resets need it), then Dodo Payments when you want to take payments, and each platform's
      OAuth keys. Register these redirect URIs with the platforms:
        https://$APP_DOMAIN/social-accounts
        https://$APP_DOMAIN/auth/google

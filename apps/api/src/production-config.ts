@@ -26,7 +26,7 @@ export function assertProductionConfig(service: Service, env = process.env) {
   if (value('PUBLIC_SITE_URL')) checkUrl('PUBLIC_SITE_URL', ['https:'], true);
   checkUrl('S3_ENDPOINT', ['https:'], true);
   for (const name of ['S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY']) requireValue(name);
-  // Paddle, social logins and email can instead be entered by a super admin (stored encrypted in the
+  // Dodo Payments, social logins and email can instead be entered by a super admin (stored encrypted in the
   // database), so they are optional here; values present in the environment must still be well formed.
   const socialProviders = ['FACEBOOK', 'INSTAGRAM', 'YOUTUBE', 'TIKTOK', 'X'];
   for (const provider of socialProviders) {
@@ -46,11 +46,11 @@ export function assertProductionConfig(service: Service, env = process.env) {
       requireValue('RESEND_API_KEY');
       requireValue('EMAIL_FROM');
     }
-    if (value('PADDLE_API_KEY') && !/^(pdl_(live|sdbx)_apikey_[\w-]+|[a-f0-9]{40,64})$/i.test(value('PADDLE_API_KEY'))) invalid.push('PADDLE_API_KEY');
-    if (value('PADDLE_CLIENT_TOKEN') && !/^(live|test)_\w+$/.test(value('PADDLE_CLIENT_TOKEN'))) invalid.push('PADDLE_CLIENT_TOKEN');
-    if (value('PADDLE_ENVIRONMENT') && !['sandbox', 'production'].includes(value('PADDLE_ENVIRONMENT'))) invalid.push('PADDLE_ENVIRONMENT');
-    for (const name of ['PADDLE_PRICE_STARTER', 'PADDLE_PRICE_PRO', 'PADDLE_PRICE_ENTERPRISE']) {
-      if (value(name) && !/^pri_[a-z0-9]+$/i.test(value(name))) invalid.push(name);
+    if (value('DODO_API_KEY') && (!/^[\w.-]{20,300}$/.test(value('DODO_API_KEY')) || value('DODO_API_KEY').startsWith('pdl_'))) invalid.push('DODO_API_KEY');
+    if (value('DODO_WEBHOOK_SECRET') && !value('DODO_WEBHOOK_SECRET').startsWith('whsec_')) invalid.push('DODO_WEBHOOK_SECRET');
+    if (value('DODO_ENVIRONMENT') && !['test', 'live'].includes(value('DODO_ENVIRONMENT'))) invalid.push('DODO_ENVIRONMENT');
+    for (const name of ['DODO_PRODUCT_STARTER', 'DODO_PRODUCT_PRO', 'DODO_PRODUCT_ENTERPRISE']) {
+      if (value(name) && !/^[A-Za-z0-9_-]{4,80}$/.test(value(name))) invalid.push(name);
     }
     if (value('SOURCE_CONNECTOR_WORKSPACE_ID') || value('SOURCE_CONNECTOR_INGRESS_TOKEN')) {
       requireValue('SOURCE_CONNECTOR_WORKSPACE_ID');

@@ -4,12 +4,12 @@ import { requireSuperAdmin } from './auth.js';
 import { getDirectConfig, isDirectProvider } from './integrations/direct-social.js';
 import { isLiveEmailConfigured, sendTransactionalEmail } from './integrations/email.js';
 import { getGoogleLoginConfig } from './integrations/google-auth.js';
-import { checkPaddleAccount, createPaddleWebhook, ensurePaddlePlanPrices, isPaddleConfigured } from './integrations/paddle.js';
+import { checkDodoAccount, createDodoWebhook, ensureDodoPlanProducts, isDodoConfigured } from './integrations/dodo.js';
 import { SETTING_GROUPS, savePlatformSettings, settingPreview, settingSource, validateSettings } from './platform-settings.js';
 
 type LogAudit = (action: string, entityType: string, entityId: string, details: unknown, workspaceId?: string, userId?: string) => Promise<void>;
 
-/** The API's public origin, for the Paddle webhook: PUBLIC_API_URL, else PUBLIC_APP_URL (same origin behind nginx), else the request's host. */
+/** The API's public origin, for the Dodo Payments webhook: PUBLIC_API_URL, else PUBLIC_APP_URL (same origin behind nginx), else the request's host. */
 function publicApiOrigin(request: { headers: Record<string, string | string[] | undefined>; protocol: string; hostname: string }) {
   const configured = process.env['PUBLIC_API_URL']?.trim() || process.env['PUBLIC_APP_URL']?.trim();
   if (configured) return new URL(configured).origin;
@@ -22,12 +22,12 @@ function publicApiOrigin(request: { headers: Record<string, string | string[] | 
   return `${proto}://${host}`;
 }
 
-function paddleError(error: unknown) {
+function dodoError(error: unknown) {
   const message = error instanceof Error ? error.message : '';
-  return message.slice(0, 300) || 'Paddle rejected the request.';
+  return message.slice(0, 300) || 'Dodo Payments rejected the request.';
 }
 
-/** Super admin screens for integration credentials: Paddle, social logins and email. */
+/** Super admin screens for integration credentials: Dodo Payments, social logins and email. */
 export function registerAdminIntegrationRoutes(app: FastifyInstance, prisma: PrismaClient, logAudit: LogAudit) {
   app.get('/api/v1/admin/integrations', async (request, reply) => {
     const ctx = await requireSuperAdmin(prisma, request, reply);
@@ -45,13 +45,13 @@ export function registerAdminIntegrationRoutes(app: FastifyInstance, prisma: Pri
       data: {
         redirectUri,
         googleLoginRedirectUri,
-        webhookUrl: `${apiOrigin}/api/v1/billing/webhook/paddle`,
+        webhookUrl: `${apiOrigin}/api/v1/billing/webhook/dodo`,
         encryptionReady: /^[a-f0-9]{64}$/i.test(process.env['ENCRYPTION_MASTER_KEY'] ?? ''),
         groups: SETTING_GROUPS.map((group) => ({
           id: group.id, title: group.title, description: group.description, docsUrl: group.docsUrl ?? null,
           ready: group.id === 'google-login' ? Boolean(getGoogleLoginConfig())
             : isDirectProvider(group.id) ? Boolean(getDirectConfig(group.id))
-            : group.id === 'paddle' ? isPaddleConfigured() && Boolean(process.env['PADDLE_WEBHOOK_SECRET']?.trim()) && Boolean(process.env['PADDLE_CLIENT_TOKEN']?.trim())
+            : group.id === 'dodo' ? isDodoConfigured() && Boolean(process.env['DODO_WEBHOOK_SECRET']?.trim())
             : group.fields.every((field) => settingSource(field.key) !== 'MISSING'),
           fields: group.fields.map((field) => ({
             key: field.key, label: field.label, secret: field.secret, hint: field.hint ?? null,
@@ -77,18 +77,18 @@ export function registerAdminIntegrationRoutes(app: FastifyInstance, prisma: Pri
     return { success: true };
   });
 
-  /** Checks the Paddle key and creates (or reuses) the monthly price of every paid plan. */
-  app.post('/api/v1/admin/integrations/paddle/verify', async (request, reply) => {
+  /** Checks the Dodo key and creates (or reuses) the monthly product of every paid plan. */
+  app.post('/api/v1/admin/integrations/dodo/verify', async (request, reply) => {
     const ctx = await requireSuperAdmin(prisma, request, reply);
     if (!ctx) return;
-    if (!isPaddleConfigured()) return reply.code(400).send({ success: false, error: 'Save a Paddle API key first.' });
+    if (!isDodoConfigured()) return reply.code(400).send({ success: false, error: 'Save a Dodo Payments API key first.' });
     try {
-      const account = await checkPaddleAccount();
-      const prices = await ensurePaddlePlanPrices();
-      await logAudit('ADMIN_PADDLE_VERIFIED', 'PlatformSetting', 'paddle', { environment: account.environment }, undefined, ctx.userId);
-      return { success: true, data: { account, prices } };
+      const account = await checkDodoAccount();
+      const products = await ensureDodoPlanProducts();
+      await logAudit('ADMIN_DODO_VERIFIED', 'PlatformSetting', 'dodo', { environment: account.environment }, undefined, ctx.userId);
+      return { success: true, data: { account, products } };
     } catch (error) {
-      return reply.code(502).send({ success: false, error: paddleError(error) });
+      return reply.code(502).send({ success: false, error: dodoError(error) });
     }
   });
 
@@ -108,24 +108,24 @@ export function registerAdminIntegrationRoutes(app: FastifyInstance, prisma: Pri
     return { success: true, data: { to: user.email } };
   });
 
-  /** Registers the webhook in Paddle and saves its secret key. */
-  app.post('/api/v1/admin/integrations/paddle/webhook', async (request, reply) => {
+  /** Registers the webhook in Dodo Payments and saves its signing secret. */
+  app.post('/api/v1/admin/integrations/dodo/webhook', async (request, reply) => {
     const ctx = await requireSuperAdmin(prisma, request, reply);
     if (!ctx) return;
     const origin = publicApiOrigin(request);
     if (!origin.startsWith('https://')) {
       return reply.code(400).send({
         success: false,
-        error: `Paddle can only send webhooks to a public HTTPS address; this API is at ${origin}. Set PUBLIC_API_URL or open the admin from the live site.`,
+        error: `Dodo Payments can only send webhooks to a public HTTPS address; this API is at ${origin}. Set PUBLIC_API_URL or open the admin from the live site.`,
       });
     }
     try {
-      const endpoint = await createPaddleWebhook(origin);
-      await savePlatformSettings(prisma, { PADDLE_WEBHOOK_SECRET: endpoint.secret }, ctx.userId);
-      await logAudit('ADMIN_PADDLE_WEBHOOK_CREATED', 'PlatformSetting', 'paddle', { url: endpoint.url, id: endpoint.id }, undefined, ctx.userId);
+      const endpoint = await createDodoWebhook(origin);
+      await savePlatformSettings(prisma, { DODO_WEBHOOK_SECRET: endpoint.secret }, ctx.userId);
+      await logAudit('ADMIN_DODO_WEBHOOK_CREATED', 'PlatformSetting', 'dodo', { url: endpoint.url, id: endpoint.id }, undefined, ctx.userId);
       return { success: true, data: { url: endpoint.url } };
     } catch (error) {
-      return reply.code(502).send({ success: false, error: paddleError(error) });
+      return reply.code(502).send({ success: false, error: dodoError(error) });
     }
   });
 }

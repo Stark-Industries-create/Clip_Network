@@ -12,10 +12,9 @@ describe('page Content-Security-Policy', () => {
     expect(scripts).toContain("'strict-dynamic'");
     expect(scripts).not.toContain('unsafe-inline');
     expect(scripts).not.toContain("'unsafe-eval'");
-    expect(directive(policy, 'connect-src')).toBe("connect-src 'self' https://app.example.com https://acc.r2.cloudflarestorage.com https://*.paddle.com");
-    // Paddle checkout: its frame and stylesheet.
-    expect(directive(policy, 'frame-src')).toContain('https://*.paddle.com');
-    expect(directive(policy, 'style-src')).toContain('https://*.paddle.com');
+    expect(directive(policy, 'connect-src')).toBe("connect-src 'self' https://app.example.com https://acc.r2.cloudflarestorage.com");
+    // Checkout is Dodo's own page (a navigation), so no payment host is framed or allowed to run here.
+    expect(directive(policy, 'frame-src')).not.toMatch(/paddle|dodopayments/);
     expect(policy).toContain('upgrade-insecure-requests');
     expect(policy).toContain("frame-ancestors 'none'");
   });

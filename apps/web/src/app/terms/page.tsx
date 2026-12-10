@@ -55,12 +55,12 @@ export default function TermsPage() {
       <h2>Plans and billing</h2>
       <ul>
         <li>
-          Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our
-          orders. Paddle provides all customer service inquiries and handles returns.
+          Our order process is conducted by Dodo Payments, which is the Merchant of Record for all our orders. Dodo
+          Payments processes the payment, issues the invoice, and handles refunds and sales tax or VAT.
         </li>
         <li>
           Paid plans are billed monthly in advance and renew automatically until cancelled. Prices are shown on the{' '}
-          <Link href="/pricing">pricing page</Link>; Paddle adds sales tax or VAT where it applies.
+          <Link href="/pricing">pricing page</Link>; Dodo Payments adds sales tax or VAT where it applies.
         </li>
         <li>
           Plan limits (clips, analysed recording hours, creators and accounts) reset each billing period. If a payment

@@ -1080,7 +1080,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     try {
       expect((await app.inject({ method: 'GET', url: '/api/v1/admin/integrations', headers: userHeaders })).statusCode).toBe(403);
       const bad = await app.inject({ method: 'PUT', url: '/api/v1/admin/integrations', headers: adminHeaders,
-        payload: { values: { PADDLE_API_KEY: 'sk_live_not_a_paddle_key' } } });
+        payload: { values: { DODO_API_KEY: 'not a dodo key!' } } });
       expect(bad.statusCode).toBe(400);
 
       const before = await app.inject({ method: 'GET', url: '/api/v1/social-accounts/providers', headers: userHeaders });

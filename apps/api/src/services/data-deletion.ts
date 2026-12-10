@@ -3,7 +3,7 @@ import type { PrismaClient } from '@prisma/client';
 import { SAAS_PLANS } from '@clip-network/shared';
 import { deletePrefix, type S3StorageConfig } from '../integrations/storage.js';
 import { revokeStoredToken, type RevokeOutcome } from '../integrations/token-revoke.js';
-import { cancelPaddleSubscriptionNow, isPaddleConfigured } from '../integrations/paddle.js';
+import { cancelDodoSubscriptionNow, isDodoConfigured } from '../integrations/dodo.js';
 
 /**
  * Deleting a workspace or an account, with a grace period.
@@ -109,7 +109,7 @@ export async function purgeWorkspace(prisma: PrismaClient, workspaceId: string, 
   if (!workspace?.deletionScheduledAt) return null;
   // A paying workspace must stop being billed before anything is gone.
   if (workspace.billingSubscriptionId) {
-    const cancel = deps.cancelSubscription ?? (isPaddleConfigured() ? cancelPaddleSubscriptionNow : null);
+    const cancel = deps.cancelSubscription ?? (isDodoConfigured() ? cancelDodoSubscriptionNow : null);
     if (!cancel) throw new Error('A paid subscription cannot be cancelled while billing is not set up');
     await cancel(workspace.billingSubscriptionId);
   }
@@ -186,7 +186,7 @@ export async function ensureOwnWorkspace(prisma: PrismaClient, user: { id: strin
   const workspace = await prisma.$transaction(async (tx) => {
     const created = await tx.workspace.create({ data: {
       name, slug, planTier: SAAS_PLANS.FREE.id, monthlyClipLimit: SAAS_PLANS.FREE.monthlyClipLimit, subscriptionStatus: 'ACTIVE',
-      billingProviderMode: isPaddleConfigured() ? 'PADDLE' : 'SANDBOX_WEBHOOK', clipMode: 'MOMENTS',
+      billingProviderMode: isDodoConfigured() ? 'DODO' : 'SANDBOX_WEBHOOK', clipMode: 'MOMENTS',
     } });
     await tx.workspaceMember.create({ data: { workspaceId: created.id, userId: user.id, role: 'OWNER' } });
     return created;

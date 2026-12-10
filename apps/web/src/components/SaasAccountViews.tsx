@@ -5,6 +5,8 @@ import {
   Check,
   CreditCard,
   LifeBuoy,
+  Loader2,
+  TriangleAlert,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,7 +22,6 @@ import {
 } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { parsePlanParam } from '@/lib/upgrade';
-import { loadPaddle, openPaddleCheckout, type PaddleClient } from '@/lib/paddle';
 import { useConfirm } from '@/components/ui/dialog';
 
 interface BillingViewProps {
@@ -30,7 +31,7 @@ interface BillingViewProps {
   onWorkspaceUpdated: () => Promise<void>;
   onNotify: (msg: string) => void;
   onError: (msg: string) => void;
-  /** Called once Paddle reports the payment went through (the plan follows when the webhook lands). */
+  /** Called once the customer is back from a paid checkout (the plan follows when the webhook lands). */
   onPaid?: () => void;
 }
 
@@ -47,15 +48,15 @@ export function BillingView({
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [portalHint, setPortalHint] = useState<string | null>(null);
-  const [paddleClient, setPaddleClient] = useState<PaddleClient | null>(null);
+  /** Back from Dodo's checkout: waiting for the payment to be confirmed, confirmed, slow, or not paid. */
+  const [returned, setReturned] = useState<'confirming' | 'slow' | 'declined' | null>(null);
 
   const loadBilling = useCallback(async () => {
-    const res = await apiRequest<{ invoices: InvoiceItem[]; paddle: PaddleClient | null }>('/api/v1/billing/subscription', {
+    const res = await apiRequest<{ invoices: InvoiceItem[] }>('/api/v1/billing/subscription', {
       token,
     });
     if (res.ok && res.json.data) {
       setInvoices(res.json.data.invoices);
-      setPaddleClient(res.json.data.paddle ?? null);
     }
   }, [token]);
 
@@ -63,7 +64,7 @@ export function BillingView({
     void loadBilling();
   }, [loadBilling]);
 
-  // The plan can change elsewhere (admin override, Paddle webhook), so reload it when Billing opens.
+  // The plan can change elsewhere (admin override, payment webhook), so reload it when Billing opens.
   useEffect(() => {
     void onWorkspaceUpdated();
     // Only on mount: the parent passes a new callback on every render.
@@ -76,32 +77,41 @@ export function BillingView({
     for (const delay of [3000, 8000]) window.setTimeout(() => void onWorkspaceUpdated().then(loadBilling), delay);
   }, [loadBilling, onWorkspaceUpdated]);
 
-  // Paddle's own links (for example "update payment method" emails) open this page with ?_ptxn=…;
-  // Paddle.js opens that checkout by itself once it is initialized.
+  // Dodo's checkout sends the customer back here with ?paid=1 (and its own subscription_id and status).
+  // The plan changes when Dodo's webhook lands, usually within seconds: show that, and check until it has.
+  const paidPlanLive = workspace.planTier !== 'FREE' && Boolean(workspace.billingSubscriptionId) && workspace.subscriptionStatus === 'ACTIVE';
   useEffect(() => {
-    if (!paddleClient || !new URL(window.location.href).searchParams.get('_ptxn')) return;
-    void loadPaddle(paddleClient).catch(() => onError('Could not load the payment form. Check your connection and reload.'));
-  }, [paddleClient, onError]);
-
-  const checkoutEvent = useCallback((name: string) => {
-    if (name === 'checkout.completed') {
-      onNotify('Payment received. Your plan updates as soon as Paddle confirms it.');
-      refreshAfterPayment();
-      onPaid?.();
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('paid') !== '1') return;
+    const status = url.searchParams.get('status');
+    for (const key of ['paid', 'status', 'subscription_id', 'payment_id', 'email']) url.searchParams.delete(key);
+    window.history.replaceState(null, '', url);
+    if (status && !['active', 'succeeded', 'processing'].includes(status)) {
+      setReturned('declined');
+      return;
     }
-    if (name === 'checkout.closed') setBusy(false);
-  }, [onNotify, refreshAfterPayment, onPaid]);
+    setReturned('confirming');
+    onPaid?.();
+    const timers = [2000, 5000, 9000, 15000, 25000, 40000].map((delay) =>
+      window.setTimeout(() => void onWorkspaceUpdated().then(loadBilling), delay));
+    const slow = window.setTimeout(() => setReturned((current) => (current === 'confirming' ? 'slow' : current)), 45000);
+    return () => { timers.forEach((t) => window.clearTimeout(t)); window.clearTimeout(slow); };
+    // Only on arrival from the checkout.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const confirmed = returned !== null && returned !== 'declined' && paidPlanLive;
 
   async function initiateCheckout(planId: PlanDef['id']) {
     setBusy(true);
     try {
-      const res = await apiRequest<{ transactionId?: string; paddle?: PaddleClient; planChange?: boolean; message?: string }>('/api/v1/billing/checkout', {
+      const res = await apiRequest<{ checkoutUrl?: string; planChange?: boolean; message?: string }>('/api/v1/billing/checkout', {
         method: 'POST',
         token,
         body: { planTier: planId },
       });
-      if (res.ok && res.json.data?.transactionId && res.json.data.paddle) {
-        await openPaddleCheckout(res.json.data.paddle, res.json.data.transactionId, checkoutEvent);
+      if (res.ok && res.json.data?.checkoutUrl) {
+        // Dodo's secure checkout page; it sends the customer back to this page when they are done.
+        window.location.assign(res.json.data.checkoutUrl);
         return;
       }
       if (res.ok && res.json.data?.planChange) {
@@ -228,6 +238,42 @@ export function BillingView({
           </div>
         </CardContent>
       </Card>
+
+      {returned && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-card px-4 py-3 text-sm"
+        >
+          {confirmed ? (
+            <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+          ) : returned === 'confirming' ? (
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden />
+          ) : (
+            <TriangleAlert className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+          )}
+          <span className="font-mono text-[11px] uppercase tracking-wide text-muted-foreground">
+            {confirmed ? 'Payment confirmed' : returned === 'declined' ? 'Not paid' : 'Payment received'}
+          </span>
+          <span className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1">
+            {confirmed
+              ? `Your ${humanize(workspace.planTier)} plan is active.`
+              : returned === 'confirming'
+                ? 'Confirming with Dodo Payments. Your plan switches on in a few seconds.'
+                : returned === 'slow'
+                  ? 'This is taking longer than usual. Your payment is safe; the plan switches on as soon as it is confirmed.'
+                  : 'The payment did not go through, so nothing was charged. Pick a plan below to try again.'}
+          </span>
+          {returned === 'slow' && !confirmed && (
+            <Button size="sm" variant="outline" onClick={() => void onWorkspaceUpdated().then(loadBilling)}>
+              Check again
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" className="ml-auto sm:ml-0" onClick={() => setReturned(null)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
 
       {portalHint && (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm">

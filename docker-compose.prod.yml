@@ -107,7 +107,7 @@ services:
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:?PUBLIC_APP_URL is required}
       # The public site's origin when it has its own domain (apex site, app subdomain); empty means the app's.
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-}
-      # Public origin of the API (same domain as the app; nginx serves /api). Used for the Paddle webhook URL.
+      # Public origin of the API (same domain as the app; nginx serves /api). Used for the Dodo Payments webhook URL.
       PUBLIC_API_URL: ${PUBLIC_API_URL:-${PUBLIC_APP_URL}}
       # Private beta: "on" makes sign-up invite-only and shows the waitlist form.
       WAITLIST_MODE: ${WAITLIST_MODE:-on}
@@ -119,13 +119,12 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
       ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:?ENCRYPTION_MASTER_KEY is required}
-      PADDLE_API_KEY: ${PADDLE_API_KEY:-}
-      PADDLE_CLIENT_TOKEN: ${PADDLE_CLIENT_TOKEN:-}
-      PADDLE_WEBHOOK_SECRET: ${PADDLE_WEBHOOK_SECRET:-}
-      PADDLE_ENVIRONMENT: ${PADDLE_ENVIRONMENT:-}
-      PADDLE_PRICE_STARTER: ${PADDLE_PRICE_STARTER:-}
-      PADDLE_PRICE_PRO: ${PADDLE_PRICE_PRO:-}
-      PADDLE_PRICE_ENTERPRISE: ${PADDLE_PRICE_ENTERPRISE:-}
+      DODO_API_KEY: ${DODO_API_KEY:-}
+      DODO_WEBHOOK_SECRET: ${DODO_WEBHOOK_SECRET:-}
+      DODO_ENVIRONMENT: ${DODO_ENVIRONMENT:-}
+      DODO_PRODUCT_STARTER: ${DODO_PRODUCT_STARTER:-}
+      DODO_PRODUCT_PRO: ${DODO_PRODUCT_PRO:-}
+      DODO_PRODUCT_ENTERPRISE: ${DODO_PRODUCT_ENTERPRISE:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
       # Optional Sentry-compatible DSN; crashes are scrubbed of personal data before they are sent.

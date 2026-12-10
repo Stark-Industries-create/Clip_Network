@@ -14,7 +14,7 @@ import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 export default function SettingsBillingPage() {
   const { token, user, workspace, plans, refreshSession, notify } = useAuth();
   const router = useRouter();
-  // Someone who picked a paid plan before signing up comes here before onboarding: once Paddle takes the
+  // Someone who picked a paid plan before signing up comes here before onboarding: once Dodo takes the
   // payment, carry on to the first clip (the plan itself updates when the webhook lands).
   const firstVisit = Boolean(user && !user.onboardingCompleted);
   const onPaid = useCallback(() => {

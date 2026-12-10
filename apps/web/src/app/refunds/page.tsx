@@ -12,8 +12,8 @@ export default function RefundsPage() {
   return (
     <LegalPage title="Refund Policy">
       <p>
-        Clip Network subscriptions are sold through Paddle.com, our merchant of record. Paddle processes the payment,
-        issues the invoice and handles refunds and sales tax on our behalf.
+        Clip Network subscriptions are sold through Dodo Payments, our merchant of record. Dodo Payments processes the
+        payment, issues the invoice and handles refunds and sales tax on our behalf.
       </p>
 
       <h2>{REFUND_WINDOW_DAYS}-day refunds</h2>
@@ -39,14 +39,14 @@ export default function RefundsPage() {
       <h2>Plan changes</h2>
       <p>
         A plan change is settled pro rata straight away: a bigger plan charges the difference for the rest of the current
-        period, and a smaller one leaves a credit that Paddle takes off your next payments.
+        period, and a smaller one leaves a credit that Dodo Payments takes off your next payments.
       </p>
 
       <h2>How to ask for a refund</h2>
       <ul>
         <li>
-          Reply to the Paddle receipt email, or use the link in it to manage your order at{' '}
-          <a href="https://paddle.net" rel="noopener noreferrer">paddle.net</a>.
+          Reply to the Dodo Payments receipt email, or open Settings &gt; Plan &amp; billing &gt; Invoices and payment to
+          manage your subscription.
         </li>
         <li>
           Or email <a href={`mailto:${LEGAL_EMAIL}`}>{LEGAL_EMAIL}</a> from the account&apos;s email address with the

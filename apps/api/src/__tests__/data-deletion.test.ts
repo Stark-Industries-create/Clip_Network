@@ -159,7 +159,7 @@ describe('Workspace and account deletion', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const result = await runDeletionPass(prisma, {
       storage, logAudit: async () => undefined, fetcher: fakeStorage([]).fetcher,
-      cancelSubscription: async () => { throw new Error('Paddle is down'); },
+      cancelSubscription: async () => { throw new Error('Dodo Payments is down'); },
     }, new Date(Date.now() + 15 * DAY));
     error.mockRestore();
     expect(result.failed).toBe(1);

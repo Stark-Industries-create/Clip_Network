@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import { SAAS_PLANS } from '@clip-network/shared';
-import { isPaddleConfigured } from './paddle.js';
+import { isDodoConfigured } from './dodo.js';
 import { generateOpaqueToken, hashPassword, sha256Hex } from '../auth.js';
 import { cancelAccountDeletion, ensureOwnWorkspace } from '../services/data-deletion.js';
 import { exposeTokenInBody, readCookie, setFlowCookie, setSessionCookie } from '../session-cookie.js';
@@ -173,7 +173,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
       } });
       const workspace = await tx.workspace.create({ data: {
         name: workspaceName, slug: deps.slugifyWorkspace(workspaceName), planTier: free.id, monthlyClipLimit: free.monthlyClipLimit,
-        subscriptionStatus: 'ACTIVE', billingProviderMode: isPaddleConfigured() ? 'PADDLE' : 'SANDBOX_WEBHOOK', clipMode: 'MOMENTS',
+        subscriptionStatus: 'ACTIVE', billingProviderMode: isDodoConfigured() ? 'DODO' : 'SANDBOX_WEBHOOK', clipMode: 'MOMENTS',
       } });
       await tx.workspaceMember.create({ data: { workspaceId: workspace.id, userId: user.id, role: 'OWNER' } });
       await tx.session.create({ data: { userId: user.id, ...sessionData } });

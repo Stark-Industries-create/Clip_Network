@@ -130,7 +130,7 @@ export default function AdminOverviewPage() {
                   {
                     label: 'Collected', value: formatMoneyList(data.revenue.collected),
                     change: data.revenue.paymentsConfigured || usd(data.revenue.collected) ? percentChange(usd(data.revenue.collected), usd(data.revenue.collectedBefore)) : undefined,
-                    note: !data.revenue.paymentsConfigured ? 'Paddle not connected' : usd(data.revenue.collectedBefore) ? 'against the previous period' : 'none in the period before',
+                    note: !data.revenue.paymentsConfigured ? 'Dodo Payments not connected' : usd(data.revenue.collectedBefore) ? 'against the previous period' : 'none in the period before',
                     href: '/admin/analytics',
                   },
                   { label: 'Sign-ups', value: formatNumber(data.signups.current), change: percentChange(data.signups.current, data.signups.previous), note: `${formatNumber(data.signups.totalUsers)} accounts in all`, href: '/admin/users' },
@@ -181,8 +181,8 @@ export default function AdminOverviewPage() {
                         compact
                         icon={BarChart3}
                         title="No payments or sign-ups in this period"
-                        description={data.revenue.paymentsConfigured ? 'Try a longer period.' : 'Paddle is not connected yet, so no real payments arrive.'}
-                        action={data.revenue.paymentsConfigured ? undefined : { label: 'Connect Paddle', href: '/admin/integrations' }}
+                        description={data.revenue.paymentsConfigured ? 'Try a longer period.' : 'Dodo Payments is not connected yet, so no real payments arrive.'}
+                        action={data.revenue.paymentsConfigured ? undefined : { label: 'Connect Dodo Payments', href: '/admin/integrations' }}
                         className="m-4"
                       />
                     )}

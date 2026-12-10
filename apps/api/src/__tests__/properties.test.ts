@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { assertPublicUrl, assertSafeExternalUrl, isAllowedSourceUrl, isPrivateAddress, SOURCE_PLATFORM_HOSTS } from '../auth.js';
 import { base32Decode, base32Encode, totp, verifyTotp } from '../totp.js';
-import { signPaddleWebhook, verifyPaddleWebhook } from '../integrations/paddle.js';
-import { paddleAmountCents } from '../services/paddle-billing.js';
+import { signDodoWebhook, verifyDodoWebhook } from '../integrations/dodo.js';
+import { dodoAmountCents } from '../services/dodo-billing.js';
 import { analysisMaxFailures, analysisRetryDelayMs } from '../engines/editing/source-automation.js';
 import { planByteRanges } from '../engines/editing/fast-audio.js';
 import { pickFragments, sectionMuxArgs, type SidxReference } from '../engines/editing/fast-section.js';
@@ -99,34 +99,39 @@ describe('Two-step sign-in codes', () => {
   });
 });
 
-describe('Paddle webhooks (a forged or replayed webhook must never change a plan)', () => {
-  const secret = fc.string({ minLength: 8, maxLength: 64 });
-  const body = fc.record({ event_id: fc.string({ minLength: 1 }), event_type: fc.string({ minLength: 1 }), data: fc.record({ id: fc.string({ minLength: 1 }) }) })
+describe('Dodo Payments webhooks (a forged or replayed webhook must never change a plan)', () => {
+  // Standard Webhooks secrets are whsec_ + base64 of random bytes.
+  const secret = fc.uint8Array({ minLength: 8, maxLength: 48 }).map((bytes) => `whsec_${Buffer.from(bytes).toString('base64')}`);
+  const body = fc.record({ type: fc.string({ minLength: 1 }), timestamp: fc.string(), data: fc.record({ subscription_id: fc.string({ minLength: 1 }) }) })
     .map((event) => JSON.stringify(event));
+  const id = fc.string({ minLength: 1, maxLength: 40 }).filter((value) => !/\s/.test(value));
   const now = 1_800_000_000_000;
 
   it('accepts exactly what was signed with the secret, recently', () => {
-    fc.assert(fc.property(secret, body, fc.integer({ min: -299, max: 299 }), (s, b, skew) => {
+    fc.assert(fc.property(secret, body, id, fc.integer({ min: -299, max: 299 }), (s, b, eventId, skew) => {
       const ts = Math.floor(now / 1000) + skew;
-      expect(verifyPaddleWebhook(b, signPaddleWebhook(b, s, ts), now, s)?.event_id).toBe(JSON.parse(b).event_id);
+      expect(verifyDodoWebhook(b, signDodoWebhook(b, s, eventId, ts), now, s)?.event_id).toBe(eventId);
     }), RUNS);
   });
 
   it('refuses any change to the body, another secret, or an old signature', () => {
-    fc.assert(fc.property(secret, secret, body, fc.nat(), fc.integer({ min: 301, max: 10_000_000 }), (s, other, b, at, age) => {
+    fc.assert(fc.property(secret, secret, body, id, fc.nat(), fc.integer({ min: 301, max: 10_000_000 }), (s, other, b, eventId, at, age) => {
       const ts = Math.floor(now / 1000);
-      const header = signPaddleWebhook(b, s, ts);
+      const headers = signDodoWebhook(b, s, eventId, ts);
       const i = at % b.length;
       const tampered = b.slice(0, i) + String.fromCharCode(b.charCodeAt(i) ^ 1) + b.slice(i + 1);
-      expect(() => verifyPaddleWebhook(tampered, header, now, s)).toThrow();
-      if (other !== s) expect(() => verifyPaddleWebhook(b, signPaddleWebhook(b, other, ts), now, s)).toThrow();
-      expect(() => verifyPaddleWebhook(b, signPaddleWebhook(b, s, ts - age), now, s)).toThrow(/Stale/);
+      expect(() => verifyDodoWebhook(tampered, headers, now, s)).toThrow();
+      // The event ID is signed too: a valid body replayed under another ID is refused.
+      expect(() => verifyDodoWebhook(b, { ...headers, id: `${eventId}x` }, now, s)).toThrow();
+      if (other !== s) expect(() => verifyDodoWebhook(b, signDodoWebhook(b, other, eventId, ts), now, s)).toThrow();
+      expect(() => verifyDodoWebhook(b, signDodoWebhook(b, s, eventId, ts - age), now, s)).toThrow(/Stale/);
+      expect(() => verifyDodoWebhook(b, signDodoWebhook(b, s, eventId, ts + age), now, s)).toThrow(/Stale/);
     }), RUNS);
   });
 
   it('reads any amount as a whole, non-negative number of cents', () => {
     fc.assert(fc.property(fc.oneof(fc.string(), fc.integer().map(String), fc.double().map(String)), (value) => {
-      const cents = paddleAmountCents(value);
+      const cents = dodoAmountCents(value);
       expect(Number.isInteger(cents) && cents >= 0).toBe(true);
     }), RUNS);
   });

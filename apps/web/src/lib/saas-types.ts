@@ -23,7 +23,7 @@ export interface SaasWorkspace {
   planTier: 'FREE' | 'STARTER' | 'PRO' | 'ENTERPRISE';
   subscriptionStatus: string;
   billingProviderMode: string;
-  /** Set once the workspace has started paying through Paddle; enables the billing portal. */
+  /** Set once the workspace has started paying through Dodo Payments; enables the billing portal. */
   billingCustomerId?: string | null;
   billingSubscriptionId?: string | null;
   /** The clip limit that applies now (the Free plan's while a paid plan is lapsed). */

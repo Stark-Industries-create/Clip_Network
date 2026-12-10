@@ -8,8 +8,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
 import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
-import { handlePaddleEvent } from '../services/paddle-billing.js';
-import type { PaddleEvent } from '../integrations/paddle.js';
+import { handleDodoEvent } from '../services/dodo-billing.js';
+import type { DodoEvent } from '../integrations/dodo.js';
 import { rechargeClipQuota, refundClipQuota } from '../billing-period.js';
 import { buildServer } from '../server.js';
 import { generateOpaqueToken, sha256Hex } from '../auth.js';
@@ -25,7 +25,7 @@ let prisma: PrismaClient;
 let seq = 0;
 
 beforeAll(async () => {
-  for (const [key, value] of Object.entries({ PADDLE_PRICE_STARTER: 'pri_starter', PADDLE_PRICE_PRO: 'pri_pro', PADDLE_PRICE_ENTERPRISE: 'pri_ent' })) process.env[key] = value;
+  for (const [key, value] of Object.entries({ DODO_PRODUCT_STARTER: 'pdt_starter', DODO_PRODUCT_PRO: 'pdt_pro', DODO_PRODUCT_ENTERPRISE: 'pdt_ent' })) process.env[key] = value;
   rmSync(DB_PATH, { force: true });
   const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
   const schema = fileURLToPath(new URL('../../prisma/schema.prisma', import.meta.url));
@@ -52,41 +52,42 @@ async function freshWorkspace() {
   return { workspace, user };
 }
 
-// --------------------------------------------------------------------------------------------- Paddle
+// ----------------------------------------------------------------------------------------- Dodo Payments
 
 type Step = { type: string; data: (workspaceId: string) => Record<string, unknown> };
-const PRICES = ['pri_starter', 'pri_pro', 'pri_ent'] as const;
+const PRODUCTS = ['pdt_starter', 'pdt_pro', 'pdt_ent'] as const;
 
-/** One subscription's life in the order Paddle produces it: created and paid, maybe plan changes and a failed payment, maybe cancelled. */
+/** One subscription's life in the order Dodo produces it: active and paid, maybe plan changes and a failed renewal, maybe cancelled. */
 const lifecycle = (sub: string) => fc.record({
-  price: fc.constantFrom(...PRICES),
-  changes: fc.array(fc.constantFrom(...PRICES), { maxLength: 2 }),
+  product: fc.constantFrom(...PRODUCTS),
+  changes: fc.array(fc.constantFrom(...PRODUCTS), { maxLength: 2 }),
   failed: fc.boolean(),
   cancelled: fc.boolean(),
-}).map(({ price, changes, failed, cancelled }) => {
-  // Paddle IDs are unique across all accounts, so each workspace in the test gets its own.
+}).map(({ product, changes, failed, cancelled }) => {
+  // Dodo IDs are unique across all accounts, so each workspace in the test gets its own.
   const subData = (p: string, status = 'active') => (workspaceId: string) => ({
-    id: `${sub}_${workspaceId}`, status, customer_id: `ctm_${workspaceId}`, custom_data: { workspaceId }, items: [{ price: { id: p } }],
+    payload_type: 'Subscription', subscription_id: `${sub}_${workspaceId}`, status, product_id: p,
+    customer: { customer_id: `cus_${workspaceId}` }, metadata: { workspaceId },
   });
-  const txn = (id: string, p: string) => (workspaceId: string) => ({
-    id: `${id}_${workspaceId}`, customer_id: `ctm_${workspaceId}`, subscription_id: `${sub}_${workspaceId}`, currency_code: 'USD', custom_data: { workspaceId },
-    items: [{ price: { id: p } }], details: { totals: { grand_total: '2900' } },
+  const pay = (id: string, p: string, status = 'succeeded') => (workspaceId: string) => ({
+    payload_type: 'Payment', payment_id: `${id}_${workspaceId}`, status, customer: { customer_id: `cus_${workspaceId}` },
+    subscription_id: `${sub}_${workspaceId}`, currency: 'USD', metadata: { workspaceId }, total_amount: 2900, product_cart: [{ product_id: p }],
   });
   const steps: Step[] = [
-    { type: 'subscription.created', data: subData(price) },
-    { type: 'transaction.completed', data: txn(`txn_${sub}_1`, price) },
+    { type: 'subscription.active', data: subData(product) },
+    { type: 'payment.succeeded', data: pay(`pay_${sub}_1`, product) },
   ];
-  let current: string = price;
+  let current: string = product;
   changes.forEach((p, i) => {
     current = p;
-    steps.push({ type: 'subscription.updated', data: subData(p) });
-    steps.push({ type: 'transaction.completed', data: txn(`txn_${sub}_c${i}`, p) });
+    steps.push({ type: 'subscription.plan_changed', data: subData(p) });
+    steps.push({ type: 'payment.succeeded', data: pay(`pay_${sub}_c${i}`, p) });
   });
   if (failed) {
-    steps.push({ type: 'transaction.payment_failed', data: txn(`txn_${sub}_f`, current) });
-    steps.push({ type: 'subscription.past_due', data: subData(current, 'past_due') });
+    steps.push({ type: 'payment.failed', data: pay(`pay_${sub}_f`, current, 'failed') });
+    steps.push({ type: 'subscription.on_hold', data: subData(current, 'on_hold') });
   }
-  if (cancelled) steps.push({ type: 'subscription.canceled', data: subData(current, 'canceled') });
+  if (cancelled) steps.push({ type: 'subscription.cancelled', data: subData(current, 'cancelled') });
   return { steps, cancelled };
 });
 
@@ -96,19 +97,19 @@ const history = fc.tuple(lifecycle('sub_a'), lifecycle('sub_b'), fc.boolean())
 
 async function deliver(workspaceId: string, steps: readonly Step[], order: readonly number[]) {
   const base = Date.parse('2026-12-01T00:00:00Z');
-  const events: PaddleEvent[] = steps.map((step, i) => ({
-    event_id: `evt_${workspaceId}_${i}`, event_type: step.type, occurred_at: new Date(base + i * 60_000).toISOString(),
-    data: step.data(workspaceId) as PaddleEvent['data'],
+  const events: DodoEvent[] = steps.map((step, i) => ({
+    event_id: `msg_${workspaceId}_${i}`, type: step.type, timestamp: new Date(base + i * 60_000).toISOString(),
+    data: step.data(workspaceId) as DodoEvent['data'],
   }));
-  for (const i of order) await handlePaddleEvent(prisma, events[i]!, { sendEmail: () => undefined, publicAppUrl: 'https://app.test' });
+  for (const i of order) await handleDodoEvent(prisma, events[i]!, { sendEmail: () => undefined, publicAppUrl: 'https://app.test' });
   return prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } });
 }
 
-describe('Paddle events in any order', () => {
+describe('Dodo Payments events in any order', () => {
   it('end in the same plan, status and subscription as when delivered in order, with every payment recorded once', async () => {
     await fc.assert(fc.asyncProperty(history.chain((steps) => fc.tuple(
       fc.constant(steps),
-      // Paddle may deliver in any order and more than once.
+      // Dodo may deliver in any order and more than once.
       fc.shuffledSubarray([...steps.keys(), ...steps.keys()], { minLength: steps.length * 2, maxLength: steps.length * 2 }),
     )), async ([steps, shuffled]) => {
       const inOrder = await deliver((await freshWorkspace()).workspace.id, steps, [...steps.keys()]);
@@ -120,7 +121,7 @@ describe('Paddle events in any order', () => {
       expect({ plan: actual.planTier, status: actual.subscriptionStatus, sub: which(actual.billingSubscriptionId) }, story)
         .toEqual({ plan: inOrder.planTier, status: inOrder.subscriptionStatus, sub: which(inOrder.billingSubscriptionId) });
       const money = await prisma.subscriptionInvoice.count({ where: { workspaceId: workspace.id, status: { in: ['PAID', 'FAILED'] } } });
-      expect(money).toBe(steps.filter((step) => step.type.startsWith('transaction.')).length);
+      expect(money).toBe(steps.filter((step) => step.type.startsWith('payment.')).length);
     }), { numRuns: Number(process.env['MODEL_RUNS'] ?? 60) });
   }, 600_000);
 });

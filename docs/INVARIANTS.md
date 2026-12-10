@@ -14,12 +14,12 @@ histories, which is where the bugs below were found.
 
 | Invariant | Kept by | Checked by |
 |---|---|---|
-| Every Paddle payment event is recorded exactly once, whatever the delivery order or duplicates. | `handlePaddleEvent` dedupes by event ID | Model (shuffled, duplicated lifecycles) |
+| Every Dodo Payments payment event is recorded exactly once, whatever the delivery order or duplicates. | `handleDodoEvent` dedupes by `webhook-id` | Model (shuffled, duplicated lifecycles) |
 | Webhooks delivered in any order end in the same plan, status and subscription as in-order delivery. | `billingEventAt`: only a newer event changes state, whichever subscription it is about | Model. **Counterexamples found and fixed:** a cancellation arriving after the next subscription's creation left a paying customer on Free; a second subscription's cancellation arriving before its creation left a cancelled customer on a paid plan. |
-| A webhook is accepted only with a valid HMAC of its exact body, signed within 5 minutes. | `verifyPaddleWebhook` | Property (any body, secret, tampered byte, age) |
+| A webhook is accepted only with a valid HMAC of its ID, timestamp and exact body, signed within 5 minutes. | `verifyDodoWebhook` | Property (any body, secret, tampered byte, age) |
 | Billing standing never raises a limit; cancelled or over 7 days past due means Free limits; otherwise unchanged. | `applyBillingStanding` | Property |
 | Clips used this month equals the clips charged this month, between 0 and the plan limit, through any charges, refunds and month changes. | `rechargeClipQuota`, `refundClipQuota` (compare-and-set on the clip row) | Model; CHECK `clipsUsedThisPeriod >= 0` |
-| Amounts are whole, non-negative cents. | `paddleAmountCents` | Property; CHECK `amountCents >= 0` |
+| Amounts are whole, non-negative cents. | `dodoAmountCents` | Property; CHECK `amountCents >= 0` |
 | Analysis hours used and limits are never negative. | billing code | CHECK |
 
 ## Access

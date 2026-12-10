@@ -6,7 +6,7 @@ import { ensureRoutePosts } from './publish-clip.js';
 
 /**
  * Requeues recordings that a plan limit held back once the workspace's current plan and usage allow
- * them: after an upgrade, an admin override, a Paddle payment or the monthly reset. Recordings still
+ * them: after an upgrade, an admin override, a Dodo payment or the monthly reset. Recordings still
  * over a limit stay held. Returns how many were requeued.
  */
 export async function resumePlanHolds(prisma: PrismaClient, workspaceId: string) {

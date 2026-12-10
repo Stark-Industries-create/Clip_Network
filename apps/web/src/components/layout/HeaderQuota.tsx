@@ -13,7 +13,7 @@ type Usage = { analysisHoursUsed: number; monthlyAnalysisHours: number };
 
 /**
  * Top-right on every page: clips and recorded hours left this month, and a direct Upgrade button
- * to the next plan's Paddle checkout (hidden on the biggest plan).
+ * to the next plan's checkout (hidden on the biggest plan).
  */
 export function HeaderQuota() {
   const { token, workspace } = useAuth();

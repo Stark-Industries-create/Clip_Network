@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { decryptSecret, encryptSecret } from '@clip-network/shared/crypto';
+import { DODO_API_KEY, DODO_PRODUCT_ID } from './integrations/dodo.js';
 
 /**
  * Integration credentials a super admin can enter in the Control Center instead of the server's
@@ -16,17 +17,16 @@ const oauth = (prefix: string, idLabel = 'Client ID', secretLabel = 'Client secr
 
 export const SETTING_GROUPS: SettingGroup[] = [
   {
-    id: 'paddle', title: 'Paddle payments',
-    description: 'Paddle takes payments from customers and handles sales tax and VAT for us. In Paddle, open Developer tools > Authentication and copy the API key and the client-side token into the boxes below. Plan prices are added to Paddle for you; then press Create webhook so Paddle can tell us when someone pays. Last, in Paddle\'s Checkout settings, set the default payment link to this site\'s /settings/billing page.',
-    docsUrl: 'https://vendors.paddle.com/authentication-v2',
+    id: 'dodo', title: 'Dodo Payments',
+    description: 'Dodo Payments takes payments from customers and handles sales tax and VAT for us. In the Dodo dashboard, open Developer > API Keys, create a key with write access and paste it below (a test key, dodo_test_…, charges nobody). Press Check key: plan products are added to Dodo for you. Then press Create webhook so Dodo can tell us when someone pays.',
+    docsUrl: 'https://app.dodopayments.com/developer/api-keys',
     fields: [
-      { key: 'PADDLE_API_KEY', label: 'API key', secret: true, pattern: /^(pdl_(live|sdbx)_apikey_[\w-]{10,}|[a-f0-9]{40,64})$/i, hint: 'pdl_live_apikey_… or pdl_sdbx_apikey_…' },
-      { key: 'PADDLE_CLIENT_TOKEN', label: 'Client-side token', secret: false, pattern: /^(live|test)_\w{10,}$/, hint: 'live_… or test_…' },
-      { key: 'PADDLE_WEBHOOK_SECRET', label: 'Payment updates key (filled in by Create webhook)', secret: true, pattern: /^\S{10,200}$/, hint: 'pdl_ntfset_… (set by Create webhook)' },
-      { key: 'PADDLE_ENVIRONMENT', label: 'Test or live mode (optional, worked out from the API key)', secret: false, pattern: /^(sandbox|production)$/, hint: 'sandbox or production' },
-      { key: 'PADDLE_PRICE_STARTER', label: 'Starter price ID (optional)', secret: false, pattern: /^pri_\w+$/ },
-      { key: 'PADDLE_PRICE_PRO', label: 'Pro price ID (optional)', secret: false, pattern: /^pri_\w+$/ },
-      { key: 'PADDLE_PRICE_ENTERPRISE', label: 'Enterprise price ID (optional)', secret: false, pattern: /^pri_\w+$/ },
+      { key: 'DODO_API_KEY', label: 'API key', secret: true, pattern: DODO_API_KEY, hint: 'dodo_live_… or dodo_test_…' },
+      { key: 'DODO_WEBHOOK_SECRET', label: 'Payment updates key (filled in by Create webhook)', secret: true, pattern: /^whsec_[A-Za-z0-9+/=]{10,200}$/, hint: 'whsec_… (set by Create webhook)' },
+      { key: 'DODO_ENVIRONMENT', label: 'Test or live mode (optional, worked out from the API key)', secret: false, pattern: /^(test|live)$/, hint: 'test or live' },
+      { key: 'DODO_PRODUCT_STARTER', label: 'Starter product ID (optional)', secret: false, pattern: DODO_PRODUCT_ID },
+      { key: 'DODO_PRODUCT_PRO', label: 'Pro product ID (optional)', secret: false, pattern: DODO_PRODUCT_ID },
+      { key: 'DODO_PRODUCT_ENTERPRISE', label: 'Enterprise product ID (optional)', secret: false, pattern: DODO_PRODUCT_ID },
     ],
   },
   {

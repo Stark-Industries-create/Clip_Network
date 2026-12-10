@@ -175,7 +175,7 @@ function Summary({ summary }: { summary: BillingData['summary'] }) {
         <div role="note" className="flex items-start gap-3 rounded-md border border-border bg-card px-4 py-3 text-sm">
           <Plug aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <p className="min-w-0 flex-1">
-            Paddle is not connected yet, so no real payments arrive. Connect it in{' '}
+            Dodo Payments is not connected yet, so no real payments arrive. Connect it in{' '}
             <Link href="/admin/integrations" className="font-medium underline underline-offset-2">Connected services</Link>.
           </p>
         </div>
@@ -242,8 +242,8 @@ function SubscriptionsTable({
         title="No paid subscriptions yet"
         description={configured
           ? 'Workspaces on a paid plan, or with a billing problem, appear here. Check the workspaces list to see who is on Free.'
-          : 'Workspaces on a paid plan appear here once Paddle is connected and the first customer upgrades.'}
-        action={configured ? { label: 'Open workspaces', href: '/admin/workspaces' } : { label: 'Connect Paddle', href: '/admin/integrations' }}
+          : 'Workspaces on a paid plan appear here once Dodo Payments is connected and the first customer upgrades.'}
+        action={configured ? { label: 'Open workspaces', href: '/admin/workspaces' } : { label: 'Connect Dodo Payments', href: '/admin/integrations' }}
       />
     );
   }
@@ -310,8 +310,8 @@ function PaymentsTable({
         title="No payments yet"
         description={configured
           ? 'Each time a workspace pays for a plan, the payment shows up here.'
-          : 'Payments arrive here once Paddle is connected and a customer pays.'}
-        action={configured ? undefined : { label: 'Connect Paddle', href: '/admin/integrations' }}
+          : 'Payments arrive here once Dodo Payments is connected and a customer pays.'}
+        action={configured ? undefined : { label: 'Connect Dodo Payments', href: '/admin/integrations' }}
       />
     );
   }

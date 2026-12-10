@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
 import { requireSuperAdmin } from './auth.js';
-import { isPaddleConfigured } from './integrations/paddle.js';
+import { isDodoConfigured } from './integrations/dodo.js';
 import { isLiveEmailConfigured } from './integrations/email.js';
 import { getS3StorageConfig } from './integrations/storage.js';
 import { queueMetrics } from './services/queue-metrics.js';
@@ -161,7 +161,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
           collected: netByCurrency(invoicesNow),
           collectedBefore: netByCurrency(invoicesBefore),
           failedPayments: invoicesNow.filter((inv) => inv.status === 'FAILED').length,
-          paymentsConfigured: isPaddleConfigured(),
+          paymentsConfigured: isDodoConfigured(),
         },
         signups: { current: signupRows.length, previous: signupsBefore, totalUsers },
         activeUsers: { last24h: active24h.length, last7d: active7d.length, last30d: active30d.length },
@@ -249,7 +249,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
         recent: feed.slice(0, 40),
         coverage: { events: total, located },
         sources: geoSourceStatus(),
-        paymentsConfigured: isPaddleConfigured(),
+        paymentsConfigured: isDodoConfigured(),
       },
     };
   });
@@ -418,7 +418,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
       success: true,
       data: {
         ...rest,
-        hasPaddleCustomer: Boolean(billingCustomerId), hasPaddleSubscription: Boolean(billingSubscriptionId),
+        hasBillingCustomer: Boolean(billingCustomerId), hasBillingSubscription: Boolean(billingSubscriptionId),
         mrrUsd: planPrice(w.planTier, w.subscriptionStatus),
         members: members.map((m) => ({ ...m.user, role: m.role, joinedAt: m.createdAt })),
         invoices, tickets: supportTickets, counts: _count,
@@ -479,7 +479,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
           pastDue: all.filter((w) => w.subscriptionStatus === 'PAST_DUE').length,
           cancelledLast30d: cancelled30d,
           byPlan,
-          paymentsConfigured: isPaddleConfigured(),
+          paymentsConfigured: isDodoConfigured(),
         },
         subscriptions: subscriptions.map((w) => ({
           id: w.id, name: w.name, planTier: w.planTier, subscriptionStatus: w.subscriptionStatus, billingProviderMode: w.billingProviderMode,
@@ -669,7 +669,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
           failedClips, failedPosts, failedVersions, completedClips: doneClips,
           failureRatePct: finished ? Math.round((failedClips / finished) * 1000) / 10 : 0,
         },
-        services: { payments: isPaddleConfigured(), email: isLiveEmailConfigured(), storage: Boolean(getS3StorageConfig()) },
+        services: { payments: isDodoConfigured(), email: isLiveEmailConfigured(), storage: Boolean(getS3StorageConfig()) },
         location: geoSourceStatus(),
       },
     };

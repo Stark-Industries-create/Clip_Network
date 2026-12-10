@@ -37,15 +37,14 @@ import {
   verifyWebhookSignature,
 } from './auth.js';
 import {
-  changePaddleSubscriptionPlan,
-  createPaddleCheckout,
-  createPaddlePortalSession,
-  isPaddleConfigured,
-  paddleClientConfig,
-  schedulePaddleCancellation,
-  verifyPaddleWebhook,
-} from './integrations/paddle.js';
-import { handlePaddleEvent } from './services/paddle-billing.js';
+  changeDodoSubscriptionPlan,
+  createDodoCheckout,
+  createDodoPortalSession,
+  isDodoConfigured,
+  scheduleDodoCancellation,
+  verifyDodoWebhook,
+} from './integrations/dodo.js';
+import { handleDodoEvent } from './services/dodo-billing.js';
 import { isLiveEmailConfigured, sendTransactionalEmail } from './integrations/email.js';
 import { publishClipPost } from './engines/distribution/publish-clip.js';
 import { getS3StorageConfig } from './integrations/storage.js';
@@ -172,7 +171,6 @@ export function buildServer(prisma: PrismaClient, options: {
       'X-Api-Key',
       'X-Workspace-Id',
       'x-billing-signature',
-      'paddle-signature',
     ],
     // @fastify/cors 11 allows only GET, HEAD and POST by default; the web app also sends PUT, PATCH and DELETE.
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -184,7 +182,7 @@ export function buildServer(prisma: PrismaClient, options: {
   // Cookie-authenticated writes must come from the app's own origin (CSRF).
   registerCookieCsrfGuard(app, allowedOrigins);
 
-  // Preserve exact raw bytes for Paddle webhook HMAC verification while parsing JSON normally
+  // Preserve exact raw bytes for billing webhook signature verification while parsing JSON normally
   app.addContentTypeParser(
     'application/json',
     { parseAs: 'buffer' },
@@ -334,7 +332,7 @@ export function buildServer(prisma: PrismaClient, options: {
       service: '@clip-network/api',
       version: '2.1.0-commercial',
       database: 'connected',
-      billingMode: isPaddleConfigured() ? 'PADDLE' : isProd ? 'DISABLED' : 'SANDBOX_WEBHOOK',
+      billingMode: isDodoConfigured() ? 'DODO' : isProd ? 'DISABLED' : 'SANDBOX_WEBHOOK',
       publishingMode: directPublishingConfigured() ? 'LIVE_OAUTH' : 'SANDBOX_SIMULATED',
       emailMode: isLiveEmailConfigured() ? 'RESEND_LIVE' : 'SANDBOX_LOG',
       storageMode: getS3StorageConfig() ? 'S3_LIVE' : 'LOCAL_SANDBOX',
@@ -411,7 +409,7 @@ export function buildServer(prisma: PrismaClient, options: {
           planTier: freePlan.id,
           monthlyClipLimit: freePlan.monthlyClipLimit,
           subscriptionStatus: 'ACTIVE',
-          billingProviderMode: isPaddleConfigured() ? 'PADDLE' : 'SANDBOX_WEBHOOK',
+          billingProviderMode: isDodoConfigured() ? 'DODO' : 'SANDBOX_WEBHOOK',
           // New workspaces pick which moments become clips; Autopilot is an opt-in in Settings.
           clipMode: 'MOMENTS',
         },
@@ -1020,8 +1018,6 @@ export function buildServer(prisma: PrismaClient, options: {
         currentPlan: SAAS_PLANS[(workspace.planTier as PlanTier) ?? 'FREE'],
         plans: Object.values(SAAS_PLANS),
         invoices,
-        // The browser needs Paddle's public client token to open checkout.
-        paddle: paddleClientConfig(),
       },
     };
   });
@@ -1034,44 +1030,40 @@ export function buildServer(prisma: PrismaClient, options: {
       return reply.status(400).send({ success: false, error: parsed.error.flatten() });
     }
     const targetPlan = SAAS_PLANS[parsed.data.planTier];
-    const hasPaddle = isPaddleConfigured();
+    const hasDodo = isDodoConfigured();
     const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
 
-    if (hasPaddle && targetPlan.id !== 'FREE') {
-      // No email check here: Paddle collects and confirms the billing email in its own checkout, and a
+    if (hasDodo && targetPlan.id !== 'FREE') {
+      // No email check here: Dodo collects and confirms the billing email in its own checkout, and a
       // customer ready to pay is never turned away.
       const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
       if (!workspace) {
         return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
       }
-      // A workspace with a subscription changes plan on that subscription (charged pro rata by Paddle):
+      // A workspace with a subscription changes plan on that subscription (charged pro rata by Dodo):
       // a second checkout would start a second subscription and leave the first one billing.
       if (workspace.billingSubscriptionId && workspace.subscriptionStatus !== 'CANCELLED') {
         if (workspace.planTier === targetPlan.id) {
           return reply.status(409).send({ success: false, errorCode: 'SAME_PLAN', error: `You're already on ${targetPlan.name}.` });
         }
         try {
-          const changed = await changePaddleSubscriptionPlan(workspace.billingSubscriptionId, targetPlan.id);
+          const changed = await changeDodoSubscriptionPlan(workspace.billingSubscriptionId, targetPlan.id);
           if (!changed) {
-            return reply.status(503).send({ success: false, errorCode: 'PADDLE_PRICE_NOT_CONFIGURED', error: 'This plan isn\'t available yet. Contact support.' });
+            return reply.status(503).send({ success: false, errorCode: 'BILLING_PRODUCT_NOT_CONFIGURED', error: 'This plan isn\'t available yet. Contact support.' });
           }
         } catch (error) {
-          request.log.error({ err: error }, 'Paddle plan change failed');
+          request.log.error({ err: error }, 'Dodo plan change failed');
           return reply.status(502).send({ success: false, error: 'Could not change the plan. Try again in a minute.' });
         }
         await logAudit('BILLING_PLAN_CHANGE_REQUESTED', 'Workspace', ctx.workspaceId,
           { from: workspace.planTier, to: targetPlan.id }, ctx.workspaceId, ctx.userId);
-        // The plan itself changes when Paddle confirms it (subscription.updated).
-        return { success: true, data: { billingMode: 'PADDLE', plan: targetPlan, planChange: true,
+        // The plan itself changes when Dodo confirms it (subscription.plan_changed).
+        return { success: true, data: { billingMode: 'DODO', plan: targetPlan, planChange: true,
           message: `Changing to ${targetPlan.name}. The difference is charged now, pro rata.` } };
       }
-      const client = paddleClientConfig();
-      if (!client) {
-        return reply.status(503).send({ success: false, errorCode: 'PADDLE_CLIENT_TOKEN_MISSING', error: 'Payments aren\'t available yet. Contact support.' });
-      }
-      let checkout: Awaited<ReturnType<typeof createPaddleCheckout>>;
+      let checkout: Awaited<ReturnType<typeof createDodoCheckout>>;
       try {
-        checkout = await createPaddleCheckout({
+        checkout = await createDodoCheckout({
           workspaceId: workspace.id,
           workspaceName: workspace.name,
           customerEmail: ctx.email,
@@ -1080,13 +1072,13 @@ export function buildServer(prisma: PrismaClient, options: {
           publicAppUrl,
         });
       } catch (error) {
-        request.log.error({ err: error }, 'Paddle checkout failed');
+        request.log.error({ err: error }, 'Dodo checkout failed');
         return reply.status(502).send({ success: false, error: 'Could not start checkout. Try again in a minute.' });
       }
       if (!checkout) {
         return reply.status(503).send({
           success: false,
-          errorCode: 'PADDLE_PRICE_NOT_CONFIGURED',
+          errorCode: 'BILLING_PRODUCT_NOT_CONFIGURED',
           error: 'This plan isn\'t available yet. Contact support.',
         });
       }
@@ -1097,18 +1089,17 @@ export function buildServer(prisma: PrismaClient, options: {
         'BILLING_CHECKOUT_INITIATED',
         'Workspace',
         ctx.workspaceId,
-        { targetPlan: targetPlan.id, billingMode: 'PADDLE', transactionId: checkout.transactionId },
+        { targetPlan: targetPlan.id, billingMode: 'DODO', checkoutSessionId: checkout.sessionId },
         ctx.workspaceId,
         ctx.userId,
       );
-      // The browser opens Paddle's checkout over the page with Paddle.js; the plan changes when the webhook confirms.
+      // The browser goes to Dodo's hosted checkout; the plan changes when the webhook confirms the payment.
       return {
         success: true,
         data: {
-          billingMode: 'PADDLE',
+          billingMode: 'DODO',
           plan: targetPlan,
-          transactionId: checkout.transactionId,
-          paddle: client,
+          checkoutUrl: checkout.checkoutUrl,
           message: 'Opening checkout.',
         },
       };
@@ -1126,7 +1117,7 @@ export function buildServer(prisma: PrismaClient, options: {
     };
 
     const rawBody = JSON.stringify(webhookPayload);
-    const devSignature = !isProd && !hasPaddle ? computeWebhookSignature(rawBody) : undefined;
+    const devSignature = !isProd && !hasDodo ? computeWebhookSignature(rawBody) : undefined;
 
     await logAudit(
       'BILLING_CHECKOUT_INITIATED',
@@ -1144,7 +1135,7 @@ export function buildServer(prisma: PrismaClient, options: {
         plan: targetPlan,
         message:
           'Sandbox billing mode active. Plan activates only after server-verified HMAC webhook confirmation.',
-        ...(!isProd && !hasPaddle
+        ...(!isProd && !hasDodo
           ? { sandboxWebhookPayload: webhookPayload, sandboxWebhookSignature: devSignature }
           : {}),
       },
@@ -1155,7 +1146,7 @@ export function buildServer(prisma: PrismaClient, options: {
     const ctx = await requireAuth(prisma, request, reply, 'ADMIN');
     if (!ctx) return;
     const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
-    if (!workspace?.billingCustomerId || !isPaddleConfigured()) {
+    if (!workspace?.billingCustomerId || !isDodoConfigured()) {
       return reply.status(400).send({
         success: false,
         errorCode: 'BILLING_PORTAL_UNAVAILABLE',
@@ -1163,33 +1154,37 @@ export function buildServer(prisma: PrismaClient, options: {
       });
     }
     try {
-      return { success: true, data: await createPaddlePortalSession(workspace.billingCustomerId, workspace.billingSubscriptionId) };
+      const appUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
+      return { success: true, data: await createDodoPortalSession(workspace.billingCustomerId, `${appUrl}/settings/billing`) };
     } catch (error) {
-      request.log.error({ err: error }, 'Paddle portal failed');
+      request.log.error({ err: error }, 'Dodo portal failed');
       return reply.status(503).send({ success: false, error: 'Could not open billing right now. Try again in a minute.' });
     }
   });
 
-  app.post('/api/v1/billing/webhook/paddle', async (request, reply) => {
-    const header = typeof request.headers['paddle-signature'] === 'string' ? request.headers['paddle-signature'] : undefined;
+  app.post('/api/v1/billing/webhook/dodo', async (request, reply) => {
+    const header = (name: string) => {
+      const value = request.headers[name];
+      return typeof value === 'string' ? value : undefined;
+    };
     const rawBody = (request as { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(request.body ?? {}));
     let event;
     try {
-      event = verifyPaddleWebhook(rawBody, header);
+      event = verifyDodoWebhook(rawBody, { id: header('webhook-id'), timestamp: header('webhook-timestamp'), signature: header('webhook-signature') });
     } catch {
-      return reply.status(401).send({ success: false, errorCode: 'INVALID_PADDLE_SIGNATURE', error: 'Paddle webhook signature verification failed.' });
+      return reply.status(401).send({ success: false, errorCode: 'INVALID_WEBHOOK_SIGNATURE', error: 'Dodo Payments webhook signature verification failed.' });
     }
     if (!event) {
-      return reply.status(503).send({ success: false, errorCode: 'PADDLE_NOT_CONFIGURED', error: 'The Paddle webhook secret is not configured.' });
+      return reply.status(503).send({ success: false, errorCode: 'DODO_NOT_CONFIGURED', error: 'The Dodo Payments webhook secret is not configured.' });
     }
     const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
-    const result = await handlePaddleEvent(prisma, event, { sendEmail: sendTransactionalEmail, publicAppUrl });
+    const result = await handleDodoEvent(prisma, event, { sendEmail: sendTransactionalEmail, publicAppUrl });
     // A payment or plan change may make room for recordings a limit held back: queue them now, not on the next tick.
     if ('workspaceId' in result && result.workspaceId) {
       await resumePlanHolds(prisma, result.workspaceId)
-        .catch((error: unknown) => request.log.error({ err: error }, 'Resuming plan holds after a Paddle event failed'));
+        .catch((error: unknown) => request.log.error({ err: error }, 'Resuming plan holds after a Dodo event failed'));
     }
-    return { success: true, data: { eventId: event.event_id, type: event.event_type, ...result } };
+    return { success: true, data: { eventId: event.event_id, type: event.type, ...result } };
   });
 
   app.post('/api/v1/billing/webhook', async (request, reply) => {
@@ -1299,11 +1294,11 @@ export function buildServer(prisma: PrismaClient, options: {
     if (!ctx) return;
     const currentWs = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
     if (currentWs?.billingSubscriptionId) {
-      // Paid plans end with the paid period, as the Terms say: the plan stays until Paddle's
-      // subscription.canceled webhook moves the workspace to Free.
-      let scheduled: Awaited<ReturnType<typeof schedulePaddleCancellation>>;
+      // Paid plans end with the paid period, as the Terms say: the plan stays until Dodo's
+      // subscription.cancelled webhook moves the workspace to Free.
+      let scheduled: Awaited<ReturnType<typeof scheduleDodoCancellation>>;
       try {
-        scheduled = await schedulePaddleCancellation(currentWs.billingSubscriptionId);
+        scheduled = await scheduleDodoCancellation(currentWs.billingSubscriptionId);
       } catch {
         return reply.status(502).send({ success: false, error: 'We could not confirm the cancellation. Please try again.' });
       }

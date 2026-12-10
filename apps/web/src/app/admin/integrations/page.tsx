@@ -65,21 +65,21 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
     if (await save({ [field.key]: null })) notify(`${field.label} removed.`, 'info');
   }
 
-  async function paddleAction(path: 'verify' | 'webhook') {
+  async function dodoAction(path: 'verify' | 'webhook') {
     if (!token) return;
     setBusy(true);
-    const res = await apiRequest<{ account?: { environment: string; clientToken: boolean }; url?: string }>(
-      `/api/v1/admin/integrations/paddle/${path}`, { method: 'POST', token });
+    const res = await apiRequest<{ account?: { environment: string }; url?: string }>(
+      `/api/v1/admin/integrations/dodo/${path}`, { method: 'POST', token });
     setBusy(false);
     if (!res.ok) {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Paddle did not accept that. Check the key and try again.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Dodo Payments did not accept that. Check the key and try again.', 'error');
       return;
     }
     if (path === 'verify') {
       const account = res.json.data?.account;
-      notify(`Connected to Paddle${account?.environment === 'sandbox' ? ' in test mode (nobody is charged)' : ''}. Plan prices are ready.${account?.clientToken ? '' : ' Also fill in the Client-side token field so customers can pay.'}`, 'success');
+      notify(`Connected to Dodo Payments${account?.environment === 'test' ? ' in test mode (nobody is charged)' : ''}. Plan products are ready.`, 'success');
     } else {
-      notify('Payment notifications connected. Paddle will now tell us when a customer pays.', 'success');
+      notify('Payment notifications connected. Dodo Payments will now tell us when a customer pays.', 'success');
     }
     await onSaved();
   }
@@ -93,7 +93,7 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
     else notify(typeof res.json.error === 'string' ? res.json.error : 'The test email was not sent. Check the key and the from address.', 'error');
   }
 
-  const paddleKeySet = group.id === 'paddle' && group.fields.some((field) => field.key === 'PADDLE_API_KEY' && field.source !== 'MISSING');
+  const dodoKeySet = group.id === 'dodo' && group.fields.some((field) => field.key === 'DODO_API_KEY' && field.source !== 'MISSING');
   const emailKeySet = group.id === 'email' && group.fields.some((field) => field.key === 'RESEND_API_KEY' && field.source !== 'MISSING');
 
   return (
@@ -118,7 +118,7 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
         </div>
       </div>
 
-      {group.id === 'paddle'
+      {group.id === 'dodo'
         ? <div className="mt-4"><CopyValue label="Payment notification address (the Connect payment notifications button registers it for you)" value={data.webhookUrl} /></div>
         : group.id === 'google-login'
           ? <div className="mt-4"><CopyValue label="Return address to paste into Google's sign-in settings" value={data.googleLoginRedirectUri} /></div>
@@ -149,12 +149,12 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
         ))}
         <div className="flex flex-wrap gap-2 sm:col-span-2">
           <Button type="submit" disabled={busy || !dirty}>{busy ? 'Saving…' : 'Save'}</Button>
-          {group.id === 'paddle' && (
+          {group.id === 'dodo' && (
             <>
-              <Button type="button" variant="outline" disabled={busy || !paddleKeySet} onClick={() => void paddleAction('verify')}>
-                Check connection and set up plan prices
+              <Button type="button" variant="outline" disabled={busy || !dodoKeySet} onClick={() => void dodoAction('verify')}>
+                Check connection and set up plan products
               </Button>
-              <Button type="button" variant="outline" disabled={busy || !paddleKeySet} onClick={() => void paddleAction('webhook')}>
+              <Button type="button" variant="outline" disabled={busy || !dodoKeySet} onClick={() => void dodoAction('webhook')}>
                 Connect payment notifications
               </Button>
             </>

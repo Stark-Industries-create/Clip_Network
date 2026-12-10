@@ -8,7 +8,7 @@ import {
 } from '@clip-network/shared';
 import { requireSuperAdmin } from './auth.js';
 import { retentionReport } from './services/retention-metrics.js';
-import { isPaddleConfigured, paddleEnvironment } from './integrations/paddle.js';
+import { dodoEnvironment, isDodoConfigured } from './integrations/dodo.js';
 import { isLiveEmailConfigured } from './integrations/email.js';
 import { getS3StorageConfig } from './integrations/storage.js';
 import { configuredDirectProviders, directPublishingConfigured } from './integrations/direct-social.js';
@@ -241,12 +241,12 @@ export function registerSuperAdminControlCenterRoutes(
         integrations: [
           { name: 'Database', mode: 'CONNECTED', live: true, detail: 'Prisma ORM operational' },
           {
-            name: 'Paddle Billing',
-            mode: isPaddleConfigured() ? `PADDLE_${paddleEnvironment().toUpperCase()}` : 'NOT_CONFIGURED',
-            live: isPaddleConfigured() && paddleEnvironment() === 'production',
-            detail: isPaddleConfigured()
-              ? `Paddle connected (${paddleEnvironment()})`
-              : 'Add Paddle keys in Integrations',
+            name: 'Dodo Payments',
+            mode: isDodoConfigured() ? `DODO_${dodoEnvironment().toUpperCase()}` : 'NOT_CONFIGURED',
+            live: isDodoConfigured() && dodoEnvironment() === 'live',
+            detail: isDodoConfigured()
+              ? `Dodo Payments connected (${dodoEnvironment()} mode)`
+              : 'Add a Dodo Payments key in Integrations',
           },
           {
             name: 'Resend Email',

@@ -1,6 +1,6 @@
 /**
- * Links that take someone from a plan limit (or a pricing button) straight to the Paddle checkout:
- * `/settings/billing?checkout=<plan>` opens the checkout overlay for that plan as the page loads.
+ * Links that take someone from a plan limit (or a pricing button) straight to the checkout:
+ * `/settings/billing?checkout=<plan>` starts that plan's checkout as the page loads.
  */
 
 export type PaidPlan = 'STARTER' | 'PRO' | 'ENTERPRISE';
