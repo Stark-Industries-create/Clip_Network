@@ -41,6 +41,7 @@ Clip Network is built for clipping agencies, creators and brands that run clippi
 - [Auto-post clips](/auto-post-clips): posting approved clips to TikTok, Shorts, Reels, Facebook Reels and X on a schedule.
 - [Clipping agency software](/clipping-agency-software): many creators, brand rules and one approval queue for a team.
 - [Clipping campaigns](/clipping-campaigns): brand checks that keep campaign clips on brand.
+- [AI live clipping](/live-clipping): clipping YouTube broadcasts while they are live, in testing; finished streams are clipped today.
 
 ## Guides
 
@@ -49,6 +50,8 @@ Clip Network is built for clipping agencies, creators and brands that run clippi
 - [Clipping campaign rules checklist](/guides/clipping-campaign-rules-checklist)
 - [How to clip Kick streams for TikTok](/guides/how-to-clip-kick-streams-for-tiktok)
 - [How to make money clipping](/guides/how-to-make-money-clipping)
+- [Whop clipping campaigns](/guides/whop-clipping-campaigns)
+- [Clipping pay rates per 1,000 views](/guides/clipping-pay-rates)
 
 ## Full text
 

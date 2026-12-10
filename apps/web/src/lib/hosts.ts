@@ -22,6 +22,7 @@ export const LANDING_PATHS = [
   '/auto-clipper',
   '/vs-opusclip',
   '/vizard-alternative',
+  '/live-clipping',
 ] as const;
 
 /** Pages that belong to the public site, plus everything under /guides/. Every other page belongs to the app. */

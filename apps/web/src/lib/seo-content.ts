@@ -100,6 +100,12 @@ const SHARED_STEPS = {
 };
 
 const UPDATED = '2026-12-04';
+/** When the clipping pay figures below were last checked against their sources. */
+const RATES_CHECKED = '2026-12-10';
+const RATES_SOURCES = [
+  { href: 'https://contentrewards.com/articles/clipping-data', label: 'Content Rewards, clipping data (November 2026)' },
+  { href: 'https://whop.com/blog/content-rewards/', label: 'Whop, Content Rewards' },
+];
 /** The stream clipping hub and the guides added with it. */
 const GUIDES_UPDATED = '2026-12-07';
 /** When the OpusClip comparison's prices and features were last checked against both products' own pages. */
@@ -299,6 +305,7 @@ export const LANDING_PAGES: LandingPage[] = [
         heading: 'Speed without surprises',
         paragraphs: [
           'Autopilot approves clips that pass every check, at once or after a wait you choose, so a campaign can post steadily without someone watching the queue. Anything flagged still waits for a person.',
+          'Clipping for campaigns on Whop? [Whop clipping campaigns](/guides/whop-clipping-campaigns) explains how they work, and [clipping pay rates](/guides/clipping-pay-rates) what they pay.',
         ],
       },
     ],
@@ -467,7 +474,7 @@ export const LANDING_PAGES: LandingPage[] = [
         heading: 'Automatic, but never careless',
         paragraphs: [
           'Every automatic clip is scored out of 100 against the creator’s brand rules. Clips that break a rule are held back with the reason shown, and flagged clips always wait for a person, even with Autopilot on. A clip is never posted twice to the same account.',
-          'Auto clipping is one part of the [AI clipping tool](/ai-clipping-tool), and the [stream clipping guide](/guides/what-is-stream-clipping) explains the steps it automates. Comparing tools for recurring streams? [Clip Network vs OpusClip](/vs-opusclip) covers channel monitoring against link-by-link imports.',
+          'Auto clipping is one part of the [AI clipping tool](/ai-clipping-tool), and the [stream clipping guide](/guides/what-is-stream-clipping) explains the steps it automates. Clipping a broadcast while it is still live is [being tested](/live-clipping). Comparing tools for recurring streams? [Clip Network vs OpusClip](/vs-opusclip) covers channel monitoring against link-by-link imports.',
         ],
       },
       {
@@ -631,6 +638,53 @@ export const LANDING_PAGES: LandingPage[] = [
     ],
     related: ['/vs-opusclip', '/auto-clipper', '/free-clipping-tool', '/clipping-agency-software'],
     updated: UPDATED,
+  },
+  {
+    path: '/live-clipping',
+    title: 'AI live clipping: clips while the stream is still live',
+    description: 'Clip Network is testing AI live clipping: clips from a YouTube broadcast while it is still live. Today it clips each stream once the recording is ready. Join the beta for early access.',
+    label: 'Live clipping',
+    h1: 'AI live clipping, in testing',
+    answer: `Live clipping means making short clips from a stream while it is still being broadcast, instead of waiting for the recording. Clip Network is testing it for YouTube live broadcasts and it is not yet switched on for workspaces. Today Clip Network clips every Twitch, YouTube and Kick stream as soon as its recording is available: AI picks the moments, captions them, checks your brand rules and posts the clips you approve to ${POSTS_TO}.`,
+    steps: [
+      { name: 'Add the channel', text: 'Add the creator’s Twitch, YouTube or Kick channel with its framing, caption style and brand rules.' },
+      { name: 'Turn on auto-clip', text: 'Switch on “Auto-clip my next stream”, and each new recording is clipped as soon as it is available, without anyone starting it.' },
+      SHARED_STEPS.make,
+      SHARED_STEPS.approve,
+    ],
+    blocks: [
+      {
+        heading: 'What works today, and what is in testing',
+        paragraphs: ['To be exact about it:'],
+        bullets: [
+          'Available now: clips from every finished Twitch, YouTube and Kick stream, made automatically once the recording is ready, with captions, sound effects, brand checks and posting',
+          'In testing: clips from YouTube broadcasts while they are still live, made from the stream in short stretches so the first clips arrive during the broadcast',
+        ],
+        after: ['Beta members get live clipping first when it is switched on. Until then, a live broadcast shows as waiting for its replay, and it is clipped as soon as the replay is ready.'],
+      },
+      {
+        heading: 'Why clip a stream while it is live',
+        paragraphs: [
+          'Short-video audiences move fast: a moment posted the same evening can reach people while the stream is still being talked about. Live clipping trades a little choice (it sees only the stream so far, not the whole thing) for speed. Clipping after the stream sees everything, so it can pick the strongest moments of the whole broadcast.',
+          'Either way, clips are checked against your brand rules before they post, and flagged clips always wait for a person. The [auto clipper](/auto-clipper) page covers how finished streams are clipped today, and the [stream clipping guide](/guides/what-is-stream-clipping) explains each step.',
+        ],
+      },
+      {
+        heading: 'Who it is for',
+        paragraphs: [
+          'Live clipping matters most for long broadcasts: events, launches, sports and news streams, and creators who stream for many hours. If you run [clipping campaigns](/clipping-campaigns), clips that post during the stream can count towards a campaign sooner.',
+        ],
+        cta: 'Join the beta',
+      },
+    ],
+    faqs: [
+      { q: 'What is AI live clipping?', a: 'Making short clips from a stream while it is still being broadcast, with AI choosing the moments, instead of waiting for the recording to finish.' },
+      { q: 'Can Clip Network clip a stream while it is live?', a: 'Not yet for workspaces. It is being tested for YouTube live broadcasts. Today Clip Network clips each Twitch, YouTube and Kick stream as soon as its recording is available.' },
+      { q: 'Will live clipping work for Twitch and Kick?', a: 'Testing covers YouTube broadcasts first. Twitch and Kick streams are clipped once their recordings are available.' },
+      { q: 'How do I get early access?', a: 'Join the beta waitlist. Beta members get live clipping first when it is switched on.' },
+    ],
+    related: ['/auto-clipper', '/youtube-live-clips', '/ai-clipping-tool', '/guides/what-is-stream-clipping'],
+    updated: RATES_CHECKED,
   },
 ];
 
@@ -1024,6 +1078,7 @@ export const GUIDES: Guide[] = [
         heading: 'How payouts usually work',
         paragraphs: [
           'View-based campaigns set a rate per thousand views and count only views on clips that follow their rules, usually over a fixed period and from accounts you have registered with the campaign. Rates, minimums and payout schedules differ between campaigns, so read them before you start and keep a record of every clip you post.',
+          'The most common rate is $1.00 per 1,000 views: [clipping pay rates](/guides/clipping-pay-rates) has the numbers by platform, and [Whop clipping campaigns](/guides/whop-clipping-campaigns) explains how the largest marketplace pays.',
         ],
       },
       {
@@ -1052,6 +1107,132 @@ export const GUIDES: Guide[] = [
       { q: 'Do I need permission to clip a creator?', a: 'Yes. Clip only content you have permission for, such as a creator’s own clipping campaign, and follow its rules.' },
     ],
     related: ['/guides/clipping-campaign-rules-checklist', '/free-clipping-tool', '/guides/what-is-stream-clipping', '/clipping-campaigns'],
+  },
+  {
+    slug: 'whop-clipping-campaigns',
+    title: 'Whop clipping campaigns: how Content Rewards works and pays',
+    description: 'How Whop clipping campaigns (Content Rewards) work for clippers: per-view rates, the 10% fee, payout rounds, per-clip limits and platforms, with November 2026 figures.',
+    h1: 'Whop clipping campaigns, explained',
+    answer: 'Whop clipping campaigns are the Content Rewards marketplace, where creators and brands list campaigns that pay clippers for short clips of their content, mostly per 1,000 views. Content Rewards is its own company and Whop processes the payouts. In November 2026 the median listed rate was $1.00 per 1,000 views, Content Rewards took a 10% fee on per-view pay, and pay came in rounds of 7 days of earning followed by a 3-day check for fake views.',
+    published: RATES_CHECKED,
+    updated: RATES_CHECKED,
+    blocks: [
+      {
+        heading: 'How it works for a clipper',
+        paragraphs: ['The usual path, from campaign to payout:'],
+        ordered: [
+          'Pick a campaign and read its brief: what to clip, the rate, the platforms it counts, and the minimum and maximum payout per clip. Most campaigns need no application; in one November 2026 count, 502 of 559 did not.',
+          'Make clips that follow the brief. Campaigns pay only for clips that keep their rules, so check each one before you post (the [campaign rules checklist](/guides/clipping-campaign-rules-checklist) lists the usual ones).',
+          'Post on your own accounts and submit each clip the way the campaign asks.',
+          'Get paid in rounds: 7 days of earning, then a 3-day check for fake views, about every 10 days until 30 days after you submit the clip.',
+          'Cash out from $1 to a bank account, PayPal or a wallet. Whop processes the payouts.',
+        ],
+      },
+      {
+        heading: 'What campaigns pay',
+        paragraphs: [
+          'Most campaigns pay per 1,000 verified views (CPM). Others pay a flat amount per post, or share a budget pool. In November 2026 the median listed rate was $1.00 per 1,000 views, and half of all campaigns listed between $1.00 and $2.00. These are the rates campaigns list, not what clippers end up earning. [Clipping pay rates](/guides/clipping-pay-rates) has the full numbers, by platform and campaign type.',
+        ],
+      },
+      {
+        heading: 'Fees and limits',
+        paragraphs: ['Three things come between the listed rate and what you keep:'],
+        bullets: [
+          'A 10% creator fee on per-view pay: at $1.00 per 1,000 views you keep $0.90',
+          'A minimum payout per clip, published by every campaign (the median was $2.00)',
+          'A maximum payout per clip, also published by every campaign (the median was about $200), so one viral clip cannot use up the budget',
+        ],
+      },
+      {
+        heading: 'Which platforms count',
+        paragraphs: [
+          'Each campaign lists the platforms it pays for. In November 2026, 651 of 707 per-view campaigns counted TikTok, 595 Instagram, 416 YouTube and 129 X. Posting the same clip on every platform a campaign counts is the simplest way to earn more from one clip.',
+        ],
+      },
+      {
+        heading: 'Clip more campaigns in less time',
+        paragraphs: [
+          `Clip Network finds the strongest moments in Twitch, YouTube and Kick streams with AI, captions them, checks every clip against your rules (required topics, banned words, clickbait, logos) before it can post, and posts approved clips to ${POSTS_TO}. It does not connect to Whop or submit clips for you. The [free plan](/free-clipping-tool) includes ${FREE.monthlyClipLimit} clips a month with no watermark.`,
+        ],
+        cta: 'Join the beta',
+      },
+    ],
+    faqs: [
+      { q: 'What are Whop clipping campaigns?', a: 'Campaigns on Content Rewards, a clipping marketplace whose payouts Whop processes. Creators and brands pay clippers for short clips of their content, mostly per 1,000 views.' },
+      { q: 'How much do Whop clipping campaigns pay?', a: 'In November 2026 the median listed rate was $1.00 per 1,000 views, with half of campaigns between $1.00 and $2.00. A 10% fee comes off per-view pay.' },
+      { q: 'How often do clippers get paid?', a: 'In rounds: 7 days of earning, then a 3-day check for fake views, about every 10 days until 30 days after the clip is submitted. Cash-outs start at $1.' },
+      { q: 'Do I need to apply to a campaign?', a: 'Usually not. In one November 2026 count, 502 of 559 campaigns needed no application.' },
+      { q: 'Does Clip Network work with Whop?', a: 'Not directly. Clip Network makes, checks and posts the clips; you submit them to the campaign yourself.' },
+    ],
+    related: ['/guides/clipping-pay-rates', '/guides/how-to-make-money-clipping', '/guides/clipping-campaign-rules-checklist', '/clipping-campaigns'],
+  },
+  {
+    slug: 'clipping-pay-rates',
+    title: 'Clipping pay rates: what campaigns pay per 1,000 views',
+    description: 'What clipping campaigns pay in 2026: a median of $1.00 per 1,000 views, rates by platform and campaign type, fees and per-clip caps, and how to work out what a clip earns.',
+    h1: 'Clipping pay rates per 1,000 views',
+    answer: 'Clipping campaigns most often pay $1.00 per 1,000 views. In November 2026 the median listed rate across 707 live per-view campaigns on Content Rewards was $1.00 to $1.09, half of them listed between $1.00 and $2.00, and the most common rate was exactly $1.00. After a 10% fee, a clip with 50,000 counted views at $1.00 per 1,000 earns $45.',
+    published: RATES_CHECKED,
+    updated: RATES_CHECKED,
+    blocks: [
+      {
+        heading: 'The typical rate',
+        paragraphs: [
+          'Most clipping campaigns pay per 1,000 verified views, written as CPM. In a November 2026 snapshot of 707 live campaigns, the median listed rate was $1.0875 per 1,000 views; a re-check a week later found $1.00 across 710 campaigns. 218 campaigns listed exactly $1.00, more than any other rate. Whop describes the average as about $1 per 1,000 views.',
+          'These are listed rates. What a clipper earns is lower once fees, caps, minimums and unpaid views are counted.',
+        ],
+        table: {
+          caption: 'Median listed rate per 1,000 views, November 2026',
+          columns: ['Group', 'Campaigns', 'Median per 1,000 views'],
+          rows: [
+            ['All per-view campaigns', '707', '$1.00 to $1.09'],
+            ['TikTok', '651', '$1.00'],
+            ['Instagram', '595', '$1.20'],
+            ['YouTube', '416', '$1.43'],
+            ['X', '129', '$1.00'],
+            ['Clipping only', '340', '$1.04'],
+            ['UGC (filming for a brand)', '94', '$2.00'],
+          ],
+          note: 'Listed rates on Content Rewards campaigns, not earnings. A campaign can count several platforms, so the platform rows overlap.',
+          sources: RATES_SOURCES,
+        },
+      },
+      {
+        heading: 'Work out what a clip earns',
+        paragraphs: ['Four numbers decide it: counted views, the rate, the fee and the per-clip limits.'],
+        ordered: [
+          'Counted views: only views on clips that follow the campaign’s rules, on accounts and platforms it counts, within its window.',
+          'Multiply by the rate: 50,000 views at $1.00 per 1,000 is $50.',
+          'Take off the fee: Content Rewards keeps 10% of per-view pay, so $50 becomes $45.',
+          'Apply the limits: every campaign sets a minimum and a maximum payout per clip. The median minimum was $2.00 and the median maximum about $200, so a clip with 500,000 views at $1.00 would usually stop at the cap.',
+        ],
+      },
+      {
+        heading: 'Why rates differ',
+        paragraphs: ['Higher rates usually come with more work or a narrower audience:'],
+        bullets: [
+          'Platform: YouTube campaigns listed the highest median rate in the snapshot',
+          'Campaign type: UGC, where you film yourself for a brand, paid about twice the median of plain clipping',
+          'Rules: campaigns with strict briefs reject more clips, so a higher rate can earn less',
+          'Caps: a low maximum per clip limits what one popular clip can earn',
+        ],
+      },
+      {
+        heading: 'Earn more from the same streams',
+        paragraphs: [
+          'At around $1 per 1,000 views, earnings come from volume: more good clips, on every platform a campaign counts, that keep its rules. [How to make money clipping](/guides/how-to-make-money-clipping) covers where the work comes from, and [Whop clipping campaigns](/guides/whop-clipping-campaigns) explains how the biggest marketplace pays.',
+          `Clip Network finds the moments with AI, captions them, checks each clip against the campaign’s rules before it posts, and posts approved clips to ${POSTS_TO}. The [free plan](/free-clipping-tool) includes ${FREE.monthlyClipLimit} clips a month with no watermark.`,
+        ],
+        cta: 'Join the beta',
+      },
+    ],
+    faqs: [
+      { q: 'How much do clippers make per 1,000 views?', a: 'Most campaigns list $1.00 per 1,000 views. In November 2026 half of the campaigns on Content Rewards listed between $1.00 and $2.00, before a 10% fee.' },
+      { q: 'How much does a clip with 100,000 views earn?', a: 'At $1.00 per 1,000 views, $100 before fees and $90 after a 10% fee, if all the views count and the campaign’s cap per clip is higher.' },
+      { q: 'Which platform pays clippers the most?', a: 'In the November 2026 snapshot, YouTube campaigns had the highest median listed rate ($1.43 per 1,000 views), then Instagram ($1.20), TikTok and X ($1.00).' },
+      { q: 'Are listed rates what clippers earn?', a: 'No. Fees, per-clip caps and minimums, and views that do not count all lower what a clip earns.' },
+    ],
+    related: ['/guides/whop-clipping-campaigns', '/guides/how-to-make-money-clipping', '/clipping-campaigns', '/free-clipping-tool'],
   },
 ];
 
