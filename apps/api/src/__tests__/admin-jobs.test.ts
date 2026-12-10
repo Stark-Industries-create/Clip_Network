@@ -110,6 +110,10 @@ describe('Admin job dashboard', () => {
     expect(await find(id)).toMatchObject({ state: 'RUNNING', progress: 'Rendering (try 1 of 3)', canCancel: false });
     expect((await act('RENDER', id, 'cancel')).json().error).toBe('It is running now and cannot be stopped.');
 
+    // A live clip waiting for its replay (lease in the future) shows as waiting, and is not cancellable.
+    await prisma.clipJob.update({ where: { id }, data: { renderLeaseAt: new Date(Date.now() + 7 * 60_000) } });
+    expect(await find(id)).toMatchObject({ state: 'WAITING', progress: 'Made live; waiting for the platform to finish the replay', canCancel: false });
+
     // A clip made by hand is retried from its own page.
     const manual = await clip('Hand made');
     await prisma.clipJob.update({ where: { id: manual }, data: { executionStatus: 'FAILED', errorMessage: 'Bad source' } });

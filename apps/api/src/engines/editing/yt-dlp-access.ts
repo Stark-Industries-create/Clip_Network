@@ -140,9 +140,21 @@ function playerClients(): string | null {
   return null;
 }
 
-/** Extra yt-dlp arguments for a YouTube request: proxy, cookies, PO token server and player clients, when set. */
-export function youTubeAccessArgs(): string[] {
-  const proxy = proxyUrl();
+/**
+ * The proxy YouTube requests take right now (null: straight from this server). Work that must keep one address for a
+ * while, such as a live window whose signed media URLs only work from the address that asked for them, reads it once
+ * and passes it to youTubeAccessArgs and youTubeFetch.
+ */
+export function currentYouTubeProxy(): string | null {
+  return proxyUrl();
+}
+
+/**
+ * Extra yt-dlp arguments for a YouTube request: proxy, cookies, PO token server and player clients, when set.
+ * `pinned` uses that proxy (null: none) instead of the one current now.
+ */
+export function youTubeAccessArgs(pinned?: string | null): string[] {
+  const proxy = pinned === undefined ? proxyUrl() : pinned;
   const cookies = cookiesPath();
   const pot = potServerUrl();
   const clients = playerClients();
@@ -168,10 +180,10 @@ const agents = new Map<string, ProxyAgent>();
  * fetch() for YouTube's own pages and feeds (a watch page, a channel page, the uploads feed) through the same proxy
  * yt-dlp uses, so nothing about YouTube leaves from the server's address while YTDLP_PROXY is set. A socks5 entry
  * cannot carry fetch(): the request then goes direct, as it did before. Official googleapis.com API calls (uploads,
- * statistics) are authorised requests and stay direct.
+ * statistics) are authorised requests and stay direct. `pinned` uses that proxy (null: none) instead of the current one.
  */
-export function youTubeFetch(url: string | URL, init: RequestInit = {}): Promise<Response> {
-  const proxy = proxyUrl();
+export function youTubeFetch(url: string | URL, init: RequestInit = {}, pinned?: string | null): Promise<Response> {
+  const proxy = pinned === undefined ? proxyUrl() : pinned;
   if (!proxy || !/^https?:/i.test(proxy)) return fetch(url, init);
   let agent = agents.get(proxy);
   if (!agent) {

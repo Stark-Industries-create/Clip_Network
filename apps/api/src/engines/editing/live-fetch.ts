@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { isYouTubeBlocked, noteYouTubeBlocked, youTubeAccessArgs, youTubeFetch } from './yt-dlp-access.js';
+import { currentYouTubeProxy, isYouTubeBlocked, noteYouTubeBlocked, youTubeAccessArgs, youTubeFetch } from './yt-dlp-access.js';
 
 /**
  * Fetching stretches of a YouTube broadcast that is still live (docs/LIVE_CLIPPING_PLAN.md, spike results).
@@ -15,7 +15,8 @@ import { isYouTubeBlocked, noteYouTubeBlocked, youTubeAccessArgs, youTubeFetch }
  *
  * Every request goes the way yt-dlp-access.ts sends YouTube traffic: yt-dlp with youTubeAccessArgs() and each
  * playlist and segment through youTubeFetch (the WARP proxy in production). The media URLs only work from the
- * address that asked for them, so nothing here ever fetches YouTube media straight from the server.
+ * address that asked for them, so nothing here ever fetches YouTube media straight from the server, and one fetch
+ * keeps one proxy from the yt-dlp call to its last segment (`proxy`), even if YouTube benches that proxy meanwhile.
  */
 
 const execFileAsync = promisify(execFile);
@@ -38,6 +39,17 @@ export interface LiveFetchDeps {
   perSecond?: number;
   sleep?: (ms: number) => Promise<void>;
   signal?: AbortSignal;
+  /**
+   * The proxy for yt-dlp and every request (null: none). Left out, the current one is read once at the start of a
+   * probe or a download and kept to its end: the signed playlist and segment URLs work only from the address that
+   * asked for them.
+   */
+  proxy?: string | null;
+}
+
+/** `deps` with its proxy fixed to the current one when the caller did not choose one. */
+export function pinProxy<T extends LiveFetchDeps>(deps: T): T {
+  return deps.proxy === undefined ? { ...deps, proxy: currentYouTubeProxy() } : deps;
 }
 
 const defaultRun: RunLike = async (file, args, options) => {
@@ -48,7 +60,7 @@ const defaultRun: RunLike = async (file, args, options) => {
 function depsOf(deps: LiveFetchDeps) {
   const configured = Number(process.env['LIVE_SEGMENTS_PER_SEC'] ?? 30);
   return {
-    fetch: deps.fetch ?? ((url: string, init?: RequestInit) => youTubeFetch(url, init ?? {})),
+    fetch: deps.fetch ?? ((url: string, init?: RequestInit) => youTubeFetch(url, init ?? {}, deps.proxy)),
     run: deps.run ?? defaultRun,
     perSecond: deps.perSecond ?? (Number.isFinite(configured) && configured > 0 && configured <= 40 ? configured : 30),
     sleep: deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
@@ -108,7 +120,7 @@ export function segmentRange(list: Pick<LivePlaylist, 'segmentSec' | 'lastSeq'>,
 export async function livePlaylistUrls(videoUrl: string, format: string, deps: LiveFetchDeps = {}) {
   const { run } = depsOf(deps);
   const args = ['-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--js-runtimes', 'node',
-    ...youTubeAccessArgs(), '-f', format, '-g', videoUrl];
+    ...youTubeAccessArgs(deps.proxy), '-f', format, '-g', videoUrl];
   try {
     const { stdout } = await run(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', args, { timeout: 90_000, maxBuffer: 1024 * 1024 });
     const urls = stdout.trim().split(/\r?\n/).map((line) => line.trim()).filter((line) => /^https?:\/\//.test(line));
@@ -167,13 +179,16 @@ export interface LiveProbe {
   dvrStartSec: number;
   /** The signed audio playlist URL, so the window's download needs no second yt-dlp call (valid about 6 hours). */
   audioPlaylistUrl: string;
+  /** The proxy that asked for it (null: none): the window's download must use the same one. */
+  proxy: string | null;
 }
 
-export async function probeLiveStream(videoUrl: string, deps: LiveFetchDeps = {}): Promise<LiveProbe> {
+export async function probeLiveStream(videoUrl: string, given: LiveFetchDeps = {}): Promise<LiveProbe> {
+  const deps = pinProxy(given);
   const [audioPlaylistUrl] = await livePlaylistUrls(videoUrl, LIVE_AUDIO_FORMAT, deps);
   const list = await readLivePlaylist(audioPlaylistUrl!, deps);
   const oldest = await oldestServedSeq(list, deps);
-  return { edgeSec: liveEdgeSec(list), segmentSec: list.segmentSec, dvrStartSec: oldest * list.segmentSec, audioPlaylistUrl: audioPlaylistUrl! };
+  return { edgeSec: liveEdgeSec(list), segmentSec: list.segmentSec, dvrStartSec: oldest * list.segmentSec, audioPlaylistUrl: audioPlaylistUrl!, proxy: deps.proxy ?? null };
 }
 
 /**
@@ -231,7 +246,8 @@ export async function joinSegments(files: readonly string[], dir: string, output
  * stream time (the start of its first segment, at most one segment before `fromSec`).
  */
 export async function fetchLiveAudioWindow(videoUrl: string, fromSec: number, toSec: number, dir: string, output: string,
-  deps: LiveFetchDeps & { playlistUrl?: string } = {}) {
+  given: LiveFetchDeps & { playlistUrl?: string } = {}) {
+  const deps = pinProxy(given);
   const playlistUrl = deps.playlistUrl ?? (await livePlaylistUrls(videoUrl, LIVE_AUDIO_FORMAT, deps))[0]!;
   const list = await readLivePlaylist(playlistUrl, deps);
   const { first, end } = segmentRange(list, fromSec, toSec);
@@ -250,7 +266,8 @@ export async function fetchLiveAudioWindow(videoUrl: string, fromSec: number, to
  * `source.mp4` in `directory` for [fromSec, toSec] of a live broadcast, for rendering: the matching HLS video (up to
  * 1080p) and audio fetched by segment number and muxed. Returns where the file starts in stream time.
  */
-export async function fetchLiveSection(videoUrl: string, fromSec: number, toSec: number, directory: string, deps: LiveFetchDeps = {}) {
+export async function fetchLiveSection(videoUrl: string, fromSec: number, toSec: number, directory: string, given: LiveFetchDeps = {}) {
+  const deps = pinProxy(given);
   const urls = await livePlaylistUrls(videoUrl, LIVE_VIDEO_FORMAT, deps);
   const { run } = depsOf(deps);
   const work = join(directory, 'live-section');

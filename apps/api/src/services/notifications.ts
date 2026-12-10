@@ -154,7 +154,7 @@ const PLATFORM_NAMES: Record<string, string> = {
 export async function collectEvents(
   prisma: PrismaClient, now = new Date(), since = new Date(now.getTime() - NOTIFICATION_LOOKBACK_MS),
 ): Promise<NotificationEvent[]> {
-  const [review, failedClips, failedVersions, failedPosts, workspaces, recordings] = await Promise.all([
+  const [review, failedClips, failedVersions, failedPosts, workspaces, recordings, finishedStreams] = await Promise.all([
     prisma.clipJob.findMany({
       // A clip with a new version on the way is not asked about until that version is ready.
       where: {
@@ -189,6 +189,12 @@ export async function collectEvents(
       where: { firstClipReadyAt: { gte: since } },
       select: { id: true, workspaceId: true, title: true, detectionStatus: true, liveClipping: true, _count: { select: { clips: true } } }, take: 500,
     }),
+    // Broadcasts clipped while live that are now finished (the final pass on the replay is done): one summary each.
+    // Only recent ones, so the query stays small; the dedupe key keeps it to one alert.
+    prisma.channelVideo.findMany({
+      where: { liveClipping: true, detectionStatus: { in: ['CLIPPED', 'NEEDS_REVIEW', 'MOMENTS_READY'] }, liveStartedAt: { gte: new Date(Date.now() - 3 * 86_400_000) } },
+      select: { id: true, workspaceId: true, title: true, durationSec: true, _count: { select: { clips: true } } }, take: 500,
+    }),
   ]);
 
   const events: NotificationEvent[] = await securityEvents(prisma, since);
@@ -204,6 +210,18 @@ export async function collectEvents(
       body: short(live
         ? `${video.title}. More clips follow while you stream, and the rest once the stream ends.`
         : `${video.title}. The strongest one is first; the rest follow as they finish.`), link: `/replays/${video.id}`,
+    });
+  }
+  for (const video of finishedStreams) {
+    const count = video._count.clips;
+    const hours = Math.floor(video.durationSec / 3600);
+    const minutes = Math.round((video.durationSec % 3600) / 60);
+    const length = video.durationSec > 0 ? ` (${hours ? `${hours} h ` : ''}${minutes} min)` : '';
+    events.push({
+      workspaceId: video.workspaceId, kind: 'CLIP_NEEDS_REVIEW', dedupeKey: `stream-summary:${video.id}`,
+      title: count ? `Your stream is wrapped up: ${count} ${count === 1 ? 'clip' : 'clips'} in all` : 'Your stream is wrapped up',
+      body: short(`${video.title}${length}. Clips made live and from the replay are together on the recording's page.`),
+      link: `/replays/${video.id}`,
     });
   }
   // A recording's first versions are covered by its recording alert (now or earlier); edited versions still get their own.

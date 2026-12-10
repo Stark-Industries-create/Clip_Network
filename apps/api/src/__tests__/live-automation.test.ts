@@ -79,7 +79,7 @@ describe('live clipping', () => {
     return { workspace, creator, source };
   }
 
-  const probeAt = (edgeSec: number): (() => Promise<LiveProbe>) => async () => ({ edgeSec, segmentSec: 2, dvrStartSec: 0, audioPlaylistUrl: 'https://example.invalid/p.m3u8' });
+  const probeAt = (edgeSec: number): (() => Promise<LiveProbe>) => async () => ({ edgeSec, segmentSec: 2, dvrStartSec: 0, audioPlaylistUrl: 'https://example.invalid/p.m3u8', proxy: null });
 
   /** A fake analyzer for window 0: one moment it owns (300 s) and one owned by the next window (1150 s). */
   function windowAnalyzer(requests: AnalysisRequest[], during?: () => Promise<void>) {

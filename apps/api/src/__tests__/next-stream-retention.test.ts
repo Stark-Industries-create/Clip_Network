@@ -410,5 +410,16 @@ describe('Next-stream retention: first run through the API', () => {
     // A later pass does not announce the same clips one by one.
     await recordEvents(prisma, await collectEvents(prisma));
     expect(await prisma.notification.count({ where: { workspaceId, kind: 'CLIP_NEEDS_REVIEW' } })).toBe(1);
+
+    // A broadcast clipped while live gets one summary once its replay is clipped too.
+    await prisma.channelVideo.update({ where: { id: video.id }, data: {
+      liveClipping: true, liveStartedAt: new Date(), detectionStatus: 'CLIPPED', durationSec: 2 * 3600 + 15 * 60,
+    } });
+    await recordEvents(prisma, await collectEvents(prisma));
+    await recordEvents(prisma, await collectEvents(prisma));
+    const summaries = await prisma.notification.findMany({ where: { workspaceId, title: { startsWith: 'Your stream is wrapped up' } } });
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toMatchObject({ link: `/replays/${video.id}`, title: 'Your stream is wrapped up: 2 clips in all' });
+    expect(summaries[0]!.body).toContain('(2 h 15 min)');
   });
 });

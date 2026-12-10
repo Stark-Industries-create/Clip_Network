@@ -107,6 +107,16 @@ export const RENDER_HEARTBEAT_MS = 60_000;
 /** Claims a clip may use before a render that keeps dying (crash, out of memory) is given up as FAILED. */
 export const MAX_RENDER_ATTEMPTS = 3;
 const EXHAUSTED_MESSAGE = 'Rendering stopped responding several times. Review the source and retry.';
+
+/**
+ * A clip made while the broadcast was live, rendered after it ended but before YouTube finished the replay: neither
+ * the live playlist nor the replay serves its section yet. The render waits REPLAY_WAIT_MS and tries again without
+ * using up a claim, for at most REPLAY_WAIT_LIMIT_MS after the clip was made.
+ */
+export class ReplayPendingError extends Error {}
+export const REPLAY_WAIT_MS = 10 * 60_000;
+export const REPLAY_WAIT_LIMIT_MS = 48 * 3600_000;
+const REPLAY_WAIT_LOG = 'Waiting for the platform to finish the replay before rendering';
 const ABANDONED_MESSAGE = 'Rendering stopped responding. Retry the clip.';
 
 const warnedCauses = new Set<string>();
@@ -357,6 +367,7 @@ async function downloadSectionSegments(url: string, fromSec: number, toSec: numb
 
 async function downloadSection(url: string, fromSec: number, toSec: number, directory: string, live = false): Promise<number> {
   const youtube = /(^|\.)youtube\.com$|^youtu\.be$/.test(new URL(url).hostname);
+  let liveEnded = false;
   if (live && youtube) {
     // A clip made while the broadcast is live: its section comes from the live HLS playlist by segment number
     // (live-fetch.ts), through the proxy. Once the broadcast has ended the replay is fetched as usual below.
@@ -367,8 +378,21 @@ async function downloadSection(url: string, fromSec: number, toSec: number, dire
     } catch (error) {
       if (!(error instanceof NotLiveError)) throw error;
       await rm(join(directory, 'source.mp4'), { force: true });
+      liveEnded = true;
     }
   }
+  try {
+    return await downloadPublishedSection(url, fromSec, toSec, directory, youtube);
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Recording section is too large') throw error;
+    // The broadcast ended moments ago and YouTube is still making the replay: wait for it instead of failing.
+    if (liveEnded) throw new ReplayPendingError('The broadcast ended and its replay is not ready yet', { cause: error });
+    throw error;
+  }
+}
+
+/** A section of a published recording (not a live broadcast). Returns where source.mp4 starts. */
+async function downloadPublishedSection(url: string, fromSec: number, toSec: number, directory: string, youtube: boolean): Promise<number> {
   try {
     // Through a proxy, YouTube's media URLs only work from the proxy's address: yt-dlp downloads the section instead.
     if (!(youtube && youTubeProxied()) && await (youtube ? downloadSectionRanges : downloadSectionSegments)(url, fromSec, toSec, directory)) {
@@ -1255,6 +1279,19 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
           sfxCuesJson: shiftClipTimings(clip.sfxCuesJson, error.leadSec, durationSec),
           speakerTurnsJson: shiftClipTimings(clip.speakerTurnsJson, error.leadSec, durationSec),
           executionLogsJson: JSON.stringify([...(JSON.parse(clip.executionLogsJson) as string[]), AUTO_TRIM_LOG]),
+        },
+      });
+      return prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
+    }
+    if (error instanceof ReplayPendingError && Date.now() - clip.createdAt.getTime() < REPLAY_WAIT_LIMIT_MS) {
+      // Left RUNNING with a lease that runs out in REPLAY_WAIT_MS, and the claim given back: the stale-lease path
+      // claims it again then, and nothing else picks it up meanwhile.
+      const logs = JSON.parse(clip.executionLogsJson) as string[];
+      await prisma.clipJob.updateMany({
+        where: { id: clip.id, executionStatus: 'RUNNING', renderLeaseAt: lease },
+        data: {
+          renderLeaseAt: new Date(Date.now() + REPLAY_WAIT_MS - RENDER_LEASE_MS), renderAttempts: { decrement: 1 },
+          ...(logs.at(-1) === REPLAY_WAIT_LOG ? {} : { executionLogsJson: JSON.stringify([...logs, REPLAY_WAIT_LOG]) }),
         },
       });
       return prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id } });

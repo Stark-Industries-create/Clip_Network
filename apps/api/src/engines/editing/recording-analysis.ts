@@ -151,7 +151,7 @@ export interface AnalysisRequest {
    * from the live HLS playlist by segment number (live-fetch.ts), and captions and the heatmap are skipped (a live
    * stream has neither), so every window is transcribed.
    */
-  live?: { edgeSec: number; audioPlaylistUrl?: string } | null;
+  live?: { edgeSec: number; audioPlaylistUrl?: string; proxy?: string | null } | null;
 }
 
 /** Reason shown while a live window waits because the broadcast is no longer served live. */
@@ -759,7 +759,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         // Only the window, by segment number from the live playlist, every request through the proxy (live-fetch.ts).
         try {
           const fetched = await (options.fetchLiveAudio ?? fetchLiveAudioWindow)(request.videoUrl, segment.startSec, segment.endSec,
-            directory, 'audio.src.m4a', { signal, ...(live.audioPlaylistUrl ? { playlistUrl: live.audioPlaylistUrl } : {}) });
+            directory, 'audio.src.m4a', { signal, ...(live.audioPlaylistUrl ? { playlistUrl: live.audioPlaylistUrl } : {}),
+              ...(live.proxy !== undefined ? { proxy: live.proxy } : {}) });
           fileStartSec = fetched.startSec;
         } catch (error) {
           if (error instanceof LiveBlockedError) return { status: 'NOT_READY', reason: YOUTUBE_BLOCKED_REASON, blocked: true };

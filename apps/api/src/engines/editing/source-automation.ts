@@ -1301,7 +1301,7 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
    * A window of a broadcast that is still live (AnalysisRequest.live). The caller passes a cache id of its own as
    * `externalVideoId` (liveAnalysisId), so the live analyses never collide with the replay's.
    */
-  live?: { edgeSec: number; audioPlaylistUrl?: string };
+  live?: { edgeSec: number; audioPlaylistUrl?: string; proxy?: string | null };
 }): Promise<SharedAnalysisResult> {
   const analysedId = sharedAnalysisId(request.externalVideoId, request.segment);
   const key = { platform: request.platform, externalVideoId: analysedId, spokenLanguage: request.spokenLanguage };

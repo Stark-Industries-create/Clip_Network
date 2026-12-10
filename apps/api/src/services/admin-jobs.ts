@@ -144,7 +144,9 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
   }
   for (const c of clips) {
     const status = c.executionStatus;
-    const state: JobState = status === 'PENDING' || status === 'QUEUED' ? 'WAITING'
+    // A lease in the future: a live clip waiting for its replay (render-clip.ts ReplayPendingError).
+    const awaitingReplay = status === 'RUNNING' && Boolean(c.renderLeaseAt && c.renderLeaseAt.getTime() > Date.now() + 60_000);
+    const state: JobState = status === 'PENDING' || status === 'QUEUED' || awaitingReplay ? 'WAITING'
       : status === 'RUNNING' ? (c.renderLeaseAt && c.renderLeaseAt > fresh ? 'RUNNING' : 'RETRYING')
         : status === 'FAILED' || status === 'TIMED_OUT' ? 'FAILED'
           : status === 'CANCELLED' ? 'CANCELLED' : 'DONE';
@@ -153,9 +155,10 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
       kind: 'RENDER', id: c.id, workspaceId: c.workspaceId, workspaceName: c.workspace.name, title: c.title, state,
       progress: state === 'RUNNING' ? `Rendering (try ${c.renderAttempts} of ${MAX_RENDER_ATTEMPTS})`
         : state === 'RETRYING' ? 'Stopped responding; another try starts shortly'
-          : state === 'WAITING' ? 'Waiting for a free job slot' : state === 'DONE' ? 'Rendered' : state === 'CANCELLED' ? 'Cancelled' : 'Gave up',
+          : awaitingReplay ? 'Made live; waiting for the platform to finish the replay'
+            : state === 'WAITING' ? 'Waiting for a free job slot' : state === 'DONE' ? 'Rendered' : state === 'CANCELLED' ? 'Cancelled' : 'Gave up',
       error: c.errorMessage, attempts: c.renderAttempts, maxAttempts: MAX_RENDER_ATTEMPTS, updatedAt: c.updatedAt.toISOString(),
-      canRetry: automatic && (state === 'FAILED' || state === 'CANCELLED'), canCancel: state === 'WAITING',
+      canRetry: automatic && (state === 'FAILED' || state === 'CANCELLED'), canCancel: state === 'WAITING' && !awaitingReplay,
       note: !automatic && (state === 'FAILED' || state === 'CANCELLED') ? 'A clip made by hand is retried from its clip page.' : null,
       speed: null,
     });

@@ -226,7 +226,7 @@ export async function analyzeLiveWindow(prisma: PrismaClient, sourceId: string, 
       platform: creator.platform, externalVideoId: liveAnalysisId(source.externalVideoId), spokenLanguage: creator.spokenLanguage,
       videoUrl: source.videoUrl, title: source.title, maxRecordingSec: config.windowSec + 60, planTier: workspace.planTier,
       segment: { startSec: window.startSec, endSec: window.endSec },
-      live: { edgeSec: probe.edgeSec, audioPlaylistUrl: probe.audioPlaylistUrl },
+      live: { edgeSec: probe.edgeSec, audioPlaylistUrl: probe.audioPlaylistUrl, proxy: probe.proxy },
     });
     if (outcome.status === 'BUSY') {
       // Another workspace's worker is analysing this window for everyone: come back for the shared result.

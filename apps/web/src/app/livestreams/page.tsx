@@ -26,6 +26,9 @@ interface Recording {
   automationError: string | null;
   analysisStartedAt: string | null;
   publishedAt: string;
+  /** Clipped while the broadcast is still live, and how far into the stream that has reached (seconds). */
+  liveClipping?: boolean;
+  liveCoveredSec?: number;
   creator: { id: string; displayName: string; platform: string; avatarUrl: string | null };
   transcript: { source: string; cueCount: number } | null;
   clips: { id: string; executionStatus: string; approvalStatus: string }[];
@@ -40,6 +43,16 @@ function length(sec: number) {
 
 /** Where one recording is: live, being analyzed, clips rendering, done, or why it was skipped. */
 function progress(r: Recording) {
+  if (r.detectionStatus === 'LIVE' && r.liveClipping) {
+    const covered = r.liveCoveredSec ?? 0;
+    const made = r.clips.length;
+    return {
+      label: 'Clipping live', tone: 'default' as const,
+      detail: covered
+        ? `Covered up to ${length(covered) ?? 'the start'} of the stream, ${made} ${made === 1 ? 'clip' : 'clips'} so far.`
+        : 'The first clips arrive about 25 minutes into the stream.',
+    };
+  }
   if (r.detectionStatus === 'LIVE') return { label: 'Live now', tone: 'default' as const, detail: 'Clips are made once the broadcast ends.' };
   if (r.detectionStatus === 'FINALIZING') return { label: 'Finishing up', tone: 'default' as const, detail: 'The platform is preparing the recording.' };
   if (r.detectionStatus === 'DETECTED') {

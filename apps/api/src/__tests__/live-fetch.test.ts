@@ -78,6 +78,25 @@ describe('live fetch', () => {
     expect(await oldestServedSeq(list, { fetch: fetchLocal, sleep: fastSleep })).toBe(OLDEST);
   });
 
+  it('keeps one proxy from the yt-dlp call to the end of the probe, even when the current one changes', async () => {
+    const saved = process.env['YTDLP_PROXY'];
+    process.env['YTDLP_PROXY'] = 'http://first.example:1080,http://second.example:1080';
+    try {
+      const calls: (readonly string[])[] = [];
+      const run: RunLike = async (_file, args) => {
+        calls.push(args);
+        // YouTube benches the first proxy after it handed out the playlist: the probe must not switch.
+        process.env['YTDLP_PROXY'] = 'http://second.example:1080';
+        return { stdout: `${base}/live/index.m3u8\n`, stderr: '' };
+      };
+      const probe = await probeLiveStream('https://www.youtube.com/watch?v=abcdefghijk', { fetch: fetchLocal, run, sleep: fastSleep });
+      expect(calls[0]).toEqual(expect.arrayContaining(['--proxy', 'http://first.example:1080']));
+      expect(probe.proxy).toBe('http://first.example:1080');
+    } finally {
+      if (saved === undefined) delete process.env['YTDLP_PROXY']; else process.env['YTDLP_PROXY'] = saved;
+    }
+  });
+
   it('downloads a window by segment number at a steady pace, retrying a refused segment, in stream order', async () => {
     requests.length = 0;
     flaky55 = true;

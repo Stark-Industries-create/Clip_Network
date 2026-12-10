@@ -40,7 +40,7 @@ export async function queueMetrics(prisma: PrismaClient, now = new Date()) {
     prisma.publishPost.count({ where: postsDue }),
     prisma.publishPost.findFirst({ where: postsDue, orderBy: { scheduledFor: 'asc' }, select: { scheduledFor: true } }),
     prisma.channelVideo.count({ where: { analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } } }),
-    prisma.clipJob.count({ where: { executionStatus: 'RUNNING', renderLeaseAt: { gt: stale } } }),
+    prisma.clipJob.count({ where: { executionStatus: 'RUNNING', renderLeaseAt: { gt: stale, lte: new Date(now.getTime() + 60_000) } } }),
     prisma.clipVersion.count({ where: { renderStatus: 'RUNNING', updatedAt: { gt: stale } } }),
     prisma.workerHeartbeat.findMany({ where: { seenAt: { gt: new Date(now.getTime() - 5 * 60_000) } }, select: { id: true, activeTasks: true, stagesJson: true } }),
     prisma.clipJob.findMany({ where: { completedAt: { gt: hourAgo }, automationSourceKey: { not: null }, durationMs: { gt: 0 } }, select: { durationMs: true }, take: 2000 }),
