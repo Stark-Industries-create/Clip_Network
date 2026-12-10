@@ -14,6 +14,8 @@ import { usePolling } from '@/lib/use-polling';
 import { apiRequest } from '@/lib/saas-types';
 import { ClipRecordingConfirm } from '@/components/clips/ClipRecordingConfirm';
 import { MomentList, type Moment } from '@/components/clips/MomentList';
+import { PageStack, Section, StatStrip } from '@/components/ui/section';
+import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
 
 type Details = {
   video: {
@@ -44,14 +46,6 @@ function clock(totalSec: number) {
   return h ? `${h}:${String(m).padStart(2, '0')}:${rest}` : `${m}:${rest}`;
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg border border-border bg-card p-3">
-      <div className="text-[11px] text-muted-foreground">{label}</div>
-      <div className="mt-1 font-display text-lg font-semibold">{value}</div>
-    </div>
-  );
-}
 
 /** One detected recording: the platform's player, its public stats, and the clips cut from it. */
 export default function VideoDetailPage() {
@@ -90,7 +84,6 @@ export default function VideoDetailPage() {
     <AppShell
       title={data?.video.title ?? 'Video'}
       subtitle={data ? `${data.creator.displayName} · ${humanize(data.creator.platform)}` : undefined}
-      breadcrumb="OPERATIONS / NEW CLIP / VIDEO"
       actions={data && (
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" asChild>
@@ -109,10 +102,23 @@ export default function VideoDetailPage() {
         <ClipRecordingConfirm className="mb-4 max-w-xl" videoId={id} creatorId={data.creator.id} onCancel={() => setConfirming(false)}
           onDone={async () => { setConfirming(false); await load(); }} />
       )}
-      {!data && !error && <p role="status" className="text-xs text-muted-foreground">Loading video…</p>}
-      {data && (
-        <div className="grid gap-6 lg:grid-cols-12">
+      {!data && !error && (
+        <SkeletonRegion label="Loading video…" className="grid gap-6 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-8">
+            <Skeleton className="aspect-video w-full rounded-lg" />
+            <Skeleton className="h-9 w-1/3" />
+            <SkeletonLines lines={3} />
+          </div>
+          <div className="space-y-4 lg:col-span-4">
+            <Skeleton className="h-5 w-1/2" />
+            <Skeleton className="h-36 w-full rounded-lg" />
+          </div>
+        </SkeletonRegion>
+      )}
+      {data && (
+        <div className="grid gap-x-6 gap-y-10 lg:grid-cols-12">
+          <PageStack className="lg:col-span-8">
+            <div className="space-y-4">
             <div className="aspect-video overflow-hidden rounded-lg border border-border bg-black">
               {data.embed?.kind === 'YOUTUBE' ? (
                 <iframe key={youtubeSrc} className="h-full w-full" title={data.video.title} loading="lazy"
@@ -142,17 +148,15 @@ export default function VideoDetailPage() {
                 Open on {humanize(data.creator.platform)} <ExternalLink className="h-3 w-3" />
               </a>
             </div>
+            </div>
 
             {(data.moments.length > 0 || analysing) && (
-              <section className="space-y-3" aria-live="polite">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="font-display text-sm font-semibold">
-                    {analysing ? 'Finding the best moments' : `Best moments (${data.moments.length})`}
-                  </h2>
-                  <span className="text-[11px] text-muted-foreground">
-                    {analysing ? `${Math.round((data.video.analysisProgress ?? 0) * 100)}% scanned` : 'Strongest first. Nothing is rendered until you pick it.'}
-                  </span>
-                </div>
+              <div aria-live="polite">
+              <Section
+                title={analysing ? 'Finding the best moments' : 'Best moments'}
+                count={analysing ? undefined : data.moments.length}
+                description={analysing ? `${Math.round((data.video.analysisProgress ?? 0) * 100)}% scanned` : 'Strongest first. Nothing is rendered until you pick it.'}
+              >
                 {analysing && (
                   <div className="space-y-2">
                     <div aria-hidden className="h-1 overflow-hidden rounded-full bg-muted">
@@ -177,11 +181,11 @@ export default function VideoDetailPage() {
                     onPreview={(moment) => { setPreview(moment); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
                     onClipped={load} />
                 )}
-              </section>
+              </Section>
+              </div>
             )}
 
-            <section className="space-y-3">
-              <h2 className="font-display text-sm font-semibold">Clips from this video ({data.clips.length})</h2>
+            <Section title="Clips from this video" count={data.clips.length}>
               {data.clips.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
                   {data.moments.length ? 'Pick a moment above to make your first clip from this video.'
@@ -202,19 +206,18 @@ export default function VideoDetailPage() {
                   ))}
                 </ul>
               )}
-            </section>
-          </div>
+            </Section>
+          </PageStack>
 
-          <aside className="space-y-5 lg:col-span-4">
-            <section className="space-y-2">
-              <h2 className="font-display text-sm font-semibold">Video stats</h2>
+          <aside className="space-y-10 lg:col-span-4">
+            <Section title="Video stats">
               {stats ? (
-                <div className="grid grid-cols-2 gap-2">
-                  <Stat label="Views" value={stats.views === null ? '—' : number.format(stats.views)} />
-                  <Stat label="Likes" value={stats.likes === null ? '—' : number.format(stats.likes)} />
-                  <Stat label="Comments" value={stats.comments === null ? '—' : number.format(stats.comments)} />
-                  <Stat label="Length" value={duration ? clock(duration) : '—'} />
-                </div>
+                <StatStrip narrow stats={[
+                  { label: 'Views', value: stats.views === null ? '—' : number.format(stats.views) },
+                  { label: 'Likes', value: stats.likes === null ? '—' : number.format(stats.likes) },
+                  { label: 'Comments', value: stats.comments === null ? '—' : number.format(stats.comments) },
+                  { label: 'Length', value: duration ? clock(duration) : '—' },
+                ]} />
               ) : (
                 <p className="text-xs text-muted-foreground">
                   {data.creator.platform === 'YOUTUBE' ? 'YouTube did not return stats right now. Try again later.' : `${humanize(data.creator.platform)} does not publish stats for recordings.`}
@@ -232,33 +235,31 @@ export default function VideoDetailPage() {
                 <p className="text-[11px] text-muted-foreground">Comment counts aren't available for this video yet.</p>
               )}
               {data.video.automationError && <p role="alert" className="text-xs text-destructive">{friendlyError(data.video.automationError, 'Could not clip this recording. Try again.')}</p>}
-            </section>
+            </Section>
 
             {(data.analysis.recordingSec !== undefined || data.analysis.transcriptSource) && (
-              <section className="space-y-2">
-                <h2 className="font-display text-sm font-semibold">How it was clipped</h2>
+              <Section title="How it was clipped">
                 <dl className="grid grid-cols-2 gap-y-1 text-xs">
                   {data.analysis.transcriptSource && <><dt className="text-muted-foreground">Transcript from</dt><dd>{humanize(data.analysis.transcriptSource)}</dd></>}
                   {data.analysis.rankedBy && <><dt className="text-muted-foreground">Moments ranked by</dt><dd>{data.analysis.rankedBy === 'LLM' ? 'AI' : 'Rules'}</dd></>}
                   {data.analysis.recordingSec !== undefined && <><dt className="text-muted-foreground">Recording checked</dt><dd>{clock(data.analysis.recordingSec)}</dd></>}
                   {data.analysis.wallSec !== undefined && <><dt className="text-muted-foreground">Time it took</dt><dd>{clock(data.analysis.wallSec)}</dd></>}
                 </dl>
-              </section>
+              </Section>
             )}
 
-            <section className="space-y-2">
-              <h2 className="font-display text-sm font-semibold">Published clip performance</h2>
+            <Section title="Published clip performance">
               {data.clipPerformance.postsTracked ? (
-                <div className="grid grid-cols-2 gap-2">
-                  <Stat label="Views" value={number.format(data.clipPerformance.views)} />
-                  <Stat label="Likes" value={number.format(data.clipPerformance.likes)} />
-                  <Stat label="Comments" value={number.format(data.clipPerformance.comments)} />
-                  <Stat label="Shares" value={number.format(data.clipPerformance.shares)} />
-                </div>
+                <StatStrip narrow stats={[
+                  { label: 'Views', value: number.format(data.clipPerformance.views) },
+                  { label: 'Likes', value: number.format(data.clipPerformance.likes) },
+                  { label: 'Comments', value: number.format(data.clipPerformance.comments) },
+                  { label: 'Shares', value: number.format(data.clipPerformance.shares) },
+                ]} />
               ) : (
                 <p className="text-xs text-muted-foreground">No clips from this video have been published yet.</p>
               )}
-            </section>
+            </Section>
           </aside>
         </div>
       )}

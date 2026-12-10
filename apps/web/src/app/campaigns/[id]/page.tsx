@@ -27,6 +27,8 @@ import {
 import { RulesTab } from '@/components/campaigns/RulesTab';
 import { ReportTab } from '@/components/campaigns/ReportTab';
 import { ExceptionsTab } from '@/components/campaigns/ExceptionsTab';
+import { Panel } from '@/components/ui/section';
+import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 
 const TABS = ['overview', 'creators', 'rules', 'report', 'exceptions'] as const;
 type Tab = (typeof TABS)[number];
@@ -72,7 +74,7 @@ export default function CampaignDetailPage() {
     <AppShell
       title={campaign?.name ?? 'Campaign'}
       subtitle={campaign ? [campaign.brand, describeDates(campaign.startsAt, campaign.endsAt)].filter(Boolean).join(' • ') : undefined}
-      breadcrumb={[{ label: 'Campaigns', href: '/campaigns' }]}
+      breadcrumb={[{ label: 'Distribute' }, { label: 'Campaigns', href: '/campaigns' }]}
       actions={campaign && (
         <div className="flex items-center gap-2">
           <Badge variant={campaignStatusVariant(campaign.status)}>{CAMPAIGN_STATUS_LABELS[campaign.status] ?? campaign.status}</Badge>
@@ -90,7 +92,7 @@ export default function CampaignDetailPage() {
       )}
     >
       {loadState === 'error' && !campaign && (
-        <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
+        <div role="alert" className="flex items-center gap-3 text-sm">
           <span>{loadError}</span>
           {loadError === MISSING ? (
             <Link href="/campaigns" className="text-primary underline">Back to campaigns</Link>
@@ -99,7 +101,12 @@ export default function CampaignDetailPage() {
           )}
         </div>
       )}
-      {loadState === 'loading' && !campaign && <p role="status" className="text-sm text-muted-foreground">Loading campaign…</p>}
+      {loadState === 'loading' && !campaign && (
+        <SkeletonRegion label="Loading campaign" className="space-y-4">
+          <Skeleton className="h-9 w-full max-w-md" />
+          <Skeleton className="h-72 w-full max-w-3xl rounded-lg" />
+        </SkeletonRegion>
+      )}
       {campaign && (
         <>
           {loadState === 'error' && (
@@ -201,20 +208,22 @@ function OverviewTab({ campaign, canManage, onSaved, onDeleted, token, notify }:
 
   return (
     <div className="max-w-3xl space-y-4">
-      <form onSubmit={save} className="space-y-4 rounded-xl border border-border bg-card/60 p-5">
-        <CampaignFields values={values} onChange={setValues} disabled={busy || !canManage} />
-        {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
-        {canManage && (
-          <div className="flex justify-end border-t border-border pt-4">
-            <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</Button>
-          </div>
-        )}
-      </form>
+      <Panel title="Campaign details">
+        <form onSubmit={save} className="space-y-4">
+          <CampaignFields values={values} onChange={setValues} disabled={busy || !canManage} />
+          {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
+          {canManage && (
+            <div className="flex justify-end border-t border-border pt-4">
+              <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</Button>
+            </div>
+          )}
+        </form>
+      </Panel>
       {/* Rare and destructive, so it sits below the form behind a disclosure. */}
       {canManage && !campaign.isCreatorDefault && (
         <details className="group rounded-xl border border-border bg-card/60">
           <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl px-5 py-3 text-xs text-muted-foreground transition-colors duration-150 ease-out motion-reduce:transition-none hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="text-[11px] font-mono">Delete campaign</span>
+            <span className="font-medium">Delete campaign</span>
             <ChevronDown aria-hidden className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-180" />
           </summary>
           <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3 text-xs">
@@ -271,12 +280,12 @@ function CreatorsTab({ campaign, canManage, onSaved, token, notify }: {
   if (campaign.isCreatorDefault) {
     const creator = campaign.creators[0];
     return (
-      <div className="max-w-3xl rounded-xl border border-border bg-card/60 p-5 text-sm space-y-2">
+      <Panel title="Creators" className="max-w-3xl" bodyClassName="space-y-2 p-5 text-sm">
         <p>
           These rules always cover {creator ? <span className="font-medium">{creator.displayName}</span> : 'their creator'} and can&apos;t be moved to other creators.
         </p>
         <Link className="text-xs text-primary underline" href={`/creators/${campaign.defaultForCreatorId}`}>Open the creator page</Link>
-      </div>
+      </Panel>
     );
   }
 
@@ -295,8 +304,8 @@ function CreatorsTab({ campaign, canManage, onSaved, token, notify }: {
   }
 
   return (
-    <div className="max-w-3xl space-y-4 rounded-xl border border-border bg-card/60 p-5">
-      <p className="text-xs text-muted-foreground">Clips from the creators you tick are checked against this campaign&apos;s rules.</p>
+    <Panel title="Creators" description="Clips from the creators you tick are checked against this campaign's rules."
+      className="max-w-3xl" bodyClassName="space-y-4 p-5">
       {loadState === 'loading' && <p role="status" className="text-xs text-muted-foreground">Loading creators…</p>}
       {loadState === 'error' && (
         <div role="alert" className="flex items-center gap-3 text-sm">
@@ -309,6 +318,6 @@ function CreatorsTab({ campaign, canManage, onSaved, token, notify }: {
       {canManage && loadState === 'ready' && (
         <Button disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save creators'}</Button>
       )}
-    </div>
+    </Panel>
   );
 }

@@ -219,10 +219,11 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
   const pct = (value: number) => `${((value - floor) / (ceiling - floor)) * 100}%`;
 
   return (
-    <div className="space-y-5 rounded-lg border border-border bg-card p-5">
+    // Sits inside the clip page's "Quick changes" box, so it draws no box of its own.
+    <div className="space-y-5 p-4">
       <div className="flex items-center gap-2">
         <Scissors className="h-4 w-4 text-muted-foreground" aria-hidden />
-        <h2 className="font-display text-sm font-semibold">Edit clip</h2>
+        <h3 className="font-display text-sm font-semibold">Edit clip</h3>
       </div>
       {busyElsewhere && (
         <p className="text-xs text-muted-foreground">A new version is being made. You can edit again when it is ready.</p>
@@ -356,7 +357,7 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
       <div className="space-y-2 border-t border-border pt-4">
         <div className="flex items-center gap-2">
           <Wand2 className="h-4 w-4 text-muted-foreground" aria-hidden />
-          <h3 className="text-xs font-medium">Change it with words</h3>
+          <h4 className="text-xs font-medium">Change it with words</h4>
         </div>
         <p className="text-xs text-muted-foreground">Say what to change about the look or sound, for example &ldquo;bigger captions at the top, warmer colours, no sound effects&rdquo;.</p>
         <div className="flex flex-wrap gap-2">
@@ -370,7 +371,7 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
       <div className="space-y-2 border-t border-border pt-4">
         <div className="flex items-center gap-2">
           <Wand2 className="h-4 w-4 text-muted-foreground" aria-hidden />
-          <h3 className="text-xs font-medium">Make it again at a set length</h3>
+          <h4 className="text-xs font-medium">Make it again at a set length</h4>
         </div>
         <p className="text-xs text-muted-foreground">Keeps the same moment in the middle and makes fresh captions and framing.</p>
         <div className="flex flex-wrap gap-2">

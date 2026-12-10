@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, MessageSquare, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { Panel } from '@/components/ui/section';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { fromLocalInput, timeZoneName, toLocalInput } from '@/components/publishing/PostEditor';
@@ -83,8 +84,7 @@ export function ReviewPanel({ clipId, canDecide, canApprove, canRequestChanges, 
 
   const showActions = canDecide && (canApprove || canRequestChanges);
   return (
-    <div className="space-y-4 rounded-lg border border-border bg-card p-5">
-      <h2 className="font-display text-sm font-semibold">Review</h2>
+    <Panel title="Review" bodyClassName="space-y-4">
       {showActions && (
         <div className="space-y-3">
           <div className="space-y-1">
@@ -153,6 +153,6 @@ export function ReviewPanel({ clipId, canDecide, canApprove, canRequestChanges, 
           ))}
         </ol>
       </div>
-    </div>
+    </Panel>
   );
 }

@@ -271,3 +271,28 @@ The landing page now carries the product message in poster type, with the palett
   On light surfaces `.text-primary` turns deep olive (`hsl(78 90% 24%)`) so lime-coloured text stays readable;
   on dark surfaces inside the light theme use the literal lime. The hero's last line is a lime highlight in
   light and lime text in dark; the "How it works" band is warm grey in light and off-white in dark.
+
+## 13. Hierarchy and sections on every signed-in page (2026-12-10)
+
+An audit of every app page at 1440x900 found the same five faults: breadcrumbs named groups the sidebar does not
+have ("Operations / clip library" while the rail says Create / Clips); long recording titles carried a lime word
+at random; section headings came in six styles (11 px mono labels, 14 px bold, 18 px, in-card and out); Home
+opened with a second poster headline under the page title; and numbers sat in walls of separate cards.
+
+One structure now, from `components/ui/section.tsx`:
+
+- **Levels:** the page title (AppShell; poster type on hub pages, plain `font-display` on detail pages, which
+  pass `breadcrumb`), then `Section` headings (15 px Archivo semibold with an optional mono count), then
+  `Panel` or row headings (14 px). Nothing in between, and no 11 px mono label used as a heading.
+- **Breadcrumb:** from the sidebar (`navTrail` in `AppSidebar.tsx`), never written by a page. Detail pages
+  pass their steps (`[{ label: 'Create' }, { label: 'Recordings', href: '/sources' }]`).
+- **`PageStack`** spaces sections 40 px apart. A page is a `PageStack` of `Section`s.
+- **`Section`** separates parts of a page with a rule under its header (title, count, one-line description,
+  actions on the right). It is not a box. Content inside may be a list, grid, table or a `Panel`.
+- **`Panel`** is a bordered box with a header row, for a unit that reads as one: a settings group, a list
+  whose rows share borders. Never a `Panel` inside a `Panel` or a `Card`; `tone="danger"` for irreversible
+  settings.
+- **`StatStrip`** replaces number-card walls: one ruled sheet, each cell a link to the page that moves it.
+- **Order inside a page:** what needs the person, then the main work (list, queue, calendar), then
+  secondary information. Filters sit in one row directly above the list they filter, inside its Section.
+- **Mono 11 px** stays for counts, timecodes, field labels and metadata, never for headings.

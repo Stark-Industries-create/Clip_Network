@@ -26,6 +26,7 @@ import {
 } from '@/lib/campaigns';
 import { RuleForm } from './RuleForm';
 import { CheckRow, ComplianceBadge } from './ComplianceBits';
+import { Panel } from '@/components/ui/section';
 
 export function RulesTab({ campaign, canManage, onChanged }: {
   campaign: CampaignDetail;
@@ -124,15 +125,16 @@ export function RulesTab({ campaign, canManage, onChanged }: {
   return (
     <div className="grid gap-6 lg:grid-cols-12">
       <div className="lg:col-span-7 space-y-4">
-        <div className="rounded-lg border border-border bg-card">
-          <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-            <h2 className="font-display text-sm font-semibold">Rules ({campaign.rules.length})</h2>
-            {canManage && !adding && (
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => setAdding(true)}>
-                <Plus className="mr-1 h-3.5 w-3.5" /> Add rule
-              </Button>
-            )}
-          </div>
+        <Panel
+          title="Rules"
+          count={campaign.rules.length}
+          bodyClassName="p-0"
+          action={canManage && !adding && (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setAdding(true)}>
+              <Plus className="mr-1 h-3.5 w-3.5" /> Add rule
+            </Button>
+          )}
+        >
           {campaign.rules.length === 0 ? (
             <p className="p-8 text-center text-xs text-muted-foreground">
               No rules yet. Add the rules every clip in this campaign must follow.
@@ -177,7 +179,7 @@ export function RulesTab({ campaign, canManage, onChanged }: {
                     </div>
                   )}
                   {editingId === rule.id && editDraft && (
-                    <div className="space-y-3 rounded-lg border border-border bg-background p-4">
+                    <div className="space-y-3 rounded-lg bg-background p-4">
                       <RuleForm draft={editDraft} onChange={setEditDraft} disabled={busy} idPrefix={`edit-${rule.id}`} />
                       {editError && <p role="alert" className="text-xs text-destructive">{editError}</p>}
                       <div className="flex gap-2">
@@ -190,24 +192,25 @@ export function RulesTab({ campaign, canManage, onChanged }: {
               ))}
             </ul>
           )}
-        </div>
+        </Panel>
 
         {canManage && adding && (
-          <form onSubmit={addRule} className="space-y-3 rounded-lg border border-border bg-card p-5">
-            <h2 className="font-display text-sm font-semibold">Add a rule</h2>
-            <RuleForm draft={newDraft} onChange={setNewDraft} types={addableTypes} disabled={busy} idPrefix="new-rule" />
-            {campaign.isCreatorDefault && (
-              <p className="text-[11px] text-muted-foreground">
-                Topics, banned words, logos and clickbait for this creator are set on the{' '}
-                <Link className="text-primary underline" href={creatorLink}>creator page</Link>.
-              </p>
-            )}
-            {addError && <p role="alert" className="text-xs text-destructive">{addError}</p>}
-            <div className="flex gap-2">
-              <Button type="submit" size="sm" disabled={busy}>{busy ? 'Adding…' : 'Add rule'}</Button>
-              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => { setAdding(false); setAddError(''); }}>Cancel</Button>
-            </div>
-          </form>
+          <Panel title="Add a rule">
+            <form onSubmit={addRule} className="space-y-3">
+              <RuleForm draft={newDraft} onChange={setNewDraft} types={addableTypes} disabled={busy} idPrefix="new-rule" />
+              {campaign.isCreatorDefault && (
+                <p className="text-[11px] text-muted-foreground">
+                  Topics, banned words, logos and clickbait for this creator are set on the{' '}
+                  <Link className="text-primary underline" href={creatorLink}>creator page</Link>.
+                </p>
+              )}
+              {addError && <p role="alert" className="text-xs text-destructive">{addError}</p>}
+              <div className="flex gap-2">
+                <Button type="submit" size="sm" disabled={busy}>{busy ? 'Adding…' : 'Add rule'}</Button>
+                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => { setAdding(false); setAddError(''); }}>Cancel</Button>
+              </div>
+            </form>
+          </Panel>
         )}
       </div>
 
@@ -252,43 +255,41 @@ function TestRulesPanel({ rules }: { rules: CampaignRule[] }) {
   }
 
   return (
-    <form onSubmit={test} className="space-y-3 rounded-lg border border-border bg-card p-5">
-      <div>
-        <h2 className="font-display text-sm font-semibold">Test these rules</h2>
-        <p className="text-xs text-muted-foreground">Type a sample clip to see what the brand check would say. Nothing is saved.</p>
-      </div>
-      <div className="space-y-1">
-        <Label htmlFor="test-title">Clip title</Label>
-        <Input id="test-title" maxLength={300} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Clutch final round comeback" />
-      </div>
-      <div className="space-y-1">
-        <Label htmlFor="test-transcript">What is said in the clip</Label>
-        <Textarea id="test-transcript" rows={4} maxLength={20000} value={transcript} onChange={(e) => setTranscript(e.target.value)} />
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
+    <Panel title="Test these rules" description="Type a sample clip to see what the brand check would say. Nothing is saved.">
+      <form onSubmit={test} className="space-y-3">
         <div className="space-y-1">
-          <Label htmlFor="test-hashtags">Hashtags on the post</Label>
-          <Input id="test-hashtags" value={hashtags} onChange={(e) => setHashtags(e.target.value)} placeholder="#ad #speedrun" />
+          <Label htmlFor="test-title">Clip title</Label>
+          <Input id="test-title" maxLength={300} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Clutch final round comeback" />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="test-duration">Length (seconds)</Label>
-          <Input id="test-duration" type="number" min={0} max={3600} value={duration} onChange={(e) => setDuration(e.target.value)} />
+          <Label htmlFor="test-transcript">What is said in the clip</Label>
+          <Textarea id="test-transcript" rows={4} maxLength={20000} value={transcript} onChange={(e) => setTranscript(e.target.value)} />
         </div>
-      </div>
-      <Button type="submit" disabled={busy || activeRules.length === 0}>{busy ? 'Testing…' : 'Test rules'}</Button>
-      {activeRules.length === 0 && <p className="text-xs text-muted-foreground">Add or turn on a rule to test it.</p>}
-      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-      {result && (
-        <div className="space-y-3 border-t border-border pt-3">
-          <div className="flex items-center justify-between">
-            <ComplianceBadge status={result.status} />
-            <span className="tabular-nums text-xs text-muted-foreground">Score {result.score}/100</span>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label htmlFor="test-hashtags">Hashtags on the post</Label>
+            <Input id="test-hashtags" value={hashtags} onChange={(e) => setHashtags(e.target.value)} placeholder="#ad #speedrun" />
           </div>
-          <ul className="space-y-2">
-            {result.checks.map((check) => <CheckRow key={check.ruleId} check={check} />)}
-          </ul>
+          <div className="space-y-1">
+            <Label htmlFor="test-duration">Length (seconds)</Label>
+            <Input id="test-duration" type="number" min={0} max={3600} value={duration} onChange={(e) => setDuration(e.target.value)} />
+          </div>
         </div>
-      )}
-    </form>
+        <Button type="submit" disabled={busy || activeRules.length === 0}>{busy ? 'Testing…' : 'Test rules'}</Button>
+        {activeRules.length === 0 && <p className="text-xs text-muted-foreground">Add or turn on a rule to test it.</p>}
+        {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+        {result && (
+          <div className="space-y-3 border-t border-border pt-3">
+            <div className="flex items-center justify-between">
+              <ComplianceBadge status={result.status} />
+              <span className="tabular-nums text-xs text-muted-foreground">Score {result.score}/100</span>
+            </div>
+            <ul className="space-y-2">
+              {result.checks.map((check) => <CheckRow key={check.ruleId} check={check} />)}
+            </ul>
+          </div>
+        )}
+      </form>
+    </Panel>
   );
 }

@@ -2,10 +2,10 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Panel } from '@/components/ui/section';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 
@@ -39,10 +39,7 @@ export function WorkspaceDeletion() {
   }
 
   return (
-    <section className="max-w-lg rounded-lg border border-destructive/40 bg-card p-6 space-y-3" aria-labelledby="delete-workspace">
-      <h2 id="delete-workspace" className="flex items-center gap-2 text-sm font-semibold text-destructive">
-        <AlertTriangle className="h-4 w-4" aria-hidden="true" /> Delete workspace
-      </h2>
+    <Panel tone="danger" title="Delete workspace" bodyClassName="space-y-3">
       {scheduled ? (
         <>
           <p className="text-sm">
@@ -85,7 +82,7 @@ export function WorkspaceDeletion() {
           )}
         </>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -128,14 +125,12 @@ export function AccountDeletion() {
 
   if (!user) return null;
   return (
-    <section className="rounded-lg border border-destructive/40 bg-card p-6 space-y-3 lg:col-span-2" aria-labelledby="delete-account">
-      <h2 id="delete-account" className="flex items-center gap-2 text-sm font-semibold text-destructive">
-        <AlertTriangle className="h-4 w-4" aria-hidden="true" /> Delete account
-      </h2>
-      <p className="text-xs text-muted-foreground">
-        Signs you out everywhere and turns off your developer keys now; your account is deleted for good after 14 days. Signing in
-        again before then cancels it.
-      </p>
+    <Panel
+      tone="danger"
+      title="Delete account"
+      description="Signs you out everywhere and turns off your developer keys now; your account is deleted for good after 14 days. Signing in again before then cancels it."
+      bodyClassName="space-y-3"
+    >
       {!open ? (
         <Button size="sm" variant="outline" className="border-destructive/50 text-destructive" onClick={() => setOpen(true)}>
           Delete my account…
@@ -175,6 +170,6 @@ export function AccountDeletion() {
           )}
         </div>
       )}
-    </section>
+    </Panel>
   );
 }

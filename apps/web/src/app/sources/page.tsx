@@ -13,6 +13,7 @@ import { UploadDropzone } from '@/components/library/UploadDropzone';
 import { FolderOpen, Loader2, Upload } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { cn } from '@/lib/utils';
+import { PageStack, Section } from '@/components/ui/section';
 import { friendlyError } from '@/lib/humanize';
 import { UPLOAD_ACCEPT, uploadRecording } from '@/lib/upload-recording';
 
@@ -85,7 +86,6 @@ export default function SourcesPage() {
     <AppShell
       title="Recordings"
       subtitle="Every recording you've brought in, and the clips made from it."
-      breadcrumb="OPERATIONS / RECORDINGS"
       actions={
         <Button onClick={chooseFile} disabled={uploading}>
           {uploading
@@ -102,40 +102,43 @@ export default function SourcesPage() {
           if (file) void upload(file);
         }}
       />
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 className="text-[11px] font-mono text-muted-foreground">
-          {videosLoaded ? `Library · ${videos.length} ${videos.length === 1 ? 'recording' : 'recordings'}` : 'Library'}
-        </h2>
-        <LibraryStatusBar
-          usage={usage}
-          clips={workspace ? { used: workspace.clipsUsedThisPeriod, limit: workspace.monthlyClipLimit } : null}
-          creators={creatorList}
-        />
-      </div>
-
-      <p role="status" aria-live="polite" className={cn('text-sm', notice ? 'mt-4 text-destructive' : 'sr-only')}>
-        {notice || (uploading ? `Uploading, ${progress}% sent` : '')}
-      </p>
-
-      <p role="status" className="sr-only">{videosLoaded ? '' : 'Loading your recordings…'}</p>
-      <ul aria-label="Your recordings" className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-        <UploadDropzone onOpen={chooseFile} onFile={(file) => void upload(file)} progress={progress} />
-        {!videosLoaded
-          ? [0, 1, 2, 3, 4].map((i) => <ProjectCardSkeleton key={i} />)
-          : videos.map((video) => <ProjectCard key={video.id} recording={video} />)}
-        {isEmpty && (
-          <li className={cn('min-w-0', 'sm:col-span-1 lg:col-span-2 2xl:col-span-3')}>
-            <EmptyState
-              icon={FolderOpen}
-              className="h-full"
-              title="No recordings yet"
-              description="Upload a video, or paste a replay link on Home. Recordings from watched channels show up here on their own."
-              action={{ label: 'Upload a video', icon: Upload, onClick: chooseFile }}
-              secondary={{ label: 'Paste a replay link', href: '/dashboard' }}
+      <PageStack>
+        <Section
+          title="Library"
+          count={videosLoaded ? `${videos.length} ${videos.length === 1 ? 'recording' : 'recordings'}` : undefined}
+          action={
+            <LibraryStatusBar
+              usage={usage}
+              clips={workspace ? { used: workspace.clipsUsedThisPeriod, limit: workspace.monthlyClipLimit } : null}
+              creators={creatorList}
             />
-          </li>
-        )}
-      </ul>
+          }
+        >
+          <p role="status" aria-live="polite" className={cn('text-sm', notice ? 'text-destructive' : 'sr-only')}>
+            {notice || (uploading ? `Uploading, ${progress}% sent` : '')}
+          </p>
+
+          <p role="status" className="sr-only">{videosLoaded ? '' : 'Loading your recordings…'}</p>
+          <ul aria-label="Your recordings" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+            <UploadDropzone onOpen={chooseFile} onFile={(file) => void upload(file)} progress={progress} />
+            {!videosLoaded
+              ? [0, 1, 2, 3, 4].map((i) => <ProjectCardSkeleton key={i} />)
+              : videos.map((video) => <ProjectCard key={video.id} recording={video} />)}
+            {isEmpty && (
+              <li className={cn('min-w-0', 'sm:col-span-1 lg:col-span-2 2xl:col-span-3')}>
+                <EmptyState
+                  icon={FolderOpen}
+                  className="h-full"
+                  title="No recordings yet"
+                  description="Upload a video, or paste a replay link on Home. Recordings from watched channels show up here on their own."
+                  action={{ label: 'Upload a video', icon: Upload, onClick: chooseFile }}
+                  secondary={{ label: 'Paste a replay link', href: '/dashboard' }}
+                />
+              </li>
+            )}
+          </ul>
+        </Section>
+      </PageStack>
     </AppShell>
   );
 }

@@ -5,8 +5,8 @@ import { History, SearchX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import {
-  AdminPage, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, FactList, LoadingPanel, Panel,
-  RefreshControl, SearchBox, Segmented, SelectFilter, Td, Th, Toolbar, queryString, useAdminData, useDebounced,
+  AdminPage, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, FactList, Frame, LoadingPanel,
+  RefreshControl, Section, SearchBox, Segmented, SelectFilter, Td, Th, Toolbar, queryString, useAdminData, useDebounced,
 } from '@/components/admin/console/kit';
 import { formatDateTime, formatNumber, timeAgo } from '@/components/admin/console/format';
 import { roleLabel } from '@/components/admin/admin-labels';
@@ -133,12 +133,19 @@ export default function AdminAuditPage() {
     ...(state.data?.entityTypes ?? []).map((row) => ({ value: row.entityType, label: `${plain(row.entityType)} (${formatNumber(row.count)})` })),
   ];
 
+  const shownCount = state.data ? state.data.items.length + (extra?.items.length ?? 0) : 0;
+  const moreAvailable = state.data ? Boolean(extra ? extra.nextCursor : state.data.nextCursor) : false;
+
   return (
     <AdminPage
       title="Audit log"
       description="Every important change, newest first: who did it, to what, and in which workspace. Entries cannot be edited or removed."
       actions={<RefreshControl updatedAt={state.updatedAt} refreshing={state.refreshing} onRefresh={() => void state.reload()} />}
     >
+      <Section
+        title="Entries"
+        count={shownCount ? `${formatNumber(shownCount)} shown${moreAvailable ? ', more available' : ''}` : undefined}
+      >
       <Toolbar>
         <SearchBox value={search} onChange={setSearch} placeholder="Reference ID or text" label="Search the audit log" />
         <SelectFilter label="Action" value={action} options={actionOptions} onChange={setAction} />
@@ -171,7 +178,7 @@ export default function AdminAuditPage() {
             );
           }
           return (
-            <Panel title="Entries" meta={`${formatNumber(rows.length)} shown${nextCursor ? ', more available' : ''}`}>
+            <Frame>
               <DataTable label="Audit log entries">
                 <thead>
                   <tr>
@@ -214,10 +221,11 @@ export default function AdminAuditPage() {
                   </Button>
                 </div>
               )}
-            </Panel>
+            </Frame>
           );
         }}
       </DataBoundary>
+      </Section>
 
       <DetailDrawer
         open={selected !== null}

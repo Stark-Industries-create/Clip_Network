@@ -13,6 +13,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type Creator } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { Select } from '@/components/ui/select';
+import { PageStack, Panel } from '@/components/ui/section';
 
 const CAPTION_PRESETS = ['HIGH_ENERGY', 'BOLD_CREATOR', 'CLEAN_MINIMAL', 'PODCAST_PREMIUM'] as const;
 const LAYOUT_PRESETS = ['SPLIT_FACECAM_BOTTOM', 'CENTER_CROP_9_16', 'PIP_FACECAM', 'TWO_SPEAKER_SPLIT'] as const;
@@ -87,12 +88,13 @@ export default function NewClipPage() {
     <AppShell
       title="Cut a clip by hand"
       subtitle="Pick a moment; we add captions and sound effects and check your brand rules."
-      breadcrumb="OPERATIONS / NEW CLIP / BY HAND"
     >
+      <PageStack>
       <div className="grid gap-6 lg:grid-cols-12">
+        <Panel title="Clip details" className="lg:col-span-8" bodyClassName="p-6">
         <form
           onSubmit={handleGenerate}
-          className="lg:col-span-8 rounded-lg border border-border bg-card p-6 space-y-4"
+          className="space-y-4"
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">
@@ -181,11 +183,11 @@ export default function NewClipPage() {
             </Button>
           </div>
         </form>
+        </Panel>
 
         {/* Summary & quota impact */}
-        <div className="lg:col-span-4 rounded-lg border border-border bg-card p-5 space-y-4 h-fit text-xs">
-          <h2 className="font-display text-sm font-semibold">Summary</h2>
-          <div className="space-y-2 border-y border-border py-3">
+        <Panel title="Summary" className="h-fit lg:col-span-4" bodyClassName="space-y-4 text-xs">
+          <div className="space-y-2">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Creator</span>
               <span className="font-medium">{selectedCreator ? selectedCreator.displayName : 'None'}</span>
@@ -206,8 +208,9 @@ export default function NewClipPage() {
               <Link href="/creators">Add your first creator</Link>
             </Button>
           )}
-        </div>
+        </Panel>
       </div>
+      </PageStack>
     </AppShell>
   );
 }

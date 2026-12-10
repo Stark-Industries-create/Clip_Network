@@ -18,6 +18,7 @@ import { ClipRow, ClipRowSkeletons } from '@/components/clips/ClipRow';
 import { useClipActions } from '@/components/clips/useClipActions';
 import { ClipHistoryTable } from '@/components/clips/ClipHistoryTable';
 import { SkeletonClipGrid, SkeletonRegion } from '@/components/ui/skeleton';
+import { PageStack, Section } from '@/components/ui/section';
 
 type ClipView = 'grid' | 'list' | 'history';
 const viewFromParam = (v: string | null): ClipView => (v === 'list' || v === 'history' ? v : 'grid');
@@ -115,7 +116,6 @@ function ClipLibrary() {
     <AppShell
       title="Clips"
       subtitle="Every clip you have made."
-      breadcrumb="OPERATIONS / CLIP LIBRARY"
       actions={
         <>
           {toReview > 0 && (
@@ -129,10 +129,22 @@ function ClipLibrary() {
         </>
       }
     >
-      <div className="space-y-4">
-        {/* One compact row: search, the everyday filters with counts, rarer filters, then the view switch. */}
+      <PageStack>
+      <Section
+        title={history ? 'History' : 'All clips'}
+        count={!history && loadState === 'ready' ? filtered.length : undefined}
+        description={history ? 'Every clip with its status and brand-check score.' : undefined}
+        action={
+          <div className="flex overflow-hidden rounded-md border border-border" role="group" aria-label="View">
+            {viewButton('grid', 'Grid view', Grid2x2)}
+            {viewButton('list', 'List view', List)}
+            {viewButton('history', 'History view', History, 'History: every clip with its status and brand-check score')}
+          </div>
+        }
+      >
+        {/* One compact row directly above the list: search, the everyday filters with counts, then rarer filters. */}
+        {!history && (
         <div className="flex flex-wrap items-center gap-2">
-          {!history && (
             <>
               <div className="relative w-full sm:w-64">
                 <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -177,13 +189,8 @@ function ClipLibrary() {
                 </Select>
               </div>
             </>
-          )}
-          <div className="ml-auto flex overflow-hidden rounded-md border border-border" role="group" aria-label="View">
-            {viewButton('grid', 'Grid view', Grid2x2)}
-            {viewButton('list', 'List view', List)}
-            {viewButton('history', 'History view', History, 'History: every clip with its status and brand-check score')}
-          </div>
         </div>
+        )}
 
         {recording && !history && (
           <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -242,7 +249,8 @@ function ClipLibrary() {
         )}
         </>
         )}
-      </div>
+      </Section>
+      </PageStack>
     </AppShell>
   );
 }

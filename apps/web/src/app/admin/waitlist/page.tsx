@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
-  AdminPage, DataBoundary, EmptyState, LoadingPanel, RefreshControl, Segmented, queryString, useAdminData, useDebounced,
+  AdminPage, DataBoundary, EmptyState, Frame, LoadingPanel, RefreshControl, Section, Segmented, StatStrip, queryString, useAdminData,
+  useDebounced,
 } from '@/components/admin/console/kit';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest } from '@/lib/saas-types';
@@ -107,22 +108,17 @@ export default function AdminWaitlistPage() {
         </>
       )}
     >
+      <Section title="At a glance">
+        <StatStrip
+          stats={[
+            { label: 'Waiting', value: data?.counts.waiting ?? '–' },
+            { label: 'Approved', value: data?.counts.approved ?? '–' },
+            { label: 'Sign-up is', value: data ? (data.waitlistMode ? 'invite only' : 'open to everyone') : '–' },
+          ]}
+        />
+      </Section>
 
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-center gap-3 text-xs">
-          <span className="rounded-md border border-border bg-card px-3 py-1.5">
-            <span className="font-semibold tabular-nums">{data?.counts.waiting ?? '–'}</span> <span className="text-muted-foreground">waiting</span>
-          </span>
-          <span className="rounded-md border border-border bg-card px-3 py-1.5">
-            <span className="font-semibold tabular-nums">{data?.counts.approved ?? '–'}</span> <span className="text-muted-foreground">approved</span>
-          </span>
-          {data && (
-            <span className={`rounded-md border border-border px-3 py-1.5 ${data.waitlistMode ? 'text-foreground' : 'text-muted-foreground'}`}>
-              Sign-up is {data.waitlistMode ? 'invite only' : 'open to everyone'}
-            </span>
-          )}
-        </div>
-
+      <Section title="People" count={data ? entries.length : undefined}>
         <div className="flex flex-wrap items-center gap-2">
           <Segmented label="Filter by status" value={filter} options={FILTERS.map((f) => ({ value: f.value, label: f.label }))} onChange={setFilter} />
           <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
@@ -146,7 +142,7 @@ export default function AdminWaitlistPage() {
             description="When someone joins from the sign-up page, they show up here."
           />
         ) : (
-          <div className="overflow-x-auto rounded-md border border-border bg-card">
+          <Frame className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-xs">
               <thead className="border-b border-border text-[11px] text-muted-foreground">
                 <tr>
@@ -190,10 +186,10 @@ export default function AdminWaitlistPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </Frame>
         )}
         </DataBoundary>
-      </div>
+      </Section>
     </AdminPage>
   );
 }

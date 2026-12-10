@@ -18,6 +18,7 @@ import { RecordingClipGrid } from '@/components/clips/RecordingClipGrid';
 import { usePolling } from '@/lib/use-polling';
 import { humanize, friendlyError } from '@/lib/humanize';
 import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
+import { PageStack, Panel, Section } from '@/components/ui/section';
 
 /** `GET /api/v1/replays/:id`: one recording, its clips strongest first, and whether its channel is watched. */
 interface ReplayStatus {
@@ -202,7 +203,7 @@ function Replay() {
     <AppShell
       title={status?.video.title ?? 'Recording'}
       subtitle={status ? `${status.creator.platform === 'UPLOAD' ? 'Uploaded video' : `${status.creator.displayName} · ${humanize(status.creator.platform)}`}${status.video.segment ? ` · ${clock(status.video.segment.startSec)} to ${clock(status.video.segment.endSec)}` : ''}` : undefined}
-      breadcrumb={[{ label: 'Projects', href: '/sources' }]}
+      breadcrumb={[{ label: 'Create' }, { label: 'Recordings', href: '/sources' }]}
     >
       {loadError && (
         <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
@@ -213,20 +214,26 @@ function Replay() {
       {!status ? !loadError && (
         <SkeletonRegion label="Loading the replay" className="grid gap-6 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-7">
-            <Skeleton className="h-36 w-full rounded-xl" />
+            <Skeleton className="h-36 w-full rounded-lg" />
             <Skeleton className="mx-auto aspect-[9/16] w-full max-w-xs rounded-xl" />
           </div>
-          <div className="space-y-4 lg:col-span-5"><Skeleton className="h-28 w-full rounded-xl" /><SkeletonLines lines={5} /></div>
+          <div className="space-y-4 lg:col-span-5"><Skeleton className="h-28 w-full rounded-lg" /><SkeletonLines lines={5} /></div>
         </SkeletonRegion>
       ) : (
+        <PageStack>
         <div className="grid gap-6 lg:grid-cols-12">
-          <div className="space-y-4 lg:col-span-7">
+          <div className="space-y-10 lg:col-span-7">
             {!ready ? (
-              <section aria-live="polite" className="space-y-4 rounded-lg border border-border bg-card p-6">
-                <div className="flex items-center gap-3">
-                  {!now?.stuck && <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />}
-                  <h2 className="font-display text-base font-semibold">{now?.stuck ? 'This recording is waiting' : 'Making your first clip'}</h2>
-                </div>
+              <Panel
+                live
+                title={
+                  <span className="inline-flex items-center gap-3">
+                    {!now?.stuck && <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />}
+                    {now?.stuck ? 'This recording is waiting' : 'Making your first clip'}
+                  </span>
+                }
+                bodyClassName="space-y-4 p-6"
+              >
                 {!now?.stuck && (
                   <div className="h-2 w-full overflow-hidden rounded bg-muted" role="progressbar" aria-label="Progress"
                     aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((now?.progress ?? 0) * 100)}>
@@ -243,13 +250,12 @@ function Replay() {
                     )}
                   </div>
                 )}
-              </section>
+              </Panel>
             ) : (
-              <section className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-display text-base font-semibold">{first ? 'Your first clip is ready' : 'The strongest clip'}</h2>
-                  <Link href={`/clips/${ready.id}`} className="text-xs text-primary hover:underline">Open the clip page</Link>
-                </div>
+              <Section
+                title={first ? 'Your first clip is ready' : 'The strongest clip'}
+                action={<Link href={`/clips/${ready.id}`} className="text-xs text-primary hover:underline">Open the clip page</Link>}
+              >
                 {mediaUrl ? (
                   <video key={ready.id} className="mx-auto block w-full rounded-lg bg-black" style={{ aspectRatio: '9 / 16', maxHeight: '70vh', maxWidth: 'min(100%, 39vh)' }}
                     controls playsInline src={mediaUrl} onPlay={() => recordClipEvent(token, ready.id, 'PLAYED')} />
@@ -266,7 +272,7 @@ function Replay() {
                     <Button size="sm" asChild><Link href={upgradeHref(workspace?.planTier)}>Upgrade</Link></Button>
                   </div>
                 )}
-              </section>
+              </Section>
             )}
             {/* Free clips the best few moments on its own; the rest are one click away (and count as clips when made). */}
             {status.video.planHold === 'MORE_MOMENTS' && (
@@ -298,28 +304,29 @@ function Replay() {
                   words: moment.transcript, status: 'Found in the captions' }));
               if (!moments.length) return null;
               return (
-                <section aria-labelledby="moments-title" className="space-y-2">
-                  <h2 id="moments-title" className="font-display text-sm font-semibold">
-                    {ready ? 'Still being made' : 'Moments found so far'}
-                  </h2>
-                  {!status.clips.length && (
-                    <p className="text-xs text-muted-foreground">Picked from what is said. Exact edges and the vertical clips come next.</p>
-                  )}
+                <Section
+                  id="moments"
+                  title={ready ? 'Still being made' : 'Moments found so far'}
+                  count={moments.length}
+                  description={!status.clips.length ? 'Picked from what is said. Exact edges and the vertical clips come next.' : undefined}
+                >
                   <div className="grid gap-2 sm:grid-cols-2">
                     {moments.map((moment, index) => (
                       <MomentCard key={moment.key} startSec={moment.startSec} endSec={moment.endSec} words={moment.words} status={moment.status}
                         embed={status.embed} videoUrl={status.video.videoUrl} strongest={!ready && index === 0} />
                     ))}
                   </div>
-                </section>
+                </Section>
               );
             })()}
           </div>
 
           <aside className="space-y-4 lg:col-span-5">
             {ready && !status.creator.watchNewRecordings && status.creator.platform !== 'UPLOAD' && (
-              <section className="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-5">
-                <h2 className="flex items-center gap-2 font-display text-sm font-semibold"><Radio className="h-4 w-4 text-primary" aria-hidden="true" /> Clip the next stream too?</h2>
+              <Panel
+                title={<span className="inline-flex items-center gap-2"><Radio className="h-4 w-4 text-muted-foreground" aria-hidden="true" /> Clip the next stream too?</span>}
+                bodyClassName="space-y-3"
+              >
                 <p className="text-xs text-muted-foreground">
                   When {status.creator.displayName} finishes the next broadcast, it is clipped the same way and you get one alert with its clips.
                 </p>
@@ -330,7 +337,7 @@ function Replay() {
                 <Button size="sm" onClick={() => void watchChannel()} disabled={watching}>
                   {watching ? 'Turning on…' : 'Auto-clip my next stream'}
                 </Button>
-              </section>
+              </Panel>
             )}
             {status.creator.watchNewRecordings && (
               <p className="flex items-start gap-2 rounded-lg border border-border bg-card p-4 text-xs text-muted-foreground">
@@ -340,8 +347,7 @@ function Replay() {
             )}
 
             {status.clips.length > 0 && (
-              <section className="rounded-lg border border-border bg-card">
-                <h2 className="border-b border-border px-4 py-3 font-display text-sm font-semibold">Clips from this recording ({status.clips.length})</h2>
+              <Panel title="Clips from this recording" count={status.clips.length} bodyClassName="p-0">
                 <ul className="divide-y divide-border">
                   {status.clips.map((clip, index) => (
                     <li key={clip.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
@@ -354,7 +360,7 @@ function Replay() {
                     </li>
                   ))}
                 </ul>
-              </section>
+              </Panel>
             )}
 
             {ready && (
@@ -364,18 +370,20 @@ function Replay() {
               </p>
             )}
           </aside>
+        </div>
 
           {status.clips.length > 0 && (
-            <section aria-labelledby="ranked-title" className="space-y-4 lg:col-span-12">
-              <div className="space-y-1">
-                <h2 id="ranked-title" className="font-display text-lg font-semibold">Every clip, ranked</h2>
-                <p className="text-xs text-muted-foreground">Scored on the hook, how well it stands alone, what viewers get from it and how well it fits what is trending.</p>
-              </div>
+            <Section
+              id="ranked"
+              title="Every clip, ranked"
+              count={status.clips.length}
+              description="Scored on the hook, how well it stands alone, what viewers get from it and how well it fits what is trending."
+            >
               <RecordingClipGrid clips={clipJobs ?? []} onChanged={refreshAll} loading={clipJobs === null} expected={Math.min(status.clips.length, 3)}
                 summary={status.video.title} />
-            </section>
+            </Section>
           )}
-        </div>
+        </PageStack>
       )}
     </AppShell>
   );

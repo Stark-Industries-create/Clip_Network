@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { History } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Panel } from '@/components/ui/section';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize, friendlyError } from '@/lib/humanize';
@@ -51,14 +52,15 @@ export function VersionHistory({ clipId, currentVersion, versions }: {
   }
 
   return (
-    <div className="space-y-3 rounded-lg border border-border bg-card p-5">
-      <div className="flex items-center gap-2">
-        <History className="h-4 w-4 text-muted-foreground" aria-hidden />
-        <h2 className="font-display text-sm font-semibold">Versions ({versions.length})</h2>
-      </div>
-      <ol className="space-y-2">
+    <Panel
+      title={<span className="inline-flex items-center gap-2"><History className="h-4 w-4 text-muted-foreground" aria-hidden />Versions</span>}
+      count={versions.length}
+      bodyClassName="space-y-3"
+    >
+      {/* Rows share the panel's border: ruled, not boxed. */}
+      <ol className="divide-y divide-border">
         {versions.map((v) => (
-          <li key={v.id} className="rounded border border-border p-3 text-xs">
+          <li key={v.id} className="py-3 text-xs first:pt-0 last:pb-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-medium">
                 Version {v.version}{v.version === currentVersion ? ' (current)' : ''} · {KIND_LABELS[v.kind]}
@@ -93,6 +95,6 @@ export function VersionHistory({ clipId, currentVersion, versions }: {
             : <p className="text-xs text-muted-foreground">This version's video is not available.</p>}
         </div>
       )}
-    </div>
+    </Panel>
   );
 }

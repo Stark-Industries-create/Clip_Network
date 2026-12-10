@@ -1,13 +1,15 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronDown, Trash2, UserPlus } from 'lucide-react';
+import { Trash2, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
 import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import { Panel } from '@/components/ui/section';
+import { DisclosurePanel } from '@/components/settings/DisclosurePanel';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
@@ -164,7 +166,6 @@ export default function TeamSettingsPage() {
     <AppShell
       title="Team"
       subtitle="Who is in this workspace and what each person can do."
-      breadcrumb="SETTINGS / TEAM"
       actions={canManage && (
         <Button size="sm" onClick={() => document.getElementById('invite-email')?.focus()}>
           <UserPlus className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Invite a teammate
@@ -183,10 +184,7 @@ export default function TeamSettingsPage() {
           {loadState === 'loading' && members.length === 0 && (
             <p role="status" className="text-sm text-muted-foreground">Loading your team…</p>
           )}
-          <div className="overflow-hidden rounded-xl border border-border bg-card/60">
-            <h2 className="border-b border-border px-5 py-3 text-[11px] font-mono text-muted-foreground">
-              Members ({members.length})
-            </h2>
+          <Panel title="Members" count={members.length} bodyClassName="p-0">
             <div className="divide-y divide-border">
               {members.map((m) => (
                 <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs">
@@ -238,13 +236,10 @@ export default function TeamSettingsPage() {
                 </div>
               ))}
             </div>
-          </div>
+          </Panel>
 
           {canManage && invites.length > 0 && (
-            <div className="overflow-hidden rounded-xl border border-border bg-card/60">
-              <h2 className="border-b border-border px-5 py-3 text-[11px] font-mono text-muted-foreground">
-                Waiting to join ({invites.length})
-              </h2>
+            <Panel title="Waiting to join" count={invites.length} bodyClassName="p-0">
               <div className="divide-y divide-border">
                 {invites.map((inv) => (
                   <div key={inv.id} className="flex items-center justify-between px-5 py-3 text-xs">
@@ -253,68 +248,63 @@ export default function TeamSettingsPage() {
                   </div>
                 ))}
               </div>
-            </div>
+            </Panel>
           )}
         </div>
 
         <div className="lg:col-span-5 space-y-6">
           {canManage && (
-            <form onSubmit={sendInvite} className="space-y-3.5 rounded-xl border border-border bg-card/60 p-5">
-              <h2 className="font-display text-sm font-semibold flex items-center gap-2">
-                <UserPlus className="h-4 w-4 text-primary" /> Invite a teammate
-              </h2>
-              <div className="space-y-1">
-                <Label htmlFor="invite-email">Teammate email</Label>
-                <Input
-                  id="invite-email"
-                  type="email"
-                  required
-                  placeholder="editor@agency.com"
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="invite-role">Role</Label>
-                <Select
-                  id="invite-role"
-                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs"
-                  value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value as InviteRole)}
-                >
-                  <option value="ADMIN">Admin</option>
-                  <option value="MEMBER">Member</option>
-                  <option value="OPERATOR">Reviewer</option>
-                  <option value="EDITOR">Editor</option>
-                  <option value="VIEWER">Viewer</option>
-                  <option value="CLIENT">Client</option>
-                </Select>
-              </div>
-              {inviteRole === 'CLIENT' && (
-                <CampaignChecklist
-                  legend="Campaigns this client can review"
-                  campaigns={campaigns}
-                  selected={inviteCampaigns}
-                  onChange={setInviteCampaigns}
-                />
-              )}
-              <Button type="submit" size="sm" className="w-full" disabled={busy}>
-                {busy ? 'Sending invite…' : 'Send invitation'}
-              </Button>
-              {lastDevToken && (
-                <div className="rounded border border-primary/40 bg-primary/5 p-2.5 text-[11px] font-mono break-all">
-                  Test mode: invite link code: {lastDevToken}
+            <Panel title="Invite a teammate">
+              <form onSubmit={sendInvite} className="space-y-3.5">
+                <div className="space-y-1">
+                  <Label htmlFor="invite-email">Teammate email</Label>
+                  <Input
+                    id="invite-email"
+                    type="email"
+                    required
+                    placeholder="editor@agency.com"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                  />
                 </div>
-              )}
-            </form>
+                <div className="space-y-1">
+                  <Label htmlFor="invite-role">Role</Label>
+                  <Select
+                    id="invite-role"
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs"
+                    value={inviteRole}
+                    onChange={(e) => setInviteRole(e.target.value as InviteRole)}
+                  >
+                    <option value="ADMIN">Admin</option>
+                    <option value="MEMBER">Member</option>
+                    <option value="OPERATOR">Reviewer</option>
+                    <option value="EDITOR">Editor</option>
+                    <option value="VIEWER">Viewer</option>
+                    <option value="CLIENT">Client</option>
+                  </Select>
+                </div>
+                {inviteRole === 'CLIENT' && (
+                  <CampaignChecklist
+                    legend="Campaigns this client can review"
+                    campaigns={campaigns}
+                    selected={inviteCampaigns}
+                    onChange={setInviteCampaigns}
+                  />
+                )}
+                <Button type="submit" size="sm" className="w-full" disabled={busy}>
+                  {busy ? 'Sending invite…' : 'Send invitation'}
+                </Button>
+                {lastDevToken && (
+                  <div className="rounded bg-primary/5 p-2.5 text-[11px] font-mono break-all">
+                    Test mode: invite link code: {lastDevToken}
+                  </div>
+                )}
+              </form>
+            </Panel>
           )}
 
-          <details className="group rounded-xl border border-border bg-card/60" open={!canManage}>
-            <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl px-5 py-3 text-[11px] font-mono text-muted-foreground transition-colors duration-150 ease-out motion-reduce:transition-none hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-              What each role can do
-              <ChevronDown aria-hidden className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-180" />
-            </summary>
-            <div className="space-y-1.5 border-t border-border px-5 py-3.5 text-xs text-muted-foreground">
+          <DisclosurePanel title="What each role can do" open={!canManage}>
+            <div className="space-y-1.5 text-xs text-muted-foreground">
               <div><strong className="text-foreground">Owner</strong>: everything, including billing, roles and API keys for other apps.</div>
               <div><strong className="text-foreground">Admin</strong>: change plans, invite teammates, manage API keys and manage creators.</div>
               <div><strong className="text-foreground">Member</strong>: add creators, connect accounts, create clips, approve and post.</div>
@@ -323,22 +313,23 @@ export default function TeamSettingsPage() {
               <div><strong className="text-foreground">Viewer</strong>: see the dashboard, clips, results and activity history, but not change anything.</div>
               <div><strong className="text-foreground">Client</strong>: someone you make clips for. They see only the clips of the campaigns you pick, and approve them or send them back. Nothing else in the workspace.</div>
             </div>
-          </details>
+          </DisclosurePanel>
 
-          <form onSubmit={acceptInvite} className="space-y-2 rounded-xl border border-border bg-card/60 p-5">
-            <h2 className="text-[11px] font-mono text-muted-foreground">Got an invite code?</h2>
-            <div className="flex gap-2">
-              <Input
-                placeholder="Paste your invite code"
-                aria-label="Invite code"
-                value={acceptToken}
-                onChange={(e) => setAcceptToken(e.target.value)}
-              />
-              <Button type="submit" variant="outline" size="sm" className="h-10 shrink-0" disabled={busy}>
-                Accept
-              </Button>
-            </div>
-          </form>
+          <Panel title="Got an invite code?" description="Paste it here to join another workspace.">
+            <form onSubmit={acceptInvite}>
+              <div className="flex gap-2">
+                <Input
+                  placeholder="Paste your invite code"
+                  aria-label="Invite code"
+                  value={acceptToken}
+                  onChange={(e) => setAcceptToken(e.target.value)}
+                />
+                <Button type="submit" variant="outline" size="sm" className="h-10 shrink-0" disabled={busy}>
+                  Accept
+                </Button>
+              </div>
+            </form>
+          </Panel>
         </div>
       </div>
     </AppShell>
@@ -390,11 +381,11 @@ function ClientCampaigns({ name, campaigns, selected, disabled, onSave }: {
   const changed = draft.length !== selected.length || draft.some((id) => !selected.includes(id));
   const names = campaigns.filter((c) => selected.includes(c.id)).map((c) => c.name);
   return (
-    <details className="w-full rounded-md border border-border bg-background/40">
+    <details className="w-full rounded-md bg-secondary/40">
       <summary className="cursor-pointer list-none rounded-md px-3 py-2 text-[11px] text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
         Sees: {names.length ? names.join(', ') : 'no campaigns yet'}
       </summary>
-      <div className="space-y-2 border-t border-border px-3 py-2.5">
+      <div className="space-y-2 border-t border-border/60 px-3 py-2.5">
         <CampaignChecklist legend={`Campaigns ${name} can review`} campaigns={campaigns} selected={draft} onChange={setDraft} disabled={disabled} />
         <Button size="sm" variant="outline" disabled={disabled || !changed} onClick={() => onSave(draft)}>Save campaigns</Button>
       </div>

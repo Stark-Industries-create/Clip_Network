@@ -1,13 +1,15 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronDown, Copy, KeyRound, Trash2 } from 'lucide-react';
+import { Copy, KeyRound, Trash2 } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
 import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import { Panel } from '@/components/ui/section';
+import { DisclosurePanel } from '@/components/settings/DisclosurePanel';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest, type ApiKeyItem } from '@/lib/saas-types';
 
@@ -68,11 +70,15 @@ export default function ApiKeysPage() {
     <AppShell
       title="API keys"
       subtitle="Let another app or tool add clips and read results in your workspace."
-      breadcrumb="SETTINGS / API KEYS"
     >
       <SettingsTabs />
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="space-y-5 rounded-xl border border-border bg-card/60 p-5 lg:col-span-7">
+      <div className="grid items-start gap-6 lg:grid-cols-12">
+        <Panel
+          title="Your keys"
+          count={loadState === 'ready' ? keys.length : undefined}
+          className="lg:col-span-7"
+          bodyClassName="space-y-5"
+        >
           <form onSubmit={onCreate} className="flex gap-2">
             <Input
               id="api-key-name"
@@ -87,7 +93,7 @@ export default function ApiKeysPage() {
           </form>
 
           {createdKey && (
-            <div className="rounded-md border border-primary/60 bg-primary/5 p-3.5 space-y-2 text-xs">
+            <div className="space-y-2 rounded-md bg-primary/5 p-3.5 text-xs">
               <div className="font-semibold">Copy your new key now. You will not see it again:</div>
               <div className="flex items-center gap-2">
                 <code className="flex-1 truncate rounded bg-background px-2.5 py-1.5 font-mono">
@@ -121,6 +127,7 @@ export default function ApiKeysPage() {
               <div className="pt-4">
                 <EmptyState
                   compact
+                  className="border-0"
                   icon={KeyRound}
                   title="No API keys yet"
                   description="Give the key a name above, then create it. You see the full key only once."
@@ -131,7 +138,7 @@ export default function ApiKeysPage() {
               keys.map((k) => (
                 <div key={k.id} className="flex items-center justify-between py-3 text-xs">
                   <div>
-                    <div className="font-medium">{k.name}</div>
+                    <h3 className="font-medium">{k.name}</h3>
                     <div className="font-mono text-muted-foreground">{k.keyPrefix}••••••••</div>
                   </div>
                   {k.revokedAt ? (
@@ -151,17 +158,13 @@ export default function ApiKeysPage() {
               ))
             )}
           </div>
-        </div>
+        </Panel>
 
         {/* Reference material, closed by default. */}
-        <details className="group h-fit rounded-xl border border-border bg-card/60 lg:col-span-5">
-          <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl px-5 py-3 text-[11px] font-mono text-muted-foreground transition-colors duration-150 ease-out motion-reduce:transition-none hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-            How to use a key
-            <ChevronDown aria-hidden className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-180" />
-          </summary>
-          <div className="space-y-3 border-t border-border p-5">
+        <DisclosurePanel title="How to use a key" className="lg:col-span-5">
+          <div className="space-y-3">
             <p className="text-xs text-muted-foreground">Paste the key into the other app's settings. If you are setting it up yourself, send it like this:</p>
-            <pre className="overflow-x-auto rounded border border-border bg-background p-3.5 font-mono text-[11px]">
+            <pre className="overflow-x-auto rounded bg-background p-3.5 font-mono text-[11px]">
 {`curl -X GET ${API_BASE}/api/v1/dashboard/summary \\
   -H "X-Api-Key: cn_live_YOUR_KEY"`}
             </pre>
@@ -170,7 +173,7 @@ export default function ApiKeysPage() {
               key off, anything using it stops working straight away.
             </p>
           </div>
-        </details>
+        </DisclosurePanel>
       </div>
     </AppShell>
   );

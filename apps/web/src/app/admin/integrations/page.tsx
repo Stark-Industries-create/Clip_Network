@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { AdminPage, DataBoundary, LoadingPanel, useAdminData } from '@/components/admin/console/kit';
+import { AdminPage, DataBoundary, LoadingPanel, Panel, Section, useAdminData } from '@/components/admin/console/kit';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { useConfirm } from '@/components/ui/dialog';
@@ -97,36 +97,38 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
   const emailKeySet = group.id === 'email' && group.fields.some((field) => field.key === 'RESEND_API_KEY' && field.source !== 'MISSING');
 
   return (
-    <section className="rounded-md border border-border bg-card p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
-            {group.ready
-              ? <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
-              : <CircleDashed className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
-            {group.title}
-          </h2>
-          <p className="mt-1 text-xs text-muted-foreground">{group.description}</p>
-        </div>
-        <div className="flex items-center gap-2">
+    <Panel
+      as="h3"
+      title={(
+        <span className="inline-flex items-center gap-2">
+          {group.ready
+            ? <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
+            : <CircleDashed className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
+          {group.title}
+        </span>
+      )}
+      meta={group.description}
+      actions={(
+        <>
           <StatusBadge tone={group.ready ? 'success' : 'neutral'} size="sm">{group.ready ? 'Set up' : 'Not set up'}</StatusBadge>
           {group.docsUrl && (
             <a href={group.docsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline">
               Open their settings <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </a>
           )}
-        </div>
-      </div>
-
+        </>
+      )}
+      bodyClassName="p-5"
+    >
       {group.id === 'dodo'
-        ? <div className="mt-4"><CopyValue label="Payment notification address (the Connect payment notifications button registers it for you)" value={data.webhookUrl} /></div>
+        ? <div className="mb-4"><CopyValue label="Payment notification address (the Connect payment notifications button registers it for you)" value={data.webhookUrl} /></div>
         : group.id === 'google-login'
-          ? <div className="mt-4"><CopyValue label="Return address to paste into Google's sign-in settings" value={data.googleLoginRedirectUri} /></div>
+          ? <div className="mb-4"><CopyValue label="Return address to paste into Google's sign-in settings" value={data.googleLoginRedirectUri} /></div>
           : group.id !== 'email' && data.redirectUri && (
-            <div className="mt-4"><CopyValue label="Return address to paste into this platform's app settings" value={data.redirectUri} /></div>
+            <div className="mb-4"><CopyValue label="Return address to paste into this platform's app settings" value={data.redirectUri} /></div>
           )}
 
-      <form onSubmit={onSubmit} className="mt-4 grid gap-3 sm:grid-cols-2">
+      <form onSubmit={onSubmit} className="grid gap-3 sm:grid-cols-2">
         {group.fields.map((field) => (
           <div key={field.key} className="space-y-1">
             <Label htmlFor={`integration-${group.id}-${field.key}`}>{field.label}</Label>
@@ -167,7 +169,7 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
         </div>
       </form>
       {confirmDialog}
-    </section>
+    </Panel>
   );
 }
 
@@ -181,17 +183,27 @@ export default function AdminIntegrationsPage() {
       title="Connected services"
       description="The outside services used for payments, social accounts and email. Keys pasted here are stored encrypted and never shown in full again."
     >
-      <DataBoundary state={state} loading={<LoadingPanel label="Loading connected services" rows={8} />}>
+      <DataBoundary
+        state={state}
+        loading={<Section title="Services"><LoadingPanel label="Loading connected services" rows={8} /></Section>}
+      >
       {(data) => (<>
       {!data.encryptionReady && (
-        <p role="alert" className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
-          Saved keys are not fully protected yet: the server is missing its own encryption key. Ask engineering to add it before going live.
-          <span className="mt-1 block font-mono text-[11px] text-muted-foreground">Setting name for engineering: ENCRYPTION_MASTER_KEY</span>
-        </p>
+        <Section title="Needs attention">
+          <p role="alert" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
+            Saved keys are not fully protected yet: the server is missing its own encryption key. Ask engineering to add it before going live.
+            <span className="mt-1 block font-mono text-[11px] text-muted-foreground">Setting name for engineering: ENCRYPTION_MASTER_KEY</span>
+          </p>
+        </Section>
       )}
-      <div className="space-y-4">
-        {data.groups.map((group) => <GroupCard key={group.id} group={group} data={data} onSaved={load} />)}
-      </div>
+      <Section
+        title="Services"
+        count={`${data.groups.filter((group) => group.ready).length} of ${data.groups.length} set up`}
+      >
+        <div className="space-y-4">
+          {data.groups.map((group) => <GroupCard key={group.id} group={group} data={data} onSaved={load} />)}
+        </div>
+      </Section>
       </>)}
       </DataBoundary>
     </AdminPage>

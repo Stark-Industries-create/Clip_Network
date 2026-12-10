@@ -18,6 +18,8 @@ import { apiRequest, type ClipJob, type Creator, type RouteRule, type SocialAcco
 import { humanize } from '@/lib/humanize';
 import type { EditingStyle, EditingStyleList } from '@/lib/editing-style';
 import { Select } from '@/components/ui/select';
+import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
+import { PageStack, Section } from '@/components/ui/section';
 
 const PLATFORM_LABELS: Record<string, string> = { TWITCH: 'Twitch', YOUTUBE: 'YouTube', KICK: 'Kick' };
 
@@ -174,7 +176,7 @@ export default function CreatorDetailPage() {
     <AppShell
       title={creator ? creator.displayName : 'Creator'}
       subtitle={creator ? `${PLATFORM_LABELS[creator.platform] ?? humanize(creator.platform)} · @${creator.handle}` : undefined}
-      breadcrumb={[{ label: 'Creators', href: '/creators' }]}
+      breadcrumb={[{ label: 'Create' }, { label: 'Creators', href: '/creators' }]}
       actions={
         <Button asChild>
           <Link href={`/clips/new/creator/${id}`}>
@@ -190,9 +192,20 @@ export default function CreatorDetailPage() {
         </div>
       )}
       {!creator ? (
-        !loadFailed && <p role="status" className="text-xs text-muted-foreground">Loading creator…</p>
+        !loadFailed && (
+          <SkeletonRegion label="Loading creator" className="space-y-10">
+            <Skeleton className="h-16 w-full rounded-xl" />
+            <div className="grid gap-x-6 gap-y-10 lg:grid-cols-12">
+              <div className="space-y-10 lg:col-span-7">
+                <div className="space-y-4"><Skeleton className="h-6 w-48" /><Skeleton className="h-10 w-full" /></div>
+                <div className="space-y-4"><Skeleton className="h-6 w-40" /><Skeleton className="h-40 w-full rounded-xl" /></div>
+              </div>
+              <div className="space-y-4 lg:col-span-5"><Skeleton className="h-6 w-40" /><Skeleton className="h-96 w-full rounded-xl" /></div>
+            </div>
+          </SkeletonRegion>
+        )
       ) : (
-        <div className="space-y-6">
+        <PageStack>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-card/60 px-4 py-3">
             <ProfilePhoto src={creator.avatarUrl} name={creator.displayName} size={40} />
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -208,7 +221,7 @@ export default function CreatorDetailPage() {
               <span>{creator.clips.length} recent {creator.clips.length === 1 ? 'clip' : 'clips'}</span>
             </div>
             {creator.sourceAccessError && (
-              <div role="alert" className="flex basis-full flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs">
+              <div role="alert" className="flex basis-full flex-wrap items-center justify-between gap-3 rounded-lg bg-destructive/10 p-3 text-xs">
                 <span><span className="font-medium text-destructive">Channel check failed.</span> {creator.sourceAccessError}</span>
                 <Button type="button" size="sm" variant="outline" disabled={checking} onClick={() => void checkChannel()}>
                   {checking ? 'Checking…' : 'Retry'}
@@ -217,12 +230,9 @@ export default function CreatorDetailPage() {
             )}
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-12">
-            <div className="space-y-6 lg:col-span-7">
-              <section className="space-y-3 rounded-xl border border-border bg-card/60 p-5" aria-labelledby="creator-posting">
-                <h2 id="creator-posting" className="text-[11px] font-mono text-muted-foreground">
-                  Where clips are posted · {creatorRules.length}
-                </h2>
+          <div className="grid gap-x-6 gap-y-10 lg:grid-cols-12">
+            <div className="min-w-0 space-y-10 lg:col-span-7">
+              <Section id="creator-posting" title="Where clips are posted" count={creatorRules.length}>
                 {creatorRules.length === 0 && (
                   <p className="text-xs text-warning">Clips from this creator are not posted anywhere yet. Add an account below.</p>
                 )}
@@ -241,12 +251,9 @@ export default function CreatorDetailPage() {
                   )}
                   onChanged={async () => { await Promise.all([loadRules(), load()]); }}
                 />
-              </section>
+              </Section>
 
-              <section className="space-y-3 rounded-xl border border-border bg-card/60 p-5" aria-labelledby="creator-clips">
-                <h2 id="creator-clips" className="text-[11px] font-mono text-muted-foreground">
-                  Recent clips · {creator.clips.length}
-                </h2>
+              <Section id="creator-clips" title="Recent clips" count={creator.clips.length}>
                 {creator.clips.length === 0 ? (
                   <EmptyState
                     compact
@@ -256,7 +263,7 @@ export default function CreatorDetailPage() {
                     action={{ label: 'Browse videos', icon: Scissors, href: `/clips/new/creator/${id}` }}
                   />
                 ) : (
-                  <div className="divide-y divide-border border-t border-border">
+                  <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60 px-4">
                     {creator.clips.map((c) => (
                       <Link
                         key={c.id}
@@ -271,99 +278,100 @@ export default function CreatorDetailPage() {
                     ))}
                   </div>
                 )}
-              </section>
+              </Section>
             </div>
 
-            <form
-              onSubmit={saveChanges}
-              className="space-y-4 rounded-xl border border-border bg-card/60 p-5 lg:col-span-5"
-              aria-labelledby="creator-settings"
-            >
-              <h2 id="creator-settings" className="text-[11px] font-mono text-muted-foreground">Channel settings</h2>
-              <div className="space-y-1">
-                <Label htmlFor="creator-edit-display-name">Display name</Label>
-                <Input id="creator-edit-display-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="creator-edit-channel-url">Channel link</Label>
-                <Input id="creator-edit-channel-url" type="url" value={channelUrl} onChange={(e) => setChannelUrl(e.target.value)} />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="creator-style">Editing style</Label>
-                <Select
-                  id="creator-style"
-                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  value={editingStyleId}
-                  onChange={(e) => setEditingStyleId(e.target.value)}
-                >
-                  <option value="">Workspace default</option>
-                  {styles.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
-                </Select>
-                <p className="text-xs text-muted-foreground">Used for new clips. Clips already made keep their look.</p>
-              </div>
-              <div className="flex items-center justify-between pt-1">
-                <Label htmlFor="auto-monitor">Watch channel for new videos</Label>
-                <Switch id="auto-monitor" checked={autoMonitorEnabled} onCheckedChange={setAutoMonitorEnabled} />
-              </div>
-              <details className="group rounded-lg border border-border">
-                <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                  <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-90" aria-hidden="true" />
-                  Clip rules
-                  <span className="font-normal">· language, topics, banned words, logos</span>
-                </summary>
-                <div className="space-y-4 border-t border-border p-3">
-                  <div className="space-y-1">
-                    <Label htmlFor="creator-edit-language">Spoken language</Label>
-                    <Select
-                      id="creator-edit-language"
-                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                      value={spokenLanguage}
-                      onChange={(e) => setSpokenLanguage(e.target.value)}
-                    >
-                      <option value="auto">Detect automatically</option>
-                      <option value="en">English</option>
-                      <option value="ne">Nepali (नेपाली)</option>
-                      <option value="hi">Hindi (हिन्दी)</option>
-                    </Select>
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="creator-edit-topics">Required topics</Label>
-                    <Input id="creator-edit-topics" value={topics} onChange={(e) => setTopics(e.target.value)} />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="creator-edit-banned">Banned words</Label>
-                    <Input id="creator-edit-banned" value={banned} onChange={(e) => setBanned(e.target.value)} />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor="disallow-logos">Keep logos out of clips</Label>
-                    <Switch id="disallow-logos" checked={disallowLogos} onCheckedChange={setDisallowLogos} />
-                  </div>
+            <Section id="creator-settings" title="Channel settings" className="min-w-0 lg:col-span-5">
+              <form
+                onSubmit={saveChanges}
+                className="space-y-4 rounded-xl border border-border bg-card/60 p-5"
+                aria-labelledby="creator-settings-title"
+              >
+                <div className="space-y-1">
+                  <Label htmlFor="creator-edit-display-name">Display name</Label>
+                  <Input id="creator-edit-display-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
                 </div>
-              </details>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
-                <span className="flex items-center gap-2">
-                  <Button type="submit" size="sm" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</Button>
-                  <Button type="button" size="sm" variant="outline" disabled={clearing} onClick={() => void handleClearQueue()}
-                    title="Stop clipping this creator's waiting recordings. Find clips on a recording puts it back.">
-                    {clearing ? 'Clearing…' : 'Clear queue'}
-                  </Button>
-                </span>
-                {!confirmDelete ? (
-                  <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>
-                    <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Delete creator
-                  </Button>
-                ) : (
+                <div className="space-y-1">
+                  <Label htmlFor="creator-edit-channel-url">Channel link</Label>
+                  <Input id="creator-edit-channel-url" type="url" value={channelUrl} onChange={(e) => setChannelUrl(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="creator-style">Editing style</Label>
+                  <Select
+                    id="creator-style"
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    value={editingStyleId}
+                    onChange={(e) => setEditingStyleId(e.target.value)}
+                  >
+                    <option value="">Workspace default</option>
+                    {styles.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
+                  </Select>
+                  <p className="text-xs text-muted-foreground">Used for new clips. Clips already made keep their look.</p>
+                </div>
+                <div className="flex items-center justify-between pt-1">
+                  <Label htmlFor="auto-monitor">Watch channel for new videos</Label>
+                  <Switch id="auto-monitor" checked={autoMonitorEnabled} onCheckedChange={setAutoMonitorEnabled} />
+                </div>
+                <details className="group rounded-lg bg-background/40">
+                  <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                    <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-90" aria-hidden="true" />
+                    Clip rules
+                    <span className="font-normal">· language, topics, banned words, logos</span>
+                  </summary>
+                  <div className="space-y-4 border-t border-border p-3">
+                    <div className="space-y-1">
+                      <Label htmlFor="creator-edit-language">Spoken language</Label>
+                      <Select
+                        id="creator-edit-language"
+                        className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        value={spokenLanguage}
+                        onChange={(e) => setSpokenLanguage(e.target.value)}
+                      >
+                        <option value="auto">Detect automatically</option>
+                        <option value="en">English</option>
+                        <option value="ne">Nepali (नेपाली)</option>
+                        <option value="hi">Hindi (हिन्दी)</option>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="creator-edit-topics">Required topics</Label>
+                      <Input id="creator-edit-topics" value={topics} onChange={(e) => setTopics(e.target.value)} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="creator-edit-banned">Banned words</Label>
+                      <Input id="creator-edit-banned" value={banned} onChange={(e) => setBanned(e.target.value)} />
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="disallow-logos">Keep logos out of clips</Label>
+                      <Switch id="disallow-logos" checked={disallowLogos} onCheckedChange={setDisallowLogos} />
+                    </div>
+                  </div>
+                </details>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
                   <span className="flex items-center gap-2">
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>Cancel</Button>
-                    <Button type="button" size="sm" variant="destructive" disabled={deleting} onClick={handleDelete}>
-                      {deleting ? 'Deleting…' : 'Confirm delete'}
+                    <Button type="submit" size="sm" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</Button>
+                    <Button type="button" size="sm" variant="outline" disabled={clearing} onClick={() => void handleClearQueue()}
+                      title="Stop clipping this creator's waiting recordings. Find clips on a recording puts it back.">
+                      {clearing ? 'Clearing…' : 'Clear queue'}
                     </Button>
                   </span>
-                )}
-              </div>
-            </form>
+                  {!confirmDelete ? (
+                    <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>
+                      <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Delete creator
+                    </Button>
+                  ) : (
+                    <span className="flex items-center gap-2">
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+                      <Button type="button" size="sm" variant="destructive" disabled={deleting} onClick={handleDelete}>
+                        {deleting ? 'Deleting…' : 'Confirm delete'}
+                      </Button>
+                    </span>
+                  )}
+                </div>
+              </form>
+            </Section>
           </div>
-        </div>
+        </PageStack>
       )}
     </AppShell>
   );

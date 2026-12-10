@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { Panel } from '@/components/ui/section';
 import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -47,11 +48,7 @@ export function SetupChecklist({ clipsReady, approved }: { clipsReady: number; a
   const next = steps.find((step) => !step.done)!;
 
   return (
-    <section aria-label="Get set up" className="rounded-lg border border-border bg-card p-4">
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-display text-sm font-semibold">Get set up</h2>
-        <span className="text-xs text-muted-foreground">{steps.length - remaining} of {steps.length} done</span>
-      </div>
+    <Panel title="Get set up" count={`${steps.length - remaining} of ${steps.length} done`} bodyClassName="px-5 py-4">
       <ol className="space-y-2">
         {steps.map((step, index) => (
           <li key={step.label} className="flex items-start gap-3">
@@ -74,6 +71,6 @@ export function SetupChecklist({ clipsReady, approved }: { clipsReady: number; a
           </li>
         ))}
       </ol>
-    </section>
+    </Panel>
   );
 }

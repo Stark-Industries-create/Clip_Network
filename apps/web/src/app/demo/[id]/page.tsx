@@ -11,6 +11,8 @@ import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { cn } from '@/lib/utils';
 import { Slider } from '@/components/ui/slider';
+import { PageStack, Panel } from '@/components/ui/section';
+import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 
 type DemoClip = {
   id: string; title: string; startSec: number; endSec: number; durationSec: number | null; transcript: string | null;
@@ -62,13 +64,25 @@ export default function DemoProjectPage() {
   return (
     <AppShell title={project?.title ?? 'Demo project'} subtitle="Sample project · read-only">
       {missing && (
-        <div className="rounded-xl border border-border bg-card p-6 text-sm">
+        <div className="rounded-lg border border-border bg-card p-6 text-sm">
           This sample project is not available. <Link href="/dashboard" className="font-medium text-primary underline">Back to Home</Link>
         </div>
       )}
+      {!project && !missing && (
+        <SkeletonRegion label="Loading the sample project" className="space-y-6">
+          <Skeleton className="h-9 w-full rounded-lg" />
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,320px)_1fr]">
+            <Skeleton className="mx-auto aspect-[9/16] w-full max-w-[320px] rounded-xl" />
+            <div className="space-y-6">
+              <Skeleton className="h-64 w-full rounded-lg" />
+              <Skeleton className="h-44 w-full rounded-lg" />
+            </div>
+          </div>
+        </SkeletonRegion>
+      )}
       {project && clip && (
-        <div className="space-y-6">
-          <div role="note" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/40 bg-primary/5 px-4 py-2 text-xs">
+        <PageStack className="space-y-6">
+          <div role="note" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card/60 px-4 py-2 text-xs">
             <span className="inline-flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5" aria-hidden /> A sample from {project.creator}. Try the controls; nothing here is saved or posted.
             </span>
@@ -92,7 +106,7 @@ export default function DemoProjectPage() {
                   {project.clips.map((c, i) => (
                     <button
                       key={c.id} type="button" role="tab" aria-selected={i === active} onClick={() => setActive(i)}
-                      className={cn('rounded-full border px-3 py-1 text-xs', i === active ? 'border-primary bg-primary/10' : 'border-border hover:bg-secondary')}
+                      className={cn('rounded-md border px-3 py-1 text-xs', i === active ? 'border-primary bg-primary/10' : 'border-border hover:bg-secondary')}
                     >
                       Clip {i + 1}
                     </button>
@@ -102,12 +116,11 @@ export default function DemoProjectPage() {
             </div>
 
             <div className="space-y-6">
-              <section aria-labelledby="demo-edit-title" className="rounded-xl border border-border bg-card p-5">
-                <h2 id="demo-edit-title" className="flex items-center gap-2 font-display text-base font-semibold">
-                  <Scissors className="h-4 w-4" aria-hidden /> Edit
-                </h2>
-                <p className="mt-1 text-xs text-muted-foreground">{clip.title}</p>
-                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <Panel
+                title={<span className="inline-flex items-center gap-2"><Scissors className="h-4 w-4 text-muted-foreground" aria-hidden /> Edit</span>}
+                description={clip.title}
+              >
+                <div className="grid gap-4 sm:grid-cols-2">
                   <label className="text-xs">
                     <span className="font-medium">Starts at {clock(trim[0])}</span>
                     <Slider min={0} max={length} step={0.5} value={trim[0]} className="mt-1 w-full"
@@ -131,21 +144,20 @@ export default function DemoProjectPage() {
                   </div>
                 </dl>
                 {clip.transcript && <p className="mt-4 max-h-32 overflow-y-auto text-sm leading-relaxed text-muted-foreground">{clip.transcript}</p>}
-              </section>
+              </Panel>
 
-              <section aria-labelledby="demo-schedule-title" className="rounded-xl border border-border bg-card p-5">
-                <h2 id="demo-schedule-title" className="flex items-center gap-2 font-display text-base font-semibold">
-                  <CalendarDays className="h-4 w-4" aria-hidden /> Schedule
-                </h2>
-                <p className="mt-1 text-xs text-muted-foreground">Pick where and when it would post. Your own clips post to the accounts you connect.</p>
-                <div className="mt-3 flex flex-wrap gap-2">
+              <Panel
+                title={<span className="inline-flex items-center gap-2"><CalendarDays className="h-4 w-4 text-muted-foreground" aria-hidden /> Schedule</span>}
+                description="Pick where and when it would post. Your own clips post to the accounts you connect."
+              >
+                <div className="flex flex-wrap gap-2">
                   {PLATFORMS.map((p) => {
                     const on = platforms.includes(p);
                     return (
                       <button
                         key={p} type="button" aria-pressed={on}
                         onClick={() => setPlatforms((list) => (on ? list.filter((x) => x !== p) : [...list, p]))}
-                        className={cn('rounded-full border px-3 py-1 text-xs', on ? 'border-primary bg-primary/10' : 'border-border hover:bg-secondary')}
+                        className={cn('rounded-md border px-3 py-1 text-xs', on ? 'border-primary bg-primary/10' : 'border-border hover:bg-secondary')}
                       >
                         {p}
                       </button>
@@ -163,10 +175,10 @@ export default function DemoProjectPage() {
                     <Link href="/dashboard" className="font-medium text-primary underline underline-offset-2">Clip your own replay</Link>
                   </span>
                 </div>
-              </section>
+              </Panel>
             </div>
           </div>
-        </div>
+        </PageStack>
       )}
     </AppShell>
   );

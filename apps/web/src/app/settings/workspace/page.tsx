@@ -2,11 +2,12 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ChevronRight, UserPlus } from 'lucide-react';
+import { UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
+import { PageStack, Panel } from '@/components/ui/section';
 import { AppShell } from '@/components/layout/AppShell';
 import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import { AutopilotButton } from '@/components/AutopilotButton';
@@ -79,7 +80,6 @@ export default function WorkspaceSettingsPage() {
     <AppShell
       title="Settings"
       subtitle="Your workspace name, Autopilot and posting pace."
-      breadcrumb="SETTINGS / WORKSPACE"
       actions={(workspaceRole === 'OWNER' || workspaceRole === 'ADMIN') && (
         <Button size="sm" variant="outline" asChild>
           <Link href="/settings/team"><UserPlus className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Invite a teammate</Link>
@@ -87,37 +87,39 @@ export default function WorkspaceSettingsPage() {
       )}
     >
       <SettingsTabs />
-      <div className="max-w-2xl space-y-5">
-        <form onSubmit={save} className="space-y-4 rounded-xl border border-border bg-card/60 p-5">
-          <h2 className="text-[11px] font-mono text-muted-foreground">Workspace</h2>
-          <div className="space-y-1">
-            <Label htmlFor="workspace-name">Workspace name</Label>
-            <Input id="workspace-name" value={wsName} onChange={(e) => setWsName(e.target.value)} />
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
-              <span>Short name: <span className="font-mono text-foreground">{workspace?.slug}</span></span>
-              <span>Your role: <span className="text-foreground">{humanize(workspaceRole)}</span></span>
+      <PageStack className="max-w-2xl">
+        <Panel title="Workspace" description="The name everyone in this workspace sees.">
+          <form onSubmit={save} className="space-y-4">
+            <div className="space-y-1">
+              <Label htmlFor="workspace-name">Workspace name</Label>
+              <Input id="workspace-name" value={wsName} onChange={(e) => setWsName(e.target.value)} />
             </div>
-            <Button type="submit" size="sm" disabled={busy}>
-              {busy ? 'Saving…' : 'Save changes'}
-            </Button>
-          </div>
-        </form>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+                <span>Short name: <span className="font-mono text-foreground">{workspace?.slug}</span></span>
+                <span>Your role: <span className="text-foreground">{humanize(workspaceRole)}</span></span>
+              </div>
+              <Button type="submit" size="sm" disabled={busy}>
+                {busy ? 'Saving…' : 'Save changes'}
+              </Button>
+            </div>
+          </form>
+        </Panel>
 
         {automation && (
-          <section className="space-y-3 rounded-xl border border-border bg-card/60 p-5" aria-labelledby="autopilot-heading">
-            <h2 id="autopilot-heading" className="text-[11px] font-mono text-muted-foreground">Autopilot</h2>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm" role="status">
-                {automation.autoPublishEnabled && automation.autoApproveAfterHours !== null
-                  ? (automation.autoApproveAfterHours === 0
-                    ? 'Autopilot is on: clips that pass your checks are approved at once and posted.'
-                    : `Autopilot is on: clips that pass your checks are approved after ${automation.autoApproveAfterHours} ${automation.autoApproveAfterHours === 1 ? 'hour' : 'hours'} and posted.`)
-                  : 'Autopilot is off: every clip waits for approval.'}
-              </p>
-              <AutopilotButton onChange={(next) => setAutomation((prev) => (prev ? { ...prev, ...next } : prev))} />
-            </div>
+          <Panel
+            title="Autopilot"
+            description="Approve and post clips that pass your checks without waiting for you."
+            action={<AutopilotButton onChange={(next) => setAutomation((prev) => (prev ? { ...prev, ...next } : prev))} />}
+            bodyClassName="space-y-3"
+          >
+            <p className="text-sm" role="status">
+              {automation.autoPublishEnabled && automation.autoApproveAfterHours !== null
+                ? (automation.autoApproveAfterHours === 0
+                  ? 'Autopilot is on: clips that pass your checks are approved at once and posted.'
+                  : `Autopilot is on: clips that pass your checks are approved after ${automation.autoApproveAfterHours} ${automation.autoApproveAfterHours === 1 ? 'hour' : 'hours'} and posted.`)
+                : 'Autopilot is off: every clip waits for approval.'}
+            </p>
             <p className="text-xs text-muted-foreground">
               To leave an account out of Autopilot, turn it off on{' '}
               <Link href="/social-accounts" className="rounded-sm text-primary underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">Social accounts</Link>.
@@ -129,12 +131,11 @@ export default function WorkspaceSettingsPage() {
               clipping {automation.workerConcurrency} {automation.workerConcurrency === 1 ? 'recording' : 'recordings'} at a time.{' '}
               <Link href="/settings/usage" className="rounded-sm text-primary underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">See usage</Link>
             </p>
-          </section>
+          </Panel>
         )}
 
         {automation && (
-          <section className="space-y-2 rounded-xl border border-border bg-card/60 p-5" aria-labelledby="pace-heading">
-            <h2 id="pace-heading" className="text-[11px] font-mono text-muted-foreground">Posting pace</h2>
+          <Panel title="Posting pace" description="The most clips that go out to each platform in one day." bodyClassName="space-y-2">
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <Label htmlFor="max-posts-per-day" className="font-normal">Post up to</Label>
               <Select
@@ -154,20 +155,12 @@ export default function WorkspaceSettingsPage() {
               Extra approved clips wait for the next day. Days start at midnight UTC.
               {!canManage && ' Only workspace owners and admins can change this.'}
             </p>
-          </section>
+          </Panel>
         )}
 
-        {/* Rare and destructive: kept at the bottom, closed until someone opens it. */}
-        <details className="group">
-          <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md py-1 text-xs text-muted-foreground transition-colors duration-150 ease-out motion-reduce:transition-none hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-            <ChevronRight aria-hidden className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-90" />
-            Delete workspace
-          </summary>
-          <div className="mt-3">
-            <WorkspaceDeletion />
-          </div>
-        </details>
-      </div>
+        {/* Rare and destructive: last on the page; the form stays closed until someone asks for it. */}
+        <WorkspaceDeletion />
+      </PageStack>
     </AppShell>
   );
 }

@@ -24,6 +24,7 @@ import { grade, headlines, scoreTone } from '@/lib/clip-scores';
 import { cn } from '@/lib/utils';
 import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
 import { workspaceHeader } from '@/lib/active-workspace';
+import { PageStack, Panel } from '@/components/ui/section';
 
 interface ClipDetail extends ClipJob {
   /** Why the clip could not be made, when it failed. */
@@ -182,7 +183,7 @@ export default function ClipReviewStudioPage() {
     <AppShell
       title={clip?.title ?? 'Clip'}
       subtitle={clip ? `${clip.creator?.displayName ?? 'Creator'} • ${clip.durationSec.toFixed(1)}s • ${humanize(clip.layout)}` : undefined}
-      breadcrumb={[{ label: 'Clips', href: '/clips' }]}
+      breadcrumb={[{ label: 'Create' }, { label: 'Clips', href: '/clips' }]}
       actions={
         clip && (
           <div className="flex items-center gap-2">
@@ -239,20 +240,27 @@ export default function ClipReviewStudioPage() {
         </p>
       )}
       {!clip ? !loadError && (
-        <SkeletonRegion label="Loading the clip" className="grid gap-6 lg:grid-cols-12">
-          <div className="space-y-4 lg:col-span-7">
-            <Skeleton className="mx-auto aspect-[9/16] w-full max-w-xs rounded-xl" />
-            <Skeleton className="h-9 w-2/3" />
-            <SkeletonLines lines={4} />
+        <SkeletonRegion label="Loading the clip" className="space-y-10">
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="space-y-4 lg:col-span-7">
+              <Skeleton className="mx-auto aspect-[9/16] w-full max-w-xs rounded-xl" />
+              <Skeleton className="h-9 w-2/3" />
+              <SkeletonLines lines={4} />
+            </div>
+            <div className="space-y-4 lg:col-span-5">
+              <Skeleton className="h-40 w-full rounded-lg" />
+              <Skeleton className="h-28 w-full rounded-lg" />
+            </div>
           </div>
-          <div className="space-y-4 lg:col-span-5">
-            <Skeleton className="h-40 w-full rounded-xl" />
-            <Skeleton className="h-28 w-full rounded-xl" />
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Skeleton className="h-40 w-full rounded-lg" />
+            <Skeleton className="h-28 w-full rounded-lg" />
           </div>
         </SkeletonRegion>
       ) : (
+        <PageStack>
         <div className="grid gap-6 lg:grid-cols-12">
-          {/* Left: preview, upload and transcript */}
+          {/* Left: preview, upload and why the moment was picked */}
           <div className="lg:col-span-7 space-y-6">
             {mediaError && (
               <div role="alert" className="flex items-center gap-3 text-sm">
@@ -310,27 +318,28 @@ export default function ClipReviewStudioPage() {
             />
             <BrandCheckPanel clipId={id} clipReady={clip.executionStatus === 'COMPLETED'} onChanged={load} />
 
-            <div id="where-it-posts" className="scroll-mt-4 rounded-lg border border-border bg-card p-5 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="font-display text-sm font-semibold">
-                  Where it posts ({clip.publishPosts.length})
-                </h2>
-                {permissions.includes('post.schedule') && clip.executionStatus === 'COMPLETED' && clip.compliancePassed &&
-                  !clip.archivedAt && !['REJECTED', 'DISQUALIFIED'].includes(clip.approvalStatus) && (
-                  <Button size="sm" variant={clip.publishPosts.length ? 'outline' : 'default'} onClick={() => setPosting(true)}>
-                    {clip.publishPosts.length ? 'Add accounts' : 'Post to accounts'}
-                  </Button>
-                )}
-              </div>
+            <Panel
+              id="where-it-posts"
+              title="Where it posts"
+              count={clip.publishPosts.length}
+              action={permissions.includes('post.schedule') && clip.executionStatus === 'COMPLETED' && clip.compliancePassed &&
+                !clip.archivedAt && !['REJECTED', 'DISQUALIFIED'].includes(clip.approvalStatus) ? (
+                <Button size="sm" variant={clip.publishPosts.length ? 'outline' : 'default'} onClick={() => setPosting(true)}>
+                  {clip.publishPosts.length ? 'Add accounts' : 'Post to accounts'}
+                </Button>
+              ) : undefined}
+              bodyClassName={clip.publishPosts.length === 0 ? undefined : 'p-0'}
+            >
               {posting && <PostClipDialog clip={clip} open={posting} onClose={() => setPosting(false)} onDone={load} />}
               {clip.publishPosts.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
                   This clip has nowhere to post yet. Pick accounts to post it to, now or at a set time.
                 </p>
               ) : (
-                <div className="space-y-2">
+                // One ruled row per account, sharing the panel's border.
+                <div className="divide-y divide-border">
                   {clip.publishPosts.map((p) => (
-                    <div key={p.id} className="rounded border border-border p-3 text-xs space-y-1">
+                    <div key={p.id} className="space-y-1 px-5 py-3 text-xs">
                       <div className="flex items-center justify-between">
                         <span className="font-medium">{p.socialAccount?.accountHandle}</span>
                         <Badge variant={p.status.startsWith('PUBLISHED') ? 'default' : 'outline'}>
@@ -347,13 +356,13 @@ export default function ClipReviewStudioPage() {
                   ))}
                 </div>
               )}
-            </div>
+            </Panel>
           </div>
+        </div>
 
           {/* Below both columns: the words, earlier versions and the quick changes made without the editor. */}
-          <div className="grid gap-6 lg:col-span-12 lg:grid-cols-2">
-            <div className="space-y-3 rounded-lg border border-border bg-card p-5 text-sm">
-              <h2 className="font-display text-sm font-semibold">Transcript</h2>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Panel title="Transcript" bodyClassName="space-y-3 text-sm">
               <p className="max-h-72 overflow-y-auto leading-relaxed">{clip.transcript}</p>
               <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
                 <a className="truncate text-primary underline" href={clip.sourceUrl} target="_blank" rel="noreferrer">Source video</a>
@@ -361,7 +370,7 @@ export default function ClipReviewStudioPage() {
                 <span>Approval: {notMadeYet ? 'once the clip is made' : humanize(clip.approvalStatus)}</span>
                 <span>Version {clip.currentVersion ?? 1}</span>
               </div>
-            </div>
+            </Panel>
             <div className="space-y-6">
               {versions.length > 1 && (
                 <VersionHistory clipId={id} currentVersion={clip.currentVersion ?? 1} versions={versions} />
@@ -369,8 +378,9 @@ export default function ClipReviewStudioPage() {
               {permissions.includes('clip.edit') && clip.executionStatus === 'COMPLETED' && mediaInfo?.signedUrl && (
                 // Changes that need no editor: describe a change in words, remake at a set length, or edit captions as a list.
                 <details id="quick-edit" className="group scroll-mt-4 rounded-lg border border-border bg-card">
-                  <summary className="cursor-pointer list-none px-5 py-4 text-sm font-semibold marker:hidden">
-                    Quick changes <span className="font-normal text-muted-foreground">· describe a change, or remake at a set length</span>
+                  <summary className="cursor-pointer list-none px-5 py-3 marker:hidden">
+                    <h2 className="inline font-display text-sm font-semibold">Quick changes</h2>{' '}
+                    <span className="text-sm font-normal text-muted-foreground">· describe a change, or remake at a set length</span>
                   </summary>
                   <div className="border-t border-border p-1">
                     <ClipEditor clip={clip} busyElsewhere={versionPending} onQueued={load} />
@@ -379,7 +389,7 @@ export default function ClipReviewStudioPage() {
               )}
             </div>
           </div>
-        </div>
+        </PageStack>
       )}
     </AppShell>
   );
@@ -393,16 +403,12 @@ function WhyThisMoment({ highlight }: { highlight: NonNullable<ClipDetail['highl
   const grades = headlines(highlight.scores, highlight.reasons);
   const score = Math.round(highlight.totalScore);
   return (
-    <section aria-labelledby="why-this-moment" className="space-y-4 rounded-lg border border-border bg-card p-5 text-sm">
-      <div className="flex items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h2 id="why-this-moment" className="font-display text-sm font-semibold">Why this moment</h2>
-          <p className="text-xs text-muted-foreground">
-            {HIGHLIGHT_CATEGORY_LABELS[highlight.category] ?? 'Other'} · {highlight.rankedBy === 'LLM' ? 'picked by AI' : 'picked by our rules'}
-          </p>
-        </div>
-        <span className={cn('font-display text-3xl font-bold tabular-nums', scoreTone(score))} title="How strong the moment is (0-100)">{score}</span>
-      </div>
+    <Panel
+      title="Why this moment"
+      description={<>{HIGHLIGHT_CATEGORY_LABELS[highlight.category] ?? 'Other'} · {highlight.rankedBy === 'LLM' ? 'picked by AI' : 'picked by our rules'}</>}
+      action={<span className={cn('font-display text-3xl font-bold tabular-nums', scoreTone(score))} title="How strong the moment is (0-100)">{score}</span>}
+      bodyClassName="space-y-4 text-sm"
+    >
       {highlight.reason && <p className="leading-relaxed">{highlight.reason}</p>}
       {grades.length > 0 && (
         <dl className="grid gap-2 sm:grid-cols-2">
@@ -430,6 +436,6 @@ function WhyThisMoment({ highlight }: { highlight: NonNullable<ClipDetail['highl
           ))}
         </ul>
       </details>
-    </section>
+    </Panel>
   );
 }

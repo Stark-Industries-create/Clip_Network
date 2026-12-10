@@ -8,6 +8,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type Creator } from '@/lib/saas-types';
 import { errorText } from '@/lib/campaigns';
+import { Panel } from '@/components/ui/section';
 import {
   CampaignFields,
   CreatorPicker,
@@ -65,17 +66,12 @@ export default function NewCampaignPage() {
   }
 
   return (
-    <AppShell title="New campaign" subtitle="Describe the brand deal and pick the creators it covers." breadcrumb="DISTRIBUTION / CAMPAIGNS / NEW">
+    <AppShell title="New campaign" subtitle="Describe the brand deal and pick the creators it covers.">
       <form onSubmit={onSubmit} className="max-w-3xl space-y-6">
-        <section className="rounded-lg border border-border bg-card p-5 space-y-4">
-          <h2 className="font-display text-sm font-semibold">Campaign details</h2>
+        <Panel title="Campaign details">
           <CampaignFields values={values} onChange={setValues} disabled={busy} />
-        </section>
-        <section className="rounded-lg border border-border bg-card p-5 space-y-3">
-          <div>
-            <h2 className="font-display text-sm font-semibold">Creators</h2>
-            <p className="text-xs text-muted-foreground">Clips from these creators are checked against this campaign&apos;s rules.</p>
-          </div>
+        </Panel>
+        <Panel title="Creators" description="Clips from these creators are checked against this campaign's rules." bodyClassName="space-y-3 p-5">
           {creatorsState === 'loading' && <p role="status" className="text-xs text-muted-foreground">Loading creators…</p>}
           {creatorsState === 'error' && (
             <div role="alert" className="flex items-center gap-3 text-sm">
@@ -84,7 +80,7 @@ export default function NewCampaignPage() {
             </div>
           )}
           {creatorsState === 'ready' && <CreatorPicker creators={creators} selected={creatorIds} onChange={setCreatorIds} disabled={busy} />}
-        </section>
+        </Panel>
         {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create campaign'}</Button>

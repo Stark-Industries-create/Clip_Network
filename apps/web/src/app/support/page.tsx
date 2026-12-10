@@ -11,7 +11,6 @@ export default function SupportPage() {
     <AppShell
       title="Support"
       subtitle="Send us a question or report a problem. We reply by email."
-      breadcrumb="WORKSPACE / SUPPORT"
     >
       {token && <SupportAndDocsView token={token} onNotify={(m) => notify(m, 'success')} onError={(m) => notify(m, 'error')} />}
     </AppShell>

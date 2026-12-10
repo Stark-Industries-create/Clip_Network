@@ -53,11 +53,11 @@ export function TopClipCard() {
 
   const platforms = Object.entries(clip.byPlatform).sort(([, a], [, b]) => b - a);
   return (
-    <section aria-labelledby="top-clip-title" className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-card p-5">
+    <section aria-labelledby="top-clip-title" className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-card/60 px-5 py-4">
       <div className="min-w-0 space-y-1.5">
-        <h2 id="top-clip-title" className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-          <Trophy className="h-3.5 w-3.5 text-primary" aria-hidden="true" /> Your top clip
-        </h2>
+        <h3 id="top-clip-title" className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
+          <Trophy className="h-3.5 w-3.5" aria-hidden="true" /> Your top clip
+        </h3>
         <Link href={`/clips/${clip.id}`} className="block truncate font-display text-base font-semibold hover:underline">{clip.title}</Link>
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <span><strong className="tabular-nums text-foreground">{clip.views.toLocaleString()}</strong> views</span>

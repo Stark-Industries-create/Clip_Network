@@ -6,8 +6,8 @@ import { BarChart3, CreditCard, Globe2, MousePointerClick, Scissors, Send, UserP
 import type { LucideIcon } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
-  AdminPage, CHART, ChartKey, DataBoundary, DataTable, EmptyState, LoadingPanel, LoadingSheet, Panel, RefreshControl,
-  Segmented, SpecSheet, Td, Th, useAdminData,
+  AdminPage, CHART, ChartKey, DataBoundary, DataTable, EmptyState, Frame, LoadingPanel, LoadingSheet, Panel, RefreshControl,
+  Section, Segmented, StatStrip, Td, Th, toStats, useAdminData,
 } from '@/components/admin/console/kit';
 import { countryName, dayLabel, formatMoney, formatMoneyList, formatNumber, formatUsd } from '@/components/admin/console/format';
 import { planLabel } from '@/components/admin/admin-labels';
@@ -150,15 +150,21 @@ function UsageBar({ used, limit, pct }: { used: number; limit: number; pct: numb
   );
 }
 
+/** The loaded page's sections with placeholders in them. */
 function AnalyticsLoading() {
   return (
-    <div className="space-y-6">
-      <LoadingSheet count={8} />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <LoadingPanel label="Loading charts" />
-        <LoadingPanel label="Loading charts" />
-      </div>
-    </div>
+    <>
+      <Section title="In this period">
+        <div className="space-y-3"><LoadingSheet count={4} /><LoadingSheet count={4} /></div>
+      </Section>
+      <Section title="Day by day">
+        <div className="grid gap-6 lg:grid-cols-2">
+          <LoadingPanel label="Loading charts" />
+          <LoadingPanel label="Loading charts" />
+        </div>
+      </Section>
+      <Section title="Plan mix"><LoadingPanel label="Loading plans" rows={4} /></Section>
+    </>
   );
 }
 
@@ -196,32 +202,40 @@ function AnalyticsBody({ data, rangeLabel }: { data: AnalyticsData; rangeLabel: 
 
   return (
     <>
-      <SpecSheet
-        columns={4}
-        items={[
-          {
-            label: 'Revenue',
-            value: formatMoneyList(totals.revenue),
-            note: totals.revenue.length ? 'Paid minus refunds' : 'No payments recorded',
-          },
-          { label: 'Sign-ups', value: formatNumber(totals.signups), note: 'New accounts' },
-          { label: 'People who signed in', value: formatNumber(totals.activeUsers), note: 'At least once' },
-          { label: 'Clips made', value: formatNumber(totals.clips), note: 'Finished clips' },
-          { label: 'Clip minutes', value: `${formatNumber(totals.clipMinutes)} min`, note: 'Length of finished clips' },
-          {
-            label: 'Failed clips',
-            value: formatNumber(totals.failed),
-            note: 'Failed or took too long',
-            tone: totals.failed > 0 ? 'danger' : 'default',
-            href: '/admin/operations',
-          },
-          { label: 'Posts published', value: formatNumber(totals.posts), note: 'Including practice posts' },
-          { label: 'Period', value: rangeLabel, note: `${dayLabel(data.range.from.slice(0, 10))} to ${dayLabel(data.range.to.slice(0, 10))}` },
-        ]}
-      />
+      <Section title="In this period">
+        <div className="space-y-3">
+          <StatStrip
+            stats={toStats([
+              {
+                label: 'Revenue',
+                value: formatMoneyList(totals.revenue),
+                note: totals.revenue.length ? 'Paid minus refunds' : 'No payments recorded',
+              },
+              { label: 'Sign-ups', value: formatNumber(totals.signups), note: 'New accounts' },
+              { label: 'People who signed in', value: formatNumber(totals.activeUsers), note: 'At least once' },
+              { label: 'Clips made', value: formatNumber(totals.clips), note: 'Finished clips' },
+            ])}
+          />
+          <StatStrip
+            stats={toStats([
+              { label: 'Clip minutes', value: `${formatNumber(totals.clipMinutes)} min`, note: 'Length of finished clips' },
+              {
+                label: 'Failed clips',
+                value: formatNumber(totals.failed),
+                note: 'Failed or took too long',
+                tone: totals.failed > 0 ? 'danger' : 'default',
+                href: '/admin/operations',
+              },
+              { label: 'Posts published', value: formatNumber(totals.posts), note: 'Including practice posts' },
+              { label: 'Period', value: rangeLabel, note: `${dayLabel(data.range.from.slice(0, 10))} to ${dayLabel(data.range.to.slice(0, 10))}` },
+            ])}
+          />
+        </div>
+      </Section>
 
+      <Section title="Day by day">
       <div className="grid gap-6 lg:grid-cols-2">
-        <Panel title="Revenue per day" meta="US dollar payments">
+        <Panel as="h3" title="Revenue per day" meta="US dollar payments">
           {noRevenue ? (
             <ChartEmpty
               icon={CreditCard}
@@ -242,7 +256,7 @@ function AnalyticsBody({ data, rangeLabel }: { data: AnalyticsData; rangeLabel: 
           )}
         </Panel>
 
-        <Panel title="Sign-ups and sign-ins" meta={period}>
+        <Panel as="h3" title="Sign-ups and sign-ins" meta={period}>
           {noPeople ? (
             <ChartEmpty icon={UserPlus} title="No sign-ups or sign-ins yet" description="New accounts and people signing in show here day by day." />
           ) : (
@@ -262,7 +276,7 @@ function AnalyticsBody({ data, rangeLabel }: { data: AnalyticsData; rangeLabel: 
           )}
         </Panel>
 
-        <Panel title="Clips made and failed" meta={period}>
+        <Panel as="h3" title="Clips made and failed" meta={period}>
           {noClips ? (
             <ChartEmpty icon={Scissors} title="No clips in this period" description="Finished and failed clips show here once a worker starts making them." />
           ) : (
@@ -282,7 +296,7 @@ function AnalyticsBody({ data, rangeLabel }: { data: AnalyticsData; rangeLabel: 
           )}
         </Panel>
 
-        <Panel title="Posts published" meta={period}>
+        <Panel as="h3" title="Posts published" meta={period}>
           {noPosts ? (
             <ChartEmpty icon={Send} title="No posts published in this period" description="Posts sent to social accounts show here day by day." />
           ) : (
@@ -298,8 +312,10 @@ function AnalyticsBody({ data, rangeLabel }: { data: AnalyticsData; rangeLabel: 
           )}
         </Panel>
       </div>
+      </Section>
 
-      <Panel title="Plan mix" meta="All workspaces today · monthly value at list price">
+      <Section title="Plan mix" count={anyPlans ? formatNumber(data.plans.length) : undefined} description="All workspaces today · monthly value at list price">
+      <Frame>
         {!anyPlans ? (
           <ChartEmpty icon={BarChart3} title="No workspaces yet" description="Each plan's workspaces and clip use show here once people sign up." />
         ) : (
@@ -326,12 +342,14 @@ function AnalyticsBody({ data, rangeLabel }: { data: AnalyticsData; rangeLabel: 
             </tbody>
           </DataTable>
         )}
-      </Panel>
+      </Frame>
+      </Section>
 
       <ActivationPanel activation={data.activation} period={period} />
 
+      <Section title="Breakdowns">
       <div className="grid gap-6 lg:grid-cols-3">
-        <Panel title="Revenue by plan" meta={`US dollar payments · ${period.toLowerCase()}`}>
+        <Panel as="h3" title="Revenue by plan" meta={`US dollar payments · ${period.toLowerCase()}`}>
           {data.revenueByPlan.length === 0 ? (
             <ChartEmpty icon={CreditCard} title="No payments in this period" description="Paid invoices per plan show here once customers pay through Dodo Payments." />
           ) : (
@@ -342,7 +360,7 @@ function AnalyticsBody({ data, rangeLabel }: { data: AnalyticsData; rangeLabel: 
           )}
         </Panel>
 
-        <Panel title="Sign-up countries" meta={period}>
+        <Panel as="h3" title="Sign-up countries" meta={period}>
           {data.signupCountries.length === 0 ? (
             <div className="px-4 py-6 text-sm text-muted-foreground">
               <Globe2 aria-hidden className="mb-2 h-4 w-4" />
@@ -358,7 +376,7 @@ function AnalyticsBody({ data, rangeLabel }: { data: AnalyticsData; rangeLabel: 
           )}
         </Panel>
 
-        <Panel title="Funnel events" meta={period}>
+        <Panel as="h3" title="Funnel events" meta={period}>
           {data.funnel.length === 0 ? (
             <ChartEmpty icon={MousePointerClick} title="No funnel events yet" description="Steps such as visiting pricing or starting checkout show here when they happen." />
           ) : (
@@ -369,6 +387,7 @@ function AnalyticsBody({ data, rangeLabel }: { data: AnalyticsData; rangeLabel: 
           )}
         </Panel>
       </div>
+      </Section>
     </>
   );
 }
@@ -380,7 +399,8 @@ function ActivationPanel({ activation, period }: { activation: AnalyticsData['ac
   const median = activation.medianHoursToFirstApprovedClip;
   const meta = `Workspaces created · ${period.toLowerCase()}${median !== null ? ` · median ${median} h to first approved clip` : ''}`;
   return (
-    <Panel title="Activation" meta={meta}>
+    <Section title="Activation" description={meta}>
+    <Frame>
       {base === 0 ? (
         <ChartEmpty icon={UserPlus} title="No new workspaces in this period" description="Each step toward a first post shows here once people sign up." />
       ) : (
@@ -412,6 +432,7 @@ function ActivationPanel({ activation, period }: { activation: AnalyticsData['ac
           </tbody>
         </DataTable>
       )}
-    </Panel>
+    </Frame>
+    </Section>
   );
 }

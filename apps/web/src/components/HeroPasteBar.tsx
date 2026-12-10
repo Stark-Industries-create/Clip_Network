@@ -12,7 +12,6 @@ import { DEFAULT_PILLS, creatorDefaultsFromPills, runStyleFromPills, type StyleP
 import { cn } from '@/lib/utils';
 import { parseChannelLink, type ParsedLink } from '@/components/QuickStart';
 import { CreatorSetupPanel, type SetupCreator } from '@/components/CreatorSetupPanel';
-import { PosterMark } from '@/components/brand/Poster';
 import { BrandLogo } from '@/components/home/BrandLogo';
 
 type Segment = { startSec: number; endSec: number };
@@ -156,24 +155,26 @@ export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; o
   }
 
   return (
-    <section aria-labelledby="hero-paste-title" className="relative isolate overflow-hidden px-1 py-10 sm:py-14 lg:py-16">
-      <div className="mx-auto max-w-2xl text-center">
-        <p className="flex items-center justify-center gap-4 font-mono text-xs text-muted-foreground">
+    // The first thing on Home, under the page title: one link in, clips out. A section of the page rather than a
+    // second poster headline, so the page keeps one title (docs/FRONTEND_REFERENCE.md section 13).
+    <section aria-labelledby="hero-paste-title" className="relative isolate rounded-lg border border-border bg-card/40 px-4 py-5 sm:px-6 sm:py-6">
+      <div className="max-w-3xl">
+        <p className="flex flex-wrap items-center gap-4 font-mono text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5"><BrandLogo brand="twitch" className="h-3.5 w-3.5 text-[#9146FF]" />Twitch</span>
           <span className="inline-flex items-center gap-1.5"><BrandLogo brand="youtube" className="h-3.5 w-3.5 text-[#FF0000]" />YouTube</span>
           <span className="inline-flex items-center gap-1.5"><BrandLogo brand="kick" className="h-3.5 w-3.5 text-[#53FC18] [:root:not(.dark)_&]:text-foreground" />Kick</span>
         </p>
-        <h2 id="hero-paste-title" className="keep-poster mt-4 font-poster text-[36px] text-balance sm:text-[48px] lg:text-[56px]">
-          Turn a stream into <PosterMark>clips</PosterMark>
+        <h2 id="hero-paste-title" className="mt-3 font-display text-xl font-semibold leading-tight text-balance sm:text-2xl">
+          Turn a stream into clips
         </h2>
-        <p className="mx-auto mt-3 max-w-xl text-sm text-muted-foreground text-pretty sm:text-base">
+        <p className="mt-1.5 max-w-xl text-sm text-muted-foreground text-pretty">
           Paste one replay to clip it now, or a channel to clip its newest broadcast and every new one.
         </p>
 
         {/* The link drop: a single pill on wider screens, stacked on phones so the button never squeezes the input. */}
         <form
           onSubmit={(e) => void start(e)}
-          className="mt-7 flex flex-col gap-2 rounded-lg border border-border bg-card p-2 transition-colors duration-150 ease-out focus-within:border-accent/60 motion-reduce:transition-none sm:flex-row sm:items-center sm:p-1.5"
+          className="mt-5 flex flex-col gap-2 rounded-lg border border-border bg-card p-2 transition-colors duration-150 ease-out focus-within:border-accent/60 motion-reduce:transition-none sm:flex-row sm:items-center sm:p-1.5"
         >
           <label htmlFor="hero-paste-link" className="sr-only">Replay or channel link</label>
           <div className="relative min-w-0 flex-1">
@@ -197,14 +198,14 @@ export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; o
           </Button>
         </form>
         {error && (
-          <p id="hero-paste-error" role="alert" className="mt-2 px-4 text-left text-xs text-destructive">
+          <p id="hero-paste-error" role="alert" className="mt-2 px-1 text-xs text-destructive">
             {error}
             {overLimit && <> <Link href={upgradeHref(workspace?.planTier)} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade</Link></>}
           </p>
         )}
 
         {/* Other ways in, as one quiet line of text: a file instead of a link, or a finished sample first. */}
-        <p className="mt-3 flex flex-wrap items-center justify-center gap-x-1 gap-y-1 text-xs text-muted-foreground">
+        <p className="mt-3 flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-muted-foreground">
           <span>or</span>
           <Link href="/sources?upload=1" className={TEXT_TRIGGER}>
             <Upload className="h-3.5 w-3.5" aria-hidden /> Upload a video
@@ -218,13 +219,13 @@ export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; o
         </p>
 
         {/* Style for this run: what the chips pick is sent with the link, exactly as before. */}
-        <div className="mx-auto mt-7 max-w-lg space-y-2.5">
-          <div role="group" aria-label="Clip look" className="flex flex-wrap items-center justify-center gap-2">
-            <span className="w-full font-mono text-xs text-muted-foreground sm:w-14 sm:text-right">Look</span>
+        <div className="mt-5 space-y-2.5 border-t border-border pt-4">
+          <div role="group" aria-label="Clip look" className="flex flex-wrap items-center gap-2">
+            <span className="w-full font-mono text-xs text-muted-foreground sm:w-14">Look</span>
             {LOOK_PILLS.map(renderPill)}
           </div>
-          <div role="group" aria-label="Extras" className="flex flex-wrap items-center justify-center gap-2">
-            <span className="w-full font-mono text-xs text-muted-foreground sm:w-14 sm:text-right">Extras</span>
+          <div role="group" aria-label="Extras" className="flex flex-wrap items-center gap-2">
+            <span className="w-full font-mono text-xs text-muted-foreground sm:w-14">Extras</span>
             {EXTRA_PILLS.map(renderPill)}
             {/* Brand Check cannot be turned off, so it is a status chip rather than a toggle. */}
             <span

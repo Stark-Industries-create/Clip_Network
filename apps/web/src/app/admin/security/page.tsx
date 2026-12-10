@@ -5,7 +5,9 @@ import { ChevronRight, History, KeyRound, MonitorSmartphone } from 'lucide-react
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { AdminPage, DataBoundary, EmptyState, LoadingPanel, RefreshControl, useAdminData } from '@/components/admin/console/kit';
+import {
+  AdminPage, DataBoundary, EmptyState, Frame, LoadingPanel, RefreshControl, Section, useAdminData,
+} from '@/components/admin/console/kit';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
@@ -74,25 +76,67 @@ export default function AdminSecurityPage() {
       description="Who is signed in right now, the access keys customers created, and a record of every important change."
       actions={<RefreshControl updatedAt={state.updatedAt} refreshing={state.refreshing} onRefresh={() => void state.reload()} />}
     >
-      <DataBoundary state={state} loading={<LoadingPanel label="Loading security and activity" rows={8} />}>
+      <DataBoundary
+        state={state}
+        loading={(
+          <>
+            <Section title="Signed in right now"><LoadingPanel label="Loading security and activity" rows={3} /></Section>
+            <Section title="Activity record"><LoadingPanel rows={8} /></Section>
+            <Section title="Customer access keys"><LoadingPanel rows={3} /></Section>
+          </>
+        )}
+      >
       {(data) => (
-        <div className="space-y-6">
-          <section className="overflow-hidden rounded-md border border-border bg-card">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-              <div>
-                <h2 className="font-display text-sm font-semibold">
-                  Activity record <span className="tabular-nums text-muted-foreground">({filteredLogs.length})</span>
-                </h2>
-                <p className="text-[11px] text-muted-foreground">Kept permanently. Entries cannot be edited or removed.</p>
-              </div>
-              <Input
-                placeholder="Search activity, e.g. user registered…"
-                aria-label="Search the activity record"
-                value={auditFilter}
-                onChange={(e) => setAuditFilter(e.target.value)}
-                className="max-w-xs h-8 text-xs"
-              />
-            </div>
+        <>
+          <Section title="Signed in right now" count={data.sessions.length}>
+            <Frame>
+              {data.sessions.length === 0 ? (
+                <EmptyState compact icon={MonitorSmartphone} className="m-4" title="Nobody is signed in" />
+              ) : (
+                <div className="divide-y divide-border">
+                  {data.sessions.map((s) => (
+                    <div key={s.id} className="flex flex-wrap items-start justify-between gap-2 px-5 py-3 text-xs">
+                      <div>
+                        <div className="font-medium">
+                          {s.user.name} <span className="text-muted-foreground">({s.user.email})</span>
+                        </div>
+                        <div className="text-[11px] tabular-nums text-muted-foreground">
+                          Signed in until {new Date(s.expiresAt).toLocaleDateString()}
+                          {s.ipAddress ? <> · <span className="font-mono">network address {s.ipAddress}</span></> : null}
+                        </div>
+                      </div>
+                      <details className="group text-right">
+                        <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md py-1 text-[11px] text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+                          <ChevronRight aria-hidden className="h-3 w-3 transition-transform group-open:rotate-90" />
+                          Sign out
+                        </summary>
+                        <div className="mt-2 max-w-[14rem] space-y-2 rounded-md border border-border bg-background p-3 text-left">
+                          <p className="text-[11px] text-muted-foreground">Ends this sign-in now. They can sign in again with their password.</p>
+                          <Button size="sm" variant="destructive" onClick={() => revokeSession(s.id)}>
+                            Sign out this device
+                          </Button>
+                        </div>
+                      </details>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Frame>
+          </Section>
+
+          <Section
+            title="Activity record"
+            count={filteredLogs.length}
+            description="Kept permanently. Entries cannot be edited or removed."
+          >
+            <Input
+              placeholder="Search activity, e.g. user registered…"
+              aria-label="Search the activity record"
+              value={auditFilter}
+              onChange={(e) => setAuditFilter(e.target.value)}
+              className="max-w-xs h-8 text-xs"
+            />
+            <Frame>
             {filteredLogs.length === 0 ? (
               <EmptyState
                 compact
@@ -128,53 +172,11 @@ export default function AdminSecurityPage() {
                 </table>
               </div>
             )}
-          </section>
+            </Frame>
+          </Section>
 
-          <div className="grid gap-6 lg:grid-cols-12">
-            <section className="lg:col-span-7 overflow-hidden rounded-md border border-border bg-card">
-              <h2 className="border-b border-border px-5 py-3.5 font-display text-sm font-semibold">
-                Signed in right now <span className="tabular-nums text-muted-foreground">({data.sessions.length})</span>
-              </h2>
-              {data.sessions.length === 0 ? (
-                <EmptyState compact icon={MonitorSmartphone} className="m-4" title="Nobody is signed in" />
-              ) : (
-                <div className="divide-y divide-border">
-                  {data.sessions.map((s) => (
-                    <div key={s.id} className="flex flex-wrap items-start justify-between gap-2 px-5 py-3 text-xs">
-                      <div>
-                        <div className="font-medium">
-                          {s.user.name} <span className="text-muted-foreground">({s.user.email})</span>
-                        </div>
-                        <div className="text-[11px] tabular-nums text-muted-foreground">
-                          Signed in until {new Date(s.expiresAt).toLocaleDateString()}
-                          {s.ipAddress ? <> · <span className="font-mono">network address {s.ipAddress}</span></> : null}
-                        </div>
-                      </div>
-                      <details className="group text-right">
-                        <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md py-1 text-[11px] text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-                          <ChevronRight aria-hidden className="h-3 w-3 transition-transform group-open:rotate-90" />
-                          Sign out
-                        </summary>
-                        <div className="mt-2 max-w-[14rem] space-y-2 rounded-md border border-border bg-background p-3 text-left">
-                          <p className="text-[11px] text-muted-foreground">Ends this sign-in now. They can sign in again with their password.</p>
-                          <Button size="sm" variant="destructive" onClick={() => revokeSession(s.id)}>
-                            Sign out this device
-                          </Button>
-                        </div>
-                      </details>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            <section className="lg:col-span-5 overflow-hidden rounded-md border border-border bg-card">
-              <div className="border-b border-border px-5 py-3.5">
-                <h2 className="font-display text-sm font-semibold">
-                  Customer access keys <span className="tabular-nums text-muted-foreground">({data.apiKeys.length})</span>
-                </h2>
-                <p className="text-[11px] text-muted-foreground">Keys customers made to connect their own tools.</p>
-              </div>
+          <Section title="Customer access keys" count={data.apiKeys.length} description="Keys customers made to connect their own tools.">
+            <Frame>
               {data.apiKeys.length === 0 ? (
                 <EmptyState compact icon={KeyRound} className="m-4" title="No access keys yet" description="No customer has created one." />
               ) : (
@@ -194,9 +196,9 @@ export default function AdminSecurityPage() {
                   ))}
                 </div>
               )}
-            </section>
-          </div>
-        </div>
+            </Frame>
+          </Section>
+        </>
       )}
       </DataBoundary>
     </AdminPage>

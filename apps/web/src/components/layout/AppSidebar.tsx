@@ -90,6 +90,23 @@ export function isNavActive(pathname: string, href: string) {
   return pathname.startsWith(`${href}/`);
 }
 
+/**
+ * Where a page sits in the rail, for the header's breadcrumb: the cluster ("Create", "Distribute"; Settings and
+ * Help stand alone) and, on a page under a rail entry (a new clip under Clips), that entry as a link. The rail and
+ * the breadcrumb then always use the same words.
+ */
+export function navTrail(pathname: string): { label: string; href?: string }[] {
+  const match = (item: NavItem) => isNavActive(pathname, item.href);
+  for (const cluster of CLUSTERS) {
+    const item = cluster.items.find(match);
+    if (item) return pathname === item.href ? [{ label: cluster.label }] : [{ label: cluster.label }, { label: item.label, href: item.href }];
+  }
+  if (pathname.startsWith('/settings/')) return [{ label: 'Settings', href: pathname === '/settings/workspace' ? undefined : '/settings/workspace' }];
+  if (pathname.startsWith('/admin')) return pathname === '/admin' ? [{ label: 'Admin' }] : [{ label: 'Admin', href: '/admin' }];
+  const help = HELP.find(match);
+  return help ? [{ label: help.label }] : [];
+}
+
 type Hint = (target: HTMLElement | null, label?: string) => void;
 
 // Short screens (under 760px tall) get slightly smaller rows so the whole rail still fits.

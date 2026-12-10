@@ -8,6 +8,8 @@ import { Badge } from '@/components/ui/badge';
 import { CountBadge } from '@/components/ui/status-badge';
 import { AppShell } from '@/components/layout/AppShell';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
+import { PageStack, Section } from '@/components/ui/section';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import {
@@ -50,59 +52,62 @@ export default function CampaignsPage() {
     <AppShell
       title="Campaigns"
       subtitle="Rules for each brand deal, and which clips pass them."
-      breadcrumb="DISTRIBUTION / CAMPAIGNS"
       actions={canManage && (
         <Button size="sm" asChild>
           <Link href="/campaigns/new"><Plus className="mr-1 h-3.5 w-3.5" aria-hidden /> New campaign</Link>
         </Button>
       )}
     >
-      {loadState === 'error' && (
-        <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
-          <span>{loadError}</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
-        </div>
-      )}
-      {loadState === 'loading' ? (
-        <p role="status" className="text-sm text-muted-foreground">Loading campaigns…</p>
-      ) : loadState === 'ready' && (
-        <div className="space-y-8">
-          <section className="space-y-2.5" aria-labelledby="campaigns-heading">
-            <h2 id="campaigns-heading" className="text-[11px] font-mono text-muted-foreground">
-              Campaigns ({custom.length})
-            </h2>
-            {custom.length === 0 ? (
-              <EmptyState
-                icon={Megaphone}
-                title="No campaigns yet"
-                description="Add a campaign for each brand deal: the creators it covers and the rules every clip must follow."
-                action={canManage ? { label: 'Create a campaign', href: '/campaigns/new', icon: Plus } : undefined}
-              />
-            ) : (
-              <CampaignList campaigns={custom} />
-            )}
-          </section>
-          <section className="space-y-2.5" aria-labelledby="creator-rules-heading">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 id="creator-rules-heading" className="text-[11px] font-mono text-muted-foreground">
-                Creator rules ({creatorRules.length})
-              </h2>
-              <p className="text-xs text-muted-foreground">Set on each creator page. They check every clip of that creator.</p>
-            </div>
-            {creatorRules.length === 0 ? (
-              <EmptyState
-                compact
-                icon={UserPlus}
-                title="No creator rules yet"
-                description="Each creator you add gets their own rules here."
-                action={{ label: 'Add a creator', href: '/creators', icon: UserPlus }}
-              />
-            ) : (
-              <CampaignList campaigns={creatorRules} />
-            )}
-          </section>
-        </div>
-      )}
+      <PageStack>
+        {loadState === 'error' && (
+          <div role="alert" className="flex items-center gap-3 text-sm">
+            <span>{loadError}</span>
+            <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+          </div>
+        )}
+        {loadState === 'loading' ? (
+          <Section id="campaigns" title="Campaigns">
+            <SkeletonRegion label="Loading campaigns" className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
+              {Array.from({ length: 3 }, (_, i) => (
+                <div key={i} className="flex items-center justify-between gap-4 p-4">
+                  <div className="flex-1 space-y-2"><Skeleton className="h-4 w-48" /><Skeleton className="h-3 w-72 max-w-full" /></div>
+                  <Skeleton className="hidden h-6 w-40 sm:block" />
+                </div>
+              ))}
+            </SkeletonRegion>
+          </Section>
+        ) : loadState === 'ready' && (
+          <>
+            <Section id="campaigns" title="Campaigns" count={custom.length}>
+              {custom.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon={Megaphone}
+                  title="No campaigns yet"
+                  description="Add a campaign for each brand deal: the creators it covers and the rules every clip must follow."
+                  action={canManage ? { label: 'Create a campaign', href: '/campaigns/new', icon: Plus } : undefined}
+                />
+              ) : (
+                <CampaignList campaigns={custom} />
+              )}
+            </Section>
+            <Section id="creator-rules" title="Creator rules" count={creatorRules.length}
+              description="Set on each creator page. They check every clip of that creator.">
+              {creatorRules.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon={UserPlus}
+                  title="No creator rules yet"
+                  description="Each creator you add gets their own rules here."
+                  action={{ label: 'Add a creator', href: '/creators', icon: UserPlus }}
+                />
+              ) : (
+                <CampaignList campaigns={creatorRules} />
+              )}
+            </Section>
+          </>
+        )}
+      </PageStack>
     </AppShell>
   );
 }

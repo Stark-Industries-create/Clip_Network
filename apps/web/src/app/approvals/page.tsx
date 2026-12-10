@@ -14,6 +14,7 @@ import { apiRequest, type ClipJob, type SocialAccount } from '@/lib/saas-types';
 import { PipelineList } from '@/components/PipelineStatus';
 import { ReviewCard, type ClipDestinations } from '@/components/clips/ReviewCard';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
+import { PageStack, Section } from '@/components/ui/section';
 
 interface Speed {
   firstClipMinutes: number | null; firstClipCount: number;
@@ -184,7 +185,6 @@ function ApprovalsQueue() {
     <AppShell
       title="Approval queue"
       subtitle={waiting ? `${waiting} ${waiting === 1 ? 'clip is' : 'clips are'} waiting for you.` : 'Check each clip before it posts.'}
-      breadcrumb="OPERATIONS / APPROVAL QUEUE"
       actions={
         <>
           <AutopilotButton />
@@ -196,119 +196,129 @@ function ApprovalsQueue() {
         </>
       }
     >
-      {recording && (
-        <p className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-          <span>Showing clips from one recording{clips[0]?.sourceVideo ? `: ${clips[0].sourceVideo.title}` : ''}.</span>
-          <Link href="/approvals" className="text-primary hover:underline">Show all</Link>
-        </p>
-      )}
-      {connectHint && (
-        <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-sm">
-          <span className="flex-1">Approved. Connect where clips post to publish it.</span>
-          <Button size="sm" variant="secondary" asChild>
-            <Link href="/social-accounts"><Link2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Connect an account</Link>
-          </Button>
-          <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Dismiss" onClick={() => setConnectHint(false)}>
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
-        </div>
-      )}
-      {loadState === 'error' && (
-        <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
-          <span>Could not load clips waiting for approval.</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
-        </div>
-      )}
-      {clips.length === 0 ? loadState === 'loading' ? (
-        <SkeletonRegion label="Loading clips waiting for approval" className="space-y-3">
-          {Array.from({ length: 3 }, (_, i) => (
-            <div key={i} className="flex items-center gap-4 rounded-xl border border-border bg-card p-4">
-              <Skeleton className="h-20 w-12 shrink-0 rounded-md" />
-              <div className="flex-1 space-y-2"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-3 w-1/3" /></div>
-              <Skeleton className="hidden h-8 w-24 sm:block" />
-            </div>
-          ))}
-        </SkeletonRegion>
-      ) : loadState === 'ready' && (anyClips ? (
-        <EmptyState
-          icon={PartyPopper}
-          title="All caught up"
-          description="No clips are waiting for you. Approved clips post on their schedule."
-          action={{ label: 'Open calendar', href: '/calendar', icon: CalendarDays }}
-          secondary={{ label: 'New clip', href: '/clips/new', icon: Plus }}
-        />
-      ) : (
-        <EmptyState
-          icon={Inbox}
-          title="No clips yet"
-          description="Clips land here as soon as the first ones from your creators' broadcasts are made."
-          action={{ label: 'See broadcasts', href: '/livestreams', icon: Radio }}
-          secondary={{ label: 'New clip', href: '/clips/new', icon: Plus }}
-        />
-      )) : (
-        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
-          {canReview && (
-            <div className="flex flex-wrap items-center gap-3 p-3 text-xs">
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={allSelected} disabled={bulkBusy || selectable.length === 0}
-                  onChange={() => { setConfirmApproveAll(false); setSelected(allSelected ? new Set() : new Set(selectable.map((c) => c.id))); }} />
-                Select all that pass their checks ({selectable.length})
-              </label>
-              {/* Clips that fail their checks cannot be approved, so "all" means every clip shown that passes. */}
-              {selected.size === 0 && selectable.length >= 2 && (
-                <div className="ml-auto flex items-center gap-2">
-                  {confirmApproveAll && (
-                    <Button size="sm" variant="ghost" disabled={bulkBusy} onClick={() => setConfirmApproveAll(false)}>Cancel</Button>
-                  )}
-                  <Button size="sm" variant={confirmApproveAll ? 'default' : 'outline'} disabled={bulkBusy}
-                    onClick={() => (confirmApproveAll
-                      ? void decideMany('APPROVE', selectable.map((c) => c.id))
-                      : setConfirmApproveAll(true))}>
-                    <CheckCircle2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                    {confirmApproveAll ? `Approve ${selectable.length} clips? Confirm` : `Approve all ${selectable.length}`}
-                  </Button>
-                </div>
-              )}
-              {selected.size > 0 && (
-                <div className="ml-auto flex items-center gap-2">
-                  <span className="text-muted-foreground">{selected.size} selected</span>
-                  <Button size="sm" disabled={bulkBusy} onClick={() => void decideMany('APPROVE', [...selected])}>
-                    <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Approve selected
-                  </Button>
-                  {!confirmBulkReject ? (
-                    <Button size="sm" variant="outline" disabled={bulkBusy} onClick={() => setConfirmBulkReject(true)}>
-                      <XCircle className="mr-1 h-3.5 w-3.5" /> Reject selected
-                    </Button>
-                  ) : (
-                    <Button size="sm" variant="destructive" disabled={bulkBusy} onClick={() => void decideMany('REJECT', [...selected])}>
-                      Confirm reject {selected.size}
-                    </Button>
-                  )}
-                </div>
-              )}
+      <PageStack>
+        <Section
+          id="approval-queue"
+          title="Waiting for you"
+          count={waiting ?? undefined}
+        >
+          {recording && (
+            <p className="flex flex-wrap items-center gap-2 text-sm">
+              <span>Showing clips from one recording{clips[0]?.sourceVideo ? `: ${clips[0].sourceVideo.title}` : ''}.</span>
+              <Link href="/approvals" className="text-primary hover:underline">Show all</Link>
+            </p>
+          )}
+          {connectHint && (
+            <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-sm">
+              <span className="flex-1">Approved. Connect where clips post to publish it.</span>
+              <Button size="sm" variant="secondary" asChild>
+                <Link href="/social-accounts"><Link2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Connect an account</Link>
+              </Button>
+              <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Dismiss" onClick={() => setConnectHint(false)}>
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
             </div>
           )}
-          {clips.map((c) => (
-            // Focus target for "Review next".
-            <div key={c.id} id={`review-${c.id}`} tabIndex={-1} className="scroll-mt-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-              <ReviewCard clip={c} token={token} where={destinations[c.id]} canReview={canReview} canEdit={canEdit}
-                selected={selected.has(c.id)} onSelect={() => toggle(c.id)} busy={deciding !== null || bulkBusy}
-                onDecide={(decision) => void decide(c.id, decision)} />
+          {loadState === 'error' && (
+            <div role="alert" className="flex items-center gap-3 text-sm">
+              <span>Could not load clips waiting for approval.</span>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
             </div>
-          ))}
-        </div>
-      )}
-      {/* Clips still being made: below the queue so the work to review comes first. */}
-      <PipelineList className="mt-6" reviewLinks hideHint />
-      {speed && (speed.firstClipCount > 0 || speed.approveCount > 0) && (
-        <p className="mt-4 text-xs text-muted-foreground">
-          Last 30 days, typical times:
-          {speed.firstClipMinutes !== null && <> first clip {duration(speed.firstClipMinutes)} after a recording is found ({speed.firstClipCount})</>}
-          {speed.approveMinutes !== null && <> · approved {duration(speed.approveMinutes)} after it is ready ({speed.approveCount})</>}
-          {speed.postMinutes !== null && <> · first post live {duration(speed.postMinutes)} after approval ({speed.postCount})</>}
-          .
-        </p>
-      )}
+          )}
+          {clips.length === 0 ? loadState === 'loading' ? (
+            <SkeletonRegion label="Loading clips waiting for approval" className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
+              {Array.from({ length: 3 }, (_, i) => (
+                <div key={i} className="flex items-center gap-4 p-4">
+                  <Skeleton className="h-20 w-12 shrink-0 rounded-md" />
+                  <div className="flex-1 space-y-2"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-3 w-1/3" /></div>
+                  <Skeleton className="hidden h-8 w-24 sm:block" />
+                </div>
+              ))}
+            </SkeletonRegion>
+          ) : loadState === 'ready' && (anyClips ? (
+            <EmptyState
+              compact
+              icon={PartyPopper}
+              title="All caught up"
+              description="No clips are waiting for you. Approved clips post on their schedule."
+              action={{ label: 'Open calendar', href: '/calendar', icon: CalendarDays }}
+              secondary={{ label: 'New clip', href: '/clips/new', icon: Plus }}
+            />
+          ) : (
+            <EmptyState
+              compact
+              icon={Inbox}
+              title="No clips yet"
+              description="Clips land here as soon as the first ones from your creators' broadcasts are made."
+              action={{ label: 'See broadcasts', href: '/livestreams', icon: Radio }}
+              secondary={{ label: 'New clip', href: '/clips/new', icon: Plus }}
+            />
+          )) : (
+            <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
+              {canReview && (
+                <div className="flex flex-wrap items-center gap-3 p-3 text-xs">
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={allSelected} disabled={bulkBusy || selectable.length === 0}
+                      onChange={() => { setConfirmApproveAll(false); setSelected(allSelected ? new Set() : new Set(selectable.map((c) => c.id))); }} />
+                    Select all that pass their checks ({selectable.length})
+                  </label>
+                  {/* Clips that fail their checks cannot be approved, so "all" means every clip shown that passes. */}
+                  {selected.size === 0 && selectable.length >= 2 && (
+                    <div className="ml-auto flex items-center gap-2">
+                      {confirmApproveAll && (
+                        <Button size="sm" variant="ghost" disabled={bulkBusy} onClick={() => setConfirmApproveAll(false)}>Cancel</Button>
+                      )}
+                      <Button size="sm" variant={confirmApproveAll ? 'default' : 'outline'} disabled={bulkBusy}
+                        onClick={() => (confirmApproveAll
+                          ? void decideMany('APPROVE', selectable.map((c) => c.id))
+                          : setConfirmApproveAll(true))}>
+                        <CheckCircle2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                        {confirmApproveAll ? `Approve ${selectable.length} clips? Confirm` : `Approve all ${selectable.length}`}
+                      </Button>
+                    </div>
+                  )}
+                  {selected.size > 0 && (
+                    <div className="ml-auto flex items-center gap-2">
+                      <span className="text-muted-foreground">{selected.size} selected</span>
+                      <Button size="sm" disabled={bulkBusy} onClick={() => void decideMany('APPROVE', [...selected])}>
+                        <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Approve selected
+                      </Button>
+                      {!confirmBulkReject ? (
+                        <Button size="sm" variant="outline" disabled={bulkBusy} onClick={() => setConfirmBulkReject(true)}>
+                          <XCircle className="mr-1 h-3.5 w-3.5" /> Reject selected
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="destructive" disabled={bulkBusy} onClick={() => void decideMany('REJECT', [...selected])}>
+                          Confirm reject {selected.size}
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+              {clips.map((c) => (
+                // Focus target for "Review next".
+                <div key={c.id} id={`review-${c.id}`} tabIndex={-1} className="scroll-mt-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                  <ReviewCard clip={c} token={token} where={destinations[c.id]} canReview={canReview} canEdit={canEdit}
+                    selected={selected.has(c.id)} onSelect={() => toggle(c.id)} busy={deciding !== null || bulkBusy}
+                    onDecide={(decision) => void decide(c.id, decision)} />
+                </div>
+              ))}
+            </div>
+          )}
+        </Section>
+        {/* Clips still being made: below the queue so the work to review comes first. */}
+        <PipelineList reviewLinks hideHint />
+        {speed && (speed.firstClipCount > 0 || speed.approveCount > 0) && (
+          <p className="text-xs text-muted-foreground">
+            Last 30 days, typical times:
+            {speed.firstClipMinutes !== null && <> first clip {duration(speed.firstClipMinutes)} after a recording is found ({speed.firstClipCount})</>}
+            {speed.approveMinutes !== null && <> · approved {duration(speed.approveMinutes)} after it is ready ({speed.approveCount})</>}
+            {speed.postMinutes !== null && <> · first post live {duration(speed.postMinutes)} after approval ({speed.postCount})</>}
+            .
+          </p>
+        )}
+      </PageStack>
     </AppShell>
   );
 }

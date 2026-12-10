@@ -5,8 +5,8 @@ import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, ServerCog } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
-  AdminPage, DataBoundary, DataTable, EmptyState, LoadingPanel, LoadingSheet, Panel, RefreshControl, SpecSheet, Td, Th,
-  useAdminData,
+  AdminPage, DataBoundary, DataTable, EmptyState, LoadingPanel, LoadingSheet, Panel, RefreshControl, Section, StatStrip, Td, Th,
+  toStats, useAdminData,
 } from '@/components/admin/console/kit';
 import { formatDuration, formatNumber, timeAgo } from '@/components/admin/console/format';
 import { cn } from '@/lib/utils';
@@ -52,16 +52,24 @@ function OnOff({ on, onLabel = 'On', offLabel = 'Off' }: { on: boolean; onLabel?
   return <StatusBadge tone={on ? 'success' : 'neutral'} size="sm" dot>{on ? onLabel : offLabel}</StatusBadge>;
 }
 
+/** The loaded page's sections with placeholders in them. */
 function HealthLoading() {
   return (
-    <div className="space-y-6">
-      <LoadingPanel rows={1} />
-      <LoadingSheet count={6} />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <LoadingPanel label="Loading workers" />
-        <LoadingPanel label="Loading waiting work" />
-      </div>
-    </div>
+    <>
+      <Section title="Status">
+        <div className="space-y-3">
+          <LoadingPanel rows={1} />
+          <LoadingSheet count={3} />
+          <LoadingSheet count={3} />
+        </div>
+      </Section>
+      <Section title="Workers and waiting work">
+        <div className="grid gap-6 lg:grid-cols-2">
+          <LoadingPanel label="Loading workers" />
+          <LoadingPanel label="Loading waiting work" />
+        </div>
+      </Section>
+    </>
   );
 }
 
@@ -96,11 +104,16 @@ function HealthBody({ data }: { data: HealthData }) {
 
   return (
     <>
+      <Section
+        title="Status"
+        action={<span className="font-mono text-[11px] text-muted-foreground">Server up for {formatDuration(data.uptimeSec)}</span>}
+      >
+      <div className="space-y-3">
       <div
         role="status"
         className={cn(
-          'flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md border px-4 py-3',
-          ok ? 'border-border bg-card' : 'border-warning/40 bg-warning/10',
+          'flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border px-4 py-3',
+          ok ? 'border-border bg-card/60' : 'border-warning/40 bg-warning/10',
         )}
       >
         <p className="flex items-start gap-2 text-sm font-medium">
@@ -109,12 +122,10 @@ function HealthBody({ data }: { data: HealthData }) {
             : <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-warning" />}
           <span>{sentence}</span>
         </p>
-        <span className="font-mono text-[11px] text-muted-foreground">Server up for {formatDuration(data.uptimeSec)}</span>
       </div>
 
-      <SpecSheet
-        columns={6}
-        items={[
+      <StatStrip
+        stats={toStats([
           {
             label: 'Database response',
             value: data.database.ok ? `${data.database.latencyMs} ms` : 'Not answering',
@@ -128,6 +139,10 @@ function HealthBody({ data }: { data: HealthData }) {
             note: `Seen in the last 5 min · ${formatNumber(data.workers.list.length)} known`,
           },
           { label: 'Waiting work', value: formatNumber(totalWaiting), note: 'Checks, clips, versions, posts', href: '/admin/operations' },
+        ])}
+      />
+      <StatStrip
+        stats={toStats([
           {
             label: 'Oldest wait',
             value: totalWaiting ? formatDuration(data.queue.oldestWaitSec) : '—',
@@ -147,11 +162,14 @@ function HealthBody({ data }: { data: HealthData }) {
             tone: data.lastDay.failureRatePct >= FAILURE_RATE_WARN_PCT ? 'warning' : 'default',
             note: data.lastDay.completedClips + data.lastDay.failedClips ? 'Of clips finished in 24 h' : 'No clips finished in 24 h',
           },
-        ]}
+        ])}
       />
+      </div>
+      </Section>
 
+      <Section title="Workers and waiting work">
       <div className="grid gap-6 lg:grid-cols-2">
-        <Panel title="Workers" meta={`${formatNumber(data.workers.online)} online`}>
+        <Panel as="h3" title="Workers" count={`${formatNumber(data.workers.online)} online`}>
           {data.workers.list.length === 0 ? (
             <EmptyState
               compact
@@ -185,7 +203,7 @@ function HealthBody({ data }: { data: HealthData }) {
           )}
         </Panel>
 
-        <Panel title="Waiting work" meta={`${formatNumber(totalWaiting)} waiting`}>
+        <Panel as="h3" title="Waiting work" count={`${formatNumber(totalWaiting)} waiting`}>
           <DataTable label="Waiting work by kind" compact>
             <thead>
               <tr>
@@ -225,9 +243,12 @@ function HealthBody({ data }: { data: HealthData }) {
           </div>
         </Panel>
       </div>
+      </Section>
 
+      <Section title="Services and locations">
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel
+          as="h3"
           title="Connected services"
           actions={<Link href="/admin/integrations" className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">Manage</Link>}
         >
@@ -248,7 +269,7 @@ function HealthBody({ data }: { data: HealthData }) {
           </ul>
         </Panel>
 
-        <Panel title="Location sources" meta="For the live map and sign-up countries">
+        <Panel as="h3" title="Location sources" meta="For the live map and sign-up countries">
           <ul className="divide-y divide-border">
             <li className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
               <span>Country header from your CDN or proxy</span>
@@ -274,6 +295,7 @@ function HealthBody({ data }: { data: HealthData }) {
           </p>
         </Panel>
       </div>
+      </Section>
     </>
   );
 }

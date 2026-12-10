@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { errorText, formatDate, type CampaignDetail } from '@/lib/campaigns';
+import { Panel } from '@/components/ui/section';
 
 export function ExceptionsTab({ campaign, canManage, onChanged }: {
   campaign: CampaignDetail;
@@ -33,11 +34,12 @@ export function ExceptionsTab({ campaign, canManage, onChanged }: {
   }
 
   return (
-    <div className="rounded-lg border border-border bg-card">
-      <div className="border-b border-border px-5 py-3.5">
-        <h2 className="font-display text-sm font-semibold">Exceptions ({campaign.exceptions.length})</h2>
-        <p className="text-xs text-muted-foreground">Rules a person allowed a clip to break, with the reason they gave.</p>
-      </div>
+    <Panel
+      title="Exceptions"
+      count={campaign.exceptions.length}
+      description="Rules a person allowed a clip to break, with the reason they gave."
+      bodyClassName="p-0"
+    >
       {campaign.exceptions.length === 0 ? (
         <p className="p-8 text-center text-xs text-muted-foreground">
           No exceptions. When a clip fails a rule, an admin can choose &quot;Allow anyway&quot; on the clip page.
@@ -72,6 +74,6 @@ export function ExceptionsTab({ campaign, canManage, onChanged }: {
           ))}
         </ul>
       )}
-    </div>
+    </Panel>
   );
 }

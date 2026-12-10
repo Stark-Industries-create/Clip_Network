@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { PipelineIndicator } from '@/components/PipelineStatus';
 import { NotificationBell } from '@/components/NotificationBell';
 import { HeaderQuota } from '@/components/layout/HeaderQuota';
-import { SidebarDrawer, SidebarRail } from '@/components/layout/AppSidebar';
+import { navTrail, SidebarDrawer, SidebarRail } from '@/components/layout/AppSidebar';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PosterTitle } from '@/components/brand/Poster';
 
@@ -17,8 +17,12 @@ export type BreadcrumbStep = { label: string; href?: string };
 interface AppShellProps {
   title: string;
   subtitle?: string;
-  /** Where the page sits, shown before the title on sm and up: a plain section name, or linked steps like Recordings / this recording. */
-  breadcrumb?: string | BreadcrumbStep[];
+  /**
+   * Only for detail pages: linked steps (Create / Recordings) before the title on sm and up, and the title is then
+   * the object's own name, set plainly instead of as a poster. Every other page takes its place from the sidebar:
+   * the rail's group, and the rail entry when the page sits under one.
+   */
+  breadcrumb?: BreadcrumbStep[];
   actions?: React.ReactNode;
   requireSuperAdmin?: boolean;
   children: React.ReactNode;
@@ -94,11 +98,10 @@ export function AppShell({
     return null;
   }
 
-  // Older pages pass one section name like "SETTINGS"; the header reads it in sentence case.
-  // Detail pages pass linked steps, shown as written.
-  const crumbs: BreadcrumbStep[] = typeof breadcrumb === 'string'
-    ? [{ label: breadcrumb.charAt(0).toUpperCase() + breadcrumb.slice(1).toLowerCase() }]
-    : breadcrumb ?? [];
+  // Detail pages pass linked steps, shown as written; every other page takes its place from the sidebar, so the
+  // breadcrumb never names a group the rail does not have.
+  const detail = Boolean(breadcrumb);
+  const crumbs: BreadcrumbStep[] = breadcrumb ?? navTrail(pathname);
 
   return (
     <div className="min-h-screen bg-background text-foreground flex">
@@ -146,7 +149,7 @@ export function AppShell({
                   )}
                   <div
                     aria-hidden="true"
-                    className={`truncate font-poster text-lg leading-tight transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none sm:text-xl ${titleInHeader ? 'opacity-100' : 'pointer-events-none translate-y-1 opacity-0'}`}
+                    className={`truncate leading-tight transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${detail ? 'font-display text-base font-semibold' : 'font-poster text-lg sm:text-xl'} ${titleInHeader ? 'opacity-100' : 'pointer-events-none translate-y-1 opacity-0'}`}
                   >
                     {title}
                   </div>
@@ -200,9 +203,14 @@ export function AppShell({
         )}
 
         <main className="flex-1 px-4 sm:px-8 py-6 max-w-[1360px] w-full mx-auto">
-          <div className="mb-6 space-y-1.5">
+          <div className="mb-8 space-y-1.5">
             <div ref={setMasthead}>
-              <PosterTitle text={title} className="line-clamp-2 text-[26px] sm:text-[30px]" />
+              {detail ? (
+                // A recording, clip or creator: its own name, which can be long, set plainly with no poster mark.
+                <h1 className="line-clamp-2 text-balance font-display text-2xl font-semibold leading-tight tracking-tight sm:text-[28px] [overflow-wrap:anywhere]">{title}</h1>
+              ) : (
+                <PosterTitle text={title} className="line-clamp-2 text-[26px] sm:text-[30px]" />
+              )}
             </div>
             {subtitle && <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{subtitle}</p>}
           </div>

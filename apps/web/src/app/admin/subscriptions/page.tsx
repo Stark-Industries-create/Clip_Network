@@ -6,8 +6,8 @@ import { Plug, Receipt, SearchX, Wallet } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { billingSourceLabel, invoiceLabel, planLabel, subscriptionLabel } from '@/components/admin/admin-labels';
 import {
-  AdminPage, DataBoundary, DataTable, EmptyState, LoadingPanel, LoadingSheet, Panel, Pagination, RefreshControl,
-  Segmented, SelectFilter, SpecSheet, Td, Th, Toolbar, queryString, useAdminData,
+  AdminPage, DataBoundary, DataTable, EmptyState, Frame, LoadingPanel, LoadingSheet, Pagination, RefreshControl, Section,
+  Segmented, SelectFilter, StatStrip, Td, Th, Toolbar, queryString, toStats, useAdminData,
 } from '@/components/admin/console/kit';
 import { countryName, formatDate, formatMoney, formatNumber, formatUsd } from '@/components/admin/console/format';
 
@@ -106,62 +106,68 @@ export default function AdminBillingPage() {
         />
       )}
     >
-      <DataBoundary state={overview} loading={<><LoadingSheet count={4} /><LoadingPanel label="Loading plans" rows={4} /></>}>
+      <DataBoundary state={overview} loading={<Section title="Revenue"><LoadingSheet count={4} /></Section>}>
         {(data) => <Summary summary={data.summary} />}
       </DataBoundary>
 
       {overview.status !== 'forbidden' && (
         <>
-          <Panel
+          <Section
             title="Subscriptions"
-            meta={subs.data
+            count={subs.data
               ? subs.data.subscriptions.length >= SUBSCRIPTION_CAP
                 ? `first ${SUBSCRIPTION_CAP} shown`
                 : `${formatNumber(subs.data.subscriptions.length)} workspaces`
               : undefined}
           >
-            <div className="border-b border-border px-4 py-2.5">
-              <Toolbar>
-                <Segmented label="Billing status" value={subStatus} options={SUB_STATUS_OPTIONS} onChange={setSubStatus} />
-                <SelectFilter label="Plan" value={plan} options={PLAN_OPTIONS} onChange={setPlan} />
-              </Toolbar>
-            </div>
-            <DataBoundary state={subs} loading={<LoadingPanel className="m-4" label="Loading subscriptions" rows={6} />}>
+            <Toolbar>
+              <Segmented label="Billing status" value={subStatus} options={SUB_STATUS_OPTIONS} onChange={setSubStatus} />
+              <SelectFilter label="Plan" value={plan} options={PLAN_OPTIONS} onChange={setPlan} />
+            </Toolbar>
+            <DataBoundary state={subs} loading={<LoadingPanel label="Loading subscriptions" rows={6} />}>
               {(data) => (
-                <SubscriptionsTable
-                  rows={data.subscriptions}
-                  configured={configured}
-                  filtered={subsFiltered}
-                  onClear={() => { setSubStatus(''); setPlan(''); }}
-                />
+                <Frame>
+                  <SubscriptionsTable
+                    rows={data.subscriptions}
+                    configured={configured}
+                    filtered={subsFiltered}
+                    onClear={() => { setSubStatus(''); setPlan(''); }}
+                  />
+                </Frame>
               )}
             </DataBoundary>
-          </Panel>
+          </Section>
 
-          <Panel
+          <Section
             title="Payments"
-            meta={pays.data ? `${formatNumber(pays.data.payments.total)} recorded` : undefined}
-            actions={(
+            count={pays.data ? `${formatNumber(pays.data.payments.total)} recorded` : undefined}
+          >
+            <Toolbar>
               <Segmented
                 label="Payment status"
                 value={paymentStatus}
                 options={PAYMENT_STATUS_OPTIONS}
                 onChange={(value) => { setPaymentStatus(value); setPaging({ key: value, page: 1 }); }}
               />
-            )}
-          >
-            <DataBoundary state={pays} loading={<LoadingPanel className="m-4" label="Loading payments" rows={6} />}>
+            </Toolbar>
+            <DataBoundary state={pays} loading={<LoadingPanel label="Loading payments" rows={6} />}>
               {(data) => (
-                <PaymentsTable
-                  data={data}
-                  configured={configured}
-                  filtered={Boolean(paymentStatus)}
-                  onClear={() => setPaymentStatus('')}
-                  onPage={(next) => setPaging({ key: paymentStatus, page: next })}
-                />
+                <Frame>
+                  <PaymentsTable
+                    data={data}
+                    configured={configured}
+                    filtered={Boolean(paymentStatus)}
+                    onClear={() => setPaymentStatus('')}
+                    onPage={(next) => setPaging({ key: paymentStatus, page: next })}
+                  />
+                </Frame>
               )}
             </DataBoundary>
-          </Panel>
+          </Section>
+
+          {/* Plan prices are reference figures, so they come last. Errors and access show once, in the Revenue section. */}
+          {overview.status === 'loading' && <Section title="Plans"><LoadingPanel label="Loading plans" rows={4} /></Section>}
+          {overview.data && <PlansSection byPlan={overview.data.summary.byPlan} />}
         </>
       )}
     </AdminPage>
@@ -170,9 +176,9 @@ export default function AdminBillingPage() {
 
 function Summary({ summary }: { summary: BillingData['summary'] }) {
   return (
-    <>
+    <Section title="Revenue">
       {!summary.paymentsConfigured && (
-        <div role="note" className="flex items-start gap-3 rounded-md border border-border bg-card px-4 py-3 text-sm">
+        <div role="note" className="flex items-start gap-3 rounded-lg border border-border bg-card/60 px-4 py-3 text-sm">
           <Plug aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <p className="min-w-0 flex-1">
             Dodo Payments is not connected yet, so no real payments arrive. Connect it in{' '}
@@ -181,8 +187,8 @@ function Summary({ summary }: { summary: BillingData['summary'] }) {
         </div>
       )}
 
-      <SpecSheet
-        items={[
+      <StatStrip
+        stats={toStats([
           { label: 'Monthly recurring revenue', value: formatUsd(summary.mrrUsd), note: 'at plan prices, paid-up workspaces' },
           { label: 'Paying workspaces', value: formatNumber(summary.active), note: 'on a paid plan and paid up' },
           {
@@ -192,10 +198,16 @@ function Summary({ summary }: { summary: BillingData['summary'] }) {
             tone: summary.pastDue > 0 ? 'danger' : 'default',
           },
           { label: 'Cancelled, last 30 days', value: formatNumber(summary.cancelledLast30d), note: 'cancelled payments recorded' },
-        ]}
+        ])}
       />
+    </Section>
+  );
+}
 
-      <Panel title="Plans" meta="list prices, paid-up workspaces only">
+function PlansSection({ byPlan }: { byPlan: BillingData['summary']['byPlan'] }) {
+  return (
+    <Section title="Plans" count={formatNumber(byPlan.length)} description="List prices, paid-up workspaces only.">
+      <Frame>
         <DataTable label="Revenue per plan">
           <thead>
             <tr>
@@ -206,7 +218,7 @@ function Summary({ summary }: { summary: BillingData['summary'] }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {summary.byPlan.map((row) => (
+            {byPlan.map((row) => (
               <tr key={row.tier}>
                 <Td className="font-medium">{row.name}</Td>
                 <Td align="right" className="font-mono text-[11px]">{formatUsd(row.priceMonthlyUsd)}</Td>
@@ -216,8 +228,8 @@ function Summary({ summary }: { summary: BillingData['summary'] }) {
             ))}
           </tbody>
         </DataTable>
-      </Panel>
-    </>
+      </Frame>
+    </Section>
   );
 }
 

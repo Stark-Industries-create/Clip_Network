@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { PageStack, Panel } from '@/components/ui/section';
 import { AppShell } from '@/components/layout/AppShell';
 import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -54,49 +55,53 @@ export default function NotificationsSettingsPage() {
     <AppShell
       title="Notifications"
       subtitle="Which emails you get from us."
-      breadcrumb="SETTINGS / NOTIFICATIONS"
     >
       <SettingsTabs />
-      <div className="max-w-2xl space-y-4 rounded-xl border border-border bg-card/60 p-5">
-        {loadState === 'error' && (
-          <div role="alert" className="flex items-center gap-3 text-sm">
-            <span>Could not load your notification settings.</span>
-            <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
-          </div>
-        )}
-        {loadState === 'loading' && (
-          <p role="status" className="text-xs text-muted-foreground">Loading your settings…</p>
-        )}
-        <p className="text-xs text-muted-foreground">
-          Everything also shows under the bell at the top. Several things within an hour come in one email.
-        </p>
-
-        {[
-          { key: 'approvals' as const, label: 'Approval requests', desc: 'Tell reviewers when a clip is waiting for approval.' },
-          { key: 'failures' as const, label: 'Failed clips and posts', desc: 'Tell me when a clip or post fails.' },
-          { key: 'billing' as const, label: 'Billing & usage', desc: 'Tell me about paid invoices, failed payments, and when I have used 80% of my plan.' },
-          { key: 'security' as const, label: 'Security events', desc: 'Tell me about password changes, team changes, new developer keys, and deletion requests.' },
-        ].map((item) => (
-          <div key={item.key} className="flex items-center justify-between border-t border-border pt-3.5 text-xs">
-            <div>
-              <div className="font-medium text-foreground">{item.label}</div>
-              <div className="text-muted-foreground">{item.desc}</div>
+      <PageStack className="max-w-2xl">
+        <Panel
+          title="Email notifications"
+          description="Everything also shows under the bell at the top. Several things within an hour come in one email."
+          bodyClassName="space-y-4"
+        >
+          {loadState === 'error' && (
+            <div role="alert" className="flex items-center gap-3 text-sm">
+              <span>Could not load your notification settings.</span>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
             </div>
-            <Switch
-              aria-label={item.label}
-              disabled={loadState !== 'ready'}
-              checked={prefs[item.key]}
-              onCheckedChange={(v) => setPrefs((p) => ({ ...p, [item.key]: v }))}
-            />
-          </div>
-        ))}
+          )}
+          {loadState === 'loading' && (
+            <p role="status" className="text-xs text-muted-foreground">Loading your settings…</p>
+          )}
 
-        <div className="pt-2 flex justify-end">
-          <Button size="sm" onClick={savePrefs} disabled={busy || loadState !== 'ready'}>
-            {busy ? 'Saving…' : 'Save changes'}
-          </Button>
-        </div>
-      </div>
+          <ul className="divide-y divide-border">
+            {[
+              { key: 'approvals' as const, label: 'Approval requests', desc: 'Tell reviewers when a clip is waiting for approval.' },
+              { key: 'failures' as const, label: 'Failed clips and posts', desc: 'Tell me when a clip or post fails.' },
+              { key: 'billing' as const, label: 'Billing & usage', desc: 'Tell me about paid invoices, failed payments, and when I have used 80% of my plan.' },
+              { key: 'security' as const, label: 'Security events', desc: 'Tell me about password changes, team changes, new developer keys, and deletion requests.' },
+            ].map((item) => (
+              <li key={item.key} className="flex items-center justify-between gap-4 py-3.5 text-xs first:pt-0">
+                <div>
+                  <div className="font-medium text-foreground">{item.label}</div>
+                  <div className="text-muted-foreground">{item.desc}</div>
+                </div>
+                <Switch
+                  aria-label={item.label}
+                  disabled={loadState !== 'ready'}
+                  checked={prefs[item.key]}
+                  onCheckedChange={(v) => setPrefs((p) => ({ ...p, [item.key]: v }))}
+                />
+              </li>
+            ))}
+          </ul>
+
+          <div className="flex justify-end border-t border-border pt-4">
+            <Button size="sm" onClick={savePrefs} disabled={busy || loadState !== 'ready'}>
+              {busy ? 'Saving…' : 'Save changes'}
+            </Button>
+          </div>
+        </Panel>
+      </PageStack>
     </AppShell>
   );
 }

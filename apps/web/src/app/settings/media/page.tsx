@@ -6,6 +6,7 @@ import { Clapperboard, Music, Palette, Trash2, Upload } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { AppShell } from '@/components/layout/AppShell';
 import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import { PageStack, Panel } from '@/components/ui/section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -116,7 +117,6 @@ export default function MediaLibraryPage() {
     <AppShell
       title="Media library"
       subtitle="Music, sound effects and cutaway footage for your clips."
-      breadcrumb="SETTINGS / MEDIA LIBRARY"
       actions={
         <div className="flex items-center gap-2">
           <Button size="sm" variant="ghost" asChild>
@@ -131,31 +131,68 @@ export default function MediaLibraryPage() {
       }
     >
       <SettingsTabs />
-      <div className="space-y-5">
-        <div role="tablist" aria-label="Media type" className="flex flex-wrap gap-2">
-          {KINDS.map((item) => (
-            <Button key={item.kind} role="tab" aria-selected={kind === item.kind} size="sm" variant={kind === item.kind ? 'default' : 'outline'}
-              onClick={() => setKind(item.kind)}>
-              {item.title} ({assets.filter((asset) => asset.kind === item.kind).length})
-            </Button>
-          ))}
-        </div>
-
-        {state === 'loading' && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
-        {state === 'error' && (
-          <div role="alert" className="flex items-center gap-3 text-sm">
-            <span>Could not load the media library.</span>
-            <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+      <PageStack>
+        {/* The type picker filters the list right under it; the upload form for that type follows. */}
+        <div className="space-y-4">
+          <div role="tablist" aria-label="Media type" className="flex flex-wrap gap-2">
+            {KINDS.map((item) => (
+              <Button key={item.kind} role="tab" aria-selected={kind === item.kind} size="sm" variant={kind === item.kind ? 'default' : 'outline'}
+                onClick={() => setKind(item.kind)}>
+                {item.title} ({assets.filter((asset) => asset.kind === item.kind).length})
+              </Button>
+            ))}
           </div>
-        )}
+
+          {state === 'loading' && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
+          {state === 'error' && (
+            <div role="alert" className="flex items-center gap-3 text-sm">
+              <span>Could not load the media library.</span>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+            </div>
+          )}
+
+          {state === 'ready' && (
+            <Panel title={current.title} count={shown.length} bodyClassName={shown.length === 0 ? 'p-5' : 'p-0'}>
+              {shown.length === 0 ? (
+                <EmptyState
+                  compact
+                  className="border-0"
+                  icon={current.kind === 'BROLL' ? Clapperboard : Music}
+                  title={`No ${current.title.toLowerCase()} yet`}
+                  description={canUpload ? current.help : 'An editor or admin can add files here.'}
+                  action={canUpload ? { label: `Upload ${current.title.toLowerCase()}`, onClick: pickFile, icon: Upload } : undefined}
+                />
+              ) : (
+                <ul className="divide-y divide-border">
+                  {shown.map((asset) => (
+                    <li key={asset.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate text-sm font-medium">{asset.name}</h3>
+                        <p className="truncate text-[11px] text-muted-foreground">{asset.licenseNote}</p>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {asset.sfxPreset && <Badge variant="secondary">Replaces {asset.sfxPreset.toLowerCase()}</Badge>}
+                          {asset.tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}
+                        </div>
+                      </div>
+                      {asset.previewUrl && (asset.kind === 'BROLL'
+                        ? <video src={asset.previewUrl} controls preload="metadata" className="h-24 rounded" />
+                        : <audio src={asset.previewUrl} controls preload="none" className="h-9 max-w-full" />)}
+                      {canEdit && (
+                        <Button size="sm" variant="ghost" aria-label={`Remove ${asset.name}`} onClick={() => void remove(asset)} disabled={busy}>
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          )}
+        </div>
 
         {canEdit && state === 'ready' && (
           storageReady ? (
-            <section className="space-y-3 rounded-xl border border-border bg-card/60 p-4" aria-labelledby="media-add-heading">
-              <div>
-                <h2 id="media-add-heading" className="font-display text-sm font-semibold">Add {current.title.toLowerCase()}</h2>
-                <p className="text-xs text-muted-foreground">{current.help}</p>
-              </div>
+            <Panel title={`Add ${current.title.toLowerCase()}`} description={current.help} bodyClassName="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor="media-file">File</Label>
@@ -191,45 +228,12 @@ export default function MediaLibraryPage() {
               <Button size="sm" onClick={() => void upload()} disabled={!ready}>
                 <Upload className="mr-1.5 h-3.5 w-3.5" /> {busy ? 'Uploading…' : 'Upload'}
               </Button>
-            </section>
+            </Panel>
           ) : (
-            <p className="rounded-xl border border-border bg-card/60 p-3 text-sm text-muted-foreground">Uploading files is not available right now. Contact support if you need it.</p>
+            <p className="rounded-lg border border-border bg-card/60 px-5 py-3 text-sm text-muted-foreground">Uploading files is not available right now. Contact support if you need it.</p>
           )
         )}
-
-        {state === 'ready' && (shown.length === 0 ? (
-          <EmptyState
-            compact
-            icon={current.kind === 'BROLL' ? Clapperboard : Music}
-            title={`No ${current.title.toLowerCase()} yet`}
-            description={canUpload ? current.help : 'An editor or admin can add files here.'}
-            action={canUpload ? { label: `Upload ${current.title.toLowerCase()}`, onClick: pickFile, icon: Upload } : undefined}
-          />
-        ) : (
-          <ul className="divide-y divide-border rounded-xl border border-border bg-card/60">
-            {shown.map((asset) => (
-              <li key={asset.id} className="flex flex-wrap items-center gap-3 p-3">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{asset.name}</p>
-                  <p className="truncate text-[11px] text-muted-foreground">{asset.licenseNote}</p>
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {asset.sfxPreset && <Badge variant="secondary">Replaces {asset.sfxPreset.toLowerCase()}</Badge>}
-                    {asset.tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}
-                  </div>
-                </div>
-                {asset.previewUrl && (asset.kind === 'BROLL'
-                  ? <video src={asset.previewUrl} controls preload="metadata" className="h-24 rounded" />
-                  : <audio src={asset.previewUrl} controls preload="none" className="h-9 max-w-full" />)}
-                {canEdit && (
-                  <Button size="sm" variant="ghost" aria-label={`Remove ${asset.name}`} onClick={() => void remove(asset)} disabled={busy}>
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        ))}
-      </div>
+      </PageStack>
       {confirmDialog}
     </AppShell>
   );

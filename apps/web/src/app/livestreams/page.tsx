@@ -15,6 +15,7 @@ import { humanize, friendlyError } from '@/lib/humanize';
 import { usePolling } from '@/lib/use-polling';
 import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
+import { PageStack, Section } from '@/components/ui/section';
 
 interface Recording {
   id: string;
@@ -121,9 +122,8 @@ export default function LivestreamsPage() {
   const toApprove = useMemo(() => recordings.reduce((sum, r) => sum + waitingForApproval(r), 0), [recordings]);
   usePolling(load, 10_000, groups.live.length + groups.working.length > 0);
 
-  const section = (title: string, items: Recording[]) => (
-    <section className="space-y-2" aria-label={title}>
-      <h2 className="text-[11px] font-mono text-muted-foreground">{title} · {items.length}</h2>
+  const section = (title: string, items: Recording[], description?: string) => (
+    <Section as="h3" title={title} count={items.length} description={description}>
       <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         {items.map((r) => {
           const status = progress(r);
@@ -171,7 +171,10 @@ export default function LivestreamsPage() {
                   )}
                 </div>
                 {confirming === r.id && (
-                  <ClipRecordingConfirm videoId={r.id} creatorId={r.creator.id} onCancel={() => setConfirming(null)}
+                  <ClipRecordingConfirm videoId={r.id} creatorId={r.creator.id}
+                    // A ruled part of the card, not a second box inside it.
+                    className="rounded-none border-x-0 border-b-0 bg-transparent px-0 pb-0"
+                    onCancel={() => setConfirming(null)}
                     onDone={async () => { setConfirming(null); await load(); }} />
                 )}
               </div>
@@ -179,7 +182,7 @@ export default function LivestreamsPage() {
           );
         })}
       </ul>
-    </section>
+    </Section>
   );
 
   const nothingShown = groups.live.length + groups.working.length + groups.recent.length === 0;
@@ -188,7 +191,6 @@ export default function LivestreamsPage() {
     <AppShell
       title="Livestreams"
       subtitle="Your creators' broadcasts and where each recording is on its way to clips."
-      breadcrumb="OPERATIONS / LIVESTREAMS"
       actions={toApprove > 0 ? (
         <Button asChild>
           <Link href="/approvals">
@@ -201,63 +203,73 @@ export default function LivestreamsPage() {
         </Button>
       )}
     >
-      {state === 'loading' && <SkeletonRegion label="Loading broadcasts" className="space-y-3">
-          {Array.from({ length: 3 }, (_, i) => (
-            <div key={i} className="flex items-center gap-4 rounded-xl border border-border bg-card p-4">
-              <Skeleton className="h-20 w-12 shrink-0 rounded-md" />
-              <div className="flex-1 space-y-2"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-3 w-1/3" /></div>
-              <Skeleton className="hidden h-8 w-24 sm:block" />
-            </div>
-          ))}
-        </SkeletonRegion>}
-      {state === 'error' && (
-        <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
-          <span>Could not load broadcasts.</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
-        </div>
-      )}
-      {state === 'ready' && recordings.length === 0 && (
-        <EmptyState
-          icon={Radio}
-          title="No broadcasts yet"
-          description="Add a creator and we watch their channel. New broadcasts show here and turn into clips when they end."
-          action={{ label: 'Add creator', icon: Plus, href: '/creators' }}
-          secondary={{ label: 'Clip a video link', href: '/clips/new' }}
-        />
-      )}
-      {state === 'ready' && recordings.length > 0 && (
-        <div className="space-y-6">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            {creators.length > 1 && (
-              <Select aria-label="Show recordings from" className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-                value={creatorFilter} onChange={(e) => setCreatorFilter(e.target.value)}>
-                <option value="ALL">All creators</option>
-                {creators.map((c) => <option key={c.id} value={c.id}>{c.displayName}</option>)}
-              </Select>
-            )}
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground" role="status">
+      <PageStack>
+        <Section
+          title="Broadcasts"
+          count={state === 'ready' && recordings.length > 0 ? groups.live.length + groups.working.length + groups.recent.length : undefined}
+          description={state === 'ready' && recordings.length > 0 ? (
+            <span role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="inline-flex items-center gap-1.5">
                 <span className={`h-1.5 w-1.5 rounded-full ${groups.live.length ? 'bg-destructive' : 'bg-muted-foreground/40'}`} aria-hidden="true" />
                 {groups.live.length ? `${groups.live.length} live now` : 'No one is live right now'}
               </span>
               <span aria-hidden="true">·</span>
               <span>{groups.working.length ? `${groups.working.length} being turned into clips` : 'Nothing being clipped'}</span>
-            </p>
-          </div>
-          {groups.live.length > 0 && section('Live now', groups.live)}
-          {groups.working.length > 0 && section('Being turned into clips', groups.working)}
-          {groups.recent.length > 0 && section('Recent recordings', groups.recent)}
-          {nothingShown && (
+            </span>
+          ) : undefined}
+          action={state === 'ready' && creators.length > 1 ? (
+            <Select aria-label="Show recordings from" className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+              value={creatorFilter} onChange={(e) => setCreatorFilter(e.target.value)}>
+              <option value="ALL">All creators</option>
+              {creators.map((c) => <option key={c.id} value={c.id}>{c.displayName}</option>)}
+            </Select>
+          ) : undefined}
+        >
+          {state === 'loading' && (
+            <SkeletonRegion label="Loading broadcasts">
+              <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                {Array.from({ length: 4 }, (_, i) => (
+                  <li key={i} className="overflow-hidden rounded-xl border border-border bg-card/60">
+                    <Skeleton className="aspect-video w-full rounded-none" />
+                    <div className="space-y-2 p-3"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-3 w-1/2" /></div>
+                  </li>
+                ))}
+              </ul>
+            </SkeletonRegion>
+          )}
+          {state === 'error' && (
+            <div role="alert" className="flex items-center gap-3 text-sm">
+              <span>Could not load broadcasts.</span>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+            </div>
+          )}
+          {state === 'ready' && recordings.length === 0 && (
             <EmptyState
-              compact
               icon={Radio}
-              title="Nothing from this creator yet"
-              description="Their new broadcasts show here once we find them."
-              action={{ label: 'Show all creators', onClick: () => setCreatorFilter('ALL') }}
+              title="No broadcasts yet"
+              description="Add a creator and we watch their channel. New broadcasts show here and turn into clips when they end."
+              action={{ label: 'Add creator', icon: Plus, href: '/creators' }}
+              secondary={{ label: 'Clip a video link', href: '/clips/new' }}
             />
           )}
-        </div>
-      )}
+          {state === 'ready' && recordings.length > 0 && (
+            <div className="space-y-8">
+              {groups.live.length > 0 && section('Live now', groups.live)}
+              {groups.working.length > 0 && section('Being turned into clips', groups.working)}
+              {groups.recent.length > 0 && section('Recent recordings', groups.recent)}
+              {nothingShown && (
+                <EmptyState
+                  compact
+                  icon={Radio}
+                  title="Nothing from this creator yet"
+                  description="Their new broadcasts show here once we find them."
+                  action={{ label: 'Show all creators', onClick: () => setCreatorFilter('ALL') }}
+                />
+              )}
+            </div>
+          )}
+        </Section>
+      </PageStack>
     </AppShell>
   );
 }

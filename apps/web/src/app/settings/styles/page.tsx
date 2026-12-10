@@ -15,12 +15,16 @@ import { aspectOfFormat, formatOfAspect, type PreviewAspect } from '@/components
 import { apiRequest } from '@/lib/saas-types';
 import { summarizeStyle, type EditingStyle, type EditingStyleList, type EditingStyleSpec } from '@/lib/editing-style';
 import { useConfirm } from '@/components/ui/dialog';
+import { PageStack, Panel, Section } from '@/components/ui/section';
 
 /** Placeholder with the studio's real proportions: top bar, the 320px panel and a 9:16 stage. */
 function StudioSkeleton() {
   return (
-    <SkeletonRegion label="Loading styles" className="space-y-6">
-      <Skeleton className="h-[52px] w-full rounded-lg" />
+    <SkeletonRegion label="Loading styles" className="space-y-10">
+      <div className="overflow-hidden rounded-lg border border-border">
+        <div className="border-b border-border px-5 py-3"><Skeleton className="h-5 w-28" /></div>
+        <div className="px-5 py-3.5"><Skeleton className="h-5 w-full max-w-lg" /></div>
+      </div>
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="flex flex-wrap items-end gap-3 border-b border-border p-3 sm:p-4">
           <Skeleton className="h-[58px] w-full sm:w-56" />
@@ -232,7 +236,7 @@ export default function EditingStylesPage() {
     const isDefault = list?.defaultStyleId === style.id;
     const inStudio = sourceId === style.id;
     return (
-      <li key={style.id} className={`flex gap-3 rounded-xl border bg-card/60 p-3 transition-all duration-150 ease-out motion-reduce:transition-none ${
+      <li key={style.id} className={`flex gap-3 rounded-lg border bg-card/60 p-3 transition-all duration-150 ease-out motion-reduce:transition-none ${
         isDefault ? 'border-primary' : inStudio ? 'border-foreground/30' : 'border-border'}`}>
         <StylePreview spec={style.spec} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -262,7 +266,6 @@ export default function EditingStylesPage() {
     <AppShell
       title="Editing styles"
       subtitle="How clips look and sound: captions, colour, sound effects and zooms."
-      breadcrumb="CREATE / EDITING STYLES"
       actions={
         <div className="flex items-center gap-2">
           <Button size="sm" variant="ghost" asChild>
@@ -284,18 +287,19 @@ export default function EditingStylesPage() {
         </div>
       )}
       {list && (
-        <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/60 px-4 py-3 text-sm">
-            <span>
-              New clips use{' '}
-              <strong>{list.defaultStyleId ? [...list.builtIn, ...list.custom].find((s) => s.id === list.defaultStyleId)?.name ?? 'a deleted style' : 'plain captions (no style)'}</strong>
-              {' '}unless a creator has their own style. Clips already made keep their look.
-              {!canEdit && <span className="block text-xs text-muted-foreground">Only workspace admins can change styles and the default. You can still preview them.</span>}
-            </span>
-            {canEdit && list.defaultStyleId && (
+        <PageStack>
+          <Panel
+            title="Default style"
+            action={canEdit && list.defaultStyleId && (
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => void makeDefault(null)}>Use plain captions instead</Button>
             )}
-          </div>
+            bodyClassName="px-5 py-3.5 text-sm"
+          >
+            New clips use{' '}
+            <strong>{list.defaultStyleId ? [...list.builtIn, ...list.custom].find((s) => s.id === list.defaultStyleId)?.name ?? 'a deleted style' : 'plain captions (no style)'}</strong>
+            {' '}unless a creator has their own style. Clips already made keep their look.
+            {!canEdit && <span className="block text-xs text-muted-foreground">Only workspace admins can change styles and the default. You can still preview them.</span>}
+          </Panel>
 
           {draft && (
             <div ref={studioRef} className="scroll-mt-4">
@@ -312,16 +316,14 @@ export default function EditingStylesPage() {
           )}
 
           {list.custom.length > 0 && (
-            <section className="space-y-2">
-              <h2 className="text-[11px] font-mono text-muted-foreground">Your styles ({list.custom.length})</h2>
+            <Section id="your-styles" title="Your styles" count={list.custom.length}>
               <ul className="grid gap-3 xl:grid-cols-2">{list.custom.map(card)}</ul>
-            </section>
+            </Section>
           )}
-          <section className="space-y-2">
-            <h2 className="text-[11px] font-mono text-muted-foreground">Built-in presets</h2>
+          <Section id="built-in-presets" title="Built-in presets" count={list.builtIn.length}>
             <ul className="grid gap-3 xl:grid-cols-2">{list.builtIn.map(card)}</ul>
-          </section>
-        </div>
+          </Section>
+        </PageStack>
       )}
       {list && canEdit && (
         <BrandStyleWizard

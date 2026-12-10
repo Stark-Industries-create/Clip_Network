@@ -12,6 +12,7 @@ import { humanize, friendlyError } from '@/lib/humanize';
 import { errorText, formatDate, type CampaignDetail, type CampaignReport } from '@/lib/campaigns';
 import { ComplianceBadge } from './ComplianceBits';
 import { workspaceHeader } from '@/lib/active-workspace';
+import { Panel, StatStrip } from '@/components/ui/section';
 
 function reportQuery(from: string, to: string, csv = false) {
   const params = new URLSearchParams();
@@ -85,7 +86,7 @@ export function ReportTab({ campaign }: { campaign: CampaignDetail }) {
     <div className="space-y-6">
       <form
         onSubmit={(e) => { e.preventDefault(); void load({ from, to }); }}
-        className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-4"
+        className="flex flex-wrap items-end gap-3"
       >
         <div className="space-y-1">
           <Label htmlFor="report-from">Clips made from</Label>
@@ -111,20 +112,18 @@ export function ReportTab({ campaign }: { campaign: CampaignDetail }) {
 
       {report && (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            {[
-              ['Clips checked', report.totals.clips],
-              ['Passed', report.totals.passed],
-              ['Needs review', report.totals.needsReview],
-              ['Failed', report.totals.failed],
-              ['Approved', report.totals.approved],
-              ['Posted', report.totals.published],
-            ].map(([label, value]) => (
-              <div key={label} className="rounded-lg border border-border bg-card p-3">
-                <div className="text-[11px] text-muted-foreground">{label}</div>
-                <div className="font-display text-xl font-semibold">{value}</div>
-              </div>
-            ))}
+          {/* Brand check results, then what happened to the clips. */}
+          <div className="space-y-3">
+            <StatStrip stats={[
+              { label: 'Clips checked', value: report.totals.clips },
+              { label: 'Passed', value: report.totals.passed },
+              { label: 'Needs review', value: report.totals.needsReview },
+              { label: 'Failed', value: report.totals.failed },
+            ]} />
+            <StatStrip stats={[
+              { label: 'Approved', value: report.totals.approved },
+              { label: 'Posted', value: report.totals.published },
+            ]} />
           </div>
 
           {report.totals.clips === 0 ? (
@@ -133,8 +132,7 @@ export function ReportTab({ campaign }: { campaign: CampaignDetail }) {
             </div>
           ) : (
             <>
-              <section className="overflow-x-auto rounded-lg border border-border bg-card">
-                <h2 className="border-b border-border px-4 py-3 font-display text-sm font-semibold">By rule</h2>
+              <Panel title="By rule" bodyClassName="overflow-x-auto p-0">
                 <table className="w-full text-xs">
                   <thead className="text-left text-muted-foreground">
                     <tr><th className="px-4 py-2 font-medium">Rule</th><th className="px-4 py-2 font-medium">Passed</th><th className="px-4 py-2 font-medium">Check by hand</th><th className="px-4 py-2 font-medium">Failed</th></tr>
@@ -150,10 +148,9 @@ export function ReportTab({ campaign }: { campaign: CampaignDetail }) {
                     ))}
                   </tbody>
                 </table>
-              </section>
+              </Panel>
 
-              <section className="overflow-x-auto rounded-lg border border-border bg-card">
-                <h2 className="border-b border-border px-4 py-3 font-display text-sm font-semibold">Clips ({report.clips.length})</h2>
+              <Panel title="Clips" count={report.clips.length} bodyClassName="overflow-x-auto p-0">
                 <table className="w-full text-xs">
                   <thead className="text-left text-muted-foreground">
                     <tr>
@@ -179,7 +176,7 @@ export function ReportTab({ campaign }: { campaign: CampaignDetail }) {
                     ))}
                   </tbody>
                 </table>
-              </section>
+              </Panel>
             </>
           )}
         </>

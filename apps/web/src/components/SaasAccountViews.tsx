@@ -3,13 +3,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
-  CreditCard,
-  LifeBuoy,
   Loader2,
   TriangleAlert,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageStack, Panel, Section } from '@/components/ui/section';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -196,18 +195,12 @@ export function BillingView({
   );
 
   return (
-    <div className="space-y-6">
-      <Card className="border-border/70 bg-card/85">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0">
-          <div>
-            <CardTitle className="font-display text-lg flex items-center gap-2">
-              <CreditCard className="h-4 w-4 text-primary" /> Current plan and usage
-            </CardTitle>
-            <CardDescription>
-              Status: <span className="font-semibold">{humanize(workspace.subscriptionStatus)}</span>
-            </CardDescription>
-          </div>
-          <div className="flex items-center gap-2">
+    <PageStack>
+      <Panel
+        title="Current plan and usage"
+        description={<>Status: <span className="font-semibold text-foreground">{humanize(workspace.subscriptionStatus)}</span></>}
+        action={(
+          <>
             <Badge>{humanize(workspace.planTier)} plan</Badge>
             {workspace.billingCustomerId && (
               <Button variant="outline" size="sm" onClick={openBillingPortal} disabled={busy}>
@@ -219,25 +212,25 @@ export function BillingView({
                 Cancel plan
               </Button>
             )}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {workspace.limitsRestricted && (
-            <p className="text-xs text-muted-foreground">
-              Your payment is overdue, so your workspace is on Free limits until it is paid.
-            </p>
-          )}
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">Clips this month</span>
-            <span className="tabular-nums font-medium">
-              {workspace.clipsUsedThisPeriod} / {workspace.monthlyClipLimit} clips ({pct}%)
-            </span>
-          </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-secondary">
-            <div className="h-full bg-primary transition-all" style={{ width: `${pct}%` }} />
-          </div>
-        </CardContent>
-      </Card>
+          </>
+        )}
+        bodyClassName="space-y-2"
+      >
+        {workspace.limitsRestricted && (
+          <p className="text-xs text-muted-foreground">
+            Your payment is overdue, so your workspace is on Free limits until it is paid.
+          </p>
+        )}
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-muted-foreground">Clips this month</span>
+          <span className="tabular-nums font-medium">
+            {workspace.clipsUsedThisPeriod} / {workspace.monthlyClipLimit} clips ({pct}%)
+          </span>
+        </div>
+        <div className="h-2.5 w-full overflow-hidden rounded-full bg-secondary">
+          <div className="h-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+        </div>
+      </Panel>
 
       {returned && (
         <div
@@ -252,7 +245,7 @@ export function BillingView({
           ) : (
             <TriangleAlert className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           )}
-          <span className="font-mono text-[11px] uppercase tracking-wide text-muted-foreground">
+          <span className="font-mono text-[11px] text-muted-foreground">
             {confirmed ? 'Payment confirmed' : returned === 'declined' ? 'Not paid' : 'Payment received'}
           </span>
           <span className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1">
@@ -284,6 +277,7 @@ export function BillingView({
         </div>
       )}
 
+      <Section id="plans" title="Plans" count={plans.length}>
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {plans.map((p) => {
           const isCurrent = workspace.planTier === p.id;
@@ -332,37 +326,33 @@ export function BillingView({
           );
         })}
       </div>
+      </Section>
 
-      <Card className="border-border/70 bg-card/80">
-        <CardHeader>
-          <CardTitle className="font-display text-base">Invoice history</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {invoices.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No invoices recorded yet.</p>
-          ) : (
-            <div className="space-y-2">
-              {invoices.map((inv) => (
-                <div
-                  key={inv.id}
-                  className="flex items-center justify-between rounded-lg border border-border/60 px-3 py-2 text-xs"
-                >
-                  <div>
-                    <span className="font-semibold">{humanize(inv.planTier)}</span>
-                    <span className="ml-2 text-muted-foreground">{new Date(inv.createdAt).toLocaleDateString()}</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono">${(inv.amountCents / 100).toFixed(2)} {inv.currency}</span>
-                    <StatusBadge status={inv.status} />
-                  </div>
+      <Panel title="Invoice history" count={invoices.length} bodyClassName={invoices.length === 0 ? 'p-5' : 'p-0'}>
+        {invoices.length === 0 ? (
+          <p className="text-xs text-muted-foreground">No invoices recorded yet.</p>
+        ) : (
+          <div className="divide-y divide-border">
+            {invoices.map((inv) => (
+              <div
+                key={inv.id}
+                className="flex items-center justify-between px-5 py-2.5 text-xs"
+              >
+                <div>
+                  <span className="font-semibold">{humanize(inv.planTier)}</span>
+                  <span className="ml-2 text-muted-foreground">{new Date(inv.createdAt).toLocaleDateString()}</span>
                 </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                <div className="flex items-center gap-3">
+                  <span className="font-mono">${(inv.amountCents / 100).toFixed(2)} {inv.currency}</span>
+                  <StatusBadge status={inv.status} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Panel>
       {confirmDialog}
-    </div>
+    </PageStack>
   );
 }
 
@@ -415,74 +405,74 @@ export function SupportAndDocsView({
   }
 
   return (
-    <div className="max-w-2xl">
-      <Card className="border-border/70 bg-card/80">
-        <CardHeader>
-          <CardTitle className="font-display text-base flex items-center gap-2">
-            <LifeBuoy className="h-4 w-4 text-primary" /> Contact Support
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <form onSubmit={submitTicket} className="space-y-3">
-            <Input
-              required
-              aria-label="Subject"
-              placeholder="Subject"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-            />
-            <textarea
-              required
-              minLength={10}
-              rows={3}
-              aria-label="Message"
-              placeholder="Describe your question or issue..."
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-            />
-            <div className="flex items-center justify-between">
-              <div className="flex gap-1.5">
-                {(['LOW', 'NORMAL', 'HIGH'] as const).map((p) => (
-                  <Button
-                    key={p}
-                    type="button"
-                    size="sm"
-                    variant={priority === p ? 'default' : 'outline'}
-                    onClick={() => setPriority(p)}
-                  >
-                    {PRIORITY_LABELS[p]}
-                  </Button>
-                ))}
-              </div>
-              <Button type="submit" size="sm" disabled={sending}>
-                {sending ? 'Sending…' : 'Send message'}
-              </Button>
+    <PageStack className="max-w-2xl">
+      <Panel title="Contact support">
+        <form onSubmit={submitTicket} className="space-y-3">
+          <Input
+            required
+            aria-label="Subject"
+            placeholder="Subject"
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+          />
+          <textarea
+            required
+            minLength={10}
+            rows={3}
+            aria-label="Message"
+            placeholder="Describe your question or issue..."
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+          />
+          <div className="flex items-center justify-between">
+            <div className="flex gap-1.5">
+              {(['LOW', 'NORMAL', 'HIGH'] as const).map((p) => (
+                <Button
+                  key={p}
+                  type="button"
+                  size="sm"
+                  variant={priority === p ? 'default' : 'outline'}
+                  onClick={() => setPriority(p)}
+                >
+                  {PRIORITY_LABELS[p]}
+                </Button>
+              ))}
             </div>
-          </form>
+            <Button type="submit" size="sm" disabled={sending}>
+              {sending ? 'Sending…' : 'Send message'}
+            </Button>
+          </div>
+        </form>
+      </Panel>
 
+      {/* Past messages; nothing to show until the first one is sent. */}
+      {(loadState !== 'ready' || tickets.length > 0) && (
+        <Panel title="Your messages" count={loadState === 'ready' ? tickets.length : undefined} bodyClassName="p-0">
           {loadState === 'error' && (
-            <div role="alert" className="flex items-center gap-3 text-sm">
+            <div role="alert" className="flex items-center gap-3 px-5 py-3 text-sm">
               <span>Could not load your past messages.</span>
               <Button size="sm" variant="outline" onClick={() => void loadTickets()}>Retry</Button>
             </div>
           )}
           {loadState === 'loading' && (
-            <p role="status" className="text-xs text-muted-foreground">Loading your messages…</p>
+            <p role="status" className="px-5 py-3 text-xs text-muted-foreground">Loading your messages…</p>
           )}
-          <div className="space-y-2 pt-2">
-            {tickets.map((t) => (
-              <div key={t.id} className="rounded-lg border border-border/60 p-3 text-xs space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold">{t.subject}</span>
-                  <StatusBadge status={t.status} />
+          {tickets.length > 0 && (
+            <div className="divide-y divide-border border-border [&:not(:first-child)]:border-t">
+              {tickets.map((t) => (
+                <div key={t.id} className="space-y-1 px-5 py-3 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="font-semibold">{t.subject}</h3>
+                    <StatusBadge status={t.status} />
+                  </div>
+                  <p className="text-muted-foreground">{t.message}</p>
                 </div>
-                <p className="text-muted-foreground">{t.message}</p>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+              ))}
+            </div>
+          )}
+        </Panel>
+      )}
+    </PageStack>
   );
 }

@@ -4,7 +4,9 @@ import React, { useState } from 'react';
 import { CheckCircle2, RotateCcw, SearchX, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
-import { AdminPage, DataBoundary, EmptyState, LoadingPanel, RefreshControl, queryString, useAdminData } from '@/components/admin/console/kit';
+import {
+  AdminPage, DataBoundary, EmptyState, Frame, LoadingPanel, RefreshControl, Section, queryString, useAdminData,
+} from '@/components/admin/console/kit';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
@@ -99,8 +101,11 @@ export default function AdminOperationsPage() {
       description="Every recording check, clip being made, new version and post across all workspaces. Try again on anything that failed; cancel anything that has not started."
       actions={<RefreshControl updatedAt={jobs.updatedAt} refreshing={jobs.refreshing} onRefresh={() => void jobs.reload()} />}
     >
-
-      <div className="space-y-4">
+      <Section
+        title={STATES.find((option) => option.id === state)?.label === 'All' ? 'All items' : STATES.find((option) => option.id === state)?.label ?? 'Items'}
+        count={data ? data.jobs.length : undefined}
+        description="Counts cover the latest 100 of each type."
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Show by status">
             {STATES.map((option) => (
@@ -122,11 +127,10 @@ export default function AdminOperationsPage() {
             </Select>
           </label>
         </div>
-        <p className="text-[11px] text-muted-foreground">Counts cover the latest 100 of each type.</p>
 
         <DataBoundary state={jobs} loading={<LoadingPanel label="Loading clip processing" rows={8} />}>
         {(data) => (
-          <div className="rounded-md border border-border bg-card overflow-hidden">
+          <Frame>
             {data.jobs.length === 0 ? (
               state === 'FAILED' && !kind ? (
                 <EmptyState
@@ -207,10 +211,10 @@ export default function AdminOperationsPage() {
                 </table>
               </div>
             )}
-          </div>
+          </Frame>
         )}
         </DataBoundary>
-      </div>
+      </Section>
     </AdminPage>
   );
 }

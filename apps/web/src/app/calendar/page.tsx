@@ -16,7 +16,8 @@ import { apiRequest } from '@/lib/saas-types';
 import { humanize, friendlyError } from '@/lib/humanize';
 import { aspectOf, isLandscapeFormat } from '@/lib/formats';
 import { Select } from '@/components/ui/select';
-import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
+import { Skeleton } from '@/components/ui/skeleton';
+import { PageStack, Section, SectionTitle } from '@/components/ui/section';
 
 interface CalendarItem {
   id: string;
@@ -208,7 +209,6 @@ function PublishingCalendar() {
     <AppShell
       title="Calendar"
       subtitle="When each post goes out, and what happened."
-      breadcrumb="DISTRIBUTION / CALENDAR"
       actions={
         <>
           <AutopilotButton />
@@ -218,189 +218,191 @@ function PublishingCalendar() {
         </>
       }
     >
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        {view !== 'list' && (
-          <>
-            <Button size="sm" variant="outline" aria-label="Previous" onClick={() => step(-1)}><ChevronLeft className="h-4 w-4" /></Button>
-            <Button size="sm" variant="outline" onClick={() => setAnchor(new Date())}>Today</Button>
-            <Button size="sm" variant="outline" aria-label="Next" onClick={() => step(1)}><ChevronRight className="h-4 w-4" /></Button>
-            <h2 className="ml-2 font-display text-base font-semibold">{title}</h2>
-          </>
-        )}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {view !== 'list' && (
-            <>
-              <Select aria-label="Account" className="h-9 rounded-md border border-border bg-background px-2 text-xs" value={accountId}
-                onChange={(e) => setAccountId(e.target.value)}>
-                <option value="">All accounts</option>
-                {accounts.map((a) => <option key={a.id} value={a.id}>{a.accountName} ({humanize(a.platform)})</option>)}
-              </Select>
-              <Select aria-label="Campaign" className="h-9 rounded-md border border-border bg-background px-2 text-xs" value={campaignId}
-                onChange={(e) => setCampaignId(e.target.value)}>
-                <option value="">All campaigns</option>
-                {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </Select>
-            </>
-          )}
-          <div className="flex rounded-md border border-border" role="group" aria-label="View">
-            {(['month', 'week', 'list'] as const).map((v) => (
-              <Button key={v} size="sm" variant={view === v ? 'default' : 'ghost'} className="rounded-none first:rounded-l-md last:rounded-r-md"
-                aria-pressed={view === v} onClick={() => setView(v)}>{VIEW_LABELS[v]}</Button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {view === 'list' ? <PostList /> : (
-      <>
-
-      {state === 'error' && (
-        <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
-          <span>Could not load the calendar.</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
-        </div>
-      )}
-      {state === 'loading' && (
-        <SkeletonRegion label="Loading posts" className="mb-4">
-          <Skeleton className="h-96 w-full rounded-xl" />
-        </SkeletonRegion>
-      )}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0 overflow-x-auto">
-          <div className="grid min-w-[44rem] grid-cols-7 overflow-hidden rounded-lg border border-border">
-            {WEEKDAYS.map((d) => (
-              <div key={d} className="border-b border-border bg-muted/40 px-2 py-1.5 text-[11px] font-medium text-muted-foreground">{d}</div>
-            ))}
-            {days.map((day) => {
-              const key = `${day.getFullYear()}-${day.getMonth()}-${day.getDate()}`;
-              const dayItems = byDay.get(key) ?? [];
-              const outside = view === 'month' && day.getMonth() !== anchor.getMonth();
-              const past = addDays(day, 1).getTime() <= Date.now();
-              return (
-                <div key={key}
-                  className={`border-b border-r border-border p-1.5 ${view === 'week' ? 'min-h-[22rem]' : 'min-h-[7.5rem]'} ${outside ? 'bg-muted/20' : ''} ${dragId && !past ? 'hover:bg-primary/5' : ''}`}
-                  onDragOver={(e) => { if (dragId && !past) e.preventDefault(); }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const item = items.find((i) => i.id === dragId);
-                    setDragId(null);
-                    if (item) void moveTo(item, day);
-                  }}>
-                  <div className={`mb-1 text-[11px] ${sameDay(day, today) ? 'font-semibold text-primary' : outside ? 'text-muted-foreground/60' : 'text-muted-foreground'}`}>
-                    {day.getDate()}
-                  </div>
-                  <ul className="space-y-1">
-                    {dayItems.map((item) => {
-                      const draggable = canSchedule && item.editable;
-                      const tone = postTone(item);
-                      return (
-                        <li key={item.id}>
-                          {/* Styled as a status badge in the post's colour (see the legend); clicking opens its details. */}
-                          <button type="button" draggable={draggable}
-                            onDragStart={() => setDragId(item.id)} onDragEnd={() => setDragId(null)}
-                            onClick={() => setSelectedId(item.id)}
-                            aria-pressed={selectedId === item.id}
-                            title={draggable ? `${postLabel(item)}. Drag to another day to move it.` : postLabel(item)}
-                            className={`w-full rounded border px-1.5 py-1 text-left text-[11px] leading-tight transition-colors hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${TONE_CLASSES[tone].badge} ${selectedId === item.id ? 'ring-2 ring-ring' : ''} ${draggable ? 'cursor-grab' : ''}`}>
-                            <span className="flex items-center gap-1">
-                              <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE_CLASSES[tone].dot}`} />
-                              <span className="font-mono">{new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                              <span className="truncate font-medium">{humanize(item.platform)}</span>
-                            </span>
-                            <span className="block truncate text-foreground/80">{item.clip.title}</span>
-                            <span className="sr-only">, {postLabel(item)}</span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              );
-            })}
-          </div>
-          {/* Legend and how-to sit under the grid so the calendar starts near the top. */}
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
-            <ul aria-label="What the colours mean" className="flex flex-wrap gap-x-4 gap-y-1.5">
-              {LEGEND.map((entry) => (
-                <li key={entry.label} className="flex items-center gap-1.5">
-                  <span aria-hidden="true" className={`h-2 w-2 rounded-full ${TONE_CLASSES[entry.tone].dot}`} />
-                  {entry.label}
-                </li>
+      <PageStack>
+        <Section
+          id="calendar"
+          title={view === 'list' ? 'All posts' : title}
+          action={
+            <div className="flex rounded-md border border-border" role="group" aria-label="View">
+              {(['month', 'week', 'list'] as const).map((v) => (
+                <Button key={v} size="sm" variant={view === v ? 'default' : 'ghost'} className="rounded-none first:rounded-l-md last:rounded-r-md"
+                  aria-pressed={view === v} onClick={() => setView(v)}>{VIEW_LABELS[v]}</Button>
               ))}
-            </ul>
-            <p>
-              Times are in your time zone ({timeZoneName()}).{' '}
-              {canSchedule ? 'Drag a post that has not gone out to another day to move it.' : 'Your role can view the calendar but not move posts.'}
-            </p>
-          </div>
-        </div>
-
-        <aside className="rounded-xl border border-border bg-card/60 p-4" aria-live="polite">
-          {!selected ? (
-            state === 'ready' && items.length === 0 ? (
-              <EmptyState
-                compact
-                className="border-0 px-0"
-                icon={CalendarDays}
-                title={`Nothing in this ${view}`}
-                description="Approve a clip to give it a posting time, or post one now."
-                action={{ label: 'Review clips', href: '/approvals' }}
-                secondary={{ label: 'Post a clip', href: '/clips' }}
-              />
-            ) : (
-              <div className="space-y-4">
-                {needsFix.length > 0 && (
-                  <section>
-                    <h3 className="mb-1.5 text-[11px] font-mono text-muted-foreground">Needs fixing ({needsFix.length})</h3>
-                    <ul className="-mx-2 space-y-0.5">{needsFix.slice(0, 5).map(postButton)}</ul>
-                    {needsFix.length > 5 && (
-                      <Button size="sm" variant="ghost" className="mt-1 h-7 px-2 text-xs" onClick={() => setView('list')}>See all in the list</Button>
-                    )}
-                  </section>
-                )}
-                {upNext.length > 0 && (
-                  <section>
-                    <h3 className="mb-1.5 text-[11px] font-mono text-muted-foreground">Up next</h3>
-                    <ul className="-mx-2 space-y-0.5">{upNext.map(postButton)}</ul>
-                  </section>
-                )}
-                <p className="text-xs text-muted-foreground">Select a post to see its details, change it or cancel it.</p>
+            </div>
+          }
+        >
+          {view !== 'list' && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" aria-label="Previous" onClick={() => step(-1)}><ChevronLeft className="h-4 w-4" /></Button>
+              <Button size="sm" variant="outline" onClick={() => setAnchor(new Date())}>Today</Button>
+              <Button size="sm" variant="outline" aria-label="Next" onClick={() => step(1)}><ChevronRight className="h-4 w-4" /></Button>
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Select aria-label="Account" className="h-9 rounded-md border border-border bg-background px-2 text-xs" value={accountId}
+                  onChange={(e) => setAccountId(e.target.value)}>
+                  <option value="">All accounts</option>
+                  {accounts.map((a) => <option key={a.id} value={a.id}>{a.accountName} ({humanize(a.platform)})</option>)}
+                </Select>
+                <Select aria-label="Campaign" className="h-9 rounded-md border border-border bg-background px-2 text-xs" value={campaignId}
+                  onChange={(e) => setCampaignId(e.target.value)}>
+                  <option value="">All campaigns</option>
+                  {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </Select>
               </div>
-            )
-          ) : (
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <Link href={`/clips/${selected.clip.id}`} className="line-clamp-2 text-sm font-medium hover:text-primary">{selected.clip.title}</Link>
-                  <p className="text-xs text-muted-foreground">{selected.clip.creatorName} · {selected.account.accountName} ({humanize(selected.platform)})</p>
-                </div>
-                <Button size="sm" variant="ghost" className="h-7 w-7 p-0" aria-label="Close" onClick={() => setSelectedId(null)}><X className="h-4 w-4" /></Button>
-              </div>
-              {selected.clip.thumbnailUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={selected.clip.thumbnailUrl} alt="" className={`${isLandscapeFormat(selected.clip.outputFormat) ? 'w-40' : 'w-24'} rounded object-cover`}
-                  style={{ aspectRatio: aspectOf(selected.clip.outputFormat) }} onError={(event) => { event.currentTarget.hidden = true; }} />
-              )}
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <StatusBadge tone={postTone(selected)} dot>{postLabel(selected)}</StatusBadge>
-                {selected.clip.approvalStatus !== 'APPROVED' && (
-                  <StatusBadge status={selected.clip.approvalStatus} size="sm">Clip: {humanize(selected.clip.approvalStatus).toLowerCase()}</StatusBadge>
-                )}
-              </div>
-              <p className="text-xs">
-                {selected.publishedAt ? `Posted ${new Date(selected.publishedAt).toLocaleString()}` : `Set for ${new Date(selected.at).toLocaleString()}`}
-              </p>
-              {selected.errorMessage && <p className={`text-xs ${TONE_CLASSES[postTone(selected)].text}`}>{friendlyError(selected.errorMessage, 'This post did not go out. Try again in a minute, or reconnect the account on Social accounts.')}</p>}
-              <Button asChild size="sm" variant="outline" className="w-full">
-                <Link href={`/clips/${selected.clip.id}`}>Open clip <ArrowUpRight className="ml-1 h-3.5 w-3.5" aria-hidden="true" /></Link>
-              </Button>
-              <PostEditor post={selected} canSchedule={canSchedule} onSaved={load} />
             </div>
           )}
-        </aside>
-      </div>
-      </>
-      )}
+
+          {view === 'list' ? <PostList /> : (
+          <>
+
+          {state === 'error' && (
+            <div role="alert" className="flex items-center gap-3 text-sm">
+              <span>Could not load the calendar.</span>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+            </div>
+          )}
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+            <div className="min-w-0 overflow-x-auto">
+              {state === 'loading' && <p role="status" className="sr-only">Loading posts…</p>}
+              <div className="grid min-w-[44rem] grid-cols-7 overflow-hidden rounded-lg border border-border">
+                {WEEKDAYS.map((d) => (
+                  <div key={d} className="border-b border-border bg-muted/40 px-2 py-1.5 text-[11px] font-medium text-muted-foreground">{d}</div>
+                ))}
+                {days.map((day) => {
+                  const key = `${day.getFullYear()}-${day.getMonth()}-${day.getDate()}`;
+                  const dayItems = byDay.get(key) ?? [];
+                  const outside = view === 'month' && day.getMonth() !== anchor.getMonth();
+                  const past = addDays(day, 1).getTime() <= Date.now();
+                  return (
+                    <div key={key}
+                      className={`border-b border-r border-border p-1.5 ${view === 'week' ? 'min-h-[22rem]' : 'min-h-[7.5rem]'} ${outside ? 'bg-muted/20' : ''} ${dragId && !past ? 'hover:bg-primary/5' : ''}`}
+                      onDragOver={(e) => { if (dragId && !past) e.preventDefault(); }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const item = items.find((i) => i.id === dragId);
+                        setDragId(null);
+                        if (item) void moveTo(item, day);
+                      }}>
+                      <div className={`mb-1 text-[11px] ${sameDay(day, today) ? 'font-semibold text-primary' : outside ? 'text-muted-foreground/60' : 'text-muted-foreground'}`}>
+                        {day.getDate()}
+                      </div>
+                      {state === 'loading' ? (
+                        <Skeleton className="h-5 w-full rounded" />
+                      ) : (
+                      <ul className="space-y-1">
+                        {dayItems.map((item) => {
+                          const draggable = canSchedule && item.editable;
+                          const tone = postTone(item);
+                          return (
+                            <li key={item.id}>
+                              {/* Styled as a status badge in the post's colour (see the legend); clicking opens its details. */}
+                              <button type="button" draggable={draggable}
+                                onDragStart={() => setDragId(item.id)} onDragEnd={() => setDragId(null)}
+                                onClick={() => setSelectedId(item.id)}
+                                aria-pressed={selectedId === item.id}
+                                title={draggable ? `${postLabel(item)}. Drag to another day to move it.` : postLabel(item)}
+                                className={`w-full rounded border px-1.5 py-1 text-left text-[11px] leading-tight transition-colors hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${TONE_CLASSES[tone].badge} ${selectedId === item.id ? 'ring-2 ring-ring' : ''} ${draggable ? 'cursor-grab' : ''}`}>
+                                <span className="flex items-center gap-1">
+                                  <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE_CLASSES[tone].dot}`} />
+                                  <span className="font-mono">{new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                                  <span className="truncate font-medium">{humanize(item.platform)}</span>
+                                </span>
+                                <span className="block truncate text-foreground/80">{item.clip.title}</span>
+                                <span className="sr-only">, {postLabel(item)}</span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {/* Legend and how-to sit under the grid so the calendar starts near the top. */}
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
+                <ul aria-label="What the colours mean" className="flex flex-wrap gap-x-4 gap-y-1.5">
+                  {LEGEND.map((entry) => (
+                    <li key={entry.label} className="flex items-center gap-1.5">
+                      <span aria-hidden="true" className={`h-2 w-2 rounded-full ${TONE_CLASSES[entry.tone].dot}`} />
+                      {entry.label}
+                    </li>
+                  ))}
+                </ul>
+                <p>
+                  Times are in your time zone ({timeZoneName()}).{' '}
+                  {canSchedule ? 'Drag a post that has not gone out to another day to move it.' : 'Your role can view the calendar but not move posts.'}
+                </p>
+              </div>
+            </div>
+
+            <aside className="rounded-xl border border-border bg-card/60 p-4" aria-live="polite">
+              {!selected ? (
+                state === 'ready' && items.length === 0 ? (
+                  <EmptyState
+                    compact
+                    className="border-0 px-0"
+                    icon={CalendarDays}
+                    title={`Nothing in this ${view}`}
+                    description="Approve a clip to give it a posting time, or post one now."
+                    action={{ label: 'Review clips', href: '/approvals' }}
+                    secondary={{ label: 'Post a clip', href: '/clips' }}
+                  />
+                ) : (
+                  <div className="space-y-4">
+                    {needsFix.length > 0 && (
+                      <section aria-labelledby="calendar-needs-fixing">
+                        <SectionTitle id="calendar-needs-fixing" as="h3" title="Needs fixing" count={needsFix.length} className="mb-1.5 text-sm" />
+                        <ul className="-mx-2 space-y-0.5">{needsFix.slice(0, 5).map(postButton)}</ul>
+                        {needsFix.length > 5 && (
+                          <Button size="sm" variant="ghost" className="mt-1 h-7 px-2 text-xs" onClick={() => setView('list')}>See all in the list</Button>
+                        )}
+                      </section>
+                    )}
+                    {upNext.length > 0 && (
+                      <section aria-labelledby="calendar-up-next">
+                        <SectionTitle id="calendar-up-next" as="h3" title="Up next" className="mb-1.5 text-sm" />
+                        <ul className="-mx-2 space-y-0.5">{upNext.map(postButton)}</ul>
+                      </section>
+                    )}
+                    <p className="text-xs text-muted-foreground">Select a post to see its details, change it or cancel it.</p>
+                  </div>
+                )
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <Link href={`/clips/${selected.clip.id}`} className="line-clamp-2 text-sm font-medium hover:text-primary">{selected.clip.title}</Link>
+                      <p className="text-xs text-muted-foreground">{selected.clip.creatorName} · {selected.account.accountName} ({humanize(selected.platform)})</p>
+                    </div>
+                    <Button size="sm" variant="ghost" className="h-7 w-7 p-0" aria-label="Close" onClick={() => setSelectedId(null)}><X className="h-4 w-4" /></Button>
+                  </div>
+                  {selected.clip.thumbnailUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={selected.clip.thumbnailUrl} alt="" className={`${isLandscapeFormat(selected.clip.outputFormat) ? 'w-40' : 'w-24'} rounded object-cover`}
+                      style={{ aspectRatio: aspectOf(selected.clip.outputFormat) }} onError={(event) => { event.currentTarget.hidden = true; }} />
+                  )}
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <StatusBadge tone={postTone(selected)} dot>{postLabel(selected)}</StatusBadge>
+                    {selected.clip.approvalStatus !== 'APPROVED' && (
+                      <StatusBadge status={selected.clip.approvalStatus} size="sm">Clip: {humanize(selected.clip.approvalStatus).toLowerCase()}</StatusBadge>
+                    )}
+                  </div>
+                  <p className="text-xs">
+                    {selected.publishedAt ? `Posted ${new Date(selected.publishedAt).toLocaleString()}` : `Set for ${new Date(selected.at).toLocaleString()}`}
+                  </p>
+                  {selected.errorMessage && <p className={`text-xs ${TONE_CLASSES[postTone(selected)].text}`}>{friendlyError(selected.errorMessage, 'This post did not go out. Try again in a minute, or reconnect the account on Social accounts.')}</p>}
+                  <Button asChild size="sm" variant="outline" className="w-full">
+                    <Link href={`/clips/${selected.clip.id}`}>Open clip <ArrowUpRight className="ml-1 h-3.5 w-3.5" aria-hidden="true" /></Link>
+                  </Button>
+                  <PostEditor post={selected} canSchedule={canSchedule} onSaved={load} />
+                </div>
+              )}
+            </aside>
+          </div>
+          </>
+          )}
+        </Section>
+      </PageStack>
     </AppShell>
   );
 }

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
 import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import { PageStack, Panel } from '@/components/ui/section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -85,7 +86,7 @@ export default function ClipChoiceSettingsPage() {
   }
 
   return (
-    <AppShell title="Clip choice" subtitle="How long automatic clips are, and which moments win." breadcrumb="SETTINGS / CLIP CHOICE">
+    <AppShell title="Clip choice" subtitle="How long automatic clips are, and which moments win.">
       <SettingsTabs />
       {state === 'loading' && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
       {state === 'error' && (
@@ -95,14 +96,14 @@ export default function ClipChoiceSettingsPage() {
         </div>
       )}
       {profile && (
-        <div className="max-w-3xl space-y-6">
+        <PageStack className="max-w-3xl">
           {!canEdit && <p className="text-xs text-muted-foreground">Only workspace admins can change these settings.</p>}
 
-          <section className="space-y-4 rounded-xl border border-border bg-card/60 p-5">
-            <div>
-              <h2 className="font-display text-sm font-semibold">Clip length</h2>
-              <p className="text-xs text-muted-foreground">Clips always start and end on whole sentences, so lengths vary a little around your choice.</p>
-            </div>
+          <Panel
+            title="Clip length"
+            description="Clips always start and end on whole sentences, so lengths vary a little around your choice."
+            bodyClassName="space-y-4"
+          >
             <fieldset className="grid gap-2 sm:grid-cols-2" disabled={!canEdit || busy}>
               <legend className="sr-only">Clip length</legend>
               {DURATION_PRESETS.map((value) => (
@@ -130,21 +131,23 @@ export default function ClipChoiceSettingsPage() {
               Saved setting: clips of {profile.lengths.minSec}–{Math.max(profile.lengths.maxSec, profile.lengths.questionMaxSec)} seconds, aiming for about {profile.lengths.targetSec}.
               {' '}Moments longer than a minute are chosen by our own rules rather than by AI.
             </p>
-          </section>
+          </Panel>
 
-          <section className="space-y-4 rounded-xl border border-border bg-card/60 p-5">
-            <div>
-              <h2 className="font-display text-sm font-semibold">What matters most</h2>
-              <p className="text-xs text-muted-foreground">
+          <Panel
+            title="What matters most"
+            description={(
+              <>
                 When there are more good moments than clips to make, these weights decide which win.
                 {profile.weightsCustomized ? ' You are using your own weights.' : ' You are using the default weights.'}
+              </>
+            )}
+            bodyClassName="space-y-4"
+          >
+            {!profile.llmRanking && (
+              <p className="text-xs text-warning">
+                AI ranking is not available yet, so only length, topic and campaign fit can be scored. The other qualities count once it is.
               </p>
-              {!profile.llmRanking && (
-                <p className="mt-1 text-xs text-warning">
-                  AI ranking is not available yet, so only length, topic and campaign fit can be scored. The other qualities count once it is.
-                </p>
-              )}
-            </div>
+            )}
             <div className="space-y-3">
               {SCORE_DIMENSIONS.map((dimension) => (
                 <div key={dimension} className="grid items-center gap-2 sm:grid-cols-[12rem_1fr_6rem]">
@@ -162,7 +165,7 @@ export default function ClipChoiceSettingsPage() {
                 </div>
               ))}
             </div>
-          </section>
+          </Panel>
 
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           {canEdit && (
@@ -173,7 +176,7 @@ export default function ClipChoiceSettingsPage() {
               <Button disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save changes'}</Button>
             </div>
           )}
-        </div>
+        </PageStack>
       )}
     </AppShell>
   );

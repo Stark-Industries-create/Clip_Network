@@ -12,6 +12,8 @@ import { friendlyError } from '@/lib/humanize';
 import { isPlannedWait } from '@/components/PipelineStatus';
 import { usePolling } from '@/lib/use-polling';
 import { cn } from '@/lib/utils';
+import { PageStack, Section } from '@/components/ui/section';
+import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { apiRequest, describeChannelScan, type ChannelScanResult, type Creator } from '@/lib/saas-types';
 
 type VideoKind = 'VIDEO' | 'STREAM' | 'SHORT' | 'LIVE';
@@ -127,7 +129,6 @@ export default function CreatorVideosPage() {
     <AppShell
       title={creator?.displayName ?? 'Channel'}
       subtitle="Pick a video to see its best moments. Only the moments you choose become clips."
-      breadcrumb="OPERATIONS / NEW CLIP / CHANNEL"
       actions={
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" asChild><Link href="/clips/new"><ArrowLeft className="mr-1.5 h-3.5 w-3.5" /> All channels</Link></Button>
@@ -137,8 +138,9 @@ export default function CreatorVideosPage() {
         </div>
       }
     >
+      <PageStack>
       {creator && (
-        <div className="mb-5 flex items-center gap-4">
+        <div className="flex items-center gap-4">
           <ProfilePhoto src={creator.avatarUrl} name={creator.displayName} size={48} />
           <div className="min-w-0">
             <div className="font-display text-base font-semibold">{creator.displayName}</div>
@@ -149,7 +151,13 @@ export default function CreatorVideosPage() {
         </div>
       )}
 
-      <div role="tablist" aria-label="Kinds of video" className="mb-5 flex gap-1 overflow-x-auto border-b border-border">
+      <Section
+        title="Videos"
+        count={videos ? videos.length : undefined}
+        description="Long videos, finished streams and Shorts, split the way the channel splits them."
+      >
+      {/* The tabs filter the grid below them, so they sit in its section, directly above it. */}
+      <div role="tablist" aria-label="Kinds of video" className="flex gap-1 overflow-x-auto">
         {visibleTabs.map((t) => {
           const selected = t.kind === shownTab;
           return (
@@ -165,13 +173,22 @@ export default function CreatorVideosPage() {
       </div>
 
       {loadFailed && (
-        <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
+        <div role="alert" className="flex items-center gap-3 text-sm">
           <span>Could not load this channel&apos;s videos.</span>
           <Button size="sm" variant="outline" onClick={() => void loadVideos()}>Retry</Button>
         </div>
       )}
       {videos === null ? loadFailed ? null : (
-        <p role="status" className="text-xs text-muted-foreground">Loading videos…</p>
+        <SkeletonRegion label="Loading videos…">
+          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <li key={i} className="overflow-hidden rounded-md border border-border bg-card">
+                <Skeleton className="aspect-video w-full rounded-none" />
+                <div className="space-y-2 p-3"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-3 w-1/4" /></div>
+              </li>
+            ))}
+          </ul>
+        </SkeletonRegion>
       ) : videos.length === 0 ? (
         <div role="status" className="space-y-2 rounded-lg border border-dashed border-border p-12 text-center">
           <p className="text-sm font-medium">Reading the channel…</p>
@@ -201,7 +218,7 @@ export default function CreatorVideosPage() {
                     )}
                   </div>
                   <div className="space-y-1 p-3">
-                    <div className="line-clamp-2 text-sm font-medium group-hover:text-primary">{v.title}</div>
+                    <h3 className="line-clamp-2 text-sm font-medium group-hover:text-primary">{v.title}</h3>
                     <div className="text-[11px] text-muted-foreground">{new Date(v.publishedAt).toLocaleDateString()}</div>
                     {v.automationError && v.detectionStatus !== 'SKIPPED' && (
                       <div className="truncate text-[11px] text-destructive">{friendlyError(v.automationError, 'Could not read this video. Try again.')}</div>
@@ -213,6 +230,8 @@ export default function CreatorVideosPage() {
           })}
         </ul>
       )}
+      </Section>
+      </PageStack>
     </AppShell>
   );
 }

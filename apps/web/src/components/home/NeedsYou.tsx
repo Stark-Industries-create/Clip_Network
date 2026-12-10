@@ -7,6 +7,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { AWAITING } from '@/components/clips/post-label';
 import { apiRequest, type SocialAccount } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
+import { Panel } from '@/components/ui/section';
 
 type Row = { key: string; icon: LucideIcon; tone: 'action' | 'problem' | 'info'; text: string; cta: string; href: string };
 
@@ -48,20 +49,15 @@ export function NeedsYou({ clips, posts, failingChannels }: {
     ...(upcoming ? [{ key: 'upcoming', icon: CalendarClock, tone: 'info' as const, text: `${plural(upcoming, 'post goes', 'posts go')} out in the next 24 hours`, cta: 'Open calendar', href: '/calendar' }] : []),
   ];
 
-  if (rows.length === 0) {
-    return (
-      <div className="flex items-center gap-2.5 rounded-xl border border-border bg-card/60 px-4 py-3 text-sm">
-        <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" aria-hidden />
-        <span className="text-muted-foreground">Nothing needs you right now. New clips show up here as they are made.</span>
-      </div>
-    );
-  }
-
+  // One panel either way, so the page keeps its shape when the last item is dealt with.
   return (
-    <section aria-labelledby="needs-you-title" className="rounded-xl border border-border bg-card/60">
-      <h2 id="needs-you-title" className="border-b border-border px-4 py-2.5 text-[11px] font-mono text-muted-foreground">
-        Needs you
-      </h2>
+    <Panel title="Needs you" count={rows.length || undefined} bodyClassName="p-0">
+      {rows.length === 0 ? (
+        <p className="flex items-center gap-2.5 px-4 py-3 text-sm text-muted-foreground">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+          Nothing needs you right now. New clips show up here as they are made.
+        </p>
+      ) : (
       <ul className="divide-y divide-border">
         {rows.map((row) => (
           <li key={row.key}>
@@ -77,6 +73,7 @@ export function NeedsYou({ clips, posts, failingChannels }: {
           </li>
         ))}
       </ul>
-    </section>
+      )}
+    </Panel>
   );
 }

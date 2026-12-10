@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { AlertTriangle, ChevronLeft, ChevronRight, Lock, RefreshCw, Search, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -12,8 +11,14 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
 import { PosterTitle, Timecode } from '@/components/brand/Poster';
+import { PageStack, Panel as SectionPanel, Section, SectionTitle, StatStrip, type Stat } from '@/components/ui/section';
 import { adminPlace } from './nav';
 import { timeAgo } from './format';
+
+// The page structure every signed-in page uses (docs/FRONTEND_REFERENCE.md section 13), re-exported so admin pages
+// import their building blocks from one place.
+export { PageStack, Section, StatStrip };
+export type { Stat };
 
 /*
  * Building blocks every admin console page uses, so loading, empty, error and permission states look and read
@@ -121,30 +126,40 @@ export function AdminPage({
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
-      <div className="space-y-6">{children}</div>
+      {/* A page is a stack of Sections: what needs staff first, then the main list, then the rest. */}
+      <PageStack>{children}</PageStack>
     </div>
   );
 }
 
-/** A ruled section: a mono label row, then content flush to the border (tables, charts, lists). */
+/**
+ * A bordered unit with its own header row (the shared `Panel`), with content flush to the border: tables, charts,
+ * lists. Inside a `Section` pass `as="h3"`. `meta` is the one-line description under the title; counts go in `count`.
+ */
 export function Panel({
-  title, meta, actions, children, className, bodyClassName,
+  title, count, meta, actions, children, className, bodyClassName, as = 'h2',
 }: {
-  title: string; meta?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string; bodyClassName?: string;
+  title: React.ReactNode; count?: React.ReactNode; meta?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode;
+  className?: string; bodyClassName?: string; as?: 'h2' | 'h3';
 }) {
-  const id = React.useId();
   return (
-    <section aria-labelledby={id} className={cn('min-w-0 rounded-md border border-border bg-card', className)}>
-      <header className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border px-4 py-2">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h2 id={id} className="keep-poster font-poster text-[17px] leading-none">{title}</h2>
-          {meta && <span className="truncate font-mono text-[11px] text-muted-foreground">{meta}</span>}
-        </div>
-        {actions && <div className="flex items-center gap-2">{actions}</div>}
-      </header>
-      <div className={cn('min-w-0', bodyClassName)}>{children}</div>
-    </section>
+    <SectionPanel
+      title={title}
+      count={count}
+      description={meta}
+      action={actions}
+      as={as}
+      className={cn('min-w-0', className)}
+      bodyClassName={cn('min-w-0 p-0', bodyClassName)}
+    >
+      {children}
+    </SectionPanel>
   );
+}
+
+/** A bordered box with no header, for a table or list whose title is the Section above it. */
+export function Frame({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <div className={cn('min-w-0 overflow-hidden rounded-lg border border-border bg-card/60', className)}>{children}</div>;
 }
 
 // -----------------------------------------------------------------------------------------------------------------
@@ -162,43 +177,25 @@ export type SpecItem = {
 };
 
 /**
- * Facts in a ruled spec sheet: label, mono value, one note. Values stay text sized, not poster sized,
- * so a row of them reads as a sheet rather than a wall of big numbers.
+ * Admin figures as the shared `StatStrip` cells: the tone colours the value, and the change mark leads the note.
+ * Pass at most four figures per strip; a longer set reads better as two labelled strips.
  */
-export function SpecSheet({ items, columns = 4, className }: { items: SpecItem[]; columns?: 2 | 3 | 4 | 6; className?: string }) {
-  const cols = { 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-3', 4: 'sm:grid-cols-2 lg:grid-cols-4', 6: 'sm:grid-cols-3 xl:grid-cols-6' }[columns];
-  return (
-    <dl className={cn('grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border', cols, className)}>
-      {items.map((item) => {
-        const body = (
-          <>
-            <dt className="font-mono text-[11px] text-muted-foreground">{item.label}</dt>
-            <dd className={cn(
-              'mt-1.5 font-mono text-lg font-medium tabular-nums leading-tight sm:text-xl',
-              item.tone === 'danger' && 'text-destructive', item.tone === 'warning' && 'text-warning', item.tone === 'success' && 'text-success',
-            )}>
-              {item.value}
-            </dd>
-            {(item.note !== undefined || item.change !== undefined) && (
-              <dd className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
-                {item.change !== undefined && <ChangeMark value={item.change} />}
-                {item.note}
-              </dd>
-            )}
-          </>
-        );
-        return (
-          <div key={item.label} className="min-w-0 bg-card">
-            {item.href ? (
-              <Link href={item.href} className="block h-full p-3.5 outline-none transition-colors hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">{body}</Link>
-            ) : (
-              <div className="h-full p-3.5">{body}</div>
-            )}
-          </div>
-        );
-      })}
-    </dl>
-  );
+export function toStats(items: SpecItem[]): Stat[] {
+  return items.map((item) => ({
+    label: item.label,
+    href: item.href,
+    value: item.tone && item.tone !== 'default' ? (
+      <span className={cn(item.tone === 'danger' && 'text-destructive', item.tone === 'warning' && 'text-warning', item.tone === 'success' && 'text-success')}>
+        {item.value}
+      </span>
+    ) : item.value,
+    sub: item.note !== undefined || (item.change !== undefined && item.change !== null) ? (
+      <>
+        {item.change !== undefined && item.change !== null && <><ChangeMark value={item.change} />{' '}</>}
+        {item.note}
+      </>
+    ) : undefined,
+  }));
 }
 
 export function ChangeMark({ value }: { value: number | null | undefined }) {
@@ -219,7 +216,7 @@ export function ChangeMark({ value }: { value: number | null | undefined }) {
 
 export function LoadingPanel({ label = 'Loading', rows = 5, className }: { label?: string; rows?: number; className?: string }) {
   return (
-    <div role="status" aria-live="polite" aria-busy="true" className={cn('rounded-md border border-border bg-card p-4', className)}>
+    <div role="status" aria-live="polite" aria-busy="true" className={cn('rounded-lg border border-border bg-card/60 p-4', className)}>
       <span className="sr-only">{label}…</span>
       <Skeleton className="h-3 w-40" />
       <div className="mt-4 space-y-3">
@@ -229,12 +226,14 @@ export function LoadingPanel({ label = 'Loading', rows = 5, className }: { label
   );
 }
 
+/** The `StatStrip` while its figures load: same sheet, same columns. */
 export function LoadingSheet({ count = 4 }: { count?: number }) {
+  const columns = count >= 4 ? 'lg:grid-cols-4' : count === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2';
   return (
-    <div role="status" aria-busy="true" className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border lg:grid-cols-4">
+    <div role="status" aria-busy="true" className={cn('grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border', columns)}>
       <span className="sr-only">Loading figures…</span>
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="bg-card p-3.5">
+        <div key={i} className="bg-card px-4 py-3.5">
           <Skeleton className="h-3 w-20" />
           <Skeleton className="mt-2.5 h-6 w-16" />
           <Skeleton className="mt-2 h-3 w-24" />
@@ -483,10 +482,15 @@ export function FactList({ items }: { items: Array<{ label: string; value: React
   );
 }
 
-export function DrawerSection({ title, children, icon: Icon }: { title: string; children: React.ReactNode; icon?: LucideIcon }) {
+export function DrawerSection({ title, count, children, icon: Icon }: { title: string; count?: React.ReactNode; children: React.ReactNode; icon?: LucideIcon }) {
   return (
     <section className="space-y-2">
-      <h3 className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">{Icon && <Icon aria-hidden className="h-3.5 w-3.5" />}{title}</h3>
+      <SectionTitle
+        as="h3"
+        className="text-sm"
+        count={count}
+        title={<span className="inline-flex items-center gap-1.5">{Icon && <Icon aria-hidden className="h-3.5 w-3.5 text-muted-foreground" />}{title}</span>}
+      />
       {children}
     </section>
   );

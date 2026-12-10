@@ -17,6 +17,8 @@ import { safeReturnPath } from '@/lib/upgrade';
 import { apiRequest, type Creator, type RouteRule, type SocialAccount } from '@/lib/saas-types';
 import { Select } from '@/components/ui/select';
 import { useConfirm } from '@/components/ui/dialog';
+import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
+import { PageStack, Section } from '@/components/ui/section';
 
 const providers = [
   { id: 'youtube', platform: 'YOUTUBE_SHORTS', label: 'YouTube', note: 'Posts Shorts. Choose public, unlisted or private per channel.', tint: 'bg-red-500/15 text-red-500' },
@@ -43,11 +45,10 @@ export default function SocialAccountsPage() {
   const [routes, setRoutes] = useState<RouteRule[]>([]);
   const [creators, setCreators] = useState<Creator[] | null>(null);
   const [openSettings, setOpenSettings] = useState<string | null>(null);
-  const addSectionRef = React.useRef<HTMLElement>(null);
 
   /** The header button: bring the platform choices into view and put focus on the first one that can connect. */
   const showConnectChoices = useCallback(() => {
-    const section = addSectionRef.current;
+    const section = document.getElementById('add-account');
     if (!section) return;
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     section.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
@@ -206,16 +207,15 @@ export default function SocialAccountsPage() {
     <AppShell
       title="Social accounts"
       subtitle="Where your clips get posted. You sign in on each platform; we never see your password."
-      breadcrumb="DISTRIBUTION / SOCIAL ACCOUNTS"
       actions={(
         <Button onClick={showConnectChoices} disabled={directBusy}>
           <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Connect an account
         </Button>
       )}
     >
-      <div className="space-y-6">
+      <PageStack>
         {selection && (
-          <section role="dialog" aria-label="Choose an account" className="rounded-xl border border-primary/50 bg-card p-5 space-y-3">
+          <section role="dialog" aria-label="Choose an account" className="rounded-xl border border-border bg-card p-5 space-y-3">
             <h2 className="font-display text-sm font-semibold">Which account should clips go to?</h2>
             <p className="text-xs text-muted-foreground">You manage more than one. Pick one now; connect again to add another.</p>
             <div className="grid gap-2 sm:grid-cols-2">
@@ -234,10 +234,7 @@ export default function SocialAccountsPage() {
           </section>
         )}
 
-        <section className="space-y-3" aria-labelledby="your-accounts">
-          <h2 id="your-accounts" className="text-[11px] font-mono text-muted-foreground">
-            Your accounts{accounts?.length ? ` · ${accounts.length}` : ''}
-          </h2>
+        <Section id="your-accounts" title="Your accounts" count={accounts?.length ? accounts.length : undefined}>
           {workspaceAutoPublish === false && accounts?.some((a) => a.autoPublishApproved) && (
             <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -252,7 +249,15 @@ export default function SocialAccountsPage() {
             </div>
           )}
           {accounts === null ? (
-            <p role="status" className="text-xs text-muted-foreground">Loading accounts…</p>
+            <SkeletonRegion label="Loading accounts" className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
+              {Array.from({ length: 2 }, (_, i) => (
+                <div key={i} className="flex items-center gap-4 px-4 py-3">
+                  <Skeleton className="h-9 w-9 shrink-0 rounded-full" />
+                  <div className="flex-1 space-y-2"><Skeleton className="h-4 w-40" /><Skeleton className="h-3 w-56" /></div>
+                  <Skeleton className="hidden h-8 w-24 sm:block" />
+                </div>
+              ))}
+            </SkeletonRegion>
           ) : accounts.length === 0 ? loadFailed ? null : (
             <EmptyState
               compact
@@ -379,12 +384,9 @@ export default function SocialAccountsPage() {
               })}
             </ul>
           )}
-        </section>
+        </Section>
 
-        <section ref={addSectionRef} id="add-account" className="scroll-mt-24 space-y-3" aria-labelledby="add-account-title">
-          <h2 id="add-account-title" className="text-[11px] font-mono text-muted-foreground">
-            {accounts?.length ? 'Add another account' : 'Connect an account'}
-          </h2>
+        <Section id="add-account" className="scroll-mt-24" title={accounts?.length ? 'Add another account' : 'Connect an account'}>
           <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
             {providers.map(({ id, platform, label, note, tint }) => {
               const available = ready === null ? null : Boolean(ready[id]);
@@ -423,8 +425,8 @@ export default function SocialAccountsPage() {
           <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <ExternalLink className="h-3 w-3" aria-hidden="true" /> You can revoke access at any time, here or in the platform&apos;s own security settings.
           </p>
-        </section>
-      </div>
+        </Section>
+      </PageStack>
       {confirmDialog}
     </AppShell>
   );

@@ -6,8 +6,8 @@ import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { accountLabel, planLabel, priorityLabel, roleLabel, subscriptionLabel, ticketStatusLabel } from '@/components/admin/admin-labels';
 import {
-  AdminPage, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, FactList, LoadingPanel, Panel, Pagination,
-  RefreshControl, RowButton, SearchBox, Segmented, SelectFilter, Td, Th, Toolbar, queryString, useAdminData, useDebounced,
+  AdminPage, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, FactList, Frame, LoadingPanel, Pagination,
+  RefreshControl, RowButton, SearchBox, Section, Segmented, SelectFilter, Td, Th, Toolbar, queryString, useAdminData, useDebounced,
 } from '@/components/admin/console/kit';
 import { countryName, formatDate, formatDateTime, formatNumber, timeAgo } from '@/components/admin/console/format';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -112,6 +112,10 @@ export default function AdminUsersPage() {
       description="Everyone with an account. Check whether they confirmed their email, see where they sign in from, and suspend or reactivate sign-in."
       actions={<RefreshControl updatedAt={list.updatedAt} refreshing={list.refreshing} onRefresh={list.reload} />}
     >
+      <Section
+        title="Accounts"
+        count={list.data ? `${formatNumber(list.data.total)} ${list.data.total === 1 ? 'person' : 'people'}` : undefined}
+      >
       <Toolbar>
         <SearchBox value={q} onChange={setQ} placeholder="Search by name or email…" label="Search people" />
         <Segmented label="Sign-in" value={status} options={STATUS_OPTIONS} onChange={setStatus} />
@@ -121,7 +125,7 @@ export default function AdminUsersPage() {
 
       <DataBoundary state={list} loading={<LoadingPanel label="Loading people" rows={8} />}>
         {(data) => (
-          <Panel title="Accounts" meta={`${formatNumber(data.total)} ${data.total === 1 ? 'person' : 'people'}`}>
+          <Frame>
             {data.items.length === 0 ? (
               filtered ? (
                 <EmptyState
@@ -184,9 +188,10 @@ export default function AdminUsersPage() {
                 <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} />
               </>
             )}
-          </Panel>
+          </Frame>
         )}
       </DataBoundary>
+      </Section>
 
       <PersonDrawer id={openId} onClose={() => setOpenId(null)} onChanged={list.reload} />
     </AdminPage>
@@ -304,7 +309,7 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
               ]}
             />
 
-            <DrawerSection title={`Workspaces (${p.workspaces.length})`} icon={Building2}>
+            <DrawerSection title="Workspaces" count={p.workspaces.length} icon={Building2}>
               {p.workspaces.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Not a member of any workspace.</p>
               ) : (
@@ -327,7 +332,7 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
               )}
             </DrawerSection>
 
-            <DrawerSection title={`Signed in on (${p.sessions.length})`} icon={MonitorSmartphone}>
+            <DrawerSection title="Signed in on" count={p.sessions.length} icon={MonitorSmartphone}>
               {p.sessions.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Not signed in anywhere right now.</p>
               ) : (
@@ -347,7 +352,7 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
               )}
             </DrawerSection>
 
-            <DrawerSection title={`Support requests (${p.tickets.length})`} icon={LifeBuoy}>
+            <DrawerSection title="Support requests" count={p.tickets.length} icon={LifeBuoy}>
               {p.tickets.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No support requests.</p>
               ) : (

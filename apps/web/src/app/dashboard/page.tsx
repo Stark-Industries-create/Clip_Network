@@ -5,7 +5,7 @@ import { HeroPasteBar } from '@/components/HeroPasteBar';
 import { DemoProjects } from '@/components/DemoProjects';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Plus, Radio } from 'lucide-react';
+import { Plus, Radio } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
@@ -19,6 +19,7 @@ import { TopClipCard } from '@/components/TopClipCard';
 import { Skeleton, SkeletonRegion, SkeletonTiles } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { NeedsYou } from '@/components/home/NeedsYou';
+import { PageStack, Section, StatStrip } from '@/components/ui/section';
 
 interface DetectedVideo {
   id: string;
@@ -195,16 +196,12 @@ export default function DashboardPage() {
       title="Home"
       subtitle={`Recordings, clips and posts for ${workspace?.name ?? 'your workspace'}`}
     >
-      <div className="space-y-10 sm:space-y-12">
+      <PageStack>
         {/* The stage: one link in, clips out. Everything else waits further down. */}
         <HeroPasteBar onAdded={() => void load()} onTrySample={showDemos && demoCount > 0 ? showSamples : undefined} />
         {showDemos && <DemoProjects onLoaded={setDemoCount} />}
 
         {/* The calmer half: what waits on you, then progress, numbers and recent recordings. Charts live on Analytics. */}
-        <section aria-labelledby="workspace-overview-title" className="space-y-6 border-t border-border pt-8 sm:pt-10">
-        <h2 id="workspace-overview-title" className="text-[11px] font-mono text-muted-foreground">
-          Your workspace
-        </h2>
         {loaded && <NeedsYou clips={clips} posts={posts} failingChannels={failingChannels} />}
         {/* Wait for the clip counts, so a step never shows as not done just because the list is still loading. */}
         {loaded && (
@@ -212,7 +209,6 @@ export default function DashboardPage() {
             clipsReady={clips.filter((c) => c.executionStatus === 'COMPLETED').length}
             approved={clips.filter((c) => c.approvalStatus === 'APPROVED').length} />
         )}
-        {!firstRun && <TopClipCard />}
         <PipelineList />
         {loadFailed && (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3 text-sm">
@@ -220,57 +216,29 @@ export default function DashboardPage() {
             <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
           </div>
         )}
-        {/* Numbers, each a door to the page that moves it. The views chart and insights live on Analytics. */}
+        {/* Numbers, each a door to the page that moves it, and the clip doing best. Charts live on Analytics. */}
         {!loaded ? <SkeletonRegion label="Loading your numbers"><SkeletonTiles /></SkeletonRegion> : firstRun ? null : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            {
-              label: 'Recordings found',
-              value: analytics?.totals.detectedVideosCount ?? 0,
-              sub: 'On your creators\' channels',
-              href: '/sources',
-            },
-            {
-              label: 'Clips made',
-              value: analytics?.totals.totalClips ?? clips.length,
-              sub: `${analytics?.totals.pendingCount ?? 0} waiting for approval`,
-              href: '/clips',
-            },
-            {
-              label: 'Posts published',
-              value: analytics?.totals.publishedCount ?? 0,
-              sub: `${posts.length} scheduled ${posts.length === 1 ? 'post' : 'posts'}`,
-              href: '/calendar',
-            },
-            {
-              label: 'Views',
-              // Only numbers read from the platforms count; a dash until there are some.
-              value: analytics?.totals.totalViews == null ? '—' : analytics.totals.totalViews.toLocaleString(),
-              sub: analytics?.totals.totalViews == null ? 'Shown once posts have platform numbers' : 'See what is working',
-              href: '/analytics',
-            },
-          ].map((k) => (
-            // Line heights match SkeletonTiles exactly, so the tiles do not jump when the numbers arrive.
-            <Link key={k.label} href={k.href}
-              className="group rounded-xl border border-border bg-card/60 p-5 outline-none transition-colors duration-150 ease-out motion-reduce:transition-none hover:border-primary/40 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring">
-              <div className="flex items-center justify-between gap-2 text-xs leading-4 text-muted-foreground">
-                <span className="truncate">{k.label}</span>
-                <ArrowRight className="h-3 w-3 shrink-0 opacity-0 transition-opacity duration-150 ease-out group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none" aria-hidden />
-              </div>
-              <div className="mt-2 font-display text-2xl font-semibold leading-7 tabular-nums">{k.value}</div>
-              <div className="mt-2 truncate text-[11px] leading-4 text-muted-foreground">{k.sub}</div>
-            </Link>
-          ))}
-        </div>
+          <Section title="At a glance" action={<Link href="/analytics" className="text-xs text-muted-foreground hover:text-foreground hover:underline">Analytics</Link>}>
+            <StatStrip stats={[
+              { label: 'Recordings found', value: analytics?.totals.detectedVideosCount ?? 0, sub: 'On your creators\' channels', href: '/sources' },
+              { label: 'Clips made', value: analytics?.totals.totalClips ?? clips.length, sub: `${analytics?.totals.pendingCount ?? 0} waiting for approval`, href: '/clips' },
+              { label: 'Posts published', value: analytics?.totals.publishedCount ?? 0, sub: `${posts.length} scheduled ${posts.length === 1 ? 'post' : 'posts'}`, href: '/calendar' },
+              {
+                label: 'Views',
+                // Only numbers read from the platforms count; a dash until there are some.
+                value: analytics?.totals.totalViews == null ? '—' : analytics.totals.totalViews.toLocaleString(),
+                sub: analytics?.totals.totalViews == null ? 'Shown once posts have platform numbers' : 'See what is working',
+                href: '/analytics',
+              },
+            ]} />
+            <TopClipCard />
+          </Section>
         )}
 
-        {/* Detected Channel Uploads Feed + Quick Actions */}
-        <div className="grid gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-12 rounded-xl border border-border bg-card/60 overflow-hidden">
-            <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-              <h2 className="font-display text-sm font-semibold">Recent recordings</h2>
-              <Link href="/livestreams" className="text-xs text-primary hover:underline">See all</Link>
-            </div>
+        {/* The newest recordings, grouped by where each one is. */}
+        <Section title="Recent recordings" count={loaded && recent.length ? recent.length : undefined}
+          action={<Link href="/livestreams" className="text-xs text-muted-foreground hover:text-foreground hover:underline">See all</Link>}>
+          <div className="overflow-hidden rounded-lg border border-border bg-card/60">
             {failingChannels.length > 0 && (
               <div role="alert" className="border-b border-border bg-destructive/10 px-5 py-3 text-xs space-y-1">
                 {failingChannels.map((c) => (
@@ -301,7 +269,7 @@ export default function DashboardPage() {
                   if (!rows.length) return null;
                   return (
                   <div key={group.key} role="group" aria-label={group.label} className="divide-y divide-border">
-                    <h3 className="bg-muted/30 px-5 py-1.5 font-mono text-[11px] text-muted-foreground">{group.label} · {rows.length}</h3>
+                    <h3 className="flex items-baseline gap-2 bg-muted/30 px-5 py-1.5 text-xs font-medium text-muted-foreground">{group.label}<span className="font-mono text-[11px] tabular-nums">{rows.length}</span></h3>
                 {rows.map((v) => {
                   const note = recordingNote(v);
                   return (
@@ -352,10 +320,8 @@ export default function DashboardPage() {
               </div>
             )}
           </div>
-
-        </div>
-        </section>
-      </div>
+        </Section>
+      </PageStack>
     </AppShell>
   );
 }

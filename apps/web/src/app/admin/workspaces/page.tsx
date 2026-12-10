@@ -8,8 +8,8 @@ import {
   billingSourceLabel, invoiceLabel, planLabel, priorityLabel, subscriptionLabel, ticketStatusLabel, accountLabel,
 } from '@/components/admin/admin-labels';
 import {
-  AdminPage, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, FactList, LoadingPanel, Panel, Pagination,
-  RefreshControl, RowButton, SearchBox, SelectFilter, Td, Th, Toolbar, queryString, useAdminData, useDebounced,
+  AdminPage, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, FactList, Frame, LoadingPanel, Pagination,
+  RefreshControl, RowButton, SearchBox, Section, SelectFilter, Td, Th, Toolbar, queryString, useAdminData, useDebounced,
 } from '@/components/admin/console/kit';
 import { formatDate, formatDateTime, formatDuration, formatMoney, formatNumber, formatUsd, timeAgo } from '@/components/admin/console/format';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -131,6 +131,7 @@ export default function AdminWorkspacesPage() {
       description="Every customer workspace: who owns it, how many clips it has used this month, its plan and its payment status."
       actions={<RefreshControl updatedAt={list.updatedAt} refreshing={list.refreshing} onRefresh={list.reload} />}
     >
+      <Section title="Workspaces" count={list.data ? `${formatNumber(list.data.total)} in total` : undefined}>
       <Toolbar>
         <SearchBox value={q} onChange={setQ} placeholder="Workspace name or owner email…" label="Search workspaces" />
         <SelectFilter label="Plan" value={plan} options={PLAN_OPTIONS} onChange={setPlan} />
@@ -139,7 +140,7 @@ export default function AdminWorkspacesPage() {
 
       <DataBoundary state={list} loading={<LoadingPanel label="Loading workspaces" rows={8} />}>
         {(data) => (
-          <Panel title="Workspaces" meta={`${formatNumber(data.total)} in total`}>
+          <Frame>
             {data.items.length === 0 ? (
               filtered ? (
                 <EmptyState
@@ -202,9 +203,10 @@ export default function AdminWorkspacesPage() {
                 <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} />
               </>
             )}
-          </Panel>
+          </Frame>
         )}
       </DataBoundary>
+      </Section>
 
       <WorkspaceDrawer id={openId} onClose={() => setOpenId(null)} onChanged={list.reload} />
     </AdminPage>
@@ -321,7 +323,7 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
                 <StateCounts states={d.postStates} empty="No posts yet." />
               </DrawerSection>
 
-              <DrawerSection title={`Members (${d.members.length})`} icon={Users}>
+              <DrawerSection title="Members" count={d.members.length} icon={Users}>
                 {d.members.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No members.</p>
                 ) : (
@@ -368,7 +370,7 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
                 )}
               </DrawerSection>
 
-              <DrawerSection title={`Support requests (${d.tickets.length})`} icon={LifeBuoy}>
+              <DrawerSection title="Support requests" count={d.tickets.length} icon={LifeBuoy}>
                 {d.tickets.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No support requests.</p>
                 ) : (

@@ -6,6 +6,7 @@ import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Panel } from '@/components/ui/section';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
@@ -54,19 +55,21 @@ export function BrandCheckPanel({ clipId, clipReady, onChanged }: {
   const status = data?.status ?? null;
 
   return (
-    <div className="rounded-lg border border-border bg-card p-5 space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="font-display text-sm font-semibold flex items-center gap-2">
+    <Panel
+      title={
+        <span className="inline-flex items-center gap-2">
           {status === 'PASSED' ? <ShieldCheck className="h-4 w-4 text-success" /> : <ShieldAlert className={`h-4 w-4 ${status === 'FAILED' ? 'text-destructive' : 'text-warning'}`} />}
           Brand check
-        </h2>
-        {status && (
-          <div className="flex items-center gap-2">
-            <ComplianceBadge status={status} />
-            <span className="font-mono text-xs text-muted-foreground">{data?.score}/100</span>
-          </div>
-        )}
-      </div>
+        </span>
+      }
+      action={status ? (
+        <div className="flex items-center gap-2">
+          <ComplianceBadge status={status} />
+          <span className="font-mono text-xs text-muted-foreground">{data?.score}/100</span>
+        </div>
+      ) : undefined}
+      bodyClassName="space-y-4"
+    >
 
       {loadState === 'loading' && <p role="status" className="text-xs text-muted-foreground">Loading the brand check…</p>}
       {loadState === 'error' && (
@@ -86,13 +89,16 @@ export function BrandCheckPanel({ clipId, clipReady, onChanged }: {
             <Link className="text-primary underline" href="/campaigns">See campaigns</Link>
           </p>
         ) : (
-          <div className="space-y-4">
+          // One ruled row per campaign inside the panel, not a box inside a box.
+          <div className="divide-y divide-border">
             {data.campaigns.map((campaign) => (
-              <section key={campaign.campaignId} className="space-y-2 rounded-lg border border-border p-3">
+              <section key={campaign.campaignId} className="space-y-2 py-3 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Link href={`/campaigns/${campaign.campaignId}`} className="text-sm font-medium hover:text-primary">
-                    {campaign.isCreatorDefault ? `${campaign.name} (creator rules)` : campaign.name}
-                  </Link>
+                  <h3 className="text-sm font-medium">
+                    <Link href={`/campaigns/${campaign.campaignId}`} className="hover:text-primary">
+                      {campaign.isCreatorDefault ? `${campaign.name} (creator rules)` : campaign.name}
+                    </Link>
+                  </h3>
                   <div className="flex items-center gap-2">
                     <ComplianceBadge status={campaign.status} />
                     <span className="font-mono text-[11px] text-muted-foreground">{campaign.score}/100</span>
@@ -134,7 +140,7 @@ export function BrandCheckPanel({ clipId, clipReady, onChanged }: {
           }}
         />
       )}
-    </div>
+    </Panel>
   );
 }
 

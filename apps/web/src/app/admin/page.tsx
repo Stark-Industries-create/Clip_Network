@@ -7,8 +7,8 @@ import { Area, AreaChart, Bar, CartesianGrid, ComposedChart, Line, ResponsiveCon
 import { Globe } from '@/components/admin/console/Globe';
 import { EventFeed, LocationNote, toPulses, type GlobeData } from '@/components/admin/console/live';
 import {
-  AdminPage, CHART, ChartKey, DataBoundary, DataTable, EmptyState, LoadingPanel, LoadingSheet, Panel, RefreshControl, Segmented,
-  SpecSheet, Td, Th, queryString, useAdminData,
+  AdminPage, CHART, ChartKey, DataBoundary, DataTable, EmptyState, Frame, LoadingPanel, LoadingSheet, Panel, RefreshControl, Section,
+  Segmented, StatStrip, Td, Th, queryString, toStats, useAdminData,
 } from '@/components/admin/console/kit';
 import {
   dayLabel, formatDuration, formatMoney, formatMoneyList, formatNumber, formatUsd, percentChange,
@@ -73,6 +73,24 @@ function tickInterval(points: number) {
   return points <= 10 ? 0 : Math.ceil(points / 8) - 1;
 }
 
+const ACTIVITY_GRID = 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]';
+
+/** The loaded page's sections with placeholders in them, so nothing jumps when the figures arrive. */
+function OverviewLoading() {
+  return (
+    <>
+      <Section title="Needs attention"><LoadingPanel rows={2} /></Section>
+      <Section title="This period">
+        <div className="space-y-3"><LoadingSheet count={4} /><LoadingSheet count={4} /></div>
+      </Section>
+      <Section title="Workspaces to watch"><LoadingPanel rows={3} /></Section>
+      <Section title="Activity">
+        <div className={ACTIVITY_GRID}><LoadingPanel rows={8} /><LoadingPanel rows={8} /></div>
+      </Section>
+    </>
+  );
+}
+
 export default function AdminOverviewPage() {
   const [days, setDays] = useState(30);
   const overview = useAdminData<Overview>(`/api/v1/admin/console/overview${queryString({ days })}`, { refreshMs: 60_000 });
@@ -91,10 +109,7 @@ export default function AdminOverviewPage() {
         </>
       )}
     >
-      <DataBoundary
-        state={overview}
-        loading={<><LoadingSheet count={8} /><div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]"><LoadingPanel rows={8} /><LoadingPanel rows={8} /></div></>}
-      >
+      <DataBoundary state={overview} loading={<OverviewLoading />}>
         {(data) => {
           const attention = attentionItems(data);
           const failed = data.failures.clips + data.failures.posts + data.failures.versions;
@@ -103,166 +118,189 @@ export default function AdminOverviewPage() {
           const interval = tickInterval(data.series.length);
           return (
             <>
-              <section aria-label="Needs attention" className="rounded-md border border-border bg-card">
-                {attention.length ? (
-                  <ul className="divide-y divide-border">
-                    {attention.map((item) => (
-                      <li key={item.text}>
-                        <Link href={item.href} className="flex items-center gap-2.5 px-4 py-2.5 text-sm outline-none hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-                          <CircleAlert aria-hidden className={cn('h-4 w-4 shrink-0', item.tone === 'danger' ? 'text-destructive' : 'text-warning')} />
-                          <span className="flex-1">{item.text}</span>
-                          <ArrowRight aria-hidden className="h-3.5 w-3.5 text-muted-foreground" />
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-muted-foreground">
-                    <CheckCircle2 aria-hidden className="h-4 w-4 text-success" />
-                    Nothing needs a person right now.
-                  </p>
-                )}
-              </section>
+              <Section title="Needs attention" count={attention.length ? formatNumber(attention.length) : undefined}>
+                <Frame>
+                  {attention.length ? (
+                    <ul className="divide-y divide-border">
+                      {attention.map((item) => (
+                        <li key={item.text}>
+                          <Link href={item.href} className="flex items-center gap-2.5 px-4 py-2.5 text-sm outline-none hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                            <CircleAlert aria-hidden className={cn('h-4 w-4 shrink-0', item.tone === 'danger' ? 'text-destructive' : 'text-warning')} />
+                            <span className="flex-1">{item.text}</span>
+                            <ArrowRight aria-hidden className="h-3.5 w-3.5 text-muted-foreground" />
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-muted-foreground">
+                      <CheckCircle2 aria-hidden className="h-4 w-4 text-success" />
+                      Nothing needs a person right now.
+                    </p>
+                  )}
+                </Frame>
+              </Section>
 
-              <SpecSheet
-                items={[
-                  { label: 'Monthly recurring revenue', value: formatUsd(data.revenue.mrrUsd), note: `${plural(data.revenue.payingWorkspaces, 'workspace', 'workspaces')} paying, at plan prices`, href: '/admin/subscriptions' },
-                  {
-                    label: 'Collected', value: formatMoneyList(data.revenue.collected),
-                    change: data.revenue.paymentsConfigured || usd(data.revenue.collected) ? percentChange(usd(data.revenue.collected), usd(data.revenue.collectedBefore)) : undefined,
-                    note: !data.revenue.paymentsConfigured ? 'Dodo Payments not connected' : usd(data.revenue.collectedBefore) ? 'against the previous period' : 'none in the period before',
-                    href: '/admin/analytics',
-                  },
-                  { label: 'Sign-ups', value: formatNumber(data.signups.current), change: percentChange(data.signups.current, data.signups.previous), note: `${formatNumber(data.signups.totalUsers)} accounts in all`, href: '/admin/users' },
-                  { label: 'Signed in, last 30 days', value: formatNumber(data.activeUsers.last30d), note: `${formatNumber(data.activeUsers.last24h)} today · ${formatNumber(data.activeUsers.last7d)} this week` },
-                  { label: 'Workspaces', value: formatNumber(data.workspaces.total), note: `${formatNumber(data.workspaces.newInRange)} new in this period`, href: '/admin/workspaces' },
-                  {
-                    label: 'Clips made', value: formatNumber(data.clips.rendered), change: percentChange(data.clips.rendered, data.clips.renderedBefore),
-                    note: data.clips.renderedBefore ? 'against the previous period' : 'none in the period before',
-                  },
-                  {
-                    label: 'Failed jobs', value: formatNumber(failed), tone: failed ? 'danger' : 'default',
-                    note: `${formatNumber(data.failures.clips)} clips · ${formatNumber(data.failures.posts)} posts · ${formatNumber(data.failures.versions)} edits`, href: '/admin/operations',
-                  },
-                  {
-                    label: 'Waiting work', value: formatNumber(data.queue.waiting), tone: data.queue.workers === 0 && data.queue.waiting ? 'danger' : 'default',
-                    note: `${plural(data.queue.workers, 'worker', 'workers')} · oldest ${formatDuration(data.queue.oldestWaitSec)}`, href: '/admin/health',
-                  },
-                ]}
-              />
-
-              <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
-                <div className="min-w-0 space-y-6">
-                  <Panel title="Revenue and sign-ups" meta="per day · US dollar payments">
-                    {hasMoneyOrSignups ? (
-                      <>
-                        <ChartKey items={[{ label: 'Revenue', color: CHART.good }, { label: 'Sign-ups', color: CHART.ink }]} />
-                        <div className="h-64 px-2 pb-2 pt-3">
-                          <ResponsiveContainer width="100%" height="100%">
-                            <ComposedChart data={data.series} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-                              <CartesianGrid stroke={CHART.grid} vertical={false} />
-                              <XAxis dataKey="date" tickFormatter={dayLabel} tick={CHART.axis} interval={interval} tickLine={false} axisLine={false} />
-                              {/* At least $0 to $10, so days without payments don't stretch the axis to fractions of a cent. */}
-                              <YAxis yAxisId="money" domain={[0, (max: number) => Math.max(max, 1000)]} allowDecimals={false} tickFormatter={(v: number) => formatMoney(v)} tick={CHART.axis} width={56} tickLine={false} axisLine={false} />
-                              <YAxis yAxisId="people" orientation="right" allowDecimals={false} tick={CHART.axis} width={32} tickLine={false} axisLine={false} />
-                              <Tooltip
-                                {...CHART.tooltip}
-                                labelFormatter={(label) => dayLabel(String(label))}
-                                formatter={(value, name) => (name === 'Revenue' ? [formatMoney(Number(value)), name] : [formatNumber(Number(value)), name])}
-                              />
-                              <Bar yAxisId="money" dataKey="revenueCents" name="Revenue" fill={CHART.good} fillOpacity={0.7} radius={[2, 2, 0, 0]} maxBarSize={22} />
-                              <Line yAxisId="people" dataKey="signups" name="Sign-ups" stroke={CHART.ink} strokeWidth={1.5} dot={false} type="monotone" />
-                            </ComposedChart>
-                          </ResponsiveContainer>
-                        </div>
-                      </>
-                    ) : (
-                      <EmptyState
-                        compact
-                        icon={BarChart3}
-                        title="No payments or sign-ups in this period"
-                        description={data.revenue.paymentsConfigured ? 'Try a longer period.' : 'Dodo Payments is not connected yet, so no real payments arrive.'}
-                        action={data.revenue.paymentsConfigured ? undefined : { label: 'Connect Dodo Payments', href: '/admin/integrations' }}
-                        className="m-4"
-                      />
-                    )}
-                  </Panel>
-
-                  <Panel title="Clips made and failed" meta="per day" actions={<Link href="/admin/analytics" className="font-mono text-[11px] text-muted-foreground hover:text-foreground">More analytics</Link>}>
-                    {hasClips ? (
-                      <>
-                        <ChartKey items={[{ label: 'Made', color: CHART.ink }, { label: 'Failed', color: CHART.bad }]} />
-                        <div className="h-52 px-2 pb-2 pt-3">
-                          <ResponsiveContainer width="100%" height="100%">
-                            <AreaChart data={data.series} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-                              <CartesianGrid stroke={CHART.grid} vertical={false} />
-                              <XAxis dataKey="date" tickFormatter={dayLabel} tick={CHART.axis} interval={interval} tickLine={false} axisLine={false} />
-                              <YAxis allowDecimals={false} tick={CHART.axis} width={40} tickLine={false} axisLine={false} />
-                              <Tooltip {...CHART.tooltip} labelFormatter={(label) => dayLabel(String(label))} />
-                              <Area dataKey="clips" name="Made" stroke={CHART.ink} fill={CHART.ink} fillOpacity={0.08} strokeWidth={1.5} type="monotone" />
-                              <Area dataKey="failed" name="Failed" stroke={CHART.bad} fill={CHART.bad} fillOpacity={0.12} strokeWidth={1.5} type="monotone" />
-                            </AreaChart>
-                          </ResponsiveContainer>
-                        </div>
-                      </>
-                    ) : (
-                      <EmptyState compact icon={BarChart3} title="No clips made in this period" description="Clips appear here once workspaces start recording and rendering." className="m-4" />
-                    )}
-                  </Panel>
+              <Section title="This period" description="Money and people on the first row, work on the second. Each figure opens the page that moves it.">
+                <div className="space-y-3">
+                  <StatStrip
+                    stats={toStats([
+                      { label: 'Monthly recurring revenue', value: formatUsd(data.revenue.mrrUsd), note: `${plural(data.revenue.payingWorkspaces, 'workspace', 'workspaces')} paying, at plan prices`, href: '/admin/subscriptions' },
+                      {
+                        label: 'Collected', value: formatMoneyList(data.revenue.collected),
+                        change: data.revenue.paymentsConfigured || usd(data.revenue.collected) ? percentChange(usd(data.revenue.collected), usd(data.revenue.collectedBefore)) : undefined,
+                        note: !data.revenue.paymentsConfigured ? 'Dodo Payments not connected' : usd(data.revenue.collectedBefore) ? 'against the previous period' : 'none in the period before',
+                        href: '/admin/analytics',
+                      },
+                      { label: 'Sign-ups', value: formatNumber(data.signups.current), change: percentChange(data.signups.current, data.signups.previous), note: `${formatNumber(data.signups.totalUsers)} accounts in all`, href: '/admin/users' },
+                      { label: 'Signed in, last 30 days', value: formatNumber(data.activeUsers.last30d), note: `${formatNumber(data.activeUsers.last24h)} today · ${formatNumber(data.activeUsers.last7d)} this week` },
+                    ])}
+                  />
+                  <StatStrip
+                    stats={toStats([
+                      { label: 'Workspaces', value: formatNumber(data.workspaces.total), note: `${formatNumber(data.workspaces.newInRange)} new in this period`, href: '/admin/workspaces' },
+                      {
+                        label: 'Clips made', value: formatNumber(data.clips.rendered), change: percentChange(data.clips.rendered, data.clips.renderedBefore),
+                        note: data.clips.renderedBefore ? 'against the previous period' : 'none in the period before',
+                      },
+                      {
+                        label: 'Failed jobs', value: formatNumber(failed), tone: failed ? 'danger' : 'default',
+                        note: `${formatNumber(data.failures.clips)} clips · ${formatNumber(data.failures.posts)} posts · ${formatNumber(data.failures.versions)} edits`, href: '/admin/operations',
+                      },
+                      {
+                        label: 'Waiting work', value: formatNumber(data.queue.waiting), tone: data.queue.workers === 0 && data.queue.waiting ? 'danger' : 'default',
+                        note: `${plural(data.queue.workers, 'worker', 'workers')} · oldest ${formatDuration(data.queue.oldestWaitSec)}`, href: '/admin/health',
+                      },
+                    ])}
+                  />
                 </div>
+              </Section>
 
-                <Panel
-                  title="Live map"
-                  meta="last 24 h"
-                  actions={<Link href="/admin/live" className="font-mono text-[11px] text-muted-foreground hover:text-foreground">Open</Link>}
-                  bodyClassName="space-y-3"
+              {overview.status === 'ready' && (
+                <Section
+                  title="Workspaces to watch"
+                  count={watch.data ? formatNumber(watch.data.watchlist.length) : undefined}
+                  description="Overdue, cancelled or near their clip limit."
                 >
-                  <DataBoundary state={globe} loading={<LoadingPanel rows={6} className="border-0" />}>
-                    {(g) => (
-                      <>
-                        <div className="px-4 pt-4"><Globe countries={g.countries} pulses={pulses} compact /></div>
-                        <div className="px-4"><LocationNote data={g} /></div>
-                        {g.recent.length ? (
-                          <div className="border-t border-border"><EventFeed recent={g.recent} limit={6} /></div>
-                        ) : (
-                          <p className="border-t border-border px-4 py-3 text-sm text-muted-foreground">No payments, new accounts or sign-ins in the last 24 hours.</p>
-                        )}
-                      </>
+                  <DataBoundary state={watch} loading={<LoadingPanel rows={3} />}>
+                    {(w) => w.watchlist.length ? (
+                      <Frame>
+                        <DataTable label="Workspaces to watch">
+                          <thead><tr><Th>Workspace</Th><Th>Plan</Th><Th>Why</Th><Th align="right">Clip limit used</Th></tr></thead>
+                          <tbody className="divide-y divide-border">
+                            {w.watchlist.slice(0, 8).map((row) => {
+                              const signal = WATCH_SIGNAL[row.signal] ?? { label: row.signal, tone: 'neutral' as StatusTone };
+                              return (
+                                <tr key={row.workspaceId}>
+                                  <Td><span className="font-medium">{row.workspaceName}</span><span className="block text-xs text-muted-foreground">{row.ownerEmail}</span></Td>
+                                  <Td>{planLabel(row.planTier)}</Td>
+                                  <Td><StatusBadge tone={signal.tone} size="sm">{signal.label}</StatusBadge></Td>
+                                  <Td align="right" className="font-mono">{Math.round(row.quotaPct)}%</Td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </DataTable>
+                      </Frame>
+                    ) : (
+                      <EmptyState compact icon={Users} title="No workspace needs watching" description="Workspaces with an overdue payment, a cancellation or a nearly used-up clip limit show here." />
                     )}
                   </DataBoundary>
-                </Panel>
-              </div>
+                </Section>
+              )}
+
+              <Section
+                title="Activity"
+                description="Day by day in this period, and where people are right now."
+                action={<Link href="/admin/analytics" className="font-mono text-[11px] text-muted-foreground hover:text-foreground">More analytics</Link>}
+              >
+                <div className={ACTIVITY_GRID}>
+                  <div className="min-w-0 space-y-6">
+                    <Panel as="h3" title="Revenue and sign-ups" meta="per day · US dollar payments">
+                      {hasMoneyOrSignups ? (
+                        <>
+                          <ChartKey items={[{ label: 'Revenue', color: CHART.good }, { label: 'Sign-ups', color: CHART.ink }]} />
+                          <div className="h-64 px-2 pb-2 pt-3">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <ComposedChart data={data.series} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                                <CartesianGrid stroke={CHART.grid} vertical={false} />
+                                <XAxis dataKey="date" tickFormatter={dayLabel} tick={CHART.axis} interval={interval} tickLine={false} axisLine={false} />
+                                {/* At least $0 to $10, so days without payments don't stretch the axis to fractions of a cent. */}
+                                <YAxis yAxisId="money" domain={[0, (max: number) => Math.max(max, 1000)]} allowDecimals={false} tickFormatter={(v: number) => formatMoney(v)} tick={CHART.axis} width={56} tickLine={false} axisLine={false} />
+                                <YAxis yAxisId="people" orientation="right" allowDecimals={false} tick={CHART.axis} width={32} tickLine={false} axisLine={false} />
+                                <Tooltip
+                                  {...CHART.tooltip}
+                                  labelFormatter={(label) => dayLabel(String(label))}
+                                  formatter={(value, name) => (name === 'Revenue' ? [formatMoney(Number(value)), name] : [formatNumber(Number(value)), name])}
+                                />
+                                <Bar yAxisId="money" dataKey="revenueCents" name="Revenue" fill={CHART.good} fillOpacity={0.7} radius={[2, 2, 0, 0]} maxBarSize={22} />
+                                <Line yAxisId="people" dataKey="signups" name="Sign-ups" stroke={CHART.ink} strokeWidth={1.5} dot={false} type="monotone" />
+                              </ComposedChart>
+                            </ResponsiveContainer>
+                          </div>
+                        </>
+                      ) : (
+                        <EmptyState
+                          compact
+                          icon={BarChart3}
+                          title="No payments or sign-ups in this period"
+                          description={data.revenue.paymentsConfigured ? 'Try a longer period.' : 'Dodo Payments is not connected yet, so no real payments arrive.'}
+                          action={data.revenue.paymentsConfigured ? undefined : { label: 'Connect Dodo Payments', href: '/admin/integrations' }}
+                          className="m-4"
+                        />
+                      )}
+                    </Panel>
+
+                    <Panel as="h3" title="Clips made and failed" meta="per day">
+                      {hasClips ? (
+                        <>
+                          <ChartKey items={[{ label: 'Made', color: CHART.ink }, { label: 'Failed', color: CHART.bad }]} />
+                          <div className="h-52 px-2 pb-2 pt-3">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <AreaChart data={data.series} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                                <CartesianGrid stroke={CHART.grid} vertical={false} />
+                                <XAxis dataKey="date" tickFormatter={dayLabel} tick={CHART.axis} interval={interval} tickLine={false} axisLine={false} />
+                                <YAxis allowDecimals={false} tick={CHART.axis} width={40} tickLine={false} axisLine={false} />
+                                <Tooltip {...CHART.tooltip} labelFormatter={(label) => dayLabel(String(label))} />
+                                <Area dataKey="clips" name="Made" stroke={CHART.ink} fill={CHART.ink} fillOpacity={0.08} strokeWidth={1.5} type="monotone" />
+                                <Area dataKey="failed" name="Failed" stroke={CHART.bad} fill={CHART.bad} fillOpacity={0.12} strokeWidth={1.5} type="monotone" />
+                              </AreaChart>
+                            </ResponsiveContainer>
+                          </div>
+                        </>
+                      ) : (
+                        <EmptyState compact icon={BarChart3} title="No clips made in this period" description="Clips appear here once workspaces start recording and rendering." className="m-4" />
+                      )}
+                    </Panel>
+                  </div>
+
+                  <Panel
+                    as="h3"
+                    title="Live map"
+                    meta="last 24 h"
+                    actions={<Link href="/admin/live" className="font-mono text-[11px] text-muted-foreground hover:text-foreground">Open</Link>}
+                    bodyClassName="space-y-3"
+                  >
+                    <DataBoundary state={globe} loading={<LoadingPanel rows={6} className="border-0" />}>
+                      {(g) => (
+                        <>
+                          <div className="px-4 pt-4"><Globe countries={g.countries} pulses={pulses} compact /></div>
+                          <div className="px-4"><LocationNote data={g} /></div>
+                          {g.recent.length ? (
+                            <div className="border-t border-border"><EventFeed recent={g.recent} limit={6} /></div>
+                          ) : (
+                            <p className="border-t border-border px-4 py-3 text-sm text-muted-foreground">No payments, new accounts or sign-ins in the last 24 hours.</p>
+                          )}
+                        </>
+                      )}
+                    </DataBoundary>
+                  </Panel>
+                </div>
+              </Section>
             </>
           );
         }}
       </DataBoundary>
-
-      {overview.status === 'ready' && (
-        <Panel title="Workspaces to watch" meta="overdue, cancelled or near their clip limit">
-          <DataBoundary state={watch} loading={<LoadingPanel rows={3} className="border-0" />}>
-            {(w) => w.watchlist.length ? (
-              <DataTable label="Workspaces to watch">
-                <thead><tr><Th>Workspace</Th><Th>Plan</Th><Th>Why</Th><Th align="right">Clip limit used</Th></tr></thead>
-                <tbody className="divide-y divide-border">
-                  {w.watchlist.slice(0, 8).map((row) => {
-                    const signal = WATCH_SIGNAL[row.signal] ?? { label: row.signal, tone: 'neutral' as StatusTone };
-                    return (
-                      <tr key={row.workspaceId}>
-                        <Td><span className="font-medium">{row.workspaceName}</span><span className="block text-xs text-muted-foreground">{row.ownerEmail}</span></Td>
-                        <Td>{planLabel(row.planTier)}</Td>
-                        <Td><StatusBadge tone={signal.tone} size="sm">{signal.label}</StatusBadge></Td>
-                        <Td align="right" className="font-mono">{Math.round(row.quotaPct)}%</Td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </DataTable>
-            ) : (
-              <EmptyState compact icon={Users} title="No workspace needs watching" description="Workspaces with an overdue payment, a cancellation or a nearly used-up clip limit show here." className="m-4" />
-            )}
-          </DataBoundary>
-        </Panel>
-      )}
     </AdminPage>
   );
 }

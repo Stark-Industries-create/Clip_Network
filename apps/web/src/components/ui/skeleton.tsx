@@ -18,13 +18,14 @@ export function SkeletonRegion({ label = 'Loading', className, children }: { lab
 
 /** Placeholder for a row of number tiles (dashboard and analytics KPIs). */
 export function SkeletonTiles({ count = 4, className }: { count?: number; className?: string }) {
+  // The shape of StatStrip (components/ui/section.tsx): one ruled sheet, so nothing moves when the numbers arrive.
   return (
-    <div className={cn('grid gap-4 sm:grid-cols-2 lg:grid-cols-4', className)}>
+    <div className={cn('grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card/60', count >= 4 ? 'lg:grid-cols-4' : 'sm:grid-cols-3', className)}>
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="rounded-xl border border-border bg-card p-5">
+        <div key={i} className={cn('px-4 py-3.5', i % 2 === 1 && 'border-l border-border', i >= 2 && 'border-t border-border lg:border-t-0', i % 4 !== 0 && 'lg:border-l')}>
           <Skeleton className="h-3 w-24" />
-          <Skeleton className="mt-3 h-7 w-16" />
-          <Skeleton className="mt-3 h-3 w-32" />
+          <Skeleton className="mt-2.5 h-6 w-16" />
+          <Skeleton className="mt-1.5 h-3 w-32" />
         </div>
       ))}
     </div>

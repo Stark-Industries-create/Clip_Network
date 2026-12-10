@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { AppShell } from '@/components/layout/AppShell';
 import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import { PageStack, Section, StatStrip, type Stat } from '@/components/ui/section';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 
@@ -33,29 +34,39 @@ export default function SettingsUsagePage() {
   const currentPlan = plans.find((p) => p.id === workspace?.planTier);
   // Caps come from the plan that applies now: Free while a lapsed paid plan is overdue.
   const limitsPlan = plans.find((p) => p.id === (workspace?.limitsPlanTier ?? workspace?.planTier)) ?? currentPlan;
-  const meters = [
+  const meters: Array<{ label: string; href: string; group: 'month' | 'workspace'; used: number; limit: number }> = [
     {
       label: 'Clips this month',
+      href: '/clips',
+      group: 'month',
       used: workspace?.clipsUsedThisPeriod ?? 0,
       limit: workspace?.monthlyClipLimit ?? 10,
     },
     {
       label: 'Stream hours analysed',
+      href: '/sources',
+      group: 'month',
       used: counts.analysisHours,
       limit: counts.analysisLimit || 1,
     },
     {
       label: 'Creators',
+      href: '/creators',
+      group: 'workspace',
       used: counts.creators,
       limit: limitsPlan?.maxCreators ?? 2,
     },
     {
       label: 'Connected social accounts',
+      href: '/social-accounts',
+      group: 'workspace',
       used: counts.accounts,
       limit: limitsPlan?.maxSocialAccounts ?? 2,
     },
     {
       label: 'Active developer keys',
+      href: '/settings/api-keys',
+      group: 'workspace',
       used: counts.keys,
       limit: limitsPlan?.apiKeysAllowed ?? 1,
     },
@@ -68,7 +79,6 @@ export default function SettingsUsagePage() {
     <AppShell
       title="Usage"
       subtitle="What you have used this month against your plan."
-      breadcrumb="SETTINGS / USAGE"
       actions={
         <Button size="sm" variant={nearLimit ? 'default' : 'outline'} asChild>
           <Link href="/settings/billing">Compare plans</Link>
@@ -76,38 +86,52 @@ export default function SettingsUsagePage() {
       }
     >
       <SettingsTabs />
-      {currentPlan && (
-        <p className="mb-3 text-xs text-muted-foreground">
-          You are on the <span className="font-medium text-foreground">{currentPlan.name}</span> plan.
-          {workspace?.limitsRestricted && ' Your payment is overdue, so Free limits apply until it is paid.'}
-        </p>
-      )}
-      <div className="grid gap-3 md:grid-cols-2">
-        {meters.map((m) => {
-          const pct = Math.min(100, Math.round((m.used / Math.max(1, m.limit)) * 100));
-          const status = pct >= 100 ? 'Limit reached' : pct >= 80 ? 'Almost at your limit' : null;
-          return (
-            <div key={m.label} className="space-y-2.5 rounded-xl border border-border bg-card/60 p-4">
-              <div className="flex items-center justify-between gap-3 text-xs">
-                <span className="font-medium">{m.label}</span>
-                <span className="font-mono tabular-nums text-muted-foreground">
-                  {m.used} / {m.limit.toLocaleString()} ({pct}%)
-                </span>
-              </div>
-              <div
-                className="h-2 w-full overflow-hidden rounded-full bg-secondary"
-                role="progressbar" aria-label={m.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
-              >
-                <div
-                  className={`h-full transition-[width] duration-150 ease-out motion-reduce:transition-none ${pct >= 100 ? 'bg-destructive' : pct >= 80 ? 'bg-warning' : 'bg-primary'}`}
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-              {status && <p className={`text-[11px] ${pct >= 100 ? 'text-destructive' : 'text-warning'}`}>{status}</p>}
-            </div>
-          );
-        })}
-      </div>
+      <PageStack>
+        <Section
+          title="This month"
+          description={currentPlan && (
+            <>
+              You are on the <span className="font-medium text-foreground">{currentPlan.name}</span> plan.
+              {workspace?.limitsRestricted && ' Your payment is overdue, so Free limits apply until it is paid.'}
+            </>
+          )}
+        >
+          <StatStrip stats={meters.filter((m) => m.group === 'month').map(toStat)} />
+        </Section>
+        <Section title="Workspace limits">
+          <StatStrip stats={meters.filter((m) => m.group === 'workspace').map(toStat)} />
+        </Section>
+      </PageStack>
     </AppShell>
   );
+}
+
+/** One meter as a StatStrip cell: used against the limit, a bar, and a warning from 80%. */
+function toStat(m: { label: string; href: string; used: number; limit: number }): Stat {
+  const pct = Math.min(100, Math.round((m.used / Math.max(1, m.limit)) * 100));
+  const status = pct >= 100 ? 'Limit reached' : pct >= 80 ? 'Almost at your limit' : null;
+  return {
+    label: m.label,
+    href: m.href,
+    value: (
+      <>
+        {m.used}
+        <span className="font-mono text-[11px] font-normal text-muted-foreground"> / {m.limit.toLocaleString()} ({pct}%)</span>
+      </>
+    ),
+    sub: (
+      <>
+        <span
+          className="mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-secondary"
+          role="progressbar" aria-label={m.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
+        >
+          <span
+            className={`block h-full transition-[width] duration-150 ease-out motion-reduce:transition-none ${pct >= 100 ? 'bg-destructive' : pct >= 80 ? 'bg-warning' : 'bg-primary'}`}
+            style={{ width: `${pct}%` }}
+          />
+        </span>
+        {status && <span className={`mt-1 block ${pct >= 100 ? 'text-destructive' : 'text-warning'}`}>{status}</span>}
+      </>
+    ),
+  };
 }

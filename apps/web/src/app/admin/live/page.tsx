@@ -6,7 +6,8 @@ import { Globe2, MapPinOff } from 'lucide-react';
 import { Globe, GlobeKey } from '@/components/admin/console/Globe';
 import { EventFeed, LocationNote, toPulses, type GlobeData } from '@/components/admin/console/live';
 import {
-  AdminPage, DataBoundary, DataTable, EmptyState, LoadingPanel, Panel, RefreshControl, Segmented, Td, Th, queryString, useAdminData,
+  AdminPage, DataBoundary, DataTable, EmptyState, Frame, LoadingPanel, Panel, RefreshControl, Section, Segmented, Td, Th, queryString,
+  useAdminData,
 } from '@/components/admin/console/kit';
 import { countryName, formatMoney, formatNumber } from '@/components/admin/console/format';
 import { cn } from '@/lib/utils';
@@ -36,7 +37,14 @@ export default function AdminLivePage() {
     >
       <DataBoundary
         state={state}
-        loading={<div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]"><LoadingPanel label="Loading the map" rows={10} /><LoadingPanel rows={8} /></div>}
+        loading={(
+          <>
+            <Section title="Map and latest events">
+              <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]"><LoadingPanel label="Loading the map" rows={10} /><LoadingPanel rows={8} /></div>
+            </Section>
+            <Section title="By country"><LoadingPanel rows={4} /></Section>
+          </>
+        )}
       >
         {(data) => {
           const totals = data.countries.reduce((sum, c) => ({
@@ -45,8 +53,10 @@ export default function AdminLivePage() {
           const period = WINDOWS.find((w) => w.value === data.hours)?.label ?? '';
           return (
             <>
+              <Section title="Map and latest events">
               <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
                 <Panel
+                  as="h3"
                   title="Activity by country"
                   meta={`${data.countries.length} ${data.countries.length === 1 ? 'country' : 'countries'} · ${period}`}
                   bodyClassName="space-y-3 p-4"
@@ -68,17 +78,20 @@ export default function AdminLivePage() {
                   )}
                 </Panel>
 
-                <Panel title="Happening now" meta={`${formatNumber(data.recent.length)} latest`} bodyClassName="max-h-[640px] overflow-y-auto">
+                <Panel as="h3" title="Happening now" count={`${formatNumber(data.recent.length)} latest`} bodyClassName="max-h-[640px] overflow-y-auto">
                   {data.recent.length ? <EventFeed recent={data.recent} /> : (
                     <EmptyState compact icon={Globe2} title="Quiet so far" description="Payments, new accounts and sign-ins in this period appear here as they happen." className="m-4" />
                   )}
                 </Panel>
               </div>
+              </Section>
 
-              <Panel
+              <Section
                 title="By country"
-                meta={`${formatNumber(totals.payments)} payments · ${formatMoney(totals.revenue)} in US dollars · ${formatNumber(totals.signups)} new accounts · ${formatNumber(totals.signIns)} sign-ins`}
+                count={data.countries.length ? formatNumber(data.countries.length) : undefined}
+                description={`${formatNumber(totals.payments)} payments · ${formatMoney(totals.revenue)} in US dollars · ${formatNumber(totals.signups)} new accounts · ${formatNumber(totals.signIns)} sign-ins`}
               >
+              <Frame>
                 {data.countries.length ? (
                   <DataTable label="Activity by country">
                     <thead>
@@ -115,7 +128,8 @@ export default function AdminLivePage() {
                     className="m-4"
                   />
                 )}
-              </Panel>
+              </Frame>
+              </Section>
             </>
           );
         }}
