@@ -6,7 +6,7 @@ import { ClosingBand, FaqList, PageHero, SectionHead } from '@/components/layout
 import { JsonLd } from '@/components/seo/JsonLd';
 import { SiteWaitlist } from '@/components/site/SiteWaitlist';
 import { appHref, hrefFor } from '@/lib/hosts';
-import { faqPageJsonLd } from '@/lib/site-content';
+import { faqPageJsonLd, SITE_NAME } from '@/lib/site-content';
 import {
   breadcrumbJsonLd,
   guideJsonLd,
@@ -26,7 +26,7 @@ import {
 function Breadcrumbs({ trail }: { trail: { path: string; name: string }[] }) {
   const all = [{ path: '/', name: 'Home' }, ...trail];
   return (
-    <nav aria-label="Breadcrumb" className="mx-auto max-w-3xl px-4 pt-8 sm:px-6">
+    <nav aria-label="Breadcrumb" className="mx-auto max-w-[680px] px-4 pt-8 sm:box-content sm:px-6">
       <ol className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
         {all.map((item, i) => (
           <li key={item.path} className="flex items-center gap-1.5">
@@ -44,10 +44,12 @@ function Breadcrumbs({ trail }: { trail: { path: string; name: string }[] }) {
 }
 
 /**
- * A comparison table. Row labels sit in a narrow mono column; our column carries a lime rule so it reads as ours
- * without shouting. On phones the table scrolls sideways inside its own focusable region.
+ * A table in a page. When the first product column is Clip Network (a comparison), that column carries a lime rule
+ * so it reads as ours without shouting; data tables (rates, categories) get no highlight. On phones each row
+ * becomes a card, so nothing scrolls sideways.
  */
 function CompareTable({ table }: { table: NonNullable<Block['table']> }) {
+  const ours = table.columns[1] === SITE_NAME;
   return (
     <figure className="space-y-2 pt-2">
       {/* Phones: one card per row, each product's answer under its name, so nothing scrolls sideways. */}
@@ -55,11 +57,11 @@ function CompareTable({ table }: { table: NonNullable<Block['table']> }) {
         {table.rows.map(([label, ...cells]) => (
           <section key={label} aria-label={label} className="rounded-md border border-border p-4">
             <h3 className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">{label}</h3>
-            <dl className="mt-3 space-y-3 text-sm leading-relaxed">
+            <dl className="mt-3 space-y-3 text-[15px] leading-relaxed">
               {cells.map((cell, i) => (
-                <div key={i} className={i === 0 ? 'border-l-2 border-l-primary pl-3' : 'pl-3.5'}>
+                <div key={i} className={ours && i === 0 ? 'border-l-2 border-l-primary pl-3' : 'pl-3.5'}>
                   <dt className="font-semibold text-foreground">{table.columns[i + 1]}</dt>
-                  <dd className={i === 0 ? 'text-foreground' : 'text-muted-foreground'}><Rich text={cell} /></dd>
+                  <dd className={!ours || i === 0 ? 'text-foreground/[0.86]' : 'text-muted-foreground'}><Rich text={cell} /></dd>
                 </div>
               ))}
             </dl>
@@ -68,13 +70,13 @@ function CompareTable({ table }: { table: NonNullable<Block['table']> }) {
       </div>
       <div role="region" aria-label={table.caption} tabIndex={0}
         className="hidden overflow-x-auto rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring sm:block">
-        <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+        <table className="w-full min-w-[560px] border-collapse text-left text-[15px]">
           <caption className="sr-only">{table.caption}</caption>
           <thead>
             <tr className="border-b border-border bg-muted/40">
               {table.columns.map((column, i) => (
                 <th key={column || i} scope="col"
-                  className={`px-4 py-3 font-mono text-[11px] uppercase tracking-wider ${i === 1 ? 'border-l-2 border-l-primary text-foreground' : 'text-muted-foreground'}`}>
+                  className={`px-4 py-3 font-mono text-[11px] uppercase tracking-wider ${ours && i === 1 ? 'border-l-2 border-l-primary text-foreground' : 'text-muted-foreground'}`}>
                   {column || <span className="sr-only">Compared</span>}
                 </th>
               ))}
@@ -83,9 +85,9 @@ function CompareTable({ table }: { table: NonNullable<Block['table']> }) {
           <tbody>
             {table.rows.map(([label, ...cells]) => (
               <tr key={label} className="border-b border-border last:border-b-0">
-                <th scope="row" className="w-[28%] px-4 py-3 align-top font-mono text-[11px] font-normal leading-relaxed text-muted-foreground">{label}</th>
+                <th scope="row" className="w-[28%] px-4 py-3 align-top font-medium leading-relaxed text-foreground">{label}</th>
                 {cells.map((cell, i) => (
-                  <td key={i} className={`px-4 py-3 align-top leading-relaxed ${i === 0 ? 'border-l-2 border-l-primary text-foreground' : 'text-muted-foreground'}`}><Rich text={cell} /></td>
+                  <td key={i} className={`px-4 py-3 align-top leading-relaxed ${ours && i === 0 ? 'border-l-2 border-l-primary text-foreground' : ours ? 'text-muted-foreground' : 'tabular-nums text-foreground/[0.86]'}`}><Rich text={cell} /></td>
                 ))}
               </tr>
             ))}
@@ -93,7 +95,7 @@ function CompareTable({ table }: { table: NonNullable<Block['table']> }) {
         </table>
       </div>
       {(table.note || table.sources?.length) && (
-        <figcaption className="space-y-2 text-xs text-muted-foreground">
+        <figcaption className="space-y-2 text-[13px] leading-relaxed text-muted-foreground">
           {table.note && <p>{table.note}</p>}
           {table.sources?.length ? (
             <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Comparison sources">
@@ -126,28 +128,36 @@ function Rich({ text }: { text: string }) {
   );
 }
 
+/**
+ * Long-form reading: one column of about 66 characters, 18 to 19px body text at 1.75 line height in near-white
+ * (muted grey is for labels, not for paragraphs people read), sentence-case section headings instead of the
+ * poster capitals the hero uses, and room between paragraphs.
+ */
+const PROSE = 'mx-auto w-full max-w-[680px]';
+const BODY = 'text-[17px] leading-[1.75] text-foreground/[0.86] sm:text-[18.5px]';
+
 function Blocks({ blocks }: { blocks: Block[] }) {
   return (
-    <div className="mx-auto max-w-3xl space-y-12 px-4 sm:px-6">
+    <div className="space-y-16 px-4 sm:px-6">
       {blocks.map((b) => (
-        <section key={b.heading} className="space-y-3 text-[15px] leading-relaxed">
-          <h2 className="font-poster text-3xl text-balance">{b.heading}</h2>
+        <section key={b.heading} className={`${PROSE} space-y-6 ${BODY}`}>
+          <h2 className="text-balance pt-2 text-[26px] font-bold leading-tight tracking-tight text-foreground sm:text-[30px]">{b.heading}</h2>
           {b.paragraphs.map((p) => (
-            <p key={p} className="text-muted-foreground"><Rich text={p} /></p>
+            <p key={p}><Rich text={p} /></p>
           ))}
           {b.bullets && (
-            <ul className="space-y-1.5 pl-5 text-muted-foreground [list-style:square] marker:text-primary">
-              {b.bullets.map((item) => <li key={item}><Rich text={item} /></li>)}
+            <ul className="space-y-3 pl-6 [list-style:square] marker:text-primary">
+              {b.bullets.map((item) => <li key={item} className="pl-1.5"><Rich text={item} /></li>)}
             </ul>
           )}
           {b.ordered && (
-            <ol className="space-y-2 pl-5 text-muted-foreground [list-style:decimal] marker:font-mono marker:text-primary">
-              {b.ordered.map((item) => <li key={item} className="pl-1"><Rich text={item} /></li>)}
+            <ol className="space-y-3.5 pl-6 [list-style:decimal] marker:font-mono marker:text-[0.85em] marker:text-primary">
+              {b.ordered.map((item) => <li key={item} className="pl-2"><Rich text={item} /></li>)}
             </ol>
           )}
           {b.table && <CompareTable table={b.table} />}
           {b.after?.map((p) => (
-            <p key={p} className="text-muted-foreground"><Rich text={p} /></p>
+            <p key={p}><Rich text={p} /></p>
           ))}
           {b.cta && (
             <p className="pt-2">
@@ -229,7 +239,7 @@ export function LandingView({ page }: { page: LandingPage }) {
         </PageHero>
         <Breadcrumbs trail={trail} />
         {page.disclosure && (
-          <p className="mx-auto max-w-3xl px-4 pt-4 text-xs leading-relaxed text-muted-foreground sm:px-6">
+          <p className="mx-auto max-w-[680px] px-4 pt-4 text-[13px] leading-relaxed text-muted-foreground sm:box-content sm:px-6">
             <span className="font-mono uppercase tracking-wider text-foreground">Disclosure</span>{' '}
             <Rich text={page.disclosure} />
           </p>
@@ -274,6 +284,14 @@ export function LandingView({ page }: { page: LandingPage }) {
   );
 }
 
+/** Minutes to read the guide at about 230 words a minute, never less than one. */
+function readingMinutes(guide: Guide): number {
+  const text = [guide.answer, ...guide.blocks.flatMap((b) => [
+    b.heading, ...b.paragraphs, ...(b.bullets ?? []), ...(b.ordered ?? []), ...(b.after ?? []), ...(b.table?.rows.flat() ?? []),
+  ])].join(' ');
+  return Math.max(1, Math.round(text.split(/\s+/).length / 230));
+}
+
 function formatDate(iso: string) {
   return new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 }
@@ -293,11 +311,12 @@ export function GuideView({ guide }: { guide: Guide }) {
         <PageHero code="00:01" label="Guide" title={guide.h1} />
         <Breadcrumbs trail={trail} />
         <article className="pb-4 pt-10">
-          <div className="mx-auto max-w-3xl space-y-3 px-4 sm:px-6">
-            <p className="text-lg leading-relaxed text-foreground">{guide.answer}</p>
-            <p className="font-mono text-[11px] text-muted-foreground">
+          <div className="mx-auto max-w-[680px] space-y-5 px-4 sm:box-content sm:px-6">
+            <p className="font-mono text-xs text-muted-foreground">
               Updated <time dateTime={guide.updated}>{formatDate(guide.updated)}</time>
+              <span aria-hidden> · </span>{readingMinutes(guide)} min read
             </p>
+            <p className="text-[19px] leading-[1.7] text-foreground sm:text-[21px]">{guide.answer}</p>
           </div>
           <div className="pt-12">
             <Blocks blocks={guide.blocks} />

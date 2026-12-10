@@ -255,7 +255,7 @@ export const LANDING_PAGES: LandingPage[] = [
         heading: 'A record of who did what',
         paragraphs: [
           'Each clip keeps its status, its score and where and when it was posted, and the workspace keeps a history of who approved what. When a client asks what went out, the answer is on the Clips page.',
-          'The [clip approval workflow](/guides/clip-approval-workflow) guide follows one flagged clip from editor to reviewer to publisher, and the [clipping campaign rules checklist](/guides/clipping-campaign-rules-checklist) covers what to agree with each client first. Once clips are approved, you can [auto post clips](/auto-post-clips) to each client’s accounts. New to clipping? Start with the [stream clipping guide](/guides/what-is-stream-clipping).',
+          'The [clip approval workflow](/guides/clip-approval-workflow) guide follows one flagged clip from editor to reviewer to publisher, and the [clipping campaign rules checklist](/guides/clipping-campaign-rules-checklist) covers what to agree with each client first. Once clips are approved, you can [auto post clips](/auto-post-clips) to each client’s accounts. New to clipping? Start with the [stream clipping guide](/guides/what-is-stream-clipping), and if a client asks how you compare with other agencies, [what is a clipping agency](/guides/what-is-a-clipping-agency) covers the questions they will ask.',
         ],
         bullets: [
           'Team roles: owner, admin, member, viewer',
