@@ -7,7 +7,7 @@ import { HeroClipWall } from '@/components/home/HeroClip';
 export const LEGAL_EMAIL = process.env.NEXT_PUBLIC_LEGAL_EMAIL || 'support@clipnetwork.io';
 export const LEGAL_UPDATED = '6 December 2026';
 
-export function LegalPage({ title, children }: { title: string; children: React.ReactNode }) {
+export function LegalPage({ title, updated = LEGAL_UPDATED, children }: { title: string; updated?: string; children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <PublicNavbar />
@@ -16,7 +16,7 @@ export function LegalPage({ title, children }: { title: string; children: React.
         <HeroClipWall variant="page" />
         <div className="relative mx-auto flex max-w-4xl flex-col items-center space-y-3 px-4 py-16 text-center sm:px-6 lg:py-20">
           <PosterTitle text={title} className="text-[40px] text-balance sm:text-6xl" />
-          <p className="font-mono text-xs text-foreground/75">Last updated {LEGAL_UPDATED}</p>
+          <p className="font-mono text-xs text-foreground/75">Last updated {updated}</p>
         </div>
       </section>
       <main className="mx-auto max-w-[760px] px-4 py-12 sm:px-6">

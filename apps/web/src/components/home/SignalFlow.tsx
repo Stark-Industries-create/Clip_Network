@@ -182,7 +182,7 @@ export function SignalFlow() {
             <ol className="grid gap-1.5 sm:grid-cols-2">
               {STAGES.map((stage, i) => (
                 <li key={stage} className="flex items-center gap-2 text-xs text-white/80">
-                  <span className="font-mono text-[11px] text-white/45">0{i + 1}</span>
+                  <span className="font-mono text-[11px] text-white/70">0{i + 1}</span>
                   {stage}
                 </li>
               ))}

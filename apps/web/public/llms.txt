@@ -26,6 +26,7 @@ Clip Network is built for clipping agencies, creators and brands that run clippi
 - [Pricing](/pricing): plans and billing questions.
 - [Help guide](/docs): setting up channels, social accounts, brand rules and approvals.
 - [Get started](/register): signup and access.
+- [About](/about): what Clip Network is and how the guides are written.
 - [Terms](/terms) and [Privacy](/privacy).
 
 ## Use cases
@@ -41,6 +42,8 @@ Clip Network is built for clipping agencies, creators and brands that run clippi
 - [Auto-post clips](/auto-post-clips): posting approved clips to TikTok, Shorts, Reels, Facebook Reels and X on a schedule.
 - [Clipping agency software](/clipping-agency-software): many creators, brand rules and one approval queue for a team.
 - [Clipping campaigns](/clipping-campaigns): brand checks that keep campaign clips on brand.
+- [Klap alternative](/klap-alternative): compare channel following, free plans, approvals and posting with Klap.
+- [Submagic alternative](/submagic-alternative): clipping long streams compared with Submagic's captioning tools.
 - [AI live clipping](/live-clipping): clipping YouTube broadcasts while they are live, in testing; finished streams are clipped today.
 
 ## Guides
@@ -53,6 +56,11 @@ Clip Network is built for clipping agencies, creators and brands that run clippi
 - [Whop clipping campaigns](/guides/whop-clipping-campaigns)
 - [Clipping pay rates per 1,000 views](/guides/clipping-pay-rates)
 - [What is a clipping agency?](/guides/what-is-a-clipping-agency)
+- [How to start clipping for free](/guides/how-to-start-clipping-for-free)
+
+## Tools
+
+- [Clipping pay calculator](/clipping-pay-calculator): what one clip and a month of clips earn per 1,000 views, after fees and per-clip limits. Free, no sign-up.
 
 ## Full text
 

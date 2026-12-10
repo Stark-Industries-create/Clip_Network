@@ -23,7 +23,7 @@ import {
  * The page opens with the answer in one paragraph, so search snippets and answer engines can quote it as is.
  */
 
-function Breadcrumbs({ trail }: { trail: { path: string; name: string }[] }) {
+export function Breadcrumbs({ trail }: { trail: { path: string; name: string }[] }) {
   const all = [{ path: '/', name: 'Home' }, ...trail];
   return (
     <nav aria-label="Breadcrumb" className="mx-auto max-w-[680px] px-4 pt-8 sm:box-content sm:px-6">
@@ -136,7 +136,7 @@ function Rich({ text }: { text: string }) {
 const PROSE = 'mx-auto w-full max-w-[680px]';
 const BODY = 'text-[17px] leading-[1.75] text-foreground/[0.86] sm:text-[18.5px]';
 
-function Blocks({ blocks }: { blocks: Block[] }) {
+export function Blocks({ blocks }: { blocks: Block[] }) {
   return (
     <div className="space-y-16 px-4 sm:px-6">
       {blocks.map((b) => (
@@ -173,7 +173,7 @@ function Blocks({ blocks }: { blocks: Block[] }) {
   );
 }
 
-function Related({ paths }: { paths: string[] }) {
+export function Related({ paths }: { paths: string[] }) {
   return (
     <section aria-labelledby="related-heading" className="mx-auto max-w-3xl px-4 sm:px-6">
       <h2 id="related-heading" className="mb-4 font-mono text-xs uppercase tracking-wider text-muted-foreground">Read next</h2>
@@ -313,8 +313,9 @@ export function GuideView({ guide }: { guide: Guide }) {
         <article className="pb-4 pt-10">
           <div className="mx-auto max-w-[680px] space-y-5 px-4 sm:box-content sm:px-6">
             <p className="font-mono text-xs text-muted-foreground">
-              Updated <time dateTime={guide.updated}>{formatDate(guide.updated)}</time>
-              <span aria-hidden> · </span>{readingMinutes(guide)} min read
+              By the Clip Network team<span aria-hidden> · </span>Updated <time dateTime={guide.updated}>{formatDate(guide.updated)}</time>
+              <span aria-hidden> · </span>{readingMinutes(guide)} min read<span aria-hidden> · </span>
+              <Link href={hrefFor('/about#how-we-write')} className="underline underline-offset-4 hover:text-foreground">How we write guides</Link>
             </p>
             <p className="text-[19px] leading-[1.7] text-foreground sm:text-[21px]">{guide.answer}</p>
           </div>

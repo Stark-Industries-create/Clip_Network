@@ -154,6 +154,8 @@ const FOOTER_USE_CASES: [string, string][] = [
 const FOOTER_COMPARE: [string, string][] = [
   ['/vs-opusclip', 'Opus Clip alternative'],
   ['/vizard-alternative', 'Vizard alternative'],
+  ['/klap-alternative', 'Klap alternative'],
+  ['/submagic-alternative', 'Submagic alternative'],
 ];
 
 export function PublicFooter() {
@@ -194,8 +196,10 @@ export function PublicFooter() {
             <ul className="space-y-2 text-muted-foreground">
               <li><Link href={hrefFor('/docs')} className="hover:text-foreground">Documentation</Link></li>
               <li><Link href={hrefFor('/guides')} className="hover:text-foreground">Guides</Link></li>
+              <li><Link href={hrefFor('/clipping-pay-calculator')} className="hover:text-foreground">Clipping pay calculator</Link></li>
               <li><Link href={hrefFor('/docs#api-reference')} className="hover:text-foreground">Connect other apps</Link></li>
               <li><Link href={hrefFor('/support')} className="hover:text-foreground">Support</Link></li>
+              <li><Link href={hrefFor('/about')} className="hover:text-foreground">About</Link></li>
             </ul>
           </div>
 

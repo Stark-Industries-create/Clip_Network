@@ -111,6 +111,16 @@ const GUIDES_UPDATED = '2026-12-07';
 /** When the OpusClip comparison's prices and features were last checked against both products' own pages. */
 const COMPARISON_CHECKED = '2026-12-07';
 const COMPARISON_CHECKED_LABEL = 'December 7, 2026';
+/** When the Klap and Submagic pages were checked against those products' own pricing and feature pages. */
+const ALTERNATIVES_CHECKED = '2026-12-10';
+const ALTERNATIVES_CHECKED_LABEL = 'December 10, 2026';
+const TRY_BOTH_STEPS = [
+  { name: 'Pick one recording', text: 'Use a stream or long video you have permission to clip, one that represents a normal week of work.' },
+  { name: 'Clip it in both tools', text: 'Generate vertical clips from the same recording and compare the moments chosen, the captions and the framing.' },
+  { name: 'Review before publishing', text: 'Correct a caption, check a clip that breaks one of your rules, and see what each tool needs from you before the clip goes out.' },
+  { name: 'Price your real month', text: 'Count recording hours, finished clips and the accounts you post to, then check the plan each tool needs for that month.' },
+];
+const CN_POSTING = 'Posts approved clips to YouTube Shorts, Instagram Reels, Facebook Reels and X, at once or on a schedule. TikTok posts go to the account’s TikTok inbox to finish in the app.';
 
 export const LANDING_PAGES: LandingPage[] = [
   {
@@ -447,7 +457,7 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'What is the cheapest paid plan?', a: `Starter, at $${STARTER.priceMonthlyUsd} a month for ${STARTER.monthlyClipLimit} clips and ${STARTER.maxCreators} creators.` },
       { q: 'Can free clips be posted automatically?', a: `Yes. Connect up to ${FREE.maxSocialAccounts} social accounts on Free; approved clips post at once or on a schedule.` },
     ],
-    related: ['/ai-clipping-tool', '/auto-clipper', '/vs-opusclip', '/guides/what-is-stream-clipping'],
+    related: ['/guides/how-to-start-clipping-for-free', '/ai-clipping-tool', '/auto-clipper', '/vs-opusclip'],
     updated: UPDATED,
   },
   {
@@ -484,7 +494,8 @@ export const LANDING_PAGES: LandingPage[] = [
     ],
     faqs: [
       { q: 'What is an auto clipper?', a: 'A tool that makes short clips from long videos or streams without you choosing each moment. Clip Network does it for every new recording on the channels you watch.' },
-      { q: 'Does it clip streams while they are live?', a: 'No. It clips each recording once it is on the channel, so it can choose from the whole stream.' },
+      { q: 'Can it auto clip Twitch streams?', a: 'Yes. Add the Twitch channel and switch on auto-clip, and each new stream recording (VOD) is clipped automatically once Twitch makes it available. The same works for YouTube and Kick.' },
+      { q: 'Does it clip streams while they are live?', a: 'No. It clips each recording once it is on the channel, so it can choose from the whole stream. Clipping YouTube broadcasts while they are live is in testing.' },
       { q: 'Can auto clips post on their own?', a: 'Yes, with Autopilot on. Clips that pass every brand check are approved and posted; flagged clips always wait for a person.' },
     ],
     related: ['/ai-clipping-tool', '/vs-opusclip', '/auto-post-clips', '/guides/what-is-stream-clipping'],
@@ -685,6 +696,143 @@ export const LANDING_PAGES: LandingPage[] = [
     ],
     related: ['/auto-clipper', '/youtube-live-clips', '/ai-clipping-tool', '/guides/what-is-stream-clipping'],
     updated: RATES_CHECKED,
+  },
+  {
+    path: '/klap-alternative',
+    comparison: true,
+    title: 'Klap alternative for Twitch and Kick streams',
+    description: `Compare Clip Network and Klap: channel following for Twitch, YouTube and Kick, free plans, prices, approvals and posting, checked ${ALTERNATIVES_CHECKED_LABEL}.`,
+    disclosure: `Clip Network publishes this page and makes one of the two tools compared. It is based on each product’s public pricing and feature pages, checked ${ALTERNATIVES_CHECKED_LABEL}. We have not run a side-by-side test of output quality or speed, so the page makes no claims about either. Klap is a trademark of its owner; Clip Network is not affiliated with it.`,
+    label: 'Comparison',
+    h1: 'A Klap alternative for streams',
+    answer: `Choose Clip Network if you clip Twitch, YouTube or Kick streams every week and want each new recording picked up from the channel, checked against your rules and approved before it posts. Choose Klap if you turn individual YouTube videos or uploads into shorts and want posting to LinkedIn or editing in many languages. Both start at $${STARTER.priceMonthlyUsd} a month for ${STARTER.monthlyClipLimit} clips; Clip Network also has a free plan with ${FREE.monthlyClipLimit} clips a month.`,
+    steps: TRY_BOTH_STEPS,
+    blocks: [
+      {
+        heading: 'Quick verdict',
+        paragraphs: [
+          'Klap is built around a video you bring to it: paste a YouTube link or upload a file, and it suggests clips with a virality score, reframes them and adds captions, in 99+ languages. Clip Network is built around channels you follow: add a Twitch, YouTube or Kick channel once and every new recording is listed, clipped and checked against the creator’s rules.',
+          'For a podcaster or YouTuber repurposing one video at a time, Klap fits. For a clipper or agency working through the same streamers every week, Clip Network fits the routine.',
+        ],
+      },
+      {
+        heading: 'Pricing and features at a glance',
+        paragraphs: [`US dollar prices on monthly billing, checked ${ALTERNATIVES_CHECKED_LABEL}. Klap also sells yearly plans at half the monthly price.`],
+        table: {
+          caption: 'Clip Network and Klap plans and workflow compared',
+          columns: ['What to compare', 'Clip Network', 'Klap'],
+          rows: [
+            ['Sources', 'Follow Twitch, YouTube and Kick channels, or paste a single past broadcast or video link.', 'Paste a YouTube link or upload a file. Source videos up to 3 hours.'],
+            ['New streams', 'Each new recording on a followed channel is picked up once it is available; with auto-clip on, it is clipped automatically.', 'Its pages do not describe following a channel.'],
+            ['Free use', `Free plan: ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of footage a month, no watermark, download or post.`, 'Free trial on one video, no card. Downloading or posting needs a paid plan.'],
+            ['Entry paid plan', `Starter, $${STARTER.priceMonthlyUsd}/month: ${STARTER.monthlyClipLimit} clips and ${STARTER.monthlyAnalysisHours} analysis hours.`, 'Basic, $29/month: 100 clips. No watermark on paid exports.'],
+            ['Next plan up', `Pro, $${PRO.priceMonthlyUsd}/month: ${PRO.monthlyClipLimit} clips, ${PRO.maxCreators} creators.`, 'Pro, $59/month: 300 clips. Pro+, $189/month: 1,000 clips, for teams.'],
+            ['Checks and approval', 'Every clip is scored against the creator’s rules (required topics, banned words, clickbait, logos). Manual approval by default; flagged clips always wait for a person.', 'A virality score per clip. Its pages do not describe rule checks or an approval step.'],
+            ['Posting', CN_POSTING, 'Posts and schedules to TikTok, YouTube, Instagram, LinkedIn and Facebook. Unlimited social accounts.'],
+            ['Editing', 'Word-by-word captions you can correct, editing styles, sound effects, four aspect ratios, and an XML timeline for Premiere Pro or DaVinci Resolve.', 'Reframing with layouts (split screen, gaming), animated captions, an editor with B-roll and hook titles, 99+ languages.'],
+          ],
+          note: `Checked ${ALTERNATIVES_CHECKED_LABEL}. Prices are in US dollars on monthly billing; taxes may be added at checkout. Klap’s API is priced separately. Plans change, so check both pricing pages before you buy.`,
+          sources: [
+            { href: '/pricing', label: 'Clip Network pricing' },
+            { href: '/docs', label: 'Clip Network help guide' },
+            { href: 'https://klap.app/pricing', label: 'Klap pricing' },
+            { href: 'https://klap.app', label: 'Klap features' },
+          ],
+        },
+        cta: 'Try one recording free',
+      },
+      {
+        heading: 'Streams versus single videos',
+        paragraphs: [
+          'Klap’s pages describe YouTube links and uploads. If your footage is on Twitch or Kick, you would download each broadcast and upload it. Clip Network follows the channel instead, so a streamer who goes live four times a week produces four recordings to clip without anyone fetching them. The [auto clipper](/auto-clipper) page explains how that works.',
+          'If your footage is one YouTube video at a time, both tools take the link, and the choice comes down to editing, languages and where you post.',
+        ],
+      },
+      {
+        heading: 'Clipping for someone else',
+        paragraphs: [
+          'Clipping a client’s streams or a [clipping campaign](/clipping-campaigns) comes with rules, and a clip that breaks one is not paid or gets taken down. Clip Network checks every clip against those rules before it can post and keeps a record of who approved what. Klap scores clips for virality, which helps choose the strongest moments but does not check a brief.',
+          'For a team, Clip Network has one approval queue with owner, admin, member and viewer roles; see [clipping agency software](/clipping-agency-software).',
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'What is a good Klap alternative for Twitch streams?', a: 'Clip Network follows Twitch, YouTube and Kick channels and clips each new recording automatically, so you do not download and upload each stream.' },
+      { q: 'Is there a free Klap alternative?', a: `Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month with no watermark, and you can download or post them. Klap offers a free trial on one video.` },
+      { q: 'Which costs less, Klap or Clip Network?', a: `Both entry plans are $29 a month for 100 clips on monthly billing. Klap’s yearly billing halves its price; Clip Network has a free plan with ${FREE.monthlyClipLimit} clips a month.` },
+      { q: 'Does Klap post to X?', a: 'Klap’s pages list TikTok, YouTube, Instagram, LinkedIn and Facebook. Clip Network posts to X, YouTube Shorts, Instagram Reels and Facebook Reels, and sends TikTok posts to the account’s inbox.' },
+    ],
+    related: ['/vs-opusclip', '/submagic-alternative', '/auto-clipper', '/free-clipping-tool'],
+    updated: ALTERNATIVES_CHECKED,
+  },
+  {
+    path: '/submagic-alternative',
+    comparison: true,
+    title: 'Submagic alternative for clipping long streams',
+    description: `Compare Clip Network and Submagic: clipping Twitch, YouTube and Kick streams versus captioning short videos, free use, prices and posting, checked ${ALTERNATIVES_CHECKED_LABEL}.`,
+    disclosure: `Clip Network publishes this page and makes one of the two tools compared. It is based on each product’s public pricing and feature pages, checked ${ALTERNATIVES_CHECKED_LABEL}. We have not run a side-by-side test of output quality or speed, so the page makes no claims about either. Submagic is a trademark of its owner; Clip Network is not affiliated with it.`,
+    label: 'Comparison',
+    h1: 'A Submagic alternative for streams',
+    answer: `Choose Submagic if your main job is captioning and polishing short videos, with B-roll, transitions and captions in many languages. Choose Clip Network if your main job is turning long Twitch, YouTube or Kick streams into clips every week: it follows the channel, clips each new recording, checks your rules and posts the clips you approve. Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month with no watermark.`,
+    steps: TRY_BOTH_STEPS,
+    blocks: [
+      {
+        heading: 'Quick verdict',
+        paragraphs: [
+          'Submagic started as a captioning tool and still meters most plans in captioned short videos, with a smaller allowance of long videos clipped through its Magic Clips feature. Clip Network does the opposite: its plans are built around hours of long recordings and the clips made from them.',
+          'If you edit shorts you already have, Submagic’s editing is the stronger fit. If you start from streams of several hours, Clip Network is built for that volume.',
+        ],
+      },
+      {
+        heading: 'Pricing and features at a glance',
+        paragraphs: [`US dollar prices, checked ${ALTERNATIVES_CHECKED_LABEL}. Submagic also lists lower prices billed yearly.`],
+        table: {
+          caption: 'Clip Network and Submagic plans and workflow compared',
+          columns: ['What to compare', 'Clip Network', 'Submagic'],
+          rows: [
+            ['Main job', 'Clipping long streams and videos into captioned shorts.', 'Captioning and editing short videos; Magic Clips turns long videos into shorts.'],
+            ['Sources', 'Follow Twitch, YouTube and Kick channels, or paste a single past broadcast or video link.', 'Upload MP4 or MOV, import from Google Drive, or paste a YouTube link (Magic Clips only).'],
+            ['New streams', 'Each new recording on a followed channel is picked up once it is available.', 'Its pages do not describe following a channel, or Twitch and Kick.'],
+            ['Free use', `Free plan: ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of footage a month, no watermark, download or post.`, 'A free account gets credits for one Magic Clips run a month; exporting needs a paid plan.'],
+            ['Entry paid plan', `Starter, $${STARTER.priceMonthlyUsd}/month: ${STARTER.monthlyClipLimit} clips and ${STARTER.monthlyAnalysisHours} analysis hours.`, 'Starter, $19/month ($12 billed yearly): 15 captioned videos and 5 long videos clipped a month.'],
+            ['Next plan up', `Pro, $${PRO.priceMonthlyUsd}/month: ${PRO.monthlyClipLimit} clips, ${PRO.maxCreators} creators.`, 'Pro, $39/month: 40 captioned videos, 15 long videos clipped. Business, $69/month: 100 and 37.'],
+            ['Checks and approval', 'Every clip is scored against the creator’s rules. Manual approval by default; flagged clips always wait for a person.', 'A shared team workspace to upload, edit and review. Its pages do not describe rule checks or an approval step.'],
+            ['Posting', CN_POSTING, 'Posts to TikTok, Instagram and YouTube Shorts; LinkedIn, Facebook and X listed as coming soon. Scheduling on Pro and Business.'],
+            ['Editing', 'Word-by-word captions you can correct, editing styles, sound effects, four aspect ratios, and an XML timeline for Premiere Pro or DaVinci Resolve.', 'Caption templates in 118 languages, B-roll, transitions, zooms, sound effects, music, silence removal, translation on Pro and up.'],
+          ],
+          note: `Checked ${ALTERNATIVES_CHECKED_LABEL}. Submagic’s monthly prices are the higher figures on its pricing page, which also lists yearly billing; long videos clipped are capped at 3 hours each. Plans change, so check both pricing pages before you buy.`,
+          sources: [
+            { href: '/pricing', label: 'Clip Network pricing' },
+            { href: '/docs', label: 'Clip Network help guide' },
+            { href: 'https://www.submagic.co/pricing', label: 'Submagic pricing' },
+            { href: 'https://www.submagic.co/features/magic-clips', label: 'Submagic Magic Clips' },
+            { href: 'https://www.submagic.co/social-media-scheduler', label: 'Submagic scheduler' },
+          ],
+        },
+        cta: 'Try one recording free',
+      },
+      {
+        heading: 'Long videos per month',
+        paragraphs: [
+          'The difference shows in a month of streams. Twelve three-hour streams is twelve long videos. Submagic’s Starter plan clips five long videos a month and Pro fifteen, so a streamer who goes live three times a week needs Pro or Business for the clipping alone.',
+          `Clip Network counts hours of footage analyzed and finished clips: Starter covers ${STARTER.monthlyAnalysisHours} hours and ${STARTER.monthlyClipLimit} clips a month, and only the clips you make count against the clip limit. Work out your own month on our [pricing](/pricing) page.`,
+        ],
+      },
+      {
+        heading: 'Use both',
+        paragraphs: [
+          'They also work together: clip the streams in Clip Network, then polish a clip in any editor. Clip Network exports an XML timeline and captions for Premiere Pro or DaVinci Resolve, and the [free clipping tool](/free-clipping-tool) page covers what the free plan includes.',
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'What is a Submagic alternative for long streams?', a: 'Clip Network follows Twitch, YouTube and Kick channels, clips each new recording with AI and posts the clips you approve. Its plans are built around hours of long recordings.' },
+      { q: 'Is there a free Submagic alternative with no watermark?', a: `Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month with no watermark, and you can download or post them.` },
+      { q: 'Does Submagic clip Twitch streams?', a: 'Its pages list uploads, Google Drive and YouTube links, and do not mention Twitch or Kick. Clip Network follows Twitch, YouTube and Kick channels.' },
+      { q: 'Can Submagic post to X and Facebook?', a: 'Its scheduler page lists TikTok, Instagram and YouTube Shorts, with LinkedIn, Facebook and X coming soon. Clip Network posts to X, Facebook Reels, Instagram Reels and YouTube Shorts.' },
+    ],
+    related: ['/vs-opusclip', '/klap-alternative', '/free-clipping-tool', '/auto-clipper'],
+    updated: ALTERNATIVES_CHECKED,
   },
 ];
 
@@ -1080,7 +1228,7 @@ export const GUIDES: Guide[] = [
         heading: 'How payouts usually work',
         paragraphs: [
           'View-based campaigns set a rate per thousand views and count only views on clips that follow their rules, usually over a fixed period and from accounts you have registered with the campaign. Rates, minimums and payout schedules differ between campaigns, so read them before you start and keep a record of every clip you post.',
-          'The most common rate is $1.00 per 1,000 views: [clipping pay rates](/guides/clipping-pay-rates) has the numbers by platform, and [Whop clipping campaigns](/guides/whop-clipping-campaigns) explains how the largest marketplace pays.',
+          'New to it? [How to start clipping for free](/guides/how-to-start-clipping-for-free) is the step-by-step plan. The most common rate is $1.00 per 1,000 views: [clipping pay rates](/guides/clipping-pay-rates) has the numbers by platform, and [Whop clipping campaigns](/guides/whop-clipping-campaigns) explains how the largest marketplace pays.',
         ],
       },
       {
@@ -1166,7 +1314,7 @@ export const GUIDES: Guide[] = [
       { q: 'Do I need to apply to a campaign?', a: 'Usually not. In one November 2026 count, 502 of 559 campaigns needed no application.' },
       { q: 'Does Clip Network work with Whop?', a: 'Not directly. Clip Network makes, checks and posts the clips; you submit them to the campaign yourself.' },
     ],
-    related: ['/guides/clipping-pay-rates', '/guides/how-to-make-money-clipping', '/guides/clipping-campaign-rules-checklist', '/clipping-campaigns'],
+    related: ['/guides/clipping-pay-rates', '/clipping-pay-calculator', '/guides/how-to-start-clipping-for-free', '/clipping-campaigns'],
   },
   {
     slug: 'clipping-pay-rates',
@@ -1249,7 +1397,7 @@ export const GUIDES: Guide[] = [
       {
         heading: 'Earn more from the same streams',
         paragraphs: [
-          'At around $1 per 1,000 views, earnings come from volume: more good clips, on every platform a campaign counts, that keep its rules. [How to make money clipping](/guides/how-to-make-money-clipping) covers where the work comes from, and [Whop clipping campaigns](/guides/whop-clipping-campaigns) explains how the biggest marketplace pays.',
+          'Try your own numbers in the [clipping pay calculator](/clipping-pay-calculator). At around $1 per 1,000 views, earnings come from volume: more good clips, on every platform a campaign counts, that keep its rules. [How to make money clipping](/guides/how-to-make-money-clipping) covers where the work comes from, and [Whop clipping campaigns](/guides/whop-clipping-campaigns) explains how the biggest marketplace pays.',
           `Clip Network finds the moments with AI, captions them, checks each clip against the campaign’s rules before it posts, and posts approved clips to ${POSTS_TO}. The [free plan](/free-clipping-tool) includes ${FREE.monthlyClipLimit} clips a month with no watermark.`,
         ],
         cta: 'Join the beta',
@@ -1262,7 +1410,7 @@ export const GUIDES: Guide[] = [
       { q: 'Are listed rates what clippers earn?', a: 'No. Fees, per-clip caps and minimums, and views that do not count all lower what a clip earns.' },
       { q: 'Do crypto clipping campaigns pay more?', a: 'Sometimes, but there is no published median for crypto. In November 2026 finance campaigns had a median of $1.50 per 1,000 views and technology $2.00, against $1.00 overall. Crypto clips also have the strictest disclosure rules.' },
     ],
-    related: ['/guides/whop-clipping-campaigns', '/guides/how-to-make-money-clipping', '/clipping-campaigns', '/free-clipping-tool'],
+    related: ['/clipping-pay-calculator', '/guides/whop-clipping-campaigns', '/guides/how-to-start-clipping-for-free', '/clipping-campaigns'],
   },
   {
     slug: 'what-is-a-clipping-agency',
@@ -1336,6 +1484,61 @@ export const GUIDES: Guide[] = [
     ],
     related: ['/clipping-agency-software', '/guides/how-to-start-a-clipping-agency', '/guides/clipping-pay-rates', '/clipping-campaigns'],
   },
+  {
+    slug: 'how-to-start-clipping-for-free',
+    title: 'How to start clipping for free: a step-by-step plan',
+    description: 'Start clipping with no money: pick content you may clip, set up your accounts, make clips with free tools, join campaigns that pay per view, and track what works.',
+    h1: 'How to start clipping for free',
+    answer: `You can start clipping for nothing: pick creators or campaigns that allow clipping, set up free TikTok, YouTube and Instagram accounts for your clips, make your first clips with a free tool, and join clipping campaigns that pay per 1,000 views and need no application. Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month with no watermark, enough to learn what works before you pay for anything.`,
+    published: RATES_CHECKED,
+    updated: RATES_CHECKED,
+    blocks: [
+      {
+        heading: 'What you need',
+        paragraphs: ['Nothing you have to buy:'],
+        bullets: [
+          'A computer or phone and a free account on each platform you will post to',
+          'Content you have permission to clip: a creator who agreed to it, or a clipping campaign',
+          'A free clipping tool to cut, caption and frame the clips',
+          'An hour or two a day, at first',
+        ],
+      },
+      {
+        heading: 'Step by step',
+        paragraphs: ['In order:'],
+        ordered: [
+          'Pick one niche you already watch, such as gaming, podcasts or sports. You will spot good moments faster in content you know.',
+          'Find content you may clip. Many campaigns need no application: in one November 2026 count, 502 of 559 on the biggest marketplace did not. [Whop clipping campaigns](/guides/whop-clipping-campaigns) explains how they work.',
+          'Make one account per platform for your clips, named for the niche or the creator, as the campaign allows.',
+          `Make your first clips. With Clip Network, add the creator’s Twitch, YouTube or Kick channel, and AI picks the moments, frames them for vertical video and captions them. The Free plan includes ${FREE.monthlyClipLimit} clips a month with no watermark.`,
+          'Check each clip against the campaign’s rules before you post: required mentions, banned words, disclosure. The [campaign rules checklist](/guides/clipping-campaign-rules-checklist) lists the usual ones.',
+          'Post at a steady pace and submit each clip the way the campaign asks.',
+          'After two weeks, look at which clips got views and make more like them.',
+        ],
+      },
+      {
+        heading: 'What you can expect to earn',
+        paragraphs: [
+          'Most campaigns pay about $1.00 per 1,000 views, so earnings come from volume: a clip with 50,000 counted views earns about $45 after a 10% fee. Work out your own numbers with the [clipping pay calculator](/clipping-pay-calculator), and see [clipping pay rates](/guides/clipping-pay-rates) for what campaigns pay by platform and category.',
+          'Expect the first weeks to earn little while you learn which moments travel. That is normal, and it is why starting free matters.',
+        ],
+      },
+      {
+        heading: 'When to pay for tools',
+        paragraphs: [
+          `Pay only once the free limits hold you back, for example when you need more than ${FREE.monthlyClipLimit} clips a month or longer recordings. Clip Network’s Starter plan is $${STARTER.priceMonthlyUsd} a month for ${STARTER.monthlyClipLimit} clips; at $1.00 per 1,000 views it pays for itself once your clips reach about 32,000 counted views a month after fees. [How to make money clipping](/guides/how-to-make-money-clipping) covers growing from there.`,
+        ],
+        cta: 'Join the beta',
+      },
+    ],
+    faqs: [
+      { q: 'Can you start clipping for free?', a: `Yes. Platform accounts are free, many campaigns need no application, and Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month with no watermark.` },
+      { q: 'How do I clip for free with no watermark?', a: `Use a tool that adds none on its free plan. Clip Network adds no watermark on any plan, including Free.` },
+      { q: 'Do I need permission to clip someone?', a: 'Yes. Clip only content you have permission for, such as a creator who agreed to it or a clipping campaign, and follow its rules.' },
+      { q: 'How long until I earn money clipping?', a: 'It varies with the niche and how many clips you post. Most campaigns pay about $1.00 per 1,000 views, so a few weeks of steady posting usually comes before the first payouts.' },
+    ],
+    related: ['/guides/how-to-make-money-clipping', '/clipping-pay-calculator', '/guides/whop-clipping-campaigns', '/free-clipping-tool'],
+  },
 ];
 
 export function landingPage(path: string): LandingPage | undefined {
@@ -1348,7 +1551,7 @@ export function guide(slug: string): Guide | undefined {
 
 /** Title of any public page this content links to (landing page, guide or a core page). */
 export function pageTitle(path: string): string {
-  const core: Record<string, string> = { '/pricing': 'Pricing', '/product': 'How it works', '/features': 'Features', '/docs': 'Help guide', '/guides': 'Guides' };
+  const core: Record<string, string> = { '/pricing': 'Pricing', '/product': 'How it works', '/features': 'Features', '/docs': 'Help guide', '/guides': 'Guides', '/clipping-pay-calculator': 'Clipping pay calculator', '/about': 'About Clip Network' };
   if (core[path]) return core[path];
   const lp = landingPage(path);
   if (lp) return lp.h1;
@@ -1452,7 +1655,7 @@ export function guideJsonLd(g: Guide) {
     datePublished: g.published,
     dateModified: g.updated,
     image: `${url}/guides/${g.slug}/opengraph-image`,
-    author: { '@type': 'Organization', name: SITE_NAME, url },
+    author: { '@type': 'Organization', name: SITE_NAME, url, publishingPrinciples: `${url}/about#how-we-write` },
     publisher: { '@type': 'Organization', name: SITE_NAME, url, logo: { '@type': 'ImageObject', url: `${url}/brand/logo-512.png` } },
   };
 }
