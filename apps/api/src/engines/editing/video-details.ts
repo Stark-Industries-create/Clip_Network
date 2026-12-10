@@ -1,3 +1,4 @@
+import { youTubeFetch } from './yt-dlp-access.js';
 /**
  * Public statistics for a detected recording, for the creator video browser. YouTube uses the Data API
  * when a key is configured (YOUTUBE_API_KEY, settable in the Control Center) and otherwise reads the
@@ -66,7 +67,7 @@ export function parseWatchPage(html: string): SourceVideoStats | null {
 }
 
 async function fromWatchPage(id: string): Promise<SourceVideoStats | null> {
-  const response = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}&hl=en`, {
+  const response = await youTubeFetch(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}&hl=en`, {
     headers: { 'Accept-Language': 'en-US,en;q=0.8', Cookie: 'SOCS=CAI; CONSENT=YES+' },
     redirect: 'follow', signal: AbortSignal.timeout(10_000),
   });

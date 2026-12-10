@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ProxyAgent, fetch as undiciFetch } from 'undici';
 
 /**
  * How the worker reaches YouTube when YouTube refuses the server's own address ("Sign in to confirm you're not a
@@ -159,6 +160,26 @@ export function youTubeAccessArgs(): string[] {
  */
 export function youTubeProxied(): boolean {
   return proxyPool().length > 0;
+}
+
+const agents = new Map<string, ProxyAgent>();
+
+/**
+ * fetch() for YouTube's own pages and feeds (a watch page, a channel page, the uploads feed) through the same proxy
+ * yt-dlp uses, so nothing about YouTube leaves from the server's address while YTDLP_PROXY is set. A socks5 entry
+ * cannot carry fetch(): the request then goes direct, as it did before. Official googleapis.com API calls (uploads,
+ * statistics) are authorised requests and stay direct.
+ */
+export function youTubeFetch(url: string | URL, init: RequestInit = {}): Promise<Response> {
+  const proxy = proxyUrl();
+  if (!proxy || !/^https?:/i.test(proxy)) return fetch(url, init);
+  let agent = agents.get(proxy);
+  if (!agent) {
+    agent = new ProxyAgent(proxy);
+    agents.set(proxy, agent);
+  }
+  // undici's own fetch: Node's global fetch takes a dispatcher only from the undici version it bundles.
+  return undiciFetch(url, { ...(init as unknown as Parameters<typeof undiciFetch>[1]), dispatcher: agent }) as unknown as Promise<Response>;
 }
 
 /** yt-dlp's words for YouTube refusing this server (a bot check or a sign-in wall), as opposed to a removed video. */

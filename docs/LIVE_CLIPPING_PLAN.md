@@ -72,10 +72,19 @@ Findings:
 - **Audio only is enough for analysis**: about 7 MB per 20 minutes. Joined with ffmpeg `concat` it gives a
   continuous file of the right length.
 
-Not yet checked, and needed before step 3:
+From the production VPS (2026-12-10, worker container, Node 22.23.5):
 
-- From the production VPS, through the WARP route and the PO-token provider. The server is bot-checked by
-  YouTube; this run was from a home connection.
+- **Through WARP, with the PO-token provider:** works. yt-dlp and every segment request went through
+  `http://warp:1080`; a 20-minute window of the IRL stream (60 min in, DVR from the start) took 20.8 s with
+  600 segments and 0 failed.
+- **Direct from the server's own address:** yt-dlp is refused with "Sign in to confirm you're not a bot".
+  Live clipping therefore depends on the WARP route staying usable; if Cloudflare's addresses get flagged
+  too, live windows stop until the route is fixed (the same back-off as `noteYouTubeBlocked`).
+- Node 22.23 honours `NODE_USE_ENV_PROXY=1` (it warns that `EnvHttpProxyAgent` is experimental). Production
+  code should pass the proxy explicitly instead of relying on that flag.
+
+Not yet checked:
+
 - Whether replay timestamps match live sequence time once the stream ends (rerun on this stream's replay).
 - Streams past 12 hours, and a stream with DVR turned off.
 

@@ -2,7 +2,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isYouTubeBlocked, noteYouTubeBlocked, youTubeAccessArgs, youTubeProxied } from '../engines/editing/yt-dlp-access.js';
+import { createServer, request as httpRequest, type Server } from 'node:http';
+import { connect, type AddressInfo } from 'node:net';
+import { isYouTubeBlocked, noteYouTubeBlocked, youTubeAccessArgs, youTubeFetch, youTubeProxied } from '../engines/editing/yt-dlp-access.js';
 
 describe('reaching YouTube from a blocked server', () => {
   beforeEach(() => {
@@ -115,5 +117,60 @@ describe('reaching YouTube from a blocked server', () => {
     expect(isYouTubeBlocked('ERROR: [youtube] rb3N-HIODGM: Sign in to confirm you’re not a bot. This helps protect our community.')).toBe(true);
     expect(isYouTubeBlocked('[debug] [youtube] x: web player response playability status: LOGIN_REQUIRED')).toBe(true);
     expect(isYouTubeBlocked('ERROR: [youtube] x: Video unavailable. This video has been removed by the uploader')).toBe(false);
+  });
+});
+
+describe('YouTube pages and feeds through the proxy', () => {
+  const servers: Server[] = [];
+  const listen = (server: Server) => new Promise<number>((resolve) => {
+    servers.push(server);
+    server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port));
+  });
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await Promise.all(servers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))));
+  });
+
+  async function proxied() {
+    const target = await listen(createServer((_req, res) => res.end('feed')));
+    const seen: string[] = [];
+    const proxy = createServer((req, res) => {
+      // A plain-HTTP request in absolute form, forwarded as it is.
+      seen.push(`GET ${req.url}`);
+      const url = new URL(req.url ?? '');
+      httpRequest({ host: url.hostname, port: url.port, path: url.pathname, method: req.method }, (upstream) => {
+        res.writeHead(upstream.statusCode ?? 502, upstream.headers);
+        upstream.pipe(res);
+      }).end();
+    });
+    proxy.on('connect', (req, socket) => {
+      seen.push(`CONNECT ${req.url}`);
+      const [host, port] = (req.url ?? '').split(':');
+      const upstream = connect(Number(port), host, () => {
+        socket.write('HTTP/1.1 200 Connection Established' + String.fromCharCode(13, 10, 13, 10));
+        upstream.pipe(socket);
+        socket.pipe(upstream);
+      });
+      upstream.on('error', () => socket.destroy());
+    });
+    const proxyPort = await listen(proxy);
+    return { target, proxyPort, seen };
+  }
+
+  it('sends the request through YTDLP_PROXY', async () => {
+    const { target, proxyPort, seen } = await proxied();
+    vi.stubEnv('YTDLP_PROXY', `http://127.0.0.1:${proxyPort}`);
+    const res = await youTubeFetch(`http://127.0.0.1:${target}/feeds/videos.xml`);
+    expect(await res.text()).toBe('feed');
+    expect(seen.length).toBe(1);
+    expect(seen[0]).toContain(`127.0.0.1:${target}`);
+  });
+
+  it('goes direct only when no proxy is set', async () => {
+    const { target, seen } = await proxied();
+    vi.stubEnv('YTDLP_PROXY', 'off');
+    const res = await youTubeFetch(`http://127.0.0.1:${target}/feeds/videos.xml`);
+    expect(await res.text()).toBe('feed');
+    expect(seen).toEqual([]);
   });
 });

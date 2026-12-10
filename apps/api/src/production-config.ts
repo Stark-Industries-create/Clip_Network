@@ -84,6 +84,13 @@ export function assertProductionConfig(service: Service, env = process.env) {
   }
 
   if (invalid.length) throw new Error(`Invalid production ${service} settings: ${[...new Set(invalid)].join(', ')}`);
+  // YouTube refuses this server's own address ("Sign in to confirm you're not a bot"), so every YouTube request goes
+  // through YTDLP_PROXY (the warp service by default). Going direct is allowed for a test but never silent.
+  const proxy = value('YTDLP_PROXY');
+  if (proxy && proxy.trim().toLowerCase() === 'off') {
+    console.warn(`WARNING (${service}): YTDLP_PROXY=off. YouTube requests leave from this server's own address, which ` +
+      'YouTube bot-checks; remove the setting to go through the warp service.');
+  }
   // Not fatal (a super admin can also enter the DSN in Admin > Integrations), but loud: without it crashes are only in the logs.
   if (!value('ERROR_MONITOR_DSN')) {
     console.warn(`${'!'.repeat(72)}\nWARNING (${service}): ERROR_MONITOR_DSN is not set. Crashes and failed background passes are NOT ` +

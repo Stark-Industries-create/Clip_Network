@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { logSafeError } from '../engines/distribution/pipeline.js';
+import { youTubeFetch } from '../engines/editing/yt-dlp-access.js';
 
 export interface ParsedFeedVideo {
   externalVideoId: string;
@@ -52,7 +53,7 @@ export async function tryFetchYouTubeChannelVideos(channelUrl: string): Promise<
     if (handle) channelId = channelIdByHandle.get(handle.toLowerCase());
     if (!channelId) {
       if (!handle) return null;
-      const page = await fetch(new URL(`/${handle}`, 'https://www.youtube.com'), {
+      const page = await youTubeFetch(new URL(`/${handle}`, 'https://www.youtube.com'), {
         signal: AbortSignal.timeout(8_000), redirect: 'error',
       });
       if (!page.ok) return null;
@@ -64,7 +65,7 @@ export async function tryFetchYouTubeChannelVideos(channelUrl: string): Promise<
     if (!channelId) return null;
     const feedUrl = new URL('https://www.youtube.com/feeds/videos.xml');
     feedUrl.searchParams.set('channel_id', channelId);
-    const res = await fetch(feedUrl, { signal: AbortSignal.timeout(5_000), redirect: 'error' });
+    const res = await youTubeFetch(feedUrl, { signal: AbortSignal.timeout(5_000), redirect: 'error' });
     if (!res.ok) return null;
     const xml = await res.text();
     if (!/<feed\b[^>]*>/i.test(xml) || !/<\/feed>\s*$/i.test(xml)) return null;
