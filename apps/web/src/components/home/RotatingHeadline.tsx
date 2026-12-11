@@ -14,8 +14,8 @@ const PLATFORMS: { brand: Brand; name: string; color: string }[] = [
 ];
 
 /**
- * The hero headline: a mono line naming the product ("AI clip maker for ... streams", the home page's search
- * phrase), then "Streams in. Clips out. Posted everywhere." on two lines at desktop width. Streams lead
+ * The hero headline: a mono h1 naming the product ("AI clip maker for streams, podcasts and long videos", the
+ * home page's search phrase), then "Streams in. Clips out. Posted everywhere." on two lines at desktop width. Streams lead
  * and never rotate away. The last line starts on "everywhere" and then steps through the platforms we post to,
  * each with its logo, before coming back. Screen readers get one stable sentence; with reduced motion the
  * line stays on "Posted everywhere."
@@ -35,17 +35,14 @@ export function RotatingHeadline() {
   const platform = reduced || step === 0 ? null : PLATFORMS[step - 1];
 
   return (
-    <h1 className="font-poster text-[44px] leading-[0.95] sm:text-[64px] lg:text-[80px]">
-      <span className="sr-only">
-        AI clip maker for streams, podcasts and long videos. Streams in. Clips out. Posted everywhere: TikTok, YouTube,
-        Instagram, Facebook and X.
-      </span>
-      {/* What the product is, in the words people search for, above the poster line (part of the heading). */}
-      <span aria-hidden="true"
-        className="mb-5 block font-mono text-[13px] font-normal normal-case leading-snug tracking-normal text-foreground/80 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] sm:text-sm">
+    <div className="font-poster text-[44px] leading-[0.95] sm:text-[64px] lg:text-[80px]">
+      {/* The heading is only what the product is, in the words people search for. The poster line below is
+          display type, kept out of the heading so the h1 stays short and every word of it appears on the page. */}
+      <h1 className="mb-5 block font-mono text-[13px] font-normal normal-case leading-snug tracking-normal text-foreground/80 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] sm:text-sm">
         AI clip maker for streams, podcasts and long videos
-      </span>
-      <span aria-hidden="true">
+      </h1>
+      <p className="sr-only">Streams in. Clips out. Posted everywhere: TikTok, YouTube, Instagram, Facebook and X.</p>
+      <p aria-hidden="true">
         {/* Each half stays whole; on narrow screens the second half drops to its own line. */}
         <span className="whitespace-nowrap">Streams in.</span>{' '}
         <span className="whitespace-nowrap">Clips out.</span>
@@ -61,7 +58,7 @@ export function RotatingHeadline() {
             </span>
           )}
         </span>
-      </span>
-    </h1>
+      </p>
+    </div>
   );
 }
