@@ -1,4 +1,5 @@
 import React from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
@@ -145,6 +146,13 @@ export function Blocks({ blocks }: { blocks: Block[] }) {
           {b.paragraphs.map((p) => (
             <p key={p}><Rich text={p} /></p>
           ))}
+          {b.figure && (
+            <figure className="space-y-3 pt-1">
+              <Image src={b.figure.src} alt={b.figure.alt} width={b.figure.width} height={b.figure.height}
+                sizes="(min-width: 720px) 680px, 100vw" className="h-auto w-full rounded-md border border-border" />
+              <figcaption className="font-mono text-[13px] leading-relaxed text-muted-foreground">{b.figure.caption}</figcaption>
+            </figure>
+          )}
           {b.bullets && (
             <ul className="space-y-3 pl-6 [list-style:square] marker:text-primary">
               {b.bullets.map((item) => <li key={item} className="pl-1.5"><Rich text={item} /></li>)}

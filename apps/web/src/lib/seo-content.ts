@@ -27,7 +27,30 @@ export type Block = {
   after?: string[];
   /** Label of a sign-up button closing the section. */
   cta?: string;
+  /** A screenshot of Clip Network shown after the paragraphs (files in public/media/guides). */
+  figure?: Figure;
 };
+
+/** Screenshots of Clip Network itself, never of other products. */
+export type Figure = { src: string; alt: string; caption: string; width: number; height: number };
+
+export const FIGURES = {
+  paste: {
+    src: '/media/guides/paste-a-recording.png', width: 756, height: 364,
+    alt: 'Clip Network home screen with a Twitch video link pasted into the box and a Get clips in 1 click button',
+    caption: 'Paste one stream or video link and Clip Network finds the moments and makes the clips.',
+  },
+  brief: {
+    src: '/media/guides/campaign-brief.png', width: 768, height: 830,
+    alt: 'Clip Network campaign form with a campaign brief, approval setting, TikTok, Instagram Reels and YouTube Shorts selected, and caption guidelines',
+    caption: 'A campaign brief in Clip Network: the platforms it pays for and the rules every clip is checked against before it can post.',
+  },
+  calculator: {
+    src: '/media/guides/pay-calculator.png', width: 1000, height: 441,
+    alt: 'Clipping pay calculator showing 50,000 counted views at $1 per 1,000 views, a 10% fee and $45 paid for the clip',
+    caption: 'The clipping pay calculator: counted views, rate, fee and per-clip limits give what one clip pays.',
+  },
+} satisfies Record<string, Figure>;
 
 const INLINE_LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
 
@@ -114,6 +137,9 @@ const COMPARISON_CHECKED_LABEL = 'December 7, 2026';
 /** When the Klap and Submagic pages were checked against those products' own pricing and feature pages. */
 const ALTERNATIVES_CHECKED = '2026-12-10';
 const ALTERNATIVES_CHECKED_LABEL = 'December 10, 2026';
+/** When the Vyro guide was checked against Vyro's and Content Rewards' own pages. */
+const VYRO_CHECKED = '2026-12-11';
+const VYRO_CHECKED_LABEL = 'December 11, 2026';
 const TRY_BOTH_STEPS = [
   { name: 'Pick one recording', text: 'Use a stream or long video you have permission to clip, one that represents a normal week of work.' },
   { name: 'Clip it in both tools', text: 'Generate vertical clips from the same recording and compare the moments chosen, the captions and the framing.' },
@@ -568,6 +594,7 @@ export const LANDING_PAGES: LandingPage[] = [
           'Clip Network works the other way around. You add a Twitch, YouTube or Kick channel once, and each new recording on it is listed when it becomes available; with auto-clip on, it is clipped without anyone starting it. You can also paste a single past broadcast, YouTube video or Kick VOD link on any plan. Clip Network does not clip the live feed, and it does not take Twitch clip links.',
           'If most of your footage is YouTube, both tools can bring it in automatically. If it is Twitch or Kick and arrives every week, the difference is between pasting each link and following the channel. The [YouTube live stream clip maker](/youtube-live-clips) page covers the YouTube workflow in more detail.',
         ],
+        figure: FIGURES.paste,
       },
       {
         heading: 'Choosing moments and editing the result',
@@ -1265,7 +1292,7 @@ export const GUIDES: Guide[] = [
     h1: 'Whop clipping campaigns, explained',
     answer: 'Whop clipping campaigns are the Content Rewards marketplace, where creators and brands list campaigns that pay clippers for short clips of their content, mostly per 1,000 views. Content Rewards is its own company and Whop processes the payouts. In November 2026 the median listed rate was $1.00 per 1,000 views, Content Rewards took a 10% fee on per-view pay, and pay came in rounds of 7 days of earning followed by a 3-day check for fake views.',
     published: RATES_CHECKED,
-    updated: RATES_CHECKED,
+    updated: '2026-12-11',
     blocks: [
       {
         heading: 'How it works for a clipper',
@@ -1277,6 +1304,8 @@ export const GUIDES: Guide[] = [
           'Get paid in rounds: 7 days of earning, then a 3-day check for fake views, about every 10 days until 30 days after you submit the clip.',
           'Cash out from $1 to a bank account, PayPal or a wallet. Whop processes the payouts.',
         ],
+        figure: FIGURES.brief,
+        after: ['You must be 18 or older. Content Rewards’ terms require the ad disclosure at the start of a video, and botting or buying views gets an account permanently banned.'],
       },
       {
         heading: 'What campaigns pay',
@@ -1292,6 +1321,8 @@ export const GUIDES: Guide[] = [
           'A minimum payout per clip, published by every campaign (the median was $2.00)',
           'A maximum payout per clip, also published by every campaign (the median was about $200), so one viral clip cannot use up the budget',
         ],
+        figure: FIGURES.calculator,
+        after: ['The [clipping pay calculator](/clipping-pay-calculator) works out one clip’s pay from these numbers. For MrBeast’s marketplace, see [Vyro clipping, explained](/guides/vyro-clipping).'],
       },
       {
         heading: 'Which platforms count',
@@ -1314,7 +1345,106 @@ export const GUIDES: Guide[] = [
       { q: 'Do I need to apply to a campaign?', a: 'Usually not. In one November 2026 count, 502 of 559 campaigns needed no application.' },
       { q: 'Does Clip Network work with Whop?', a: 'Not directly. Clip Network makes, checks and posts the clips; you submit them to the campaign yourself.' },
     ],
-    related: ['/guides/clipping-pay-rates', '/clipping-pay-calculator', '/guides/how-to-start-clipping-for-free', '/clipping-campaigns'],
+    related: ['/guides/vyro-clipping', '/guides/clipping-pay-rates', '/clipping-pay-calculator', '/clipping-campaigns'],
+  },
+  {
+    slug: 'vyro-clipping',
+    title: 'Vyro clipping: how MrBeast’s clipping platform works and pays',
+    description: 'How Vyro clipping works for clippers: who runs it, how views are counted, per-1,000-view pay, the $10 weekly withdrawal, disclosure and botting rules, and how it compares with Content Rewards on Whop.',
+    h1: 'Vyro clipping, explained',
+    answer: 'Vyro is a clipping and UGC campaign platform unveiled by MrBeast in October 2025 and owned by Beast GCP, LLC. Brands fund campaigns that pay a rate per 1,000 verified views up to a budget cap; clippers post clips on their own TikTok, Instagram, YouTube Shorts or X accounts, submit the links on Vyro, and withdraw from $10 once a week through Stripe or PayPal. You must be 18 or older.',
+    published: VYRO_CHECKED,
+    updated: VYRO_CHECKED,
+    blocks: [
+      {
+        heading: 'What Vyro is',
+        paragraphs: [
+          'Vyro is a marketplace where creators and brands run clipping campaigns: they upload long videos and a brief, and clippers cut short clips from them and post those clips on their own social accounts. MrBeast unveiled it in October 2025, and Mark Rober was among the first creators asking for clips. Vyro’s terms describe it as a service owned by Beast GCP, LLC.',
+          'Brands set a rate per 1,000 verified views and a budget cap, with a minimum budget of $1,000. A campaign pays until its budget runs out, so the rate you see on a brief is the most a view can earn, not a promise of how many views will be paid.',
+        ],
+      },
+      {
+        heading: 'How it works for a clipper',
+        paragraphs: ['From sign-up to payout, as Vyro’s creator page describes it:'],
+        ordered: [
+          'Sign up for free and connect the social accounts you will post from: TikTok, Instagram, YouTube Shorts or X. You must be 18 or older.',
+          'Pick a campaign and read its brief: the rate per 1,000 views, the platforms, the minimum views before a post earns, and the content and disclosure rules.',
+          'Make clips that follow the brief and post them on your own accounts.',
+          'Submit each post’s link on Vyro. Views start counting from submission, even before review, and the count and pending earnings refresh hourly.',
+          'When the campaign ends, Vyro runs a final view check and releases the pending earnings.',
+          'Withdraw from $10, once a week, through Stripe or PayPal depending on your country.',
+        ],
+        figure: FIGURES.brief,
+        after: [
+          'Clip Network does not connect to Vyro or submit clips for you. It helps with steps 2 and 3: you write the brief’s rules into a campaign once, and every clip is checked against them before it can post.',
+        ],
+      },
+      {
+        heading: 'What Vyro pays',
+        paragraphs: [
+          'Campaigns list a rate per 1,000 views (CPM). Vyro’s own example: a $1 CPM and 100,000 counted views pays $100. Live listings in December 2026 included rates such as $2,000 per million views, which is $2 per 1,000. At launch, one campaign was reported paying $3 per 1,000 views, so treat any single figure you read as one campaign’s rate, not Vyro’s.',
+          'Each campaign also sets a minimum number of views before a post starts earning. Vyro’s pages do not state a fee taken from clippers or a fixed maximum per clip; read both on each brief. The [clipping pay calculator](/clipping-pay-calculator) works out one clip’s pay from the rate, fee and limits you enter.',
+        ],
+        figure: FIGURES.calculator,
+      },
+      {
+        heading: 'Rules that get posts rejected or accounts banned',
+        paragraphs: ['Vyro reviews every submitted post against the campaign. The rules its own pages name:'],
+        bullets: [
+          'Missing the ad disclosure the brief asks for is a stated reason for rejection',
+          'Posts that do not follow the brief are removed and not paid',
+          'Botted or fraudulent views can get you permanently banned',
+          'Vyro can suspend or cancel an account without notice, and disputes go to binding arbitration unless you opt out within 30 days',
+          'Clippers are independent contractors, not employees',
+        ],
+        after: ['The [campaign rules checklist](/guides/clipping-campaign-rules-checklist) covers the rules most campaigns share, on Vyro and elsewhere.'],
+      },
+      {
+        heading: 'Vyro and Content Rewards (Whop) compared',
+        paragraphs: ['The two marketplaces clippers compare most, from each one’s own pages:'],
+        table: {
+          caption: 'Vyro and Content Rewards for clippers',
+          columns: ['', 'Vyro', 'Content Rewards (Whop)'],
+          rows: [
+            ['Run by', 'Beast GCP, LLC', 'Content Rewards Inc.; Whop processes payouts'],
+            ['Pay model', 'Per 1,000 verified views, until the budget runs out', 'Per 1,000 verified views, per post, retainer or pool'],
+            ['Platforms', 'TikTok, Instagram, YouTube Shorts, X', 'Set by each campaign (mostly TikTok, Instagram, YouTube, X)'],
+            ['Fee taken from clippers', 'Not stated on Vyro’s pages', '10% of what you earn'],
+            ['When you can withdraw', 'From $10, once a week', 'From $1, after 7 days of earning and a 3-day hold'],
+            ['Payout methods', 'Stripe or PayPal, depending on country', 'Bank account, through Whop'],
+            ['Minimum age', '18', '18'],
+          ],
+          note: `Checked ${VYRO_CHECKED_LABEL} against each platform’s own pages. Campaign briefs can set stricter rules.`,
+          sources: [
+            { href: 'https://vyro.com/creators', label: 'Vyro, for creators' },
+            { href: 'https://vyro.com/terms', label: 'Vyro terms (effective October 28, 2026)' },
+            { href: 'https://vyro.com', label: 'Vyro, for brands' },
+            { href: 'https://contentrewards.com/creators', label: 'Content Rewards, for creators' },
+            { href: 'https://contentrewards.com/terms', label: 'Content Rewards creator terms' },
+            { href: 'https://www.tubefilter.com/2025/10/14/mrbeast-vyro-clipping-platform-viewstats-expansion/', label: 'Tubefilter, October 14, 2025' },
+          ],
+        },
+        after: ['[Whop clipping campaigns, explained](/guides/whop-clipping-campaigns) covers Content Rewards in detail.'],
+      },
+      {
+        heading: 'Making more clips for the same campaigns',
+        paragraphs: [
+          `Most campaigns pay per view, so earnings grow with the number of clips that keep the rules. Clippers use AI clippers such as Clip Network, [OpusClip](/vs-opusclip), [Klap](/klap-alternative) or [Submagic](/submagic-alternative) to cut that time. Clip Network starts from Twitch, YouTube and Kick streams and long videos: paste a link and it finds the strongest moments, frames them vertically, captions every word, checks each clip against your campaign’s rules, and posts approved clips to ${POSTS_TO}. The [free plan](/free-clipping-tool) includes ${FREE.monthlyClipLimit} clips a month with no watermark.`,
+        ],
+        figure: FIGURES.paste,
+        after: ['Clip Network is not affiliated with Vyro, MrBeast, Beast GCP, Content Rewards or Whop.'],
+        cta: 'Join the beta',
+      },
+    ],
+    faqs: [
+      { q: 'What is Vyro?', a: 'A clipping and UGC campaign marketplace unveiled by MrBeast in October 2025 and owned by Beast GCP, LLC. Brands pay clippers per 1,000 verified views on clips posted to their own accounts.' },
+      { q: 'How much does Vyro pay per 1,000 views?', a: 'Each campaign sets its own rate. Vyro’s example is $1 per 1,000 views ($100 for 100,000 views); live listings in December 2026 included $2 per 1,000.' },
+      { q: 'When can I withdraw from Vyro?', a: 'Once a week, from $10, through Stripe or PayPal depending on your country. Earnings stay pending until the campaign ends and a final view check runs.' },
+      { q: 'Do I need followers to clip on Vyro?', a: 'Vyro’s creator page states no follower minimum. You need to be 18 or older and connect the accounts you post from; each campaign sets a minimum number of views before a post earns.' },
+      { q: 'Is Vyro the same as Whop clipping?', a: 'No. Vyro is owned by Beast GCP, LLC. Whop clipping campaigns run on Content Rewards, a separate company whose payouts Whop processes.' },
+      { q: 'Does Clip Network work with Vyro?', a: 'Not directly. Clip Network makes, checks and posts the clips; you submit the links on Vyro yourself.' },
+    ],
+    related: ['/guides/whop-clipping-campaigns', '/clipping-pay-calculator', '/guides/clipping-pay-rates', '/guides/clipping-campaign-rules-checklist'],
   },
   {
     slug: 'clipping-pay-rates',
