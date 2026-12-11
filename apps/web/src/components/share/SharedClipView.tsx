@@ -112,7 +112,7 @@ export function SharedClipView({ token }: { token: string }) {
         )}
       </main>
 
-      <footer className="border-t border-border bg-card/60">
+      <footer className="border-t border-border surface">
         <div className="mx-auto flex w-full max-w-md flex-wrap items-center justify-between gap-3 px-4 py-4">
           <a href={HOME} className="text-xs text-muted-foreground hover:text-foreground">
             Made with <span className="font-medium text-foreground">Clip Network</span>

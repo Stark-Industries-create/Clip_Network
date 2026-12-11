@@ -349,7 +349,7 @@ export default function ClipReviewStudioPage() {
                     <div key={p.id} className="space-y-1 px-5 py-3 text-xs">
                       <div className="flex items-center justify-between">
                         <span className="font-medium">{p.socialAccount?.accountHandle}</span>
-                        <Badge variant={p.status.startsWith('PUBLISHED') ? 'default' : 'outline'}>
+                        <Badge variant={p.status.startsWith('PUBLISHED') ? 'success' : 'outline'}>
                           {p.platform === 'TIKTOK' && p.status === 'AWAITING_APPROVAL' && clip.approvalStatus === 'APPROVED'
                             ? 'Ready for TikTok inbox' : humanize(p.status)}
                         </Badge>

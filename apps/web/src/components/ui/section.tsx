@@ -89,7 +89,7 @@ export function Panel({ id, live, title, count, description, action, className, 
       id={id}
       aria-labelledby={title ? headingId : undefined}
       aria-live={live ? 'polite' : undefined}
-      className={cn('scroll-mt-20 overflow-hidden rounded-lg border bg-card/60', tone === 'danger' ? 'border-destructive/40' : 'border-border', className)}
+      className={cn('scroll-mt-20 overflow-hidden rounded-lg border surface', tone === 'danger' ? 'border-destructive/40' : 'border-border', className)}
     >
       {title && (
         <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-5 py-3">
@@ -118,7 +118,7 @@ export function StatStrip({ stats, className, narrow = false }: { stats: Stat[];
   const perRow = narrow ? 2 : count === 3 || count === 6 ? 3 : count === 5 ? 5 : count >= 4 ? 4 : 2;
   const columns = perRow === 3 ? 'sm:grid-cols-3' : perRow === 5 ? 'lg:grid-cols-5' : perRow === 4 ? 'lg:grid-cols-4' : '';
   return (
-    <div className={cn('grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card/60', columns, className)}>
+    <div className={cn('grid grid-cols-2 overflow-hidden rounded-lg border border-border surface', columns, className)}>
       {stats.map((stat, index) => {
         const body = (
           <>

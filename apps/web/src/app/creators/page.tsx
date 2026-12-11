@@ -252,7 +252,7 @@ export default function CreatorsPage() {
                 <Button
                   key={p}
                   size="sm"
-                  variant={platformFilter === p ? 'default' : 'outline'}
+                  variant={platformFilter === p ? 'selected' : 'outline'}
                   aria-pressed={platformFilter === p}
                   onClick={() => setPlatformFilter(p)}
                   className="h-8 text-xs"
@@ -277,7 +277,7 @@ export default function CreatorsPage() {
           )}
 
           {filtered.length === 0 ? loadState === 'loading' ? (
-            <SkeletonRegion label="Loading creators" className="divide-y divide-border rounded-xl border border-border bg-card/60">
+            <SkeletonRegion label="Loading creators" className="divide-y divide-border rounded-xl border border-border surface">
               {Array.from({ length: 4 }, (_, i) => (
                 <div key={i} className="flex items-center gap-3 p-4">
                   <Skeleton className="h-9 w-9 rounded-full" />
@@ -304,7 +304,7 @@ export default function CreatorsPage() {
               />
             )
           ) : (
-            <div className="overflow-hidden rounded-xl border border-border bg-card/60">
+            <div className="overflow-hidden rounded-xl border border-border surface">
               <table className="w-full table-fixed text-left text-xs">
                 <thead className="border-b border-border text-xs font-mono text-muted-foreground">
                   <tr>

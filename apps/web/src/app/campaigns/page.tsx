@@ -67,7 +67,7 @@ export default function CampaignsPage() {
         )}
         {loadState === 'loading' ? (
           <Section id="campaigns" title="Campaigns">
-            <SkeletonRegion label="Loading campaigns" className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
+            <SkeletonRegion label="Loading campaigns" className="divide-y divide-border overflow-hidden rounded-xl border border-border surface">
               {Array.from({ length: 3 }, (_, i) => (
                 <div key={i} className="flex items-center justify-between gap-4 p-4">
                   <div className="flex-1 space-y-2"><Skeleton className="h-4 w-48" /><Skeleton className="h-3 w-72 max-w-full" /></div>
@@ -114,7 +114,7 @@ export default function CampaignsPage() {
 
 function CampaignList({ campaigns }: { campaigns: CampaignSummary[] }) {
   return (
-    <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
+    <div className="divide-y divide-border overflow-hidden rounded-xl border border-border surface">
       {campaigns.map((c) => (
         <Link
           key={c.id}

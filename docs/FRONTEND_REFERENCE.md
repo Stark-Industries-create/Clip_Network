@@ -319,3 +319,21 @@ rules still hold: no glow, no confetti, no big-number walls; lime marks only "no
 - **Motion:** `animate-tally-rise`, `-toast-in`, `-toast-drain`, `-segment-fill`, `-wrap-sweep`, `-stamp-in` in
   `globals.css`, all 180-900ms, all off under `prefers-reduced-motion`.
 - Evidence: screenshots and `report.json` in `.playwright-mcp/momentum/` (not committed).
+
+## 14. Premium polish for the signed-in app (2026-12-11)
+
+The app pages had drifted from the landing: lime everywhere, a casual heading font, and panels that melted into the page. These rules bring them back to the broadcast control room look.
+
+- **Lime is rationed.** Only the primary action (the paste button, New clip, Update numbers) and the current or on-air marker use lime. Everything else that is "on" is bright neutral.
+  - Filter and view toggles use the Button `selected` variant (`bg-foreground text-background`), not `default`.
+  - Option chips that are on (Home paste bar) use `border-foreground/45 bg-foreground/[0.08]`.
+  - Badges: `default` is neutral; `live` (lime outline) marks the current plan or a live item; `lime` (solid) is kept for the public pages.
+  - `StatusBadge` `info` is neutral; success is its own green, not lime.
+  - Upgrade in the header is an outlined link that fills lime on hover.
+- **Titles are plain white Archivo**, sentence case, 26 to 30px. Section headings (`h2`, `h3`) get `letter-spacing: -0.005em` in the app, because `tracking-tight` runs Archivo's words together at small sizes.
+- **Panels use the `surface` utility** (solid `--card` plus a 1px top highlight in dark mode) instead of `bg-card/60`, so they read as raised instead of washed out.
+- **Tokens (dark):** background 4.5% lightness, card 9%, secondary 14%, border 16%, input 21%, muted text 66%, success `96 62% 54%`.
+- **No text under 12px** on app pages, including duration badges on thumbnails.
+- **Tooltips are `display: none` while closed**, so a hidden hint near the right edge never makes a phone page scroll sideways.
+
+Checked on Home, Clips, Creators, Approvals, Calendar, Analytics, Recordings and Billing at 1440x900 and 390x844: no text under WCAG AA contrast, no sideways scroll.

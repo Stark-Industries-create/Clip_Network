@@ -113,7 +113,7 @@ function HealthBody({ data }: { data: HealthData }) {
         role="status"
         className={cn(
           'flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border px-4 py-3',
-          ok ? 'border-border bg-card/60' : 'border-warning/40 bg-warning/10',
+          ok ? 'border-border surface' : 'border-warning/40 bg-warning/10',
         )}
       >
         <p className="flex items-start gap-2 text-sm font-medium">

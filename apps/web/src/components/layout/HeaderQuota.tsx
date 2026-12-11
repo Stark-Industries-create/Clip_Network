@@ -55,7 +55,7 @@ export function HeaderQuota() {
       {canUpgrade && (
         <Link
           href={upgradeHref(workspace.planTier)}
-          className="inline-flex h-8 items-center rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground outline-none shadow-sm transition-all duration-150 ease-out motion-reduce:transition-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-3.5"
+          className="inline-flex h-8 items-center rounded-full border border-primary/45 px-3 text-xs font-semibold text-primary outline-none transition-colors duration-150 ease-out motion-reduce:transition-none hover:bg-primary hover:text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-3.5"
         >
           Upgrade
         </Link>

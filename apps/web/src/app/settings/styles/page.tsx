@@ -236,7 +236,7 @@ export default function EditingStylesPage() {
     const isDefault = list?.defaultStyleId === style.id;
     const inStudio = sourceId === style.id;
     return (
-      <li key={style.id} className={`flex gap-3 rounded-lg border bg-card/60 p-3 transition-all duration-150 ease-out motion-reduce:transition-none ${
+      <li key={style.id} className={`flex gap-3 rounded-lg border surface p-3 transition-all duration-150 ease-out motion-reduce:transition-none ${
         isDefault ? 'border-primary' : inStudio ? 'border-foreground/30' : 'border-border'}`}>
         <StylePreview spec={style.spec} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">

@@ -133,7 +133,7 @@ export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; o
     setPills((p) => ({ ...p, [key]: !p[key] }));
   }
 
-  // One toggle chip: lime when on, quiet when off. aria-pressed carries the state for screen readers.
+  // One toggle chip: bright neutral when on, quiet when off (lime stays for the paste button). aria-pressed carries the state for screen readers.
   function renderPill(pill: Pill) {
     const on = pills[pill.key];
     const Icon = pill.icon;
@@ -144,11 +144,11 @@ export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; o
         className={cn(
           CHIP,
           on
-            ? 'border-accent/70 bg-accent/15 text-foreground'
-            : 'border-border bg-card/60 text-muted-foreground hover:border-foreground/25 hover:text-foreground',
+            ? 'border-foreground/45 bg-foreground/[0.08] text-foreground'
+            : 'border-border surface text-muted-foreground hover:border-foreground/25 hover:text-foreground',
         )}
       >
-        <Icon className={cn('h-3.5 w-3.5', on ? 'text-accent' : 'text-muted-foreground')} aria-hidden />
+        <Icon className={cn('h-3.5 w-3.5', on ? 'text-foreground' : 'text-muted-foreground')} aria-hidden />
         {pill.label}
       </button>
     );
@@ -229,10 +229,10 @@ export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; o
             {EXTRA_PILLS.map(renderPill)}
             {/* Brand Check cannot be turned off, so it is a status chip rather than a toggle. */}
             <span
-              className={cn(CHIP, 'border-accent/70 bg-accent/15 text-foreground')}
+              className={cn(CHIP, 'border-foreground/45 bg-foreground/[0.08] text-foreground')}
               title="Every clip is checked against your brand rules before it can post. Always on."
             >
-              <ShieldCheck className="h-3.5 w-3.5 text-accent" aria-hidden /> Brand Check
+              <ShieldCheck className="h-3.5 w-3.5 text-foreground" aria-hidden /> Brand Check
               <Lock className="h-3 w-3 text-muted-foreground" aria-hidden />
               <span className="sr-only">(always on)</span>
             </span>

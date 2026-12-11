@@ -226,7 +226,7 @@ export default function AnalyticsPage() {
     return null;
   }
 
-  const panel = 'min-w-0 rounded-xl border border-border bg-card/60';
+  const panel = 'min-w-0 rounded-xl border border-border surface';
 
   return (
     <AppShell

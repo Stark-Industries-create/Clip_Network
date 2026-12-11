@@ -15,7 +15,7 @@ export function DisclosurePanel({ title, open, className, children }: {
   children: React.ReactNode;
 }) {
   return (
-    <details className={cn('group overflow-hidden rounded-lg border border-border bg-card/60', className)} open={open}>
+    <details className={cn('group overflow-hidden rounded-lg border border-border surface', className)} open={open}>
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-3 transition-colors duration-150 ease-out motion-reduce:transition-none hover:bg-card focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
         <SectionTitle title={title} className="text-sm" />
         <ChevronDown aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-180" />

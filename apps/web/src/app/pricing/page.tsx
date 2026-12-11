@@ -68,7 +68,7 @@ export default function PricingPage() {
                     {isCurrent ? (
                       <Badge variant="secondary">Current plan</Badge>
                     ) : p.highlighted ? (
-                      <Badge>Recommended</Badge>
+                      <Badge variant="lime">Recommended</Badge>
                     ) : null}
                   </div>
                   <div className="tabular-nums">

@@ -132,7 +132,7 @@ export default function ClientReviewPage() {
         {data && (
           <>
             {data.campaigns.length === 0 ? (
-              <p className="rounded-md border border-border bg-card/60 p-5 text-sm text-muted-foreground">
+              <p className="rounded-md border border-border surface p-5 text-sm text-muted-foreground">
                 No campaigns are shared with you yet. Ask your contact at {data.workspace.name || 'the agency'} to add you to one.
               </p>
             ) : (
@@ -174,7 +174,7 @@ export default function ClientReviewPage() {
             {decided.length > 0 && (
               <section aria-labelledby="decided-heading">
                 <h2 id="decided-heading" className="mb-3 font-display text-sm font-semibold">Already decided</h2>
-                <div className="divide-y divide-border overflow-hidden rounded-md border border-border bg-card/60">
+                <div className="divide-y divide-border overflow-hidden rounded-md border border-border surface">
                   {decided.map((clip) => (
                     <div key={clip.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs">
                       <div className="min-w-0">
@@ -239,7 +239,7 @@ function ClipCard({ clip, campaignName, onDecided, notify }: {
 
   const noteId = `note-${clip.id}`;
   return (
-    <article className="flex flex-col overflow-hidden rounded-md border border-border bg-card/60">
+    <article className="flex flex-col overflow-hidden rounded-md border border-border surface">
       <div className="relative aspect-[9/16] max-h-[420px] w-full bg-black">
         {videoUrl ? (
           // The clip's captions are burned into the video.

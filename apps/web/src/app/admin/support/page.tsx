@@ -95,7 +95,7 @@ export default function AdminSupportPage() {
                 <Button
                   key={st}
                   size="sm"
-                  variant={t.status === st ? 'default' : 'outline'}
+                  variant={t.status === st ? 'selected' : 'outline'}
                   aria-pressed={t.status === st}
                   className="h-7 text-xs"
                   onClick={() => setStatus(t.id, st)}

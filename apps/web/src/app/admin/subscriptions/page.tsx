@@ -178,7 +178,7 @@ function Summary({ summary }: { summary: BillingData['summary'] }) {
   return (
     <Section title="Revenue">
       {!summary.paymentsConfigured && (
-        <div role="note" className="flex items-start gap-3 rounded-lg border border-border bg-card/60 px-4 py-3 text-sm">
+        <div role="note" className="flex items-start gap-3 rounded-lg border border-border surface px-4 py-3 text-sm">
           <Plug aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <p className="min-w-0 flex-1">
             Dodo Payments is not connected yet, so no real payments arrive. Connect it in{' '}

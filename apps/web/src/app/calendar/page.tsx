@@ -225,7 +225,7 @@ function PublishingCalendar() {
           action={
             <div className="flex rounded-md border border-border" role="group" aria-label="View">
               {(['month', 'week', 'list'] as const).map((v) => (
-                <Button key={v} size="sm" variant={view === v ? 'default' : 'ghost'} className="rounded-none first:rounded-l-md last:rounded-r-md"
+                <Button key={v} size="sm" variant={view === v ? 'selected' : 'ghost'} className="rounded-none first:rounded-l-md last:rounded-r-md"
                   aria-pressed={view === v} onClick={() => setView(v)}>{VIEW_LABELS[v]}</Button>
               ))}
             </div>
@@ -335,7 +335,7 @@ function PublishingCalendar() {
               </div>
             </div>
 
-            <aside className="rounded-xl border border-border bg-card/60 p-4" aria-live="polite">
+            <aside className="rounded-xl border border-border surface p-4" aria-live="polite">
               {!selected ? (
                 state === 'ready' && items.length === 0 ? (
                   <EmptyState

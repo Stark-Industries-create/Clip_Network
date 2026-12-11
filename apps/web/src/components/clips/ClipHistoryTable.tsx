@@ -54,7 +54,7 @@ export function ClipHistoryTable({
             action={{ label: 'Clear search', onClick: () => setQ('') }} />
         )
       ) : (
-      <div className="overflow-x-auto rounded-xl border border-border bg-card/60">
+      <div className="overflow-x-auto rounded-xl border border-border surface">
         {loadState === 'loading' && clips.length === 0 ? (
           <p role="status" className="p-8 text-center text-xs text-muted-foreground">Loading clips…</p>
         ) : filtered.length === 0 ? (

@@ -136,7 +136,7 @@ export default function MediaLibraryPage() {
         <div className="space-y-4">
           <div role="tablist" aria-label="Media type" className="flex flex-wrap gap-2">
             {KINDS.map((item) => (
-              <Button key={item.kind} role="tab" aria-selected={kind === item.kind} size="sm" variant={kind === item.kind ? 'default' : 'outline'}
+              <Button key={item.kind} role="tab" aria-selected={kind === item.kind} size="sm" variant={kind === item.kind ? 'selected' : 'outline'}
                 onClick={() => setKind(item.kind)}>
                 {item.title} ({assets.filter((asset) => asset.kind === item.kind).length})
               </Button>
@@ -230,7 +230,7 @@ export default function MediaLibraryPage() {
               </Button>
             </Panel>
           ) : (
-            <p className="rounded-lg border border-border bg-card/60 px-5 py-3 text-sm text-muted-foreground">Uploading files is not available right now. Contact support if you need it.</p>
+            <p className="rounded-lg border border-border surface px-5 py-3 text-sm text-muted-foreground">Uploading files is not available right now. Contact support if you need it.</p>
           )
         )}
       </PageStack>

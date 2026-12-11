@@ -79,7 +79,7 @@ export function ClipMedia({ clip, actions, className, showPlay = false, showDura
       )}
       {!playing && (
         <>
-          {showDuration && <span className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[11px] text-white">{clock(clip.durationSec)}</span>}
+          {showDuration && <span className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-xs text-white">{clock(clip.durationSec)}</span>}
           {!ready && (
             <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-black/75 px-1.5 py-0.5 text-[11px] text-white">{humanize(clip.executionStatus)}</span>
           )}
@@ -149,7 +149,10 @@ export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipJob
             <ProfilePhoto src={clip.creator?.avatarUrl} name={clip.creator?.displayName ?? 'Creator'} size={18} />
             <span className="truncate">{clip.creator?.displayName ?? 'Creator'}</span>
           </span>
-          <span className={cn('shrink-0', clip.approvalStatus === 'APPROVED' && 'text-success', !clip.compliancePassed && 'text-destructive')}>
+          {/* Settled clips read quietly (a small green mark); only what needs a person gets colour in the text. */}
+          <span className={cn('flex shrink-0 items-center gap-1.5',
+            !clip.compliancePassed ? 'text-destructive' : ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(clip.approvalStatus) ? 'text-warning' : 'text-muted-foreground')}>
+            {clip.compliancePassed && clip.approvalStatus === 'APPROVED' && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-success" />}
             {clip.compliancePassed ? status : 'Failed brand check'}
           </span>
         </div>

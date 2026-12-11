@@ -33,7 +33,7 @@ export function SessionReel({ decisions, remaining }: { decisions: Decision[]; r
   const total = decisions.length + remaining;
   const segmented = total <= MAX_SEGMENTS;
   return (
-    <div className="space-y-2 rounded-lg border border-border bg-card/60 px-4 py-3" role="status" aria-live="polite">
+    <div className="space-y-2 rounded-lg border border-border surface px-4 py-3" role="status" aria-live="polite">
       <p className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs">
         <span className="text-foreground">
           This session:{' '}
@@ -77,7 +77,7 @@ export function SessionReel({ decisions, remaining }: { decisions: Decision[]; r
 export function QueueClear({ decisions, seconds }: { decisions: Decision[]; seconds: number }) {
   const { approved, rejected } = tally(decisions);
   return (
-    <section aria-labelledby="queue-clear-title" className="relative overflow-hidden rounded-lg border border-border bg-card/60 px-6 py-7">
+    <section aria-labelledby="queue-clear-title" className="relative overflow-hidden rounded-lg border border-border surface px-6 py-7">
       <span aria-hidden className="animate-wrap-sweep pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-primary" />
       <p className="animate-stamp-in font-mono text-xs tabular-nums text-muted-foreground">
         <span className="mr-2 inline-block h-2 w-2 rounded-[2px] bg-primary align-middle" aria-hidden />

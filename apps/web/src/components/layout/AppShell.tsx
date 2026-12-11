@@ -10,7 +10,6 @@ import { NotificationBell } from '@/components/NotificationBell';
 import { HeaderQuota } from '@/components/layout/HeaderQuota';
 import { navTrail, SidebarDrawer, SidebarRail } from '@/components/layout/AppSidebar';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { PosterTitle } from '@/components/brand/Poster';
 
 export type BreadcrumbStep = { label: string; href?: string };
 
@@ -209,7 +208,8 @@ export function AppShell({
                 // A recording, clip or creator: its own name, which can be long, set plainly with no poster mark.
                 <h1 className="line-clamp-2 text-balance font-display text-2xl font-semibold leading-tight tracking-tight sm:text-[28px] [overflow-wrap:anywhere]">{title}</h1>
               ) : (
-                <PosterTitle text={title} className="line-clamp-2 text-[26px] sm:text-[30px]" />
+                // Page titles are white: in the app, lime marks the main action and what is live, never a heading.
+                <h1 className="line-clamp-2 text-balance font-display text-[26px] font-bold leading-tight tracking-tight sm:text-[30px] [overflow-wrap:anywhere]">{title}</h1>
               )}
             </div>
             {subtitle && <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{subtitle}</p>}

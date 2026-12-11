@@ -53,7 +53,7 @@ export function TopClipCard() {
 
   const platforms = Object.entries(clip.byPlatform).sort(([, a], [, b]) => b - a);
   return (
-    <section aria-labelledby="top-clip-title" className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-card/60 px-5 py-4">
+    <section aria-labelledby="top-clip-title" className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border surface px-5 py-4">
       <div className="min-w-0 space-y-1.5">
         <h3 id="top-clip-title" className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
           <Trophy className="h-3.5 w-3.5" aria-hidden="true" /> Your top clip

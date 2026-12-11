@@ -392,7 +392,7 @@ export function BillingView({
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <CardTitle className="font-display text-base">{p.name}</CardTitle>
-                  {isCurrent && <Badge>Current</Badge>}
+                  {isCurrent && <Badge variant="live">Current</Badge>}
                 </div>
                 <div className="pt-1">
                   {planInterval === 'year' ? (
@@ -591,7 +591,7 @@ export function SupportAndDocsView({
                   key={p}
                   type="button"
                   size="sm"
-                  variant={priority === p ? 'default' : 'outline'}
+                  variant={priority === p ? 'selected' : 'outline'}
                   onClick={() => setPriority(p)}
                 >
                   {PRIORITY_LABELS[p]}

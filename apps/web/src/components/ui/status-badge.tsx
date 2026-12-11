@@ -28,7 +28,8 @@ export function statusTone(status: string | null | undefined): StatusTone {
 export const TONE_CLASSES: Record<StatusTone, { badge: string; dot: string; text: string }> = {
   success: { badge: 'border-success/40 bg-success/10 text-success', dot: 'bg-success', text: 'text-success' },
   warning: { badge: 'border-warning/40 bg-warning/10 text-warning', dot: 'bg-warning', text: 'text-warning' },
-  info: { badge: 'border-primary/40 bg-primary/10 text-primary', dot: 'bg-primary', text: 'text-primary' },
+  // On its way: plain white, so lime keeps meaning "the main action" and "live now".
+  info: { badge: 'border-foreground/20 bg-foreground/[0.06] text-foreground', dot: 'bg-foreground/70', text: 'text-foreground' },
   danger: { badge: 'border-destructive/40 bg-destructive/10 text-destructive', dot: 'bg-destructive', text: 'text-destructive' },
   neutral: { badge: 'border-border bg-secondary/60 text-muted-foreground', dot: 'bg-muted-foreground', text: 'text-muted-foreground' },
 };
@@ -49,7 +50,7 @@ export function StatusBadge({ status, tone, dot = false, size = 'md', className,
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-semibold',
+        'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[5px] border font-medium',
         size === 'sm' ? 'px-2 py-0 text-xs' : 'px-2.5 py-0.5 text-xs',
         TONE_CLASSES[t].badge,
         className,

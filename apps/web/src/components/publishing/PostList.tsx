@@ -119,7 +119,7 @@ export function PostList() {
           {FILTERS.map((f) => {
             const active = filter === f.key;
             return (
-              <Button key={f.key} size="sm" variant={active ? 'default' : 'outline'} aria-pressed={active}
+              <Button key={f.key} size="sm" variant={active ? 'selected' : 'outline'} aria-pressed={active}
                 onClick={() => setFilter(f.key)} className="h-8 gap-1.5 text-xs">
                 {f.label}
                 <span className={`tabular-nums ${active ? 'opacity-80' : 'text-muted-foreground'}`}>
@@ -150,7 +150,7 @@ export function PostList() {
             secondary={{ label: 'Review clips', href: '/approvals' }} />
         )
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border bg-card/60">
+        <div className="overflow-x-auto rounded-xl border border-border surface">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-border text-muted-foreground">
               <tr>

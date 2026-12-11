@@ -130,15 +130,15 @@ export default function LivestreamsPage() {
           const ready = r.clips.filter((c) => c.executionStatus === 'COMPLETED').length;
           const waiting = waitingForApproval(r);
           return (
-            <li key={r.id} className="flex flex-col overflow-hidden rounded-xl border border-border bg-card/60">
+            <li key={r.id} className="flex flex-col overflow-hidden rounded-xl border border-border surface">
               <div className="relative aspect-video bg-muted">
                 <Thumbnail src={r.thumbnailUrl} className="h-full w-full rounded-none" />
                 <Badge variant={status.tone} className={`absolute left-2 top-2 ${status.tone === 'outline' ? 'border-transparent bg-black/75 text-white' : ''}`}>{status.label}</Badge>
                 {length(r.durationSec) && (
-                  <span className="absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[11px] text-white">{length(r.durationSec)}</span>
+                  <span className="absolute bottom-2 right-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-xs text-white">{length(r.durationSec)}</span>
                 )}
                 {r.clips.length > 0 && (
-                  <span className="absolute bottom-2 left-2 rounded bg-black/75 px-1.5 py-0.5 text-[11px] text-white">
+                  <span className="absolute bottom-2 left-2 rounded-md bg-black/75 px-1.5 py-0.5 text-xs text-white">
                     {ready} of {r.clips.length} clips ready
                   </span>
                 )}
@@ -229,7 +229,7 @@ export default function LivestreamsPage() {
             <SkeletonRegion label="Loading broadcasts">
               <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                 {Array.from({ length: 4 }, (_, i) => (
-                  <li key={i} className="overflow-hidden rounded-xl border border-border bg-card/60">
+                  <li key={i} className="overflow-hidden rounded-xl border border-border surface">
                     <Skeleton className="aspect-video w-full rounded-none" />
                     <div className="space-y-2 p-3"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-3 w-1/2" /></div>
                   </li>

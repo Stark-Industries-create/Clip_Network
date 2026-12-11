@@ -317,7 +317,7 @@ export default function LandingPage() {
                   </div>
                   <div className="flex flex-col items-start gap-2 rounded border border-primary/60 bg-primary/5 p-3 sm:flex-row sm:items-center sm:justify-between">
                     <span>3. You approve (or Autopilot does)</span>
-                    <Badge>Approved → Ready to post</Badge>
+                    <Badge variant="lime">Approved → Ready to post</Badge>
                   </div>
                 </div>
               </div>

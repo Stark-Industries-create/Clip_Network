@@ -11,6 +11,8 @@ const buttonVariants = cva(
         default: 'bg-primary text-primary-foreground shadow-xs hover:bg-primary/90',
         destructive: 'bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90',
         outline: 'border border-border bg-card hover:bg-secondary hover:text-secondary-foreground',
+        /** A chosen filter, tab or view: white, so lime stays for the one main action. */
+        selected: 'bg-foreground text-background shadow-xs hover:bg-foreground/90',
         secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
         ghost: 'hover:bg-secondary hover:text-secondary-foreground',
       },

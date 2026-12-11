@@ -206,7 +206,7 @@ export default function CreatorDetailPage() {
         )
       ) : (
         <PageStack>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-card/60 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border surface px-4 py-3">
             <ProfilePhoto src={creator.avatarUrl} name={creator.displayName} size={40} />
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <a href={creator.channelUrl} target="_blank" rel="noreferrer"
@@ -263,7 +263,7 @@ export default function CreatorDetailPage() {
                     action={{ label: 'Browse videos', icon: Scissors, href: `/clips/new/creator/${id}` }}
                   />
                 ) : (
-                  <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60 px-4">
+                  <div className="divide-y divide-border overflow-hidden rounded-xl border border-border surface px-4">
                     {creator.clips.map((c) => (
                       <Link
                         key={c.id}
@@ -284,7 +284,7 @@ export default function CreatorDetailPage() {
             <Section id="creator-settings" title="Channel settings" className="min-w-0 lg:col-span-5">
               <form
                 onSubmit={saveChanges}
-                className="space-y-4 rounded-xl border border-border bg-card/60 p-5"
+                className="space-y-4 rounded-xl border border-border surface p-5"
                 aria-labelledby="creator-settings-title"
               >
                 <div className="space-y-1">

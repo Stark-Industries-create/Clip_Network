@@ -20,7 +20,7 @@ export function SkeletonRegion({ label = 'Loading', className, children }: { lab
 export function SkeletonTiles({ count = 4, className }: { count?: number; className?: string }) {
   // The shape of StatStrip (components/ui/section.tsx): one ruled sheet, so nothing moves when the numbers arrive.
   return (
-    <div className={cn('grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card/60', count >= 4 ? 'lg:grid-cols-4' : 'sm:grid-cols-3', className)}>
+    <div className={cn('grid grid-cols-2 overflow-hidden rounded-lg border border-border surface', count >= 4 ? 'lg:grid-cols-4' : 'sm:grid-cols-3', className)}>
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className={cn('px-4 py-3.5', i % 2 === 1 && 'border-l border-border', i >= 2 && 'border-t border-border lg:border-t-0', i % 4 !== 0 && 'lg:border-l')}>
           <Skeleton className="h-3 w-24" />

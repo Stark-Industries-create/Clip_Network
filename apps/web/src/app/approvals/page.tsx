@@ -248,7 +248,7 @@ function ApprovalsQueue() {
             </div>
           )}
           {clips.length === 0 ? loadState === 'loading' ? (
-            <SkeletonRegion label="Loading clips waiting for approval" className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
+            <SkeletonRegion label="Loading clips waiting for approval" className="divide-y divide-border overflow-hidden rounded-xl border border-border surface">
               {Array.from({ length: 3 }, (_, i) => (
                 <div key={i} className="flex items-center gap-4 p-4">
                   <Skeleton className="h-20 w-12 shrink-0 rounded-md" />
@@ -279,7 +279,7 @@ function ApprovalsQueue() {
             />
           )) : (<>
             <SessionReel decisions={decisions} remaining={clips.length} />
-            <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
+            <div className="divide-y divide-border overflow-hidden rounded-xl border border-border surface">
               {canReview && (
                 <div className="flex flex-wrap items-center gap-3 p-3 text-xs">
                   <label className="flex items-center gap-2">

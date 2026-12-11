@@ -82,7 +82,7 @@ export default function DemoProjectPage() {
       )}
       {project && clip && (
         <PageStack className="space-y-6">
-          <div role="note" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card/60 px-4 py-2 text-xs">
+          <div role="note" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border surface px-4 py-2 text-xs">
             <span className="inline-flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5" aria-hidden /> A sample from {project.creator}. Try the controls; nothing here is saved or posted.
             </span>

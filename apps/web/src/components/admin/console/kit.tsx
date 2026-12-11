@@ -159,7 +159,7 @@ export function Panel({
 
 /** A bordered box with no header, for a table or list whose title is the Section above it. */
 export function Frame({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn('min-w-0 overflow-hidden rounded-lg border border-border bg-card/60', className)}>{children}</div>;
+  return <div className={cn('min-w-0 overflow-hidden rounded-lg border border-border surface', className)}>{children}</div>;
 }
 
 // -----------------------------------------------------------------------------------------------------------------
@@ -216,7 +216,7 @@ export function ChangeMark({ value }: { value: number | null | undefined }) {
 
 export function LoadingPanel({ label = 'Loading', rows = 5, className }: { label?: string; rows?: number; className?: string }) {
   return (
-    <div role="status" aria-live="polite" aria-busy="true" className={cn('rounded-lg border border-border bg-card/60 p-4', className)}>
+    <div role="status" aria-live="polite" aria-busy="true" className={cn('rounded-lg border border-border surface p-4', className)}>
       <span className="sr-only">{label}…</span>
       <Skeleton className="h-3 w-40" />
       <div className="mt-4 space-y-3">

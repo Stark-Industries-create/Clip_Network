@@ -650,11 +650,11 @@ export default function ClipEditorPage() {
 
       {/* Phones and tablets: the side panels open as sheets from these two buttons. */}
       <nav aria-label="Editor panels" className="flex shrink-0 gap-2 border-t border-border px-4 py-2 lg:hidden">
-        <Button size="sm" variant={sheet === 'transcript' ? 'default' : 'secondary'} className="flex-1" aria-expanded={sheet === 'transcript'}
+        <Button size="sm" variant={sheet === 'transcript' ? 'selected' : 'secondary'} className="flex-1" aria-expanded={sheet === 'transcript'}
           onClick={() => setSheet(sheet === 'transcript' ? null : 'transcript')}>
           <FileText className="mr-1.5 h-3.5 w-3.5" /> Transcript
         </Button>
-        <Button size="sm" variant={sheet === 'tools' ? 'default' : 'secondary'} className="flex-1" aria-expanded={sheet === 'tools'}
+        <Button size="sm" variant={sheet === 'tools' ? 'selected' : 'secondary'} className="flex-1" aria-expanded={sheet === 'tools'}
           onClick={() => setSheet(sheet === 'tools' ? null : 'tools')} disabled={!edits}>
           <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" /> Style &amp; text
         </Button>

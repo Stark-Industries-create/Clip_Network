@@ -163,7 +163,7 @@ function ClipLibrary() {
                     <Button
                       key={st}
                       size="sm"
-                      variant={active ? 'default' : 'outline'}
+                      variant={active ? 'selected' : 'outline'}
                       aria-pressed={active}
                       onClick={() => setStatusFilter(st)}
                       className="h-8 gap-1.5 text-xs"

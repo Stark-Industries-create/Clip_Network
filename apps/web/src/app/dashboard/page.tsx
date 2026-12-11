@@ -248,7 +248,7 @@ export default function DashboardPage() {
         {!(showDemos && failingChannels.length === 0) && (
         <Section title="Recent recordings" count={loaded && recent.length ? recent.length : undefined}
           action={<Link href="/livestreams" className="text-xs text-muted-foreground hover:text-foreground hover:underline">See all</Link>}>
-          <div className="overflow-hidden rounded-lg border border-border bg-card/60">
+          <div className="overflow-hidden rounded-lg border border-border surface">
             {failingChannels.length > 0 && (
               <div role="alert" className="border-b border-border bg-destructive/10 px-5 py-3 text-xs space-y-1">
                 {failingChannels.map((c) => (

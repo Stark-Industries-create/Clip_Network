@@ -249,7 +249,7 @@ export default function SocialAccountsPage() {
             </div>
           )}
           {accounts === null ? (
-            <SkeletonRegion label="Loading accounts" className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
+            <SkeletonRegion label="Loading accounts" className="divide-y divide-border overflow-hidden rounded-xl border border-border surface">
               {Array.from({ length: 2 }, (_, i) => (
                 <div key={i} className="flex items-center gap-4 px-4 py-3">
                   <Skeleton className="h-9 w-9 shrink-0 rounded-full" />
@@ -267,7 +267,7 @@ export default function SocialAccountsPage() {
               action={{ label: 'Connect an account', icon: Plus, onClick: showConnectChoices }}
             />
           ) : (
-            <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
+            <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border surface">
               {accounts.map((a) => {
                 const provider = providerFor(a.platform);
                 const signedIn = a.integrationMode === 'LIVE_OAUTH' && a.status !== 'NEEDS_RECONNECT';
@@ -392,7 +392,7 @@ export default function SocialAccountsPage() {
               const available = ready === null ? null : Boolean(ready[id]);
               const linked = connectedCount(platform);
               return (
-                <li key={id} className={`flex items-center gap-3 rounded-xl border border-border bg-card/60 p-3 ${available === false ? 'opacity-60' : ''}`}>
+                <li key={id} className={`flex items-center gap-3 rounded-xl border border-border surface p-3 ${available === false ? 'opacity-60' : ''}`}>
                   <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${tint}`}>
                     <PlatformIcon platform={platform} className="h-4 w-4" />
                   </span>
