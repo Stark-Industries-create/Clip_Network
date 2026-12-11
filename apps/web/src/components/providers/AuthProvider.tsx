@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { AlertCircle, Award, CheckCircle2, Info } from 'lucide-react';
 import {
   apiRequest,
   COOKIE_SESSION,
@@ -50,10 +51,15 @@ export interface ToastAction {
   href: string;
 }
 
+/** `milestone` is a round-number moment (first clip approved, 25 posts live) and stays a little longer. */
+export type ToastTone = 'info' | 'success' | 'error' | 'milestone';
+
 export interface ToastNotice {
   id: string;
-  tone: 'info' | 'success' | 'error';
+  tone: ToastTone;
   message: string;
+  /** How long it stays, for the draining bar. */
+  ms: number;
   action?: ToastAction;
 }
 
@@ -77,7 +83,7 @@ interface AuthContextValue {
   devVerificationToken: string | null;
   theme: 'dark' | 'light';
   toggleTheme: () => void;
-  notify: (message: string, tone?: 'info' | 'success' | 'error', action?: ToastAction) => void;
+  notify: (message: string, tone?: ToastTone, action?: ToastAction) => void;
   setSession: (payload: {
     /** Ignored: browsers get the session as a cookie. Kept so existing callers compile. */
     token?: string;
@@ -110,13 +116,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // An invite opened from its email arrives as /settings/team?invite= (lib/active-workspace.ts).
   useEffect(() => { capturePendingLinkFromUrl(); capturePendingInviteFromUrl(); }, []);
 
-  const notify = useCallback((message: string, tone: 'info' | 'success' | 'error' = 'info', action?: ToastAction) => {
+  const notify = useCallback((message: string, tone: ToastTone = 'info', action?: ToastAction) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev.slice(-2), { id, tone, message, ...(action ? { action } : {}) }]);
-    // A toast with a link stays long enough to reach it.
+    // A toast with a link stays long enough to reach it; a milestone stays long enough to enjoy.
+    const ms = action ? 9000 : tone === 'milestone' ? 7000 : 4500;
+    setToasts((prev) => [...prev.slice(-2), { id, tone, message, ms, ...(action ? { action } : {}) }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, action ? 9000 : 4500);
+    }, ms);
   }, []);
 
   useEffect(() => {
@@ -316,27 +323,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       {toasts.length > 0 && (
         <div
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0"
+          className="fixed bottom-5 right-5 z-50 flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0"
         >
-          {toasts.map((t) => (
-            <div
-              key={t.id}
-              className={`rounded-md border px-3.5 py-2.5 text-xs font-medium shadow-lg backdrop-blur-sm ${
-                t.tone === 'error'
-                  ? 'border-destructive/60 bg-background text-destructive'
-                  : t.tone === 'success'
-                    ? 'border-primary/60 bg-background text-foreground'
-                    : 'border-border bg-card text-foreground'
-              }`}
-            >
-              {t.message}
-              {t.action && (
-                <a href={t.action.href} className="ml-1.5 whitespace-nowrap text-primary underline underline-offset-2">
-                  {t.action.label}
-                </a>
-              )}
-            </div>
-          ))}
+          {toasts.map((t) => <Toast key={t.id} toast={t} />)}
         </div>
       )}
     </AuthContext.Provider>
@@ -347,4 +336,40 @@ export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used within AuthProvider');
   return ctx;
+}
+
+/**
+ * One toast: an icon for its tone, the message, an optional link, and a thin bar that drains while it stays.
+ * Success drains in lime (the work moved); a milestone gets a mono label and a lime stamp.
+ */
+function Toast({ toast: t }: { toast: ToastNotice }) {
+  const Icon = t.tone === 'error' ? AlertCircle : t.tone === 'milestone' ? Award : t.tone === 'success' ? CheckCircle2 : Info;
+  return (
+    <div
+      className={`animate-toast-in relative overflow-hidden rounded-md border bg-card text-xs font-medium text-foreground shadow-lg ${
+        t.tone === 'error' ? 'border-destructive/60' : t.tone === 'success' || t.tone === 'milestone' ? 'border-primary/50' : 'border-border'}`}
+    >
+      <div className="flex items-start gap-2.5 px-3.5 py-2.5">
+        {t.tone === 'milestone' ? (
+          <span aria-hidden className="animate-stamp-in mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] bg-primary text-primary-foreground">
+            <Icon className="h-3.5 w-3.5" />
+          </span>
+        ) : (
+          <Icon aria-hidden className={`mt-px h-4 w-4 shrink-0 ${t.tone === 'error' ? 'text-destructive' : t.tone === 'success' ? 'text-primary' : 'text-muted-foreground'}`} />
+        )}
+        <div className="min-w-0 flex-1 leading-relaxed">
+          {t.tone === 'milestone' && <p className="font-mono text-[11px] font-normal text-muted-foreground">Milestone</p>}
+          <span className={t.tone === 'error' ? 'text-destructive' : t.tone === 'milestone' ? 'text-sm font-semibold' : undefined}>{t.message}</span>
+          {t.action && (
+            <a href={t.action.href} className="ml-1.5 whitespace-nowrap text-primary underline underline-offset-2">
+              {t.action.label}
+            </a>
+          )}
+        </div>
+      </div>
+      <span aria-hidden
+        className={`animate-toast-drain absolute inset-x-0 bottom-0 h-0.5 ${t.tone === 'error' ? 'bg-destructive/70' : t.tone === 'info' ? 'bg-muted-foreground/50' : 'bg-primary'}`}
+        style={{ animationDuration: `${t.ms}ms` }} />
+    </div>
+  );
 }

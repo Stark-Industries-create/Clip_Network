@@ -20,6 +20,8 @@ import { Skeleton, SkeletonRegion, SkeletonTiles } from '@/components/ui/skeleto
 import { EmptyState } from '@/components/ui/empty-state';
 import { NeedsYou } from '@/components/home/NeedsYou';
 import { PageStack, Section, StatStrip } from '@/components/ui/section';
+import { OnAirWeek } from '@/components/momentum/OnAirWeek';
+import { useMilestones } from '@/components/momentum/useMilestones';
 
 interface DetectedVideo {
   id: string;
@@ -111,6 +113,7 @@ export default function DashboardPage() {
   const [clipsLoaded, setClipsLoaded] = useState(false);
   // Number tiles show placeholders until the first load answers (even with an error).
   const [loaded, setLoaded] = useState(false);
+  useMilestones(clipsLoaded ? clips : null);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -203,6 +206,10 @@ export default function DashboardPage() {
 
         {/* The calmer half: what waits on you, then progress, numbers and recent recordings. Charts live on Analytics. */}
         {loaded && <NeedsYou clips={clips} posts={posts} failingChannels={failingChannels} />}
+        {/* Progress you can feel: this week's tally, the run of days, the next milestone. Only once a clip is approved. */}
+        {loaded && !firstRun && (
+          <OnAirWeek clips={clips} waiting={clips.filter((c) => c.executionStatus === 'COMPLETED' && AWAITING_REVIEW.includes(c.approvalStatus ?? '')).length} />
+        )}
         {/* Wait for the clip counts, so a step never shows as not done just because the list is still loading. */}
         {/* The checklist comes after the first recording: before it, the paste bar above is the only step. */}
         {loaded && !showDemos && (

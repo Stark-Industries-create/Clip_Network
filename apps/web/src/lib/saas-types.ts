@@ -126,6 +126,8 @@ export interface ClipJob {
   compliancePassed: boolean;
   complianceScore: number;
   approvalStatus: string;
+  /** When the clip was approved. */
+  approvedAt?: string | null;
   /** Why the clip was flagged for a person to check, when it was. */
   qualityIssue?: string | null;
   /** Combined brand check across the clip's campaigns (PASSED, NEEDS_REVIEW, FAILED); null until checked. */
@@ -151,7 +153,7 @@ export interface ClipJob {
   /** Crop box ({x,y,width,height} fractions of the source picture) as JSON, or null. */
   cropJson?: string | null;
   /** Destinations this clip posts to (one per routed account). */
-  publishPosts?: { id: string; platform: string; status: string }[];
+  publishPosts?: { id: string; platform: string; status: string; publishedAt?: string | null }[];
   /** Score (0-100) and kind of moment, for automatic clips. */
   highlight?: {
     totalScore: number; category: string; rankedBy?: string; reason?: string | null;

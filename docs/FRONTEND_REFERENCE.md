@@ -296,3 +296,26 @@ One structure now, from `components/ui/section.tsx`:
 - **Order inside a page:** what needs the person, then the main work (list, queue, calendar), then
   secondary information. Filters sit in one row directly above the list they filter, inside its Section.
 - **Mono 11 px** stays for counts, timecodes, field labels and metadata, never for headings.
+
+## 13. Momentum in the signed-in app (2026-12-11)
+
+Goal: long sessions should feel like progress, not a pile of panels. Every rewarding moment is tied to real work
+(a clip approved, a post out) and ends in one next step, so a good moment invites the next clip. The broadcast
+rules still hold: no glow, no confetti, no big-number walls; lime marks only "now" or the primary action.
+
+- **This week (`components/momentum/OnAirWeek.tsx`)**, on Home right after "Needs you", once the first clip is
+  approved: a seven-day tally (approved in grey, posted in white, today underlined in lime), the run of days in a
+  row with the lime on-air light when today already counts, and a ruler to the next round number of approved clips
+  with one lime mark where you are. It ends in "Review N waiting clips" or "Paste another stream".
+- **Session reel (`components/momentum/SessionReel.tsx`)** on the Approval queue: one segment per clip in this
+  sitting, filled as each is decided, the newest approval in lime, rejections dim. When the queue empties after
+  at least one decision, the "That's a wrap." slate shows how long the sitting took as a timecode, what was
+  approved, a single lime sweep, and "Make more clips" as the primary action.
+- **Milestones (`lib/momentum.ts`, `useMilestones`)**: 1, 5, 10, 25, 50, 100… clips approved or posts live show a
+  `milestone` toast with a lime stamp and the next goal ("25 clips approved. Next stop: 50."). The first visit only
+  records the counts (`cn_milestones_<workspaceId>` in localStorage), so existing workspaces are not flooded, and
+  the mark never moves down, so a milestone never repeats.
+- **Toasts** slide in, carry an icon for their tone, and drain a 2px bar (lime for success) while they stay.
+- **Motion:** `animate-tally-rise`, `-toast-in`, `-toast-drain`, `-segment-fill`, `-wrap-sweep`, `-stamp-in` in
+  `globals.css`, all 180-900ms, all off under `prefers-reduced-motion`.
+- Evidence: screenshots and `report.json` in `.playwright-mcp/momentum/` (not committed).

@@ -458,3 +458,48 @@ html.app-calm .font-poster:not(.keep-poster) {
 @media (prefers-reduced-motion: reduce) {
   .admin-drawer[open] { animation: none; }
 }
+
+/*
+ * Momentum (components/momentum): small, quick signs that work moved. Tally bars rise once, toasts slide in and
+ * drain a thin bar while they stay, a decided clip fills its segment of the session reel, and a cleared queue
+ * gets one lime sweep across the "That's a wrap" slate. All still when motion is reduced.
+ */
+@keyframes tally-rise {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+@keyframes toast-in {
+  from { transform: translateY(8px) scale(0.98); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes toast-drain {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@keyframes segment-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes wrap-sweep {
+  0% { transform: translateX(-101%); }
+  55% { transform: translateX(0); }
+  100% { transform: translateX(101%); }
+}
+@keyframes stamp-in {
+  0% { transform: scale(1.35); opacity: 0; }
+  60% { transform: scale(0.96); opacity: 1; }
+  100% { transform: scale(1); }
+}
+@layer utilities {
+  .animate-tally-rise { transform-origin: bottom; animation: tally-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .animate-toast-in { animation: toast-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .animate-toast-drain { transform-origin: left; animation: toast-drain linear forwards; }
+  .animate-segment-fill { transform-origin: left; animation: segment-fill 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .animate-wrap-sweep { animation: wrap-sweep 900ms cubic-bezier(0.6, 0, 0.3, 1) both; }
+  .animate-stamp-in { animation: stamp-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  @media (prefers-reduced-motion: reduce) {
+    .animate-tally-rise, .animate-toast-in, .animate-segment-fill, .animate-stamp-in { animation: none; }
+    .animate-wrap-sweep { animation: none; opacity: 0; }
+    .animate-toast-drain { animation: none; }
+  }
+}

@@ -15,6 +15,8 @@ import { PipelineList } from '@/components/PipelineStatus';
 import { ReviewCard, type ClipDestinations } from '@/components/clips/ReviewCard';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Section } from '@/components/ui/section';
+import { QueueClear, SessionReel, type Decision } from '@/components/momentum/SessionReel';
+import { useMilestones } from '@/components/momentum/useMilestones';
 
 interface Speed {
   firstClipMinutes: number | null; firstClipCount: number;
@@ -58,6 +60,18 @@ function ApprovalsQueue() {
   const [connectHint, setConnectHint] = useState(false);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [deciding, setDeciding] = useState<string | null>(null);
+  // Every clip in the workspace, for milestone toasts (first clip approved, 25 approved…).
+  const [allClips, setAllClips] = useState<ClipJob[] | null>(null);
+  // This sitting: each decision in order, and when the first was made, for the session reel and the wrap slate.
+  const [decisions, setDecisions] = useState<Decision[]>([]);
+  const [sessionStart, setSessionStart] = useState<number | null>(null);
+  const [sessionSeconds, setSessionSeconds] = useState(0);
+  useMilestones(allClips);
+  const record = (decision: Decision, count = 1) => {
+    if (count <= 0) return;
+    setSessionStart((start) => start ?? Date.now());
+    setDecisions((prev) => [...prev, ...Array<Decision>(count).fill(decision)]);
+  };
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -68,6 +82,7 @@ function ApprovalsQueue() {
         && (!recording || c.sourceVideo?.id === recording));
       setClips(waiting);
       setAnyClips(res.json.data.length > 0);
+      setAllClips(res.json.data);
       // Where each clip can post, checked the way the publishing step will (50 at a time).
       const found: Record<string, ClipDestinations> = {};
       for (let i = 0; i < waiting.length; i += 50) {
@@ -112,6 +127,7 @@ function ApprovalsQueue() {
       body: { decision },
     });
     if (res.ok) {
+      record(decision);
       if (decision === 'APPROVED') afterApprove();
       notify(decision === 'REJECTED' ? 'Clip rejected.'
         : approvalToast(res.json.data?.publishedPosts?.length ?? 0, res.json.data?.tiktokInboxPosts?.length ?? 0), 'success');
@@ -149,6 +165,7 @@ function ApprovalsQueue() {
     setConfirmBulkReject(false);
     setConfirmApproveAll(false);
     const verb = action === 'APPROVE' ? 'Approved' : 'Rejected';
+    record(action === 'APPROVE' ? 'APPROVED' : 'REJECTED', succeeded);
     if (action === 'APPROVE' && succeeded > 0) afterApprove();
     if (failed === 0) {
       notify(`${verb} ${succeeded} ${succeeded === 1 ? 'clip' : 'clips'}.`, 'success');
@@ -180,6 +197,11 @@ function ApprovalsQueue() {
     el.focus({ preventScroll: true });
   };
   const waiting = loadState === 'ready' ? clips.length : null;
+  // The wrap slate's timecode is fixed when the queue empties, so it does not keep counting.
+  const cleared = loadState === 'ready' && clips.length === 0 && decisions.length > 0;
+  useEffect(() => {
+    if (cleared && sessionStart) setSessionSeconds((Date.now() - sessionStart) / 1000);
+  }, [cleared, sessionStart]);
 
   return (
     <AppShell
@@ -235,7 +257,9 @@ function ApprovalsQueue() {
                 </div>
               ))}
             </SkeletonRegion>
-          ) : loadState === 'ready' && (anyClips ? (
+          ) : loadState === 'ready' && (cleared ? (
+            <QueueClear decisions={decisions} seconds={sessionSeconds} />
+          ) : anyClips ? (
             <EmptyState
               compact
               icon={PartyPopper}
@@ -253,7 +277,8 @@ function ApprovalsQueue() {
               action={{ label: 'See broadcasts', href: '/livestreams', icon: Radio }}
               secondary={{ label: 'New clip', href: '/clips/new', icon: Plus }}
             />
-          )) : (
+          )) : (<>
+            <SessionReel decisions={decisions} remaining={clips.length} />
             <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
               {canReview && (
                 <div className="flex flex-wrap items-center gap-3 p-3 text-xs">
@@ -305,7 +330,7 @@ function ApprovalsQueue() {
                 </div>
               ))}
             </div>
-          )}
+          </>)}
         </Section>
         {/* Clips still being made: below the queue so the work to review comes first. */}
         <PipelineList reviewLinks hideHint />
