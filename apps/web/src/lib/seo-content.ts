@@ -2173,19 +2173,15 @@ export function landingJsonLd(page: LandingPage) {
           inLanguage: 'en',
           isPartOf: { '@id': `${origin}/#site` },
           publisher: { '@id': `${origin}/#org` },
-          about: [{ '@id': `${origin}/#app` }, ...others.map((c) => ({ '@id': `${c.url}#software` }))],
+          about: [{ '@id': `${origin}/#app` }, ...others.map((c) => ({ '@id': `${c.url}#org` }))],
         },
         { '@type': 'Organization', '@id': `${origin}/#org`, name: SITE_NAME, url: origin },
         { '@type': 'WebSite', '@id': `${origin}/#site`, name: SITE_NAME, url: origin, publisher: { '@id': `${origin}/#org` } },
         appEntity(origin),
-        ...others.map((c) => ({
-          '@type': 'SoftwareApplication',
-          '@id': `${c.url}#software`,
-          name: c.name,
-          url: c.url,
-          applicationCategory: 'MultimediaApplication',
-          operatingSystem: 'Web',
-        })),
+        // Each competitor is named as the company behind it, not as a SoftwareApplication: Google's software
+        // rich result wants offers and ratings we cannot state for someone else's product, so an app node here
+        // would only be flagged as invalid.
+        ...others.map((c) => ({ '@type': 'Organization', '@id': `${c.url}#org`, name: c.name, url: c.url })),
       ],
     };
   }

@@ -56,8 +56,10 @@ describe('seo-content', () => {
     for (const p of LANDING_PAGES.filter((x) => x.comparison)) {
       expect(p.competitors?.length, p.path).toBeGreaterThan(0);
       const graph = (landingJsonLd(p) as { '@graph': { '@type': string; name?: string }[] })['@graph'];
-      const named = graph.filter((n) => n['@type'] === 'SoftwareApplication').map((n) => n.name).sort();
-      expect(named, p.path).toEqual(['Clip Network', ...(p.competitors ?? []).map((c) => c.name)].sort());
+      const of = (type: string) => graph.filter((n) => n['@type'] === type).map((n) => n.name).sort();
+      // Only our own product is a SoftwareApplication (it can state its offer); competitors are named as companies.
+      expect(of('SoftwareApplication'), p.path).toEqual(['Clip Network']);
+      expect(of('Organization'), p.path).toEqual(['Clip Network', ...(p.competitors ?? []).map((c) => c.name)].sort());
     }
   });
 
