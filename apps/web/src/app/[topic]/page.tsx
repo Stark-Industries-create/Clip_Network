@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { LandingView } from '@/components/layout/SeoPageViews';
 import { LANDING_PAGES, landingPage } from '@/lib/seo-content';
-import { SITE_NAME } from '@/lib/site-content';
+import { docTitle, SITE_NAME } from '@/lib/site-content';
 
 /** The search landing pages (/twitch-clip-maker and the rest of LANDING_PATHS); any other top-level path is a 404. */
 export const dynamicParams = false;
@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const page = landingPage(`/${(await params).topic}`);
   if (!page) return {};
   return {
-    title: page.title,
+    title: docTitle(page.title),
     description: page.description,
     alternates: { canonical: page.path },
     openGraph: { type: 'website', siteName: SITE_NAME, locale: 'en_US', url: page.path, title: page.title, description: page.description },

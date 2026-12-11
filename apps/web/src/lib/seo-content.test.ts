@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isSitePath, LANDING_PATHS } from './hosts';
 import { GUIDES, LANDING_PAGES, landingJsonLd, landingPage, pageTitle, plainText, splitInlineLinks } from './seo-content';
+import { docTitle } from './site-content';
 
 describe('seo-content', () => {
   it('has one landing page per landing path, all on the public site', () => {
@@ -50,6 +51,13 @@ describe('seo-content', () => {
       expect(onHub, `${path} is on the hub`).toContain(path);
       expect(prose, `${path} is linked from a page`).toContain(`](${path})`);
     }
+  });
+
+  it('keeps every landing page and guide <title> to 70 characters, dropping the brand suffix when needed', () => {
+    for (const t of [...LANDING_PAGES.map((p) => p.title), ...GUIDES.map((g) => g.title)]) {
+      expect(docTitle(t).absolute.length, t).toBeLessThanOrEqual(70);
+    }
+    expect(docTitle('Short title').absolute).toBe('Short title · Clip Network');
   });
 
   it('names the products each comparison compares, and only those', () => {

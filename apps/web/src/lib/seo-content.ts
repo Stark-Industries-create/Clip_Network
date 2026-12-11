@@ -284,7 +284,7 @@ export const LANDING_PAGES: LandingPage[] = [
   },
   {
     path: '/clipping-agency-software',
-    title: 'Clipping agency software: many creators, brand rules, one approval queue',
+    title: 'Clipping agency software: brand rules and one approval queue',
     description: 'Software for clipping agencies: manage many creators and social accounts in one workspace, enforce each client’s brand rules, approve clips as a team and post to TikTok, Shorts and Reels.',
     label: 'Agencies',
     h1: 'Software for clipping agencies',

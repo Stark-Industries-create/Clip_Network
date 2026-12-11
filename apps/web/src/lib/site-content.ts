@@ -6,6 +6,15 @@
 
 export const SITE_NAME = 'Clip Network';
 
+/**
+ * A page's <title>: the brand suffix (" · Clip Network") only when the whole still fits in about 65
+ * characters. Longer titles go out bare, so search results cut the brand, not the words people searched for.
+ */
+export function docTitle(title: string): { absolute: string } {
+  const branded = `${title} · ${SITE_NAME}`;
+  return { absolute: branded.length <= 65 ? branded : title };
+}
+
 export const SITE_DESCRIPTION =
   'Clip Network is an AI clipping tool: it turns Twitch, YouTube and Kick streams, podcasts and any long video you upload into captioned vertical clips with sound effects, checks each one against your brand rules, and posts the ones you approve to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X.';
 

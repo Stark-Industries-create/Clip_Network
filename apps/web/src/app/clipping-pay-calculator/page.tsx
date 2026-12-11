@@ -6,14 +6,14 @@ import { JsonLd } from '@/components/seo/JsonLd';
 import { ClippingPayCalculator } from '@/components/site/ClippingPayCalculator';
 import { hrefFor } from '@/lib/hosts';
 import { breadcrumbJsonLd, type Block } from '@/lib/seo-content';
-import { faqPageJsonLd, SITE_NAME, siteUrl } from '@/lib/site-content';
+import { docTitle, faqPageJsonLd, SITE_NAME, siteUrl } from '@/lib/site-content';
 
 const PATH = '/clipping-pay-calculator';
 const TITLE = 'Clipping pay calculator: what a clip earns per 1,000 views';
 const DESCRIPTION = 'Free clipping pay calculator: enter views, pay per 1,000 views, the fee and the campaign’s per-clip limits to see what one clip and a month of clips earn. No sign-up.';
 
 export const metadata: Metadata = {
-  title: TITLE,
+  title: docTitle(TITLE),
   description: DESCRIPTION,
   alternates: { canonical: PATH },
   openGraph: { type: 'website', siteName: SITE_NAME, locale: 'en_US', url: PATH, title: TITLE, description: DESCRIPTION },

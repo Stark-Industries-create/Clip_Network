@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { GuideView } from '@/components/layout/SeoPageViews';
 import { GUIDES, guide } from '@/lib/seo-content';
-import { SITE_NAME } from '@/lib/site-content';
+import { docTitle, SITE_NAME } from '@/lib/site-content';
 
 export const dynamicParams = false;
 
@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!g) return {};
   const path = `/guides/${g.slug}`;
   return {
-    title: g.title,
+    title: docTitle(g.title),
     description: g.description,
     alternates: { canonical: path },
     openGraph: {
