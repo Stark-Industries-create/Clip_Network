@@ -7,6 +7,8 @@ import { isLiveEmailConfigured } from './integrations/email.js';
 import { getS3StorageConfig } from './integrations/storage.js';
 import { queueMetrics } from './services/queue-metrics.js';
 import { geoSourceStatus } from './services/geo-country.js';
+import { computeJourney } from './services/journey-funnel.js';
+import { groupCancelReasons } from './services/cancel-reasons.js';
 
 /**
  * The admin console's read models (apps/web/src/app/admin). Every route is for company admins only
@@ -571,10 +573,19 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
       medianHoursToFirstApprovedClip: hoursToFirst.length ? Math.round(hoursToFirst[Math.floor(hoursToFirst.length / 2)]! * 10) / 10 : null,
     };
 
+    const journey = await journeyReport(prisma, from);
+
+    // Why people cancel: the reasons and notes the cancel route records, at most 10k events, newest first.
+    const cancels = groupCancelReasons(await prisma.conversionEvent.findMany({
+      where: { eventName: 'SUBSCRIPTION_CANCEL_REQUESTED', createdAt: { gte: from } },
+      select: { metadataJson: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 10_000,
+    }));
+
     return {
       success: true,
       data: {
         range: { days, from: from.toISOString(), to: now.toISOString() },
+        journey,
         series,
         totals: {
           signups: users.length, revenue: netByCurrency(invoices), clips: clips.length, failed: failed.length, posts: posts.length, clipMinutes,
@@ -585,6 +596,8 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
         activation,
         funnel: funnel.map((row) => ({ eventName: row.eventName, count: row._count._all })).sort((a, b) => b.count - a.count),
         signupCountries: countries.map((row) => ({ code: row.signupCountry ?? '', count: row._count._all })).sort((a, b) => b.count - a.count).slice(0, 12),
+        cancelReasons: cancels.reasons,
+        cancelNotes: cancels.notes,
       },
     };
   });
@@ -673,5 +686,43 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
         location: geoSourceStatus(),
       },
     };
+  });
+}
+
+/** Rows for computeJourney (services/journey-funnel.ts): waitlist entries and accounts created since `from`. */
+async function journeyReport(prisma: PrismaClient, from: Date) {
+  const [entries, users] = await Promise.all([
+    prisma.waitlistEntry.findMany({ where: { createdAt: { gte: from } }, select: { email: true, source: true, createdAt: true, confirmedAt: true, approvedAt: true }, take: 100_000 }),
+    prisma.user.findMany({
+      where: { createdAt: { gte: from } }, take: 100_000,
+      select: { email: true, createdAt: true, signupSource: true, memberships: { where: { role: 'OWNER' }, take: 1, select: { workspaceId: true } } },
+    }),
+  ]);
+  // IN lists in chunks: Postgres takes at most 32,767 bound values in one query.
+  async function inChunks<T>(values: string[], query: (chunk: string[]) => Promise<T[]>) {
+    const out: T[] = [];
+    for (let i = 0; i < values.length; i += 5000) out.push(...await query(values.slice(i, i + 5000)));
+    return out;
+  }
+  const registered = await inChunks(entries.map((e) => e.email.toLowerCase()), (chunk) =>
+    prisma.user.findMany({ where: { email: { in: chunk } }, select: { email: true } }));
+  const workspaceIds = users.flatMap((u) => u.memberships.map((m) => m.workspaceId));
+  const events = await inChunks(workspaceIds, (chunk) => prisma.conversionEvent.findMany({
+    where: { workspaceId: { in: chunk }, eventName: { in: ['CLIP_PREVIEW_PLAYED', 'MONITORING_ENABLED', 'LIMIT_REACHED', 'CHECKOUT_STARTED', 'SUBSCRIPTION_ACTIVATED'] } },
+    select: { workspaceId: true, eventName: true, createdAt: true },
+  }));
+  const paying = await inChunks(workspaceIds, (chunk) => prisma.workspace.findMany({
+    where: { id: { in: chunk }, planTier: { not: 'FREE' }, subscriptionStatus: { not: 'CANCELLED' } }, select: { id: true },
+  }));
+  const of = (name: string) => events.filter((e) => e.eventName === name && e.workspaceId).map((e) => ({ workspaceId: e.workspaceId!, at: e.createdAt }));
+  return computeJourney({
+    entries,
+    registeredEmails: new Set(registered.map((u) => u.email.toLowerCase())),
+    users: users.map((u) => ({ email: u.email, createdAt: u.createdAt, source: u.signupSource, workspaceId: u.memberships[0]?.workspaceId ?? null })),
+    plays: of('CLIP_PREVIEW_PLAYED'),
+    monitoring: of('MONITORING_ENABLED'),
+    limits: of('LIMIT_REACHED'),
+    checkouts: of('CHECKOUT_STARTED'),
+    paidWorkspaceIds: new Set([...paying.map((w) => w.id), ...of('SUBSCRIPTION_ACTIVATED').map((e) => e.workspaceId)]),
   });
 }

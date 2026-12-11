@@ -26,6 +26,9 @@ import { pruneRankingData } from './services/ranking-retention.js';
 import { listenForWork } from './services/work-notify.js';
 import { runNotificationPass } from './services/notifications.js';
 import { runDeletionPass } from './services/data-deletion.js';
+import { runApprovalReminders } from './services/approval-reminder.js';
+import { runLifecycleEmails } from './services/lifecycle-emails.js';
+import { runReferralRewards } from './services/referrals.js';
 import { queueMetrics, recordWorkerStages, stageSummary } from './services/queue-metrics.js';
 import { startMediaRetention } from './services/media-retention.js';
 import { startUptimePings } from './services/uptime-ping.js';
@@ -125,6 +128,28 @@ const notificationTimer = setInterval(() => {
     .catch((error) => { console.error('Notification pass failed', logSafeError(error)); void reportError(error, 'worker', { where: 'notifications' }); })
     .finally(() => { notificationPass = undefined; });
 }, 30_000);
+// The one reminder to approved waitlist people with no account yet (services/approval-reminder.ts): every 30 minutes.
+let reminderPass: Promise<unknown> | undefined;
+const reminderTimer = setInterval(() => {
+  if (!upkeep || reminderPass || shuttingDown) return;
+  reminderPass = runApprovalReminders(prisma)
+    .then(({ reminded }) => { if (reminded) log({ event: 'APPROVAL_REMINDERS', reminded }); })
+    .catch((error) => { console.error('Approval reminder pass failed', logSafeError(error)); void reportError(error, 'worker', { where: 'approval-reminders' }); })
+    .finally(() => { reminderPass = undefined; });
+}, 30 * 60_000);
+// Onboarding nudges, the Monday summary and win-back emails (services/lifecycle-emails.ts), and referral rewards
+// (services/referrals.ts): every 30 minutes, each email and reward at most once.
+let lifecyclePass: Promise<unknown> | undefined;
+const lifecycleTimer = setInterval(() => {
+  if (!upkeep || lifecyclePass || shuttingDown) return;
+  lifecyclePass = Promise.all([runLifecycleEmails(prisma), runReferralRewards(prisma)])
+    .then(([emails, referrals]) => {
+      if (emails.nudges || emails.digests || emails.winbacks) log({ event: 'LIFECYCLE_EMAILS', ...emails });
+      if (referrals.rewarded) log({ event: 'REFERRAL_REWARDS', ...referrals });
+    })
+    .catch((error) => { console.error('Lifecycle pass failed', logSafeError(error)); void reportError(error, 'worker', { where: 'lifecycle' }); })
+    .finally(() => { lifecyclePass = undefined; });
+}, 30 * 60_000);
 // Deletions whose grace period is over: upkeep workers, every ten minutes.
 let deletionPass: Promise<unknown> | undefined;
 const deletionTimer = setInterval(() => {
@@ -215,6 +240,8 @@ async function shutdown(signal: string) {
   await stopWorkNotify?.();
   clearInterval(notificationTimer);
   clearInterval(deletionTimer);
+  clearInterval(reminderTimer);
+  clearInterval(lifecycleTimer);
   await campaignPass;
   log({ event: 'SHUTDOWN', signal, activeTasks: pool?.activeTasks() ?? 0 });
   let timer: NodeJS.Timeout | undefined;

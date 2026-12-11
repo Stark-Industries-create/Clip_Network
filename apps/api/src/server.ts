@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import { PrismaClient } from '@prisma/client';
 import {
   AcceptInviteRequestSchema,
   AdminUpdateUserStatusSchema,
   BillingWebhookPayloadSchema,
+  CancelSubscriptionRequestSchema,
   ChangePasswordRequestSchema,
   CheckoutPlanRequestSchema,
   CompleteOnboardingRequestSchema,
@@ -30,6 +31,7 @@ import {
   generateOpaqueToken,
   hashPassword,
   requireAuth,
+  resolveAuthContext,
   requireSuperAdmin,
   sha256Hex,
   hasBillingWebhookSecret,
@@ -40,11 +42,17 @@ import {
   changeDodoSubscriptionPlan,
   createDodoCheckout,
   createDodoPortalSession,
+  dodoProductInterval,
+  dodoYearlyAvailability,
+  getDodoProductIdForPlan,
+  getDodoSubscriptionProductId,
   isDodoConfigured,
   scheduleDodoCancellation,
   verifyDodoWebhook,
 } from './integrations/dodo.js';
 import { handleDodoEvent } from './services/dodo-billing.js';
+import { signupAttribution } from './services/signup-attribution.js';
+import { linkReferral, referralSummary } from './services/referrals.js';
 import { isLiveEmailConfigured, sendTransactionalEmail } from './integrations/email.js';
 import { publishClipPost } from './engines/distribution/publish-clip.js';
 import { getS3StorageConfig } from './integrations/storage.js';
@@ -67,6 +75,7 @@ import { registerDeletionRoutes } from './deletion-routes.js';
 import { registerAccountExportRoutes } from './account-export-routes.js';
 import { registerClientErrorRoutes } from './client-error-routes.js';
 import { registerWaitlistRoutes, signupAllowed, WAITLIST_CLOSED_MESSAGE } from './waitlist-routes.js';
+import { registerShareRoutes } from './share-routes.js';
 import { reportError } from './services/error-monitor.js';
 import { cancelAccountDeletion, ensureOwnWorkspace } from './services/data-deletion.js';
 import { registerCostlyRouteLimits, SharedRateLimiter } from './services/rate-limit.js';
@@ -237,12 +246,33 @@ export function buildServer(prisma: PrismaClient, options: {
   // Pick up integration credentials a super admin saved, including from another API instance.
   app.addHook('onRequest', async () => { await refreshPlatformSettings(prisma); });
 
-  app.addHook('onSend', async (_request, reply, payload) => {
+  app.addHook('onSend', async (request, reply, payload) => {
+    // A plan limit hit (every limit answers 402): a LIMIT_REACHED funnel event, at most once a day per workspace.
+    if (reply.statusCode === 402) void recordLimitReached(request, payload);
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
     return payload;
   });
+
+  async function recordLimitReached(request: FastifyRequest, payload: unknown) {
+    try {
+      const ctx = await resolveAuthContext(prisma, request);
+      if (!ctx?.workspaceId) return;
+      const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const recent = await prisma.conversionEvent.findFirst({
+        where: { workspaceId: ctx.workspaceId, eventName: 'LIMIT_REACHED', createdAt: { gte: since } }, select: { id: true },
+      });
+      if (recent) return;
+      let code: string | null = null;
+      if (typeof payload === 'string') {
+        try { code = (JSON.parse(payload) as { errorCode?: string }).errorCode ?? null; } catch { /* not JSON */ }
+      }
+      await trackConversion('LIMIT_REACHED', ctx.workspaceId, { errorCode: code, path: request.routeOptions?.url ?? null });
+    } catch (error) {
+      request.log.warn({ err: error }, 'Recording a plan limit hit failed');
+    }
+  }
 
   async function logAudit(
     action: string,
@@ -386,6 +416,7 @@ export function buildServer(prisma: PrismaClient, options: {
     const sessionToken = generateOpaqueToken(32);
     const workspaceName = d.workspaceName?.trim() || `${d.name.split(' ')[0]}'s Studio`;
     const freePlan = SAAS_PLANS.FREE;
+    const attribution = await signupAttribution(prisma, normalizedEmail, request.headers.cookie);
 
     const result = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
@@ -399,6 +430,7 @@ export function buildServer(prisma: PrismaClient, options: {
           onboardingCompleted: false,
           onboardingStep: 1,
           signupCountry: countryFromRequest(request),
+          ...attribution,
         },
       });
 
@@ -453,6 +485,7 @@ export function buildServer(prisma: PrismaClient, options: {
       recipientName: result.user.name,
       actionUrl: `${publicAppUrl}/verify-email?token=${encodeURIComponent(verificationToken)}`,
     });
+    await linkReferral(prisma, result.workspace.id, attribution.signupInvite).catch(() => undefined);
     await trackConversion('REGISTER_COMPLETED', result.workspace.id);
     setSessionCookie(reply, sessionToken, 7 * 24 * 60 * 60 * 1000);
 
@@ -987,6 +1020,14 @@ export function buildServer(prisma: PrismaClient, options: {
   registerAccountExportRoutes(app, prisma, { logAudit });
   registerClientErrorRoutes(app);
   registerWaitlistRoutes(app, prisma, logAudit);
+
+  // The workspace's invite link and how many people it brought (services/referrals.ts).
+  app.get('/api/v1/referrals', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
+    if (!ctx) return;
+    return { success: true, data: await referralSummary(prisma, ctx.workspaceId) };
+  });
+  registerShareRoutes(app, prisma, { logAudit });
   registerEditingStyleRoutes(app, prisma, { logAudit });
   registerMediaRoutes(app, prisma, { logAudit });
   registerEditorRoutes(app, prisma, { logAudit });
@@ -1011,16 +1052,63 @@ export function buildServer(prisma: PrismaClient, options: {
     if (!workspace) {
       return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
     }
+    const yearlyAvailable = dodoYearlyAvailability();
+    const tier = (workspace.planTier as PlanTier) ?? 'FREE';
+    // Whether the current subscription bills monthly or yearly is only asked of Dodo when a yearly
+    // product exists for its tier; without one it can only be monthly.
+    let currentInterval: 'month' | 'year' | null = null;
+    if (workspace.billingSubscriptionId && tier !== 'FREE') {
+      currentInterval = 'month';
+      if (yearlyAvailable[tier]) {
+        try {
+          currentInterval = dodoProductInterval(await getDodoSubscriptionProductId(workspace.billingSubscriptionId)) ?? 'month';
+        } catch (error) {
+          request.log.warn({ err: error }, 'Could not read the Dodo subscription interval');
+          currentInterval = null;
+        }
+      }
+    }
     return {
       success: true,
       data: {
         workspace,
-        currentPlan: SAAS_PLANS[(workspace.planTier as PlanTier) ?? 'FREE'],
+        currentPlan: SAAS_PLANS[tier],
         plans: Object.values(SAAS_PLANS),
         invoices,
+        yearlyAvailable,
+        currentInterval,
+        periodUsage: await billingPeriodUsage(workspace.id, workspace.periodResetAt),
       },
     };
   });
+
+  /**
+   * What the workspace got from Clip Network since the current billing period began: clips finished, clips
+   * posted to a platform, and the views those posts have (latest live snapshot per post; null when none has
+   * been measured).
+   */
+  async function billingPeriodUsage(workspaceId: string, periodStart: Date) {
+    const postedStatuses = ['SUBMITTED', 'PUBLISHED_LIVE'];
+    const [clipsMade, posts] = await Promise.all([
+      prisma.clipJob.count({ where: { workspaceId, executionStatus: 'COMPLETED', createdAt: { gte: periodStart } } }),
+      prisma.publishPost.findMany({
+        where: { workspaceId, status: { in: postedStatuses }, publishedAt: { gte: periodStart } },
+        select: { id: true },
+      }),
+    ]);
+    let views: number | null = null;
+    if (posts.length) {
+      const snapshots = await prisma.postMetricSnapshot.findMany({
+        where: { workspaceId, publishPostId: { in: posts.map((p) => p.id) }, sourceMode: 'LIVE_PLATFORM_API' },
+        orderBy: { capturedAt: 'desc' },
+        select: { publishPostId: true, views: true },
+      });
+      const latest = new Map<string, number>();
+      for (const snap of snapshots) if (!latest.has(snap.publishPostId)) latest.set(snap.publishPostId, snap.views);
+      if (latest.size) views = [...latest.values()].reduce((sum, v) => sum + v, 0);
+    }
+    return { periodStart: periodStart.toISOString(), clipsMade, clipsPosted: posts.length, views };
+  }
 
   app.post('/api/v1/billing/checkout', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'ADMIN');
@@ -1030,7 +1118,13 @@ export function buildServer(prisma: PrismaClient, options: {
       return reply.status(400).send({ success: false, error: parsed.error.flatten() });
     }
     const targetPlan = SAAS_PLANS[parsed.data.planTier];
+    const interval = targetPlan.id === 'FREE' ? 'month' : parsed.data.interval;
     const hasDodo = isDodoConfigured();
+    const notConfigured = () => reply.status(503).send({
+      success: false,
+      errorCode: 'BILLING_PRODUCT_NOT_CONFIGURED',
+      error: interval === 'year' ? `${targetPlan.name} isn't available yearly yet. Pick monthly or contact support.` : 'This plan isn\'t available yet. Contact support.',
+    });
     const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
 
     if (hasDodo && targetPlan.id !== 'FREE') {
@@ -1043,24 +1137,34 @@ export function buildServer(prisma: PrismaClient, options: {
       // A workspace with a subscription changes plan on that subscription (charged pro rata by Dodo):
       // a second checkout would start a second subscription and leave the first one billing.
       if (workspace.billingSubscriptionId && workspace.subscriptionStatus !== 'CANCELLED') {
-        if (workspace.planTier === targetPlan.id) {
-          return reply.status(409).send({ success: false, errorCode: 'SAME_PLAN', error: `You're already on ${targetPlan.name}.` });
-        }
         try {
-          const changed = await changeDodoSubscriptionPlan(workspace.billingSubscriptionId, targetPlan.id);
-          if (!changed) {
-            return reply.status(503).send({ success: false, errorCode: 'BILLING_PRODUCT_NOT_CONFIGURED', error: 'This plan isn\'t available yet. Contact support.' });
+          if (workspace.planTier === targetPlan.id) {
+            // The same tier is a change only when it moves between monthly and yearly billing, which needs a
+            // yearly product for the tier; Dodo says which product the subscription bills for now.
+            const tierHasYearly = dodoYearlyAvailability()[targetPlan.id as 'STARTER' | 'PRO' | 'ENTERPRISE'];
+            if (interval === 'year' && !tierHasYearly) return notConfigured();
+            const targetProduct = tierHasYearly ? await getDodoProductIdForPlan(targetPlan.id, interval) : null;
+            const sameProduct = !targetProduct
+              || targetProduct === await getDodoSubscriptionProductId(workspace.billingSubscriptionId);
+            if (sameProduct) {
+              const billed = interval === 'year' ? ', billed yearly' : '';
+              return reply.status(409).send({ success: false, errorCode: 'SAME_PLAN', error: `You're already on ${targetPlan.name}${billed}.` });
+            }
           }
+          const changed = await changeDodoSubscriptionPlan(workspace.billingSubscriptionId, targetPlan.id, interval);
+          if (!changed) return notConfigured();
         } catch (error) {
           request.log.error({ err: error }, 'Dodo plan change failed');
           return reply.status(502).send({ success: false, error: 'Could not change the plan. Try again in a minute.' });
         }
         await logAudit('BILLING_PLAN_CHANGE_REQUESTED', 'Workspace', ctx.workspaceId,
-          { from: workspace.planTier, to: targetPlan.id }, ctx.workspaceId, ctx.userId);
+          { from: workspace.planTier, to: targetPlan.id, interval }, ctx.workspaceId, ctx.userId);
         // The plan itself changes when Dodo confirms it (subscription.plan_changed).
         return { success: true, data: { billingMode: 'DODO', plan: targetPlan, planChange: true,
           message: `Changing to ${targetPlan.name}. The difference is charged now, pro rata.` } };
       }
+      // Yearly is offered only for tiers with a configured yearly product: answer before creating a customer.
+      if (interval === 'year' && !(await getDodoProductIdForPlan(targetPlan.id, 'year'))) return notConfigured();
       let checkout: Awaited<ReturnType<typeof createDodoCheckout>>;
       try {
         checkout = await createDodoCheckout({
@@ -1070,18 +1174,13 @@ export function buildServer(prisma: PrismaClient, options: {
           existingCustomerId: workspace.billingCustomerId,
           planTier: targetPlan.id,
           publicAppUrl,
+          interval,
         });
       } catch (error) {
         request.log.error({ err: error }, 'Dodo checkout failed');
         return reply.status(502).send({ success: false, error: 'Could not start checkout. Try again in a minute.' });
       }
-      if (!checkout) {
-        return reply.status(503).send({
-          success: false,
-          errorCode: 'BILLING_PRODUCT_NOT_CONFIGURED',
-          error: 'This plan isn\'t available yet. Contact support.',
-        });
-      }
+      if (!checkout) return notConfigured();
       if (workspace.billingCustomerId !== checkout.customerId) {
         await prisma.workspace.update({ where: { id: workspace.id }, data: { billingCustomerId: checkout.customerId } });
       }
@@ -1089,10 +1188,11 @@ export function buildServer(prisma: PrismaClient, options: {
         'BILLING_CHECKOUT_INITIATED',
         'Workspace',
         ctx.workspaceId,
-        { targetPlan: targetPlan.id, billingMode: 'DODO', checkoutSessionId: checkout.sessionId },
+        { targetPlan: targetPlan.id, interval, billingMode: 'DODO', checkoutSessionId: checkout.sessionId },
         ctx.workspaceId,
         ctx.userId,
       );
+      await trackConversion('CHECKOUT_STARTED', ctx.workspaceId, { planTier: targetPlan.id, from: workspace.planTier, interval });
       // The browser goes to Dodo's hosted checkout; the plan changes when the webhook confirms the payment.
       return {
         success: true,
@@ -1113,7 +1213,7 @@ export function buildServer(prisma: PrismaClient, options: {
       eventType: 'checkout.session.completed' as const,
       workspaceId: ctx.workspaceId,
       planTier: targetPlan.id,
-      amountCents: targetPlan.priceMonthlyUsd * 100,
+      amountCents: (interval === 'year' ? targetPlan.priceYearlyUsd : targetPlan.priceMonthlyUsd) * 100,
     };
 
     const rawBody = JSON.stringify(webhookPayload);
@@ -1292,7 +1392,15 @@ export function buildServer(prisma: PrismaClient, options: {
   app.post('/api/v1/billing/cancel', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'ADMIN');
     if (!ctx) return;
+    // The reason and note are optional; a request without a body still cancels.
+    const parsed = CancelSubscriptionRequestSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ success: false, errorCode: 'VALIDATION_ERROR', error: parsed.error.flatten() });
+    }
     const currentWs = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
+    const recordCancelRequest = () => trackConversion('SUBSCRIPTION_CANCEL_REQUESTED', ctx.workspaceId, {
+      reason: parsed.data.reason ?? null, note: parsed.data.note || null, planTier: currentWs?.planTier ?? null,
+    });
     if (currentWs?.billingSubscriptionId) {
       // Paid plans end with the paid period, as the Terms say: the plan stays until Dodo's
       // subscription.cancelled webhook moves the workspace to Free.
@@ -1306,6 +1414,7 @@ export function buildServer(prisma: PrismaClient, options: {
         const accessEndsAt = scheduled.periodEnd?.toISOString() ?? null;
         await logAudit('SUBSCRIPTION_CANCELLED', 'Workspace', ctx.workspaceId,
           { cancelAtPeriodEnd: true, accessEndsAt }, ctx.workspaceId, ctx.userId);
+        await recordCancelRequest();
         return { success: true, data: { ...currentWs, cancelAtPeriodEnd: true, accessEndsAt } };
       }
     }
@@ -1320,6 +1429,7 @@ export function buildServer(prisma: PrismaClient, options: {
       },
     });
     await logAudit('SUBSCRIPTION_CANCELLED', 'Workspace', ctx.workspaceId, {}, ctx.workspaceId, ctx.userId);
+    await recordCancelRequest();
     return { success: true, data: { ...updated, cancelAtPeriodEnd: false, accessEndsAt: null } };
   });
 
@@ -1536,10 +1646,18 @@ export function buildServer(prisma: PrismaClient, options: {
       where: { id: ctx.userId },
       data: { emailVerificationToken: sha256Hex(rawToken) },
     });
+    // The new link has to reach the person: issuing it without an email left "resend" doing nothing in production.
+    const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
+    void sendTransactionalEmail({
+      to: ctx.email,
+      kind: 'VERIFY_EMAIL',
+      recipientName: ctx.name,
+      actionUrl: `${publicAppUrl}/verify-email?token=${encodeURIComponent(rawToken)}`,
+    });
     return {
       success: true,
       data: {
-        message: 'A new verification token has been issued.',
+        message: 'A new verification link is on its way.',
         ...(exposeDevTokens ? { devVerificationToken: rawToken } : {}),
       },
     };

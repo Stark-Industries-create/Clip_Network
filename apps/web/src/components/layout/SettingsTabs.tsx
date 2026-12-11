@@ -4,7 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  Bell, Building2, CreditCard, Gauge, ImageIcon, KeyRound, Scissors, User, Users, type LucideIcon,
+  Bell, Building2, CreditCard, Gauge, Gift, ImageIcon, KeyRound, Scissors, User, Users, type LucideIcon,
 } from 'lucide-react';
 
 type Tab = { href: string; label: string; icon: LucideIcon };
@@ -35,6 +35,7 @@ const GROUPS: ReadonlyArray<{ label: string; tabs: ReadonlyArray<Tab> }> = [
     tabs: [
       { href: '/settings/billing', label: 'Plan & billing', icon: CreditCard },
       { href: '/settings/usage', label: 'Usage', icon: Gauge },
+      { href: '/settings/invite', label: 'Invite creators', icon: Gift },
     ],
   },
   {

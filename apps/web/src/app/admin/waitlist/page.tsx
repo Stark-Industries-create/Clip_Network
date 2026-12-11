@@ -25,16 +25,19 @@ interface WaitlistEntry {
   confirmedAt: string | null;
   /** Friends who joined with this person's invite link and confirmed their email. */
   referrals: number;
+  /** Approved and has created an account. */
+  registered?: boolean;
 }
 
 interface WaitlistData {
   entries: WaitlistEntry[];
-  counts: { waiting: number; approved: number; fromUs: number };
+  counts: { waiting: number; approved: number; confirmed?: number; fromUs: number };
   waitlistMode: boolean;
 }
 
 const FILTERS = [
   { value: 'WAITING', label: 'Waiting' },
+  { value: 'CONFIRMED', label: 'Confirmed' },
   { value: 'APPROVED', label: 'Approved' },
   { value: '', label: 'Everyone' },
 ] as const;
@@ -116,6 +119,7 @@ export default function AdminWaitlistPage() {
         <StatStrip
           stats={[
             { label: 'Waiting', value: data?.counts.waiting ?? '–' },
+            { label: 'Confirmed', value: data?.counts.confirmed ?? '–', sub: 'Waiting, email confirmed: approve these first' },
             { label: 'Approved', value: data?.counts.approved ?? '–' },
             { label: 'From the US', value: data?.counts.fromUs ?? '–', sub: 'Everyone, any status' },
             { label: 'Sign-up is', value: data ? (data.waitlistMode ? 'invite only' : 'open to everyone') : '–' },
@@ -152,7 +156,7 @@ export default function AdminWaitlistPage() {
         {() => entries.length === 0 ? (
           <EmptyState
             icon={UserPlus}
-            title={query ? 'No one matches that search' : filter === 'WAITING' ? 'No one is waiting' : 'No one here yet'}
+            title={query ? 'No one matches that search' : filter === 'WAITING' ? 'No one is waiting' : filter === 'CONFIRMED' ? 'No one waiting has confirmed their email yet' : 'No one here yet'}
             description="When someone joins from the sign-up page, they show up here."
           />
         ) : (
@@ -194,7 +198,7 @@ export default function AdminWaitlistPage() {
                     <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{new Date(e.createdAt).toLocaleDateString()}</td>
                     <td className="px-3 py-2.5">
                       <StatusBadge status={e.status} tone={e.status === 'APPROVED' ? 'success' : 'neutral'} size="sm">
-                        {e.status === 'APPROVED' ? 'Approved' : 'Waiting'}
+                        {e.status === 'APPROVED' ? (e.registered ? 'Signed up' : 'Approved') : e.confirmedAt ? 'Confirmed' : 'Waiting'}
                       </StatusBadge>
                     </td>
                     <td className="px-3 py-2.5 text-right">

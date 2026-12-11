@@ -22,7 +22,9 @@ import { normalizeCountry } from './geo-country.js';
  *   7-day grace counts from it) and an email. A card declined inside the checkout has no subscription yet.
  */
 
-type Email = (message: { to: string; kind: 'PAYMENT_FAILED' | 'SUBSCRIPTION_CANCELLED'; workspaceName: string; actionUrl?: string }) => unknown;
+type Email = (message: {
+  to: string; kind: 'PAYMENT_FAILED' | 'SUBSCRIPTION_CANCELLED' | 'SUBSCRIPTION_ACTIVATED'; workspaceName: string; planName?: string; actionUrl?: string;
+}) => unknown;
 
 interface Customer { customer_id?: string | null }
 
@@ -87,7 +89,8 @@ async function applySubscriptionState(prisma: PrismaClient | Prisma.TransactionC
     data: {
       billingSubscriptionId: state.subscriptionId, billingProviderMode: 'DODO', subscriptionStatus: state.status, billingEventAt: at,
       ...(state.customerId ? { billingCustomerId: state.customerId } : {}),
-      ...(plan ? { planTier: plan.id, monthlyClipLimit: plan.monthlyClipLimit } : {}),
+      // A new plan's limit keeps any referral extra clips earned this month.
+      ...(plan ? { planTier: plan.id, monthlyClipLimit: plan.monthlyClipLimit + workspace.bonusClips } : {}),
     },
   });
   return applied.count > 0;
@@ -122,6 +125,25 @@ export function dodoAmountCents(value: number | string | null | undefined) {
 function tierOf(productId: string | null | undefined, metadata: Record<string, unknown> | null | undefined) {
   const tagged = text(metadata?.['planTier']);
   return resolvePlanTierFromDodoProduct(productId) ?? (tagged && tagged in SAAS_PLANS && tagged !== 'FREE' ? tagged as PlanTier : null);
+}
+
+/**
+ * A workspace that just started paying: a SUBSCRIPTION_ACTIVATED funnel event and the "plan activated" email, once
+ * per subscription. Plan changes on a subscription that was already paying are not a new activation.
+ */
+async function noteActivation(prisma: PrismaClient, workspace: Workspace, subscriptionId: string, tier: PlanTier | null, deps: { sendEmail: Email; publicAppUrl: string }) {
+  if (!tier || tier === 'FREE') return;
+  if (workspace.planTier !== 'FREE' && workspace.billingSubscriptionId === subscriptionId) return;
+  const marker = `"subscriptionId":${JSON.stringify(subscriptionId)}`;
+  const seen = await prisma.conversionEvent.findFirst({
+    where: { workspaceId: workspace.id, eventName: 'SUBSCRIPTION_ACTIVATED', metadataJson: { contains: marker } }, select: { id: true },
+  });
+  if (seen) return;
+  await prisma.conversionEvent.create({ data: {
+    workspaceId: workspace.id, eventName: 'SUBSCRIPTION_ACTIVATED', metadataJson: JSON.stringify({ subscriptionId, planTier: tier }),
+  } });
+  const to = await ownerEmail(prisma, workspace.id);
+  if (to) void deps.sendEmail({ to, kind: 'SUBSCRIPTION_ACTIVATED', workspaceName: workspace.name, planName: SAAS_PLANS[tier].name, actionUrl: `${deps.publicAppUrl}/settings/billing` });
 }
 
 const isDuplicateEvent = (error: unknown) =>
@@ -177,15 +199,19 @@ async function applyDodoEvent(prisma: PrismaClient, event: DodoEvent, deps: { se
       if (workspace.billingSubscriptionId === sub.subscription_id) {
         const to = await ownerEmail(prisma, workspace.id);
         if (to) void deps.sendEmail({ to, kind: 'SUBSCRIPTION_CANCELLED', workspaceName: workspace.name });
+        await prisma.conversionEvent.create({ data: {
+          workspaceId: workspace.id, eventName: 'SUBSCRIPTION_CANCELLED', metadataJson: JSON.stringify({ subscriptionId: sub.subscription_id, planTier: workspace.planTier }),
+        } });
       }
       return { workspaceId: workspace.id };
     }
 
     const pastDue = (status !== undefined && PAST_DUE.has(status)) || event.type === 'subscription.on_hold' || event.type === 'subscription.past_due';
+    const tier = tierOf(sub.product_id, sub.metadata);
     const applied = await applySubscriptionState(prisma, workspace, at, {
-      subscriptionId: sub.subscription_id, customerId: sub.customer?.customer_id ?? null, tier: tierOf(sub.product_id, sub.metadata),
-      status: pastDue ? 'PAST_DUE' : 'ACTIVE',
+      subscriptionId: sub.subscription_id, customerId: sub.customer?.customer_id ?? null, tier, status: pastDue ? 'PAST_DUE' : 'ACTIVE',
     });
+    if (applied && !pastDue) await noteActivation(prisma, workspace, sub.subscription_id, tier, deps);
     return applied ? { workspaceId: workspace.id } : { ignored: 'stale' };
   }
 
@@ -216,6 +242,7 @@ async function applyDodoEvent(prisma: PrismaClient, event: DodoEvent, deps: { se
         subscriptionId: payment.subscription_id, customerId: payment.customer?.customer_id ?? null, tier, status: failed ? 'PAST_DUE' : 'ACTIVE',
       });
     });
+    if (!failed && marked && payment.subscription_id) await noteActivation(prisma, workspace, payment.subscription_id, tier, deps);
     if (failed && marked) {
       const to = await ownerEmail(prisma, workspace.id);
       if (to) void deps.sendEmail({ to, kind: 'PAYMENT_FAILED', workspaceName: workspace.name, actionUrl: `${deps.publicAppUrl}/settings/billing` });

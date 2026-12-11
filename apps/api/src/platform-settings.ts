@@ -27,6 +27,9 @@ export const SETTING_GROUPS: SettingGroup[] = [
       { key: 'DODO_PRODUCT_STARTER', label: 'Starter product ID (optional)', secret: false, pattern: DODO_PRODUCT_ID },
       { key: 'DODO_PRODUCT_PRO', label: 'Pro product ID (optional)', secret: false, pattern: DODO_PRODUCT_ID },
       { key: 'DODO_PRODUCT_ENTERPRISE', label: 'Enterprise product ID (optional)', secret: false, pattern: DODO_PRODUCT_ID },
+      { key: 'DODO_PRODUCT_STARTER_YEARLY', label: 'Starter yearly product ID (optional)', secret: false, pattern: DODO_PRODUCT_ID },
+      { key: 'DODO_PRODUCT_PRO_YEARLY', label: 'Pro yearly product ID (optional)', secret: false, pattern: DODO_PRODUCT_ID },
+      { key: 'DODO_PRODUCT_ENTERPRISE_YEARLY', label: 'Enterprise yearly product ID (optional)', secret: false, pattern: DODO_PRODUCT_ID },
     ],
   },
   {

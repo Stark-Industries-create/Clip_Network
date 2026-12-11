@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy">
+    <LegalPage title="Privacy Policy" updated="11 December 2026">
       <JsonLd data={publicPageJsonLd('/privacy', 'Privacy Policy', description)} />
       <p>This policy explains what Clip Network collects, why, who processes it for us, and your choices.</p>
 
@@ -24,6 +24,12 @@ export default function PrivacyPage() {
         <li>
           Waitlist details: your email address, the name and role you give, the page you joined from, your country (worked out from your
           connection, two letters only) and whether you joined with a friend&rsquo;s invite link.
+        </li>
+        <li>
+          Where you came from: one first-party cookie (<code>cn_src</code>, kept 90 days) set on the first page of this site you open. It
+          holds that page, the website that linked you here, any campaign tags in the link (utm_*) and an invite code, and is saved
+          with your account when you sign up so we can see which pages bring people who use Clip Network. It holds nothing about
+          you, and no other site can read it. We use no third-party tracking.
         </li>
         <li>Workspace data: tagged channels, campaign rules, routing rules, clips and their review history.</li>
         <li>

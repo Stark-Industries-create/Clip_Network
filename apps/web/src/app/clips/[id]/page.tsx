@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils';
 import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
 import { workspaceHeader } from '@/lib/active-workspace';
 import { PageStack, Panel } from '@/components/ui/section';
+import { ShareLinkPanel } from '@/components/share/ShareLinkPanel';
 
 interface ClipDetail extends ClipJob {
   /** Why the clip could not be made, when it failed. */
@@ -32,6 +33,8 @@ interface ClipDetail extends ClipJob {
   assScript: string;
   transcript: string;
   automationSourceKey?: string | null;
+  /** Set while the public share link (/c/<token>) is on. */
+  shareToken?: string | null;
   sfxCues: Array<{ presetId?: string; atSec?: number }>;
   publishPosts: PublishPost[];
   /** Why an automatic clip's moment was picked. */
@@ -317,6 +320,10 @@ export default function ClipReviewStudioPage() {
               onDecided={afterDecision}
             />
             <BrandCheckPanel clipId={id} clipReady={clip.executionStatus === 'COMPLETED'} onChanged={load} />
+            {clip.executionStatus === 'COMPLETED' && (
+              <ShareLinkPanel key={clip.id} clipId={clip.id} shareToken={clip.shareToken}
+                canShare={permissions.includes('clip.review') || permissions.includes('clip.edit')} />
+            )}
 
             <Panel
               id="where-it-posts"

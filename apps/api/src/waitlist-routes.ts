@@ -146,26 +146,34 @@ export function registerWaitlistRoutes(
     const ctx = await requireSuperAdmin(prisma, request, reply);
     if (!ctx) return;
     const query = request.query as { status?: string; q?: string };
-    const status = query.status === 'WAITING' || query.status === 'APPROVED' ? query.status : undefined;
+    // CONFIRMED: waiting people who opened their place-in-line link, so the address is real and theirs. They are
+    // the most likely to sign up once approved; listed first in line first, so approving from the top is fair.
+    const confirmedOnly = query.status === 'CONFIRMED';
+    const status = confirmedOnly ? 'WAITING' : query.status === 'WAITING' || query.status === 'APPROVED' ? query.status : undefined;
     const q = typeof query.q === 'string' ? query.q.trim().toLowerCase().slice(0, 100) : '';
-    const [entries, waiting, approved] = await Promise.all([
+    const [entries, waiting, approved, confirmed] = await Promise.all([
       prisma.waitlistEntry.findMany({
-        where: { ...(status ? { status } : {}), ...(q ? { email: { contains: q } } : {}) },
-        orderBy: { createdAt: 'desc' },
+        where: { ...(status ? { status } : {}), ...(confirmedOnly ? { confirmedAt: { not: null } } : {}), ...(q ? { email: { contains: q } } : {}) },
+        orderBy: { createdAt: confirmedOnly ? 'asc' : 'desc' },
         take: 500,
       }),
       prisma.waitlistEntry.count({ where: { status: 'WAITING' } }),
       prisma.waitlistEntry.count({ where: { status: 'APPROVED' } }),
+      prisma.waitlistEntry.count({ where: { status: 'WAITING', confirmedAt: { not: null } } }),
     ]);
+    // Approved people who have created an account, so the admin sees who still has not.
+    const accounts = new Set((await prisma.user.findMany({
+      where: { email: { in: entries.filter((e) => e.status === 'APPROVED').map((e) => e.email) } }, select: { email: true },
+    })).map((u) => u.email));
     const referralCounts = await prisma.waitlistEntry.groupBy({
       by: ['referredById'],
       where: { referredById: { in: entries.map((e) => e.id) }, confirmedAt: { not: null } },
       _count: { _all: true },
     });
     const referrals = new Map(referralCounts.map((r) => [r.referredById, r._count._all]));
-    const rows = entries.map(({ accessToken: _secret, ...e }) => ({ ...e, referrals: referrals.get(e.id) ?? 0 }));
+    const rows = entries.map(({ accessToken: _secret, ...e }) => ({ ...e, referrals: referrals.get(e.id) ?? 0, registered: accounts.has(e.email) }));
     const fromUs = await prisma.waitlistEntry.count({ where: { country: 'US' } });
-    return { success: true, data: { entries: rows, counts: { waiting, approved, fromUs }, waitlistMode: waitlistMode() } };
+    return { success: true, data: { entries: rows, counts: { waiting, approved, confirmed, fromUs }, waitlistMode: waitlistMode() } };
   });
 
   app.get('/api/v1/admin/waitlist/export', async (request, reply) => {

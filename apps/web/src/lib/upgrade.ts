@@ -64,3 +64,20 @@ export function quotaLeft(input: {
   const low = input.monthlyClipLimit > 0 && clips / input.monthlyClipLimit <= 0.2;
   return { clips, hours, low };
 }
+
+export type BillingInterval = 'month' | 'year';
+
+/** The yearly price of a plan: ten months for twelve. Uses the server's figure when it sends one. */
+export function yearlyPriceUsd(plan: { priceMonthlyUsd: number; priceYearlyUsd?: number }) {
+  return plan.priceYearlyUsd ?? plan.priceMonthlyUsd * 10;
+}
+
+/** The answers the cancel dialog offers; the codes match CancelReasonSchema in the shared package. */
+export const CANCEL_REASONS = [
+  { value: 'TOO_EXPENSIVE', label: 'Too expensive' },
+  { value: 'NOT_ENOUGH_CLIPS', label: 'Not enough clips' },
+  { value: 'MISSING_FEATURE', label: 'Missing a feature' },
+  { value: 'SWITCHING_TOOL', label: 'Switching to another tool' },
+  { value: 'OTHER', label: 'Other' },
+] as const;
+export type CancelReason = typeof CANCEL_REASONS[number]['value'];

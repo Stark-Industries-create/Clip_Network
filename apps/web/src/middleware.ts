@@ -34,6 +34,41 @@ function wrongHostRedirect(request: NextRequest): NextResponse | null {
   return null;
 }
 
+/**
+ * First-touch attribution (read at sign-up by apps/api/src/services/signup-attribution.ts): the first public page
+ * someone opens, the site that sent them, utm_* values and an invite code. First-party, set once, no personal data.
+ * With the hosts split it is shared with the app host, which is a subdomain of the site.
+ */
+const ATTRIBUTION_COOKIE = 'cn_src';
+const UTM_KEYS = ['source', 'medium', 'campaign', 'term', 'content'] as const;
+
+function setAttributionCookie(request: NextRequest, response: NextResponse) {
+  // An invite link (?ref=) replaces an earlier first touch, so the person who invited them is credited.
+  if (request.method !== 'GET' || (request.cookies.has(ATTRIBUTION_COOKIE) && !request.nextUrl.searchParams.has('ref'))) return;
+  const { pathname, searchParams } = request.nextUrl;
+  if (!isSitePath(pathname)) return;
+  const host = (request.headers.get('host') ?? '').toLowerCase().split(':')[0] ?? '';
+  let referrer: string | undefined;
+  try {
+    const from = new URL(request.headers.get('referer') ?? '').hostname.toLowerCase();
+    if (from && from !== host && !from.endsWith(`.${host}`)) referrer = from.slice(0, 100);
+  } catch { /* no or unreadable referrer */ }
+  const utm: Record<string, string> = {};
+  for (const key of UTM_KEYS) {
+    const value = searchParams.get(`utm_${key}`)?.slice(0, 100);
+    if (value) utm[key] = value;
+  }
+  const invite = searchParams.get('ref')?.slice(0, 16);
+  const value = { p: pathname.slice(0, 200), ...(referrer ? { r: referrer } : {}), ...(Object.keys(utm).length ? { u: utm } : {}), ...(invite ? { i: invite } : {}) };
+  const split = hostSplit();
+  const siteHost = split ? new URL(split.site).hostname : null;
+  const shared = split && siteHost && new URL(split.app).hostname.endsWith(`.${siteHost}`) ? siteHost : undefined;
+  response.cookies.set(ATTRIBUTION_COOKIE, JSON.stringify(value), {
+    path: '/', maxAge: 90 * 24 * 60 * 60, sameSite: 'lax', httpOnly: true,
+    secure: process.env.NODE_ENV === 'production', ...(shared ? { domain: shared } : {}),
+  });
+}
+
 export function middleware(request: NextRequest) {
   const redirect = wrongHostRedirect(request);
   if (redirect) return redirect;
@@ -52,6 +87,7 @@ export function middleware(request: NextRequest) {
   // Only the public marketing pages belong in search results; the signed-in app never does.
   const path = request.nextUrl.pathname;
   if (!PUBLIC_PATHS.has(path) && !isSitePath(path)) response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  setAttributionCookie(request, response);
   return response;
 }
 

@@ -7,6 +7,7 @@ import { AlertTriangle, Bell, CheckSquare, CreditCard, Loader2, ShieldCheck } fr
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
+import { CHANGELOG, CHANGELOG_SEEN_KEY, unseenEntries } from '@/lib/changelog';
 
 type NotificationItem = {
   id: string; kind: string; title: string; body: string; link: string | null; readAt: string | null; createdAt: string;
@@ -29,6 +30,16 @@ function ago(iso: string) {
   return hours < 24 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
 }
 
+/** "2026-12-10" as "Dec 10", read as a calendar day rather than a moment in some time zone. */
+function shortDate(day: string) {
+  return new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+/** The date of the newest changelog entry this browser has opened the bell on, or null. */
+function readSeen(): string | null {
+  try { return window.localStorage.getItem(CHANGELOG_SEEN_KEY); } catch { return null; }
+}
+
 /** The bell in the top bar: what needs the signed-in person, newest first. */
 export function NotificationBell() {
   const { token } = useAuth();
@@ -38,6 +49,21 @@ export function NotificationBell() {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
+  // What's new: undefined until read from this browser's storage, so the server render shows no dot.
+  const [seen, setSeen] = useState<string | null | undefined>(undefined);
+  // The seen date as it was when the bell was last opened, so entries new to this opening keep their "New" label.
+  const [newSince, setNewSince] = useState<string | null>(null);
+
+  useEffect(() => { setSeen(readSeen()); }, []);
+
+  function markChangelogSeen() {
+    const latest = CHANGELOG[0]?.date;
+    if (!latest) return;
+    const before = readSeen();
+    setNewSince(before);
+    try { window.localStorage.setItem(CHANGELOG_SEEN_KEY, latest); } catch { /* Private mode: the dot simply comes back next time. */ }
+    setSeen(latest);
+  }
 
   const load = useCallback(async () => {
     if (!token || document.visibilityState !== 'visible') return;
@@ -89,16 +115,23 @@ export function NotificationBell() {
   }
 
   const unread = data?.unread ?? 0;
+  const updates = seen === undefined ? 0 : unseenEntries(seen).length;
+  const latest = CHANGELOG.slice(0, 3);
+  const label = ['Notifications', unread ? `${unread} unread` : '', updates ? `${updates} new ${updates === 1 ? 'update' : 'updates'}` : '']
+    .filter(Boolean).join(', ');
   return (
     <div ref={panel} className="relative">
-      <button type="button" onClick={() => { if (!open) void load(); setOpen((o) => !o); }} aria-expanded={open} aria-haspopup="dialog"
-        aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}
+      <button type="button" onClick={() => { if (!open) { void load(); markChangelogSeen(); } setOpen((o) => !o); }} aria-expanded={open} aria-haspopup="dialog"
+        aria-label={label}
         className="relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-background text-muted-foreground hover:text-foreground">
         <Bell className="h-4 w-4" aria-hidden="true" />
         {unread > 0 && (
           <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-semibold leading-4 text-primary-foreground">
             {unread > 99 ? '99+' : unread}
           </span>
+        )}
+        {unread === 0 && updates > 0 && (
+          <span aria-hidden="true" className="absolute right-0 top-0 h-2 w-2 rounded-full bg-primary ring-2 ring-background" />
         )}
       </button>
       {open && (
@@ -151,6 +184,37 @@ export function NotificationBell() {
                   );
                 })}
               </ul>
+            )}
+            {latest.length > 0 && (
+              <section aria-labelledby="whats-new-heading" className="border-t border-border">
+                <h3 id="whats-new-heading" className="px-4 pb-1 pt-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">What&apos;s new</h3>
+                <ul className="divide-y divide-border">
+                  {latest.map((entry) => {
+                    const fresh = newSince === null || entry.date > newSince;
+                    const inner = (
+                      <>
+                        <span className="flex items-center gap-2">
+                          <span className="text-xs font-medium text-foreground">{entry.title}</span>
+                          {fresh && <span className="font-mono text-[10px] uppercase text-primary">New</span>}
+                          <time dateTime={entry.date} className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground">{shortDate(entry.date)}</time>
+                        </span>
+                        <span className="mt-0.5 block text-[11px] text-muted-foreground">{entry.body}</span>
+                      </>
+                    );
+                    return (
+                      <li key={`${entry.date}-${entry.title}`}>
+                        {entry.href ? (
+                          <Link href={entry.href} onClick={() => setOpen(false)} className="block px-4 py-3 hover:bg-secondary/50 focus-visible:bg-secondary/50">
+                            {inner}
+                          </Link>
+                        ) : (
+                          <div className="px-4 py-3">{inner}</div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
             )}
           </div>
           <div className="border-t border-border px-4 py-2 text-right">

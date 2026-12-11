@@ -37,6 +37,12 @@ model User {
   totpRecoveryCodesJson  String?
   // Two-letter country code where the account was created (server-side lookup; never the IP itself).
   signupCountry          String?
+  // Where the person first came from (services/signup-attribution.ts): the first public page they opened (or the
+  // waitlist form's page), the site that sent them, utm_* values as JSON, and the invite code that brought them.
+  signupSource           String?
+  signupReferrer         String?
+  signupUtm              String?
+  signupInvite           String?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 
@@ -81,6 +87,12 @@ model Workspace {
   clipMode              String    @default("AUTOPILOT") // MOMENTS: analysis finds moments and a person picks which to render (new workspaces); AUTOPILOT: every moment is rendered
   maxPostsPerDay        Int? // Posts per platform per (UTC) day; more wait for the next day. Empty = no workspace limit
   autoApproveAfterHours Int? // Autopilot: approve compliant clips nobody reviewed within this many hours (0 = at once; empty = never)
+  // User referrals (services/referrals.ts): this workspace's invite code, who invited it, when both got their
+  // reward, and extra clips granted this period (added to monthlyClipLimit, taken back off at the period reset).
+  referralCode          String?   @unique
+  referredByWorkspaceId String?
+  referralRewardedAt    DateTime?
+  bonusClips            Int       @default(0)
   // Thompson-sampling exploration when the clip quota cannot fit every candidate: OFF, LOW or NORMAL (packages/shared/src/total-value.ts).
   explorationLevel      String   @default("LOW")
   lastServedAt          DateTime? // fair scheduling: least recently served workspace goes first
@@ -337,6 +349,8 @@ model CreatorRouteRule {
 
 model ClipJob {
   id                   String        @id @default(uuid())
+  /// Public share link (/c/<token>), set only when someone with clip access turns sharing on.
+  shareToken            String?   @unique
   workspaceId          String
   creatorId            String
   sourceUrl            String
@@ -1084,6 +1098,16 @@ model ChatActivity {
 
 /// People asking to join the beta while sign-up is invite-only (WAITLIST_MODE). One row per email; a super
 /// admin approves them, after which that email can create an account.
+/// Lifecycle emails sent (services/lifecycle-emails.ts): one row per person and email key, so each goes once.
+model LifecycleEmail {
+  id     String   @id @default(uuid())
+  userId String
+  key    String // e.g. nudge-replay, digest:2026-12-14, winback
+  sentAt DateTime @default(now())
+
+  @@unique([userId, key])
+}
+
 model WaitlistEntry {
   id         String    @id @default(uuid())
   email      String    @unique
@@ -1104,6 +1128,8 @@ model WaitlistEntry {
   /// Set when the person opens the place-in-line link from their email, which proves the address is theirs.
   /// Only confirmed referrals move the referrer up the line.
   confirmedAt  DateTime?
+  /// When the one reminder went to an approved person who had not created an account (approval-reminder.ts).
+  approvalReminderAt DateTime?
 
   @@index([status, createdAt])
   @@index([referredById])

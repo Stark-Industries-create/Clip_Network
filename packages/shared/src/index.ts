@@ -209,6 +209,8 @@ export interface SaasPlanDefinition {
   name: string;
   tagline: string;
   priceMonthlyUsd: number;
+  /** Price when billed yearly: ten months for twelve (two months free). */
+  priceYearlyUsd: number;
   monthlyClipLimit: number;
   /** Hours of recordings the worker analyzes per billing period. */
   monthlyAnalysisHours: number;
@@ -234,6 +236,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     name: 'Free',
     tagline: 'Try Clip Network on your first channel.',
     priceMonthlyUsd: 0,
+    priceYearlyUsd: 0,
     monthlyClipLimit: 10,
     monthlyAnalysisHours: 5,
     maxRecordingHours: 2,
@@ -253,6 +256,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     name: 'Starter',
     tagline: 'For one person clipping a few channels.',
     priceMonthlyUsd: 29,
+    priceYearlyUsd: 290,
     monthlyClipLimit: 100,
     monthlyAnalysisHours: 40,
     maxRecordingHours: 6,
@@ -272,6 +276,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     name: 'Pro',
     tagline: 'For agencies clipping many creators.',
     priceMonthlyUsd: 99,
+    priceYearlyUsd: 990,
     monthlyClipLimit: 500,
     monthlyAnalysisHours: 200,
     maxRecordingHours: 12,
@@ -292,6 +297,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     name: 'Enterprise',
     tagline: 'For networks that need up to 5,000 clips a month.',
     priceMonthlyUsd: 299,
+    priceYearlyUsd: 2990,
     monthlyClipLimit: 5000,
     monthlyAnalysisHours: 2000,
     maxRecordingHours: 24,
@@ -402,8 +408,22 @@ export const CreateApiKeyRequestSchema = z.object({
   name: z.string().trim().min(2).max(80),
 });
 
+export const BillingIntervalSchema = z.enum(['month', 'year']);
+export type BillingInterval = z.infer<typeof BillingIntervalSchema>;
+
 export const CheckoutPlanRequestSchema = z.object({
   planTier: PlanTierSchema,
+  /** Monthly unless the yearly price is asked for. */
+  interval: BillingIntervalSchema.default('month'),
+});
+
+/** Why a subscription is being cancelled; the cancel dialog offers these and the answer is optional. */
+export const CancelReasonSchema = z.enum(['TOO_EXPENSIVE', 'NOT_ENOUGH_CLIPS', 'MISSING_FEATURE', 'SWITCHING_TOOL', 'OTHER']);
+export type CancelReason = z.infer<typeof CancelReasonSchema>;
+
+export const CancelSubscriptionRequestSchema = z.object({
+  reason: CancelReasonSchema.optional(),
+  note: z.string().trim().max(500).optional(),
 });
 
 export const BillingWebhookPayloadSchema = z.object({
@@ -468,6 +488,8 @@ export const NotificationPreferencesSchema = z.object({
   failures: z.boolean().default(true),
   billing: z.boolean().default(true),
   security: z.boolean().default(true),
+  // Onboarding tips, the Monday summary and one win-back email (apps/api/src/services/lifecycle-emails.ts).
+  tips: z.boolean().default(true),
 });
 export type NotificationPreferences = z.infer<typeof NotificationPreferencesSchema>;
 

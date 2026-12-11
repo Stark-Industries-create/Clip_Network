@@ -84,7 +84,7 @@ describe('Private beta waitlist', () => {
 
     const list = await app.inject({ method: 'GET', url: '/api/v1/admin/waitlist?status=WAITING', headers: admin });
     expect(list.statusCode).toBe(200);
-    expect(list.json().data.counts).toEqual({ waiting: 2, approved: 0, fromUs: 0 });
+    expect(list.json().data.counts).toEqual({ waiting: 2, approved: 0, confirmed: 0, fromUs: 0 });
     expect(list.json().data.entries.every((e: Record<string, unknown>) => !('accessToken' in e))).toBe(true);
     const member = list.json().data.entries.find((e: { email: string }) => e.email === 'member@beta.test');
 
@@ -148,5 +148,53 @@ describe('Private beta waitlist', () => {
     const list = await app.inject({ method: 'GET', url: '/api/v1/admin/waitlist', headers: admin });
     expect(list.json().data.counts.fromUs).toBe(9);
     expect(list.json().data.entries.find((e: { email: string }) => e.email === 'sharer@beta.test').referrals).toBe(2); // the second friend confirmed by opening their link above
+  });
+
+  it('stores where a new account came from: the first-page cookie, then the waitlist entry', async () => {
+    // Straight into the table: the join route's per-address rate limit is spent by the tests above.
+    const entry = await prisma.waitlistEntry.create({ data: { email: 'attributed@beta.test', source: '/guides/how-to-start-clipping-for-free#end' } });
+    await app.inject({ method: 'PATCH', url: '/api/v1/admin/waitlist', headers: admin, payload: { ids: [entry.id], status: 'APPROVED' } });
+    const cookie = `cn_src=${encodeURIComponent(JSON.stringify({ r: 'www.google.com', u: { source: 'newsletter' } }))}`;
+    const created = await app.inject({ method: 'POST', url: '/api/v1/auth/register', headers: { cookie }, payload: {
+      name: 'Attributed', email: 'attributed@beta.test', password: 'Password123', workspaceName: 'Studio', termsAccepted: true,
+    } });
+    expect(created.statusCode).toBe(201);
+    const user = await prisma.user.findUniqueOrThrow({ where: { email: 'attributed@beta.test' } });
+    // No page in the cookie, so the page the waitlist form was on, without its #hash.
+    expect(user.signupSource).toBe('/guides/how-to-start-clipping-for-free');
+    expect(user.signupReferrer).toBe('www.google.com');
+    expect(JSON.parse(user.signupUtm!)).toEqual({ source: 'newsletter' });
+
+    const list = await app.inject({ method: 'GET', url: '/api/v1/admin/waitlist?status=APPROVED', headers: admin });
+    expect(list.json().data.entries.find((e: { email: string }) => e.email === 'attributed@beta.test').registered).toBe(true);
+  });
+
+  it('lists confirmed waiting people first in line first', async () => {
+    const list = await app.inject({ method: 'GET', url: '/api/v1/admin/waitlist?status=CONFIRMED', headers: admin });
+    const rows = list.json().data.entries as Array<{ status: string; confirmedAt: string | null; createdAt: string }>;
+    expect(rows.length).toBe(list.json().data.counts.confirmed);
+    expect(rows.every((e) => e.status === 'WAITING' && e.confirmedAt)).toBe(true);
+    const times = rows.map((e) => new Date(e.createdAt).getTime());
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+  });
+
+  it('reminds approved people with no account once, three days after approval', async () => {
+    const { runApprovalReminders } = await import('../services/approval-reminder.js');
+    const now = new Date();
+    const fourDaysAgo = new Date(now.getTime() - 4 * 24 * 3_600_000);
+    await prisma.waitlistEntry.createMany({ data: [
+      { email: 'quiet@beta.test', status: 'APPROVED', approvedAt: fourDaysAgo },
+      { email: 'fresh@beta.test', status: 'APPROVED', approvedAt: now },
+    ] });
+    // Approved four days ago too, but already has an account: marked, never emailed.
+    await prisma.waitlistEntry.update({ where: { email: 'attributed@beta.test' }, data: { approvedAt: fourDaysAgo } });
+    const send = vi.fn(async () => ({ delivered: true }));
+    const first = await runApprovalReminders(prisma, now, send as never);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((send.mock.calls[0] as unknown as [{ to: string }])[0].to).toBe('quiet@beta.test');
+    expect(first.reminded).toBe(1);
+    const again = await runApprovalReminders(prisma, now, send as never);
+    expect(again.reminded).toBe(0);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

@@ -8,8 +8,11 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { PageStack, Panel, Section } from '@/components/ui/section';
-import { Input } from '@/components/ui/input';
+import { PageStack, Panel, Section, StatStrip } from '@/components/ui/section';
+import { Input, Textarea } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { SkeletonRegion, SkeletonTiles } from '@/components/ui/skeleton';
+import { Segmented } from '@/components/admin/console/kit';
 import { Badge } from '@/components/ui/badge';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
@@ -20,8 +23,21 @@ import {
   type SupportTicketItem,
 } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
-import { parsePlanParam } from '@/lib/upgrade';
-import { useConfirm } from '@/components/ui/dialog';
+import {
+  CANCEL_REASONS, parsePlanParam, yearlyPriceUsd, type BillingInterval, type CancelReason,
+} from '@/lib/upgrade';
+import { Dialog } from '@/components/ui/dialog';
+
+/** What the workspace got this billing period (from /api/v1/billing/subscription). Views are null until measured. */
+interface PeriodUsage { periodStart: string; clipsMade: number; clipsPosted: number; views: number | null }
+type PaidTierFlags = Partial<Record<PlanDef['id'], boolean>>;
+
+const INTERVAL_OPTIONS: Array<{ value: BillingInterval; label: string }> = [
+  { value: 'month', label: 'Monthly' },
+  { value: 'year', label: 'Yearly' },
+];
+
+const formatCount = (n: number) => n.toLocaleString('en-US');
 
 interface BillingViewProps {
   token: string;
@@ -43,19 +59,35 @@ export function BillingView({
   onError,
   onPaid,
 }: BillingViewProps) {
-  const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
+  const [yearlyAvailable, setYearlyAvailable] = useState<PaidTierFlags>({});
+  /** How the current subscription bills; null when unknown or on Free. */
+  const [currentInterval, setCurrentInterval] = useState<BillingInterval | null>(null);
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>('month');
+  /** undefined while loading, null when the numbers could not be loaded. */
+  const [usage, setUsage] = useState<PeriodUsage | null | undefined>(undefined);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState<CancelReason | null>(null);
+  const [cancelNote, setCancelNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [portalHint, setPortalHint] = useState<string | null>(null);
   /** Back from Dodo's checkout: waiting for the payment to be confirmed, confirmed, slow, or not paid. */
   const [returned, setReturned] = useState<'confirming' | 'slow' | 'declined' | null>(null);
 
   const loadBilling = useCallback(async () => {
-    const res = await apiRequest<{ invoices: InvoiceItem[] }>('/api/v1/billing/subscription', {
+    const res = await apiRequest<{
+      invoices: InvoiceItem[]; yearlyAvailable?: PaidTierFlags; currentInterval?: BillingInterval | null; periodUsage?: PeriodUsage;
+    }>('/api/v1/billing/subscription', {
       token,
     });
     if (res.ok && res.json.data) {
-      setInvoices(res.json.data.invoices);
+      const data = res.json.data;
+      setInvoices(data.invoices);
+      setYearlyAvailable(data.yearlyAvailable ?? {});
+      setCurrentInterval(data.currentInterval ?? null);
+      setUsage(data.periodUsage ?? null);
+    } else {
+      setUsage(null);
     }
   }, [token]);
 
@@ -100,13 +132,13 @@ export function BillingView({
   }, []);
   const confirmed = returned !== null && returned !== 'declined' && paidPlanLive;
 
-  async function initiateCheckout(planId: PlanDef['id']) {
+  async function initiateCheckout(planId: PlanDef['id'], billing: BillingInterval = 'month') {
     setBusy(true);
     try {
       const res = await apiRequest<{ checkoutUrl?: string; planChange?: boolean; message?: string }>('/api/v1/billing/checkout', {
         method: 'POST',
         token,
-        body: { planTier: planId },
+        body: { planTier: planId, interval: billing },
       });
       if (res.ok && res.json.data?.checkoutUrl) {
         // Dodo's secure checkout page; it sends the customer back to this page when they are done.
@@ -168,13 +200,24 @@ export function BillingView({
     onError(typeof res.json.error === 'string' ? res.json.error : 'Could not open the billing portal.');
   }
 
+  function openCancelDialog() {
+    setCancelReason(null);
+    setCancelNote('');
+    setCancelOpen(true);
+  }
+
   async function cancelSubscription() {
-    if (!(await askConfirm({ title: 'Cancel your subscription?', description: 'Your plan stays active until the end of the period you paid for, then the workspace moves to the Free plan.', confirmLabel: 'Cancel subscription', cancelLabel: 'Keep my plan', destructive: true }))) return;
     setBusy(true);
+    const note = cancelNote.trim();
     const res = await apiRequest<{ cancelAtPeriodEnd?: boolean; accessEndsAt?: string | null }>(
-      '/api/v1/billing/cancel', { method: 'POST', token });
+      '/api/v1/billing/cancel', {
+        method: 'POST',
+        token,
+        body: { ...(cancelReason ? { reason: cancelReason } : {}), ...(note ? { note } : {}) },
+      });
     setBusy(false);
     if (res.ok) {
+      setCancelOpen(false);
       await onWorkspaceUpdated();
       const endsAt = res.json.data?.accessEndsAt ? new Date(res.json.data.accessEndsAt) : null;
       if (res.json.data?.cancelAtPeriodEnd) {
@@ -188,6 +231,18 @@ export function BillingView({
       onError(typeof res.json.error === 'string' ? res.json.error : 'Could not cancel the subscription.');
     }
   }
+
+  /** The cancel dialog's alternative for Pro and Enterprise: move down to Starter on the same subscription. */
+  async function switchToStarterInstead() {
+    setCancelOpen(false);
+    await initiateCheckout('STARTER', currentInterval === 'year' && yearlyAvailable.STARTER ? 'year' : 'month');
+  }
+
+  const showIntervalToggle = Object.values(yearlyAvailable).some(Boolean);
+  // Hidden toggle means monthly, whatever was picked before.
+  const shownInterval: BillingInterval = showIntervalToggle ? billingInterval : 'month';
+  const offerStarter = workspace.planTier === 'PRO' || workspace.planTier === 'ENTERPRISE';
+  const starterPlan = plans.find((plan) => plan.id === 'STARTER');
 
   const pct = Math.min(
     100,
@@ -208,7 +263,7 @@ export function BillingView({
               </Button>
             )}
             {workspace.planTier !== 'FREE' && (
-              <Button variant="outline" size="sm" onClick={cancelSubscription} disabled={busy}>
+              <Button variant="outline" size="sm" onClick={openCancelDialog} disabled={busy}>
                 Cancel plan
               </Button>
             )}
@@ -277,13 +332,54 @@ export function BillingView({
         </div>
       )}
 
-      <Section id="plans" title="Plans" count={plans.length}>
+      <Section
+        id="period-value"
+        title="What you got this period"
+        description={usage ? `Since ${new Date(usage.periodStart).toLocaleDateString(undefined, { dateStyle: 'medium' })}, when this billing period began.` : undefined}
+      >
+        {usage === undefined ? (
+          <SkeletonRegion label="Loading this period's numbers">
+            <SkeletonTiles count={3} />
+          </SkeletonRegion>
+        ) : usage === null ? (
+          <p className="text-xs text-muted-foreground">Could not load this period's numbers. Reload the page to try again.</p>
+        ) : usage.clipsMade === 0 && usage.clipsPosted === 0 ? (
+          <p className="text-xs text-muted-foreground">No clips yet this month.</p>
+        ) : (
+          <StatStrip
+            stats={[
+              { label: 'Clips made', value: formatCount(usage.clipsMade) },
+              { label: 'Clips posted', value: formatCount(usage.clipsPosted) },
+              {
+                label: 'Views',
+                value: usage.views === null ? '—' : formatCount(usage.views),
+                sub: usage.views === null ? 'Not measured yet' : 'Latest count on posted clips',
+              },
+            ]}
+          />
+        )}
+      </Section>
+
+      <Section
+        id="plans"
+        title="Plans"
+        count={plans.length}
+        action={showIntervalToggle ? (
+          <Segmented label="Billing interval" value={billingInterval} options={INTERVAL_OPTIONS} onChange={setBillingInterval} />
+        ) : undefined}
+      >
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {plans.map((p) => {
-          const isCurrent = workspace.planTier === p.id;
+          // A paid tier is shown yearly only when the toggle says so and that tier can be bought yearly.
+          const planInterval: BillingInterval = shownInterval === 'year' && p.id !== 'FREE' && yearlyAvailable[p.id] ? 'year' : 'month';
+          const isCurrentTier = workspace.planTier === p.id;
+          // On a paid tier, the same tier billed the other way is a change, not the current plan.
+          const isCurrent = isCurrentTier && (p.id === 'FREE' || currentInterval === null || currentInterval === planInterval);
+          const switchesInterval = isCurrentTier && !isCurrent;
           // Only a step up gets the filled button; moving down is offered, never pushed.
           const currentPrice = plans.find((plan) => plan.id === workspace.planTier)?.priceMonthlyUsd ?? 0;
           const isUpgrade = p.priceMonthlyUsd > currentPrice;
+          const yearlyOnly = shownInterval === 'year' && p.id !== 'FREE' && !yearlyAvailable[p.id];
           return (
             <Card
               key={p.id}
@@ -299,8 +395,19 @@ export function BillingView({
                   {isCurrent && <Badge>Current</Badge>}
                 </div>
                 <div className="pt-1">
-                  <span className="font-display text-2xl font-bold">${p.priceMonthlyUsd}</span>
-                  <span className="text-xs text-muted-foreground">/mo</span>
+                  {planInterval === 'year' ? (
+                    <>
+                      <span className="font-display text-2xl font-bold tabular-nums">${formatCount(yearlyPriceUsd(p))}</span>
+                      <span className="text-xs text-muted-foreground">/yr</span>
+                      <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">2 months free</p>
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-display text-2xl font-bold tabular-nums">${p.priceMonthlyUsd}</span>
+                      <span className="text-xs text-muted-foreground">/mo</span>
+                      {yearlyOnly && <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">Monthly only</p>}
+                    </>
+                  )}
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -317,9 +424,13 @@ export function BillingView({
                   size="sm"
                   variant={isCurrent ? 'secondary' : isUpgrade ? 'default' : 'outline'}
                   disabled={isCurrent || busy}
-                  onClick={() => initiateCheckout(p.id)}
+                  onClick={() => initiateCheckout(p.id, planInterval)}
                 >
-                  {isCurrent ? 'Current plan' : isUpgrade ? `Upgrade to ${p.name}` : `Switch to ${p.name}`}
+                  {isCurrent
+                    ? 'Current plan'
+                    : switchesInterval
+                      ? `Switch to ${planInterval === 'year' ? 'yearly' : 'monthly'} billing`
+                      : isUpgrade ? `Upgrade to ${p.name}` : `Switch to ${p.name}`}
                 </Button>
               </CardContent>
             </Card>
@@ -351,7 +462,55 @@ export function BillingView({
           </div>
         )}
       </Panel>
-      {confirmDialog}
+      <Dialog
+        open={cancelOpen}
+        onClose={() => { if (!busy) setCancelOpen(false); }}
+        title="Cancel your subscription?"
+        description="Your plan stays active until the end of the period you paid for, then the workspace moves to the Free plan."
+        footer={(
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setCancelOpen(false)} disabled={busy}>Keep my plan</Button>
+            {offerStarter && (
+              <Button variant="outline" size="sm" onClick={() => void switchToStarterInstead()} disabled={busy}>
+                Switch to Starter instead
+              </Button>
+            )}
+            <Button variant="destructive" size="sm" onClick={() => void cancelSubscription()} disabled={busy}>
+              {busy ? 'Cancelling…' : 'Cancel subscription'}
+            </Button>
+          </>
+        )}
+      >
+        <div className="space-y-4">
+          <fieldset className="space-y-1.5">
+            <legend className="mb-2 text-sm font-medium">Why are you cancelling? <span className="font-normal text-muted-foreground">(optional)</span></legend>
+            {CANCEL_REASONS.map((option) => (
+              <label key={option.value} className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${cancelReason === option.value ? 'border-primary bg-primary/5' : 'border-border'}`}>
+                <input
+                  type="radio"
+                  name="cancel-reason"
+                  value={option.value}
+                  checked={cancelReason === option.value}
+                  onChange={() => setCancelReason(option.value)}
+                />
+                {option.label}
+              </label>
+            ))}
+          </fieldset>
+          <div className="space-y-1">
+            <Label htmlFor="cancel-note">Anything we should know? <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Textarea id="cancel-note" rows={3} maxLength={500} value={cancelNote} onChange={(e) => setCancelNote(e.target.value)} />
+            <p className="text-right font-mono text-[11px] text-muted-foreground tabular-nums">{cancelNote.length}/500</p>
+          </div>
+          {offerStarter && (
+            <p className="text-xs text-muted-foreground">
+              {starterPlan
+                ? `Starter includes ${formatCount(starterPlan.monthlyClipLimit)} clips a month for $${starterPlan.priceMonthlyUsd} a month. The price difference is settled pro rata.`
+                : 'Starter costs less and keeps your workspace on a paid plan.'}
+            </p>
+          )}
+        </div>
+      </Dialog>
     </PageStack>
   );
 }

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { Bell, CheckCircle2, Loader2, Radio, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { VerifyEmailNudge } from '@/components/VerifyEmailNudge';
 import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -221,8 +222,8 @@ function Replay() {
         </SkeletonRegion>
       ) : (
         <PageStack>
-        <div className="grid gap-6 lg:grid-cols-12">
-          <div className="space-y-10 lg:col-span-7">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="min-w-0 space-y-10 lg:col-span-7">
             {!ready ? (
               <Panel
                 live
@@ -242,6 +243,7 @@ function Replay() {
                 )}
                 <p className={now?.stuck ? 'text-sm text-warning' : 'text-sm text-muted-foreground'}>{now?.label}</p>
                 {limitHold(status.video.planHold) && <Button size="sm" asChild><Link href={upgradeHref(workspace?.planTier)}>Upgrade</Link></Button>}
+                {!now?.stuck && <VerifyEmailNudge when="waiting" />}
                 {!now?.stuck && (
                   <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4 text-xs text-muted-foreground">
                     <span>You can leave this page. Your alert links straight to the clip.</span>
@@ -266,6 +268,7 @@ function Replay() {
                 )}
                 <p className="text-center text-sm font-medium">{ready.title}</p>
                 <ClipPreviewActions clipId={ready.id} className="justify-center" />
+                {first && <VerifyEmailNudge when="ready" />}
                 {limitHold(status.video.planHold) && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/5 p-3 text-xs">
                     <span className="text-warning">{friendlyError(status.video.automationError, 'More moments from this recording wait for room in your plan.')}</span>
@@ -321,7 +324,7 @@ function Replay() {
             })()}
           </div>
 
-          <aside className="space-y-4 lg:col-span-5">
+          <aside className="min-w-0 space-y-4 lg:col-span-5">
             {ready && !status.creator.watchNewRecordings && status.creator.platform !== 'UPLOAD' && (
               <Panel
                 title={<span className="inline-flex items-center gap-2"><Radio className="h-4 w-4 text-muted-foreground" aria-hidden="true" /> Clip the next stream too?</span>}

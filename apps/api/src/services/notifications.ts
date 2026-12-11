@@ -262,6 +262,16 @@ export async function collectEvents(
   }
   for (const workspace of workspaces) {
     const period = workspace.periodResetAt.toISOString().slice(0, 10);
+    // All of it used: its own alert (the 80% one may have gone out already), with the date clips come back.
+    if (workspace.monthlyClipLimit > 0 && workspace.clipsUsedThisPeriod >= workspace.monthlyClipLimit) {
+      const next = new Date(Date.UTC(workspace.periodResetAt.getUTCFullYear(), workspace.periodResetAt.getUTCMonth() + 1, 1));
+      events.push({
+        workspaceId: workspace.id, kind: 'PLAN_NEARLY_USED', dedupeKey: `plan-clips-full:${period}`,
+        title: 'You have used all your clips this month',
+        body: `All ${workspace.monthlyClipLimit} clips are used. New clips start again on ${next.toUTCString().slice(5, 16)}, or upgrade to keep clipping now.`,
+        link: '/settings/billing',
+      });
+    }
     if (workspace.monthlyClipLimit > 0 && workspace.clipsUsedThisPeriod >= PLAN_WARNING_SHARE * workspace.monthlyClipLimit) {
       events.push({
         workspaceId: workspace.id, kind: 'PLAN_NEARLY_USED', dedupeKey: `plan-clips:${period}`,

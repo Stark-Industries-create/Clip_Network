@@ -133,6 +133,8 @@ async function loadCurrentBillingPeriod(
       clipsUsedThisPeriod: 0,
       analysisSecondsUsed: 0,
       periodResetAt: currentMonth,
+      // Referral extra clips last for the month they were earned in (services/referrals.ts).
+      ...(workspace.bonusClips > 0 ? { monthlyClipLimit: { decrement: workspace.bonusClips }, bonusClips: 0 } : {}),
     },
   });
   return prisma.workspace.findUnique({ where: { id: workspaceId } });

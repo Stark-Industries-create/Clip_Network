@@ -14,6 +14,7 @@ interface NotifPrefs {
   failures: boolean;
   billing: boolean;
   security: boolean;
+  tips: boolean;
 }
 
 export default function NotificationsSettingsPage() {
@@ -23,6 +24,7 @@ export default function NotificationsSettingsPage() {
     failures: true,
     billing: true,
     security: true,
+    tips: true,
   });
   const [busy, setBusy] = useState(false);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -79,6 +81,7 @@ export default function NotificationsSettingsPage() {
               { key: 'failures' as const, label: 'Failed clips and posts', desc: 'Tell me when a clip or post fails.' },
               { key: 'billing' as const, label: 'Billing & usage', desc: 'Tell me about paid invoices, failed payments, and when I have used 80% of my plan.' },
               { key: 'security' as const, label: 'Security events', desc: 'Tell me about password changes, team changes, new developer keys, and deletion requests.' },
+              { key: 'tips' as const, label: 'Tips and weekly summary', desc: 'A few tips in my first two weeks, a Monday summary of what was clipped and posted, and one reminder if I stop using Clip Network.' },
             ].map((item) => (
               <li key={item.key} className="flex items-center justify-between gap-4 py-3.5 text-xs first:pt-0">
                 <div>

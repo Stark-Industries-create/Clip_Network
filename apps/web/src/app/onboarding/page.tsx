@@ -50,7 +50,10 @@ export default function OnboardingPage() {
   const [link, setLink] = useState('');
   const [creator, setCreator] = useState<{ id: string; name: string; platform: 'TWITCH' | 'YOUTUBE' | 'KICK' } | null>(null);
   const [connectProvider, setConnectProvider] = useState<string | null>(null);
-  const [approval, setApproval] = useState<ApprovalId>('manual');
+  // Defaults that keep clips coming without more setup (docs/FUNNEL_PLAN.md): a short Autopilot wait, so
+  // someone can still review first, and new streams of the channel clipped as they are found.
+  const [approval, setApproval] = useState<ApprovalId>('wait');
+  const [autoClip, setAutoClip] = useState(true);
   const [busy, setBusy] = useState(false);
   // Which posting platforms the site owner has switched on; null while loading.
   const [providerReady, setProviderReady] = useState<Record<string, boolean> | null>(null);
@@ -212,6 +215,10 @@ export default function OnboardingPage() {
       if (!auto.ok) notify('Could not turn on Autopilot. Clips will wait for your approval; turn it on from the Approval queue.', 'error');
     }
     // Look at the channel now instead of waiting for the next scheduled check (as the dashboard's paste box does).
+    if (creator && autoClip) {
+      const watch = await apiRequest(`/api/v1/creators/${creator.id}/watch`, { method: 'POST', token, body: { enabled: true } });
+      if (!watch.ok) notify('Could not turn on auto-clip. Turn it on from the channel page.', 'error');
+    }
     if (creator) void apiRequest('/api/v1/monitor/scan', { method: 'POST', token, body: { creatorId: creator.id } }).catch(() => undefined);
     await refreshSession();
     // A channel just added opens on its own page, where its videos load and the best moments of each are found.
@@ -313,6 +320,15 @@ export default function OnboardingPage() {
               ))}
               <p className="text-xs text-muted-foreground">Clips flagged for a problem always wait for a person. Change this any time from the Approval queue.</p>
             </fieldset>
+            {creator && (
+              <label className="flex cursor-pointer gap-3 rounded-md border border-border bg-background p-3 text-sm">
+                <input type="checkbox" className="mt-1" checked={autoClip} onChange={(e) => setAutoClip(e.target.checked)} />
+                <span>
+                  <span className="font-medium">Clip new streams automatically</span>
+                  <span className="block text-xs text-muted-foreground">Each new broadcast on {creator.name} is clipped as soon as it is found. Turn it off any time on the channel page.</span>
+                </span>
+              </label>
+            )}
             <div className="flex justify-between pt-2">
               <Button variant="ghost" onClick={() => setStep(1)}>Back</Button>
               <Button onClick={() => void finish()} disabled={busy}>

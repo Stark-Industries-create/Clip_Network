@@ -204,7 +204,8 @@ export default function DashboardPage() {
         {/* The calmer half: what waits on you, then progress, numbers and recent recordings. Charts live on Analytics. */}
         {loaded && <NeedsYou clips={clips} posts={posts} failingChannels={failingChannels} />}
         {/* Wait for the clip counts, so a step never shows as not done just because the list is still loading. */}
-        {loaded && (
+        {/* The checklist comes after the first recording: before it, the paste bar above is the only step. */}
+        {loaded && !showDemos && (
           <SetupChecklist
             clipsReady={clips.filter((c) => c.executionStatus === 'COMPLETED').length}
             approved={clips.filter((c) => c.approvalStatus === 'APPROVED').length} />
@@ -236,6 +237,8 @@ export default function DashboardPage() {
         )}
 
         {/* The newest recordings, grouped by where each one is. */}
+        {/* A brand-new workspace sees one task (paste a replay) and the samples; recordings appear once there is one. */}
+        {!(showDemos && failingChannels.length === 0) && (
         <Section title="Recent recordings" count={loaded && recent.length ? recent.length : undefined}
           action={<Link href="/livestreams" className="text-xs text-muted-foreground hover:text-foreground hover:underline">See all</Link>}>
           <div className="overflow-hidden rounded-lg border border-border bg-card/60">
@@ -321,6 +324,7 @@ export default function DashboardPage() {
             )}
           </div>
         </Section>
+        )}
       </PageStack>
     </AppShell>
   );

@@ -1,4 +1,6 @@
 import { signupAllowed, WAITLIST_CLOSED_MESSAGE } from '../waitlist-routes.js';
+import { signupAttribution } from '../services/signup-attribution.js';
+import { linkReferral } from '../services/referrals.js';
 import { countryFromRequest } from '../services/geo-country.js';
 import { createHash } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
@@ -164,12 +166,13 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
     const name = (profile.name?.trim() || email.split('@')[0] || 'Creator').slice(0, 100);
     const workspaceName = `${name.split(' ')[0]}'s Studio`;
     const free = SAAS_PLANS.FREE;
+    const attribution = await signupAttribution(prisma, email, request.headers.cookie);
     const result = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({ data: {
         // No password is set; a random hash keeps password login closed until the user sets one by reset.
         email, name, passwordHash: hashPassword(generateOpaqueToken(32)), systemRole: 'USER',
         emailVerifiedAt: new Date(), termsAcceptedAt: new Date(), onboardingCompleted: false, onboardingStep: 1,
-        signupCountry: sessionData.country,
+        signupCountry: sessionData.country, ...attribution,
       } });
       const workspace = await tx.workspace.create({ data: {
         name: workspaceName, slug: deps.slugifyWorkspace(workspaceName), planTier: free.id, monthlyClipLimit: free.monthlyClipLimit,
@@ -180,6 +183,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
       return { user, workspace };
     });
     await deps.logAudit('USER_REGISTERED', 'User', result.user.id, { method: 'GOOGLE', workspaceId: result.workspace.id }, result.workspace.id, result.user.id);
+    await linkReferral(prisma, result.workspace.id, attribution.signupInvite).catch(() => undefined);
     await deps.trackConversion('REGISTER_COMPLETED', result.workspace.id, { method: 'GOOGLE' });
     setSessionCookie(reply, sessionToken, sessionTtlMs);
     return reply.code(201).send({ success: true, data: { ...(exposeTokenInBody(request) ? { token: sessionToken } : {}), created: true, user: {

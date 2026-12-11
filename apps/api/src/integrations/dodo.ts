@@ -10,10 +10,14 @@ import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
  * - DODO_WEBHOOK_SECRET: the webhook endpoint's signing secret (`whsec_…`), set by "Create webhook".
  * - DODO_ENVIRONMENT: `test` or `live`; by default read from the API key (no prefix: live).
  * - DODO_PRODUCT_STARTER / _PRO / _ENTERPRISE: optional product IDs; otherwise created from the plans.
+ * - DODO_PRODUCT_STARTER_YEARLY / _PRO_YEARLY / _ENTERPRISE_YEARLY: yearly product IDs (10 x the monthly price).
+ *   They are never created automatically: a tier is offered yearly only when its yearly ID is set.
  */
 
 const PAID_TIERS = ['STARTER', 'PRO', 'ENTERPRISE'] as const;
 type PaidTier = typeof PAID_TIERS[number];
+export type BillingInterval = 'month' | 'year';
+const isPaidTier = (tier: string): tier is PaidTier => (PAID_TIERS as readonly string[]).includes(tier);
 
 export const DODO_PRODUCT_ID = /^[A-Za-z0-9_-]{4,80}$/;
 export const DODO_API_KEY = /^[\w.-]{20,300}$/;
@@ -94,6 +98,31 @@ function configuredProductId(tier: PaidTier) {
   return id && DODO_PRODUCT_ID.test(id) ? id : null;
 }
 
+function configuredYearlyProductId(tier: PaidTier) {
+  const id = process.env[`DODO_PRODUCT_${tier}_YEARLY`]?.trim();
+  return id && DODO_PRODUCT_ID.test(id) ? id : null;
+}
+
+/** Which paid tiers can be bought yearly: Dodo is set up and the tier's yearly product ID is configured. */
+export function dodoYearlyAvailability(): Record<PaidTier, boolean> {
+  const live = isDodoConfigured();
+  return {
+    STARTER: live && Boolean(configuredYearlyProductId('STARTER')),
+    PRO: live && Boolean(configuredYearlyProductId('PRO')),
+    ENTERPRISE: live && Boolean(configuredYearlyProductId('ENTERPRISE')),
+  };
+}
+
+/** Monthly or yearly, for a product ID of one of the plans; null when the ID is not one of them. */
+export function dodoProductInterval(productId: string | null | undefined): BillingInterval | null {
+  if (!productId) return null;
+  for (const tier of PAID_TIERS) {
+    if (productId === configuredYearlyProductId(tier)) return 'year';
+    if (productId === configuredProductId(tier) || productId === resolvedProducts.get(tier)) return 'month';
+  }
+  return null;
+}
+
 function productCache() {
   // A different key (another account or mode) has different products.
   const key = dodoApiKey() ?? '';
@@ -111,9 +140,11 @@ const productCents = (product: DodoProduct) =>
  * The Dodo product of a plan: the configured ID, else the monthly product this app created earlier (found by its
  * metadata and price), else a new subscription product made from the plan (tax category SaaS).
  */
-export async function getDodoProductIdForPlan(planTier: PlanTier): Promise<string | null> {
-  if (!(PAID_TIERS as readonly string[]).includes(planTier)) return null;
-  const tier = planTier as PaidTier;
+export async function getDodoProductIdForPlan(planTier: PlanTier, interval: BillingInterval = 'month'): Promise<string | null> {
+  if (!isPaidTier(planTier)) return null;
+  const tier = planTier;
+  // Yearly products come only from configuration.
+  if (interval === 'year') return isDodoConfigured() ? configuredYearlyProductId(tier) : null;
   const configured = configuredProductId(tier);
   if (configured) return configured;
   if (!isDodoConfigured()) return null;
@@ -150,11 +181,12 @@ export async function ensureDodoPlanProducts() {
   return result;
 }
 
-/** The plan of a Dodo product: configured or created IDs. */
+/** The plan of a Dodo product: configured monthly or yearly IDs, or created monthly ones. */
 export function resolvePlanTierFromDodoProduct(productId: string | null | undefined): PlanTier | null {
   if (!productId) return null;
   for (const tier of PAID_TIERS) {
-    if (productId === configuredProductId(tier) || productId === resolvedProducts.get(tier)) return tier;
+    if (productId === configuredProductId(tier) || productId === configuredYearlyProductId(tier)
+      || productId === resolvedProducts.get(tier)) return tier;
   }
   return null;
 }
@@ -177,9 +209,10 @@ export async function ensureDodoCustomer(email: string, name: string) {
  */
 export async function createDodoCheckout(params: {
   workspaceId: string; workspaceName: string; customerEmail: string; existingCustomerId?: string | null;
-  planTier: PlanTier; publicAppUrl: string;
+  planTier: PlanTier; publicAppUrl: string; interval?: BillingInterval;
 }): Promise<{ sessionId: string; customerId: string; checkoutUrl: string } | null> {
-  const productId = await getDodoProductIdForPlan(params.planTier);
+  const interval = params.interval ?? 'month';
+  const productId = await getDodoProductIdForPlan(params.planTier, interval);
   if (!productId) return null;
   const customerId = params.existingCustomerId || await ensureDodoCustomer(params.customerEmail, params.workspaceName);
   const session = await dodo<{ session_id: string; checkout_url: string | null }>('POST', '/checkouts', {
@@ -187,15 +220,15 @@ export async function createDodoCheckout(params: {
     customer: { customer_id: customerId },
     return_url: `${params.publicAppUrl}/settings/billing?paid=1`,
     cancel_url: `${params.publicAppUrl}/settings/billing`,
-    metadata: { workspaceId: params.workspaceId, planTier: params.planTier },
+    metadata: { workspaceId: params.workspaceId, planTier: params.planTier, interval },
   });
   if (!session.checkout_url) throw new DodoApiError(502, null, 'Dodo Payments returned no checkout link.');
   return { sessionId: session.session_id, customerId, checkoutUrl: session.checkout_url };
 }
 
 /** Moves an existing subscription to another plan, charged pro rata now. Dodo then sends subscription.plan_changed. */
-export async function changeDodoSubscriptionPlan(subscriptionId: string, planTier: PlanTier) {
-  const productId = await getDodoProductIdForPlan(planTier);
+export async function changeDodoSubscriptionPlan(subscriptionId: string, planTier: PlanTier, interval: BillingInterval = 'month') {
+  const productId = await getDodoProductIdForPlan(planTier, interval);
   if (!productId) return null;
   await dodo('POST', `/subscriptions/${encodeURIComponent(subscriptionId)}/change-plan`, {
     product_id: productId, quantity: 1, proration_billing_mode: 'prorated_immediately',
@@ -213,11 +246,18 @@ export async function createDodoPortalSession(customerId: string, returnUrl?: st
 interface DodoSubscription {
   subscription_id: string;
   status: string;
+  product_id?: string | null;
   next_billing_date?: string | null;
   cancel_at_next_billing_date?: boolean | null;
 }
 
 const ENDED = new Set(['cancelled', 'expired', 'failed']);
+
+/** The product a subscription currently bills for, as Dodo reports it. */
+export async function getDodoSubscriptionProductId(subscriptionId: string): Promise<string | null> {
+  const current = await dodo<DodoSubscription>('GET', `/subscriptions/${encodeURIComponent(subscriptionId)}`);
+  return current.product_id ?? null;
+}
 
 /**
  * Cancels at the end of the paid period (what the Terms promise): the plan stays until Dodo sends
