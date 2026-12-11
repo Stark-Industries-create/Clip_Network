@@ -100,18 +100,18 @@ export default function AdminSecurityPage() {
                         <div className="font-medium">
                           {s.user.name} <span className="text-muted-foreground">({s.user.email})</span>
                         </div>
-                        <div className="text-[11px] tabular-nums text-muted-foreground">
+                        <div className="text-xs tabular-nums text-muted-foreground">
                           Signed in until {new Date(s.expiresAt).toLocaleDateString()}
                           {s.ipAddress ? <> · <span className="font-mono">network address {s.ipAddress}</span></> : null}
                         </div>
                       </div>
                       <details className="group text-right">
-                        <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md py-1 text-[11px] text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+                        <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
                           <ChevronRight aria-hidden className="h-3 w-3 transition-transform group-open:rotate-90" />
                           Sign out
                         </summary>
                         <div className="mt-2 max-w-[14rem] space-y-2 rounded-md border border-border bg-background p-3 text-left">
-                          <p className="text-[11px] text-muted-foreground">Ends this sign-in now. They can sign in again with their password.</p>
+                          <p className="text-xs text-muted-foreground">Ends this sign-in now. They can sign in again with their password.</p>
                           <Button size="sm" variant="destructive" onClick={() => revokeSession(s.id)}>
                             Sign out this device
                           </Button>
@@ -149,7 +149,7 @@ export default function AdminSecurityPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-border">
-                    <tr className="font-mono text-[11px] text-muted-foreground">
+                    <tr className="font-mono text-xs text-muted-foreground">
                       <th className="p-3 font-normal">What happened</th>
                       <th className="p-3 font-normal">Affected</th>
                       <th className="p-3 font-normal">Workspace</th>
@@ -162,7 +162,7 @@ export default function AdminSecurityPage() {
                         <td className="p-3 font-medium text-foreground">{plain(l.action)}</td>
                         <td className="p-3 text-muted-foreground">
                           {plain(l.entityType)}{' '}
-                          <span className="font-mono text-[11px]" title={`Reference ID: ${l.entityId}`}>· Ref {l.entityId.slice(0, 8)}</span>
+                          <span className="font-mono text-xs" title={`Reference ID: ${l.entityId}`}>· Ref {l.entityId.slice(0, 8)}</span>
                         </td>
                         <td className="p-3 text-muted-foreground">{l.workspace?.name ?? 'Whole platform'}</td>
                         <td className="p-3 tabular-nums text-muted-foreground">{new Date(l.createdAt).toLocaleString()}</td>
@@ -185,7 +185,7 @@ export default function AdminSecurityPage() {
                     <div key={k.id} className="flex items-center justify-between gap-3 px-5 py-3 text-xs">
                       <div className="min-w-0">
                         <div className="font-medium">{k.name} <span className="text-muted-foreground">({k.workspace?.name})</span></div>
-                        <div className="font-mono text-[11px] text-muted-foreground" title="The start of the key, to match what the customer sees">
+                        <div className="font-mono text-xs text-muted-foreground" title="The start of the key, to match what the customer sees">
                           Starts with {k.keyPrefix}
                         </div>
                       </div>

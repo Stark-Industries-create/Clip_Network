@@ -117,7 +117,7 @@ export function CampaignFields({ values, onChange, disabled }: {
           <Input id="campaign-end" type="date" value={values.endsAt} onChange={(e) => set('endsAt', e.target.value)} />
         </div>
       </div>
-      <p className="text-[11px] text-muted-foreground">Only active campaigns check clips. Leave the dates empty to check every clip while it is active.</p>
+      <p className="text-xs text-muted-foreground">Only active campaigns check clips. Leave the dates empty to check every clip while it is active.</p>
       <div className="space-y-1.5">
         <p className="text-xs font-medium text-muted-foreground">When a clip passes</p>
         <div className="grid gap-2 sm:grid-cols-2">

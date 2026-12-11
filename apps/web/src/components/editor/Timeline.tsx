@@ -141,7 +141,7 @@ export function Timeline(props: {
                   drag.current = { kind: 'text', id: box.id, mode, x0: e.clientX, from: [box.startSec, box.endSec] };
                   inner.current?.setPointerCapture(e.pointerId);
                 }}
-                className={`absolute inset-y-0.5 cursor-grab overflow-hidden whitespace-nowrap rounded px-1 text-[10px] leading-4 ${props.selectedText === box.id ? 'bg-primary text-primary-foreground' : 'bg-foreground/60 text-background'} ${box.hidden ? 'opacity-40' : ''}`}
+                className={`absolute inset-y-0.5 cursor-grab overflow-hidden whitespace-nowrap rounded px-1 text-[11px] leading-4 ${props.selectedText === box.id ? 'bg-primary text-primary-foreground' : 'bg-foreground/60 text-background'} ${box.hidden ? 'opacity-40' : ''}`}
                 style={{ left: pct(box.startSec), width: pct(box.endSec - box.startSec) }}>{box.text}</span>
             ))}
           </div>

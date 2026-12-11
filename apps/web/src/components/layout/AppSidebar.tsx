@@ -168,7 +168,7 @@ function ClusterLabel({ label, expanded, first }: { label: string; expanded: boo
       )}
       <span
         className={cn(
-          'absolute inset-x-3 bottom-1 truncate whitespace-nowrap text-[11px] font-medium text-muted-foreground',
+          'absolute inset-x-3 bottom-1 truncate whitespace-nowrap text-xs font-medium text-muted-foreground',
           MOTION,
           expanded ? 'opacity-100' : 'opacity-0',
         )}
@@ -261,7 +261,7 @@ function AccountMenu({ expanded, onNavigate, onHint, active }: { expanded: boole
         </span>
         <span className={cn('flex min-w-0 flex-1 items-center gap-2', MOTION, expanded ? 'opacity-100' : 'opacity-0')}>
           <span className="min-w-0 flex-1 truncate whitespace-nowrap text-[13px] font-medium text-foreground">{workspace.name}</span>
-          <span className="shrink-0 whitespace-nowrap rounded-full border border-accent/40 bg-accent/10 px-1.5 py-px text-[10px] font-semibold text-foreground">
+          <span className="shrink-0 whitespace-nowrap rounded-full border border-accent/40 bg-accent/10 px-1.5 py-px text-[11px] font-semibold text-foreground">
             {humanize(workspace.planTier)}
           </span>
           <ChevronsUpDown aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />

@@ -79,9 +79,9 @@ export function ClipMedia({ clip, actions, className, showPlay = false, showDura
       )}
       {!playing && (
         <>
-          {showDuration && <span className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white">{clock(clip.durationSec)}</span>}
+          {showDuration && <span className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[11px] text-white">{clock(clip.durationSec)}</span>}
           {!ready && (
-            <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] text-white">{humanize(clip.executionStatus)}</span>
+            <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-black/75 px-1.5 py-0.5 text-[11px] text-white">{humanize(clip.executionStatus)}</span>
           )}
         </>
       )}

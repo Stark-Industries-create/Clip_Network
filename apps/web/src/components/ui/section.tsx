@@ -32,7 +32,7 @@ export function SectionTitle({ id, title, count, as: Tag = 'h2', className }: {
     <Tag id={id} className={cn('flex min-w-0 items-baseline gap-2 font-display text-[15px] font-semibold leading-6', className)}>
       <span className="min-w-0 truncate">{title}</span>
       {count !== undefined && count !== null && count !== false && (
-        <span className="shrink-0 font-mono text-[11px] font-normal tabular-nums text-muted-foreground">{count}</span>
+        <span className="shrink-0 font-mono text-xs font-normal tabular-nums text-muted-foreground">{count}</span>
       )}
     </Tag>
   );
@@ -57,7 +57,7 @@ export function Section({ id, title, count, description, action, className, head
       <header className={cn('flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b border-border pb-2.5', headerClassName)}>
         <div className="min-w-0 space-y-0.5">
           <SectionTitle id={headingId} title={title} count={count} as={as} />
-          {description && <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">{description}</p>}
+          {description && <p className="max-w-2xl text-[13px] leading-relaxed text-muted-foreground">{description}</p>}
         </div>
         {action && <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>}
       </header>
@@ -95,7 +95,7 @@ export function Panel({ id, live, title, count, description, action, className, 
         <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-5 py-3">
           <div className="min-w-0 space-y-0.5">
             <SectionTitle id={headingId} title={title} count={count} as={as} className={cn('text-sm', tone === 'danger' && 'text-destructive')} />
-            {description && <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>}
+            {description && <p className="text-[13px] leading-relaxed text-muted-foreground">{description}</p>}
           </div>
           {action && <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>}
         </header>
@@ -122,7 +122,7 @@ export function StatStrip({ stats, className, narrow = false }: { stats: Stat[];
       {stats.map((stat, index) => {
         const body = (
           <>
-            <p className="flex items-center justify-between gap-2 font-mono text-[11px] leading-4 text-muted-foreground">
+            <p className="flex items-center justify-between gap-2 font-mono text-xs leading-4 text-muted-foreground">
               <span className="truncate">{stat.label}</span>
               {stat.href && (
                 <ArrowRight aria-hidden className="h-3 w-3 shrink-0 opacity-0 transition-opacity duration-150 ease-out group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none" />
@@ -130,7 +130,7 @@ export function StatStrip({ stats, className, narrow = false }: { stats: Stat[];
             </p>
             <p className="mt-1.5 font-display text-xl font-semibold leading-7 tabular-nums">{stat.value}</p>
             {stat.sub && (
-              <p className="mt-0.5 truncate text-[11px] leading-4 text-muted-foreground" title={typeof stat.sub === 'string' ? stat.sub : undefined}>
+              <p className="mt-0.5 truncate text-xs leading-4 text-muted-foreground" title={typeof stat.sub === 'string' ? stat.sub : undefined}>
                 {stat.sub}
               </p>
             )}

@@ -174,7 +174,7 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
           <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6" role="radiogroup" aria-label="Style">
             <button type="button" role="radio" aria-checked={settings.editingStyleId === null} disabled={!!saving}
               onClick={() => void save('editingStyleId', null)}
-              className={`flex aspect-[9/16] flex-col items-center justify-center rounded-lg border p-2 text-center text-[11px] transition-colors disabled:opacity-60 ${settings.editingStyleId === null ? 'border-primary ring-2 ring-primary/40' : 'border-border hover:border-foreground/30'}`}>
+              className={`flex aspect-[9/16] flex-col items-center justify-center rounded-lg border p-2 text-center text-xs transition-colors disabled:opacity-60 ${settings.editingStyleId === null ? 'border-primary ring-2 ring-primary/40' : 'border-border hover:border-foreground/30'}`}>
               <span className="font-medium">Workspace default</span>
               <span className="mt-1 text-muted-foreground">{workspaceStyle ?? 'Plain captions'}</span>
             </button>
@@ -184,7 +184,7 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
                 <div className={`overflow-hidden rounded-lg border transition-colors ${settings.editingStyleId === style.id ? 'border-primary ring-2 ring-primary/40' : 'border-border group-hover:border-foreground/30'}`}>
                   <StylePreview spec={style.spec} className="aspect-[9/16] w-full" />
                 </div>
-                <span className="mt-1 block truncate text-[11px] text-muted-foreground group-hover:text-foreground">{style.name}</span>
+                <span className="mt-1 block truncate text-xs text-muted-foreground group-hover:text-foreground">{style.name}</span>
               </button>
             ))}
           </div>
@@ -200,7 +200,7 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
                 onClick={() => void save('defaultLayout', layout.id)}
                 className={`rounded-lg border p-2.5 text-left transition-colors disabled:opacity-60 ${settings.defaultLayout === layout.id ? 'border-primary bg-primary/10' : 'border-border hover:border-foreground/30'}`}>
                 <span className="block text-xs font-medium">{layout.label}</span>
-                <span className="block text-[11px] text-muted-foreground">{layout.hint}</span>
+                <span className="block text-xs text-muted-foreground">{layout.hint}</span>
               </button>
             ))}
           </div>
@@ -226,7 +226,7 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
       </div>
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-        <p className="text-[11px] text-muted-foreground">Clips already made keep their look; make a new version of one to change it.</p>
+        <p className="text-xs text-muted-foreground">Clips already made keep their look; make a new version of one to change it.</p>
         <Button size="sm" variant="outline" onClick={onDone}>Done</Button>
       </div>
     </section>

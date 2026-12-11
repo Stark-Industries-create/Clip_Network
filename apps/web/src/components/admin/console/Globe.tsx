@@ -312,7 +312,7 @@ export function Globe({
             style={{ left: `calc(50% - ${size / 2}px + ${hover.x}px)`, top: hover.y - 10 }}
           >
             <p className="font-medium">{countryName(hover.marker.code)}</p>
-            <dl className="mt-1 space-y-0.5 font-mono text-[11px] text-muted-foreground">
+            <dl className="mt-1 space-y-0.5 font-mono text-xs text-muted-foreground">
               <div className="flex justify-between"><dt>Payments</dt><dd className="text-foreground">{formatNumber(hover.marker.payments)}</dd></div>
               {hover.marker.revenueCents !== 0 && <div className="flex justify-between"><dt>US dollars</dt><dd className="text-foreground">{formatMoney(hover.marker.revenueCents)}</dd></div>}
               <div className="flex justify-between"><dt>Sign-ups</dt><dd className="text-foreground">{formatNumber(hover.marker.signups)}</dd></div>
@@ -325,7 +325,7 @@ export function Globe({
         <div className="mt-2 flex items-center justify-center gap-1.5">
           <button type="button" onClick={() => turn(40)} aria-label="Turn the globe west" className="grid h-8 w-8 place-items-center rounded-md border border-border text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><ChevronLeft aria-hidden className="h-4 w-4" /></button>
           {!reducedMotion && (
-            <button type="button" onClick={() => setPaused((p) => !p)} aria-pressed={paused} className="flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 font-mono text-[11px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+            <button type="button" onClick={() => setPaused((p) => !p)} aria-pressed={paused} className="flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 font-mono text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
               {paused ? <Play aria-hidden className="h-3.5 w-3.5" /> : <Pause aria-hidden className="h-3.5 w-3.5" />}
               {paused ? 'Turn' : 'Hold still'}
             </button>
@@ -346,7 +346,7 @@ export function GlobeKey() {
     { label: 'Just now', className: 'border-2 border-primary bg-transparent' },
   ];
   return (
-    <ul className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+    <ul className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
       {items.map((item) => (
         <li key={item.label} className="flex items-center gap-1.5">
           <span aria-hidden className={cn('h-2.5 w-2.5 rounded-full', item.className)} />

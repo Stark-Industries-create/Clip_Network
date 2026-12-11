@@ -88,15 +88,15 @@ export function MomentList({ moments, playing, onPreview, onClipped }: {
                 className="flex shrink-0 items-center gap-2 self-start rounded-sm border border-border px-2 py-1 font-mono text-xs tabular-nums text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <Play className={cn('h-3 w-3', playing === moment.id && 'fill-current text-primary')} />
                 {clock(moment.startSec)}
-                <span className="text-muted-foreground/70">{Math.round(moment.durationSec)}s</span>
+                <span className="text-muted-foreground">{Math.round(moment.durationSec)}s</span>
               </button>
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-baseline gap-x-2">
                   <span className="text-sm font-medium">{moment.title ?? `Moment ${index + 1}`}</span>
-                  {moment.category !== 'OTHER' && <span className="font-mono text-[11px] text-muted-foreground">{humanize(moment.category)}</span>}
+                  {moment.category !== 'OTHER' && <span className="font-mono text-xs text-muted-foreground">{humanize(moment.category)}</span>}
                 </div>
                 {moment.transcript && <p className="line-clamp-2 text-xs text-muted-foreground">&ldquo;{moment.transcript}&rdquo;</p>}
-                {moment.reason && <p className="line-clamp-1 text-[11px] text-muted-foreground/80">{moment.reason}</p>}
+                {moment.reason && <p className="line-clamp-1 text-xs text-muted-foreground">{moment.reason}</p>}
               </div>
               <div className="flex shrink-0 gap-2">
                 <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void clip(moment, false)}>

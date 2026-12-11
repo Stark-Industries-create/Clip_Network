@@ -52,7 +52,7 @@ export function SetupChecklist({ clipsReady, approved }: { clipsReady: number; a
       <ol className="space-y-2">
         {steps.map((step, index) => (
           <li key={step.label} className="flex items-start gap-3">
-            <span aria-hidden className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] ${
+            <span aria-hidden className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-xs ${
               step.done ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground'}`}>
               {step.done ? <Check className="h-3 w-3" /> : index + 1}
             </span>

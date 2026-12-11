@@ -354,7 +354,7 @@ export default function ClipReviewStudioPage() {
                             ? 'Ready for TikTok inbox' : humanize(p.status)}
                         </Badge>
                       </div>
-                      <div className="font-mono text-[10px] text-muted-foreground">
+                      <div className="font-mono text-[11px] text-muted-foreground">
                         {humanize(p.platform)} • {p.executionMode === 'LIVE_OAUTH' ? 'Live' : 'Test account'}
                       </div>
                       {p.errorMessage && <p className="text-warning">{friendlyError(p.errorMessage, 'This post did not go out. Try again in a minute, or reconnect the account on Social accounts.')}</p>}

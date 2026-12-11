@@ -166,7 +166,7 @@ function ClipLibrary() {
                       variant={active ? 'default' : 'outline'}
                       aria-pressed={active}
                       onClick={() => setStatusFilter(st)}
-                      className="h-8 gap-1.5 text-[11px]"
+                      className="h-8 gap-1.5 text-xs"
                     >
                       {filterLabel(st)}
                       {loadState === 'ready' && (
@@ -180,7 +180,7 @@ function ClipLibrary() {
                   aria-label="More filters"
                   value={MORE_FILTERS.includes(statusFilter) ? statusFilter : ''}
                   onChange={(e) => setStatusFilter(e.target.value || 'ALL')}
-                  className="w-auto text-[11px]"
+                  className="w-auto text-xs"
                 >
                   <option value="">More filters</option>
                   {MORE_FILTERS.map((st) => (

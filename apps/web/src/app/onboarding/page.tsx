@@ -300,7 +300,7 @@ export default function OnboardingPage() {
                         unavailable && 'opacity-60',
                         connectProvider === id ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-background hover:border-primary/50')}>
                       <span className="flex items-center gap-2"><PlatformIcon platform={platform} className="h-4 w-4" /> {label}</span>
-                      {unavailable && <span className="text-[11px] font-normal text-muted-foreground">Not set up yet</span>}
+                      {unavailable && <span className="text-xs font-normal text-muted-foreground">Not set up yet</span>}
                     </button>
                   );
                 })}

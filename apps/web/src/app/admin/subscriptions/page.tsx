@@ -221,9 +221,9 @@ function PlansSection({ byPlan }: { byPlan: BillingData['summary']['byPlan'] }) 
             {byPlan.map((row) => (
               <tr key={row.tier}>
                 <Td className="font-medium">{row.name}</Td>
-                <Td align="right" className="font-mono text-[11px]">{formatUsd(row.priceMonthlyUsd)}</Td>
-                <Td align="right" className="font-mono text-[11px]">{formatNumber(row.active)}</Td>
-                <Td align="right" className="font-mono text-[11px]">{formatUsd(row.mrrUsd)}</Td>
+                <Td align="right" className="font-mono text-xs">{formatUsd(row.priceMonthlyUsd)}</Td>
+                <Td align="right" className="font-mono text-xs">{formatNumber(row.active)}</Td>
+                <Td align="right" className="font-mono text-xs">{formatUsd(row.mrrUsd)}</Td>
               </tr>
             ))}
           </tbody>
@@ -283,7 +283,7 @@ function SubscriptionsTable({
               </Td>
               <Td className="whitespace-nowrap">{planLabel(s.planTier)}</Td>
               <Td><StatusBadge tone={billing.tone} size="sm">{billing.label}</StatusBadge></Td>
-              <Td className="whitespace-nowrap font-mono text-[11px]">
+              <Td className="whitespace-nowrap font-mono text-xs">
                 {s.lastPayment ? (
                   <>
                     {formatMoney(s.lastPayment.amountCents, s.lastPayment.currency)}{' '}
@@ -291,7 +291,7 @@ function SubscriptionsTable({
                   </>
                 ) : <span className="text-muted-foreground">None yet</span>}
               </Td>
-              <Td align="right" className="font-mono text-[11px]">{formatUsd(s.mrrUsd)}</Td>
+              <Td align="right" className="font-mono text-xs">{formatUsd(s.mrrUsd)}</Td>
             </tr>
           );
         })}
@@ -346,10 +346,10 @@ function PaymentsTable({
             const st = invoiceLabel(p.status);
             return (
               <tr key={p.id}>
-                <Td className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">{formatDate(p.createdAt)}</Td>
+                <Td className="whitespace-nowrap font-mono text-xs text-muted-foreground">{formatDate(p.createdAt)}</Td>
                 <Td className="font-medium">{p.workspace?.name ?? 'Deleted workspace'}</Td>
                 <Td className="whitespace-nowrap">{planLabel(p.planTier)}</Td>
-                <Td align="right" className="whitespace-nowrap font-mono text-[11px]">{formatMoney(p.amountCents, p.currency)}</Td>
+                <Td align="right" className="whitespace-nowrap font-mono text-xs">{formatMoney(p.amountCents, p.currency)}</Td>
                 <Td><StatusBadge tone={st.tone} size="sm">{st.label}</StatusBadge></Td>
                 <Td className="whitespace-nowrap text-xs text-muted-foreground">{billingSourceLabel(p.providerMode)}</Td>
                 <Td className="whitespace-nowrap text-xs text-muted-foreground">{p.country ? countryName(p.country) : '—'}</Td>

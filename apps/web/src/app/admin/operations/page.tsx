@@ -155,7 +155,7 @@ export default function AdminOperationsPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-border">
-                    <tr className="font-mono text-[11px] text-muted-foreground">
+                    <tr className="font-mono text-xs text-muted-foreground">
                       <th className="p-3.5 font-normal">Item</th>
                       <th className="p-3.5 font-normal">Workspace</th>
                       <th className="p-3.5 font-normal">Status</th>
@@ -171,16 +171,16 @@ export default function AdminOperationsPage() {
                         <tr key={key} className="align-top">
                           <td className="p-3.5">
                             <div className="font-medium">{job.title}</div>
-                            <div className="text-[11px] text-muted-foreground">{KIND_LABEL[job.kind]}</div>
+                            <div className="text-xs text-muted-foreground">{KIND_LABEL[job.kind]}</div>
                           </td>
                           <td className="p-3.5 text-muted-foreground">{job.workspaceName}</td>
                           <td className="p-3.5"><StatusBadge tone={STATE_TONE[job.state]} size="sm">{STATES.find((s) => s.id === job.state)?.label}</StatusBadge></td>
                           <td className="p-3.5 max-w-sm">
                             <div>{job.progress}{job.attempts !== null && job.maxAttempts !== null && job.state !== 'RUNNING' && job.attempts > 0
                               ? ` · ${job.attempts} of ${job.maxAttempts} tries used` : ''}</div>
-                            {job.error && <div className="mt-1 text-[11px] text-destructive">{job.error}</div>}
-                            {job.note && <div className="mt-1 text-[11px] text-muted-foreground">{job.note}</div>}
-                            {job.speed && speedText(job.speed) && <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">{speedText(job.speed)}</div>}
+                            {job.error && <div className="mt-1 text-xs text-destructive">{job.error}</div>}
+                            {job.note && <div className="mt-1 text-xs text-muted-foreground">{job.note}</div>}
+                            {job.speed && speedText(job.speed) && <div className="mt-1 text-xs text-muted-foreground tabular-nums">{speedText(job.speed)}</div>}
                           </td>
                           <td className="p-3.5 whitespace-nowrap text-muted-foreground" title={new Date(job.updatedAt).toLocaleString()}>{ago(job.updatedAt)}</td>
                           <td className="p-3.5">

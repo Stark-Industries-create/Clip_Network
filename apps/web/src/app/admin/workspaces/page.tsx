@@ -86,7 +86,7 @@ function UsageBar({ used, limit, wide = false }: { used: number; limit: number; 
   const tone = pct >= 100 ? 'bg-destructive' : pct >= 80 ? 'bg-warning' : 'bg-foreground/60';
   return (
     <div className={cn('space-y-1', wide ? 'w-full' : 'w-28')}>
-      <div className="font-mono text-[11px] tabular-nums">
+      <div className="font-mono text-xs tabular-nums">
         {formatNumber(used)} <span className="text-muted-foreground">of {formatNumber(limit)}</span>
       </div>
       <div
@@ -192,9 +192,9 @@ export default function AdminWorkspacesPage() {
                             </div>
                           </Td>
                           <Td><UsageBar used={w.clipsUsed} limit={w.clipLimit} /></Td>
-                          <Td align="right" className="font-mono text-[11px]">{formatNumber(w.members)}</Td>
-                          <Td align="right" className="font-mono text-[11px]">{formatUsd(w.mrrUsd)}</Td>
-                          <Td className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">{formatDate(w.createdAt)}</Td>
+                          <Td align="right" className="font-mono text-xs">{formatNumber(w.members)}</Td>
+                          <Td align="right" className="font-mono text-xs">{formatUsd(w.mrrUsd)}</Td>
+                          <Td className="whitespace-nowrap font-mono text-xs text-muted-foreground">{formatDate(w.createdAt)}</Td>
                         </tr>
                       );
                     })}
@@ -299,18 +299,18 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
                     label: 'Deletion scheduled',
                     value: d.deletionScheduledAt ? <span className="text-warning">Will be deleted {formatDate(d.deletionScheduledAt)}</span> : 'No',
                   },
-                  { label: 'Reference ID', value: <span className="font-mono text-[11px]">{d.slug}</span> },
+                  { label: 'Reference ID', value: <span className="font-mono text-xs">{d.slug}</span> },
                 ]}
               />
 
               <DrawerSection title="Usage this month" icon={Gauge}>
                 <div className="space-y-3 rounded-md border border-border p-3">
                   <UsageBar used={d.clipsUsedThisPeriod} limit={d.monthlyClipLimit} wide />
-                  <p className="font-mono text-[11px] text-muted-foreground">
+                  <p className="font-mono text-xs text-muted-foreground">
                     {formatDuration(d.analysisSecondsUsed)} of recordings checked
                     {d.periodResetAt ? ` · resets ${formatDate(d.periodResetAt)}` : ''}
                   </p>
-                  <p className="font-mono text-[11px] text-muted-foreground">
+                  <p className="font-mono text-xs text-muted-foreground">
                     {formatNumber(d.counts.creators)} creators · {formatNumber(d.counts.socialAccounts)} connected accounts · {formatNumber(d.counts.clips)} clips · {formatNumber(d.counts.publishPosts)} posts
                   </p>
                 </div>
@@ -337,7 +337,7 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
                             <div className="truncate text-xs text-muted-foreground">{m.email}</div>
                           </div>
                           <div className="flex items-center gap-2">
-                            <span className="font-mono text-[11px] text-muted-foreground">{MEMBER_ROLE[m.role] ?? humanize(m.role)}</span>
+                            <span className="font-mono text-xs text-muted-foreground">{MEMBER_ROLE[m.role] ?? humanize(m.role)}</span>
                             {m.status !== 'ACTIVE' && <StatusBadge tone={acc.tone} size="sm">{acc.label}</StatusBadge>}
                           </div>
                         </li>
@@ -358,7 +358,7 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
                         <li key={inv.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
                           <div className="min-w-0">
                             <div className="font-mono tabular-nums">{formatMoney(inv.amountCents, inv.currency)}</div>
-                            <div className="font-mono text-[11px] text-muted-foreground">
+                            <div className="font-mono text-xs text-muted-foreground">
                               {formatDate(inv.createdAt)} · {planLabel(inv.planTier)} · {billingSourceLabel(inv.providerMode)}
                             </div>
                           </div>
@@ -382,7 +382,7 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
                         <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
                           <div className="min-w-0">
                             <div className="truncate">{t.subject}</div>
-                            <div className="font-mono text-[11px] text-muted-foreground">{formatDate(t.createdAt)}</div>
+                            <div className="font-mono text-xs text-muted-foreground">{formatDate(t.createdAt)}</div>
                           </div>
                           <div className="flex gap-1.5">
                             {t.priority === 'HIGH' && <StatusBadge tone={pr.tone} size="sm">{pr.label}</StatusBadge>}
@@ -403,7 +403,7 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
                     {d.activity.map((a) => (
                       <li key={a.id} className="flex items-baseline justify-between gap-3 px-3 py-2 text-sm">
                         <span className="min-w-0">{humanize(a.action)}</span>
-                        <span className="shrink-0 font-mono text-[11px] text-muted-foreground" title={formatDateTime(a.createdAt)}>{timeAgo(a.createdAt)}</span>
+                        <span className="shrink-0 font-mono text-xs text-muted-foreground" title={formatDateTime(a.createdAt)}>{timeAgo(a.createdAt)}</span>
                       </li>
                     ))}
                   </ul>
@@ -420,7 +420,7 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
                   </p>
                   <div className="flex flex-wrap gap-3">
                     <label className="flex flex-col gap-1">
-                      <span className="font-mono text-[11px] text-muted-foreground">Plan</span>
+                      <span className="font-mono text-xs text-muted-foreground">Plan</span>
                       <select
                         value={planTier}
                         onChange={(e) => { setPlanTier(e.target.value); setConfirming(false); }}
@@ -430,7 +430,7 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
                       </select>
                     </label>
                     <label className="flex flex-col gap-1">
-                      <span className="font-mono text-[11px] text-muted-foreground">Billing status</span>
+                      <span className="font-mono text-xs text-muted-foreground">Billing status</span>
                       <select
                         value={billingStatus}
                         onChange={(e) => { setBillingStatus(e.target.value); setConfirming(false); }}

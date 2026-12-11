@@ -79,7 +79,7 @@ export default function AdminSupportPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
                 <h3 className="font-display text-sm font-semibold">{t.subject}</h3>
-                <div className="text-[11px] text-muted-foreground">
+                <div className="text-xs text-muted-foreground">
                   {t.user?.name} ({t.user?.email}) · {t.workspace?.name}
                   {t.workspace?.planTier ? ` · ${planLabel(t.workspace.planTier)} plan` : ''}
                 </div>
@@ -97,7 +97,7 @@ export default function AdminSupportPage() {
                   size="sm"
                   variant={t.status === st ? 'default' : 'outline'}
                   aria-pressed={t.status === st}
-                  className="h-7 text-[11px]"
+                  className="h-7 text-xs"
                   onClick={() => setStatus(t.id, st)}
                 >
                   {ticketStatusLabel(st).label}

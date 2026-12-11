@@ -93,13 +93,13 @@ export default function ClientReviewPage() {
         <div className="mx-auto flex h-14 max-w-[1100px] items-center justify-between gap-3 px-4 sm:px-8">
           <div className="min-w-0">
             <div className="truncate font-display text-sm font-semibold">{data?.workspace.name || 'Clip Network'}</div>
-            <div className="truncate font-mono text-[11px] text-muted-foreground">Client review · {user.email}</div>
+            <div className="truncate font-mono text-xs text-muted-foreground">Client review · {user.email}</div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {workspaces.length > 1 && (
               <Select
                 aria-label="Workspace"
-                className="h-8 max-w-44 rounded border border-input bg-background px-2 text-[11px]"
+                className="h-8 max-w-44 rounded border border-input bg-background px-2 text-xs"
                 value={activeWorkspaceId() ?? ''}
                 onChange={(e) => switchWorkspace(e.target.value)}
               >
@@ -260,11 +260,11 @@ function ClipCard({ clip, campaignName, onDecided, notify }: {
               <Play className="h-5 w-5" aria-hidden />
             </span>
             {videoState === 'missing' && (
-              <span className="absolute bottom-3 left-3 right-3 rounded bg-background/90 px-2 py-1 text-[11px]">The video is not available yet.</span>
+              <span className="absolute bottom-3 left-3 right-3 rounded bg-background/90 px-2 py-1 text-xs">The video is not available yet.</span>
             )}
           </button>
         )}
-        <span className="pointer-events-none absolute right-2 top-2 rounded bg-background/90 px-1.5 py-0.5 font-mono text-[11px]">{timecode(clip.durationSec)}</span>
+        <span className="pointer-events-none absolute right-2 top-2 rounded bg-background/90 px-1.5 py-0.5 font-mono text-xs">{timecode(clip.durationSec)}</span>
       </div>
       <div className="flex flex-1 flex-col gap-3 p-4">
         <div>

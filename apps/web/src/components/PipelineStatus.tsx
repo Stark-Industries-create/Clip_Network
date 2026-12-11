@@ -142,7 +142,7 @@ function Steps({ stage }: { stage: Stage }) {
       {STEPS.map((label, index) => (
         <li key={label} className="flex flex-1 flex-col gap-1" aria-current={index === current ? 'step' : undefined}>
           <span className={cn('h-1 rounded-full', index < current ? 'bg-primary' : index === current ? 'bg-primary animate-pulse' : 'bg-muted')} />
-          <span className={cn('text-[11px]', index === current ? 'text-foreground' : 'text-muted-foreground')}>{label}</span>
+          <span className={cn('text-xs', index === current ? 'text-foreground' : 'text-muted-foreground')}>{label}</span>
         </li>
       ))}
     </ol>
@@ -192,7 +192,7 @@ function SkipButton({ videoId }: { videoId: string }) {
         className="rounded-md border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-50">
         {busy ? 'Skipping' : 'Skip'}
       </button>
-      {error && <p role="alert" className="mt-1 max-w-40 text-[11px] text-destructive">{error}</p>}
+      {error && <p role="alert" className="mt-1 max-w-40 text-xs text-destructive">{error}</p>}
     </div>
   );
 }
@@ -206,11 +206,11 @@ function ItemRow({ item, workerOnline, reviewLink }: { item: PipelineItem; worke
       </Link>
       <div className="min-w-0 flex-1">
         <Link href={`/clips/new/video/${item.videoId}`} className="line-clamp-1 text-xs font-medium hover:text-primary">{item.title}</Link>
-        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           <ProfilePhoto src={item.creator.avatarUrl} name={item.creator.displayName} size={14} />
           <span className="truncate">{item.creator.displayName}</span>
         </div>
-        <p className={cn('mt-1 text-[11px]', item.stage === 'HELD_BY_PLAN' ? 'text-warning' : item.stage === 'RETRYING' && !isPlannedWait(item) ? 'text-destructive' : 'text-muted-foreground')}>
+        <p className={cn('mt-1 text-xs', item.stage === 'HELD_BY_PLAN' ? 'text-warning' : item.stage === 'RETRYING' && !isPlannedWait(item) ? 'text-destructive' : 'text-muted-foreground')}>
           {describeStage(item, workerOnline)}
           {item.stage === 'HELD_BY_PLAN' && <> <Link href="/settings/billing" className="underline">Upgrade</Link></>}
         </p>
@@ -278,7 +278,7 @@ function NotifyOptIn() {
   useEffect(() => { setPermission(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission); }, []);
   if (permission !== 'default') return null;
   return (
-    <button type="button" className="text-[11px] text-primary underline-offset-2 hover:underline"
+    <button type="button" className="text-xs text-primary underline-offset-2 hover:underline"
       onClick={() => void Notification.requestPermission().then(setPermission)}>
       Notify me when clips are ready
     </button>
@@ -320,7 +320,7 @@ export function PipelineList({ className, reviewLinks, hideHint }: {
         </h2>
         <QueueControls paused={Boolean(status.paused)} canClear />
         {!hideHint && (
-          <p className="flex w-full flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <p className="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>Clips appear in the Approval queue as soon as they are ready.</span>
             {working.length > 0 && <NotifyOptIn />}
           </p>

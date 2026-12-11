@@ -58,10 +58,10 @@ export function ClipPreview({ clip, token, className }: { clip: ClipJob; token: 
               </span>
             </span>
           )}
-          <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-black/75 px-1 font-mono text-[10px] text-white">{clock(clip.durationSec)}</span>
+          <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-black/75 px-1 font-mono text-[11px] text-white">{clock(clip.durationSec)}</span>
         </button>
       )}
-      {state === 'missing' && <p className="absolute inset-x-0 top-1 text-center text-[10px] text-white/80">
+      {state === 'missing' && <p className="absolute inset-x-0 top-1 text-center text-[11px] text-white/80">
         {/* Media retention clears the video and says so in errorMessage. */}
         {(clip as { errorMessage?: string | null }).errorMessage?.startsWith('Media removed') ? 'Media removed' : 'No video yet'}
       </p>}
@@ -75,7 +75,7 @@ function States({ clip, where }: { clip: ClipJob; where: ClipDestinations | unde
   const blocked = where?.destinations.filter((d) => d.state === 'BLOCKED' || d.state === 'FAILED') ?? [];
   const warnings = where?.destinations.filter((d) => d.warning) ?? [];
   const pill = (ok: boolean | null, text: string) => (
-    <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]',
+    <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs',
       ok === null ? 'border-border text-muted-foreground' : ok ? 'border-success/40 text-success' : 'border-warning/50 text-warning')}>
       {ok ? <CheckCircle2 className="h-3 w-3" aria-hidden="true" /> : ok === false ? <AlertTriangle className="h-3 w-3" aria-hidden="true" /> : null}{text}
     </span>
@@ -90,13 +90,13 @@ function States({ clip, where }: { clip: ClipJob; where: ClipDestinations | unde
             : pill(where.canPost === where.total, `Can post to ${where.canPost} of ${where.total} ${where.total === 1 ? 'account' : 'accounts'}`)}
       </div>
       {where?.total === 0 && (
-        <p className="text-[11px] text-muted-foreground">No posting rule is turned on for this creator. <Link href="/social-accounts" className="underline">Set posting rules</Link></p>
+        <p className="text-xs text-muted-foreground">No posting rule is turned on for this creator. <Link href="/social-accounts" className="underline">Set posting rules</Link></p>
       )}
       {blocked.map((d) => (
-        <p key={d.socialAccountId} className="text-[11px] text-warning">{d.platformName} {d.handle}: {d.reason}</p>
+        <p key={d.socialAccountId} className="text-xs text-warning">{d.platformName} {d.handle}: {d.reason}</p>
       ))}
       {warnings.filter((d) => !blocked.includes(d)).map((d) => (
-        <p key={`w-${d.socialAccountId}`} className="text-[11px] text-muted-foreground">{d.platformName} {d.handle}: {d.warning}</p>
+        <p key={`w-${d.socialAccountId}`} className="text-xs text-muted-foreground">{d.platformName} {d.handle}: {d.warning}</p>
       ))}
     </div>
   );
@@ -138,7 +138,7 @@ export function ReviewCard({ clip, token, where, canReview, canEdit, selected, o
         </p>
         {clip.highlight?.reason && <p className="line-clamp-2 text-sm"><span className="text-muted-foreground">Why: </span>{clip.highlight.reason}</p>}
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          {clip.campaignStatus && <ComplianceBadge status={clip.campaignStatus} className="px-2 py-0 text-[11px]" />}
+          {clip.campaignStatus && <ComplianceBadge status={clip.campaignStatus} className="px-2 py-0 text-xs" />}
           <span className="text-muted-foreground" title="How well the clip follows the creator's rules: topics it must mention and banned words">
             Brand check {clip.complianceScore}/100{clip.compliancePassed ? '' : ' · failed'}
           </span>

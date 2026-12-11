@@ -90,7 +90,7 @@ function CaptionCard({ style, selected, onSelect, reduced }: { style: EditingSty
         )}
       </span>
       <span className="mt-2 block text-sm font-medium">{style.name}</span>
-      <span className="line-clamp-2 block text-[11px] leading-snug text-muted-foreground">{style.description}</span>
+      <span className="line-clamp-2 block text-xs leading-snug text-muted-foreground">{style.description}</span>
     </label>
   );
 }
@@ -331,7 +331,7 @@ export function BrandStyleWizard({ open, onClose, presets, onCreate, takenNames 
           <header className="space-y-4 border-b border-border px-5 pb-4 pt-5 sm:px-6">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Step {step + 1} of {STEPS.length} · {STEPS[step]}</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Step {step + 1} of {STEPS.length} · {STEPS[step]}</p>
                 <h2 id={titleId} className="mt-1 font-display text-xl font-semibold">Set up your brand style</h2>
               </div>
               <Button variant="ghost" size="icon" aria-label="Close" disabled={saving} onClick={onClose}><X className="h-4 w-4" /></Button>

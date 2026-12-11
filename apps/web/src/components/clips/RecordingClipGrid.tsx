@@ -87,7 +87,7 @@ export function RecordingClipGrid({ clips, onChanged, loading = false, expected 
               <X className="h-4 w-4" />
             </button>
           ) : (
-            <kbd className="pointer-events-none hidden rounded-md border border-border bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block"
+            <kbd className="pointer-events-none hidden rounded-md border border-border bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground sm:inline-block"
               aria-hidden="true">{mac ? '⌘K' : 'Ctrl K'}</kbd>
           )}
         </span>

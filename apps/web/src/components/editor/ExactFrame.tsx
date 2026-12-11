@@ -82,7 +82,7 @@ export function ExactFrame({ clipId, token, time, playing, draft = null }: {
         // eslint-disable-next-line @next/next/no-img-element -- a blob URL from our own API, already the right size
         <img src={state.url} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
       )}
-      <span className="pointer-events-none absolute right-2 top-2 flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">
+      <span className="pointer-events-none absolute right-2 top-2 flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white">
         {state.kind === 'making' && <><Loader2 className="h-3 w-3 animate-spin" aria-hidden /> Making the exact frame…</>}
         {state.kind === 'shown' && 'Exact frame, as exported'}
         {state.kind === 'failed' && state.message}

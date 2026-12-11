@@ -166,7 +166,7 @@ export default function CreatorVideosPage() {
                 selected ? 'border-primary font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>
               {t.kind === 'LIVE' && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-primary" />}
               {t.label}
-              <span className="font-mono text-[11px] text-muted-foreground">{counts[t.kind] ?? 0}</span>
+              <span className="font-mono text-xs text-muted-foreground">{counts[t.kind] ?? 0}</span>
             </button>
           );
         })}
@@ -207,9 +207,9 @@ export default function CreatorVideosPage() {
                   className="group block overflow-hidden rounded-md border border-border bg-card transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <div className={cn('relative bg-muted', shownTab === 'SHORT' ? 'aspect-[9/16]' : 'aspect-video')}>
                     <Thumbnail src={v.thumbnailUrl} className="h-full w-full rounded-none" />
-                    <span className={cn('absolute left-2 top-2 rounded-sm px-1.5 py-0.5 font-mono text-[11px]', TONE[state.tone])}>{state.label}</span>
+                    <span className={cn('absolute left-2 top-2 rounded-sm px-1.5 py-0.5 font-mono text-xs', TONE[state.tone])}>{state.label}</span>
                     {v.durationSec > 0 && v.kind !== 'LIVE' && (
-                      <span className="absolute bottom-2 right-2 rounded-sm bg-black/80 px-1.5 py-0.5 font-mono text-[11px] text-white">{clock(v.durationSec)}</span>
+                      <span className="absolute bottom-2 right-2 rounded-sm bg-black/80 px-1.5 py-0.5 font-mono text-xs text-white">{clock(v.durationSec)}</span>
                     )}
                     {state.tone === 'working' && v.analysisStartedAt && (
                       <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-black/40">
@@ -219,9 +219,9 @@ export default function CreatorVideosPage() {
                   </div>
                   <div className="space-y-1 p-3">
                     <h3 className="line-clamp-2 text-sm font-medium group-hover:text-primary">{v.title}</h3>
-                    <div className="text-[11px] text-muted-foreground">{new Date(v.publishedAt).toLocaleDateString()}</div>
+                    <div className="text-xs text-muted-foreground">{new Date(v.publishedAt).toLocaleDateString()}</div>
                     {v.automationError && v.detectionStatus !== 'SKIPPED' && (
-                      <div className="truncate text-[11px] text-destructive">{friendlyError(v.automationError, 'Could not read this video. Try again.')}</div>
+                      <div className="truncate text-xs text-destructive">{friendlyError(v.automationError, 'Could not read this video. Try again.')}</div>
                     )}
                   </div>
                 </Link>

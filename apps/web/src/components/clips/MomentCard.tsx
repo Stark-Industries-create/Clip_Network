@@ -52,7 +52,7 @@ export function MomentCard({ startSec, endSec, words, status, embed, videoUrl, s
         <div className="space-y-1">
           <iframe title={`Original moment at ${clock(startSec)}`} src={player} className="aspect-video w-full rounded-md bg-black"
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
-          <p className="text-[11px] text-muted-foreground">Original footage. The finished clip is vertical, with captions.</p>
+          <p className="text-xs text-muted-foreground">Original footage. The finished clip is vertical, with captions.</p>
         </div>
       ) : player ? (
         <Button size="sm" variant="outline" onClick={() => setPlaying(true)}><Play className="mr-1.5 h-3.5 w-3.5" /> Play the original moment</Button>

@@ -100,12 +100,12 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
               aria-label={`Post clips for ${ruleLabel(r)}`}
               onCheckedChange={(v) => void patch(r, { enabled: v }, v ? 'Posting rule turned on.' : 'Posting rule turned off.')} />
             <span className="font-medium">{ruleLabel(r)}</span>
-            <button type="button" className="text-[11px] text-muted-foreground hover:text-primary hover:underline"
+            <button type="button" className="text-xs text-muted-foreground hover:text-primary hover:underline"
               aria-expanded={openSettings === r.id} onClick={() => toggleSettings(r)}>
               Rule settings
             </button>
             {confirmRemove === r.id ? (
-              <Button size="sm" variant="destructive" className="h-6 px-2 text-[11px]" disabled={busy} onClick={() => void remove(r)}>
+              <Button size="sm" variant="destructive" className="h-6 px-2 text-xs" disabled={busy} onClick={() => void remove(r)}>
                 Confirm remove
               </Button>
             ) : (
@@ -122,9 +122,9 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
                 <span className="text-muted-foreground">Minimum brand-check score</span>
                 <Input type="number" min={0} max={100} value={score} className="h-7 w-16 px-2 text-xs"
                   onChange={(e) => setScore(Math.max(0, Math.min(100, Number(e.target.value))))} />
-                <Button type="submit" size="sm" variant="outline" className="h-7 px-2 text-[11px]" disabled={busy || score === r.minComplianceScore}>Save</Button>
+                <Button type="submit" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy || score === r.minComplianceScore}>Save</Button>
               </label>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Hashtags: {r.hashtags?.length ? r.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ') : 'none'}
               </p>
             </form>

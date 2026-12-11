@@ -295,14 +295,14 @@ export default function AnalyticsPage() {
                 </>
               }
             >
-              <p className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                <Badge variant="outline" className="text-[11px]" title={data.disclaimer}>{describeScope(data.scope)}</Badge>
+              <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <Badge variant="outline" className="text-xs" title={data.disclaimer}>{describeScope(data.scope)}</Badge>
                 <span className="tabular-nums">
                   {data.totals.publishedCount} posted · {data.totals.postsWithPlatformNumbers} with platform numbers
                   {data.totals.waitingForNumbersCount ? ` · ${data.totals.waitingForNumbersCount} waiting for numbers` : ''}
                   {data.totals.samplePostsCount ? ` · ${data.totals.samplePostsCount} test ${data.totals.samplePostsCount === 1 ? 'post' : 'posts'} not counted` : ''}
                 </span>
-              </p>
+              </div>
 
               {filtersOpen && (
                 <form
@@ -352,7 +352,7 @@ export default function AnalyticsPage() {
                     <Button type="button" size="sm" variant="ghost" disabled={loading || (!filtered && !drafted)} onClick={clearFilters}>
                       Clear
                     </Button>
-                    <span className="text-[11px] text-muted-foreground">{data.disclaimer}</span>
+                    <span className="text-xs text-muted-foreground">{data.disclaimer}</span>
                   </div>
                 </form>
               )}
@@ -386,7 +386,7 @@ export default function AnalyticsPage() {
                         <XAxis dataKey="label" tick={CHART_AXIS_TICK} tickLine={false} axisLine={{ stroke: CHART_GRID }} minTickGap={16} />
                         <YAxis tick={CHART_AXIS_TICK} tickLine={false} axisLine={false} width={44} tickFormatter={compactNumber} allowDecimals={false} />
                         <Tooltip {...CHART_TOOLTIP} cursor={CHART_LINE_CURSOR} />
-                        <Legend wrapperStyle={{ fontSize: '11px' }} />
+                        <Legend wrapperStyle={{ fontSize: '12px' }} />
                         <Area type="monotone" dataKey="views" name="Views" stroke={VIEWS_COLOR} strokeWidth={2} fillOpacity={0.12} fill={VIEWS_COLOR} />
                         <Area type="monotone" dataKey="likes" name="Likes" stroke={LIKES_COLOR} strokeWidth={2} fillOpacity={0.08} fill={LIKES_COLOR} />
                       </AreaChart>
@@ -400,7 +400,7 @@ export default function AnalyticsPage() {
                   const next = insightAction(ins.category);
                   return (
                     <div key={ins.title} className={`${panel} space-y-1.5 p-4`}>
-                      <p className="text-[11px] font-mono text-muted-foreground">{humanize(ins.category)}</p>
+                      <p className="text-xs font-mono text-muted-foreground">{humanize(ins.category)}</p>
                       <h3 className="font-display text-sm font-semibold">{ins.title}</h3>
                       <p className="text-xs leading-relaxed text-muted-foreground">{ins.detail}</p>
                       {next && (
@@ -430,10 +430,10 @@ export default function AnalyticsPage() {
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={data.platformBreakdown.map((row) => ({ ...row, platform: humanize(row.platform) }))} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
-                      <XAxis dataKey="platform" tick={{ ...CHART_AXIS_TICK, fontSize: 10 }} tickLine={false} axisLine={{ stroke: CHART_GRID }} />
+                      <XAxis dataKey="platform" tick={{ ...CHART_AXIS_TICK, fontSize: 11 }} tickLine={false} axisLine={{ stroke: CHART_GRID }} />
                       <YAxis tick={CHART_AXIS_TICK} tickLine={false} axisLine={false} width={44} tickFormatter={compactNumber} allowDecimals={false} />
                       <Tooltip {...CHART_TOOLTIP} cursor={CHART_BAR_CURSOR} />
-                      <Legend wrapperStyle={{ fontSize: '11px' }} />
+                      <Legend wrapperStyle={{ fontSize: '12px' }} />
                       <Bar dataKey="views" name="Views" fill={VIEWS_COLOR} radius={[4, 4, 0, 0]} />
                       <Bar dataKey="likes" name="Likes" fill={LIKES_COLOR} radius={[4, 4, 0, 0]} />
                     </BarChart>
@@ -490,8 +490,8 @@ export default function AnalyticsPage() {
                           <td className="p-3.5 font-mono">{show(p.comments)}</td>
                           <td className="p-3.5 font-mono">{show(p.shares)}</td>
                           <td className="p-3.5">
-                            <Badge variant="outline" className="text-[11px]" title={p.metricsError ?? undefined}>{SOURCE_LABEL[p.source]}</Badge>
-                            {p.metricsError && <span className="mt-1 block text-[11px] text-muted-foreground">{p.metricsError}</span>}
+                            <Badge variant="outline" className="text-xs" title={p.metricsError ?? undefined}>{SOURCE_LABEL[p.source]}</Badge>
+                            {p.metricsError && <span className="mt-1 block text-xs text-muted-foreground">{p.metricsError}</span>}
                           </td>
                         </tr>
                       ))}

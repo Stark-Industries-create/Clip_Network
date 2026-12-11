@@ -55,7 +55,7 @@ export function TopClipCard() {
   return (
     <section aria-labelledby="top-clip-title" className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-card/60 px-5 py-4">
       <div className="min-w-0 space-y-1.5">
-        <h3 id="top-clip-title" className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
+        <h3 id="top-clip-title" className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
           <Trophy className="h-3.5 w-3.5" aria-hidden="true" /> Your top clip
         </h3>
         <Link href={`/clips/${clip.id}`} className="block truncate font-display text-base font-semibold hover:underline">{clip.title}</Link>

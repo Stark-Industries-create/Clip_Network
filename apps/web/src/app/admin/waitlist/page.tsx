@@ -162,7 +162,7 @@ export default function AdminWaitlistPage() {
         ) : (
           <Frame className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-xs">
-              <thead className="border-b border-border text-[11px] text-muted-foreground">
+              <thead className="border-b border-border text-xs text-muted-foreground">
                 <tr>
                   <th className="w-10 px-3 py-2.5">
                     <input
@@ -192,9 +192,9 @@ export default function AdminWaitlistPage() {
                     <td className="max-w-[240px] truncate px-3 py-2.5 font-medium">{e.email}</td>
                     <td className="px-3 py-2.5 text-muted-foreground">{e.name ?? '—'}</td>
                     <td className="px-3 py-2.5 text-muted-foreground">{e.role ? ROLE_LABELS[e.role] ?? e.role : '—'}</td>
-                    <td className="max-w-[180px] truncate px-3 py-2.5 font-mono text-[11px] text-muted-foreground" title={e.source ?? undefined}>{e.source ?? '—'}</td>
-                    <td className="px-3 py-2.5 font-mono text-[11px] text-muted-foreground">{e.country ?? '—'}</td>
-                    <td className="px-3 py-2.5 text-right font-mono text-[11px] tabular-nums text-muted-foreground">{e.referrals || '—'}</td>
+                    <td className="max-w-[180px] truncate px-3 py-2.5 font-mono text-xs text-muted-foreground" title={e.source ?? undefined}>{e.source ?? '—'}</td>
+                    <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground">{e.country ?? '—'}</td>
+                    <td className="px-3 py-2.5 text-right font-mono text-xs tabular-nums text-muted-foreground">{e.referrals || '—'}</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{new Date(e.createdAt).toLocaleDateString()}</td>
                     <td className="px-3 py-2.5">
                       <StatusBadge status={e.status} tone={e.status === 'APPROVED' ? 'success' : 'neutral'} size="sm">
@@ -235,11 +235,11 @@ function Breakdown({ title, rows }: { title: string; rows: { label: string; coun
       <ul className="divide-y divide-border">
         {rows.map((row) => (
           <li key={row.label} className="flex items-center gap-3 px-5 py-2 text-sm">
-            <span className="min-w-0 flex-1 truncate font-mono text-[11px]" title={row.label}>{row.label}</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-xs" title={row.label}>{row.label}</span>
             <span aria-hidden className="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-muted">
               <span className="block h-full bg-foreground/60" style={{ width: `${(row.count / max) * 100}%` }} />
             </span>
-            <span className="w-8 shrink-0 text-right font-mono text-[11px] tabular-nums">{row.count}</span>
+            <span className="w-8 shrink-0 text-right font-mono text-xs tabular-nums">{row.count}</span>
           </li>
         ))}
       </ul>

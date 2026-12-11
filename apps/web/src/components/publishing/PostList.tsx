@@ -120,7 +120,7 @@ export function PostList() {
             const active = filter === f.key;
             return (
               <Button key={f.key} size="sm" variant={active ? 'default' : 'outline'} aria-pressed={active}
-                onClick={() => setFilter(f.key)} className="h-8 gap-1.5 text-[11px]">
+                onClick={() => setFilter(f.key)} className="h-8 gap-1.5 text-xs">
                 {f.label}
                 <span className={`tabular-nums ${active ? 'opacity-80' : 'text-muted-foreground'}`}>
                   {posts.filter((p) => matchesFilter(p, f.key)).length}
@@ -167,12 +167,12 @@ export function PostList() {
                   <td className="p-3.5">
                     <div className="font-medium">{p.clipJob?.title ?? 'Clip'}</div>
                     {p.errorMessage && (
-                      <div className="text-[11px] text-destructive mt-0.5">{friendlyError(p.errorMessage, 'This post did not go out. Try again in a minute, or reconnect the account on Social accounts.')}</div>
+                      <div className="text-xs text-destructive mt-0.5">{friendlyError(p.errorMessage, 'This post did not go out. Try again in a minute, or reconnect the account on Social accounts.')}</div>
                     )}
                   </td>
                   <td className="p-3.5">
                     <div>{p.socialAccount?.accountHandle}</div>
-                    <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <div className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
                       <PlatformIcon platform={p.platform} /> {humanize(p.platform)}{p.executionMode !== 'LIVE_OAUTH' && ' · test account'}
                     </div>
                   </td>
@@ -189,9 +189,9 @@ export function PostList() {
                       {p.status === 'AWAITING_APPROVAL' && p.clipJob?.executionStatus && p.clipJob.executionStatus !== 'COMPLETED'
                         ? 'Making clip' : humanize(p.status)}
                     </Badge>
-                    {nextStep(p) && <div className="mt-1 max-w-[16rem] text-[11px] text-muted-foreground">{nextStep(p)}</div>}
+                    {nextStep(p) && <div className="mt-1 max-w-[16rem] text-xs text-muted-foreground">{nextStep(p)}</div>}
                   </td>
-                  <td className="p-3.5 text-[11px] text-muted-foreground">
+                  <td className="p-3.5 text-xs text-muted-foreground">
                     {postUrl(p) ? (
                       <a href={postUrl(p)!} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
                         View post <ExternalLink className="h-3 w-3" aria-hidden="true" />

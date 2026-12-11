@@ -272,18 +272,18 @@ export default function DashboardPage() {
                   if (!rows.length) return null;
                   return (
                   <div key={group.key} role="group" aria-label={group.label} className="divide-y divide-border">
-                    <h3 className="flex items-baseline gap-2 bg-muted/30 px-5 py-1.5 text-xs font-medium text-muted-foreground">{group.label}<span className="font-mono text-[11px] tabular-nums">{rows.length}</span></h3>
+                    <h3 className="flex items-baseline gap-2 bg-muted/30 px-5 py-1.5 text-xs font-medium text-muted-foreground">{group.label}<span className="font-mono text-xs tabular-nums">{rows.length}</span></h3>
                 {rows.map((v) => {
                   const note = recordingNote(v);
                   return (
                   <div key={v.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-xs">
                     <div className="min-w-0 flex-1 basis-64">
                       <div className="font-medium truncate">{v.title}</div>
-                      <div className="text-[11px] text-muted-foreground">
+                      <div className="text-xs text-muted-foreground">
                         {v.creator?.displayName} · {humanize(v.creator?.platform)} · found {new Date(v.detectedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                       </div>
                       {note && (
-                        <p role="status" className={cn('mt-1 text-[11px]', note.tone === 'error' ? 'text-destructive' : note.tone === 'warning' ? 'text-warning' : 'text-muted-foreground')}>
+                        <p role="status" className={cn('mt-1 text-xs', note.tone === 'error' ? 'text-destructive' : note.tone === 'warning' ? 'text-warning' : 'text-muted-foreground')}>
                           {note.text}
                         </p>
                       )}

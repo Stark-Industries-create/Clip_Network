@@ -247,7 +247,7 @@ export default function EditingStylesPage() {
             {inStudio && <Badge variant="outline">In the studio</Badge>}
           </div>
           {style.description && <p className="text-xs text-muted-foreground">{style.description}</p>}
-          <p className="text-[11px] text-muted-foreground">{summarizeStyle(style.spec)}.</p>
+          <p className="text-xs text-muted-foreground">{summarizeStyle(style.spec)}.</p>
           <div className="mt-auto flex flex-wrap gap-1 pt-2">
             {canEdit && !isDefault && <Button size="sm" variant="outline" disabled={busy} onClick={() => void makeDefault(style.id)}>Use for new clips</Button>}
             {!inStudio && (

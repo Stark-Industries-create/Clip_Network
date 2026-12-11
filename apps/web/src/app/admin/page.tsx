@@ -212,7 +212,7 @@ export default function AdminOverviewPage() {
               <Section
                 title="Activity"
                 description="Day by day in this period, and where people are right now."
-                action={<Link href="/admin/analytics" className="font-mono text-[11px] text-muted-foreground hover:text-foreground">More analytics</Link>}
+                action={<Link href="/admin/analytics" className="font-mono text-xs text-muted-foreground hover:text-foreground">More analytics</Link>}
               >
                 <div className={ACTIVITY_GRID}>
                   <div className="min-w-0 space-y-6">
@@ -278,7 +278,7 @@ export default function AdminOverviewPage() {
                     as="h3"
                     title="Live map"
                     meta="last 24 h"
-                    actions={<Link href="/admin/live" className="font-mono text-[11px] text-muted-foreground hover:text-foreground">Open</Link>}
+                    actions={<Link href="/admin/live" className="font-mono text-xs text-muted-foreground hover:text-foreground">Open</Link>}
                     bodyClassName="space-y-3"
                   >
                     <DataBoundary state={globe} loading={<LoadingPanel rows={6} className="border-0" />}>

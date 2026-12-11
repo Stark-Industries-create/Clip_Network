@@ -301,7 +301,7 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
             </Select>
           </div>
         ) : (
-          <p className="self-end text-[11px] text-muted-foreground">
+          <p className="self-end text-xs text-muted-foreground">
             {styles.find((style) => style.id === styleId) ? `${summarizeStyle(styles.find((style) => style.id === styleId)!.spec)}.` : 'The style this clip was made with.'}
           </p>
         )}

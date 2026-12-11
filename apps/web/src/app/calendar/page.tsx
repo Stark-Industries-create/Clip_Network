@@ -265,7 +265,7 @@ function PublishingCalendar() {
               {state === 'loading' && <p role="status" className="sr-only">Loading posts…</p>}
               <div className="grid min-w-[44rem] grid-cols-7 overflow-hidden rounded-lg border border-border">
                 {WEEKDAYS.map((d) => (
-                  <div key={d} className="border-b border-border bg-muted/40 px-2 py-1.5 text-[11px] font-medium text-muted-foreground">{d}</div>
+                  <div key={d} className="border-b border-border bg-muted/40 px-2 py-1.5 text-xs font-medium text-muted-foreground">{d}</div>
                 ))}
                 {days.map((day) => {
                   const key = `${day.getFullYear()}-${day.getMonth()}-${day.getDate()}`;
@@ -282,7 +282,7 @@ function PublishingCalendar() {
                         setDragId(null);
                         if (item) void moveTo(item, day);
                       }}>
-                      <div className={`mb-1 text-[11px] ${sameDay(day, today) ? 'font-semibold text-primary' : outside ? 'text-muted-foreground/60' : 'text-muted-foreground'}`}>
+                      <div className={`mb-1 text-xs ${sameDay(day, today) ? 'font-semibold text-primary' : outside ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
                         {day.getDate()}
                       </div>
                       {state === 'loading' ? (
@@ -300,7 +300,7 @@ function PublishingCalendar() {
                                 onClick={() => setSelectedId(item.id)}
                                 aria-pressed={selectedId === item.id}
                                 title={draggable ? `${postLabel(item)}. Drag to another day to move it.` : postLabel(item)}
-                                className={`w-full rounded border px-1.5 py-1 text-left text-[11px] leading-tight transition-colors hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${TONE_CLASSES[tone].badge} ${selectedId === item.id ? 'ring-2 ring-ring' : ''} ${draggable ? 'cursor-grab' : ''}`}>
+                                className={`w-full rounded border px-1.5 py-1 text-left text-xs leading-tight transition-colors hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${TONE_CLASSES[tone].badge} ${selectedId === item.id ? 'ring-2 ring-ring' : ''} ${draggable ? 'cursor-grab' : ''}`}>
                                 <span className="flex items-center gap-1">
                                   <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE_CLASSES[tone].dot}`} />
                                   <span className="font-mono">{new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
@@ -319,7 +319,7 @@ function PublishingCalendar() {
                 })}
               </div>
               {/* Legend and how-to sit under the grid so the calendar starts near the top. */}
-              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
                 <ul aria-label="What the colours mean" className="flex flex-wrap gap-x-4 gap-y-1.5">
                   {LEGEND.map((entry) => (
                     <li key={entry.label} className="flex items-center gap-1.5">

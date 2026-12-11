@@ -126,7 +126,7 @@ export function NotificationBell() {
         className="relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-background text-muted-foreground hover:text-foreground">
         <Bell className="h-4 w-4" aria-hidden="true" />
         {unread > 0 && (
-          <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-semibold leading-4 text-primary-foreground">
+          <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-center text-[11px] font-semibold leading-4 text-primary-foreground">
             {unread > 99 ? '99+' : unread}
           </span>
         )}
@@ -176,8 +176,8 @@ export function NotificationBell() {
                             <span className={cn('text-xs', item.readAt ? 'text-muted-foreground' : 'font-medium text-foreground')}>{item.title}</span>
                             {!item.readAt && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-label="Unread" />}
                           </span>
-                          <span className="mt-0.5 line-clamp-2 block text-[11px] text-muted-foreground">{item.body}</span>
-                          <span className="mt-1 block text-[11px] text-muted-foreground">{ago(item.createdAt)}</span>
+                          <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{item.body}</span>
+                          <span className="mt-1 block text-xs text-muted-foreground">{ago(item.createdAt)}</span>
                         </span>
                       </button>
                     </li>
@@ -187,7 +187,7 @@ export function NotificationBell() {
             )}
             {latest.length > 0 && (
               <section aria-labelledby="whats-new-heading" className="border-t border-border">
-                <h3 id="whats-new-heading" className="px-4 pb-1 pt-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">What&apos;s new</h3>
+                <h3 id="whats-new-heading" className="px-4 pb-1 pt-3 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">What&apos;s new</h3>
                 <ul className="divide-y divide-border">
                   {latest.map((entry) => {
                     const fresh = newSince === null || entry.date > newSince;
@@ -195,10 +195,10 @@ export function NotificationBell() {
                       <>
                         <span className="flex items-center gap-2">
                           <span className="text-xs font-medium text-foreground">{entry.title}</span>
-                          {fresh && <span className="font-mono text-[10px] uppercase text-primary">New</span>}
-                          <time dateTime={entry.date} className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground">{shortDate(entry.date)}</time>
+                          {fresh && <span className="font-mono text-[11px] uppercase text-primary">New</span>}
+                          <time dateTime={entry.date} className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">{shortDate(entry.date)}</time>
                         </span>
-                        <span className="mt-0.5 block text-[11px] text-muted-foreground">{entry.body}</span>
+                        <span className="mt-0.5 block text-xs text-muted-foreground">{entry.body}</span>
                       </>
                     );
                     return (

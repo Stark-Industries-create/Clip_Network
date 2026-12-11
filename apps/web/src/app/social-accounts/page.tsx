@@ -225,7 +225,7 @@ export default function SocialAccountsPage() {
                   <ProfilePhoto src={choice.avatarUrl} name={choice.name} size={32} />
                   <span className="min-w-0 text-left">
                     <span className="block truncate">{choice.name}</span>
-                    <span className="block truncate text-[11px] text-muted-foreground">{choice.handle}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{choice.handle}</span>
                   </span>
                 </Button>
               ))}
@@ -288,7 +288,7 @@ export default function SocialAccountsPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex min-w-0 items-center gap-2">
                           <span className="truncate text-sm font-medium">{a.accountName}</span>
-                          {a.isDefault && <Badge variant="outline" className="shrink-0 text-[11px]">Default</Badge>}
+                          {a.isDefault && <Badge variant="outline" className="shrink-0 text-xs">Default</Badge>}
                         </div>
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
                           <span className="truncate">{provider?.label ?? humanize(a.platform)} · {a.accountHandle}</span>
@@ -399,9 +399,9 @@ export default function SocialAccountsPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 text-sm font-medium">
                       <span className="truncate">{label}</span>
-                      {linked > 0 && <span className="shrink-0 text-[11px] font-normal text-muted-foreground">· {linked} connected</span>}
+                      {linked > 0 && <span className="shrink-0 text-xs font-normal text-muted-foreground">· {linked} connected</span>}
                     </div>
-                    <p className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">{note}</p>
+                    <p className="line-clamp-2 text-xs leading-snug text-muted-foreground">{note}</p>
                   </div>
                   {available === false ? (
                     isPlatformAdmin ? (
@@ -409,7 +409,7 @@ export default function SocialAccountsPage() {
                         <Link href="/admin/integrations" aria-label={`Set up ${label} in Integrations`}>Set up</Link>
                       </Button>
                     ) : (
-                      <span className="shrink-0 text-[11px] text-muted-foreground" title={`Contact support if you need ${label} now.`}>Coming soon</span>
+                      <span className="shrink-0 text-xs text-muted-foreground" title={`Contact support if you need ${label} now.`}>Coming soon</span>
                     )
                   ) : (
                     <Button size="sm" variant={linked ? 'outline' : 'default'} className="shrink-0" disabled={directBusy || available === null}
@@ -422,7 +422,7 @@ export default function SocialAccountsPage() {
               );
             })}
           </ul>
-          <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <ExternalLink className="h-3 w-3" aria-hidden="true" /> You can revoke access at any time, here or in the platform&apos;s own security settings.
           </p>
         </Section>

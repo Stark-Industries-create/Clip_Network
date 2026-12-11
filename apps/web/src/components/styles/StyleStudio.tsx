@@ -70,7 +70,7 @@ function Toggle({ label, help, checked, onChange, disabled }: { label: string; h
     <div className="flex items-center justify-between gap-3">
       <div className="min-w-0">
         <p className="text-sm">{label}</p>
-        {help && <p className="text-[11px] text-muted-foreground">{help}</p>}
+        {help && <p className="text-xs text-muted-foreground">{help}</p>}
       </div>
       <Switch aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </div>
@@ -83,7 +83,7 @@ function ColorField({ id, label, value, onChange }: { id: string; label: string;
       <div className="flex h-9 items-center gap-2 rounded-lg border border-input bg-background px-1.5">
         <input id={id} type="color" value={value} onChange={(e) => onChange(e.target.value.toUpperCase())}
           className="h-6 w-7 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0" />
-        <span className="truncate font-mono text-[11px] text-muted-foreground">{value}</span>
+        <span className="truncate font-mono text-xs text-muted-foreground">{value}</span>
       </div>
     </Field>
   );
@@ -119,7 +119,7 @@ function StudioRow({ icon: Icon, title, summary, open, onToggle, on, onSwitch, s
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium">{title}</span>
-            <span className="block truncate text-[11px] text-muted-foreground">{summary}</span>
+            <span className="block truncate text-xs text-muted-foreground">{summary}</span>
           </span>
           {children && (
             <ChevronDown aria-hidden className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
@@ -141,7 +141,7 @@ function StudioRow({ icon: Icon, title, summary, open, onToggle, on, onSwitch, s
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section aria-label={title}>
-      <h3 className="bg-muted/50 px-3 pb-1.5 pt-3 font-display text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{title}</h3>
+      <h3 className="bg-muted/50 px-3 pb-1.5 pt-3 font-display text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{title}</h3>
       {children}
     </section>
   );
@@ -237,7 +237,7 @@ export function StyleStudio({
         )}
         {error && <p role="alert" className="w-full text-sm text-destructive">{error}</p>}
         {!draft.id && canEdit && (
-          <p className="w-full text-[11px] text-muted-foreground">Presets can&apos;t be changed, so saving makes a new style of your own.</p>
+          <p className="w-full text-xs text-muted-foreground">Presets can&apos;t be changed, so saving makes a new style of your own.</p>
         )}
       </div>
 
@@ -254,9 +254,9 @@ export function StyleStudio({
                 <Wand2 className="h-4 w-4" />
               </Button>
             </div>
-            {planned && planned.length > 0 && <p role="status" className="text-[11px] text-muted-foreground">Changed: {planned.join(', ')}.</p>}
+            {planned && planned.length > 0 && <p role="status" className="text-xs text-muted-foreground">Changed: {planned.join(', ')}.</p>}
             {planned && planned.length === 0 && (
-              <p role="status" className="text-[11px] text-warning">Nothing changed. Try words like &ldquo;bigger captions&rdquo; or &ldquo;black and white&rdquo;.</p>
+              <p role="status" className="text-xs text-warning">Nothing changed. Try words like &ldquo;bigger captions&rdquo; or &ldquo;black and white&rdquo;.</p>
             )}
           </div>
 
@@ -378,7 +378,7 @@ export function StyleStudio({
                 </Select>
               </Field>
               {music.length === 0 && (
-                <p className="text-[11px] text-muted-foreground">Upload music you have the rights to in <Link className="underline" href="/settings/media">Media library</Link>.</p>
+                <p className="text-xs text-muted-foreground">Upload music you have the rights to in <Link className="underline" href="/settings/media">Media library</Link>.</p>
               )}
               <Field label={`Level (${spec.audio.musicVolumeDb ?? -18} dB)`} htmlFor="music-volume">
                 <Slider id="music-volume" min={-30} max={-6} value={spec.audio.musicVolumeDb ?? -18} disabled={!spec.audio.musicTrackId}
@@ -393,7 +393,7 @@ export function StyleStudio({
             <StudioRow icon={Scissors} title="Remove pauses" open={open === 'pauses'} onToggle={toggle('pauses')}
               summary={spec.motion.removePauses ? `Silences cut, ${TRANSITION_LABELS[spec.motion.transition ?? 'CUT'].toLowerCase()}` : 'Off'}
               on={spec.motion.removePauses ?? false} onSwitch={(v) => setSpec('motion', { removePauses: v })}>
-              <p className="text-[11px] text-muted-foreground">Cuts out silences longer than about half a second.</p>
+              <p className="text-xs text-muted-foreground">Cuts out silences longer than about half a second.</p>
               <Field label="Between cuts" htmlFor="transition">
                 <Select id="transition" size="sm" value={spec.motion.transition ?? 'CUT'} disabled={!spec.motion.removePauses}
                   onChange={(e) => setSpec('motion', { transition: e.target.value as Transition })}>
@@ -411,7 +411,7 @@ export function StyleStudio({
               open={false} onToggle={() => undefined} on={c.emoji} onSwitch={(v) => setCaptions({ emoji: v })} />
             <StudioRow icon={ZoomIn} title="Auto zoom" open={open === 'zoom'} onToggle={toggle('zoom')} summary={zoomSummary}
               on={spec.motion.punchIns > 0} onSwitch={(v) => setSpec('motion', { punchIns: v ? 2 : 0 })}>
-              <p className="text-[11px] text-muted-foreground">A quick zoom on emphatic sentences, at least four seconds apart.</p>
+              <p className="text-xs text-muted-foreground">A quick zoom on emphatic sentences, at least four seconds apart.</p>
               <div className="grid grid-cols-2 gap-3">
                 <Field label={`At most (${spec.motion.punchIns})`} htmlFor="zoom-count">
                   <Slider id="zoom-count" min={0} max={4} value={spec.motion.punchIns} onChange={(e) => setSpec('motion', { punchIns: Number(e.target.value) })} />
@@ -431,7 +431,7 @@ export function StyleStudio({
                   <option value="PUNCHY">Punchy</option>
                 </Select>
               </Field>
-              <p className="text-[11px] text-muted-foreground">Speech always stays louder. Effects uploaded to the media library replace the built-in ones.</p>
+              <p className="text-xs text-muted-foreground">Speech always stays louder. Effects uploaded to the media library replace the built-in ones.</p>
             </StudioRow>
             <StudioRow icon={Film} title="Cutaway shots" open={open === 'broll'} onToggle={toggle('broll')}
               summary={spec.motion.broll ? `Up to ${spec.motion.broll} per clip` : 'Off'} on={(spec.motion.broll ?? 0) > 0}
@@ -439,7 +439,7 @@ export function StyleStudio({
               <Field label={`At most per clip (${spec.motion.broll ?? 0})`} htmlFor="broll">
                 <Slider id="broll" min={0} max={3} value={spec.motion.broll ?? 0} onChange={(e) => setSpec('motion', { broll: Number(e.target.value) })} />
               </Field>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Up to 3 seconds of footage over the speaker. Your media library comes first; {stockFootage ? 'otherwise free stock footage from Pexels.' : 'free stock footage is not available yet.'}
               </p>
             </StudioRow>
@@ -450,7 +450,7 @@ export function StyleStudio({
               <Toggle label="Even out loud and quiet speech" checked={spec.audio.compress} onChange={(v) => setSpec('audio', { compress: v })} />
             </StudioRow>
           </Group>
-          <p className="border-t border-border px-3 py-3 text-[11px] text-muted-foreground">
+          <p className="border-t border-border px-3 py-3 text-xs text-muted-foreground">
             Clip layout and shape are chosen per clip in the editor.
           </p>
         </fieldset>

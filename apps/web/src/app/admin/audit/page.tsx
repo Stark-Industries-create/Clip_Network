@@ -62,7 +62,7 @@ function detailText(value: unknown): React.ReactNode {
   if (typeof value === 'number') return <span className="font-mono text-[13px]">{formatNumber(value)}</span>;
   if (typeof value === 'string') return value;
   try {
-    return <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-5">{JSON.stringify(value, null, 2)}</pre>;
+    return <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-5">{JSON.stringify(value, null, 2)}</pre>;
   } catch {
     return String(value);
   }
@@ -73,7 +73,7 @@ function Who({ actor }: { actor: AuditItem['actor'] }) {
   return (
     <div className="min-w-0">
       <div className="truncate">{actor.name}</div>
-      {actor.email && <div className="truncate font-mono text-[11px] text-muted-foreground">{actor.email}</div>}
+      {actor.email && <div className="truncate font-mono text-xs text-muted-foreground">{actor.email}</div>}
     </div>
   );
 }
@@ -192,7 +192,7 @@ export default function AdminAuditPage() {
                 <tbody className="divide-y divide-border">
                   {rows.map((row) => (
                     <tr key={row.id} onClick={() => setSelected(row)} className="cursor-pointer hover:bg-secondary/40">
-                      <Td className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">
+                      <Td className="whitespace-nowrap font-mono text-xs text-muted-foreground">
                         <span title={timeAgo(row.createdAt)}>{formatDateTime(row.createdAt)}</span>
                       </Td>
                       <Td>
@@ -208,7 +208,7 @@ export default function AdminAuditPage() {
                       <Td className="text-muted-foreground">{row.workspace?.name ?? 'Whole platform'}</Td>
                       <Td className="whitespace-nowrap text-muted-foreground">
                         {plain(row.entityType)}{' '}
-                        <span className="font-mono text-[11px]" title={`Reference ID: ${row.entityId}`}>· {shortRef(row.entityId)}</span>
+                        <span className="font-mono text-xs" title={`Reference ID: ${row.entityId}`}>· {shortRef(row.entityId)}</span>
                       </Td>
                     </tr>
                   ))}

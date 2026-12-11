@@ -50,7 +50,7 @@ export function StatusBadge({ status, tone, dot = false, size = 'md', className,
     <span
       className={cn(
         'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-semibold',
-        size === 'sm' ? 'px-2 py-0 text-[11px]' : 'px-2.5 py-0.5 text-xs',
+        size === 'sm' ? 'px-2 py-0 text-xs' : 'px-2.5 py-0.5 text-xs',
         TONE_CLASSES[t].badge,
         className,
       )}

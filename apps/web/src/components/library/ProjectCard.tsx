@@ -48,7 +48,7 @@ function Cover({ src: original, title }: { src?: string | null; title: string })
       <div className="absolute inset-0 bg-[linear-gradient(hsl(var(--primary)/0.08)_1px,transparent_1px),linear-gradient(90deg,hsl(var(--primary)/0.08)_1px,transparent_1px)] bg-[size:24px_24px]" />
       <div className="relative flex flex-col items-center gap-1.5 text-muted-foreground">
         <Clapperboard className="h-7 w-7 text-primary/70" />
-        <span className="max-w-[12rem] truncate px-2 font-display text-[11px] font-mono">{title.slice(0, 24)}</span>
+        <span className="max-w-[12rem] truncate px-2 font-display text-xs font-mono">{title.slice(0, 24)}</span>
       </div>
     </div>
   );
@@ -69,7 +69,7 @@ export function ProjectCard({ recording }: { recording: LibraryRecording }) {
         <div className="relative aspect-video w-full overflow-hidden bg-muted">
           <Cover src={recording.thumbnailUrl} title={recording.title} />
           {duration && (
-            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-background/85 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-foreground backdrop-blur-sm">
+            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-background/85 px-1.5 py-0.5 text-xs font-medium tabular-nums text-foreground backdrop-blur-sm">
               <Clock className="h-3 w-3" aria-hidden />
               <span className="sr-only">Length </span>{duration}
             </span>

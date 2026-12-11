@@ -187,7 +187,7 @@ export function StudioStage({ spec, aspect, onAspect, onPosition, editable }: {
             style={{ top: `${at * 100}%` }}
           >
             {editable && (
-              <span aria-hidden className={`absolute -top-5 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-medium text-white transition-opacity duration-150 ease-out ${
+              <span aria-hidden className={`absolute -top-5 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-medium text-white transition-opacity duration-150 ease-out ${
                 dragAt !== null ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'}`}>
                 <GripHorizontal className="h-3 w-3" /> {CAPTION_POSITION_LABELS[dragAt !== null ? nearest(dragAt) : c.position]}
               </span>
@@ -202,7 +202,7 @@ export function StudioStage({ spec, aspect, onAspect, onPosition, editable }: {
             style={{ top: `${POSITION_AT[position] * 100}%` }} />
         ))}
       </div>
-      <p className="max-w-sm text-center text-[11px] text-muted-foreground">
+      <p className="max-w-sm text-center text-xs text-muted-foreground">
         {editable && c.enabled ? 'Drag the captions, or focus them and use the arrow keys, to move them. ' : ''}
         A close preview of the look. New clips are made in the shape chosen above; one clip can still be changed in the editor.
       </p>

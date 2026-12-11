@@ -80,7 +80,7 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
               <span className={cn('text-4xl font-bold tabular-nums tracking-tight', score === null ? 'text-muted-foreground' : scoreTone(score))}>{score ?? '–'}</span>
               {score !== null && <span className="text-sm font-medium text-muted-foreground">/100</span>}
             </p>
-            <p className="mt-1.5 text-[11px] text-muted-foreground">{score === null ? 'Made by hand' : `${humanize(clip.highlight!.category)} moment`}</p>
+            <p className="mt-1.5 text-xs text-muted-foreground">{score === null ? 'Made by hand' : `${humanize(clip.highlight!.category)} moment`}</p>
           </div>
           {grades.length > 0 && (
             <ul className="space-y-0.5" aria-label="Grades">
@@ -110,7 +110,7 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
         <div className="min-w-0 space-y-2">
           <ClipMedia clip={clip} actions={actions} showPlay showDuration={false} className="w-full" />
           <p className="flex justify-center">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-secondary-foreground">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-2.5 py-0.5 font-mono text-xs tabular-nums text-secondary-foreground">
               <Timer className="h-3 w-3" aria-hidden="true" />
               <span className="sr-only">Shape and length: </span>{ratioLabel(clip.outputFormat)} · {stamp(clip.durationSec)}
             </span>
@@ -133,7 +133,7 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
             {hasRange && (
-              <span className="inline-flex items-center rounded-md border border-border px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-foreground"
+              <span className="inline-flex items-center rounded-md border border-border px-1.5 py-0.5 font-mono text-xs tabular-nums text-foreground"
                 aria-label={`From ${stamp(clip.startSec!)} to ${stamp(clip.endSec!)} in the recording`}>
                 {stamp(clip.startSec!)} – {stamp(clip.endSec!)}
               </span>

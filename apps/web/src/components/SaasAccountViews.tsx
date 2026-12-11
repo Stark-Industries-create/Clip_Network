@@ -300,7 +300,7 @@ export function BillingView({
           ) : (
             <TriangleAlert className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           )}
-          <span className="font-mono text-[11px] text-muted-foreground">
+          <span className="font-mono text-xs text-muted-foreground">
             {confirmed ? 'Payment confirmed' : returned === 'declined' ? 'Not paid' : 'Payment received'}
           </span>
           <span className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1">
@@ -399,13 +399,13 @@ export function BillingView({
                     <>
                       <span className="font-display text-2xl font-bold tabular-nums">${formatCount(yearlyPriceUsd(p))}</span>
                       <span className="text-xs text-muted-foreground">/yr</span>
-                      <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">2 months free</p>
+                      <p className="mt-0.5 font-mono text-xs text-muted-foreground">2 months free</p>
                     </>
                   ) : (
                     <>
                       <span className="font-display text-2xl font-bold tabular-nums">${p.priceMonthlyUsd}</span>
                       <span className="text-xs text-muted-foreground">/mo</span>
-                      {yearlyOnly && <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">Monthly only</p>}
+                      {yearlyOnly && <p className="mt-0.5 font-mono text-xs text-muted-foreground">Monthly only</p>}
                     </>
                   )}
                 </div>
@@ -500,7 +500,7 @@ export function BillingView({
           <div className="space-y-1">
             <Label htmlFor="cancel-note">Anything we should know? <span className="font-normal text-muted-foreground">(optional)</span></Label>
             <Textarea id="cancel-note" rows={3} maxLength={500} value={cancelNote} onChange={(e) => setCancelNote(e.target.value)} />
-            <p className="text-right font-mono text-[11px] text-muted-foreground tabular-nums">{cancelNote.length}/500</p>
+            <p className="text-right font-mono text-xs text-muted-foreground tabular-nums">{cancelNote.length}/500</p>
           </div>
           {offerStarter && (
             <p className="text-xs text-muted-foreground">

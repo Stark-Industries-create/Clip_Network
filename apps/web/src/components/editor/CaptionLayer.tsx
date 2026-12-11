@@ -168,7 +168,7 @@ export function CaptionLayer({ ass, overlayAss = null, exact, time, cueTime = ti
             transform: `translateX(${(Math.min(1, time / Math.max(0.1, progressBar.durationSec)) - 1) * 100}%)`,
           }} />
       )}
-      {label && <span className="absolute left-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{label}</span>}
+      {label && <span className="absolute left-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white">{label}</span>}
     </div>
   );
 }

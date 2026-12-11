@@ -43,7 +43,7 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-xs">
-      <div className="grid grid-cols-3 border-b border-border text-[11px] font-semibold" role="tablist">
+      <div className="grid grid-cols-3 border-b border-border text-xs font-semibold" role="tablist">
         {TABS.map((name) => (
           <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}
             className={`px-1 py-2 capitalize ${tab === name ? 'border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}>{name}</button>
@@ -188,7 +188,7 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="space-y-2"><h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>{children}</section>;
+  return <section className="space-y-2"><h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>{children}</section>;
 }
 
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {

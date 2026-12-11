@@ -116,7 +116,7 @@ function toStat(m: { label: string; href: string; used: number; limit: number })
     value: (
       <>
         {m.used}
-        <span className="font-mono text-[11px] font-normal text-muted-foreground"> / {m.limit.toLocaleString()} ({pct}%)</span>
+        <span className="font-mono text-xs font-normal text-muted-foreground"> / {m.limit.toLocaleString()} ({pct}%)</span>
       </>
     ),
     sub: (

@@ -154,7 +154,7 @@ function BarList({ rows, label }: { rows: Array<{ key: string; label: string; va
           <span aria-hidden className="h-1.5 overflow-hidden rounded-full bg-secondary">
             <span className="block h-full rounded-full" style={{ width: `${Math.max(2, (row.value / max) * 100)}%`, background: CHART.soft }} />
           </span>
-          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">{row.display ?? formatNumber(row.value)}</span>
+          <span className="font-mono text-xs tabular-nums text-muted-foreground">{row.display ?? formatNumber(row.value)}</span>
         </li>
       ))}
     </ul>
@@ -162,7 +162,7 @@ function BarList({ rows, label }: { rows: Array<{ key: string; label: string; va
 }
 
 function UsageBar({ used, limit, pct }: { used: number; limit: number; pct: number }) {
-  if (limit <= 0) return <span className="font-mono text-[11px] text-muted-foreground">No limit set</span>;
+  if (limit <= 0) return <span className="font-mono text-xs text-muted-foreground">No limit set</span>;
   const width = Math.min(100, pct);
   const color = pct >= 90 ? CHART.bad : pct >= 70 ? CHART.warn : CHART.soft;
   return (
@@ -170,7 +170,7 @@ function UsageBar({ used, limit, pct }: { used: number; limit: number; pct: numb
       <span aria-hidden className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary">
         <span className="block h-full rounded-full" style={{ width: `${width}%`, background: color }} />
       </span>
-      <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
+      <span className="whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">
         {formatNumber(used)} of {formatNumber(limit)} · {pct}%
       </span>
     </div>
@@ -700,7 +700,7 @@ function CancelPanel({ reasons, notes, period }: { reasons: AnalyticsData['cance
                 {notes.map((row) => (
                   <li key={`${row.date}-${row.note.slice(0, 24)}`} className="px-4 py-3 text-sm">
                     <p className="whitespace-pre-line break-words">{row.note}</p>
-                    <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+                    <p className="mt-1 font-mono text-xs text-muted-foreground">
                       {formatDate(row.date)} · {row.planTier ? planLabel(row.planTier) : 'Plan not recorded'} · {CANCEL_REASON_LABELS[row.reason] ?? plainEvent(row.reason)}
                     </p>
                   </li>

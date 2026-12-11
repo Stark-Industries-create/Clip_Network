@@ -160,7 +160,7 @@ export function AppShell({
               {workspaces.length > 1 && (
                 <select
                   aria-label="Workspace"
-                  className="hidden h-8 max-w-40 truncate rounded-md border border-input bg-background px-2 text-[11px] md:block"
+                  className="hidden h-8 max-w-40 truncate rounded-md border border-input bg-background px-2 text-xs md:block"
                   value={workspace.id}
                   onChange={(e) => switchWorkspace(e.target.value)}
                 >

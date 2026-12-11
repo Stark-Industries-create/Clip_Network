@@ -21,9 +21,9 @@ function CopyValue({ label, value }: { label: string; value: string }) {
   const { notify } = useAuth();
   return (
     <div className="space-y-1">
-      <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
       <div className="flex items-center gap-2">
-        <code className="min-w-0 flex-1 truncate rounded-md border border-border bg-muted/40 px-2 py-1.5 font-mono text-[11px]">{value}</code>
+        <code className="min-w-0 flex-1 truncate rounded-md border border-border bg-muted/40 px-2 py-1.5 font-mono text-xs">{value}</code>
         <Button type="button" size="icon" variant="outline" className="h-8 w-8 shrink-0" aria-label={`Copy ${label}`}
           onClick={() => void navigator.clipboard.writeText(value).then(() => notify('Copied.', 'success'))}>
           <Copy className="h-3.5 w-3.5" />
@@ -141,7 +141,7 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
               value={values[field.key] ?? ''}
               onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
             />
-            <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
               <span className="truncate">{SOURCE_LABEL[field.source]}{field.preview && field.source !== 'MISSING' ? `: ${field.preview}` : ''}</span>
               {field.source === 'ADMIN' && (
                 <button type="button" className="shrink-0 text-destructive hover:underline" onClick={() => void clear(field)}>Remove</button>
@@ -192,7 +192,7 @@ export default function AdminIntegrationsPage() {
         <Section title="Needs attention">
           <p role="alert" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
             Saved keys are not fully protected yet: the server is missing its own encryption key. Ask engineering to add it before going live.
-            <span className="mt-1 block font-mono text-[11px] text-muted-foreground">Setting name for engineering: ENCRYPTION_MASTER_KEY</span>
+            <span className="mt-1 block font-mono text-xs text-muted-foreground">Setting name for engineering: ENCRYPTION_MASTER_KEY</span>
           </p>
         </Section>
       )}

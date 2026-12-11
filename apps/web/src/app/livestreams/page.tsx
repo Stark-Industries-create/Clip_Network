@@ -135,10 +135,10 @@ export default function LivestreamsPage() {
                 <Thumbnail src={r.thumbnailUrl} className="h-full w-full rounded-none" />
                 <Badge variant={status.tone} className={`absolute left-2 top-2 ${status.tone === 'outline' ? 'border-transparent bg-black/75 text-white' : ''}`}>{status.label}</Badge>
                 {length(r.durationSec) && (
-                  <span className="absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white">{length(r.durationSec)}</span>
+                  <span className="absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[11px] text-white">{length(r.durationSec)}</span>
                 )}
                 {r.clips.length > 0 && (
-                  <span className="absolute bottom-2 left-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] text-white">
+                  <span className="absolute bottom-2 left-2 rounded bg-black/75 px-1.5 py-0.5 text-[11px] text-white">
                     {ready} of {r.clips.length} clips ready
                   </span>
                 )}

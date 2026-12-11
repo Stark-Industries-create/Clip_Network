@@ -50,7 +50,7 @@ export function LocationNote({ data }: { data: GlobeData }) {
   }
   if (coverage.events && coverage.located < coverage.events) {
     return (
-      <p className="font-mono text-[11px] text-muted-foreground">
+      <p className="font-mono text-xs text-muted-foreground">
         {formatNumber(coverage.located)} of {formatNumber(coverage.events)} events have a country. Sign-ins from before locations were recorded have none.
       </p>
     );
@@ -81,7 +81,7 @@ export function EventFeed({ recent, limit }: { recent: GlobeData['recent']; limi
             </span>
             <span className="block truncate text-xs text-muted-foreground">{countryName(event.country)}</span>
           </span>
-          <time dateTime={event.at} className="shrink-0 font-mono text-[11px] text-muted-foreground">{timeAgo(event.at)}</time>
+          <time dateTime={event.at} className="shrink-0 font-mono text-xs text-muted-foreground">{timeAgo(event.at)}</time>
         </li>
       ))}
     </ol>

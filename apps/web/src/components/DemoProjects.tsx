@@ -59,7 +59,7 @@ export function DemoProjects({ id = 'demo-projects', onLoaded }: { id?: string; 
       {/* A quiet label: the cards carry the weight, the heading just names the row. */}
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id={`${id}-title`} className="text-xs font-mono text-muted-foreground">Start from a demo project</h2>
-        <p className="text-xs text-muted-foreground/80">Finished clips to watch, edit and schedule while yours are made.</p>
+        <p className="text-xs text-muted-foreground">Finished clips to watch, edit and schedule while yours are made.</p>
       </div>
 
       {!projects ? (
@@ -86,14 +86,14 @@ export function DemoProjects({ id = 'demo-projects', onLoaded }: { id?: string; 
                     {/* Bottom fade keeps the title, clip count and pill readable on any thumbnail. */}
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-background/95 via-background/50 to-transparent" aria-hidden />
                     {p.durationSec != null && (
-                      <span className="absolute right-2.5 top-2.5 rounded-md bg-background/80 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-foreground backdrop-blur-sm">
+                      <span className="absolute right-2.5 top-2.5 rounded-md bg-background/80 px-1.5 py-0.5 text-xs font-medium tabular-nums text-foreground backdrop-blur-sm">
                         {clock(p.durationSec)}
                       </span>
                     )}
                     <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-3">
                       <div className="min-w-0">
                         <p className="line-clamp-1 text-sm font-semibold text-foreground">{p.title}</p>
-                        <p className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-[11px] text-muted-foreground">
+                        <p className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-xs text-muted-foreground">
                           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/15 px-1.5 py-px font-semibold tabular-nums text-foreground">
                             <Scissors className="h-3 w-3 text-accent" aria-hidden /> {clips}
                           </span>

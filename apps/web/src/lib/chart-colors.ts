@@ -16,7 +16,7 @@ export const seriesColor = (index: number) => CHART_SERIES[index % CHART_SERIES.
 
 /** Grid lines, axis labels and the hover box, shared by every chart. */
 export const CHART_GRID = 'hsl(var(--border))';
-export const CHART_AXIS_TICK = { fontSize: 11, fill: 'hsl(var(--muted-foreground))' };
+export const CHART_AXIS_TICK = { fontSize: 12, fill: 'hsl(var(--muted-foreground))' };
 export const CHART_TOOLTIP = {
   contentStyle: {
     backgroundColor: 'hsl(var(--card))',

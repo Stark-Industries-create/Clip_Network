@@ -195,7 +195,7 @@ export default function TeamSettingsPage() {
                   <div className="flex items-center gap-2">
                     {workspaceRole === 'OWNER' && m.role !== 'OWNER' ? (
                       <Select
-                        className="h-8 rounded border border-input bg-background px-2 text-[11px]"
+                        className="h-8 rounded border border-input bg-background px-2 text-xs"
                         aria-label={`Role for ${m.user.name}`}
                         value={m.role}
                         disabled={memberBusy !== null}
@@ -295,7 +295,7 @@ export default function TeamSettingsPage() {
                   {busy ? 'Sending invite…' : 'Send invitation'}
                 </Button>
                 {lastDevToken && (
-                  <div className="rounded bg-primary/5 p-2.5 text-[11px] font-mono break-all">
+                  <div className="rounded bg-primary/5 p-2.5 text-xs font-mono break-all">
                     Test mode: invite link code: {lastDevToken}
                   </div>
                 )}
@@ -382,7 +382,7 @@ function ClientCampaigns({ name, campaigns, selected, disabled, onSave }: {
   const names = campaigns.filter((c) => selected.includes(c.id)).map((c) => c.name);
   return (
     <details className="w-full rounded-md bg-secondary/40">
-      <summary className="cursor-pointer list-none rounded-md px-3 py-2 text-[11px] text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+      <summary className="cursor-pointer list-none rounded-md px-3 py-2 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
         Sees: {names.length ? names.join(', ') : 'no campaigns yet'}
       </summary>
       <div className="space-y-2 border-t border-border/60 px-3 py-2.5">

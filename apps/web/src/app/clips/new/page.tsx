@@ -86,11 +86,11 @@ export default function IngestCreatorsPage() {
                       <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                         <PlatformIcon platform={c.platform} /> {humanize(c.platform)} · @{c.handle}
                       </div>
-                      <div className="mt-2 flex gap-3 text-[11px] text-muted-foreground">
+                      <div className="mt-2 flex gap-3 text-xs text-muted-foreground">
                         <span><strong className="text-foreground">{c._count?.channelVideos ?? 0}</strong> videos found</span>
                         <span><strong className="text-foreground">{c._count?.clips ?? 0}</strong> clips</span>
                       </div>
-                      {c.sourceAccessError && <div className="mt-1 truncate text-[11px] text-destructive">{c.sourceAccessError}</div>}
+                      {c.sourceAccessError && <div className="mt-1 truncate text-xs text-destructive">{c.sourceAccessError}</div>}
                     </div>
                   </Link>
                 </li>

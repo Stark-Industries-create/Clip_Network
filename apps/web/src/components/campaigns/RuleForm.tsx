@@ -40,10 +40,10 @@ export function RuleForm({ draft, onChange, types, disabled, idPrefix }: {
             onChange={(e) => onChange(emptyRuleDraft(e.target.value as CampaignRuleType))}>
             {types.map((t) => <option key={t} value={t}>{CAMPAIGN_RULE_LABELS[t]}</option>)}
           </Select>
-          <p className="text-[11px] text-muted-foreground">{CAMPAIGN_RULE_HELP[type]}</p>
+          <p className="text-xs text-muted-foreground">{CAMPAIGN_RULE_HELP[type]}</p>
         </div>
       ) : (
-        <p className="text-[11px] text-muted-foreground">{CAMPAIGN_RULE_HELP[type]}</p>
+        <p className="text-xs text-muted-foreground">{CAMPAIGN_RULE_HELP[type]}</p>
       )}
 
       {ruleUsesTerms(type) && (

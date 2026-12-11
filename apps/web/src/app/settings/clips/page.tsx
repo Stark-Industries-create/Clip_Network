@@ -153,7 +153,7 @@ export default function ClipChoiceSettingsPage() {
                 <div key={dimension} className="grid items-center gap-2 sm:grid-cols-[12rem_1fr_6rem]">
                   <div>
                     <Label htmlFor={`w-${dimension}`}>{SCORE_DIMENSION_LABELS[dimension].label}</Label>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       {SCORE_DIMENSION_LABELS[dimension].help}
                       {!profile.llmRanking && MODEL_SCORED_DIMENSIONS.includes(dimension) ? ' Needs AI ranking.' : ''}
                     </p>

@@ -271,7 +271,7 @@ export default function CreatorDetailPage() {
                         className="flex items-center justify-between gap-3 rounded py-2.5 text-xs transition-colors duration-150 ease-out hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
                       >
                         <span className="truncate font-medium">{c.title}</span>
-                        <Badge variant="outline" className="shrink-0 text-[11px]">
+                        <Badge variant="outline" className="shrink-0 text-xs">
                           {c.complianceScore}/100 · {humanize(c.approvalStatus)}
                         </Badge>
                       </Link>

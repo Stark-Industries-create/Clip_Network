@@ -101,7 +101,7 @@ export function BrandCheckPanel({ clipId, clipReady, onChanged }: {
                   </h3>
                   <div className="flex items-center gap-2">
                     <ComplianceBadge status={campaign.status} />
-                    <span className="font-mono text-[11px] text-muted-foreground">{campaign.score}/100</span>
+                    <span className="font-mono text-xs text-muted-foreground">{campaign.score}/100</span>
                   </div>
                 </div>
                 {campaign.checks.length === 0 ? (
@@ -113,7 +113,7 @@ export function BrandCheckPanel({ clipId, clipReady, onChanged }: {
                         key={check.ruleId}
                         check={check}
                         action={canManage && (check.outcome === 'FAIL' || check.outcome === 'REVIEW') ? (
-                          <Button size="sm" variant="outline" className="h-7 shrink-0 px-2 text-[11px]"
+                          <Button size="sm" variant="outline" className="h-7 shrink-0 px-2 text-xs"
                             onClick={() => setAllow({ campaignId: campaign.campaignId, campaignName: campaign.name, check })}>
                             Allow anyway
                           </Button>

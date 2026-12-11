@@ -199,7 +199,7 @@ export function RulesTab({ campaign, canManage, onChanged }: {
             <form onSubmit={addRule} className="space-y-3">
               <RuleForm draft={newDraft} onChange={setNewDraft} types={addableTypes} disabled={busy} idPrefix="new-rule" />
               {campaign.isCreatorDefault && (
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Topics, banned words, logos and clickbait for this creator are set on the{' '}
                   <Link className="text-primary underline" href={creatorLink}>creator page</Link>.
                 </p>

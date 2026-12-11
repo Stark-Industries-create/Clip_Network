@@ -16,7 +16,7 @@ function NavList({ pathname, onNavigate }: { pathname: string; onNavigate?: () =
       {ADMIN_NAV.map((section, g) => (
         <div key={section.group}>
           {/* Group headers are the landing page's timecode markers. */}
-          <p className="flex items-center gap-2.5 px-3 pb-2 font-mono text-[11px] text-muted-foreground">
+          <p className="flex items-center gap-2.5 px-3 pb-2 font-mono text-xs text-muted-foreground">
             <span className="text-primary">{String(g + 1).padStart(2, '0')}</span>
             <span aria-hidden className="h-px w-4 bg-border" />
             <span>{section.group}</span>
@@ -42,7 +42,7 @@ function NavList({ pathname, onNavigate }: { pathname: string; onNavigate?: () =
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
                     <span
                       aria-hidden
-                      className={cn('font-mono text-[10px] tabular-nums', active ? 'text-foreground/70' : 'text-muted-foreground/50 group-hover:text-muted-foreground')}
+                      className={cn('font-mono text-[11px] tabular-nums', active ? 'text-foreground/70' : 'text-muted-foreground group-hover:text-foreground')}
                     >
                       {adminCode(g, i)}
                     </span>
@@ -63,7 +63,7 @@ function Brand() {
       <BrandMark size={32} />
       <span className="leading-none">
         <span className="keep-poster block font-poster text-[19px]">Clip Network</span>
-        <span className="mt-1 block font-mono text-[11px] text-muted-foreground">Admin console</span>
+        <span className="mt-1 block font-mono text-xs text-muted-foreground">Admin console</span>
       </span>
     </Link>
   );
@@ -86,15 +86,15 @@ function OnAirStrip({ pathname }: { pathname: string }) {
   return (
     <div className="flex h-8 shrink-0 items-center justify-between gap-4 overflow-hidden bg-[hsl(75_95%_52%)] px-4 text-black sm:px-6 lg:px-8">
       <p className="flex min-w-0 items-center gap-3">
-        <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] font-medium">
+        <span className="flex shrink-0 items-center gap-1.5 font-mono text-xs font-medium">
           <span aria-hidden className="h-2 w-2 rounded-full bg-black motion-safe:animate-pulse" />
           On air
         </span>
-        <span aria-hidden className="text-[11px]">✦</span>
+        <span aria-hidden className="text-xs">✦</span>
         <span className="keep-poster truncate font-poster text-[14px] italic">{place && page ? `${place.group} · ${page.label}` : 'Admin console'}</span>
       </p>
       {clock && (
-        <span className="shrink-0 font-mono text-[11px] tabular-nums">
+        <span className="shrink-0 font-mono text-xs tabular-nums">
           {place ? <span className="hidden sm:inline">{place.code} · </span> : null}
           {clock}
         </span>
@@ -143,7 +143,7 @@ export function AdminShell({ userName, children }: { userName: string; children:
         <div className="flex h-[72px] items-center border-b border-border px-4"><Brand /></div>
         <div className="flex-1 overflow-y-auto px-2 py-5"><NavList pathname={pathname} /></div>
         <div className="space-y-1 border-t border-border px-2 py-3">
-          <p className="truncate px-3 font-mono text-[11px] text-muted-foreground">Signed in as {userName}</p>
+          <p className="truncate px-3 font-mono text-xs text-muted-foreground">Signed in as {userName}</p>
           <BackLink />
         </div>
       </aside>

@@ -168,7 +168,7 @@ export default function MediaLibraryPage() {
                     <li key={asset.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
                       <div className="min-w-0 flex-1">
                         <h3 className="truncate text-sm font-medium">{asset.name}</h3>
-                        <p className="truncate text-[11px] text-muted-foreground">{asset.licenseNote}</p>
+                        <p className="truncate text-xs text-muted-foreground">{asset.licenseNote}</p>
                         <div className="mt-1 flex flex-wrap gap-1">
                           {asset.sfxPreset && <Badge variant="secondary">Replaces {asset.sfxPreset.toLowerCase()}</Badge>}
                           {asset.tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}

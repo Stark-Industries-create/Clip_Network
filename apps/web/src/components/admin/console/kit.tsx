@@ -301,7 +301,7 @@ export function RefreshControl({ updatedAt, refreshing, onRefresh }: { updatedAt
   }, []);
   return (
     <div className="flex items-center gap-2">
-      <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline" aria-live="polite">
+      <span className="hidden font-mono text-xs text-muted-foreground sm:inline" aria-live="polite">
         {refreshing ? 'Updating…' : updatedAt ? `Updated ${timeAgo(updatedAt)}` : ''}
       </span>
       <Button size="sm" variant="outline" onClick={onRefresh} disabled={refreshing} aria-label="Refresh">
@@ -330,7 +330,7 @@ export function Segmented<V extends string | number>({
             aria-checked={active}
             onClick={() => onChange(option.value)}
             className={cn(
-              'h-7 shrink-0 rounded-[4px] px-2.5 font-mono text-[11px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+              'h-7 shrink-0 rounded-[4px] px-2.5 font-mono text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
               active ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground',
             )}
           >
@@ -363,7 +363,7 @@ export function SelectFilter({
 }: { label: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void }) {
   return (
     <label className="flex items-center gap-2 text-xs text-muted-foreground">
-      <span className="font-mono text-[11px]">{label}</span>
+      <span className="font-mono text-xs">{label}</span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -385,10 +385,10 @@ export function Pagination({ page, pageSize, total, onPage }: { page: number; pa
   const last = Math.min(total, page * pageSize);
   return (
     <nav aria-label="Pages" className="flex items-center justify-between gap-3 border-t border-border px-4 py-2.5">
-      <span className="font-mono text-[11px] text-muted-foreground">{first}–{last} of {total}</span>
+      <span className="font-mono text-xs text-muted-foreground">{first}–{last} of {total}</span>
       <div className="flex items-center gap-1.5">
         <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label="Previous page"><ChevronLeft aria-hidden className="h-3.5 w-3.5" /></Button>
-        <span className="font-mono text-[11px] text-muted-foreground">{page} / {pages}</span>
+        <span className="font-mono text-xs text-muted-foreground">{page} / {pages}</span>
         <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => onPage(page + 1)} aria-label="Next page"><ChevronRight aria-hidden className="h-3.5 w-3.5" /></Button>
       </div>
     </nav>
@@ -408,7 +408,7 @@ export function DataTable({ children, label, compact = false }: { children: Reac
 }
 
 export function Th({ children, align = 'left', className }: { children?: React.ReactNode; align?: 'left' | 'right'; className?: string }) {
-  return <th scope="col" className={cn('whitespace-nowrap border-b border-border px-4 py-2 font-mono text-[11px] font-normal text-muted-foreground', align === 'right' && 'text-right', className)}>{children}</th>;
+  return <th scope="col" className={cn('whitespace-nowrap border-b border-border px-4 py-2 font-mono text-xs font-normal text-muted-foreground', align === 'right' && 'text-right', className)}>{children}</th>;
 }
 
 export function Td({ children, align = 'left', className }: { children?: React.ReactNode; align?: 'left' | 'right'; className?: string }) {
@@ -474,7 +474,7 @@ export function FactList({ items }: { items: Array<{ label: string; value: React
     <dl className="divide-y divide-border rounded-md border border-border">
       {items.map((item) => (
         <div key={item.label} className="grid grid-cols-[9rem_1fr] gap-3 px-3 py-2 text-sm">
-          <dt className="font-mono text-[11px] leading-5 text-muted-foreground">{item.label}</dt>
+          <dt className="font-mono text-xs leading-5 text-muted-foreground">{item.label}</dt>
           <dd className="min-w-0 break-words">{item.value}</dd>
         </div>
       ))}
@@ -508,10 +508,10 @@ export const CHART = {
   warn: 'hsl(var(--warning))',
   bad: 'hsl(var(--destructive))',
   card: 'hsl(var(--card))',
-  axis: { fontSize: 11, fontFamily: 'var(--font-mono), ui-monospace, monospace', fill: 'hsl(var(--muted-foreground))' },
+  axis: { fontSize: 12, fontFamily: 'var(--font-mono), ui-monospace, monospace', fill: 'hsl(var(--muted-foreground))' },
   tooltip: {
     contentStyle: { background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 6, fontSize: 12 },
-    labelStyle: { color: 'hsl(var(--muted-foreground))', fontFamily: 'var(--font-mono), monospace', fontSize: 11 },
+    labelStyle: { color: 'hsl(var(--muted-foreground))', fontFamily: 'var(--font-mono), monospace', fontSize: 12 },
     itemStyle: { color: 'hsl(var(--foreground))' },
     cursor: { fill: 'hsl(var(--secondary))', opacity: 0.5 },
   },
@@ -520,7 +520,7 @@ export const CHART = {
 /** A legend row of coloured keys (Recharts' own legend is hard to style in both themes). */
 export function ChartKey({ items }: { items: Array<{ label: string; color: string; dashed?: boolean }> }) {
   return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-1 px-4 pt-3 text-[11px] text-muted-foreground">
+    <ul className="flex flex-wrap gap-x-4 gap-y-1 px-4 pt-3 text-xs text-muted-foreground">
       {items.map((item) => (
         <li key={item.label} className="flex items-center gap-1.5">
           <span aria-hidden className={cn('h-0.5 w-3.5', item.dashed && 'border-t border-dashed bg-transparent')} style={item.dashed ? { borderColor: item.color } : { background: item.color }} />

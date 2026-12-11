@@ -106,7 +106,7 @@ function HealthBody({ data }: { data: HealthData }) {
     <>
       <Section
         title="Status"
-        action={<span className="font-mono text-[11px] text-muted-foreground">Server up for {formatDuration(data.uptimeSec)}</span>}
+        action={<span className="font-mono text-xs text-muted-foreground">Server up for {formatDuration(data.uptimeSec)}</span>}
       >
       <div className="space-y-3">
       <div
@@ -225,16 +225,16 @@ function HealthBody({ data }: { data: HealthData }) {
             </tbody>
           </DataTable>
           <div className="space-y-3 border-t border-border px-4 py-3 text-sm">
-            <p><span className="font-mono text-[11px] text-muted-foreground">Advice </span>{data.queue.advice}</p>
+            <p><span className="font-mono text-xs text-muted-foreground">Advice </span>{data.queue.advice}</p>
             <dl className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
               <div>
-                <dt className="font-mono text-[11px] text-muted-foreground">Clips made, last hour</dt>
+                <dt className="font-mono text-xs text-muted-foreground">Clips made, last hour</dt>
                 <dd className="font-mono text-[13px]">
                   {lastHour.renders.count ? `${formatNumber(lastHour.renders.count)} · typical ${ms(lastHour.renders.p50Ms)} · slowest 5% ${ms(lastHour.renders.p95Ms)}` : 'None measured'}
                 </dd>
               </div>
               <div>
-                <dt className="font-mono text-[11px] text-muted-foreground">Recording checks, last hour</dt>
+                <dt className="font-mono text-xs text-muted-foreground">Recording checks, last hour</dt>
                 <dd className="font-mono text-[13px]">
                   {lastHour.analyses.count ? `${formatNumber(lastHour.analyses.count)} · typical ${ms(lastHour.analyses.p50Ms)} · slowest 5% ${ms(lastHour.analyses.p95Ms)}` : 'None measured'}
                 </dd>
@@ -261,7 +261,7 @@ function HealthBody({ data }: { data: HealthData }) {
               <li key={service.label} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
                 <div className="min-w-0">
                   <div>{service.label}</div>
-                  {!service.on && <div className="text-[11px] text-muted-foreground">{service.off}</div>}
+                  {!service.on && <div className="text-xs text-muted-foreground">{service.off}</div>}
                 </div>
                 <OnOff on={service.on} onLabel="Connected" offLabel="Not set up" />
               </li>
@@ -278,7 +278,7 @@ function HealthBody({ data }: { data: HealthData }) {
             <li className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
               <div className="min-w-0">
                 <div>Local IP range file</div>
-                <div className="font-mono text-[11px] text-muted-foreground">
+                <div className="font-mono text-xs text-muted-foreground">
                   {loc.rangeFileLoaded ? `${formatNumber(loc.rangeCount)} ranges loaded` : loc.rangeFile ? 'Set, but could not be read' : 'Not set'}
                 </div>
               </div>

@@ -49,7 +49,7 @@ function Stat({ icon, children, caption }: { icon: React.ReactNode; children: Re
       <span aria-hidden="true" className="mt-0.5 shrink-0 text-muted-foreground">{icon}</span>
       <div className="min-w-0 flex-1 space-y-1">
         <p className="truncate text-sm font-semibold tabular-nums">{children}</p>
-        <div className="text-[11px] text-muted-foreground">{caption}</div>
+        <div className="text-xs text-muted-foreground">{caption}</div>
       </div>
     </div>
   );

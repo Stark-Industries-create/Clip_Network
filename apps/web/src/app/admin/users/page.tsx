@@ -172,8 +172,8 @@ export default function AdminUsersPage() {
                           </Td>
                           <Td className="whitespace-nowrap">{roleLabel(u.systemRole)}</Td>
                           <Td className="whitespace-nowrap text-muted-foreground">{countryName(u.country)}</Td>
-                          <Td className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">{timeAgo(u.lastSignInAt)}</Td>
-                          <Td className="font-mono text-[11px]">{u.twoFactor ? 'On' : <span className="text-muted-foreground">Off</span>}</Td>
+                          <Td className="whitespace-nowrap font-mono text-xs text-muted-foreground">{timeAgo(u.lastSignInAt)}</Td>
+                          <Td className="font-mono text-xs">{u.twoFactor ? 'On' : <span className="text-muted-foreground">Off</span>}</Td>
                           <Td>
                             <div className="flex flex-wrap items-center gap-1.5">
                               <StatusBadge tone={account.tone} size="sm">{account.label}</StatusBadge>
@@ -268,7 +268,7 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
         >
           <LogOut aria-hidden className="h-3.5 w-3.5" />Sign out everywhere
         </Button>
-        {isAdmin && <span className="text-[11px] text-muted-foreground">Company admins cannot be suspended here.</span>}
+        {isAdmin && <span className="text-xs text-muted-foreground">Company admins cannot be suspended here.</span>}
       </>
     )
   ) : undefined;
@@ -305,7 +305,7 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
                     ? <span className="text-warning">Account will be deleted {formatDate(p.deletionScheduledAt)}</span>
                     : 'No',
                 },
-                { label: 'Reference ID', value: <span className="font-mono text-[11px]">{p.id}</span> },
+                { label: 'Reference ID', value: <span className="font-mono text-xs">{p.id}</span> },
               ]}
             />
 
@@ -320,7 +320,7 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
                       <li key={w.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
                         <div className="min-w-0">
                           <div className="truncate font-medium">{w.name}</div>
-                          <div className="font-mono text-[11px] text-muted-foreground">
+                          <div className="font-mono text-xs text-muted-foreground">
                             {MEMBER_ROLE[w.role] ?? humanize(w.role)} · {planLabel(w.planTier)} plan · joined {formatDate(w.joinedAt)}
                           </div>
                         </div>
@@ -343,7 +343,7 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
                         <span className="font-medium">{s.device}</span>
                         <span className="text-xs text-muted-foreground">{countryName(s.country)}</span>
                       </div>
-                      <div className="font-mono text-[11px] text-muted-foreground">
+                      <div className="font-mono text-xs text-muted-foreground">
                         Started {formatDateTime(s.createdAt)} · ends {formatDateTime(s.expiresAt)}
                       </div>
                     </li>
@@ -364,7 +364,7 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
                       <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
                         <div className="min-w-0">
                           <div className="truncate">{t.subject}</div>
-                          <div className="font-mono text-[11px] text-muted-foreground">{formatDate(t.createdAt)}</div>
+                          <div className="font-mono text-xs text-muted-foreground">{formatDate(t.createdAt)}</div>
                         </div>
                         <div className="flex gap-1.5">
                           {t.priority === 'HIGH' && <StatusBadge tone={pr.tone} size="sm">{pr.label}</StatusBadge>}
@@ -385,7 +385,7 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
                   {p.activity.map((a) => (
                     <li key={a.id} className="flex items-baseline justify-between gap-3 px-3 py-2 text-sm">
                       <span className="min-w-0">{activitySentence(a.action)}</span>
-                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground" title={formatDateTime(a.createdAt)}>{timeAgo(a.createdAt)}</span>
+                      <span className="shrink-0 font-mono text-xs text-muted-foreground" title={formatDateTime(a.createdAt)}>{timeAgo(a.createdAt)}</span>
                     </li>
                   ))}
                 </ul>

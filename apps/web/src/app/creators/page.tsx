@@ -306,7 +306,7 @@ export default function CreatorsPage() {
           ) : (
             <div className="overflow-hidden rounded-xl border border-border bg-card/60">
               <table className="w-full table-fixed text-left text-xs">
-                <thead className="border-b border-border text-[11px] font-mono text-muted-foreground">
+                <thead className="border-b border-border text-xs font-mono text-muted-foreground">
                   <tr>
                     <th scope="col" className="p-3.5 font-medium">Creator</th>
                     <th scope="col" className="hidden p-3.5 font-medium lg:table-cell">Clip rules</th>
@@ -338,7 +338,7 @@ export default function CreatorsPage() {
                           <div className="truncate" title={c.requiredTopics.join(', ') || undefined}>Topics: {c.requiredTopics.join(', ') || 'Any'}</div>
                           <div className="truncate" title={c.bannedKeywords.join(', ') || undefined}>Banned: {c.bannedKeywords.join(', ') || 'None'}</div>
                         </td>
-                        <td className="hidden p-3.5 text-[11px] text-muted-foreground xl:table-cell">
+                        <td className="hidden p-3.5 text-xs text-muted-foreground xl:table-cell">
                           {humanize(c.defaultCaptionStyle)} · {c.enableSfx ? 'Sound effects on' : 'Sound effects off'}
                         </td>
                         <td className="p-3.5">

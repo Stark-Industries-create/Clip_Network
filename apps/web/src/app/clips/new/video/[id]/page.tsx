@@ -168,7 +168,7 @@ export default function VideoDetailPage() {
                           {drafts.slice(0, 5).map((draft) => (
                             <li key={draft.startSec} className="flex gap-3"><span className="font-mono tabular-nums">{clock(draft.startSec)}</span><span className="line-clamp-1">&ldquo;{draft.transcript}&rdquo;</span></li>
                           ))}
-                          <li className="text-[11px]">First picks from the captions. Checking the rest of the video…</li>
+                          <li className="text-xs">First picks from the captions. Checking the rest of the video…</li>
                         </ul>
                       ) : (
                         <p className="text-xs text-muted-foreground">Moments appear here as soon as they are found. You can leave this page.</p>
@@ -232,7 +232,7 @@ export default function VideoDetailPage() {
                 <dd>{data.video.detectionStatus === 'SKIPPED' ? 'Not clipped' : humanize(data.video.detectionStatus)}</dd>
               </dl>
               {stats?.source === 'YOUTUBE_PAGE' && stats.comments === null && (
-                <p className="text-[11px] text-muted-foreground">Comment counts aren't available for this video yet.</p>
+                <p className="text-xs text-muted-foreground">Comment counts aren't available for this video yet.</p>
               )}
               {data.video.automationError && <p role="alert" className="text-xs text-destructive">{friendlyError(data.video.automationError, 'Could not clip this recording. Try again.')}</p>}
             </Section>

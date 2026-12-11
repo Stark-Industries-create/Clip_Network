@@ -164,7 +164,7 @@ export default function ApiKeysPage() {
         <DisclosurePanel title="How to use a key" className="lg:col-span-5">
           <div className="space-y-3">
             <p className="text-xs text-muted-foreground">Paste the key into the other app's settings. If you are setting it up yourself, send it like this:</p>
-            <pre className="overflow-x-auto rounded bg-background p-3.5 font-mono text-[11px]">
+            <pre className="overflow-x-auto rounded bg-background p-3.5 font-mono text-xs">
 {`curl -X GET ${API_BASE}/api/v1/dashboard/summary \\
   -H "X-Api-Key: cn_live_YOUR_KEY"`}
             </pre>
