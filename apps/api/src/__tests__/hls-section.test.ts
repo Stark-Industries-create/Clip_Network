@@ -13,6 +13,13 @@ const PLAYLIST = [
   '#EXT-X-ENDLIST',
 ].join('\n');
 
+/** The shape of Twitch's newer recordings: fMP4 fragments after one init segment. */
+const FMP4_PLAYLIST = [
+  '#EXTM3U', '#EXT-X-VERSION:6', '#EXT-X-TARGETDURATION:12', '#EXT-X-PLAYLIST-TYPE:EVENT', '#EXT-X-MEDIA-SEQUENCE:0',
+  '#EXT-X-TWITCH-ELAPSED-SECS:0.000', '#EXT-X-MAP:URI="init-0.mp4"',
+  '#EXTINF:10.000,', '0.mp4', '#EXTINF:10.000,', '1.mp4', '#EXTINF:10.000,', '2.mp4', '#EXT-X-ENDLIST',
+].join('\n');
+
 describe('HLS sections (Twitch, Kick)', () => {
   it('reads segment times from a media playlist', () => {
     const segments = parseHlsPlaylist(PLAYLIST);
@@ -25,12 +32,50 @@ describe('HLS sections (Twitch, Kick)', () => {
   it('refuses playlists it cannot join', () => {
     expect(() => parseHlsPlaylist('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8')).toThrow('Master playlist');
     expect(() => parseHlsPlaylist('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF:4,\na.ts')).toThrow('Encrypted');
-    expect(() => parseHlsPlaylist('#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:4,\na.m4s')).toThrow('Unsupported');
+    expect(() => parseHlsPlaylist('#EXTM3U\n#EXT-X-MAP:URI="init.mp4",BYTERANGE="700@0"\n#EXTINF:4,\na.m4s')).toThrow('Unsupported');
+    expect(() => parseHlsPlaylist('#EXTM3U\n#EXT-X-BYTERANGE:100@0\n#EXTINF:4,\na.ts')).toThrow('Unsupported');
     expect(() => parseHlsPlaylist('#EXTM3U\na.ts')).toThrow('without a length');
     expect(() => parseHlsPlaylist('not a playlist')).toThrow('Not an HLS playlist');
     const jump = parseHlsPlaylist('#EXTM3U\n#EXTINF:4,\na.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:4,\nb.ts');
     expect(pickHlsSegments(jump, 1, 6)).toBeNull();
     expect(pickHlsSegments(jump, 4.5, 6)).not.toBeNull();
+  });
+
+  it('reads fMP4 playlists (EXT-X-MAP), as Twitch serves newer recordings', () => {
+    const segments = parseHlsPlaylist(FMP4_PLAYLIST);
+    expect(segments.map((s) => [s.uri, s.map])).toEqual([['0.mp4', 'init-0.mp4'], ['1.mp4', 'init-0.mp4'], ['2.mp4', 'init-0.mp4']]);
+    expect(segments.some((s) => s.discontinuity)).toBe(false);
+    // A new init segment cannot be joined to the fragments before it.
+    const changed = parseHlsPlaylist('#EXTM3U\n#EXT-X-MAP:URI="a.mp4"\n#EXTINF:4,\n0.mp4\n#EXT-X-MAP:URI="b.mp4"\n#EXTINF:4,\n1.mp4');
+    expect(pickHlsSegments(changed, 1, 6)).toBeNull();
+    expect(pickHlsSegments(changed, 4.5, 6)).toMatchObject({ segments: [{ uri: '1.mp4', map: 'b.mp4' }] });
+  });
+
+  it('writes the init segment once, before the fMP4 fragments', async () => {
+    const base = 'https://d2vi6trrdongqn.cloudfront.net/vod/1080p60/';
+    const fetchImpl = (async (input: string | URL) => {
+      const url = String(input);
+      if (url === `${base}index-dvr.m3u8`) return new Response(FMP4_PLAYLIST);
+      await new Promise((resolve) => setTimeout(resolve, url.endsWith('init-0.mp4') ? 20 : 1));
+      return new Response(`[${url.slice(base.length)}]`);
+    }) as typeof fetch;
+    const dir = await mkdtemp(join(tmpdir(), 'hls-fmp4-'));
+    try {
+      const section = join(dir, 'section.ts');
+      expect(await downloadHlsSection(`${base}index-dvr.m3u8`, 12, 25, section, { fetchImpl, connections: 4 })).toBe(10);
+      expect(await readFile(section, 'utf8')).toBe('[init-0.mp4][1.mp4][2.mp4]');
+      const whole = join(dir, 'audio.ts');
+      await downloadHlsMedia(`${base}index-dvr.m3u8`, whole, { fetchImpl, connections: 4 });
+      expect(await readFile(whole, 'utf8')).toBe('[init-0.mp4][0.mp4][1.mp4][2.mp4]');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses an init segment off the CDN', async () => {
+    const fetchImpl = (async () => new Response('#EXTM3U\n#EXT-X-MAP:URI="https://evil.example/init.mp4"\n#EXTINF:10,\n0.mp4')) as typeof fetch;
+    await expect(downloadHlsSection('https://d1.cloudfront.net/index.m3u8', 0, 5, join(tmpdir(), 'never.ts'), { fetchImpl }))
+      .rejects.toThrow('not on the media CDN');
   });
 
   it('only fetches from the platforms\' video CDNs over https', () => {

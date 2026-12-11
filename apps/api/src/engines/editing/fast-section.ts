@@ -206,18 +206,29 @@ export function sectionMuxArgs(video: { path: string; startSec: number }, audio:
  *
  * yt-dlp hands the playlist to ffmpeg, which reads the segments one after another: 9.4 s for 32 s of a
  * 7.9-hour Twitch broadcast in the worker container. The media playlist lists every segment and its length,
- * so the few segments covering the clip are fetched in parallel, joined (MPEG-TS segments join byte for byte)
- * and cut by ffmpeg: 4.0 s for the same section. Only plain MPEG-TS playlists are handled; master playlists,
- * encryption, byte ranges, fMP4 segments and a discontinuity inside the section throw, and the caller falls
- * back to yt-dlp.
+ * so the few segments covering the clip are fetched in parallel, joined and cut by ffmpeg: 4.0 s for the same
+ * section. MPEG-TS segments join byte for byte. fMP4 segments (EXT-X-MAP, which Twitch serves for newer
+ * recordings at every quality) join the same way after their init segment, written once at the start. Master
+ * playlists, encryption, byte ranges and a discontinuity or a change of init segment inside the section throw,
+ * and the caller falls back to yt-dlp.
  */
 
 export interface HlsSegment {
   uri: string;
   startSec: number;
   durationSec: number;
-  /** A timestamp jump before this segment (EXT-X-DISCONTINUITY). */
+  /** A timestamp jump before this segment (EXT-X-DISCONTINUITY), or a new init segment. */
   discontinuity: boolean;
+  /** The fMP4 init segment (EXT-X-MAP URI) this segment needs in front of it; absent for MPEG-TS. */
+  map?: string;
+}
+
+/** The URI of an EXT-X-MAP tag. Byte-range init segments are refused like other byte ranges. */
+function mapUri(line: string) {
+  if (/BYTERANGE=/.test(line)) throw new Error('Unsupported HLS segments');
+  const uri = /URI="([^"]+)"/.exec(line)?.[1];
+  if (!uri) throw new Error('Unsupported HLS segments');
+  return uri;
 }
 
 /** The segments of an HLS media playlist with their times. Throws for anything this path cannot join. Pure. */
@@ -228,9 +239,17 @@ export function parseHlsPlaylist(text: string): HlsSegment[] {
   let time = 0;
   let duration: number | null = null;
   let discontinuity = false;
+  let map: string | undefined;
   for (const line of lines.slice(1)) {
     if (line.startsWith('#EXT-X-STREAM-INF')) throw new Error('Master playlist');
-    if (line.startsWith('#EXT-X-BYTERANGE') || line.startsWith('#EXT-X-MAP')) throw new Error('Unsupported HLS segments');
+    if (line.startsWith('#EXT-X-BYTERANGE')) throw new Error('Unsupported HLS segments');
+    if (line.startsWith('#EXT-X-MAP')) {
+      const next = mapUri(line);
+      // A different init segment cannot be joined to the fragments before it.
+      if (map !== undefined && next !== map) discontinuity = true;
+      map = next;
+      continue;
+    }
     if (line.startsWith('#EXT-X-KEY') && !/METHOD=NONE/.test(line)) throw new Error('Encrypted HLS');
     if (line.startsWith('#EXT-X-DISCONTINUITY')) discontinuity = true;
     else if (line.startsWith('#EXTINF:')) {
@@ -239,7 +258,7 @@ export function parseHlsPlaylist(text: string): HlsSegment[] {
       duration = value;
     } else if (!line.startsWith('#')) {
       if (duration === null) throw new Error('Segment without a length');
-      segments.push({ uri: line, startSec: time, durationSec: duration, discontinuity });
+      segments.push({ uri: line, startSec: time, durationSec: duration, discontinuity, ...(map ? { map } : {}) });
       time += duration;
       duration = null;
       discontinuity = false;
@@ -291,7 +310,8 @@ async function fetchWhole(url: string, options: FetchOptions) {
 const MAX_HLS_SECTION_BYTES = 1024 * 1024 * 1024;
 
 /**
- * Write the MPEG-TS segments covering [fromSec, toSec] of an HLS recording to `path`, joined in order.
+ * Write the segments covering [fromSec, toSec] of an HLS recording to `path`, joined in order (after the init
+ * segment for fMP4).
  * Returns where the written media starts (seconds from the start of the recording).
  */
 export async function downloadHlsSection(playlistUrl: string, fromSec: number, toSec: number, path: string,
@@ -301,7 +321,9 @@ export async function downloadHlsSection(playlistUrl: string, fromSec: number, t
   const span = pickHlsSegments(playlist, fromSec, toSec);
   if (!span) throw new Error('Section is outside the recording or crosses a discontinuity');
   const urls = span.segments.map((segment) => new URL(segment.uri, playlistUrl).href);
-  if (!urls.every(isHlsMediaUrl)) throw new Error('Segment is not on the media CDN');
+  const init = initUrl(span.segments, playlistUrl);
+  if (!urls.every(isHlsMediaUrl) || (init && !isHlsMediaUrl(init))) throw new Error('Segment is not on the media CDN');
+  if (init) urls.unshift(init);
   const bodies: Buffer[] = new Array(urls.length);
   let total = 0;
   await runPool(urls.map((url, index) => ({ url, index })), options.connections ?? sectionConnections(), async ({ url, index }) => {
@@ -317,6 +339,14 @@ export async function downloadHlsSection(playlistUrl: string, fromSec: number, t
     await file.close();
   }
   return span.startSec;
+}
+
+/** The init segment the segments share, resolved against the playlist; null for MPEG-TS. */
+function initUrl(segments: readonly HlsSegment[], playlistUrl: string) {
+  const map = segments[0]?.map;
+  if (!map) return null;
+  if (segments.some((segment) => segment.map !== map)) throw new Error('Segments use different init segments');
+  return new URL(map, playlistUrl).href;
 }
 
 /** ffmpeg arguments that cut [fromSec, toSec] from joined segments starting at `startSec` into `out`. Pure. */
@@ -341,7 +371,9 @@ export async function downloadHlsMedia(playlistUrl: string, path: string,
   if (!isHlsMediaUrl(playlistUrl)) throw new Error('Not an HLS media URL');
   const segments = parseHlsPlaylist((await fetchWhole(playlistUrl, options)).toString('utf8'));
   const urls = segments.map((segment) => new URL(segment.uri, playlistUrl).href);
-  if (!urls.every(isHlsMediaUrl)) throw new Error('Segment is not on the media CDN');
+  const init = initUrl(segments, playlistUrl);
+  if (!urls.every(isHlsMediaUrl) || (init && !isHlsMediaUrl(init))) throw new Error('Segment is not on the media CDN');
+  if (init) urls.unshift(init);
   const connections = options.connections ?? Math.max(16, sectionConnections());
   const maxBytes = options.maxBytes ?? 4 * 1024 * 1024 * 1024;
   let written = 0;
