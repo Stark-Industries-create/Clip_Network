@@ -218,6 +218,34 @@ describe('Clip review and versions', () => {
     ]);
   });
 
+  it('hands the posts of a bulk approval to the worker instead of posting inside the request', async () => {
+    // One more clip than the Free plan's monthly ten, so the tests after this one still have room.
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { monthlyClipLimit: { increment: 1 } } });
+    const clipId = await readyClip('Bulk queued');
+    const account = (platform: string) => prisma.socialAccount.create({ data: {
+      workspaceId, platform, accountName: platform, accountHandle: `@${platform.toLowerCase()}`,
+    } });
+    const shorts = await account('YOUTUBE_SHORTS');
+    const tiktok = await account('TIKTOK');
+    const post = (socialAccountId: string, platform: string) => prisma.publishPost.create({ data: {
+      workspaceId, clipJobId: clipId, socialAccountId, platform, captionText: 'Bulk', idempotencyKey: `bulk-${platform}`,
+    } });
+    const shortsPost = await post(shorts.id, 'YOUTUBE_SHORTS');
+    const tiktokPost = await post(tiktok.id, 'TIKTOK');
+    const before = Date.now();
+    const bulk = await app.inject({ method: 'POST', url: '/api/v1/clips/bulk', headers: owner, payload: { action: 'APPROVE', clipIds: [clipId] } });
+    expect(bulk.json().data).toMatchObject({ succeeded: 1, failed: 0 });
+    const queued = await prisma.publishPost.findUniqueOrThrow({ where: { id: shortsPost.id } });
+    expect(queued.status).toBe('SCHEDULED');
+    expect(queued.scheduledFor!.getTime()).toBeGreaterThanOrEqual(before - 1000);
+    expect(queued.scheduledFor!.getTime()).toBeLessThanOrEqual(Date.now());
+    // Nothing was sent while the request ran.
+    expect(await prisma.publishAttempt.count({ where: { postId: { in: [shortsPost.id, tiktokPost.id] } } })).toBe(0);
+    // Without direct posting, TikTok waits for a person to send it to the TikTok inbox, as a single approval does.
+    expect(await prisma.publishPost.findUniqueOrThrow({ where: { id: tiktokPost.id } }))
+      .toMatchObject({ status: 'AWAITING_APPROVAL', errorMessage: expect.stringMatching(/TikTok inbox/) });
+  });
+
   it('archives only settled clips and brings them back', async () => {
     const waiting = await readyClip('Archive waiting');
     const rejected = await readyClip('Archive rejected');

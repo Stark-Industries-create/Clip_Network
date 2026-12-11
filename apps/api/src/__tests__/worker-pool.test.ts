@@ -9,7 +9,7 @@ import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import type { AnalysisOutcome } from '../engines/editing/recording-analysis.js';
-import { analyzeSource } from '../engines/editing/source-automation.js';
+import { analyzeSource, releaseRunningAnalyses } from '../engines/editing/source-automation.js';
 import { resumePlanHolds } from '../engines/distribution/pipeline.js';
 import { nextTask, parseWorkerQueues, releaseTask, startWorkerPool, WORKER_QUEUES } from '../services/worker-pool.js';
 import { SAAS_PLANS } from '@clip-network/shared';
@@ -93,6 +93,22 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     await prisma.clipJob.update({ where: { id: clip.id }, data: { executionStatus: 'COMPLETED' } });
   });
 
+  it('picks a workspace whose only post is in the YouTube upload-ahead window', async () => {
+    const { workspace, creator, clip } = await workspaceWithClip('ahead', 'FREE', null);
+    await prisma.clipJob.update({ where: { id: clip.id }, data: { executionStatus: 'COMPLETED' } });
+    const done = await prisma.clipJob.create({ data: { workspaceId: workspace.id, creatorId: creator.id, sourceUrl: 'u', title: 'ahead',
+      startSec: 0, endSec: 20, durationSec: 20, transcript: 'x', executionStatus: 'COMPLETED', approvalStatus: 'APPROVED', ...clipFields } });
+    const account = await prisma.socialAccount.create({ data: { workspaceId: workspace.id, platform: 'YOUTUBE_SHORTS', accountName: 'Ahead',
+      accountHandle: '@ahead', directAccountId: 'yt-ahead', visibility: 'public' } });
+    // An hour away: too early to post, but inside the window YouTube is given the video to publish itself.
+    const post = await prisma.publishPost.create({ data: { workspaceId: workspace.id, clipJobId: done.id, socialAccountId: account.id,
+      platform: 'YOUTUBE_SHORTS', idempotencyKey: `ahead-${done.id}`, captionText: 'Ahead', status: 'SCHEDULED', scheduledFor: new Date(Date.now() + 60 * 60_000) } });
+    const task = await nextTask({ prisma, storage });
+    expect(task).toMatchObject({ workspaceId: workspace.id, kind: 'PUBLISH', subjectId: post.id });
+    releaseTask(task!);
+    await prisma.publishPost.update({ where: { id: post.id }, data: { status: 'CANCELLED' } });
+  });
+
   it('never lets slots of one process exceed the plan cap or pick the same subject', async () => {
     const { workspace, creator } = await workspaceWithClip('racer', 'FREE', null);
     await prisma.clipJob.create({ data: { workspaceId: workspace.id, creatorId: creator.id, sourceUrl: 'u', title: 't2',
@@ -149,6 +165,28 @@ describe('Worker pool, plan limits and caption-first clips', () => {
       release();
       await stop();
     }
+  });
+
+  it('hands an analysis cut off by a stopping worker back without counting it as a failure', async () => {
+    const { source } = await youtubeSource();
+    // Its own recording: the hung run below keeps holding it, and the later tests share the default one.
+    await prisma.channelVideo.update({ where: { id: source.id }, data: {
+      automationFailures: 2, externalVideoId: 'stoppedRun01', videoUrl: 'https://www.youtube.com/watch?v=stoppedRun01',
+    } });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 404 }));
+    let entered!: () => void;
+    const running = new Promise<void>((resolve) => { entered = resolve; });
+    // An analysis that never ends on its own, like a long recording when a deploy stops the worker.
+    const analyzer = vi.fn(async (): Promise<AnalysisOutcome> => { entered(); return new Promise<AnalysisOutcome>(() => undefined); });
+    void analyzeSource(prisma, source.id, storage, analyzer);
+    await running;
+    // The claim counted the attempt.
+    expect((await prisma.channelVideo.findUniqueOrThrow({ where: { id: source.id } })).automationFailures).toBe(3);
+    expect(await releaseRunningAnalyses()).toBe(1);
+    const after = await prisma.channelVideo.findUniqueOrThrow({ where: { id: source.id } });
+    expect(after).toMatchObject({ automationFailures: 2, analysisStartedAt: null, detectionStatus: 'DETECTED' });
+    expect(after.nextAutomationAttemptAt!.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(await releaseRunningAnalyses()).toBe(0);
   });
 
   it('creates section-rendered clips from caption-first analysis, charging recorded time and storing cost', async () => {

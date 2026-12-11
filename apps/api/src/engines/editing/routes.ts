@@ -39,6 +39,7 @@ import {
   createClipVersion, listClipVersions, recordReview, REVIEWER_REJECTED_MESSAGE, VersionConflictError,
 } from './clip-versions.js';
 import { ensureRoutePosts, TIKTOK_INBOX_NEXT_STEP } from '../distribution/publish-clip.js';
+import { isTikTokDirectPostEnabled } from '../../integrations/direct-social.js';
 import {
   buildSourceBundlePrefix,
   buildTenantClipObjectKey,
@@ -777,6 +778,12 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
   async function decideClip(
     ctx: AuthContext, clipId: string, decision: 'APPROVED' | 'REJECTED' | 'CHANGES_REQUESTED', notes: string | undefined,
     scheduledFor?: Date,
+    /**
+     * `now`: post inside this request (one clip, so the reviewer sees the result). `queue`: hand the posts to the
+     * worker, due now, so a bulk approval of many clips answers at once instead of uploading every video while
+     * the proxy's 120-second request limit runs out.
+     */
+    posting: 'now' | 'queue' = 'now',
   ): Promise<{ ok: true; clip: ClipJob; publishedPosts: unknown[]; tiktokInboxPosts: unknown[] } | { ok: false; status: number; error: string }> {
     const clip = await prisma.clipJob.findFirst({ where: { id: clipId, workspaceId: ctx.workspaceId } });
     if (!clip) return { ok: false, status: 404, error: 'That clip no longer exists.' };
@@ -831,10 +838,37 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         data: { status: 'SCHEDULED', errorMessage: null },
       });
       const pending = await prisma.publishPost.findMany({
-        where: { clipJobId: clip.id, workspaceId: ctx.workspaceId, status: 'AWAITING_APPROVAL' }, select: { id: true },
+        where: { clipJobId: clip.id, workspaceId: ctx.workspaceId, status: 'AWAITING_APPROVAL' }, select: { id: true, platform: true },
       });
+      // Without direct posting a TikTok post only goes out when a person sends it to their TikTok inbox.
+      const inboxOnly = (platform: string) => platform === 'TIKTOK' && !isTikTokDirectPostEnabled();
+      if (posting === 'queue') {
+        const queued = pending.filter((post) => !inboxOnly(post.platform)).map((post) => post.id);
+        if (queued.length) {
+          await prisma.publishPost.updateMany({
+            where: { id: { in: queued }, workspaceId: ctx.workspaceId, status: 'AWAITING_APPROVAL', externalPostId: null },
+            data: { status: 'SCHEDULED', scheduledFor: now, errorMessage: null },
+          });
+        }
+        const inbox = pending.filter((post) => inboxOnly(post.platform)).map((post) => post.id);
+        if (inbox.length) {
+          await prisma.publishPost.updateMany({ where: { id: { in: inbox }, workspaceId: ctx.workspaceId }, data: { errorMessage: TIKTOK_INBOX_NEXT_STEP } });
+        }
+        return { ok: true, clip: updatedClip, publishedPosts: [], tiktokInboxPosts: [] };
+      }
       for (const post of pending) {
-        const pub = await executePublishPost(post.id, ctx.workspaceId, ctx.userId);
+        // One post failing unexpectedly must not leave the clip's other destinations unposted.
+        let pub: Awaited<ReturnType<typeof executePublishPost>>;
+        try {
+          pub = await executePublishPost(post.id, ctx.workspaceId, ctx.userId);
+        } catch (error) {
+          app.log.error({ clipId: clip.id, postId: post.id, error: error instanceof Error ? error.message : 'UnknownError' }, 'Posting an approved clip failed');
+          await prisma.publishPost.updateMany({
+            where: { id: post.id, workspaceId: ctx.workspaceId, status: 'AWAITING_APPROVAL', externalPostId: null },
+            data: { errorMessage: 'This post did not go out. Post it again from Calendar.' },
+          });
+          continue;
+        }
         if (!pub) continue;
         if (pub.platform === 'TIKTOK' && pub.status === 'AWAITING_APPROVAL') {
           tiktokInboxPosts.push(await prisma.publishPost.update({ where: { id: pub.id }, data: { errorMessage: TIKTOK_INBOX_NEXT_STEP } }));
@@ -1014,7 +1048,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     for (const clipId of [...new Set(parsed.data.clipIds)]) {
       const result = action === 'ARCHIVE' || action === 'UNARCHIVE'
         ? await setArchived(ctx, clipId, action === 'ARCHIVE')
-        : await decideClip(ctx, clipId, action === 'APPROVE' ? 'APPROVED' : 'REJECTED', parsed.data.notes);
+        : await decideClip(ctx, clipId, action === 'APPROVE' ? 'APPROVED' : 'REJECTED', parsed.data.notes, undefined, 'queue');
       results.push(result.ok ? { clipId, ok: true } : { clipId, ok: false, error: result.error });
     }
     const succeeded = results.filter((r) => r.ok).length;

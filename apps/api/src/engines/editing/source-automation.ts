@@ -502,6 +502,25 @@ export function clipsAllowedThisRun(planTier: string | null | undefined, planHol
 const ANALYSIS_HEARTBEAT_MS = 30_000;
 
 /**
+ * Analyses running in this process, each with how to hand it back. A worker that is stopped (a deploy) while an
+ * analysis is still running exits without reaching the analysis's own ending, so the claim's +1 on
+ * automationFailures would stay and enough deploys would stop a healthy recording as "stopped responding".
+ */
+const runningAnalyses = new Map<string, () => Promise<unknown>>();
+
+/**
+ * Hands every analysis still running here back to the queue: the failure counter as it was before the claim and
+ * due again now, so the next worker resumes it at once. For a worker about to exit; a run that ends after this
+ * no longer matches its claim, so its own writes change nothing.
+ */
+export async function releaseRunningAnalyses() {
+  const releases = [...runningAnalyses.values()];
+  runningAnalyses.clear();
+  const results = await Promise.allSettled(releases.map((release) => release()));
+  return results.filter((result) => result.status === 'fulfilled').length;
+}
+
+/**
  * The attempt time of a recording someone asked for by hand ("Find moments"): long past, so it is due at once,
  * and earlier than any retry, so it goes ahead of the recordings found automatically.
  */
@@ -580,6 +599,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     where: current, data: { analysisStartedAt: null, automationFailures: priorFailures, ...data },
   });
   const prefix = buildSourceBundlePrefix(workspaceId, source.creatorId, source.id);
+  runningAnalyses.set(source.id, () => release({ nextAutomationAttemptAt: requeueAt ?? new Date(), analysisProgress: 0 }));
 
   try {
     const creator = source.creator;
@@ -967,6 +987,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     return true;
   } finally {
     clearInterval(heartbeat);
+    runningAnalyses.delete(source.id);
   }
 }
 

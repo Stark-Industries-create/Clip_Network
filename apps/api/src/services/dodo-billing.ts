@@ -1,6 +1,6 @@
 import { Prisma, type PrismaClient, type Workspace } from '@prisma/client';
 import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
-import { resolvePlanTierFromDodoProduct, type DodoEvent } from '../integrations/dodo.js';
+import { cancelDodoSubscriptionNow, getDodoPayment, resolvePlanTierFromDodoProduct, type DodoEvent } from '../integrations/dodo.js';
 import { normalizeCountry } from './geo-country.js';
 
 /**
@@ -20,6 +20,9 @@ import { normalizeCountry } from './geo-country.js';
  * - subscription.failed: the first payment never went through; nothing to undo.
  * - payment.succeeded: a PAID row and the subscription live; payment.failed on a subscription: a FAILED row (the
  *   7-day grace counts from it) and an email. A card declined inside the checkout has no subscription yet.
+ * - refund.succeeded / dispute.lost: a REFUNDED row for the money returned. A full refund or a lost dispute also
+ *   does what the refund policy (/refunds) promises: the subscription is cancelled in Dodo and the workspace moves
+ *   to Free, when no newer billing event is known. A partial refund only records the money.
  */
 
 type Email = (message: {
@@ -32,6 +35,17 @@ interface SubscriptionData {
   subscription_id: string;
   status?: string;
   product_id?: string | null;
+  customer?: Customer | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+interface RefundData {
+  refund_id?: string | null;
+  dispute_id?: string | null;
+  payment_id?: string | null;
+  amount?: number | string | null;
+  currency?: string | null;
+  is_partial?: boolean | null;
   customer?: Customer | null;
   metadata?: Record<string, unknown> | null;
 }
@@ -149,7 +163,13 @@ async function noteActivation(prisma: PrismaClient, workspace: Workspace, subscr
 const isDuplicateEvent = (error: unknown) =>
   error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 
-export async function handleDodoEvent(prisma: PrismaClient, event: DodoEvent, deps: { sendEmail: Email; publicAppUrl: string }) {
+interface Deps {
+  sendEmail: Email; publicAppUrl: string;
+  /** Ends a Dodo subscription now; the default calls the Dodo API. */
+  cancelSubscription?: (subscriptionId: string) => Promise<unknown>;
+}
+
+export async function handleDodoEvent(prisma: PrismaClient, event: DodoEvent, deps: Deps) {
   try {
     return await applyDodoEvent(prisma, event, deps);
   } catch (error) {
@@ -159,7 +179,7 @@ export async function handleDodoEvent(prisma: PrismaClient, event: DodoEvent, de
   }
 }
 
-async function applyDodoEvent(prisma: PrismaClient, event: DodoEvent, deps: { sendEmail: Email; publicAppUrl: string }) {
+async function applyDodoEvent(prisma: PrismaClient, event: DodoEvent, deps: Deps) {
   // Events that write an invoice row are recorded once per event ID.
   if (await prisma.subscriptionInvoice.findUnique({ where: { externalEventId: event.event_id } })) {
     return { deduplicated: true };
@@ -248,6 +268,51 @@ async function applyDodoEvent(prisma: PrismaClient, event: DodoEvent, deps: { se
       if (to) void deps.sendEmail({ to, kind: 'PAYMENT_FAILED', workspaceName: workspace.name, actionUrl: `${deps.publicAppUrl}/settings/billing` });
     }
     return { workspaceId: workspace.id };
+  }
+
+  if (event.type === 'refund.succeeded' || event.type === 'dispute.lost') {
+    const refund = event.data as unknown as RefundData;
+    let ids = { workspaceId: text(refund.metadata?.['workspaceId']), customerId: refund.customer?.customer_id ?? null, subscriptionId: null as string | null };
+    let workspace = await findWorkspace(prisma, ids);
+    if (!workspace && refund.payment_id) {
+      // The payload names only the payment: ask Dodo which subscription and customer it belonged to. A failure
+      // here throws, so Dodo retries the event later.
+      const paid = await getDodoPayment(refund.payment_id);
+      ids = { workspaceId: text(paid.metadata?.['workspaceId']), customerId: paid.customer?.customer_id ?? null, subscriptionId: paid.subscription_id ?? null };
+      workspace = await findWorkspace(prisma, ids);
+    }
+    if (!workspace) return { ignored: 'no workspace' };
+    // A lost dispute takes the whole payment back; a refund is full unless Dodo marks it partial.
+    const full = event.type === 'dispute.lost' || refund.is_partial !== true;
+    const subscriptionId = workspace.billingSubscriptionId;
+    const downgraded = await prisma.$transaction(async (tx) => {
+      await tx.subscriptionInvoice.create({ data: {
+        workspaceId: workspace.id, externalEventId: event.event_id, planTier: workspace.planTier,
+        amountCents: dodoAmountCents(refund.amount), currency: (refund.currency ?? 'USD').toUpperCase(), status: 'REFUNDED', providerMode: 'DODO',
+      } });
+      if (!full || workspace.planTier === 'FREE') return false;
+      const changed = await tx.workspace.updateMany({
+        where: { id: workspace.id, ...notOlder(at) },
+        data: { planTier: 'FREE', monthlyClipLimit: SAAS_PLANS.FREE.monthlyClipLimit + workspace.bonusClips, subscriptionStatus: 'CANCELLED', billingSubscriptionId: null, billingEventAt: at },
+      });
+      return changed.count > 0;
+    });
+    if (downgraded && subscriptionId) {
+      // Without this the subscription would renew and charge again. The workspace is already on Free, so a
+      // failure is logged for a person to finish in the Dodo dashboard rather than retried.
+      try {
+        await (deps.cancelSubscription ?? cancelDodoSubscriptionNow)(subscriptionId);
+      } catch (error) {
+        return { workspaceId: workspace.id, refunded: true, cancelFailed: error instanceof Error ? error.message : 'UnknownError' };
+      }
+    }
+    if (downgraded) {
+      await prisma.conversionEvent.create({ data: {
+        workspaceId: workspace.id, eventName: 'SUBSCRIPTION_CANCELLED',
+        metadataJson: JSON.stringify({ subscriptionId, planTier: workspace.planTier, reason: event.type }),
+      } });
+    }
+    return { workspaceId: workspace.id, refunded: true, downgraded };
   }
 
   return { ignored: event.type };

@@ -49,6 +49,8 @@ const fakeDodo = (async (input: string | URL | Request, init?: RequestInit) => {
     subscriptions.set(sub[1]!, current);
     return ok({ subscription_id: sub[1], ...current });
   }
+  const paid = /^\/payments\/(pay_\w+)$/.exec(url.pathname);
+  if (method === 'GET' && paid) return ok({ payment_id: paid[1], subscription_id: 'sub_refund', customer: { customer_id: 'cus_1' } });
   if (method === 'POST' && /^\/customers\/cus_\w+\/customer-portal\/session$/.test(url.pathname)) {
     return ok({ link: 'https://test.customer.dodopayments.com/portal/cus_1' });
   }
@@ -247,6 +249,43 @@ describe('Dodo Payments billing', () => {
     expect(await workspace()).toMatchObject({ planTier: 'FREE', monthlyClipLimit: 10, subscriptionStatus: 'CANCELLED', billingSubscriptionId: null });
     // A redelivered cancellation is harmless.
     expect((await delivered('msg_cancelled_1', 'subscription.cancelled', subscriptionData('sub_1', 'pdt_starter', 'cancelled'))).deduplicated).toBe(true);
+  });
+
+  it('records a partial refund without touching the plan', async () => {
+    await delivered('msg_pay_partial', 'payment.succeeded', payment('pay_partial', 'sub_partial'));
+    const result = await delivered('msg_refund_partial', 'refund.succeeded', {
+      payload_type: 'Refund', refund_id: 'ref_partial', payment_id: 'pay_partial', amount: 1500, currency: 'USD', is_partial: true,
+      customer: { customer_id: 'cus_1' },
+    });
+    expect(result).toMatchObject({ refunded: true, downgraded: false });
+    expect(await workspace()).toMatchObject({ planTier: 'PRO', billingSubscriptionId: 'sub_partial' });
+    expect(await prisma.subscriptionInvoice.findUniqueOrThrow({ where: { externalEventId: 'msg_refund_partial' } }))
+      .toMatchObject({ status: 'REFUNDED', amountCents: 1500 });
+  });
+
+  it('moves a fully refunded workspace to Free and cancels its Dodo subscription, once', async () => {
+    await delivered('msg_pay_refund', 'payment.succeeded', payment('pay_refund', 'sub_refund'));
+    expect(await workspace()).toMatchObject({ planTier: 'PRO', billingSubscriptionId: 'sub_refund' });
+    // The refund names only the payment: the workspace is found through Dodo's payment record.
+    const refund = { payload_type: 'Refund', refund_id: 'ref_1', payment_id: 'pay_refund', amount: 9900, currency: 'usd', is_partial: false };
+    const result = await delivered('msg_refund_1', 'refund.succeeded', refund);
+    expect(result).toMatchObject({ refunded: true, downgraded: true });
+    expect(await workspace()).toMatchObject({ planTier: 'FREE', subscriptionStatus: 'CANCELLED', billingSubscriptionId: null });
+    expect(subscriptions.get('sub_refund')?.status).toBe('cancelled');
+    expect(await prisma.subscriptionInvoice.findUniqueOrThrow({ where: { externalEventId: 'msg_refund_1' } }))
+      .toMatchObject({ status: 'REFUNDED', amountCents: 9900, currency: 'USD' });
+    expect((await delivered('msg_refund_1', 'refund.succeeded', refund)).deduplicated).toBe(true);
+    expect(await prisma.subscriptionInvoice.count({ where: { status: 'REFUNDED', externalEventId: 'msg_refund_1' } })).toBe(1);
+  });
+
+  it('treats a lost dispute like a full refund', async () => {
+    await delivered('msg_pay_dispute', 'payment.succeeded', payment('pay_dispute', 'sub_dispute'));
+    const result = await delivered('msg_dispute_lost', 'dispute.lost', {
+      payload_type: 'Dispute', dispute_id: 'dsp_1', payment_id: 'pay_dispute', amount: 9900, currency: 'USD', customer: { customer_id: 'cus_1' },
+    });
+    expect(result).toMatchObject({ refunded: true, downgraded: true });
+    expect(await workspace()).toMatchObject({ planTier: 'FREE', billingSubscriptionId: null });
+    expect(subscriptions.get('sub_dispute')?.status).toBe('cancelled');
   });
 });
 

@@ -7,7 +7,7 @@ import { planKindCaps, planPriorityBoost, type CappedWorkKind } from '@clip-netw
 import { effectivePlan } from '../billing-period.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import { claimDueMetricPost, dueMetricPosts, dueMetricsWhere, refreshPostMetrics } from '../engines/distribution/post-metrics.js';
-import { autoPublishAllowed, dueScheduledPosts, publishClipPost } from '../engines/distribution/publish-clip.js';
+import { autoPublishAllowed, dueScheduledPosts, publishClipPost, scheduledDueWhere } from '../engines/distribution/publish-clip.js';
 import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS, renderStoredClip } from '../engines/editing/render-clip.js';
 import { analyzeSource, readyClips, readyPosts, readySources, type RecordingAnalyzer } from '../engines/editing/source-automation.js';
 import { readyVersions, renderClipVersion } from '../engines/editing/clip-versions.js';
@@ -112,9 +112,6 @@ function readyWorkFilters(queues: ReadonlySet<WorkerQueue>, now: Date): Prisma.W
   return filters;
 }
 
-function scheduledDueWhere(now: Date): Prisma.PublishPostWhereInput {
-  return { status: 'SCHEDULED', scheduledFor: { lte: now }, externalPostId: null, clipJob: { approvalStatus: 'APPROVED' } };
-}
 
 /**
  * Workspaces that have any ready work, least recently served first (never served goes first), one page at
@@ -373,8 +370,13 @@ export interface WorkerPoolHandle {
 
 /** How often the pool reports that it is alive, with its active task count. */
 export const POOL_HEARTBEAT_MS = 60_000;
-/** How long stopping waits for running tasks; their leases expire and another worker retries them. */
-export const SHUTDOWN_DEADLINE_MS = 60_000;
+/**
+ * How long stopping waits for running tasks: just inside the 10-minute stop_grace_period of the worker service
+ * (docker-compose.prod.yml), so renders and posts in flight can finish during a deploy. Analyses still running at
+ * the deadline are handed back without counting as a failure (releaseRunningAnalyses); other leases expire and
+ * another worker retries them.
+ */
+export const SHUTDOWN_DEADLINE_MS = 9 * 60_000;
 
 /**
  * Run `concurrency` task slots until stopped. Every task claims its own row atomically (lease or status

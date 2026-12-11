@@ -147,22 +147,30 @@ export function schedulingPlatform(post: ScheduledPostFields, now = new Date()) 
 }
 
 
-/** Posts whose scheduled time has come (or YouTube posts to upload ahead), for clips a person (or Autopilot) approved. */
+/**
+ * Posts whose scheduled time has come (or YouTube and Facebook posts to upload ahead), for clips a person (or
+ * Autopilot) approved. The worker picks workspaces with this same condition, so a workspace whose only post is
+ * in the upload-ahead window is still picked up.
+ */
+export function scheduledDueWhere(now = new Date()): Prisma.PublishPostWhereInput {
+  return {
+    status: 'SCHEDULED', externalPostId: null,
+    OR: [
+      { scheduledFor: { lte: now } },
+      { platform: 'YOUTUBE_SHORTS', socialAccount: { directAccountId: { not: null }, visibility: 'public' }, scheduledFor: {
+        gt: new Date(now.getTime() + YOUTUBE_MIN_LEAD_MS), lte: new Date(now.getTime() + YOUTUBE_EARLY_UPLOAD_MS),
+      } },
+      { platform: 'FACEBOOK_REELS', socialAccount: { directAccountId: { not: null } }, scheduledFor: {
+        gt: new Date(now.getTime() + YOUTUBE_MIN_LEAD_MS), lte: new Date(now.getTime() + YOUTUBE_EARLY_UPLOAD_MS),
+      } },
+    ],
+    clipJob: { executionStatus: 'COMPLETED', compliancePassed: true, approvalStatus: 'APPROVED' },
+  };
+}
+
 export function dueScheduledPosts(prisma: PrismaClient, workspaceId: string, take = 10, now = new Date()) {
   return prisma.publishPost.findMany({
-    where: {
-      workspaceId, status: 'SCHEDULED', externalPostId: null,
-      OR: [
-        { scheduledFor: { lte: now } },
-        { platform: 'YOUTUBE_SHORTS', socialAccount: { directAccountId: { not: null }, visibility: 'public' }, scheduledFor: {
-          gt: new Date(now.getTime() + YOUTUBE_MIN_LEAD_MS), lte: new Date(now.getTime() + YOUTUBE_EARLY_UPLOAD_MS),
-        } },
-        { platform: 'FACEBOOK_REELS', socialAccount: { directAccountId: { not: null } }, scheduledFor: {
-          gt: new Date(now.getTime() + YOUTUBE_MIN_LEAD_MS), lte: new Date(now.getTime() + YOUTUBE_EARLY_UPLOAD_MS),
-        } },
-      ],
-      clipJob: { executionStatus: 'COMPLETED', compliancePassed: true, approvalStatus: 'APPROVED' },
-    },
+    where: { workspaceId, ...scheduledDueWhere(now) },
     orderBy: { scheduledFor: 'asc' }, take, select: { id: true },
   });
 }
@@ -211,7 +219,10 @@ export async function publishClipPost(prisma: PrismaClient, id: string, workspac
       ? `Waiting for ${limit.nextAt.toISOString().slice(0, 10)}: the "${limit.campaign}" campaign allows ${perDay}.`
       : `Waiting for ${limit.nextAt.toISOString().slice(0, 10)}: this workspace posts up to ${perDay} to each platform.`;
     const deferred = await prisma.publishPost.updateMany({
-      where: { id, workspaceId, status: { in: ['AWAITING_APPROVAL', 'SCHEDULED', 'FAILED'] }, externalPostId: null },
+      // A post whose upload was never confirmed may be live already. A person may post it again now, but it is
+      // never put on the schedule, where the worker would post it later with nobody checking first.
+      where: { id, workspaceId, status: { in: ['AWAITING_APPROVAL', 'SCHEDULED', 'FAILED'] }, externalPostId: null,
+        OR: [{ status: { not: 'FAILED' } }, { errorMessage: null }, { errorMessage: { not: UNCONFIRMED_MESSAGE } }] },
       data: { status: 'SCHEDULED', scheduledFor: limit.nextAt, errorMessage: message },
     });
     if (deferred.count) {

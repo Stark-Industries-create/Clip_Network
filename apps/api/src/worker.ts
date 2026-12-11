@@ -11,6 +11,7 @@ import { getHighlightLlmConfig } from './integrations/llm-highlights.js';
 import { getS3StorageConfig } from './integrations/storage.js';
 import { reconcileSubmittedPosts } from './engines/distribution/publish-clip.js';
 import { createRecordingAnalyzer } from './engines/editing/recording-analysis.js';
+import { releaseRunningAnalyses } from './engines/editing/source-automation.js';
 import { createScanHelper } from './engines/editing/shared-scan.js';
 import { failExhaustedRenders } from './engines/editing/render-clip.js';
 import { failExhaustedVersionRenders } from './engines/editing/clip-versions.js';
@@ -250,7 +251,10 @@ async function shutdown(signal: string) {
     new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), SHUTDOWN_DEADLINE_MS + 5_000); }),
   ]);
   clearTimeout(timer);
-  if (!finished) log({ event: 'SHUTDOWN_DEADLINE', deadlineMs: SHUTDOWN_DEADLINE_MS, activeTasks: pool?.activeTasks() ?? 0 });
+  if (!finished) {
+    const released = await releaseRunningAnalyses().catch(() => 0);
+    log({ event: 'SHUTDOWN_DEADLINE', deadlineMs: SHUTDOWN_DEADLINE_MS, activeTasks: pool?.activeTasks() ?? 0, releasedAnalyses: released });
+  }
   await prisma.$disconnect().catch(() => undefined);
   process.exit(0);
 }

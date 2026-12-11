@@ -282,6 +282,12 @@ export async function cancelDodoSubscriptionNow(subscriptionId: string) {
   await dodo('PATCH', path, { status: 'cancelled' });
 }
 
+/** The workspace links of one payment (a refund or dispute payload names only the payment). */
+export async function getDodoPayment(paymentId: string) {
+  return dodo<{ payment_id: string; subscription_id?: string | null; customer?: { customer_id?: string | null } | null; metadata?: Record<string, unknown> | null }>(
+    'GET', `/payments/${encodeURIComponent(paymentId)}`);
+}
+
 // ------------------------------------------------------------------------------------- admin helpers
 
 export const DODO_WEBHOOK_EVENTS = [
@@ -289,6 +295,7 @@ export const DODO_WEBHOOK_EVENTS = [
   'subscription.active', 'subscription.renewed', 'subscription.plan_changed', 'subscription.updated',
   'subscription.on_hold', 'subscription.past_due', 'subscription.paused', 'subscription.unpaused',
   'subscription.cancelled', 'subscription.expired', 'subscription.failed',
+  'refund.succeeded', 'dispute.lost',
 ];
 
 /** Registers this server's webhook in Dodo and returns its signing secret. */

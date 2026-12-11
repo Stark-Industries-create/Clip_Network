@@ -1279,6 +1279,10 @@ export function buildServer(prisma: PrismaClient, options: {
     }
     const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
     const result = await handleDodoEvent(prisma, event, { sendEmail: sendTransactionalEmail, publicAppUrl });
+    if ('cancelFailed' in result) {
+      request.log.error({ workspaceId: result.workspaceId, error: result.cancelFailed },
+        'Refunded workspace moved to Free, but cancelling its Dodo subscription failed: cancel it in the Dodo dashboard');
+    }
     // A payment or plan change may make room for recordings a limit held back: queue them now, not on the next tick.
     if ('workspaceId' in result && result.workspaceId) {
       await resumePlanHolds(prisma, result.workspaceId)

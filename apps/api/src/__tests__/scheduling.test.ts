@@ -244,6 +244,16 @@ describe('Scheduling, retries and the calendar', () => {
       expect(held!.dispatched).toBe(false);
       expect(held!.post.errorMessage).toMatch(/^Waiting for \d{4}-\d\d-\d\d: this workspace posts up to 1 post a day to each platform\.$/);
       expect(await prisma.publishAttempt.findFirst({ where: { postId: second.reels! } })).toMatchObject({ outcome: 'DEFERRED', errorCode: 'WORKSPACE_DAILY_LIMIT' });
+
+      // A post the platform never confirmed may already be live: the limit never puts it on the schedule, where
+      // the worker would post it again later with nobody checking.
+      const third = await routedClip('Paced unconfirmed');
+      await prisma.clipJob.update({ where: { id: third.clipId }, data: { approvalStatus: 'APPROVED' } });
+      const unconfirmed = 'The platform did not confirm this post. Check the account before retrying.';
+      await prisma.publishPost.update({ where: { id: third.reels! }, data: { status: 'FAILED', errorMessage: unconfirmed } });
+      const kept = await publishClipPost(prisma, third.reels!, workspaceId);
+      expect(kept!.dispatched).toBe(false);
+      expect(kept!.post).toMatchObject({ status: 'FAILED', errorMessage: unconfirmed, scheduledFor: null });
     } finally {
       await prisma.workspace.update({ where: { id: workspaceId }, data: { maxPostsPerDay: null } });
     }
