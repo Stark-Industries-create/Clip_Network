@@ -119,7 +119,7 @@ export function ReviewCard({ clip, token, where, canReview, canEdit, selected, o
   return (
     <article className="flex flex-wrap gap-4 p-4 sm:flex-nowrap">
       {canReview && (
-        <input type="checkbox" className="mt-1 shrink-0" aria-label={`Select ${clip.title}`} checked={selected}
+        <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 cursor-pointer" aria-label={`Select ${clip.title}`} checked={selected}
           disabled={busy || !clip.compliancePassed} onChange={onSelect} />
       )}
       {/* self-start keeps the clip's shape instead of stretching to the row; wide clips take the full width on phones. */}
@@ -167,22 +167,36 @@ export function ReviewCard({ clip, token, where, canReview, canEdit, selected, o
           </div>
         </details>
       </div>
-      <div className="flex w-full shrink-0 gap-2 sm:w-auto sm:flex-col">
+      <div className="flex w-full shrink-0 flex-wrap gap-2 sm:w-auto sm:flex-col sm:flex-nowrap">
         {canReview && (
           <>
-            <Button size="sm" disabled={!clip.compliancePassed || busy} onClick={() => onDecide('APPROVED')}>
-              <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Approve and post
+            {/* The decision buttons are the page's main targets: full-width and 44 px tall on phones. */}
+            <Button className="h-11 basis-full sm:h-9 sm:basis-auto" disabled={!clip.compliancePassed || busy} onClick={() => onDecide('APPROVED')}
+              aria-keyshortcuts="A">
+              <CheckCircle2 className="mr-1.5 h-4 w-4" aria-hidden="true" /> Approve and post
             </Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => onDecide('REJECTED')}>
-              <XCircle className="mr-1 h-3.5 w-3.5" /> Reject
+            <Button className="h-11 flex-1 sm:h-9 sm:flex-none" variant="outline" disabled={busy} onClick={() => onDecide('REJECTED')}
+              aria-keyshortcuts="R">
+              <XCircle className="mr-1.5 h-4 w-4" aria-hidden="true" /> Reject
             </Button>
           </>
         )}
         {canEdit && (
           // A clip that failed its checks cannot be approved, so fixing it becomes the step to take.
-          <Button size="sm" variant={clip.compliancePassed ? 'ghost' : 'default'} asChild>
-            <Link href={`/clips/${clip.id}/edit`}><Pencil className="mr-1 h-3.5 w-3.5" /> {clip.compliancePassed ? 'Edit' : 'Fix clip'}</Link>
-          </Button>
+          // On phones Edit is the pencil alone next to the two decisions, so all three fit one row. "Fix clip" keeps
+          // its words: on a clip that failed its checks it is the step to take.
+          clip.compliancePassed ? (
+            <Button className="h-11 w-11 shrink-0 px-0 sm:h-9 sm:w-auto sm:px-4" variant="ghost" asChild>
+              <Link href={`/clips/${clip.id}/edit`} aria-label="Edit">
+                <Pencil className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Edit</span>
+              </Link>
+            </Button>
+          ) : (
+            <Button className="h-11 flex-1 sm:h-9 sm:flex-none" asChild>
+              <Link href={`/clips/${clip.id}/edit`}><Pencil className="mr-1.5 h-4 w-4" aria-hidden="true" /> Fix clip</Link>
+            </Button>
+          )
         )}
       </div>
     </article>

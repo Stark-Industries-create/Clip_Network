@@ -246,6 +246,12 @@ export default function OnboardingPage() {
           </div>
           <span className="text-xs text-muted-foreground">Step {step} of 2</span>
         </div>
+        {/* Two segments: the first fills as soon as the person is here, so the finish line is one step away. */}
+        <div className="grid grid-cols-2 gap-1.5" aria-hidden="true">
+          {[1, 2].map((n) => (
+            <span key={n} className={`h-1 rounded-full transition-colors duration-300 motion-reduce:transition-none ${n <= step ? 'bg-foreground/75' : 'bg-secondary'}`} />
+          ))}
+        </div>
 
         {step === 1 && (
           <div className="space-y-4">

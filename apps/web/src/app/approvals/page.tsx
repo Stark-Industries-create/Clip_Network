@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { CalendarDays, CheckCircle2, Inbox, Link2, PartyPopper, PlayCircle, Plus, Radio, X, XCircle } from 'lucide-react';
@@ -59,7 +59,9 @@ function ApprovalsQueue() {
   const [accountCount, setAccountCount] = useState<number | null>(null);
   const [connectHint, setConnectHint] = useState(false);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [deciding, setDeciding] = useState<string | null>(null);
+  // Clips whose decision is on its way to the server: each card leaves the list at once instead of after the
+  // round trip, the other cards stay usable meanwhile, and load() does not bring one back too early.
+  const inFlight = useRef<Set<string>>(new Set());
   // Every clip in the workspace, for milestone toasts (first clip approved, 25 approved…).
   const [allClips, setAllClips] = useState<ClipJob[] | null>(null);
   // This sitting: each decision in order, and when the first was made, for the session reel and the wrap slate.
@@ -79,7 +81,7 @@ function ApprovalsQueue() {
     if (res.ok && res.json.data) {
       // Flagged clips (a quality issue such as a cut-off sentence) also wait for a person.
       const waiting = res.json.data.filter((c) => c.executionStatus === 'COMPLETED' && ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(c.approvalStatus)
-        && (!recording || c.sourceVideo?.id === recording));
+        && (!recording || c.sourceVideo?.id === recording) && !inFlight.current.has(c.id));
       setClips(waiting);
       setAnyClips(res.json.data.length > 0);
       setAllClips(res.json.data);
@@ -119,8 +121,15 @@ function ApprovalsQueue() {
   };
 
   async function decide(id: string, decision: 'APPROVED' | 'REJECTED') {
-    if (!token || deciding) return;
-    setDeciding(id);
+    if (!token || inFlight.current.has(id)) return;
+    // The next card takes this one's place straight away (well inside the 400 ms a person notices), so a
+    // reviewer keeps their rhythm; a refusal puts the card back below.
+    const index = clips.findIndex((c) => c.id === id);
+    const nextId = clips[index + 1]?.id ?? clips[index - 1]?.id;
+    inFlight.current.add(id);
+    setClips((prev) => prev.filter((c) => c.id !== id));
+    setSelected((prev) => { const next = new Set(prev); next.delete(id); return next; });
+    if (nextId) requestAnimationFrame(() => document.getElementById(`review-${nextId}`)?.focus({ preventScroll: false }));
     const res = await apiRequest<{ publishedPosts?: unknown[]; tiktokInboxPosts?: unknown[] }>(`/api/v1/clips/${id}/decision`, {
       method: 'POST',
       token,
@@ -135,8 +144,8 @@ function ApprovalsQueue() {
       // e.g. someone else already decided on this clip; reload so the list matches reality.
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save your decision. Try again.', 'error');
     }
+    inFlight.current.delete(id);
     await load();
-    setDeciding(null);
   }
 
   /** Approve or reject clips in requests of up to 100, the most the endpoint takes at once. */
@@ -196,6 +205,35 @@ function ApprovalsQueue() {
     el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
     el.focus({ preventScroll: true });
   };
+  // Keys a reviewer knows from mail and review tools: J and K move between clips, A approves and R rejects the
+  // clip in focus (the first one when none is). Ignored while typing or when a modifier is held.
+  useEffect(() => {
+    if (!canReview) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"], video, details[open] summary')) return;
+      const key = event.key.toLowerCase();
+      if (!['j', 'k', 'a', 'r'].includes(key) || clips.length === 0) return;
+      const focusedId = document.activeElement?.closest<HTMLElement>('[id^="review-"]')?.id.slice('review-'.length);
+      const at = Math.max(0, clips.findIndex((c) => c.id === focusedId));
+      const current = clips[at]!;
+      event.preventDefault();
+      if (key === 'j' || key === 'k') {
+        const to = clips[Math.min(clips.length - 1, Math.max(0, at + (key === 'j' ? (focusedId ? 1 : 0) : -1)))]!;
+        const el = document.getElementById(`review-${to.id}`);
+        el?.focus({ preventScroll: true });
+        el?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      } else if (key === 'a') {
+        if (current.compliancePassed && !bulkBusy) void decide(current.id, 'APPROVED');
+      } else if (!bulkBusy) {
+        void decide(current.id, 'REJECTED');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   const waiting = loadState === 'ready' ? clips.length : null;
   // The wrap slate's timecode is fixed when the queue empties, so it does not keep counting.
   const cleared = loadState === 'ready' && clips.length === 0 && decisions.length > 0;
@@ -279,6 +317,11 @@ function ApprovalsQueue() {
             />
           )) : (<>
             <SessionReel decisions={decisions} remaining={clips.length} />
+            {canReview && (
+              <p className="hidden text-xs text-muted-foreground md:block">
+                Keys: <Kbd>J</Kbd> <Kbd>K</Kbd> move between clips, <Kbd>A</Kbd> approves, <Kbd>R</Kbd> rejects.
+              </p>
+            )}
             <div className="divide-y divide-border overflow-hidden rounded-xl border border-border surface">
               {canReview && (
                 <div className="flex flex-wrap items-center gap-3 p-3 text-xs">
@@ -325,7 +368,7 @@ function ApprovalsQueue() {
                 // Focus target for "Review next".
                 <div key={c.id} id={`review-${c.id}`} tabIndex={-1} className="scroll-mt-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                   <ReviewCard clip={c} token={token} where={destinations[c.id]} canReview={canReview} canEdit={canEdit}
-                    selected={selected.has(c.id)} onSelect={() => toggle(c.id)} busy={deciding !== null || bulkBusy}
+                    selected={selected.has(c.id)} onSelect={() => toggle(c.id)} busy={bulkBusy}
                     onDecide={(decision) => void decide(c.id, decision)} />
                 </div>
               ))}
@@ -346,4 +389,8 @@ function ApprovalsQueue() {
       </PageStack>
     </AppShell>
   );
+}
+
+function Kbd({ children }: { children: React.ReactNode }) {
+  return <kbd className="rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[0.7rem] text-foreground">{children}</kbd>;
 }

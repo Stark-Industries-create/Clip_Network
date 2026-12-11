@@ -53,9 +53,16 @@ export function HeaderQuota() {
         {left.hours != null && <span className="hidden sm:inline text-muted-foreground">· {left.hours} h</span>}
       </Link>
       {canUpgrade && (
+        // Lime marks the one thing to do on a page, so Upgrade stays quiet until the month's clips run low;
+        // then it is the action that matters and takes the accent.
         <Link
           href={upgradeHref(workspace.planTier)}
-          className="inline-flex h-8 items-center rounded-full border border-primary/45 px-3 text-xs font-semibold text-primary outline-none transition-colors duration-150 ease-out motion-reduce:transition-none hover:bg-primary hover:text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-3.5"
+          className={cn(
+            'inline-flex h-8 items-center rounded-full border px-3 text-xs font-semibold outline-none transition-colors duration-150 ease-out motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-3.5',
+            left.low
+              ? 'border-primary bg-primary text-primary-foreground hover:bg-primary/90'
+              : 'border-border text-foreground hover:border-foreground/40 hover:bg-secondary',
+          )}
         >
           Upgrade
         </Link>

@@ -34,9 +34,16 @@ export function SetupChecklist({ clipsReady, approved }: { clipsReady: number; a
 
   if (!counts) return null;
   const needsRules = counts.creators > 0 && counts.accounts > 0 && counts.routes === 0;
-  const steps = [
+  // The workspace itself counts as the first step, already done: a path that has started is one people finish
+  // (goal-gradient), and it is true. A step without an action is one the app is doing for the person.
+  const steps: { done: boolean; label: string; detail: string; href?: string; action?: string }[] = [
+    { done: true, label: 'Create your workspace', detail: '' },
     { done: counts.creators > 0, label: 'Paste a channel to clip', detail: 'Use the box above: a Twitch, YouTube or Kick channel link.', href: '#quick-start-link', action: 'Paste a channel' },
     ...(needsRules ? [{ done: false, label: 'Choose which creator posts where', detail: 'You have several creators or accounts, so pick which clips go to which account.', href: '/social-accounts', action: 'Set posting rules' }] : []),
+    {
+      done: clipsReady > 0 || approved > 0, label: 'Get your first clips',
+      detail: 'Clip Network is finding the best moments in the latest broadcast. They show up here in a few minutes.',
+    },
     {
       done: approved > 0, label: 'Approve your first clip',
       detail: clipsReady > 0 ? 'Approved clips post to every account the creator posts to.' : 'Clips appear in the Approval queue as soon as the first ones are made.',
@@ -46,9 +53,15 @@ export function SetupChecklist({ clipsReady, approved }: { clipsReady: number; a
   const remaining = steps.filter((step) => !step.done).length;
   if (remaining === 0) return null;
   const next = steps.find((step) => !step.done)!;
+  const done = steps.length - remaining;
 
   return (
-    <Panel title="Get set up" count={`${steps.length - remaining} of ${steps.length} done`} bodyClassName="px-5 py-4">
+    <Panel title="Get set up" count={`${done} of ${steps.length} done`} bodyClassName="space-y-4 px-5 py-4">
+      <div role="meter" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done}
+        className="h-1.5 overflow-hidden rounded-full bg-secondary">
+        <div className="h-full rounded-full bg-foreground/75 transition-[width] duration-500 ease-out motion-reduce:transition-none"
+          style={{ width: `${(done / steps.length) * 100}%` }} />
+      </div>
       <ol className="space-y-2">
         {steps.map((step, index) => (
           <li key={step.label} className="flex items-start gap-3">
@@ -60,11 +73,11 @@ export function SetupChecklist({ clipsReady, approved }: { clipsReady: number; a
               <p className={`text-sm ${step.done ? 'text-muted-foreground line-through' : 'font-medium'}`}>
                 {step.label}<span className="sr-only">{step.done ? ' (done)' : ''}</span>
               </p>
-              {step === next && <p className="text-xs text-muted-foreground">{step.detail}</p>}
+              {step === next && step.detail && <p className="text-xs text-muted-foreground">{step.detail}</p>}
             </div>
-            {step === next && (step.href.startsWith('#') ? (
+            {step === next && step.href && step.action && (step.href.startsWith('#') ? (
               <Button size="sm" variant="secondary" className="shrink-0"
-                onClick={() => document.getElementById(step.href.slice(1))?.focus()}>{step.action}</Button>
+                onClick={() => document.getElementById(step.href!.slice(1))?.focus()}>{step.action}</Button>
             ) : (
               <Button size="sm" variant="secondary" className="shrink-0" asChild><Link href={step.href}>{step.action}</Link></Button>
             ))}

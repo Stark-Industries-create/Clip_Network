@@ -356,3 +356,18 @@ The app pages were stacked full-width boxes of text. The main pages now have rea
   - **Score:** 80 and up, 60 to 79, under 60, then clips made by hand.
   - **Source video:** one section per recording, with its picture, creator and an "Open recording" link. Uploads come last.
   - The logic lives in `lib/clip-groups.ts` (tested in `clip-groups.test.ts`).
+
+## 16. UX laws in the app (2026-12-11)
+
+Audit of the signed-in app and sign-in pages against nine UX laws, and what changed.
+
+- **Doherty threshold (respond in under 400 ms).** Approving or rejecting in the Approval queue removes the card at once and moves focus to the next one. The server answers in the background: a refusal reloads the list and the card comes back with the error. Measured at about 25 ms from key press to the card leaving. Other cards stay usable while a decision is saving (they used to lock until the round trip and a full reload ended).
+- **Jakob's law (work like the tools people know).** The Approval queue takes the keys of mail and review tools: J and K move between clips, A approves, R rejects. They are ignored while typing or with a modifier held, and listed above the queue on wider screens. On the login form "Forgot password?" sits under the password field, so Tab goes from email straight to password.
+- **Fitts's law (big, close targets).** On phones the review buttons are 44 px tall, Approve takes a full-width row of its own, and Reject and the Edit pencil share the row below. Selection checkboxes are 16 px.
+- **Von Restorff effect (one thing stands out).** Lime is for the main action on a page. The header's Upgrade button is now neutral, and only becomes lime when the month's clips run low, when upgrading is the action that matters.
+- **Goal-gradient effect (progress pulls people to the finish).** "Get set up" on Home counts the workspace as step one, already done, adds "Get your first clips" (the step the app does for the person) and shows a progress bar. Onboarding shows its two steps as a two-part bar.
+- **Already met, kept as is:**
+  - *Miller's law:* the rail has 11 entries in two named groups, and settings tabs are grouped.
+  - *Hick's law:* Home has one paste box and one primary button.
+  - *Peak-end rule:* the queue ends on the "queue clear" slate and milestone toasts.
+  - *Aesthetic-usability effect:* the control-room layouts in section 15.
