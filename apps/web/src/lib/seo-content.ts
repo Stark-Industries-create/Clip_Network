@@ -2152,6 +2152,12 @@ function hubJsonLd(page: LandingPage, origin: string) {
  * WebPage + HowTo for a landing page: the answer is the page's description, the steps its how-to. A comparison
  * page names every product it compares instead of a how-to; a hub page adds the list of pages under it.
  */
+/** A schema.org date as a full ISO 8601 time with its zone: Google's Article check wants both, and a bare
+ *  calendar day like 2026-12-11 is reported as an invalid datetime. Midnight UTC; a full time passes through. */
+function isoDate(day: string): string {
+  return day.includes('T') ? day : `${day}T00:00:00+00:00`;
+}
+
 export function landingJsonLd(page: LandingPage) {
   const origin = siteUrl();
   const url = `${origin}${page.path}`;
@@ -2169,7 +2175,7 @@ export function landingJsonLd(page: LandingPage) {
           name: page.h1,
           headline: page.title,
           description: page.description,
-          dateModified: page.updated,
+          dateModified: isoDate(page.updated),
           inLanguage: 'en',
           isPartOf: { '@id': `${origin}/#site` },
           publisher: { '@id': `${origin}/#org` },
@@ -2194,7 +2200,7 @@ export function landingJsonLd(page: LandingPage) {
         url,
         name: page.title,
         description: page.description,
-        dateModified: page.updated,
+        dateModified: isoDate(page.updated),
         inLanguage: 'en',
         isPartOf: { '@id': `${origin}/#site` },
         about: { '@id': `${origin}/#app` },
@@ -2221,8 +2227,8 @@ export function guideJsonLd(g: Guide) {
     description: g.description,
     url: `${url}/guides/${g.slug}`,
     mainEntityOfPage: `${url}/guides/${g.slug}`,
-    datePublished: g.published,
-    dateModified: g.updated,
+    datePublished: isoDate(g.published),
+    dateModified: isoDate(g.updated),
     image: `${url}/guides/${g.slug}/opengraph-image`,
     author: { '@type': 'Organization', name: SITE_NAME, url, publishingPrinciples: `${url}/about#how-we-write` },
     publisher: { '@type': 'Organization', name: SITE_NAME, url, logo: { '@type': 'ImageObject', url: `${url}/brand/logo-512.png` } },
