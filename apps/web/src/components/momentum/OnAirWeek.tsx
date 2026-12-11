@@ -14,7 +14,11 @@ const BAR = 56;
  * either, and a ruler to the next round number of approved clips. It answers "am I moving?" at a glance and
  * always ends in one next step, so a good day invites one more clip instead of a wall of numbers.
  */
-export function OnAirWeek({ clips, waiting }: { clips: MomentumClip[]; waiting: number }) {
+export function OnAirWeek({ clips, waiting, compact = false }: {
+  clips: MomentumClip[]; waiting: number;
+  /** Stacked for a side column: the run of days moves from the header into the body. */
+  compact?: boolean;
+}) {
   const days = weekTally(clips);
   const run = streak(clips);
   const activeToday = days[6].approved + days[6].posted > 0;
@@ -31,32 +35,37 @@ export function OnAirWeek({ clips, waiting }: { clips: MomentumClip[]; waiting: 
       ? `${run} ${run === 1 ? 'day' : 'days'} in a row`
       : `${run} ${run === 1 ? 'day' : 'days'} in a row. Approve one today to keep it going.`;
 
+  const onAir = (
+    <span className="flex items-center gap-2 text-xs text-muted-foreground">
+      {/* The on-air light: lime only while today already counts. */}
+      <span aria-hidden className={cn('h-2 w-2 shrink-0 rounded-[2px]', activeToday ? 'bg-primary' : 'border border-muted-foreground/60')} />
+      <span className={cn(activeToday && 'text-foreground')}>{streakLine}</span>
+    </span>
+  );
+
   return (
     <Panel
       title="This week"
-      action={
-        <span className="flex items-center gap-2 text-xs text-muted-foreground">
-          {/* The on-air light: lime only while today already counts. */}
-          <span aria-hidden className={cn('h-2 w-2 rounded-[2px]', activeToday ? 'bg-primary' : 'border border-muted-foreground/60')} />
-          <span className={cn(activeToday && 'text-foreground')}>{streakLine}</span>
-        </span>
-      }
-      bodyClassName="grid gap-6 px-5 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] md:items-end"
+      action={compact ? undefined : onAir}
+      bodyClassName={compact
+        ? 'space-y-5 px-5 py-4'
+        : 'grid gap-6 px-5 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] md:items-end'}
     >
+      {compact && onAir}
       <figure className="relative min-w-0">
         {weekApproved + weekPosted === 0 && (
           <p className="absolute inset-x-0 top-6 text-center text-xs text-muted-foreground">
             A quiet week so far. Each clip you approve lands here.
           </p>
         )}
-        <ol className="grid grid-cols-7 items-end gap-2" aria-label="Clips approved and posts out, each of the last seven days">
+        <ol className={cn('grid grid-cols-7 items-end', compact ? 'gap-1.5' : 'gap-2')} aria-label="Clips approved and posts out, each of the last seven days">
           {days.map((day, index) => {
             const done = day.approved + day.posted;
             const height = done ? Math.max(6, Math.round((done / busiest) * BAR)) : 2;
             const postedShare = done ? day.posted / done : 0;
             return (
               <li key={day.key} className="flex min-w-0 flex-col items-center gap-1.5">
-                <span aria-hidden className="h-4 font-mono text-[11px] tabular-nums text-muted-foreground">{done || ''}</span>
+                <span aria-hidden className="h-4 font-mono text-xs tabular-nums text-muted-foreground">{done || ''}</span>
                 <span aria-hidden className="flex w-full max-w-12 flex-col justify-end" style={{ height: BAR }}>
                   <span
                     className={cn('flex w-full flex-col overflow-hidden rounded-[3px]', done && 'animate-tally-rise')}
@@ -68,7 +77,7 @@ export function OnAirWeek({ clips, waiting }: { clips: MomentumClip[]; waiting: 
                     </>) : <span className="h-full bg-border" />}
                   </span>
                 </span>
-                <span aria-hidden className={cn('w-full border-t pt-1 text-center font-mono text-[11px]',
+                <span aria-hidden className={cn('w-full border-t pt-1 text-center font-mono text-xs',
                   day.today ? 'border-primary text-foreground' : 'border-border text-muted-foreground')}>
                   {day.today ? 'Today' : day.label}
                 </span>

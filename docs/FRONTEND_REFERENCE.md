@@ -337,3 +337,22 @@ The app pages had drifted from the landing: lime everywhere, a casual heading fo
 - **Tooltips are `display: none` while closed**, so a hidden hint near the right edge never makes a phone page scroll sideways.
 
 Checked on Home, Clips, Creators, Approvals, Calendar, Analytics, Recordings and Billing at 1440x900 and 390x844: no text under WCAG AA contrast, no sideways scroll.
+
+## 15. Control-room layouts (2026-12-11)
+
+The app pages were stacked full-width boxes of text. The main pages now have real compositions.
+
+- **Home** is a stage and a monitor rail.
+  - The paste box shares its panel with a wall of the four newest clips (`components/home/LatestClipsWall.tsx`), so the person's own footage is on the page. Under `xl` the wall drops below the paste box.
+  - Below it, from `xl` up: work on the left (Needs you, progress, recent recordings) and a sticky 21rem rail on the right (This week in its `compact` form, At a glance as a two-column `StatStrip`, top clip).
+  - Under `xl` the rail sits right after Needs you, so the week stays near the top.
+  - Before the first approved clip there is no rail and the left column takes the full width.
+- **Analytics** opens with one scoreboard instead of eight equal tiles.
+  - Views is the one large number, with likes, comments and shares under it.
+  - "From clip to post" shows approval, posting and brand check as thin rulers, plus watch time.
+  - Chart legend text is foreground colour, so a lime series label stays readable on white.
+- **Clips** is split into sections by a "Group by" control: Date made (default), Score, Source video or No groups. It is kept in `?group=`.
+  - **Date made:** Today, Yesterday and weekdays for the last week, then each day ("Tue, Nov 25") for two months, then months.
+  - **Score:** 80 and up, 60 to 79, under 60, then clips made by hand.
+  - **Source video:** one section per recording, with its picture, creator and an "Open recording" link. Uploads come last.
+  - The logic lives in `lib/clip-groups.ts` (tested in `clip-groups.test.ts`).

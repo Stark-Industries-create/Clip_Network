@@ -18,7 +18,9 @@ import { ClipRow, ClipRowSkeletons } from '@/components/clips/ClipRow';
 import { useClipActions } from '@/components/clips/useClipActions';
 import { ClipHistoryTable } from '@/components/clips/ClipHistoryTable';
 import { SkeletonClipGrid, SkeletonRegion } from '@/components/ui/skeleton';
-import { PageStack, Section } from '@/components/ui/section';
+import { PageStack, Section, SectionTitle } from '@/components/ui/section';
+import { Thumbnail } from '@/components/ui/profile-photo';
+import { CLIP_GROUPINGS, groupClips, groupingFromParam, type ClipGrouping } from '@/lib/clip-groups';
 
 type ClipView = 'grid' | 'list' | 'history';
 const viewFromParam = (v: string | null): ClipView => (v === 'list' || v === 'history' ? v : 'grid');
@@ -51,6 +53,15 @@ function ClipLibrary() {
     const params = new URLSearchParams(searchParams.toString());
     if (next === 'grid') params.delete('view');
     else params.set('view', next);
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
+  // `?group=score` (or `source`, `none`) picks how the library is split into sections; by date made otherwise.
+  const grouping = groupingFromParam(searchParams.get('group'));
+  const setGrouping = (next: ClipGrouping) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === 'date') params.delete('group');
+    else params.set('group', next);
     const query = params.toString();
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
@@ -188,6 +199,12 @@ function ClipLibrary() {
                   ))}
                 </Select>
               </div>
+              <label className="flex items-center gap-2 text-xs text-muted-foreground sm:ml-auto">
+                Group by
+                <Select size="sm" value={grouping} onChange={(e) => setGrouping(e.target.value as ClipGrouping)} className="w-auto text-xs text-foreground">
+                  {CLIP_GROUPINGS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
+                </Select>
+              </label>
             </>
         </div>
         )}
@@ -237,15 +254,42 @@ function ClipLibrary() {
           />
         )) : recording ? (
           <RecordingClipGrid clips={filtered} onChanged={load} summary={filtered[0]?.sourceVideo?.title} />
-        ) : view === 'grid' ? (
-          <ul className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-            {filtered.map((c) => <ClipCard key={c.id} clip={c} actions={actions} showCreator />)}
-          </ul>
         ) : (
-          // Rows: score and grades, the clip, what is said and the actions. Not ranked here: the library is in review order.
-          <ul className="space-y-4" aria-label="Clips">
-            {filtered.map((c) => <ClipRow key={c.id} clip={c} actions={actions} query={search} showCreator />)}
-          </ul>
+          // One section per day, score band or source video, each with its own header and count.
+          <div className="space-y-10">
+            {groupClips(filtered, grouping).map((group) => {
+              const items = view === 'grid' ? (
+                <ul className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-6" aria-label={group.label || 'Clips'}>
+                  {group.clips.map((c) => <ClipCard key={c.id} clip={c} actions={actions} showCreator />)}
+                </ul>
+              ) : (
+                // Rows: score and grades, the clip, what is said and the actions.
+                <ul className="space-y-4" aria-label={group.label || 'Clips'}>
+                  {group.clips.map((c) => <ClipRow key={c.id} clip={c} actions={actions} query={search} showCreator />)}
+                </ul>
+              );
+              if (!group.label) return <React.Fragment key={group.key}>{items}</React.Fragment>;
+              return (
+                <section key={group.key} className="space-y-4">
+                  <div className="flex items-center gap-3 border-b border-border pb-2">
+                    {grouping === 'source' && group.sourceId && (
+                      <Thumbnail src={group.thumbnailUrl} className="aspect-video h-9 w-auto shrink-0 rounded-[4px] border border-border" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <SectionTitle as="h3" title={group.label} count={group.clips.length} className="text-sm" />
+                      {group.detail && <p className="truncate text-xs text-muted-foreground">{group.detail}</p>}
+                    </div>
+                    {group.sourceId && (
+                      <Link href={`/clips?recording=${group.sourceId}`} className="shrink-0 text-xs text-muted-foreground hover:text-foreground hover:underline">
+                        Open recording
+                      </Link>
+                    )}
+                  </div>
+                  {items}
+                </section>
+              );
+            })}
+          </div>
         )}
         </>
         )}

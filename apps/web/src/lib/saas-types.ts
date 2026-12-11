@@ -126,6 +126,8 @@ export interface ClipJob {
   compliancePassed: boolean;
   complianceScore: number;
   approvalStatus: string;
+  /** When the clip was made. */
+  createdAt?: string;
   /** When the clip was approved. */
   approvedAt?: string | null;
   /** Why the clip was flagged for a person to check, when it was. */

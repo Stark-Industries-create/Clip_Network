@@ -357,13 +357,7 @@ export default function AnalyticsPage() {
                 </form>
               )}
 
-              <StatStrip stats={[
-                { label: 'Views', value: show(data.totals.totalViews) },
-                { label: 'Likes', value: show(data.totals.totalLikes) },
-                { label: 'Comments', value: show(data.totals.totalComments) },
-                { label: 'Shares', value: show(data.totals.totalShares) },
-              ]} />
-              <PipelineStrip totals={data.totals} />
+              <Scoreboard totals={data.totals} />
             </Section>
 
             {/* The trend and what to do about it, side by side. */}
@@ -386,7 +380,7 @@ export default function AnalyticsPage() {
                         <XAxis dataKey="label" tick={CHART_AXIS_TICK} tickLine={false} axisLine={{ stroke: CHART_GRID }} minTickGap={16} />
                         <YAxis tick={CHART_AXIS_TICK} tickLine={false} axisLine={false} width={44} tickFormatter={compactNumber} allowDecimals={false} />
                         <Tooltip {...CHART_TOOLTIP} cursor={CHART_LINE_CURSOR} />
-                        <Legend wrapperStyle={{ fontSize: '12px' }} />
+                        <Legend wrapperStyle={{ fontSize: '12px' }} formatter={(value) => <span className="text-foreground">{value}</span>} />
                         <Area type="monotone" dataKey="views" name="Views" stroke={VIEWS_COLOR} strokeWidth={2} fillOpacity={0.12} fill={VIEWS_COLOR} />
                         <Area type="monotone" dataKey="likes" name="Likes" stroke={LIKES_COLOR} strokeWidth={2} fillOpacity={0.08} fill={LIKES_COLOR} />
                       </AreaChart>
@@ -433,7 +427,7 @@ export default function AnalyticsPage() {
                       <XAxis dataKey="platform" tick={{ ...CHART_AXIS_TICK, fontSize: 11 }} tickLine={false} axisLine={{ stroke: CHART_GRID }} />
                       <YAxis tick={CHART_AXIS_TICK} tickLine={false} axisLine={false} width={44} tickFormatter={compactNumber} allowDecimals={false} />
                       <Tooltip {...CHART_TOOLTIP} cursor={CHART_BAR_CURSOR} />
-                      <Legend wrapperStyle={{ fontSize: '12px' }} />
+                      <Legend wrapperStyle={{ fontSize: '12px' }} formatter={(value) => <span className="text-foreground">{value}</span>} />
                       <Bar dataKey="views" name="Views" fill={VIEWS_COLOR} radius={[4, 4, 0, 0]} />
                       <Bar dataKey="likes" name="Likes" fill={LIKES_COLOR} radius={[4, 4, 0, 0]} />
                     </BarChart>
@@ -530,4 +524,71 @@ function PipelineStrip({ totals }: { totals: AnalyticsPayload['totals'] }) {
     },
   ];
   return <StatStrip stats={items.map((m): Stat => ({ label: m.label, value: m.value, sub: m.hint }))} />;
+}
+
+/**
+ * The headline of Analytics as one board instead of a wall of eight equal tiles: views large on the left with
+ * likes, comments and shares under it, and on the right three rulers for getting clips out (approved, posted,
+ * brand check) plus watch time. One number leads; the rest supports it.
+ */
+function Scoreboard({ totals }: { totals: AnalyticsPayload['totals'] }) {
+  const reactions = [
+    { label: 'Likes', value: show(totals.totalLikes) },
+    { label: 'Comments', value: show(totals.totalComments) },
+    { label: 'Shares', value: show(totals.totalShares) },
+  ];
+  const rulers = [
+    {
+      label: 'Clips approved', rate: totals.approvalRate, of: totals.totalClips,
+      detail: `${totals.approvedCount} of ${totals.totalClips}${totals.pendingCount ? `, ${totals.pendingCount} waiting` : ''}`,
+    },
+    { label: 'Posts out', rate: totals.publishSuccessRate, of: totals.totalPosts, detail: `${totals.publishedCount} of ${totals.totalPosts}` },
+    { label: 'Brand check pass', rate: totals.compliancePassRate, of: totals.totalClips, detail: `${totals.totalClips} checked` },
+  ];
+  return (
+    <div className="grid overflow-hidden rounded-lg border border-border surface lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
+      <div className="flex flex-col justify-between gap-6 p-6">
+        <div>
+          <p className="font-mono text-xs text-muted-foreground">Views</p>
+          <p className="mt-2 font-display text-5xl font-bold leading-none tracking-tight tabular-nums">{show(totals.totalViews)}</p>
+          <p className="mt-2 text-sm text-muted-foreground">From {totals.publishedCount.toLocaleString()} posted {totals.publishedCount === 1 ? 'clip' : 'clips'}</p>
+        </div>
+        <dl className="grid grid-cols-3 gap-4 border-t border-border pt-4">
+          {reactions.map((r) => (
+            <div key={r.label} className="min-w-0">
+              <dt className="font-mono text-xs text-muted-foreground">{r.label}</dt>
+              <dd className="mt-1 font-display text-xl font-semibold tabular-nums">{r.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <div className="space-y-4 border-t border-border p-6 lg:border-l lg:border-t-0">
+        <p className="text-sm font-medium">From clip to post</p>
+        <ul className="space-y-4">
+          {rulers.map((r) => {
+            const known = r.of > 0;
+            return (
+              <li key={r.label} className="space-y-1.5">
+                <p className="flex items-baseline justify-between gap-3 text-sm">
+                  <span>{r.label}</span>
+                  <span className="flex items-baseline gap-2">
+                    <span className="text-xs text-muted-foreground tabular-nums">{known ? r.detail : ''}</span>
+                    <span className="font-mono font-medium tabular-nums">{percent(r.rate, r.of)}</span>
+                  </span>
+                </p>
+                <div role="meter" aria-label={r.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={known ? r.rate : 0}
+                  className="h-1.5 overflow-hidden rounded-[3px] bg-secondary">
+                  <span className="block h-full rounded-[3px] bg-foreground/75" style={{ width: `${known ? Math.min(100, Math.max(0, r.rate)) : 0}%` }} />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="flex items-baseline justify-between gap-3 border-t border-border pt-3 text-sm">
+          <span className="text-muted-foreground">Average watch time</span>
+          <span className="font-mono tabular-nums">{show(totals.avgWatchTimeSec, ' s')}</span>
+        </p>
+      </div>
+    </div>
+  );
 }

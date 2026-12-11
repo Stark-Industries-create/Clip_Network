@@ -41,7 +41,11 @@ const CHIP = 'inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-x
  * `onTrySample` is optional: when the page has sample projects to show, it adds a "Try a sample project"
  * trigger that hands control back to the page (the dashboard scrolls to its demo row).
  */
-export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; onTrySample?: () => void }) {
+export function HeroPasteBar({ onAdded, onTrySample, aside }: {
+  onAdded?: () => void; onTrySample?: () => void;
+  /** Shown beside the paste box on wide screens and under it on narrow ones (Home's latest clips). */
+  aside?: React.ReactNode;
+}) {
   const { token, notify, workspace } = useAuth();
   const router = useRouter();
   const [link, setLink] = useState('');
@@ -157,8 +161,9 @@ export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; o
   return (
     // The first thing on Home, under the page title: one link in, clips out. A section of the page rather than a
     // second poster headline, so the page keeps one title (docs/FRONTEND_REFERENCE.md section 13).
-    <section aria-labelledby="hero-paste-title" className="relative isolate rounded-lg border border-border bg-card/40 px-4 py-5 sm:px-6 sm:py-6">
-      <div className="max-w-3xl">
+    <section aria-labelledby="hero-paste-title" className="relative isolate rounded-lg border border-border surface px-4 py-5 sm:px-6 sm:py-6">
+      <div className={cn(aside && 'xl:flex xl:items-start xl:justify-between xl:gap-10')}>
+      <div className="min-w-0 max-w-3xl flex-1">
         <p className="flex flex-wrap items-center gap-4 font-mono text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5"><BrandLogo brand="twitch" className="h-3.5 w-3.5 text-[#9146FF]" />Twitch</span>
           <span className="inline-flex items-center gap-1.5"><BrandLogo brand="youtube" className="h-3.5 w-3.5 text-[#FF0000]" />YouTube</span>
@@ -238,6 +243,10 @@ export function HeroPasteBar({ onAdded, onTrySample }: { onAdded?: () => void; o
             </span>
           </div>
         </div>
+      </div>
+      {aside && (
+        <div className="mt-6 border-t border-border pt-5 xl:mt-0 xl:shrink-0 xl:border-l xl:border-t-0 xl:pl-8 xl:pt-0">{aside}</div>
+      )}
       </div>
       {added && <CreatorSetupPanel key={added.id} creator={added} onDone={() => { setAdded(null); router.push('/livestreams'); }} />}
     </section>

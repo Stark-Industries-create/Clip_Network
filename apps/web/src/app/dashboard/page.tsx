@@ -22,6 +22,7 @@ import { NeedsYou } from '@/components/home/NeedsYou';
 import { PageStack, Section, StatStrip } from '@/components/ui/section';
 import { OnAirWeek } from '@/components/momentum/OnAirWeek';
 import { useMilestones } from '@/components/momentum/useMilestones';
+import { LatestClipsWall } from '@/components/home/LatestClipsWall';
 
 interface DetectedVideo {
   id: string;
@@ -201,47 +202,55 @@ export default function DashboardPage() {
     >
       <PageStack>
         {/* The stage: one link in, clips out. Everything else waits further down. */}
-        <HeroPasteBar onAdded={() => void load()} onTrySample={showDemos && demoCount > 0 ? showSamples : undefined} />
+        <HeroPasteBar onAdded={() => void load()} onTrySample={showDemos && demoCount > 0 ? showSamples : undefined}
+          aside={clipsLoaded && clips.some((c) => c.executionStatus === 'COMPLETED') ? <LatestClipsWall clips={clips} /> : undefined} />
         {showDemos && <DemoProjects onLoaded={setDemoCount} />}
 
-        {/* The calmer half: what waits on you, then progress, numbers and recent recordings. Charts live on Analytics. */}
-        {loaded && <NeedsYou clips={clips} posts={posts} failingChannels={failingChannels} />}
-        {/* Progress you can feel: this week's tally, the run of days, the next milestone. Only once a clip is approved. */}
-        {loaded && !firstRun && (
-          <OnAirWeek clips={clips} waiting={clips.filter((c) => c.executionStatus === 'COMPLETED' && AWAITING_REVIEW.includes(c.approvalStatus ?? '')).length} />
-        )}
-        {/* Wait for the clip counts, so a step never shows as not done just because the list is still loading. */}
-        {/* The checklist comes after the first recording: before it, the paste bar above is the only step. */}
-        {loaded && !showDemos && (
-          <SetupChecklist
-            clipsReady={clips.filter((c) => c.executionStatus === 'COMPLETED').length}
-            approved={clips.filter((c) => c.approvalStatus === 'APPROVED').length} />
-        )}
-        <PipelineList />
-        {loadFailed && (
-          <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3 text-sm">
-            <span>Some dashboard data could not load.</span>
-            <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+        {/* The calmer half, as a control room: what needs doing on the left, the monitor rail on the right (xl+). */}
+        <div className={cn('grid gap-10 xl:items-start', (!loaded || !firstRun) && 'xl:grid-cols-[minmax(0,1fr)_21rem]')}>
+          <div className="min-w-0 empty:hidden xl:col-start-1">
+            {loaded && <NeedsYou clips={clips} posts={posts} failingChannels={failingChannels} />}
           </div>
-        )}
-        {/* Numbers, each a door to the page that moves it, and the clip doing best. Charts live on Analytics. */}
-        {!loaded ? <SkeletonRegion label="Loading your numbers"><SkeletonTiles /></SkeletonRegion> : firstRun ? null : (
-          <Section title="At a glance" action={<Link href="/analytics" className="text-xs text-muted-foreground hover:text-foreground hover:underline">Analytics</Link>}>
-            <StatStrip stats={[
-              { label: 'Recordings found', value: analytics?.totals.detectedVideosCount ?? 0, sub: 'On your creators\' channels', href: '/sources' },
-              { label: 'Clips made', value: analytics?.totals.totalClips ?? clips.length, sub: `${analytics?.totals.pendingCount ?? 0} waiting for approval`, href: '/clips' },
-              { label: 'Posts published', value: analytics?.totals.publishedCount ?? 0, sub: `${posts.length} scheduled ${posts.length === 1 ? 'post' : 'posts'}`, href: '/calendar' },
-              {
-                label: 'Views',
-                // Only numbers read from the platforms count; a dash until there are some.
-                value: analytics?.totals.totalViews == null ? '—' : analytics.totals.totalViews.toLocaleString(),
-                sub: analytics?.totals.totalViews == null ? 'Shown once posts have platform numbers' : 'See what is working',
-                href: '/analytics',
-              },
-            ]} />
-            <TopClipCard />
-          </Section>
-        )}
+          {/* The monitor rail: progress you can feel, the numbers and the clip doing best. On narrow screens it sits
+              under "Needs you", so the week stays near the top. */}
+          <aside aria-label="Progress and numbers" className="min-w-0 space-y-10 empty:hidden xl:sticky xl:top-20 xl:col-start-2 xl:row-span-2 xl:row-start-1">
+            {loaded && !firstRun && (
+              <OnAirWeek compact clips={clips} waiting={clips.filter((c) => c.executionStatus === 'COMPLETED' && AWAITING_REVIEW.includes(c.approvalStatus ?? '')).length} />
+            )}
+          {/* Numbers, each a door to the page that moves it, and the clip doing best. Charts live on Analytics. */}
+          {!loaded ? <SkeletonRegion label="Loading your numbers"><SkeletonTiles count={4} /></SkeletonRegion> : firstRun ? null : (
+            <Section title="At a glance" action={<Link href="/analytics" className="text-xs text-muted-foreground hover:text-foreground hover:underline">Analytics</Link>}>
+              <StatStrip narrow stats={[
+                { label: 'Recordings', value: analytics?.totals.detectedVideosCount ?? 0, sub: 'Found on channels', href: '/sources' },
+                { label: 'Clips made', value: analytics?.totals.totalClips ?? clips.length, sub: `${analytics?.totals.pendingCount ?? 0} waiting`, href: '/clips' },
+                { label: 'Posts out', value: analytics?.totals.publishedCount ?? 0, sub: `${posts.length} scheduled ${posts.length === 1 ? 'post' : 'posts'}`, href: '/calendar' },
+                {
+                  label: 'Views',
+                  // Only numbers read from the platforms count; a dash until there are some.
+                  value: analytics?.totals.totalViews == null ? '—' : analytics.totals.totalViews.toLocaleString(),
+                  sub: analytics?.totals.totalViews == null ? 'Once posts report' : 'See what works',
+                  href: '/analytics',
+                },
+              ]} />
+              <TopClipCard />
+            </Section>
+          )}
+          </aside>
+          <div className="min-w-0 space-y-10 xl:col-start-1">
+          {/* Wait for the clip counts, so a step never shows as not done just because the list is still loading. */}
+          {/* The checklist comes after the first recording: before it, the paste bar above is the only step. */}
+          {loaded && !showDemos && (
+            <SetupChecklist
+              clipsReady={clips.filter((c) => c.executionStatus === 'COMPLETED').length}
+              approved={clips.filter((c) => c.approvalStatus === 'APPROVED').length} />
+          )}
+          <PipelineList />
+          {loadFailed && (
+            <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3 text-sm">
+              <span>Some dashboard data could not load.</span>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+            </div>
+          )}
 
         {/* The newest recordings, grouped by where each one is. */}
         {/* A brand-new workspace sees one task (paste a replay) and the samples; recordings appear once there is one. */}
@@ -332,6 +341,8 @@ export default function DashboardPage() {
           </div>
         </Section>
         )}
+          </div>
+        </div>
       </PageStack>
     </AppShell>
   );
