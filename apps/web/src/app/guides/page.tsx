@@ -9,7 +9,7 @@ import { breadcrumbJsonLd, GUIDES } from '@/lib/seo-content';
 import { SITE_NAME, siteUrl } from '@/lib/site-content';
 
 const TITLE = 'Stream clipping guides';
-const DESCRIPTION = 'Plain guides to stream clipping: what it is, Twitch VODs to TikTok, clip approval workflows, campaign rules, clipping Kick streams and starting a clipping agency.';
+const DESCRIPTION = 'Plain guides to stream clipping: clipping YouTube videos, Twitch VODs and Kick streams, Shorts sizes, approval workflows, campaign rules and clipping websites that pay.';
 
 export const metadata: Metadata = {
   title: TITLE,

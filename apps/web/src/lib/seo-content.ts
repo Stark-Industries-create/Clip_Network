@@ -95,7 +95,13 @@ export type LandingPage = {
   faqs: Faq[];
   related: string[];
   updated: string;
+  /** The other products a comparison page describes, named in its structured data. */
+  competitors?: { name: string; url: string }[];
+  /** A hub page's map of the pages under it, grouped, shown as a grid and listed in its structured data. */
+  hub?: HubGroup[];
 };
+
+export type HubGroup = { label: string; paths: string[] };
 
 export type Guide = {
   slug: string;
@@ -108,6 +114,8 @@ export type Guide = {
   blocks: Block[];
   faqs: Faq[];
   related: string[];
+  /** Steps of a how-to guide, published as HowTo data (the page shows them in an ordered block). */
+  howTo?: { name: string; text: string }[];
 };
 
 const { FREE, STARTER, PRO, ENTERPRISE } = SAAS_PLANS;
@@ -140,6 +148,11 @@ const ALTERNATIVES_CHECKED_LABEL = 'December 10, 2026';
 /** When the Vyro guide was checked against Vyro's and Content Rewards' own pages. */
 const VYRO_CHECKED = '2026-12-11';
 const VYRO_CHECKED_LABEL = 'December 11, 2026';
+/** The YouTube, Kick VOD and OpusClip-alternatives pages, the new guides and the clipping hub on /auto-clipper. */
+const HUB_UPDATED = '2026-12-11';
+const OPUS = { name: 'OpusClip', url: 'https://www.opus.pro/' };
+const KLAP = { name: 'Klap', url: 'https://klap.app/' };
+const SUBMAGIC = { name: 'Submagic', url: 'https://www.submagic.co/' };
 const TRY_BOTH_STEPS = [
   { name: 'Pick one recording', text: 'Use a stream or long video you have permission to clip, one that represents a normal week of work.' },
   { name: 'Clip it in both tools', text: 'Generate vertical clips from the same recording and compare the moments chosen, the captions and the framing.' },
@@ -151,10 +164,10 @@ const CN_POSTING = 'Posts approved clips to YouTube Shorts, Instagram Reels, Fac
 export const LANDING_PAGES: LandingPage[] = [
   {
     path: '/twitch-clip-maker',
-    title: 'Free Twitch clip maker for TikTok and Shorts',
-    description: `Free Twitch clip generator: AI picks the best moments of each stream and cuts them into captioned vertical clips for TikTok, Shorts and Reels. ${FREE.monthlyClipLimit} clips a month free.`,
+    title: 'Twitch clipper: free AI Twitch clip maker for TikTok',
+    description: `Free Twitch clipper and AI clip generator: it picks the best moments of each stream and cuts them into captioned vertical clips for TikTok, Shorts and Reels. ${FREE.monthlyClipLimit} clips a month free.`,
     label: 'Twitch',
-    h1: 'Twitch clip maker for vertical video',
+    h1: 'Twitch clipper and clip maker for vertical video',
     answer: `Clip Network turns Twitch stream recordings into captioned vertical clips. Add a Twitch channel, and each new recording is listed; Clip Network suggests the strongest moments (or you pick them), frames them for 9:16 with the facecam above the gameplay, adds word-by-word captions and sound effects, checks your brand rules and posts the clips you approve to ${POSTS_TO}.`,
     steps: [SHARED_STEPS.add, SHARED_STEPS.pick, SHARED_STEPS.make, SHARED_STEPS.approve],
     blocks: [
@@ -175,7 +188,7 @@ export const LANDING_PAGES: LandingPage[] = [
         paragraphs: [
           'Clip Network works from the stream recording (the VOD) once it is available on the channel, not from the live feed. That gives it the whole stream to pick from, and nothing is cut while the streamer is still live.',
           'Each clip shows its status while it is made (waiting, in progress, ready or needs attention), and each post shows where and when it went live. A clip is never uploaded twice to the same account, even when a post is retried.',
-          'Follow the channel to have each new past broadcast picked up, or paste a single VOD link (twitch.tv/videos/…) to clip just that stream. Twitch clip links are not accepted: Clip Network starts from the full recording. To see one recording go from VOD to finished post, follow the guide to [turn Twitch VOD into TikTok clips](/guides/twitch-vod-to-tiktok). The [stream clipping guide](/guides/what-is-stream-clipping) covers the whole workflow, and the [YouTube live stream clip maker](/youtube-live-clips) does the same job for YouTube.',
+          'Follow the channel to have each new past broadcast picked up, or paste a single VOD link (twitch.tv/videos/…) to clip just that stream. Twitch clip links are not accepted: Clip Network starts from the full recording (to save an existing clip, see [Twitch clip to MP4](/guides/twitch-clip-to-mp4)). To see one recording go from VOD to finished post, follow the guide to [turn Twitch VOD into TikTok clips](/guides/twitch-vod-to-tiktok). The [stream clipping guide](/guides/what-is-stream-clipping) covers the whole workflow, and the [YouTube live stream clip maker](/youtube-live-clips) does the same job for YouTube.',
         ],
       },
       {
@@ -190,8 +203,9 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'Does it clip Twitch streams while they are live?', a: 'No. It works from the stream recording once it is on the channel, so it can choose from the whole stream.' },
       { q: 'Is there a free plan?', a: `Yes. ${PLAN_LINE}` },
       { q: 'Where can the clips be posted?', a: `To connected ${POSTS_TO} accounts, at once or on a schedule, after approval.` },
+      { q: 'Can I download the clips as MP4?', a: 'Yes. Every clip Clip Network makes from a Twitch VOD can be downloaded as an MP4 with no watermark, on any plan. It does not convert existing Twitch clip links; the Twitch clip to MP4 guide covers those.' },
     ],
-    related: ['/guides/twitch-vod-to-tiktok', '/kick-clips-to-tiktok', '/youtube-live-clips', '/guides/what-is-stream-clipping'],
+    related: ['/guides/twitch-vod-to-tiktok', '/guides/twitch-clip-to-mp4', '/auto-clipper', '/kick-vod-clipper'],
     updated: UPDATED,
   },
   {
@@ -212,6 +226,7 @@ export const LANDING_PAGES: LandingPage[] = [
         heading: 'One place for Kick, Twitch and YouTube',
         paragraphs: [
           'Streamers often go live on more than one platform. Clip Network treats a Kick channel like any other creator: the same framing, caption styles, brand rules and approval queue, and the same posting rules deciding which social accounts each creator’s clips go to.',
+          'Have one past stream to clip? Paste its link into the [Kick VOD clipper](/kick-vod-clipper) and download the clips as MP4s or post them.',
         ],
       },
       {
@@ -488,11 +503,11 @@ export const LANDING_PAGES: LandingPage[] = [
   },
   {
     path: '/auto-clipper',
-    title: 'Auto clipper: clip every Twitch and Kick stream',
-    description: 'An auto clipper for Twitch, YouTube and Kick: turn on auto-clip and every new stream recording is clipped, captioned, checked and queued, or posted, without uploading anything.',
-    label: 'Auto clip',
-    h1: 'Auto clipper for every stream',
-    answer: `Clip Network is an auto clipper: switch on “Auto-clip my next stream” for a channel and every new Twitch, YouTube or Kick recording is clipped automatically. AI picks the moments, each clip is captioned and checked against your brand rules, and clips wait for approval or, with Autopilot on, post themselves to ${POSTS_TO}.`,
+    title: 'Auto clipper: stream clipping software for Twitch and Kick',
+    description: 'Auto clipping software for Twitch, YouTube and Kick: turn on auto-clip and every new stream recording is clipped, captioned, checked and queued, or posted, with nothing to upload.',
+    label: 'Stream clipping hub',
+    h1: 'Auto clipper and clipping software for streams',
+    answer: `Clip Network is an auto clipper and AI stream clipper: switch on “Auto-clip my next stream” for a channel and every new Twitch, YouTube or Kick recording is clipped automatically. AI picks the moments, each clip is captioned and checked against your brand rules, and clips wait for approval or, with Autopilot on, post themselves to ${POSTS_TO}.`,
     steps: [
       { name: 'Add the channel', text: 'Add the creator’s Twitch, YouTube or Kick channel with its framing, caption style and brand rules.' },
       { name: 'Turn on auto-clip', text: 'Switch on “Auto-clip my next stream”. From then on each new recording on the channel is clipped without anyone starting it.' },
@@ -520,19 +535,29 @@ export const LANDING_PAGES: LandingPage[] = [
     ],
     faqs: [
       { q: 'What is an auto clipper?', a: 'A tool that makes short clips from long videos or streams without you choosing each moment. Clip Network does it for every new recording on the channels you watch.' },
+      { q: 'What is a stream clipper?', a: 'A tool that cuts the best moments of a live stream’s recording into short clips. Clip Network is an AI stream clipper for Twitch, YouTube and Kick: AI picks the moments, captions them and checks them against your rules before they post.' },
       { q: 'Can it auto clip Twitch streams?', a: 'Yes. Add the Twitch channel and switch on auto-clip, and each new stream recording (VOD) is clipped automatically once Twitch makes it available. The same works for YouTube and Kick.' },
       { q: 'Does it clip streams while they are live?', a: 'No. It clips each recording once it is on the channel, so it can choose from the whole stream. Clipping YouTube broadcasts while they are live is in testing.' },
       { q: 'Can auto clips post on their own?', a: 'Yes, with Autopilot on. Clips that pass every brand check are approved and posted; flagged clips always wait for a person.' },
+      { q: 'What is the best clipping software for streams?', a: 'It depends on where the footage comes from. For Twitch, YouTube and Kick streams you clip every week, software that follows the channel and auto clips each recording saves the most time; for single videos you edit heavily, an editor-first tool fits better. The Opus Clip alternative page compares the main options with sources.' },
+      { q: 'Is this the same as game clipping software?', a: 'No. Game clipping software records the last few minutes on your own PC when you press a key. Clip Network works from the stream recording on Twitch, YouTube or Kick after the stream, so it can clip channels you manage without running anything on the streamer’s computer.' },
     ],
     related: ['/ai-clipping-tool', '/vs-opusclip', '/auto-post-clips', '/guides/what-is-stream-clipping'],
-    updated: UPDATED,
+    updated: HUB_UPDATED,
+    hub: [
+      { label: 'Clip by platform', paths: ['/twitch-clip-maker', '/kick-vod-clipper', '/kick-clips-to-tiktok', '/youtube-clip-maker', '/youtube-live-clips', '/live-clipping'] },
+      { label: 'Learn the workflow', paths: ['/guides/what-is-stream-clipping', '/guides/twitch-vod-to-tiktok', '/guides/how-to-clip-a-youtube-video', '/guides/how-to-clip-kick-streams-for-tiktok', '/guides/twitch-clip-to-mp4', '/guides/youtube-shorts-size'] },
+      { label: 'Review and post', paths: ['/guides/clip-approval-workflow', '/auto-post-clips', '/clipping-campaigns', '/clipping-agency-software'] },
+      { label: 'Compare tools', paths: ['/vs-opusclip', '/klap-alternative', '/submagic-alternative', '/vizard-alternative', '/free-clipping-tool'] },
+      { label: 'Clip for money', paths: ['/guides/clipping-websites-that-pay', '/guides/how-to-make-money-clipping', '/guides/clipping-pay-rates', '/clipping-pay-calculator'] },
+    ],
   },
   {
     path: '/vs-opusclip',
     comparison: true,
-    title: 'Clip Network vs OpusClip: Pricing & Workflow',
-    description: 'Compare Clip Network and OpusClip on Twitch and YouTube imports, free limits, watermarks, editing, approvals and publishing, with prices checked December 2026.',
-    disclosure: `Clip Network publishes this page and makes one of the two tools compared. It is based on each product’s public pricing and help documentation, checked ${COMPARISON_CHECKED_LABEL}. We have not run a side-by-side test of output quality or speed, so the page makes no claims about either.`,
+    title: 'Free Opus Clip alternative: Clip Network vs OpusClip',
+    description: 'A free Opus Clip alternative for streams: Clip Network and OpusClip compared on Twitch imports, free limits, watermarks, editing and publishing, plus Klap and Submagic.',
+    disclosure: `Clip Network publishes this page and makes one of the tools compared. It is based on each product’s public pricing and help documentation: OpusClip checked ${COMPARISON_CHECKED_LABEL}, Klap and Submagic ${ALTERNATIVES_CHECKED_LABEL}. OpusClip, Klap and Submagic are trademarks of their owners; Clip Network is not affiliated with them. We have not run a side-by-side test of output quality or speed, so the page makes no claims about either.`,
     label: 'Comparison',
     h1: 'Clip Network vs OpusClip',
     answer: `Choose Clip Network if you regularly clip Twitch, YouTube or Kick recordings and want campaign rules and an approval step before anything is published. Choose OpusClip if you want to prompt for specific moments, edit clips in a timeline, or repurpose many kinds of video beyond streams. Both turn long videos into captioned vertical clips, and OpusClip’s Pro plan also accepts Twitch links.`,
@@ -578,6 +603,43 @@ export const LANDING_PAGES: LandingPage[] = [
           ],
         },
         cta: 'Try one recording free',
+      },
+      {
+        heading: 'Free Opus Clip alternatives compared',
+        paragraphs: [`If you are weighing OpusClip against more than one tool, here are the free plans and stream support of Clip Network, OpusClip, [Klap](/klap-alternative) and [Submagic](/submagic-alternative) side by side. OpusClip checked ${COMPARISON_CHECKED_LABEL}; Klap and Submagic checked ${ALTERNATIVES_CHECKED_LABEL}, against each product’s own pages.`],
+        table: {
+          caption: 'Clip Network, OpusClip, Klap and Submagic free plans and stream support compared',
+          columns: ['What to compare', 'Clip Network', 'OpusClip', 'Klap', 'Submagic'],
+          rows: [
+            ['Free use', `Free plan: ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of footage a month. Download or post.`, 'Free plan: 60 credits a month. Imports from YouTube and local files.', 'Free trial on one video, no card.', 'Credits for one Magic Clips run a month.'],
+            ['Free exports', 'No watermark.', 'Watermarked, available for three days.', 'Downloading or posting needs a paid plan.', 'Exporting needs a paid plan.'],
+            ['Entry paid plan', `Starter, $${STARTER.priceMonthlyUsd}/month: ${STARTER.monthlyClipLimit} clips.`, 'Starter, $15/month: 150 credits.', 'Basic, $29/month: 100 clips.', 'Starter, $19/month: 15 captioned videos, 5 long videos clipped.'],
+            ['Twitch and Kick', 'Follow Twitch, YouTube and Kick channels, or paste a VOD link. Any plan.', 'Twitch link import on Pro and Business.', 'Its pages describe YouTube links and uploads, not Twitch or Kick.', 'Its pages list uploads, Google Drive and YouTube links, not Twitch or Kick.'],
+            ['New recordings', 'Each new recording on a followed channel is picked up; with auto-clip on, it is clipped automatically.', 'Automatic import from a verified YouTube account on Starter and above.', 'Its pages do not describe following a channel.', 'Its pages do not describe following a channel.'],
+            ['Checks before posting', 'Every clip is scored against your rules. Manual approval by default; flagged clips always wait for a person.', 'Its pricing page does not describe rule checks or an approval step.', 'A virality score per clip. No rule checks or approval step described.', 'A shared team workspace. No rule checks or approval step described.'],
+          ],
+          note: `OpusClip checked ${COMPARISON_CHECKED_LABEL}; Klap and Submagic checked ${ALTERNATIVES_CHECKED_LABEL}. Prices are in US dollars on monthly billing; taxes may be added at checkout, and each tool also lists yearly billing. Plans change, so check each pricing page before you buy.`,
+          sources: [
+            { href: '/pricing', label: 'Clip Network pricing' },
+            { href: 'https://www.opus.pro/pricing', label: 'OpusClip pricing' },
+            { href: 'https://help.opus.pro/docs/article/video-sources-supported', label: 'OpusClip supported video sources' },
+            { href: 'https://klap.app/pricing', label: 'Klap pricing' },
+            { href: 'https://www.submagic.co/pricing', label: 'Submagic pricing' },
+          ],
+        },
+      },
+      {
+        heading: 'Which alternative fits',
+        paragraphs: ['Match the tool to where your footage comes from and who has to sign off:'],
+        bullets: [
+          'Twitch, Kick or YouTube streams every week, free exports, rules and approval: Clip Network',
+          'Single YouTube videos or uploads, many caption languages, posting to LinkedIn: Klap (see the [Klap alternative](/klap-alternative) page)',
+          'Captioning and polishing short videos you already have: Submagic (see the [Submagic alternative](/submagic-alternative) page)',
+          'Prompting for one moment and finishing in a timeline editor: OpusClip on its paid plans',
+        ],
+        after: [
+          'The Klap and Submagic pages compare each with Clip Network in detail, with sources. For what Clip Network’s free plan includes, see the [free AI clipping tool](/free-clipping-tool).',
+        ],
       },
       {
         heading: 'Credits versus clips and analysis hours',
@@ -639,10 +701,12 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'Which tool can follow recurring stream recordings?', a: 'Clip Network follows Twitch, YouTube and Kick channels and picks up each new recording once it is available. OpusClip imports automatically from a verified YouTube account on Starter and above.' },
       { q: 'Does either tool clip a stream while it is live?', a: 'Clip Network starts once a recording is available on the channel. OpusClip works from video links and uploads.' },
       { q: 'Can I review clips before they are published?', a: 'In Clip Network, yes: clips wait for approval by default, and flagged clips always wait for a person even with Autopilot on.' },
+      { q: 'What is the best free Opus Clip alternative?', a: `It depends on your footage. For Twitch, YouTube or Kick streams with free exports and no watermark, Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month. Klap and Submagic offer free trials, but exporting needs a paid plan.` },
       { q: 'Can I finish clips in Premiere Pro or DaVinci Resolve?', a: 'Both offer it. OpusClip lists editor export on Pro. Clip Network exports an XML timeline with captions from the clip page.' },
     ],
-    related: ['/guides/what-is-stream-clipping', '/ai-clipping-tool', '/free-clipping-tool', '/youtube-live-clips'],
-    updated: COMPARISON_CHECKED,
+    related: ['/klap-alternative', '/submagic-alternative', '/free-clipping-tool', '/guides/what-is-stream-clipping'],
+    updated: HUB_UPDATED,
+    competitors: [OPUS, KLAP, SUBMAGIC],
   },
   {
     path: '/vizard-alternative',
@@ -791,6 +855,7 @@ export const LANDING_PAGES: LandingPage[] = [
     ],
     related: ['/vs-opusclip', '/submagic-alternative', '/auto-clipper', '/free-clipping-tool'],
     updated: ALTERNATIVES_CHECKED,
+    competitors: [KLAP],
   },
   {
     path: '/submagic-alternative',
@@ -860,6 +925,103 @@ export const LANDING_PAGES: LandingPage[] = [
     ],
     related: ['/vs-opusclip', '/klap-alternative', '/free-clipping-tool', '/auto-clipper'],
     updated: ALTERNATIVES_CHECKED,
+    competitors: [SUBMAGIC],
+  },
+  {
+    path: '/youtube-clip-maker',
+    title: 'YouTube clipper: free AI YouTube clip maker for Shorts',
+    description: 'Free YouTube clipper and clip maker: paste a YouTube video or live replay link and AI cuts it into captioned vertical clips to download as MP4 or post to Shorts, TikTok and Reels.',
+    label: 'YouTube',
+    h1: 'YouTube clipper and clip maker',
+    answer: `Clip Network is a YouTube clipper and clip maker: paste a YouTube video or live stream replay link, or follow the channel, and it transcribes the video, suggests the moments most likely to work as short clips and cuts them to vertical video with word-by-word captions and sound effects. Download each clip as an MP4 with no watermark, or approve it and post it to ${POSTS_TO}. The Free plan includes ${FREE.monthlyClipLimit} clips a month.`,
+    steps: [
+      { name: 'Paste the YouTube link', text: 'Paste a YouTube video or live replay link into the box on the dashboard, or add the channel so each new upload and replay is listed.' },
+      { name: 'Review the moments', text: 'Clip Network transcribes the video and suggests clips with their timestamps. Keep, trim or replace any of them, or set a start and end yourself.' },
+      { name: 'Frame and caption', text: 'Each clip is cut to 9:16 (or 1:1, 4:5 or 16:9) with captions timed to each word and sound effects on the cuts. Correct any caption before you approve.' },
+      { name: 'Download or post', text: `Download the MP4, or approve the clip and post it to ${POSTS_TO}, at once or on a schedule.` },
+    ],
+    blocks: [
+      {
+        heading: 'YouTube’s Clip button or a clip maker?',
+        paragraphs: [
+          'YouTube has its own Clip button. It saves 5 to 60 seconds of a video as a link that plays that part of the original video on YouTube. It is quick for sharing a moment, but the result is not a file: you cannot download it, reframe it for a phone or post it as a Short, TikTok or Reel.',
+          'A clip maker makes a new video from the moment: vertical, captioned and ready to post. The guide on [how to clip a YouTube video](/guides/how-to-clip-a-youtube-video) walks through both, step by step.',
+        ],
+      },
+      {
+        heading: 'What you can paste',
+        paragraphs: [
+          `Any YouTube video or live stream replay you have permission to clip: a podcast episode, a long talk, a gaming stream, a webinar. Your plan sets the longest recording accepted, from ${FREE.maxRecordingHours} hours on Free up to ${ENTERPRISE.maxRecordingHours} hours on Enterprise; for a longer video, choose the part to clip.`,
+        ],
+        bullets: [
+          'Single YouTube video and live replay links, on any plan',
+          'Whole channels, so each new upload and replay is listed (and clipped automatically with auto-clip on)',
+          'Twitch VODs, Kick VODs and long videos from Google Drive, Dropbox or a direct MP4 link',
+        ],
+        after: [
+          'A broadcast that is still live is clipped once its replay is ready; clipping during the broadcast is [in testing](/live-clipping). For the Shorts side of the job, see the [YouTube Shorts maker](/youtube-live-clips) and the [YouTube Shorts size guide](/guides/youtube-shorts-size).',
+        ],
+      },
+      {
+        heading: 'Clip only what you may clip',
+        paragraphs: [
+          'Clip your own videos, videos from a channel that hired you, or channels whose clipping program allows it, and follow that program’s rules. Clip Network checks every clip against the rules you set (topics it must mention, words it must avoid, no clickbait captions, no added logos) before it can post.',
+          'Clipping a channel every week? The [auto clipper](/auto-clipper) picks up each new recording without anyone pasting a link.',
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'Is there a free YouTube clip maker?', a: `Yes. Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month from YouTube videos and streams, with captions and no watermark. You can download the MP4s or post them.` },
+      { q: 'How is this different from YouTube’s Clip button?', a: 'YouTube’s Clip button saves 5 to 60 seconds as a link to the original video. A clip maker makes a new vertical video file you can download and post as a Short, TikTok or Reel.' },
+      { q: 'Can I clip a YouTube live stream?', a: 'Yes, from its replay. Once the broadcast ends, paste the replay link or follow the channel, and the replay is clipped like any other video.' },
+      { q: 'Can I clip someone else’s YouTube video?', a: 'Only with permission: your own channel, a channel that hired you, or a creator whose clipping program allows it.' },
+    ],
+    related: ['/guides/how-to-clip-a-youtube-video', '/youtube-live-clips', '/guides/youtube-shorts-size', '/auto-clipper'],
+    updated: HUB_UPDATED,
+  },
+  {
+    path: '/kick-vod-clipper',
+    title: 'Kick VOD clipper: turn Kick VODs into short clips',
+    description: 'Paste a Kick VOD link or follow a Kick channel, and AI cuts each past stream into captioned vertical clips to download as MP4 or post to TikTok, YouTube Shorts and Reels.',
+    label: 'Kick',
+    h1: 'Kick VOD clipper',
+    answer: `A Kick VOD is the saved recording of a past Kick stream, listed on the channel’s videos. Clip Network clips Kick VODs: paste one VOD link (kick.com/channel/videos/…) or follow the channel to have each new VOD picked up, and it suggests the best moments, cuts them to vertical video with word-by-word captions and sound effects, and lets you download each clip as an MP4 or post the ones you approve to ${POSTS_TO}.`,
+    steps: [
+      { name: 'Paste the VOD or add the channel', text: 'Paste a Kick VOD link into the box on the dashboard, or add the Kick channel so each new VOD is listed.' },
+      SHARED_STEPS.pick,
+      SHARED_STEPS.make,
+      { name: 'Download or post', text: `Download each clip as an MP4, or approve it and post it to ${POSTS_TO}.` },
+    ],
+    blocks: [
+      {
+        heading: 'A clipper, not a VOD downloader',
+        paragraphs: [
+          'Many people searching for a Kick VOD downloader want the best moments as shorts, not a multi-hour file. Clip Network skips the download and the upload: it reads the VOD from Kick, picks the moments and gives you finished clips. It does not save the whole VOD as a file.',
+          'If you do need the full broadcast, only download streams you own or have the rights to, and keep in mind that a VOD may not stay on the channel forever, so clip it while it is up.',
+        ],
+      },
+      {
+        heading: 'Long Kick streams',
+        paragraphs: [
+          `Kick streams often run for many hours. Your plan sets the longest recording accepted: ${FREE.maxRecordingHours} hours on Free, ${STARTER.maxRecordingHours} on Starter and ${PRO.maxRecordingHours} on Pro. For a longer VOD, choose the part around the moment you want, and Clip Network suggests clips from that part.`,
+          'Gaming and just-chatting streams frame differently. Set the framing once for the channel (facecam above gameplay, or a centred crop on the streamer) and every clip from it uses it.',
+        ],
+      },
+      {
+        heading: 'Every new Kick VOD, clipped',
+        paragraphs: [
+          'Follow the Kick channel and switch on auto-clip, and each new VOD is clipped as soon as it is available. Clips wait in the approval queue, or post on their own with Autopilot if they pass every brand check. The [auto clipper](/auto-clipper) explains how, [Kick clips to TikTok](/kick-clips-to-tiktok) covers posting, and the step-by-step guide shows [how to clip Kick streams for TikTok](/guides/how-to-clip-kick-streams-for-tiktok) by hand or automatically.',
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'What is a Kick VOD?', a: 'The saved recording of a past Kick stream, listed on the channel’s videos with a link like kick.com/channel/videos/…' },
+      { q: 'Can Clip Network download a Kick VOD?', a: 'No. It makes clips from the VOD and lets you download each clip as an MP4 with no watermark. It does not save the full VOD as a file.' },
+      { q: 'Can it clip every new Kick stream automatically?', a: 'Yes. Add the Kick channel and switch on auto-clip, and each new VOD is clipped once it is available.' },
+      { q: 'Do I need permission to clip a Kick streamer?', a: 'Yes. Clip your own channel, a channel that hired you, or a streamer whose clipping program allows it.' },
+    ],
+    related: ['/kick-clips-to-tiktok', '/guides/how-to-clip-kick-streams-for-tiktok', '/auto-clipper', '/twitch-clip-maker'],
+    updated: HUB_UPDATED,
   },
 ];
 
@@ -1222,7 +1384,7 @@ export const GUIDES: Guide[] = [
         heading: 'Before you post',
         paragraphs: [
           'Make sure you have the streamer’s permission (many run clipping programs with their own rules), that the title describes the moment truthfully, and that sponsored clips are disclosed the way each platform requires.',
-          'Clipping Twitch too? The [Twitch clip maker](/twitch-clip-maker) follows Twitch channels, and the guide to [turn Twitch VOD into TikTok clips](/guides/twitch-vod-to-tiktok) walks through one recording. The [stream clipping guide](/guides/what-is-stream-clipping) covers the workflow on every platform.',
+          'To clip one Kick VOD without setting up the channel, paste its link into the [Kick VOD clipper](/kick-vod-clipper). Clipping Twitch too? The [Twitch clipper](/twitch-clip-maker) follows Twitch channels, and the guide to [turn Twitch VOD into TikTok clips](/guides/twitch-vod-to-tiktok) walks through one recording. The [stream clipping guide](/guides/what-is-stream-clipping) covers the workflow on every platform.',
         ],
       },
     ],
@@ -1669,6 +1831,263 @@ export const GUIDES: Guide[] = [
     ],
     related: ['/guides/how-to-make-money-clipping', '/clipping-pay-calculator', '/guides/whop-clipping-campaigns', '/free-clipping-tool'],
   },
+  {
+    slug: 'how-to-clip-a-youtube-video',
+    title: 'How to clip a YouTube video: the Clip button and vertical clips',
+    description: 'How to clip a YouTube video two ways: YouTube’s Clip button for a 5 to 60 second shareable link, or a clip maker for a vertical MP4 to post as a Short, TikTok or Reel.',
+    h1: 'How to clip a YouTube video',
+    answer: 'To clip a YouTube video, open it on YouTube, select Clip (the scissors icon under the player, or in the ⋯ menu), drag the selection to cover 5 to 60 seconds, add a title and share the clip’s link. That clip is a link that plays part of the original video on YouTube, not a file. To post the moment as a Short, TikTok or Reel, cut it into its own vertical video with a clip maker or editor instead.',
+    published: HUB_UPDATED,
+    updated: HUB_UPDATED,
+    howTo: [
+      { name: 'Open the video', text: 'Open the video on YouTube, on a computer or in the YouTube app.' },
+      { name: 'Select Clip', text: 'Select Clip, the scissors icon under the player. If you do not see it, open the ⋯ menu.' },
+      { name: 'Choose 5 to 60 seconds', text: 'Drag the edges of the selection to cover the moment, from 5 to 60 seconds.' },
+      { name: 'Add a title', text: 'Give the clip a short title that describes the moment.' },
+      { name: 'Share the link', text: 'Select Share clip and copy the link, or send it straight to an app.' },
+    ],
+    blocks: [
+      {
+        heading: 'Use YouTube’s Clip button',
+        paragraphs: ['The quickest way to share one moment of a YouTube video:'],
+        ordered: [
+          'Open the video on YouTube, on a computer or in the YouTube app.',
+          'Select Clip, the scissors icon under the player. If it is not in the row of buttons, open the ⋯ menu.',
+          'Drag the edges of the selection to cover the moment, from 5 to 60 seconds.',
+          'Add a short title that describes the moment.',
+          'Select Share clip and copy the link, or send it to an app.',
+        ],
+        after: [
+          'The button does not appear on every video: creators can switch clips off, and videos made for kids cannot be clipped. If it is missing, the creator has not allowed it.',
+        ],
+      },
+      {
+        heading: 'What a YouTube clip is, and is not',
+        paragraphs: [
+          'A YouTube clip is a link. Whoever opens it watches that part of the original video on YouTube, in the original horizontal frame, and the original creator gets the view. There is no download button, and if the original video is removed, the clip stops working.',
+          'That makes the Clip button right for sharing a moment with a friend, and wrong for posting on other platforms. A Short, TikTok or Reel needs its own vertical video file, ideally with captions, because many people watch with the sound off.',
+        ],
+      },
+      {
+        heading: 'Clip a YouTube video for Shorts, TikTok or Reels',
+        paragraphs: ['For a video you own or have permission to clip, a clip maker does the cutting, framing and captions. In Clip Network:'],
+        ordered: [
+          'Paste the YouTube video link into the box on the dashboard.',
+          'Review the moments it suggests, with their timestamps. Keep, trim or replace them, or set a start and end yourself.',
+          'Choose vertical 9:16. For a talking-head video, the crop follows the speaker; for gameplay, put the facecam above the game.',
+          'Read the captions once with the sound off and correct names or terms the transcription got wrong.',
+          `Download the MP4, or approve the clip and post it to ${POSTS_TO}.`,
+        ],
+        after: [
+          `The Free plan includes ${FREE.monthlyClipLimit} clips a month with no watermark. The [YouTube clip maker](/youtube-clip-maker) page covers what you can paste, and the [YouTube Shorts size guide](/guides/youtube-shorts-size) the dimensions to export at.`,
+        ],
+        figure: FIGURES.paste,
+      },
+      {
+        heading: 'Clipping a YouTube live stream',
+        paragraphs: [
+          'For a broadcast, wait for the replay. Once the live stream ends, its replay is a normal video, and you can clip it either way. If you clip the same channel every week, follow it in Clip Network and each new replay is listed, or clipped automatically with the [auto clipper](/auto-clipper). Clipping while the broadcast is still live is [in testing](/live-clipping).',
+        ],
+      },
+      {
+        heading: 'Permission comes first',
+        paragraphs: [
+          'Sharing a YouTube clip link is part of YouTube. Downloading someone else’s video and reposting a cut of it is not, and the post can be taken down. Clip your own videos, a channel that hired you, or a creator whose clipping program allows it, and follow that program’s rules. The [stream clipping guide](/guides/what-is-stream-clipping) covers permission in more detail.',
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'How long can a YouTube clip be?', a: 'Between 5 and 60 seconds, made with YouTube’s Clip button.' },
+      { q: 'Can I download a YouTube clip?', a: 'No. A YouTube clip is a link to part of the original video. To get a file, cut the moment from a video you own or have permission to use with a clip maker or editor.' },
+      { q: 'Why can’t I see the Clip button?', a: 'The creator may have switched clips off, or the video is made for kids. Check the ⋯ menu too, where the button sometimes sits.' },
+      { q: 'How do I turn a YouTube video into a Short?', a: 'Cut the moment into a vertical 9:16 video of up to 3 minutes, add captions and upload it as a Short. A clip maker such as Clip Network does the cutting, framing and captions from the video link.' },
+    ],
+    related: ['/youtube-clip-maker', '/guides/youtube-shorts-size', '/youtube-live-clips', '/guides/what-is-stream-clipping'],
+  },
+  {
+    slug: 'twitch-clip-to-mp4',
+    title: 'Twitch clip to MP4: how to save a Twitch clip as a video file',
+    description: 'How to turn a Twitch clip into an MP4: download your own channel’s clips from Twitch, what to do about someone else’s clip, and how to make vertical MP4 clips from a full VOD.',
+    h1: 'Twitch clip to MP4',
+    answer: 'If the clip is from your own channel, download it as an MP4 from Twitch: open the Creator Dashboard, go to Content, then Clips, choose the clip and select Download. For a clip from someone else’s channel, ask the streamer for the file or for permission first. To get several vertical MP4 clips from a stream rather than one horizontal clip, start from the full VOD with a clip maker.',
+    published: HUB_UPDATED,
+    updated: HUB_UPDATED,
+    howTo: [
+      { name: 'Open the Creator Dashboard', text: 'Sign in to Twitch with the channel’s account and open the Creator Dashboard.' },
+      { name: 'Find the clip', text: 'Go to Content, then Clips, and find the clip in the list.' },
+      { name: 'Download it', text: 'Open the clip’s options and select Download to save it as an MP4.' },
+    ],
+    blocks: [
+      {
+        heading: 'Download a clip from your own channel',
+        paragraphs: ['Twitch’s download option sits in the channel’s Creator Dashboard:'],
+        ordered: [
+          'Sign in to Twitch with the channel’s account and open the Creator Dashboard.',
+          'Go to Content, then Clips.',
+          'Find the clip in the list (search or sort by date), open its options and select Download.',
+        ],
+        after: [
+          'The file is an MP4 in the stream’s original frame, usually horizontal 16:9. Twitch moves its menus from time to time; if Download is not where described, check Twitch’s own help page on clips.',
+        ],
+      },
+      {
+        heading: 'A clip from someone else’s channel',
+        paragraphs: [
+          'Twitch’s download option is for the channel that owns the clip. Websites and browser extensions that save other people’s clips exist, but having the file is not the same as being allowed to repost it: a clip you post without permission can be taken down, and a clipping program may stop paying you.',
+          'Ask the streamer, or check their clipping program: many share source files or say which clips may be reposted and how they must be labelled.',
+        ],
+      },
+      {
+        heading: 'One clip, or every good moment',
+        paragraphs: [
+          'A Twitch clip is up to 60 seconds that a viewer or the streamer cut during or after the stream. It is a good start for one moment, but it is horizontal and has no captions, so it still needs reframing for TikTok, Shorts or Reels.',
+          'Starting from the full past broadcast (the VOD) gives you every moment of the stream, including ones nobody clipped. Clip Network works this way: paste the VOD link (twitch.tv/videos/…) or follow the channel, and it suggests the strongest moments and cuts each one to a vertical, captioned MP4 with no watermark. It does not take Twitch clip links.',
+          'The [Twitch clipper](/twitch-clip-maker) page covers the details, and [turn a Twitch VOD into TikTok clips](/guides/twitch-vod-to-tiktok) walks through one VOD from start to posted clip.',
+        ],
+      },
+      {
+        heading: 'Make the MP4 ready for Shorts and TikTok',
+        paragraphs: ['If you already have the clip as an MP4, in any video editor:'],
+        ordered: [
+          'Set the canvas to vertical 9:16, 1080 × 1920 pixels.',
+          'Put the facecam above the gameplay, or crop to the streamer on a just-chatting stream.',
+          'Add captions timed to the words, and keep them clear of the bottom of the frame where the app’s buttons sit.',
+          'Export as MP4 and upload it with a caption that describes the moment.',
+        ],
+        after: ['The [YouTube Shorts size guide](/guides/youtube-shorts-size) lists the dimensions, which also suit TikTok and Reels.'],
+      },
+    ],
+    faqs: [
+      { q: 'Can I download a Twitch clip as an MP4?', a: 'Yes, for your own channel: in the Creator Dashboard, go to Content, then Clips, open the clip’s options and select Download.' },
+      { q: 'Does Clip Network convert Twitch clip links to MP4?', a: 'No. It works from the full past broadcast (twitch.tv/videos/…) and gives you vertical, captioned MP4 clips of the moments you choose.' },
+      { q: 'How long can a Twitch clip be?', a: 'Up to 60 seconds.' },
+      { q: 'Can I repost someone else’s Twitch clip?', a: 'Only with the streamer’s permission, for example through their clipping program. Otherwise the post can be taken down.' },
+    ],
+    related: ['/twitch-clip-maker', '/guides/twitch-vod-to-tiktok', '/auto-clipper', '/guides/youtube-shorts-size'],
+  },
+  {
+    slug: 'youtube-shorts-size',
+    title: 'YouTube Shorts size and aspect ratio: 1080 × 1920, 9:16',
+    description: 'YouTube Shorts size: vertical 9:16 at 1080 × 1920 pixels, up to 3 minutes long. What happens to square and horizontal video, and how to reframe a stream clip for Shorts.',
+    h1: 'YouTube Shorts size and aspect ratio',
+    answer: 'Make YouTube Shorts vertical, in a 9:16 aspect ratio at 1080 × 1920 pixels. A Short can be up to 3 minutes long, and YouTube also treats square (1:1) videos of up to 3 minutes as Shorts. A horizontal 16:9 video is published as a regular video, so reframe it to 9:16 before you upload.',
+    published: HUB_UPDATED,
+    updated: HUB_UPDATED,
+    blocks: [
+      {
+        heading: 'YouTube Shorts dimensions',
+        paragraphs: ['What to export for a Short:'],
+        table: {
+          caption: 'YouTube Shorts size, aspect ratio and length',
+          columns: ['Setting', 'Use'],
+          rows: [
+            ['Aspect ratio', '9:16 vertical. Square 1:1 also counts as a Short.'],
+            ['Resolution', '1080 × 1920 pixels'],
+            ['Length', 'Up to 3 minutes'],
+            ['File', 'MP4 is the usual choice'],
+            ['Safe area', 'Keep captions and faces away from the bottom and the right edge, where the title and buttons sit'],
+          ],
+        },
+        after: [
+          'TikTok and Instagram Reels use the same 9:16, 1080 × 1920 frame, so one export works for all three.',
+        ],
+      },
+      {
+        heading: 'Square and horizontal video',
+        paragraphs: [
+          'YouTube counts an upload as a Short when it is up to 3 minutes long and square or taller. A horizontal 16:9 video of the same length is published as a regular video, and would show with wide bars if squeezed into a vertical feed.',
+          'So a clip from a stream, a podcast or any landscape video needs reframing, not just trimming, before it becomes a Short.',
+        ],
+      },
+      {
+        heading: 'Reframing a stream for 9:16',
+        paragraphs: ['Three common ways to fit a horizontal stream into a vertical frame:'],
+        bullets: [
+          'Split: facecam on top, gameplay below. Best for gaming streams with a camera.',
+          'Centre crop: follow the speaker. Best for just-chatting, podcasts and talks.',
+          'Fit with a background: the whole 16:9 frame in the middle, blurred or coloured above and below. Keeps everything, but small on a phone.',
+        ],
+        after: [
+          'Clip Network sets the framing once per creator and makes every clip in 9:16, 1:1, 4:5 or 16:9, with captions timed to each word. The [YouTube Shorts maker](/youtube-live-clips) covers turning streams and long videos into Shorts, and [how to clip a YouTube video](/guides/how-to-clip-a-youtube-video) the steps from link to clip.',
+        ],
+      },
+      {
+        heading: 'Captions that survive the interface',
+        paragraphs: [
+          'Shorts autoplay, often muted, with the channel name, title and buttons on top of the video. Put captions in the middle third of the frame, two lines at most, with enough contrast to read over gameplay. Check the clip on a phone before you post.',
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'What size is a YouTube Short?', a: 'Vertical 9:16 at 1080 × 1920 pixels. Square 1:1 videos also count as Shorts.' },
+      { q: 'How long can a YouTube Short be?', a: 'Up to 3 minutes.' },
+      { q: 'Can I upload a horizontal video as a Short?', a: 'A horizontal 16:9 video is published as a regular video. Reframe it to 9:16 (or square) to make it a Short.' },
+      { q: 'Is the YouTube Shorts size the same as TikTok and Reels?', a: 'Yes. All three use a vertical 9:16 frame at 1080 × 1920 pixels.' },
+    ],
+    related: ['/youtube-live-clips', '/guides/how-to-clip-a-youtube-video', '/youtube-clip-maker', '/guides/twitch-vod-to-tiktok'],
+  },
+  {
+    slug: 'clipping-websites-that-pay',
+    title: 'Clipping websites that pay: where to find paid clipping work',
+    description: 'Where clippers find paid work: campaign marketplaces such as Content Rewards on Whop, creator platforms such as Vyro, streamers’ own programs and clipping agencies, and how each pays.',
+    h1: 'Clipping websites that pay',
+    answer: 'Clippers find paid work in four places: campaign marketplaces such as Content Rewards (whose payouts Whop processes), where creators and brands pay per 1,000 views; creator-run platforms such as Vyro; streamers’ own clipping programs; and clipping agencies that pay per clip or a wage. On Content Rewards the median listed rate in November 2026 was $1.00 per 1,000 views, before a 10% fee.',
+    published: HUB_UPDATED,
+    updated: HUB_UPDATED,
+    blocks: [
+      {
+        heading: 'Where the paid work is',
+        paragraphs: [`Figures checked against each platform’s own pages, ${VYRO_CHECKED_LABEL}. Campaign briefs set their own rates and rules.`],
+        table: {
+          caption: 'Places clippers get paid, and how each pays',
+          columns: ['Where', 'How it pays', 'What to check'],
+          rows: [
+            ['Content Rewards (Whop)', 'Mostly per 1,000 verified views; median listed rate $1.00 in November 2026. A 10% fee on per-view pay. Cash out from $1.', 'Minimum and maximum pay per clip, platforms allowed, payout rounds. See [Whop clipping campaigns](/guides/whop-clipping-campaigns).'],
+            ['Vyro', 'Per 1,000 verified views, up to each campaign’s budget. Withdraw from $10 once a week.', 'Minimum views before a post earns, disclosure and botting rules. See [Vyro clipping](/guides/vyro-clipping).'],
+            ['Streamers’ own programs', 'Set by the streamer: per view, per clip, or a share of a budget.', 'Which content may be clipped, how clips are labelled, how views are counted.'],
+            ['Clipping agencies', 'Per clip, an hourly or monthly wage, or a share of what the agency earns.', 'Volume expected, who owns the accounts, when you are paid. See [what is a clipping agency](/guides/what-is-a-clipping-agency).'],
+          ],
+          sources: RATES_SOURCES,
+        },
+      },
+      {
+        heading: 'Which one to start with',
+        paragraphs: [
+          'Campaign marketplaces are the easiest start: no interview, a brief that says what pays, and pay that follows views. The catch is that pay depends on views you cannot promise, and clips that break the brief earn nothing.',
+          'Agency work pays more predictably, per clip or as a wage, once you can show a portfolio. Many clippers do campaigns first, then use the clips that performed as their portfolio. [How to start clipping for free](/guides/how-to-start-clipping-for-free) lays out the first weeks.',
+        ],
+      },
+      {
+        heading: 'Work out what a clip pays',
+        paragraphs: [
+          'Per-view pay is rate × counted views ÷ 1,000, minus the fee, between the campaign’s minimum and maximum per clip. At $1.00 per 1,000 views and a 10% fee, a clip with 50,000 counted views pays $45. The [clipping pay calculator](/clipping-pay-calculator) does the sum for any campaign, and [clipping pay rates](/guides/clipping-pay-rates) shows what campaigns pay by platform.',
+        ],
+        figure: FIGURES.calculator,
+      },
+      {
+        heading: 'Avoid the traps',
+        paragraphs: ['Rules that get clips rejected or accounts banned:'],
+        bullets: [
+          'Clipping content you have no permission for, or that the campaign did not list',
+          'Buying views or using bots: platforms check views before paying, and botted clips are not paid',
+          'Missing a required disclosure on sponsored clips',
+          'Misleading captions and thumbnails that the brief calls clickbait',
+          'Signing up under 18: Content Rewards and Vyro both require clippers to be 18 or older',
+          'Paying up front: be wary of any site or person that asks for money before you have earned',
+        ],
+        after: [
+          'Most of the work is volume: more clips that keep the rules means more chances at views. Clip Network finds the moments in Twitch, YouTube and Kick streams, captions them and checks each clip against the campaign’s rules before it can post. It does not connect to Content Rewards or Vyro or submit clips for you. [How to make money clipping](/guides/how-to-make-money-clipping) covers the whole job.',
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'What is the best clipping website to earn money?', a: 'It depends on the campaigns you can find for content you like. Content Rewards on Whop lists campaigns from many creators and brands, Vyro runs campaigns funded by brands, and streamers’ own programs and agencies pay more steadily once you have a portfolio.' },
+      { q: 'How much do clipping websites pay?', a: 'Most pay per 1,000 views. On Content Rewards the median listed rate in November 2026 was $1.00 per 1,000 views, before a 10% fee.' },
+      { q: 'Do clipping websites take a fee?', a: 'Content Rewards takes 10% of per-view pay. Vyro’s pages do not state a fee taken from clippers. Be wary of any site that asks for money up front.' },
+      { q: 'Can I make money clipping with no followers?', a: 'Yes. Campaigns pay for counted views on the clips you post, and Vyro’s creator page states no follower minimum. Each campaign sets a minimum number of views before a post earns.' },
+    ],
+    related: ['/guides/how-to-make-money-clipping', '/guides/clipping-pay-rates', '/clipping-pay-calculator', '/guides/whop-clipping-campaigns'],
+  },
 ];
 
 export function landingPage(path: string): LandingPage | undefined {
@@ -1704,13 +2123,42 @@ export function breadcrumbJsonLd(trail: { path: string; name: string }[]) {
   };
 }
 
-/** WebPage + HowTo for a landing page: the answer is the page's description, the steps its how-to. */
+/** The site's own app entity, as the home page publishes it, so pages can point at one product. */
+function appEntity(origin: string) {
+  return {
+    '@type': 'SoftwareApplication',
+    '@id': `${origin}/#app`,
+    name: SITE_NAME,
+    url: origin,
+    applicationCategory: 'MultimediaApplication',
+    operatingSystem: 'Web',
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD', description: `Free plan: ${FREE.monthlyClipLimit} clips a month` },
+    publisher: { '@id': `${origin}/#org` },
+  };
+}
+
+/** A hub's map of pages as an ItemList, in the order the page shows them. */
+function hubJsonLd(page: LandingPage, origin: string) {
+  const paths = (page.hub ?? []).flatMap((g) => g.paths);
+  return {
+    '@type': 'ItemList',
+    '@id': `${origin}${page.path}#hub`,
+    name: `${page.h1}: pages and guides`,
+    itemListElement: paths.map((path, i) => ({ '@type': 'ListItem', position: i + 1, url: `${origin}${path}`, name: pageTitle(path) })),
+  };
+}
+
+/**
+ * WebPage + HowTo for a landing page: the answer is the page's description, the steps its how-to. A comparison
+ * page names every product it compares instead of a how-to; a hub page adds the list of pages under it.
+ */
 export function landingJsonLd(page: LandingPage) {
-  const url = `${siteUrl()}${page.path}`;
+  const origin = siteUrl();
+  const url = `${origin}${page.path}`;
   if (page.comparison) {
-    // One graph for the page: the page itself, both products it compares, and who published it. The site's
+    // One graph for the page: the page itself, every product it compares, and who published it. The site's
     // own entities keep the @ids the home page uses, so search engines can join the two.
-    const origin = siteUrl();
+    const others = page.competitors ?? [];
     return {
       '@context': 'https://schema.org',
       '@graph': [
@@ -1725,27 +2173,19 @@ export function landingJsonLd(page: LandingPage) {
           inLanguage: 'en',
           isPartOf: { '@id': `${origin}/#site` },
           publisher: { '@id': `${origin}/#org` },
-          about: [{ '@id': `${origin}/#app` }, { '@id': 'https://www.opus.pro/#software' }],
+          about: [{ '@id': `${origin}/#app` }, ...others.map((c) => ({ '@id': `${c.url}#software` }))],
         },
         { '@type': 'Organization', '@id': `${origin}/#org`, name: SITE_NAME, url: origin },
         { '@type': 'WebSite', '@id': `${origin}/#site`, name: SITE_NAME, url: origin, publisher: { '@id': `${origin}/#org` } },
-        {
+        appEntity(origin),
+        ...others.map((c) => ({
           '@type': 'SoftwareApplication',
-          '@id': `${origin}/#app`,
-          name: SITE_NAME,
-          url: origin,
+          '@id': `${c.url}#software`,
+          name: c.name,
+          url: c.url,
           applicationCategory: 'MultimediaApplication',
           operatingSystem: 'Web',
-          publisher: { '@id': `${origin}/#org` },
-        },
-        {
-          '@type': 'SoftwareApplication',
-          '@id': 'https://www.opus.pro/#software',
-          name: 'OpusClip',
-          url: 'https://www.opus.pro/',
-          applicationCategory: 'MultimediaApplication',
-          operatingSystem: 'Web',
-        },
+        })),
       ],
     };
   }
@@ -1753,21 +2193,25 @@ export function landingJsonLd(page: LandingPage) {
     '@context': 'https://schema.org',
     '@graph': [
       {
-        '@type': 'WebPage',
+        '@type': page.hub ? 'CollectionPage' : 'WebPage',
         '@id': url,
         url,
         name: page.title,
         description: page.description,
         dateModified: page.updated,
-        isPartOf: { '@id': `${siteUrl()}/#site` },
-        about: { '@type': 'SoftwareApplication', name: SITE_NAME, applicationCategory: 'MultimediaApplication', operatingSystem: 'Web' },
+        inLanguage: 'en',
+        isPartOf: { '@id': `${origin}/#site` },
+        about: { '@id': `${origin}/#app` },
+        ...(page.hub ? { mainEntity: { '@id': `${url}#hub` } } : {}),
       },
+      appEntity(origin),
       {
         '@type': 'HowTo',
         name: page.h1,
-        description: page.answer,
+        description: plainText(page.answer),
         step: page.steps.map((s, i) => ({ '@type': 'HowToStep', position: i + 1, name: s.name, text: s.text })),
       },
+      ...(page.hub ? [hubJsonLd(page, origin)] : []),
     ],
   };
 }
@@ -1775,8 +2219,7 @@ export function landingJsonLd(page: LandingPage) {
 /** Article for a guide. */
 export function guideJsonLd(g: Guide) {
   const url = siteUrl();
-  return {
-    '@context': 'https://schema.org',
+  const article = {
     '@type': 'Article',
     headline: g.title,
     description: g.description,
@@ -1787,5 +2230,18 @@ export function guideJsonLd(g: Guide) {
     image: `${url}/guides/${g.slug}/opengraph-image`,
     author: { '@type': 'Organization', name: SITE_NAME, url, publishingPrinciples: `${url}/about#how-we-write` },
     publisher: { '@type': 'Organization', name: SITE_NAME, url, logo: { '@type': 'ImageObject', url: `${url}/brand/logo-512.png` } },
+  };
+  if (!g.howTo?.length) return { '@context': 'https://schema.org', ...article };
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      article,
+      {
+        '@type': 'HowTo',
+        name: g.h1,
+        description: g.answer,
+        step: g.howTo.map((s, i) => ({ '@type': 'HowToStep', position: i + 1, name: s.name, text: s.text })),
+      },
+    ],
   };
 }

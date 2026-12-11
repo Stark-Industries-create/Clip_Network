@@ -16,6 +16,7 @@ import {
   splitInlineLinks,
   type Block,
   type Guide,
+  type HubGroup,
   type LandingPage,
 } from '@/lib/seo-content';
 
@@ -202,6 +203,39 @@ export function Related({ paths }: { paths: string[] }) {
   );
 }
 
+/**
+ * A hub page's map of the pages under it, laid out like a broadcast rundown: one channel per group, each with
+ * a mono channel number and its pages as plain rows. Every page under the hub is one click away.
+ */
+function HubMap({ groups }: { groups: HubGroup[] }) {
+  return (
+    <section aria-label="Pages and guides on stream clipping" className="mx-auto max-w-[1100px] px-4 pt-16 sm:px-6">
+      <SectionHead code="00:02" label="Stream clipping hub" title="Everything on clipping streams." />
+      <div className="mt-10 grid gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-2 lg:grid-cols-3">
+        {groups.map((g, i) => (
+          <nav key={g.label} aria-label={g.label} className="space-y-3 bg-background p-5">
+            <div className="flex items-baseline gap-2.5">
+              <span className="font-mono text-xs text-primary">CH {String(i + 1).padStart(2, '0')}</span>
+              <h3 className="text-sm font-semibold">{g.label}</h3>
+            </div>
+            <ul className="divide-y divide-border/70">
+              {g.paths.map((path) => (
+                <li key={path}>
+                  <Link href={hrefFor(path)}
+                    className="group flex items-center justify-between gap-3 rounded-sm py-2.5 text-sm text-foreground/[0.86] outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+                    <span className="underline decoration-transparent underline-offset-4 group-hover:decoration-primary">{pageTitle(path)}</span>
+                    <ArrowRight aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary motion-reduce:transition-none" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function HeroActions({ comparison, path }: { comparison?: boolean; path: string }) {
   // While the beta waitlist is on, the page's own email form replaces the sign-up button.
   const secondary = (
@@ -253,13 +287,15 @@ export function LandingView({ page }: { page: LandingPage }) {
           </p>
         )}
 
+        {page.hub && <HubMap groups={page.hub} />}
+
         {page.comparison && (
           <div id="comparison" className="scroll-mt-24 pt-12">
             <Blocks blocks={page.blocks} />
           </div>
         )}
         <section className="mx-auto max-w-[1100px] px-4 py-16 sm:px-6">
-          <SectionHead code="00:02" label={page.comparison ? 'Try it yourself' : 'How it works'}
+          <SectionHead code={page.hub ? '00:03' : '00:02'} label={page.comparison ? 'Try it yourself' : 'How it works'}
             title={page.comparison ? 'Compare with your own recording' : 'Four steps.'} />
           <ol className="mt-10 grid gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
             {page.steps.map((s, i) => (
@@ -275,7 +311,7 @@ export function LandingView({ page }: { page: LandingPage }) {
         {!page.comparison && <Blocks blocks={page.blocks} />}
 
         <section className="space-y-8 px-4 py-20 sm:px-6">
-          <SectionHead code="00:03" label="Questions" title="Asked often." />
+          <SectionHead code={page.hub ? '00:04' : '00:03'} label="Questions" title="Asked often." />
           <FaqList items={page.faqs} />
         </section>
 

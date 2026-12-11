@@ -33,10 +33,12 @@ Clip Network is built for clipping agencies, creators and brands that run clippi
 
 - [AI clipping tool](/ai-clipping-tool): AI picks the best moments in streams and clips them.
 - [Free clipping tool](/free-clipping-tool): 10 clips a month free, no watermark on any plan, no card.
-- [Auto clipper](/auto-clipper): every new stream recording clipped automatically.
-- [Clip Network vs OpusClip](/vs-opusclip): compare editing, stream workflows, free plans and publishing.
+- [Auto clipper](/auto-clipper): stream clipping hub; every new stream recording clipped automatically.
+- [Free Opus Clip alternative](/vs-opusclip): Clip Network vs OpusClip on editing, stream workflows, free plans and publishing, with Klap and Submagic free plans alongside.
 - [Vizard alternative](/vizard-alternative): compare stream clipping workflows.
-- [Twitch clip maker](/twitch-clip-maker): Twitch stream recordings into captioned vertical clips.
+- [Twitch clipper](/twitch-clip-maker): Twitch stream recordings into captioned vertical clips.
+- [Kick VOD clipper](/kick-vod-clipper): Kick VODs into captioned vertical clips (a clipper, not a VOD downloader).
+- [YouTube clip maker](/youtube-clip-maker): YouTube videos and live replays into vertical clips to download or post.
 - [Kick clips to TikTok](/kick-clips-to-tiktok): clip Kick streams and post them to TikTok, Shorts and Reels.
 - [YouTube Shorts maker](/youtube-live-clips): turn YouTube stream recordings and long videos into Shorts.
 - [Auto-post clips](/auto-post-clips): posting approved clips to TikTok, Shorts, Reels, Facebook Reels and X on a schedule.
@@ -57,6 +59,10 @@ Clip Network is built for clipping agencies, creators and brands that run clippi
 - [Clipping pay rates per 1,000 views](/guides/clipping-pay-rates)
 - [What is a clipping agency?](/guides/what-is-a-clipping-agency)
 - [How to start clipping for free](/guides/how-to-start-clipping-for-free)
+- [How to clip a YouTube video](/guides/how-to-clip-a-youtube-video)
+- [Twitch clip to MP4](/guides/twitch-clip-to-mp4)
+- [YouTube Shorts size and aspect ratio](/guides/youtube-shorts-size)
+- [Clipping websites that pay](/guides/clipping-websites-that-pay)
 
 ## Tools
 

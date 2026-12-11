@@ -53,7 +53,8 @@ export function generateMetadata(): Metadata {
     description: SITE_DESCRIPTION,
     applicationName: SITE_NAME,
     keywords: [
-      'stream clipping', 'clipping tool', 'AI clipping', 'Twitch clips', 'Kick clips', 'YouTube Shorts from streams',
+      'AI clip maker', 'stream clipping', 'clipping software', 'auto clipper', 'Twitch clipper', 'Kick VOD clipper',
+      'YouTube clip maker', 'AI clipping', 'YouTube Shorts from streams',
       'TikTok clips', 'Instagram Reels', 'auto captions', 'clip agency software', 'clipping campaigns', 'stream highlights',
     ],
     openGraph: { type: 'website', siteName: SITE_NAME, url, locale: 'en_US', description: SITE_DESCRIPTION },

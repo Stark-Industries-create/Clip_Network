@@ -25,6 +25,13 @@ export function siteUrl(): string {
 
 export type Faq = { q: string; a: string };
 
+/**
+ * Clip Network's own official social profiles, published as the organization's sameAs so search engines and
+ * answer engines tie them to this site. Add a profile's full URL here once it exists; never a personal account
+ * or one Clip Network does not control.
+ */
+export const SOCIAL_PROFILES: string[] = [];
+
 export const HOME_FAQS: Faq[] = [
   {
     q: 'What is stream clipping?',
@@ -90,6 +97,7 @@ export function siteJsonLd(plans: { name: string; priceMonthlyUsd: number }[]) {
         url,
         logo: `${url}/brand/logo-512.png`,
         description: 'Clip Network makes AI clipping software for streams, podcasts and long videos, for solo clippers, creators and agencies.',
+        ...(SOCIAL_PROFILES.length ? { sameAs: SOCIAL_PROFILES } : {}),
       },
       { '@type': 'WebSite', '@id': `${url}/#site`, name: SITE_NAME, alternateName, url, publisher: { '@id': `${url}/#org` } },
       {

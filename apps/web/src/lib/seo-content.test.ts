@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isSitePath, LANDING_PATHS } from './hosts';
-import { GUIDES, LANDING_PAGES, pageTitle, plainText, splitInlineLinks } from './seo-content';
+import { GUIDES, LANDING_PAGES, landingJsonLd, landingPage, pageTitle, plainText, splitInlineLinks } from './seo-content';
 
 describe('seo-content', () => {
   it('has one landing page per landing path, all on the public site', () => {
@@ -35,6 +35,29 @@ describe('seo-content', () => {
       const from = incoming.get(`/guides/${slug}`) ?? new Set();
       expect(from.size, slug).toBeGreaterThanOrEqual(3);
       expect(from.has('/guides/what-is-stream-clipping'), `${slug} is linked from the hub`).toBe(true);
+    }
+  });
+
+  it('maps only existing pages on the /auto-clipper hub, and links each new page from the hub and from prose', () => {
+    const hub = landingPage('/auto-clipper')?.hub ?? [];
+    const onHub = hub.flatMap((g) => g.paths);
+    for (const path of onHub) expect(pageTitle(path), `${path} has no page`).not.toBe(path);
+    expect(new Set(onHub).size).toBe(onHub.length);
+    const prose = [...LANDING_PAGES, ...GUIDES].flatMap((item) => item.blocks.flatMap((b) => [
+      ...b.paragraphs, ...(b.bullets ?? []), ...(b.after ?? []), ...(b.table?.rows.flat() ?? []),
+    ])).join(' ');
+    for (const path of ['/youtube-clip-maker', '/kick-vod-clipper', '/guides/how-to-clip-a-youtube-video', '/guides/twitch-clip-to-mp4', '/guides/youtube-shorts-size']) {
+      expect(onHub, `${path} is on the hub`).toContain(path);
+      expect(prose, `${path} is linked from a page`).toContain(`](${path})`);
+    }
+  });
+
+  it('names the products each comparison compares, and only those', () => {
+    for (const p of LANDING_PAGES.filter((x) => x.comparison)) {
+      expect(p.competitors?.length, p.path).toBeGreaterThan(0);
+      const graph = (landingJsonLd(p) as { '@graph': { '@type': string; name?: string }[] })['@graph'];
+      const named = graph.filter((n) => n['@type'] === 'SoftwareApplication').map((n) => n.name).sort();
+      expect(named, p.path).toEqual(['Clip Network', ...(p.competitors ?? []).map((c) => c.name)].sort());
     }
   });
 

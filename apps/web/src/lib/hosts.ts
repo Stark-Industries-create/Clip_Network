@@ -25,6 +25,8 @@ export const LANDING_PATHS = [
   '/live-clipping',
   '/klap-alternative',
   '/submagic-alternative',
+  '/youtube-clip-maker',
+  '/kick-vod-clipper',
 ] as const;
 
 /** Pages that belong to the public site, plus everything under /guides/. Every other page belongs to the app. */
