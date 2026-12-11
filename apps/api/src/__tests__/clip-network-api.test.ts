@@ -653,11 +653,12 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
       expect(await sent()).toBe(2);
       expect((await prisma.channelVideo.findUniqueOrThrow({ where: { id: weak.id } })).detectionStatus).toBe('SKIPPED');
 
-      await prisma.clipJob.update({ where: { id: linked.clipJobId! }, data: { executionStatus: 'FAILED' } });
+      // An earlier failure fell back to wide framing: a person's retry starts from the creator's layout again.
+      await prisma.clipJob.update({ where: { id: linked.clipJobId! }, data: { executionStatus: 'FAILED', framingMode: 'WIDE' } });
       const retry = await app.inject({ method: 'POST', url: `/api/v1/clips/${linked.clipJobId}/retry`,
         headers: { authorization: `Bearer ${tenantAToken}` } });
       expect(retry.statusCode).toBe(202);
-      expect(retry.json().data.executionStatus).toBe('QUEUED');
+      expect(retry.json().data).toMatchObject({ executionStatus: 'QUEUED', framingMode: 'AUTO' });
       expect(render).toHaveBeenCalledTimes(1);
       // The global kill switch stops automatic posting even for an opted-in workspace.
       vi.stubEnv('AUTO_PUBLISH_DISABLED', 'true');

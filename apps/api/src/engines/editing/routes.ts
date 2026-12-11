@@ -695,7 +695,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
               { executionStatus: 'COMPLETED', outputMp4Path: null },
             ],
           },
-          data: { executionStatus: 'QUEUED', errorMessage: null },
+          // A person's retry starts from the creator's layout again, not the wide framing an earlier failure fell back to.
+          data: { executionStatus: 'QUEUED', errorMessage: null, framingMode: 'AUTO' },
         });
         if (!updated.count) return null;
         // A refunded clip takes a monthly clip again; roll the retry back when none are left.

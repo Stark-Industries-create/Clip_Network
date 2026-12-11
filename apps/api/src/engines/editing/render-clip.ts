@@ -65,6 +65,9 @@ import { youTubeAccessArgs, youTubeProxied } from './yt-dlp-access.js';
 import { fetchLiveSection, NotLiveError } from './live-fetch.js';
 
 export const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
+
+/** Why a render stopped when the recording's section could not be fetched: framing has no part in it. */
+const SECTION_DOWNLOAD_FAILURE = 'Could not download this section of the recording. Check that it is still available.';
 /**
  * Largest video a person may upload. Files above MAX_SOURCE_BYTES are never downloaded whole: the analyzer
  * streams only their audio and each render cuts only its clip's part (cutStoredSection).
@@ -830,7 +833,7 @@ export async function produceClipMedia(
     offset = overrides.section.startSec;
     sectionCache = 'HIT';
   } else if (clip.sourceSectionUrl) {
-    stage.message = 'Could not download this section of the recording. Check that it is still available.';
+    stage.message = SECTION_DOWNLOAD_FAILURE;
     const section = await fetchSection(storage, clip.sourceSectionUrl, clip.sourceOffsetSec, clip.endSec + 1, directory,
       clip.liveWindowIndex !== null && clip.liveWindowIndex !== undefined);
     offset = section.startSec;
@@ -1297,8 +1300,9 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
       return prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
     }
     console.error('Clip rendering failed', clip.id, error);
-    // Retry an automatic clip once with wide framing before asking a person to review it.
-    const retryWide = Boolean(clip.automationSourceKey) && clip.framingMode !== 'WIDE';
+    // Retry an automatic clip once with wide framing before asking a person to review it. Not when the section
+    // could not be downloaded: wide framing cannot help, and it would drop the creator's layout for nothing.
+    const retryWide = Boolean(clip.automationSourceKey) && clip.framingMode !== 'WIDE' && stage.message !== SECTION_DOWNLOAD_FAILURE;
     await prisma.$transaction(async (tx) => {
       const failed = await tx.clipJob.updateMany({
         where: { id: clip.id, executionStatus: 'RUNNING', renderLeaseAt: lease },
