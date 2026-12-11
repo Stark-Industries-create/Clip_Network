@@ -167,7 +167,7 @@ export default function LivestreamsPage() {
                     </Button>
                   )}
                   {canQueue && r.detectionStatus === 'SKIPPED' && r.clips.length === 0 && confirming !== r.id && (
-                    <Button size="sm" onClick={() => setConfirming(r.id)}>Clip this recording</Button>
+                    <Button size="sm" variant="outline" onClick={() => setConfirming(r.id)}>Clip this recording</Button>
                   )}
                 </div>
                 {confirming === r.id && (

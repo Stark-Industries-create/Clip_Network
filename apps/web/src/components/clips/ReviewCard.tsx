@@ -70,7 +70,7 @@ export function ClipPreview({ clip, token, className }: { clip: ClipJob; token: 
 }
 
 /** The three states a reviewer needs apart: the clip plays, its file is ready, and where it can post. */
-function States({ clip, where }: { clip: ClipJob; where: ClipDestinations | undefined }) {
+function States({ clip, where, noAccounts }: { clip: ClipJob; where: ClipDestinations | undefined; noAccounts?: boolean }) {
   const ready = clip.executionStatus === 'COMPLETED';
   const blocked = where?.destinations.filter((d) => d.state === 'BLOCKED' || d.state === 'FAILED') ?? [];
   const warnings = where?.destinations.filter((d) => d.warning) ?? [];
@@ -85,11 +85,12 @@ function States({ clip, where }: { clip: ClipJob; where: ClipDestinations | unde
       <div className="flex flex-wrap gap-1.5" aria-label="Clip progress">
         {pill(ready, ready ? 'Plays' : 'Being made')}
         {pill(ready, ready ? 'File ready' : 'File not ready')}
-        {!where ? pill(null, 'Checking accounts…')
+        {/* With no account connected at all, the queue says so once at the top instead. */}
+        {noAccounts ? null : !where ? pill(null, 'Checking accounts…')
           : where.total === 0 ? pill(false, 'No account to post to')
             : pill(where.canPost === where.total, `Can post to ${where.canPost} of ${where.total} ${where.total === 1 ? 'account' : 'accounts'}`)}
       </div>
-      {where?.total === 0 && (
+      {where?.total === 0 && !noAccounts && (
         <p className="text-xs text-muted-foreground">No posting rule is turned on for this creator. <Link href="/social-accounts" className="underline">Set posting rules</Link></p>
       )}
       {blocked.map((d) => (
@@ -107,8 +108,8 @@ function States({ clip, where }: { clip: ClipJob; where: ClipDestinations | unde
  * how it scored, its brand checks and where it can post. The transcript, the score breakdown and when each
  * step happened open on demand.
  */
-export function ReviewCard({ clip, token, where, canReview, canEdit, selected, onSelect, busy, onDecide }: {
-  clip: ClipJob; token: string | null; where: ClipDestinations | undefined;
+export function ReviewCard({ clip, token, where, noAccounts, canReview, canEdit, selected, onSelect, busy, onDecide }: {
+  clip: ClipJob; token: string | null; where: ClipDestinations | undefined; noAccounts?: boolean;
   canReview: boolean; canEdit: boolean; selected: boolean; onSelect: () => void; busy: boolean;
   onDecide: (decision: 'APPROVED' | 'REJECTED') => void;
 }) {
@@ -146,7 +147,7 @@ export function ReviewCard({ clip, token, where, canReview, canEdit, selected, o
           {clip.approvalStatus === 'NEEDS_REVIEW' && <span className="text-warning">Flagged</span>}
         </div>
         {clip.qualityIssue && <p className="text-xs text-warning">Check before approving: {clip.qualityIssue}</p>}
-        <States clip={clip} where={where} />
+        <States clip={clip} where={where} noAccounts={noAccounts} />
         <details className="text-xs">
           <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Transcript, scores and timeline</summary>
           <div className="mt-2 space-y-3">

@@ -1166,8 +1166,10 @@ export async function produceClipMedia(
 /** A still frame for the clip grid, next to the MP4. Optional: a failure only means no thumbnail. */
 async function storeThumbnail(clip: ClipJob, storage: S3StorageConfig, directory: string, durationSec: number) {
   try {
-    await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', Math.min(1, durationSec / 3).toFixed(2),
-      '-i', 'output.mp4', '-frames:v', '1', '-q:v', '3', 'thumbnail.jpg'], { cwd: directory, timeout: 30_000, maxBuffer: 256 * 1024 });
+    // From the middle of the clip, the most typical of about two seconds of frames: the first second of a stream
+    // cut is often the same menu or title card, which made every clip in a grid look alike.
+    await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', Math.max(0, durationSec * 0.4 - 1).toFixed(2),
+      '-i', 'output.mp4', '-vf', 'thumbnail=60', '-frames:v', '1', '-q:v', '3', 'thumbnail.jpg'], { cwd: directory, timeout: 30_000, maxBuffer: 256 * 1024 });
     const image = await readFile(join(directory, 'thumbnail.jpg'));
     const key = buildTenantClipObjectKey(clip.workspaceId, clip.id, `${randomUUID()}.jpg`);
     const upload = await fetch(createPresignedS3Url({ config: storage, method: 'PUT', objectKey: key }), {

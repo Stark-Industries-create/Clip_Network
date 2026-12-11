@@ -63,7 +63,8 @@ export function ClipPreviewActions({ clipId, onClipPage = false, className }: { 
   const publishHref = connected === false ? '/social-accounts' : onClipPage ? '#where-it-posts' : `/clips/${clipId}#where-it-posts`;
   return (
     <div className={cn('flex flex-wrap gap-2', className)}>
-      <Button onClick={() => void download()} disabled={saving}>
+      {/* Outline: on the clip page lime belongs to the review decision (Approve and post). */}
+      <Button variant="outline" onClick={() => void download()} disabled={saving}>
         {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />} Download
       </Button>
       <Button variant="outline" asChild>

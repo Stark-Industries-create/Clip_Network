@@ -129,7 +129,8 @@ export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipJob
       </div>
       <Link href={`/clips/${clip.id}`} className="line-clamp-2 text-sm font-medium leading-snug hover:text-primary">{clip.title}</Link>
       {canApprove ? (
-        <Button size="sm" className="w-full" disabled={actions.busy !== null}
+        // Outline in the grid: one lime button per card made twenty compete; the header's Review stays the main action.
+        <Button size="sm" variant="outline" className="w-full" disabled={actions.busy !== null}
           onClick={() => (pickAccounts ? setPosting(true) : void actions.approve(clip))}>
           {actions.busy === `ok:${clip.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
           {pickAccounts ? 'Approve & post…' : 'Approve & post'}

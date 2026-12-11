@@ -268,6 +268,15 @@ function ApprovalsQueue() {
               <Link href="/approvals" className="text-primary hover:underline">Show all</Link>
             </p>
           )}
+          {accountCount === 0 && !connectHint && clips.length > 0 && (
+            // Said once for the whole queue, not on every clip: nothing posts until an account is connected.
+            <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-warning/50 bg-card px-3 py-2 text-sm">
+              <span className="flex-1">No social account is connected, so approved clips wait here until you connect one.</span>
+              <Button size="sm" variant="secondary" asChild>
+                <Link href="/social-accounts"><Link2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Connect an account</Link>
+              </Button>
+            </div>
+          )}
           {connectHint && (
             <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-sm">
               <span className="flex-1">Approved. Connect where clips post to publish it.</span>
@@ -367,7 +376,7 @@ function ApprovalsQueue() {
               {clips.map((c) => (
                 // Focus target for "Review next".
                 <div key={c.id} id={`review-${c.id}`} tabIndex={-1} className="scroll-mt-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-                  <ReviewCard clip={c} token={token} where={destinations[c.id]} canReview={canReview} canEdit={canEdit}
+                  <ReviewCard clip={c} token={token} where={destinations[c.id]} noAccounts={accountCount === 0} canReview={canReview} canEdit={canEdit}
                     selected={selected.has(c.id)} onSelect={() => toggle(c.id)} busy={bulkBusy}
                     onDecide={(decision) => void decide(c.id, decision)} />
                 </div>

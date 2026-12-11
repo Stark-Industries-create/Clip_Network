@@ -421,7 +421,10 @@ export function SidebarRail() {
 
   useEffect(() => {
     try {
-      setPinned(window.localStorage.getItem(PIN_KEY) === '1');
+      // Open with labels by default on wide screens, where the labelled list fits beside the page; a choice the
+      // person made (pin or unpin) wins. Thirteen bare icons were hard to tell apart for anyone new.
+      const saved = window.localStorage.getItem(PIN_KEY);
+      setPinned(saved === null ? window.matchMedia('(min-width: 1280px)').matches : saved === '1');
     } catch {
       /* storage blocked: start collapsed */
     }
