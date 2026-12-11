@@ -42,9 +42,9 @@ const BARS = Array.from({ length: 56 }, (_, i) => 22 + Math.round(Math.abs(Math.
 const PICKED = (i: number) => (i >= 9 && i <= 14) || (i >= 27 && i <= 31) || (i >= 44 && i <= 49);
 
 const CLIPS = [
-  { src: '/media/flow/podcast.jpg', score: 94 },
-  { src: '/media/flow/webinar.jpg', score: 88 },
-  { src: '/media/flow/fitness.jpg', score: 81 },
+  { src: '/media/flow/podcast.jpg', score: 94, alt: 'Vertical clip cut from a podcast episode' },
+  { src: '/media/flow/webinar.jpg', score: 88, alt: 'Vertical clip cut from a webinar' },
+  { src: '/media/flow/fitness.jpg', score: 81, alt: 'Vertical clip cut from a fitness video' },
 ];
 
 /**
@@ -173,7 +173,7 @@ export function SignalFlow() {
               {CLIPS.map((clip) => (
                 <div key={clip.src} className="relative overflow-hidden rounded-md bg-black">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={clip.src} alt="" loading="lazy" decoding="async" className="aspect-[9/16] w-full object-cover opacity-90" />
+                  <img src={clip.src} alt={clip.alt} loading="lazy" decoding="async" className="aspect-[9/16] w-full object-cover opacity-90" />
                   <span className="absolute left-1.5 top-1.5 rounded-sm bg-black/75 px-1.5 py-0.5 font-mono text-[11px] font-bold tabular-nums text-[hsl(75_95%_52%)]">{clip.score}</span>
                   <span aria-hidden className="absolute inset-x-1.5 bottom-2 h-1.5 rounded-sm bg-white/85" />
                 </div>

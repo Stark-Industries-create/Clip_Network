@@ -46,7 +46,9 @@ __SITE_DOMAIN__ {
 	}
 }
 
-www.__SITE_DOMAIN__ {
+# Both schemes of www go straight to the bare domain in one hop (Caddy's own http-to-https redirect would
+# add a second one for http://www).
+www.__SITE_DOMAIN__, http://www.__SITE_DOMAIN__ {
 	redir https://__SITE_DOMAIN__{uri} permanent
 }
 # END site
