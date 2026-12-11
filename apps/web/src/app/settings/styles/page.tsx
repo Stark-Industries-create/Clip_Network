@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
+import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import Link from 'next/link';
 import { ImageIcon, Plus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -279,6 +280,7 @@ export default function EditingStylesPage() {
         </div>
       }
     >
+      <SettingsTabs />
       {state === 'loading' && <StudioSkeleton />}
       {state === 'error' && (
         <div role="alert" className="flex items-center gap-3 text-sm">

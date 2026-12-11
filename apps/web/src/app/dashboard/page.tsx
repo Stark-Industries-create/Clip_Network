@@ -177,6 +177,7 @@ export default function DashboardPage() {
     await load();
   }
 
+  const waitingReview = clips.filter((c) => c.executionStatus === 'COMPLETED' && AWAITING_REVIEW.includes(c.approvalStatus ?? '')).length;
   // Samples only before anything was pasted: once a real recording is in, its own progress is the thing to watch.
   const showDemos = clipsLoaded && loaded && videos.length === 0 && !clips.some((c) => c.executionStatus === 'COMPLETED');
   // Until the first clip is approved, Home shows only the path to it (paste, progress, review); numbers come after.
@@ -201,6 +202,18 @@ export default function DashboardPage() {
       subtitle={`Recordings, clips and posts for ${workspace?.name ?? 'your workspace'}`}
     >
       <PageStack>
+        {/* Clips waiting for an OK come first: the one step that turns made clips into posts (goal gradient). */}
+        {waitingReview > 0 && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3">
+            <p className="text-sm">
+              <span className="font-display text-lg font-bold tabular-nums">{waitingReview}</span>{' '}
+              {waitingReview === 1 ? 'clip is' : 'clips are'} ready for your OK.
+            </p>
+            <Button asChild>
+              <Link href="/approvals">Review {waitingReview} {waitingReview === 1 ? 'clip' : 'clips'}</Link>
+            </Button>
+          </div>
+        )}
         {/* The stage: one link in, clips out. Everything else waits further down. */}
         <HeroPasteBar onAdded={() => void load()} onTrySample={showDemos && demoCount > 0 ? showSamples : undefined}
           aside={clipsLoaded && clips.some((c) => c.executionStatus === 'COMPLETED') ? <LatestClipsWall clips={clips} /> : undefined} />

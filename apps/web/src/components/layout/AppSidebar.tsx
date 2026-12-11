@@ -6,21 +6,16 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   BarChart3,
   BookOpen,
-  CalendarDays,
   ChevronsUpDown,
   Film,
   House,
   LifeBuoy,
-  Link2,
-  ListChecks,
   LogOut,
-  Megaphone,
   MonitorPlay,
   Moon,
-  Palette,
   PanelLeftClose,
   PanelLeftOpen,
-  Radio,
+  Send,
   Settings,
   ShieldAlert,
   Sun,
@@ -47,24 +42,29 @@ const CLUSTERS: { label: string; items: NavItem[] }[] = [
     label: 'Create',
     items: [
       { href: '/dashboard', label: 'Home', icon: House },
-      { href: '/creators', label: 'Creators', icon: Users },
-      { href: '/livestreams', label: 'Livestreams', icon: Radio },
-      { href: '/sources', label: 'Recordings', icon: MonitorPlay },
       { href: '/clips', label: 'Clips', icon: Film },
-      { href: '/settings/styles', label: 'Editing styles', icon: Palette },
+      { href: '/sources', label: 'Recordings', icon: MonitorPlay },
+      { href: '/creators', label: 'Creators', icon: Users },
     ],
   },
   {
     label: 'Distribute',
     items: [
-      { href: '/approvals', label: 'Approval queue', icon: ListChecks },
-      { href: '/calendar', label: 'Calendar', icon: CalendarDays },
-      { href: '/social-accounts', label: 'Social accounts', icon: Link2 },
-      { href: '/campaigns', label: 'Campaigns', icon: Megaphone },
+      { href: '/calendar', label: 'Publish', icon: Send },
       { href: '/analytics', label: 'Analytics', icon: BarChart3 },
     ],
   },
 ];
+
+/**
+ * Pages folded into one rail entry, so seven entries cover the app (Hick's law): review lives with Clips,
+ * broadcasts and replays with Recordings, and accounts, campaigns and the post log with Publish.
+ */
+const ALSO_UNDER: Record<string, string[]> = {
+  '/clips': ['/approvals'],
+  '/sources': ['/livestreams', '/replays'],
+  '/calendar': ['/publishing', '/social-accounts', '/campaigns'],
+};
 
 const HELP: NavItem[] = [
   { href: '/settings/workspace', label: 'Settings', icon: Settings },
@@ -81,13 +81,12 @@ const CLOSE_DELAY_MS = 120;
 const MOTION = 'transition-all duration-150 ease-out motion-reduce:transition-none';
 
 export function isNavActive(pathname: string, href: string) {
+  const under = (base: string) => pathname === base || pathname.startsWith(`${base}/`);
   if (pathname === href) return true;
   if (href === '/dashboard') return false;
-  // "Settings" owns every settings tab except Editing styles, which has its own entry.
-  if (href === '/settings/workspace') {
-    return pathname.startsWith('/settings/') && !pathname.startsWith('/settings/styles');
-  }
-  return pathname.startsWith(`${href}/`);
+  // "Settings" owns every settings page, Editing styles included.
+  if (href === '/settings/workspace') return pathname.startsWith('/settings/');
+  return under(href) || (ALSO_UNDER[href] ?? []).some(under);
 }
 
 /**

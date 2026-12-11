@@ -523,7 +523,9 @@ function PipelineStrip({ totals }: { totals: AnalyticsPayload['totals'] }) {
       hint: `${totals.publishedCount} of ${totals.totalPosts} ${totals.totalPosts === 1 ? 'post' : 'posts'}`,
     },
   ];
-  return <StatStrip stats={items.map((m): Stat => ({ label: m.label, value: m.value, sub: m.hint }))} />;
+  // Before the first post only approvals mean anything; empty watch time, "0% posted" and "100% brand check" wait.
+  const shown = totals.publishedCount > 0 ? items : items.filter((m) => m.label === 'Clips approved');
+  return <StatStrip stats={shown.map((m): Stat => ({ label: m.label, value: m.value, sub: m.hint }))} />;
 }
 
 /**
@@ -544,7 +546,8 @@ function Scoreboard({ totals }: { totals: AnalyticsPayload['totals'] }) {
     },
     { label: 'Posts out', rate: totals.publishSuccessRate, of: totals.totalPosts, detail: `${totals.publishedCount} of ${totals.totalPosts}` },
     { label: 'Brand check pass', rate: totals.compliancePassRate, of: totals.totalClips, detail: `${totals.totalClips} checked` },
-  ];
+  // Before the first post a "0% posted" and a "100% brand check" say nothing useful, so only approvals show.
+  ].filter((r) => totals.publishedCount > 0 || r.label === 'Clips approved');
   return (
     <div className="grid overflow-hidden rounded-lg border border-border surface lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
       <div className="flex flex-col justify-between gap-6 p-6">
@@ -584,6 +587,9 @@ function Scoreboard({ totals }: { totals: AnalyticsPayload['totals'] }) {
             );
           })}
         </ul>
+        {totals.publishedCount === 0 && (
+          <p className="text-sm text-muted-foreground">Posting and brand check rates show here after your first post.</p>
+        )}
         <p className="flex items-baseline justify-between gap-3 border-t border-border pt-3 text-sm">
           <span className="text-muted-foreground">Average watch time</span>
           <span className="font-mono tabular-nums">{show(totals.avgWatchTimeSec, ' s')}</span>

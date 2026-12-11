@@ -76,7 +76,7 @@ const madeAt = (clip: GroupableClip) => (clip.createdAt ? new Date(clip.createdA
 
 /**
  * Splits clips into ordered sections. `none` returns one unlabeled section in the order given (review order).
- * Inside a section: newest first for date and source, highest score first for score.
+ * Inside a section: highest score first, then newest.
  */
 export function groupClips<T extends GroupableClip>(clips: T[], by: ClipGrouping, now = new Date()): ClipGroup<T>[] {
   if (by === 'none') return clips.length ? [{ key: 'all', label: '', clips }] : [];
@@ -103,8 +103,8 @@ export function groupClips<T extends GroupableClip>(clips: T[], by: ClipGrouping
   }
   const sorted = [...groups.values()].sort((a, b) => b.order - a.order);
   for (const group of sorted) {
-    if (by === 'score') group.clips.sort((a, b) => (b.highlight?.totalScore ?? -1) - (a.highlight?.totalScore ?? -1));
-    else group.clips.sort((a, b) => madeAt(b) - madeAt(a));
+    // Strongest moment first in every section, as a results list should read; ties (and hand-made clips) newest first.
+    group.clips.sort((a, b) => (b.highlight?.totalScore ?? -1) - (a.highlight?.totalScore ?? -1) || madeAt(b) - madeAt(a));
   }
   return sorted.map(({ order: _order, ...group }) => group);
 }

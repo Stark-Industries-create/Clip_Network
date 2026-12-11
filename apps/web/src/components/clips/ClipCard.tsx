@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { CalendarClock, Download, Loader2, Pencil, Play, Send } from 'lucide-react';
+import { CalendarClock, Download, Loader2, Pencil, Play, Send, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -89,6 +89,34 @@ export function ClipMedia({ clip, actions, className, showPlay = false, showDura
   );
 }
 
+/**
+ * Thumbs up or down on a pick, over the top corner of the clip. Shown while the card is pointed at or focused, and
+ * kept on screen once rated so the choice stays visible. Ratings are saved to tune what gets picked next.
+ */
+function ClipRating({ clip, actions }: { clip: ClipJob; actions: ClipActions }) {
+  const rating = actions.ratingOf(clip);
+  const thumb = (value: 'UP' | 'DOWN') => {
+    const on = rating === value;
+    const Icon = value === 'UP' ? ThumbsUp : ThumbsDown;
+    const label = value === 'UP' ? 'Good pick' : 'Bad pick';
+    return (
+      <button type="button" aria-pressed={on} aria-label={`${label}: ${clip.title}`} title={on ? `${label} (press again to clear)` : label}
+        onClick={() => void actions.rate(clip, value)}
+        className={cn('inline-flex h-8 w-8 items-center justify-center rounded-md bg-black/75 text-white transition-colors hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          on && 'bg-white text-black hover:bg-white')}>
+        <Icon className={cn('h-4 w-4', on && 'fill-current')} aria-hidden="true" />
+      </button>
+    );
+  };
+  return (
+    <div className={cn('absolute right-2 top-2 flex gap-1 transition-opacity motion-reduce:transition-none group-hover/card:opacity-100 group-focus-within/card:opacity-100 [@media(hover:none)]:opacity-100',
+      rating ? 'opacity-100' : 'opacity-0')}>
+      {thumb('UP')}
+      {thumb('DOWN')}
+    </div>
+  );
+}
+
 const iconAction = 'inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-40';
 
 /**
@@ -109,7 +137,10 @@ export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipJob
   return (
     <li className="flex flex-col gap-2">
       {/* Clips of every shape share the row's top edge; shorter ones leave space below. */}
-      <ClipMedia clip={clip} actions={actions} className="w-full" />
+      <div className="group/card relative">
+        <ClipMedia clip={clip} actions={actions} className="w-full" />
+        {actions.canReview && ready && actions.playing?.id !== clip.id && <ClipRating clip={clip} actions={actions} />}
+      </div>
       <div className="flex items-center justify-between gap-2">
         <Tooltip content={score === null ? 'Made by hand, so it has no highlight score.' : `Highlight score: how strong this moment is (${humanize(clip.highlight!.category)}).`} align="start">
           <span tabIndex={0} className={cn('font-display text-2xl font-bold tabular-nums', score === null ? 'text-muted-foreground' : scoreTone(score))}>

@@ -5,6 +5,7 @@ import { OUTPUT_FORMATS, TEXT_BOX_PRESETS, type OutputFormat, type TextBox } fro
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
+import { FineTune } from './FineTune';
 
 export interface ReframePoint { t: number; centerX: number }
 export type Reframe = { points: ReframePoint[] } | null;
@@ -125,7 +126,7 @@ export function TextPanel({ texts, onTexts, selected, onSelect, time, durationSe
       {!texts.length && <p className="text-muted-foreground">No text boxes yet. Later boxes are drawn on top of earlier ones.</p>}
       <ol className="space-y-2">
         {texts.map((box, i) => (
-          <li key={box.id} className={`space-y-1.5 rounded-md border p-2 ${selected === box.id ? 'border-primary' : 'border-border'}`}
+          <li key={box.id} className={`space-y-1.5 rounded-md border p-2 ${selected === box.id ? 'border-foreground' : 'border-border'}`}
             onFocusCapture={() => onSelect(box.id)} onClick={() => onSelect(box.id)}>
             <div className="flex items-center gap-1">
               <input value={box.text} maxLength={120} aria-label="Words"
@@ -138,12 +139,13 @@ export function TextPanel({ texts, onTexts, selected, onSelect, time, durationSe
               <button type="button" aria-label="Delete" onClick={() => onTexts(texts.filter((b) => b.id !== box.id), `text.delete.${box.id}`)}
                 className="rounded p-1 hover:bg-secondary"><Trash2 className="h-3.5 w-3.5" /></button>
             </div>
+            <Select value={box.preset} aria-label="Look" onChange={(e) => update(box.id, { preset: e.target.value as TextBox['preset'] }, 'preset')}
+              className="w-full rounded border border-border bg-background px-1 py-0.5">
+              {TEXT_BOX_PRESETS.map((p) => <option key={p} value={p}>{PRESET_LABELS[p]}</option>)}
+            </Select>
+            <FineTune>
             <div className="grid grid-cols-2 gap-1.5">
-              <Select value={box.preset} aria-label="Look" onChange={(e) => update(box.id, { preset: e.target.value as TextBox['preset'] }, 'preset')}
-                className="rounded border border-border bg-background px-1 py-0.5">
-                {TEXT_BOX_PRESETS.map((p) => <option key={p} value={p}>{PRESET_LABELS[p]}</option>)}
-              </Select>
-              <label className="flex items-center gap-1">Size
+              <label className="col-span-2 flex items-center gap-1">Size
                 <Slider min={24} max={140} value={box.sizePx ?? 60} onChange={(e) => update(box.id, { sizePx: Number(e.target.value) }, 'size')}
                   className="min-w-0 flex-1 accent-[hsl(var(--primary))]" />
               </label>
@@ -158,6 +160,7 @@ export function TextPanel({ texts, onTexts, selected, onSelect, time, durationSe
                   className="w-full rounded border border-border bg-background px-1 py-0.5" />
               </label>
             </div>
+            </FineTune>
           </li>
         ))}
       </ol>

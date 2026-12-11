@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Link2, Loader2, Lock, PlayCircle, Rows2, ShieldCheck, Sparkles, Type, Upload, Volume2, type LucideIcon } from 'lucide-react';
@@ -13,6 +13,8 @@ import { cn } from '@/lib/utils';
 import { parseChannelLink, type ParsedLink } from '@/components/QuickStart';
 import { CreatorSetupPanel, type SetupCreator } from '@/components/CreatorSetupPanel';
 import { BrandLogo } from '@/components/home/BrandLogo';
+import { CLIP_LINK_MESSAGE, isShortClipLink } from '@/components/home/stream-links';
+import { capturePendingLinkFromUrl, PENDING_LINK_KEY } from '@/lib/pending-link';
 
 type Segment = { startSec: number; endSec: number };
 type ReplayStarted = { videoId: string; creatorId: string };
@@ -46,9 +48,22 @@ export function HeroPasteBar({ onAdded, onTrySample, aside }: {
   /** Shown beside the paste box on wide screens and under it on narrow ones (Home's latest clips). */
   aside?: React.ReactNode;
 }) {
-  const { token, notify, workspace } = useAuth();
+  const { token, notify, workspace, user } = useAuth();
   const router = useRouter();
   const [link, setLink] = useState('');
+  // A link pasted on the public home page by someone already signed in arrives here (as ?link= or in session
+  // storage). It fills the box, ready to start. Before the first run it is left for onboarding instead.
+  useEffect(() => {
+    if (!user?.onboardingCompleted) return;
+    capturePendingLinkFromUrl();
+    try {
+      const pending = window.sessionStorage.getItem(PENDING_LINK_KEY);
+      if (pending) {
+        setLink(pending);
+        window.sessionStorage.removeItem(PENDING_LINK_KEY);
+      }
+    } catch { /* storage blocked: the box stays empty */ }
+  }, [user?.onboardingCompleted]);
   const [pills, setPills] = useState<StylePills>(DEFAULT_PILLS);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -118,9 +133,14 @@ export function HeroPasteBar({ onAdded, onTrySample, aside }: {
     event.preventDefault();
     const url = link.trim();
     if (!token || busy || !url) return;
+    // Clips and Shorts are already short; the replay API turns them down, so say so before sending.
+    if (isShortClipLink(url)) {
+      fail(CLIP_LINK_MESSAGE);
+      return;
+    }
     const parsed = parseChannelLink(url);
     if (parsed.kind === 'unknown') {
-      fail('Paste a YouTube, Twitch or Kick link: a replay (twitch.tv/videos/…, youtube.com/watch?v=…) or a channel (twitch.tv/name).');
+      fail('Paste a Twitch, Kick or YouTube link: a channel (twitch.tv/name, kick.com/name) or a full replay (twitch.tv/videos/…, kick.com/name/videos/…).');
       return;
     }
     fail('');
@@ -173,7 +193,7 @@ export function HeroPasteBar({ onAdded, onTrySample, aside }: {
           Turn a stream into clips
         </h2>
         <p className="mt-1.5 max-w-xl text-sm text-muted-foreground text-pretty">
-          Paste one replay to clip it now, or a channel to clip its newest broadcast and every new one.
+          Paste a Twitch, Kick or YouTube replay to clip it now, or a channel to clip its newest stream and every new one.
         </p>
 
         {/* The link drop: a single pill on wider screens, stacked on phones so the button never squeezes the input. */}
@@ -187,7 +207,7 @@ export function HeroPasteBar({ onAdded, onTrySample, aside }: {
             <input
               id="hero-paste-link" value={link} autoComplete="off" spellCheck={false}
               onChange={(e) => { setLink(e.target.value); fail(''); }}
-              placeholder="Paste a YouTube, Twitch, or Kick replay or channel link…"
+              placeholder="Paste a Twitch, Kick or YouTube channel or replay link"
               aria-describedby={error ? 'hero-paste-error' : undefined}
               aria-invalid={error ? true : undefined}
               className="h-12 w-full rounded-md bg-transparent pl-11 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring sm:text-[15px]"

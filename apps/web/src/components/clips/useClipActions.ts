@@ -64,10 +64,31 @@ export function useClipActions(onChanged?: () => Promise<void> | void) {
     }
   }
 
-  /** Reload the list after a change made elsewhere (for example the post dialog). */
-  const refresh = useCallback(async () => { await onChanged?.(); }, [onChanged]);
+  // Ratings show at once and stay until the list is reloaded (which then carries the saved value). Only the newest
+  // save for a clip may apply its result, so quick double clicks cannot leave the screen out of step.
+  const [ratings, setRatings] = useState<Record<string, 'UP' | 'DOWN' | null>>({});
+  const ratingSeq = useRef(new Map<string, number>());
+  const ratingOf = (clip: ClipJob) => (clip.id in ratings ? ratings[clip.id] : clip.rating ?? null);
 
-  return { busy, playing, canReview, mediaUrl, download, play, approve, refresh };
+  /** Thumbs up or down on a pick; pressing the same thumb again clears it. */
+  async function rate(clip: ClipJob, value: 'UP' | 'DOWN') {
+    if (!token) return;
+    const before = ratingOf(clip);
+    const next = before === value ? null : value;
+    const seq = (ratingSeq.current.get(clip.id) ?? 0) + 1;
+    ratingSeq.current.set(clip.id, seq);
+    setRatings((r) => ({ ...r, [clip.id]: next }));
+    const res = await apiRequest(`/api/v1/clips/${clip.id}/rating`, { method: 'PUT', token, body: { rating: next } });
+    if (!res.ok && ratingSeq.current.get(clip.id) === seq) {
+      setRatings((r) => ({ ...r, [clip.id]: before }));
+      notify('Could not save your rating. Try again.', 'error');
+    }
+  }
+
+  /** Reload the list after a change made elsewhere (for example the post dialog). */
+  const refresh = useCallback(async () => { await onChanged?.(); setRatings({}); }, [onChanged]);
+
+  return { busy, playing, canReview, mediaUrl, download, play, approve, refresh, rate, ratingOf };
 }
 
 export type ClipActions = ReturnType<typeof useClipActions>;

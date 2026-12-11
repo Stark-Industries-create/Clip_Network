@@ -15,10 +15,10 @@ export default function OpengraphImage() {
           <img src={BRAND_MARK_LIME} width={56} height={56} alt="" />
           Clip Network
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', fontSize: 96, fontWeight: 900, lineHeight: 0.95, textTransform: 'uppercase', letterSpacing: -2 }}>
-          <span>Streams in.</span>
-          <span style={{ display: 'flex' }}>
-            <span style={{ background: '#bff910', color: '#0a0a0a', padding: '0 14px' }}>Clips out.</span>
+        <div style={{ display: 'flex', flexDirection: 'column', fontSize: 80, fontWeight: 900, lineHeight: 0.95, textTransform: 'uppercase', letterSpacing: -2 }}>
+          <span>Streams in. Clips out.</span>
+          <span style={{ display: 'flex', marginTop: 8 }}>
+            <span style={{ background: '#bff910', color: '#0a0a0a', padding: '0 14px' }}>Posted everywhere.</span>
           </span>
         </div>
         <div style={{ display: 'flex', fontSize: 28, color: '#a3a3a3' }}>

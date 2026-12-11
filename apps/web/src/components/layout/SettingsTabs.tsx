@@ -4,21 +4,21 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  Bell, Building2, CreditCard, Gauge, Gift, ImageIcon, KeyRound, Scissors, User, Users, type LucideIcon,
+  Bell, Building2, Palette, CreditCard, Gauge, Gift, ImageIcon, KeyRound, Scissors, User, Users, type LucideIcon,
 } from 'lucide-react';
 
 type Tab = { href: string; label: string; icon: LucideIcon };
 
 /**
  * Grouped by how often people come back to them: the workspace and its shared things first, then the
- * person's own account, then the plan, then the rarely touched advanced settings. Editing styles is not
- * here: it has its own entry in the sidebar's Create group.
+ * person's own account, then the plan, then the rarely touched advanced settings.
  */
 const GROUPS: ReadonlyArray<{ label: string; tabs: ReadonlyArray<Tab> }> = [
   {
     label: 'Workspace',
     tabs: [
       { href: '/settings/workspace', label: 'Workspace', icon: Building2 },
+      { href: '/settings/styles', label: 'Editing styles', icon: Palette },
       { href: '/settings/team', label: 'Team', icon: Users },
       { href: '/settings/media', label: 'Media library', icon: ImageIcon },
     ],

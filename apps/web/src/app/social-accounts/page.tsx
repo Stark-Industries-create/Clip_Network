@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { AppShell } from '@/components/layout/AppShell';
+import { PublishTabs } from '@/components/layout/PublishTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon, ProfilePhoto } from '@/components/ui/profile-photo';
 import { PostingRuleEditor } from '@/components/PostingRuleEditor';
@@ -213,6 +214,7 @@ export default function SocialAccountsPage() {
         </Button>
       )}
     >
+      <PublishTabs />
       <PageStack>
         {selection && (
           <section role="dialog" aria-label="Choose an account" className="rounded-xl border border-border bg-card p-5 space-y-3">

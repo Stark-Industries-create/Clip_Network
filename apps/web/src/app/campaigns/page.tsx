@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { CountBadge } from '@/components/ui/status-badge';
 import { AppShell } from '@/components/layout/AppShell';
+import { PublishTabs } from '@/components/layout/PublishTabs';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Section } from '@/components/ui/section';
@@ -58,6 +59,7 @@ export default function CampaignsPage() {
         </Button>
       )}
     >
+      <PublishTabs />
       <PageStack>
         {loadState === 'error' && (
           <div role="alert" className="flex items-center gap-3 text-sm">

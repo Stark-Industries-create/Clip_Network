@@ -1,0 +1,62 @@
+/**
+ * A quick look at a pasted link before it is sent anywhere: is it a Twitch, Kick or YouTube page, and is it
+ * something the clipper can take? Channels and full replays (VODs) can be clipped. Clips and Shorts are already
+ * short, and the replay API turns them down (apps/api/src/engines/editing/recording-sources.ts
+ * parseRecordingLink), so they are caught here with a plain message instead.
+ */
+
+import { parseChannelLink } from '../../lib/channel-link';
+
+const STREAM_HOSTS = new Set(['twitch.tv', 'clips.twitch.tv', 'kick.com', 'youtube.com', 'youtu.be']);
+
+export const UNSUPPORTED_LINK_MESSAGE = 'Paste a Twitch, Kick or YouTube link: a channel or a full replay.';
+export const CLIP_LINK_MESSAGE = 'That link is a clip, which is already short. Paste the full replay or the channel instead.';
+
+function toUrl(raw: string): URL | null {
+  const value = raw.trim();
+  if (!value || /\s/.test(value)) return null;
+  try {
+    return new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
+  } catch {
+    return null;
+  }
+}
+
+/** True for a Twitch clip, a Kick clip, a YouTube clip or a YouTube Short. */
+export function isShortClipLink(raw: string): boolean {
+  const url = toUrl(raw);
+  if (!url) return false;
+  const host = url.hostname.toLowerCase().replace(/^(www\.|m\.)/, '');
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (host === 'clips.twitch.tv') return true;
+  if (host === 'twitch.tv') return parts[1] === 'clip';
+  if (host === 'kick.com') return parts[1] === 'clips' || url.searchParams.has('clip');
+  if (host === 'youtube.com') return parts[0] === 'shorts' || parts[0] === 'clip';
+  return false;
+}
+
+/** Why a pasted link cannot be clipped, or null when it looks fine to send on. */
+export function streamLinkProblem(raw: string): string | null {
+  const url = toUrl(raw);
+  if (!url) return UNSUPPORTED_LINK_MESSAGE;
+  const host = url.hostname.toLowerCase().replace(/^(www\.|m\.)/, '');
+  if (!STREAM_HOSTS.has(host)) return UNSUPPORTED_LINK_MESSAGE;
+  if (isShortClipLink(raw)) return CLIP_LINK_MESSAGE;
+  // Same reading as the dashboard paste bar: a bare site, a channel page that is not a channel, or a replay link
+  // without its id would only fail after sign-up, so it is caught here.
+  const parsed = parseChannelLink(raw);
+  if (parsed.kind === 'unknown') return UNSUPPORTED_LINK_MESSAGE;
+  if (parsed.kind === 'recording' && !hasRecordingId(url, host)) return UNSUPPORTED_LINK_MESSAGE;
+  return null;
+}
+
+/** A replay link that names one recording: a Twitch VOD number, a Kick video id or a YouTube video id. */
+function hasRecordingId(url: URL, host: string): boolean {
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (host === 'twitch.tv') return /^\d+$/.test(parts[0] === 'videos' ? parts[1] ?? '' : parts[2] ?? '');
+  if (host === 'kick.com') return /^[\w-]{8,}$/.test(parts[2] ?? '');
+  if (host === 'youtu.be') return /^[\w-]{6,}$/.test(parts[0] ?? '');
+  if (parts[0] === 'watch') return /^[\w-]{6,}$/.test(url.searchParams.get('v') ?? '');
+  if (parts[0] === 'live') return /^[\w-]{6,}$/.test(parts[1] ?? '');
+  return false;
+}

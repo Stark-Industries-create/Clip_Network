@@ -69,7 +69,7 @@ export function ClipPreview({ clip, token, className }: { clip: ClipJob; token: 
   );
 }
 
-/** The three states a reviewer needs apart: the clip plays, its file is ready, and where it can post. */
+/** What stops a clip from going out: still being made, or accounts it cannot post to. Silent when all is well. */
 function States({ clip, where, noAccounts }: { clip: ClipJob; where: ClipDestinations | undefined; noAccounts?: boolean }) {
   const ready = clip.executionStatus === 'COMPLETED';
   const blocked = where?.destinations.filter((d) => d.state === 'BLOCKED' || d.state === 'FAILED') ?? [];
@@ -83,12 +83,13 @@ function States({ clip, where, noAccounts }: { clip: ClipJob; where: ClipDestina
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap gap-1.5" aria-label="Clip progress">
-        {pill(ready, ready ? 'Plays' : 'Being made')}
-        {pill(ready, ready ? 'File ready' : 'File not ready')}
+        {/* Only what is wrong gets a pill: a clip that plays and can post everywhere needs no label (Miller's law). */}
+        {!ready && pill(false, 'Still being made')}
         {/* With no account connected at all, the queue says so once at the top instead. */}
-        {noAccounts ? null : !where ? pill(null, 'Checking accounts…')
+        {noAccounts || !where ? null
           : where.total === 0 ? pill(false, 'No account to post to')
-            : pill(where.canPost === where.total, `Can post to ${where.canPost} of ${where.total} ${where.total === 1 ? 'account' : 'accounts'}`)}
+            : where.canPost < where.total ? pill(false, `Can post to ${where.canPost} of ${where.total} ${where.total === 1 ? 'account' : 'accounts'}`)
+              : null}
       </div>
       {where?.total === 0 && !noAccounts && (
         <p className="text-xs text-muted-foreground">No posting rule is turned on for this creator. <Link href="/social-accounts" className="underline">Set posting rules</Link></p>

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -10,7 +11,8 @@ import { usePolling } from '@/lib/use-polling';
 import { LibraryStatusBar, type LibraryCreator, type LibraryUsage } from '@/components/library/LibraryStatusBar';
 import { ProjectCard, ProjectCardSkeleton, type LibraryRecording } from '@/components/library/ProjectCard';
 import { UploadDropzone } from '@/components/library/UploadDropzone';
-import { FolderOpen, Loader2, Upload } from 'lucide-react';
+import { FolderOpen, Loader2, Radio, Upload } from 'lucide-react';
+import { ProfilePhoto } from '@/components/ui/profile-photo';
 import { EmptyState } from '@/components/ui/empty-state';
 import { cn } from '@/lib/utils';
 import { PageStack, Section } from '@/components/ui/section';
@@ -82,16 +84,23 @@ export default function SourcesPage() {
   }
 
   const isEmpty = videosLoaded && videos.length === 0;
+  // Broadcasts on air right now, from watched channels: shown first, since they are where new clips come from.
+  const liveNow = videos.filter((video) => video.detectionStatus === 'LIVE');
   return (
     <AppShell
       title="Recordings"
       subtitle="Every recording you've brought in, and the clips made from it."
       actions={
+        <>
+        <Button variant="outline" asChild>
+          <Link href="/livestreams"><Radio className="mr-1.5 h-4 w-4" aria-hidden="true" /> Broadcasts</Link>
+        </Button>
         <Button onClick={chooseFile} disabled={uploading}>
           {uploading
             ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Uploading… {progress}%</>
             : <><Upload className="mr-1.5 h-4 w-4" aria-hidden="true" /> Upload a video</>}
         </Button>
+        </>
       }
     >
       <input
@@ -103,6 +112,28 @@ export default function SourcesPage() {
         }}
       />
       <PageStack>
+        {liveNow.length > 0 && (
+          <Section title="Live now" count={liveNow.length}>
+            <ul aria-label="Live now" className="flex gap-3 overflow-x-auto pb-1">
+              {liveNow.map((video) => (
+                <li key={video.id} className="shrink-0">
+                  <Link href="/livestreams"
+                    className="flex max-w-[320px] items-center gap-3 rounded-md border border-border bg-card px-3 py-2 transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <ProfilePhoto src={video.creator?.avatarUrl} name={video.creator?.displayName ?? 'Channel'} size={28} />
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wide text-muted-foreground">
+                        {/* The on-air marker: one of the two places lime is used. */}
+                        <span aria-hidden className="h-2 w-2 rounded-full bg-primary" />
+                        On air{video.creator?.displayName ? `, ${video.creator.displayName}` : ''}
+                      </span>
+                      <span className="block truncate text-sm font-medium">{video.title}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
         <Section
           title="Library"
           count={videosLoaded ? `${videos.length} ${videos.length === 1 ? 'recording' : 'recordings'}` : undefined}

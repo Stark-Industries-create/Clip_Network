@@ -303,11 +303,12 @@ export default function ClipReviewStudioPage() {
                   onClick={() => void uploadAndRender()}>Upload and make clip</Button>
               </div>
             )}
-            {clip.highlight && <WhyThisMoment highlight={clip.highlight} />}
           </div>
 
-          {/* Right: review, brand check and where it posts */}
+          {/* Right: why it was picked (beside the player, so the reason is read while watching), review, brand check
+              and where it posts */}
           <div className="lg:col-span-5 space-y-6">
+            {clip.highlight && <WhyThisMoment highlight={clip.highlight} />}
             <ReviewPanel
               clipId={id}
               canDecide={permissions.includes('clip.review')}

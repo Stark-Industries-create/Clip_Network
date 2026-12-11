@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Send, X } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { AppShell } from '@/components/layout/AppShell';
+import { PublishTabs } from '@/components/layout/PublishTabs';
 import { AutopilotButton } from '@/components/AutopilotButton';
 import { Button } from '@/components/ui/button';
 import { StatusBadge, statusTone, TONE_CLASSES, type StatusTone } from '@/components/ui/status-badge';
@@ -218,6 +219,7 @@ function PublishingCalendar() {
         </>
       }
     >
+      <PublishTabs />
       <PageStack>
         <Section
           id="calendar"

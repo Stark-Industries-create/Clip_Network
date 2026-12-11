@@ -2,9 +2,8 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CalendarClock, CheckCircle2, ChevronRight, KeyRound, ListChecks, Radio, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CheckCircle2, ChevronRight, KeyRound, Radio, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { AWAITING } from '@/components/clips/post-label';
 import { apiRequest, type SocialAccount } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
 import { Panel } from '@/components/ui/section';
@@ -35,7 +34,6 @@ export function NeedsYou({ clips, posts, failingChannels }: {
 
   if (accounts === null) return null;
 
-  const waiting = clips.filter((c) => c.executionStatus === 'COMPLETED' && AWAITING.includes(c.approvalStatus ?? '')).length;
   const failed = posts.filter((p) => p.status === 'FAILED').length;
   const signedOut = accounts.filter((a) => (a.status ?? 'CONNECTED') !== 'CONNECTED').length;
   const soon = Date.now() + 24 * 60 * 60_000;
@@ -45,7 +43,7 @@ export function NeedsYou({ clips, posts, failingChannels }: {
     ...(failed ? [{ key: 'failed', icon: AlertTriangle, tone: 'problem' as const, text: `${plural(failed, 'post', 'posts')} did not go out`, cta: 'Fix posts', href: '/calendar?view=list' }] : []),
     ...(signedOut ? [{ key: 'accounts', icon: KeyRound, tone: 'problem' as const, text: `${plural(signedOut, 'account needs', 'accounts need')} a new sign-in`, cta: 'Sign in', href: '/social-accounts' }] : []),
     ...(failingChannels.length ? [{ key: 'channels', icon: Radio, tone: 'problem' as const, text: `${plural(failingChannels.length, 'channel', 'channels')} could not be checked`, cta: 'Fix channel', href: failingChannels.length === 1 ? `/creators/${failingChannels[0].id}` : '/creators' }] : []),
-    ...(waiting ? [{ key: 'approve', icon: ListChecks, tone: 'action' as const, text: `${plural(waiting, 'clip is', 'clips are')} ready for your OK`, cta: 'Review clips', href: '/approvals' }] : []),
+    // Clips waiting for review are not listed here: Home puts them above everything else, as its one lime action.
     ...(upcoming ? [{ key: 'upcoming', icon: CalendarClock, tone: 'info' as const, text: `${plural(upcoming, 'post goes', 'posts go')} out in the next 24 hours`, cta: 'Open calendar', href: '/calendar' }] : []),
   ];
 

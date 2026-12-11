@@ -13,6 +13,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type PlanDef } from '@/lib/saas-types';
 import { ClosingBand, FaqList, PageHero, SectionHead } from '@/components/layout/PublicSections';
 import { appHref } from '@/lib/hosts';
+import { creditComparisonLine, streamHoursFor, streamHoursLabel } from '@/components/home/plan-hours';
 
 
 
@@ -39,16 +40,16 @@ export default function PricingPage() {
       <PageHero
         code="00:01"
         label="Plans"
-        title="Pick a plan."
+        title="Pay for hours of streams, not credits."
         extra={
           <ul className="flex flex-wrap justify-center gap-x-5 gap-y-2 pt-1 text-xs text-muted-foreground">
-            {['Free for 10 clips a month', 'No card for Free', 'Cancel any time'].map((t) => (
+            {['No card for Free', 'Cancel any time'].map((t) => (
               <li key={t} className="inline-flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-primary" />{t}</li>
             ))}
           </ul>
         }
       >
-        Every workspace starts on Free. Upgrade when you need more clips, creators or social accounts.
+        {creditComparisonLine()}
       </PageHero>
       <main className="mx-auto max-w-[1280px] space-y-24 px-4 pb-24 sm:px-6">
 
@@ -75,6 +76,10 @@ export default function PricingPage() {
                     <span className="font-display text-5xl font-extrabold [font-stretch:80%]">${p.priceMonthlyUsd}</span>
                     <span className="text-xs text-muted-foreground"> / month</span>
                   </div>
+                  {/* The headline number: hours of streams, read from the plan's own limit. */}
+                  <p className="font-display text-xl font-semibold tabular-nums">
+                    {streamHoursLabel(p.id)} <span className="text-sm font-normal text-muted-foreground">a month</span>
+                  </p>
                   <p className="text-xs text-muted-foreground">{p.tagline}</p>
 
                   <div className="border-y border-border py-3 space-y-1.5 text-xs tabular-nums">
@@ -97,7 +102,8 @@ export default function PricingPage() {
                   </div>
 
                   <ul className="space-y-2 text-xs text-muted-foreground">
-                    {p.features.map((f) => (
+                    {/* The hours line is the headline above, so it is not repeated in the list. */}
+                    {p.features.filter((f) => !/hours of recordings checked a month/i.test(f)).map((f) => (
                       <li key={f} className="flex items-start gap-2">
                         <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
                         <span>{f}</span>
@@ -139,6 +145,10 @@ export default function PricingPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border tabular-nums">
+                <tr>
+                  <td className="p-3.5 font-medium">Hours of streams a month</td>
+                  {plans.map((p) => <td key={p.id} className="p-3.5 font-mono">{streamHoursFor(p.id).toLocaleString('en-US')}</td>)}
+                </tr>
                 <tr>
                   <td className="p-3.5 font-medium">Clips per month</td>
                   {plans.map((p) => <td key={p.id} className="p-3.5 font-mono">{p.monthlyClipLimit.toLocaleString()}</td>)}

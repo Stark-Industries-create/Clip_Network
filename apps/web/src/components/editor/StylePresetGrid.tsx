@@ -1,0 +1,102 @@
+'use client';
+
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
+import type { CaptionLook } from '@clip-network/shared';
+import { Button } from '@/components/ui/button';
+import type { StyleOption } from './ToolRail';
+
+/** How many looks show before "More styles". */
+const FIRST = 6;
+
+/** Each caption font with a browser fallback of the same kind, for the small previews. */
+const FALLBACK: Record<CaptionLook['font'], string> = {
+  'DejaVu Sans': 'sans-serif',
+  'DejaVu Serif': 'serif',
+  'DejaVu Sans Mono': 'monospace',
+  'Noto Sans': 'sans-serif',
+  'Noto Serif': 'serif',
+};
+
+interface Tile { id: string; name: string; description?: string | null; captions: CaptionLook | null; pick: () => void }
+
+/**
+ * The caption looks as a grid of small previews: the first six, with "More styles" for the rest. The chosen
+ * look always shows, even when it sits further down the list.
+ */
+export function StylePresetGrid({ presets, selectedId, plainSelected, onPick, onPlain }: {
+  presets: StyleOption[];
+  selectedId: string | null;
+  plainSelected: boolean;
+  onPick: (option: StyleOption) => void;
+  onPlain: () => void;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const tiles: Tile[] = [
+    ...presets.map((option) => ({ id: option.id, name: option.name, description: option.description, captions: option.spec.captions, pick: () => onPick(option) })),
+    { id: 'plain', name: 'Plain captions', description: 'The clip’s own caption preset, with no style.', captions: null, pick: onPlain },
+  ];
+  const isSelected = (tile: Tile) => (tile.captions ? !plainSelected && selectedId === tile.id : plainSelected);
+  const chosen = tiles.findIndex(isSelected);
+  const visible = showAll || tiles.length <= FIRST
+    ? tiles
+    : chosen >= FIRST ? [...tiles.slice(0, FIRST - 1), tiles[chosen]!] : tiles.slice(0, FIRST);
+
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-1.5" id="style-tiles">
+        {visible.map((tile) => {
+          const on = isSelected(tile);
+          return (
+            <button key={tile.id} type="button" aria-pressed={on} title={tile.description ?? undefined} onClick={tile.pick}
+              className={`overflow-hidden rounded-md border text-left transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${on ? 'border-foreground' : 'border-border hover:border-foreground/40'}`}>
+              <CaptionPreview captions={tile.captions} />
+              <span className={`block truncate px-1.5 py-1 ${on ? 'bg-foreground text-background' : ''}`}>{tile.name}</span>
+            </button>
+          );
+        })}
+      </div>
+      {tiles.length > FIRST && (
+        <Button type="button" size="sm" variant="ghost" aria-expanded={showAll} aria-controls="style-tiles" onClick={() => setShowAll((v) => !v)} className="w-full">
+          {showAll ? 'Fewer styles' : `More styles (${tiles.length - FIRST})`}
+          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showAll ? 'rotate-180' : ''}`} aria-hidden />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** A dark frame with a short line drawn in the look's font, colours, case, outline and box; the last word is highlighted. */
+function CaptionPreview({ captions }: { captions: CaptionLook | null }) {
+  const look = captions;
+  const place = look?.position === 'TOP' ? 'items-start' : look?.position === 'MIDDLE' ? 'items-center' : 'items-end';
+  const stroke = look ? Math.min(1.5, look.outlinePx / 4) : 1;
+  const shadow = look ? look.shadowPx / 3 : 0;
+  const text: CSSProperties = {
+    fontFamily: look ? `'${look.font}', ${FALLBACK[look.font]}` : 'sans-serif',
+    fontSize: `${Math.round((look?.sizePx ?? 56) * 0.22)}px`,
+    fontWeight: look && !look.bold ? 400 : 700,
+    textTransform: look?.uppercase ? 'uppercase' : 'none',
+    color: look?.textColor ?? '#FFFFFF',
+    WebkitTextStroke: stroke > 0 ? `${stroke}px ${look?.outlineColor ?? '#000000'}` : undefined,
+    paintOrder: 'stroke fill',
+    textShadow: shadow > 0 ? `0 ${shadow}px ${shadow}px rgba(0,0,0,0.8)` : undefined,
+    lineHeight: 1.15,
+  };
+  const boxed: ReactNode = (
+    <span className="rounded-sm px-1" style={{
+      ...text,
+      backgroundColor: look?.background ? withAlpha(look.backgroundColor, look.backgroundOpacity) : undefined,
+    }}>
+      That was <span style={{ color: look?.highlightColor ?? '#FFFFFF' }}>huge</span>
+    </span>
+  );
+  return (
+    <span aria-hidden className={`flex aspect-[16/10] justify-center bg-[#14120f] p-1.5 text-center ${place}`}>{boxed}</span>
+  );
+}
+
+function withAlpha(hex: string, opacity: number) {
+  const alpha = Math.round((Math.max(0, Math.min(100, opacity)) / 100) * 255).toString(16).padStart(2, '0');
+  return `${hex}${alpha}`;
+}

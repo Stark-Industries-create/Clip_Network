@@ -152,6 +152,8 @@ export interface ClipJob {
   thumbnailUrl?: string | null;
   /** Set when the clip was put away in the archive. */
   archivedAt?: string | null;
+  /** The team's thumbs up or down on this pick. */
+  rating?: 'UP' | 'DOWN' | null;
   /** Crop box ({x,y,width,height} fractions of the source picture) as JSON, or null. */
   cropJson?: string | null;
   /** Destinations this clip posts to (one per routed account). */

@@ -1056,6 +1056,22 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     return { success: true, data: { succeeded, failed: results.length - succeeded, results } };
   });
 
+  /** A thumbs up or down on a clip pick (or clearing it). Only records taste; never changes approval or posts. */
+  app.put('/api/v1/clips/:clipId/rating', async (request, reply) => {
+    const ctx = await requirePermission(prisma, request, reply, 'clip.review');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const body = request.body as { rating?: unknown } | undefined;
+    // The key must be there: a missing body must never quietly clear a saved rating.
+    const rating = body && typeof body === 'object' && 'rating' in body ? body.rating : undefined;
+    if (rating !== null && rating !== 'UP' && rating !== 'DOWN') {
+      return reply.status(400).send({ success: false, error: 'Rating must be UP, DOWN or null.' });
+    }
+    const updated = await prisma.clipJob.updateMany({ where: { id: clipId, workspaceId: ctx.workspaceId }, data: { rating } });
+    if (!updated.count) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    return { success: true, data: { id: clipId, rating } };
+  });
+
   app.get('/api/v1/clips/:clipId/reviews', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;

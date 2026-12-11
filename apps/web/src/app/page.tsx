@@ -5,9 +5,9 @@ import { JsonLd } from '@/components/seo/JsonLd';
 import { HOME_FAQS, faqPageJsonLd, siteJsonLd } from '@/lib/site-content';
 
 export const metadata: Metadata = {
-  title: { absolute: 'Clip Network: AI Clip Maker for Streams and Podcasts' },
+  title: { absolute: 'Clip Network: AI Clip Maker for Twitch, Kick and YouTube Streams' },
   description:
-    'Turn streams, podcasts and long videos into captioned vertical clips, approve each one and post to TikTok, Shorts and Reels. Free for 10 clips a month.',
+    'AI clip maker for Twitch, Kick and YouTube streams: captioned vertical clips you approve, posted to TikTok, Shorts and Reels. 10 free clips a month.',
   alternates: { canonical: '/' },
 };
 

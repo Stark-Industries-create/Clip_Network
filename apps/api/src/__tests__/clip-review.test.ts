@@ -316,4 +316,21 @@ describe('Clip review and versions', () => {
     expect((await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/versions`, headers: other,
       payload: { baseVersion: 1, edits: { title: 'Hijack' } } })).statusCode).toBe(404);
   });
+  it('saves a thumbs up or down on a clip, clears it, and checks who may rate', async () => {
+    // The free plan's clip cap is spent by earlier tests, so rate a clip waiting for review that they made.
+    const clipId = (await prisma.clipJob.findFirstOrThrow({ where: { workspaceId, approvalStatus: 'AWAITING_APPROVAL', archivedAt: null } })).id;
+    const put = (headers: Record<string, string>, rating: unknown, id = clipId) =>
+      app.inject({ method: 'PUT', url: `/api/v1/clips/${id}/rating`, headers, payload: { rating } });
+    expect((await put(owner, 'UP')).statusCode).toBe(200);
+    expect((await prisma.clipJob.findUniqueOrThrow({ where: { id: clipId } })).rating).toBe('UP');
+    expect((await put(owner, null)).statusCode).toBe(200);
+    expect((await prisma.clipJob.findUniqueOrThrow({ where: { id: clipId } })).rating).toBeNull();
+    expect((await put(owner, 'MEH')).statusCode).toBe(400);
+    expect((await app.inject({ method: 'PUT', url: `/api/v1/clips/${clipId}/rating`, headers: owner, payload: {} })).statusCode).toBe(400);
+    expect((await put(owner, 'DOWN', 'no-such-clip')).statusCode).toBe(404);
+    const viewer = await teammate('VIEWER', 'viewer-rating@review.test');
+    expect((await put(viewer, 'DOWN')).statusCode).toBe(403);
+    // Rating records taste only; the clip's review state is untouched.
+    expect((await prisma.clipJob.findUniqueOrThrow({ where: { id: clipId } })).approvalStatus).toBe('AWAITING_APPROVAL');
+  });
 });

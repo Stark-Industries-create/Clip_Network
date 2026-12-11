@@ -37,6 +37,15 @@ describe('clip groups', () => {
     expect(groups[0].clips.map((c) => c.id)).toEqual(['b', 'a']);
   });
 
+  it('puts the strongest clip first inside a date group', () => {
+    const groups = groupClips([
+      { id: 'new-weak', createdAt: at(0, 14), highlight: { totalScore: 40 } },
+      { id: 'old-strong', createdAt: at(0, 9), highlight: { totalScore: 92 } },
+      { id: 'hand', createdAt: at(0, 15) },
+    ], 'date', NOW);
+    expect(groups[0].clips.map((c) => c.id)).toEqual(['old-strong', 'new-weak', 'hand']);
+  });
+
   it('orders score groups best first, clips by score inside', () => {
     const groups = groupClips([
       { id: 'hand' },

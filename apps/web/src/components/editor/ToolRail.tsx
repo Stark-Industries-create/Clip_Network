@@ -9,6 +9,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Select as UiSelect } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
+import { FineTune } from './FineTune';
+import { StylePresetGrid } from './StylePresetGrid';
 
 export interface StyleChoice { id: string | null; spec: EditingStyleSpec | null }
 export interface StyleOption { id: string; name: string; description?: string | null; spec: EditingStyleSpec }
@@ -46,30 +48,23 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
       <div className="grid grid-cols-3 border-b border-border text-xs font-semibold" role="tablist">
         {TABS.map((name) => (
           <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}
-            className={`px-1 py-2 capitalize ${tab === name ? 'border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}>{name}</button>
+            className={`px-1 py-2 capitalize ${tab === name ? 'border-b-2 border-foreground' : 'text-muted-foreground hover:text-foreground'}`}>{name}</button>
         ))}
       </div>
       <fieldset disabled={!editable} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 disabled:opacity-60">
         {tab === 'captions' && (
           <>
             <Section title="Style">
-              <div className="grid grid-cols-2 gap-1.5">
-                {presets.map((option) => (
-                  <button key={option.id} type="button" title={option.description ?? undefined}
-                    onClick={() => onChange({ id: option.id, spec: option.spec }, `preset.${option.id}`)}
-                    className={`rounded-md border px-2 py-1.5 text-left ${style.id === option.id ? 'border-primary bg-primary/10' : 'border-border hover:bg-secondary'}`}>
-                    {option.name}
-                  </button>
-                ))}
-                <button type="button" onClick={() => onChange({ id: 'plain', spec: null }, 'preset.plain')}
-                  className={`rounded-md border px-2 py-1.5 text-left ${!spec ? 'border-primary bg-primary/10' : 'border-border hover:bg-secondary'}`}>Plain captions</button>
-              </div>
+              <StylePresetGrid presets={presets} selectedId={style.id} plainSelected={!spec}
+                onPick={(option) => onChange({ id: option.id, spec: option.spec }, `preset.${option.id}`)}
+                onPlain={() => onChange({ id: 'plain', spec: null }, 'preset.plain')} />
             </Section>
             {!spec ? (
               <p className="text-muted-foreground">Plain captions use the clip&apos;s caption preset. Pick a style to change type, colour, graphics and sound.</p>
             ) : (
               <>
                 <Toggle label="Show captions" checked={spec.captions.enabled} onChange={(v) => captions('enabled', v)} />
+                <FineTune>
                 <Section title="Type">
                   <Select label="Font" value={spec.captions.font} options={CAPTION_FONTS.map((f) => [f, f])} onChange={(v) => captions('font', v as CaptionLook['font'])} />
                   <Range label="Size" min={32} max={110} value={spec.captions.sizePx} onChange={(v) => captions('sizePx', v)} />
@@ -100,6 +95,7 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
                   <Toggle label="Highlight key words" checked={spec.captions.keywordHighlight} onChange={(v) => captions('keywordHighlight', v)} />
                   <Toggle label="Emoji for words like fire, money, love" checked={spec.captions.emoji} onChange={(v) => captions('emoji', v)} />
                 </Section>
+                </FineTune>
               </>
             )}
           </>
@@ -119,14 +115,16 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
                 onChange={(v) => set('templates.progressBar', { ...spec, templates: { ...templates, progressBar: v === 'NONE' ? null : v as 'TOP' | 'BOTTOM' } })} />
             </Section>
             <Section title="Zooms and cuts">
-              <Range label="Zoom punch-ins" min={0} max={4} value={spec.motion.punchIns} onChange={(v) => set('motion.punchIns', { ...spec, motion: { ...spec.motion, punchIns: v } })} />
-              <Range label="Zoom (%)" min={105} max={130} value={spec.motion.punchInZoomPct} onChange={(v) => set('motion.punchInZoomPct', { ...spec, motion: { ...spec.motion, punchInZoomPct: v } })} />
               <Toggle label="Remove pauses" checked={!!spec.motion.removePauses} onChange={(v) => set('motion.removePauses', { ...spec, motion: { ...spec.motion, removePauses: v } })} />
               <Toggle label="Remove filler words" checked={!!spec.motion.removeFillers} onChange={(v) => set('motion.removeFillers', { ...spec, motion: { ...spec.motion, removeFillers: v } })} />
               {spec.motion.removePauses && (
                 <Select label="Between parts" value={spec.motion.transition ?? 'CUT'} options={TRANSITIONS.map((t) => [t, TRANSITION_LABELS[t]])}
                   onChange={(v) => set('motion.transition', { ...spec, motion: { ...spec.motion, transition: v as (typeof TRANSITIONS)[number] } })} />
               )}
+              <FineTune>
+                <Range label="Zoom punch-ins" min={0} max={4} value={spec.motion.punchIns} onChange={(v) => set('motion.punchIns', { ...spec, motion: { ...spec.motion, punchIns: v } })} />
+                <Range label="Zoom (%)" min={105} max={130} value={spec.motion.punchInZoomPct} onChange={(v) => set('motion.punchInZoomPct', { ...spec, motion: { ...spec.motion, punchInZoomPct: v } })} />
+              </FineTune>
             </Section>
           </>
         )}
@@ -134,12 +132,14 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
           <Section title="Look">
             <Select label="Look" value={spec.color.profile} options={COLOR_PROFILES.map((p) => [p, COLOR_PROFILE_LABELS[p]])}
               onChange={(v) => set('color.profile', { ...spec, color: { ...spec.color, profile: v as EditingStyleSpec['color']['profile'] } })} />
-            <Range label="Strength" min={0} max={100} value={spec.color.intensity} onChange={(v) => set('color.intensity', { ...spec, color: { ...spec.color, intensity: v } })} />
             <Select label="Grade" value={spec.color.lut ?? 'NONE'} options={[['NONE', 'None'], ...LUT_IDS.map((l) => [l, LUT_LABELS[l]] as [string, string])]}
               onChange={(v) => set('color.lut', { ...spec, color: { ...spec.color, lut: v === 'NONE' ? null : v as (typeof LUT_IDS)[number] } })} />
-            {spec.color.lut && (
-              <Range label="Grade strength" min={0} max={100} value={spec.color.lutStrength ?? 100} onChange={(v) => set('color.lutStrength', { ...spec, color: { ...spec.color, lutStrength: v } })} />
-            )}
+            <FineTune>
+              <Range label="Strength" min={0} max={100} value={spec.color.intensity} onChange={(v) => set('color.intensity', { ...spec, color: { ...spec.color, intensity: v } })} />
+              {spec.color.lut && (
+                <Range label="Grade strength" min={0} max={100} value={spec.color.lutStrength ?? 100} onChange={(v) => set('color.lutStrength', { ...spec, color: { ...spec.color, lutStrength: v } })} />
+              )}
+            </FineTune>
           </Section>
         )}
         {tab === 'audio' && spec && (

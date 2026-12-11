@@ -129,11 +129,10 @@ function ClipLibrary() {
       subtitle="Every clip you have made."
       actions={
         <>
-          {toReview > 0 && (
-            <Button size="sm" variant="outline" asChild>
-              <Link href="/approvals"><CheckCircle2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Review {toReview}</Link>
-            </Button>
-          )}
+          {/* Always here: the approval queue has no rail entry of its own any more. */}
+          <Button size="sm" variant="outline" asChild>
+            <Link href="/approvals"><CheckCircle2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> {toReview > 0 ? `Review ${toReview}` : 'Review'}</Link>
+          </Button>
           <Button size="sm" asChild>
             <Link href="/clips/new"><Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> New clip</Link>
           </Button>

@@ -147,7 +147,7 @@ export function Timeline(props: {
           </div>
           {/* Sound: the recording's waveform and the music bar. */}
           <div className="relative flex h-6 items-end gap-px" aria-hidden>
-            {peaks.map((p, i) => <span key={i} className="flex-1 rounded-sm bg-primary/60" style={{ height: `${Math.max(4, p * 100)}%` }} />)}
+            {peaks.map((p, i) => <span key={i} className="flex-1 rounded-sm bg-foreground/35" style={{ height: `${Math.max(4, p * 100)}%` }} />)}
             {props.music && <span className="absolute inset-x-0 top-0 h-1 rounded bg-success/70" title="Music" />}
           </div>
           <span className="pointer-events-none absolute -top-1 bottom-0 w-0.5 bg-primary" style={{ left: pct(time) }} aria-hidden />

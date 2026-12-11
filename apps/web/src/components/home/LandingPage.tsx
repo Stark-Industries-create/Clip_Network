@@ -18,10 +18,12 @@ import { StyleGallery } from '@/components/home/StyleGallery';
 import { AudienceResults, ProofStrip } from '@/components/home/ProofStrip';
 import type { PlanDef } from '@/lib/saas-types';
 import { Timecode } from '@/components/brand/Poster';
-import { appHref } from '@/lib/hosts';
+import { appHref, hrefFor } from '@/lib/hosts';
 import { SiteWaitlist } from '@/components/site/SiteWaitlist';
 import { useWaitlistMode } from '@/components/auth/WaitlistForm';
 import { PENDING_LINK_KEY, withPendingLink } from '@/lib/pending-link';
+import { streamLinkProblem } from '@/components/home/stream-links';
+import { creditComparisonLine, streamHoursLabel } from '@/components/home/plan-hours';
 
 /**
  * The plans as the code defines them, shown while the live list loads or if it cannot be fetched, so the
@@ -45,7 +47,7 @@ type TickerItem = string | { from: [Brand, string]; to: [Brand, string] };
 /** Routes show both platforms' real marks; logos keep their brand colour where it reads on lime. */
 const TICKER: TickerItem[] = [
   { from: ['twitch', 'Twitch'], to: ['tiktok', 'TikTok'] },
-  'Podcasts, streams, webinars, vlogs',
+  'Live streams, replays and podcasts',
   { from: ['kick', 'Kick'], to: ['youtube', 'YouTube Shorts'] },
   'Captions on every word',
   { from: ['youtube', 'YouTube'], to: ['instagram', 'Instagram Reels'] },
@@ -94,29 +96,40 @@ function Ticker() {
 }
 
 /**
- * Paste a channel link on the home page: it is kept for after sign-up (or sign-in), where the dashboard's
- * paste box starts clipping it. Nothing is clipped before an account exists.
+ * Paste a Twitch, Kick or YouTube channel or replay on the home page: it is kept for after sign-up (or
+ * sign-in), where onboarding or the dashboard's paste box starts clipping it. Nothing is clipped before an
+ * account exists. Links from other sites, and clips that are already short, are caught here first.
  */
-function HomePasteBox({ id = 'home-channel', className = '', glass = false }: { id?: string; className?: string; glass?: boolean }) {
+function HomePasteBox({ id = 'home-channel', className = '', formClassName = '', glass = false }: {
+  id?: string; className?: string; formClassName?: string; glass?: boolean;
+}) {
   const router = useRouter();
   const { token } = useAuth();
   const [link, setLink] = useState('');
+  const [error, setError] = useState('');
   function start(event: React.FormEvent) {
     event.preventDefault();
     const value = link.trim();
     if (!value) { document.getElementById(id)?.focus(); return; }
+    const problem = streamLinkProblem(value);
+    if (problem) { setError(problem); document.getElementById(id)?.focus(); return; }
     // Same host: session storage carries it. Split hosts: the app reads it from ?link= (lib/pending-link.ts).
     try { window.sessionStorage.setItem(PENDING_LINK_KEY, value.slice(0, 300)); } catch { /* still go on */ }
     router.push(appHref(withPendingLink(token ? '/dashboard' : '/register', value)));
   }
+  const errorId = `${id}-error`;
   return (
-    <form onSubmit={start} className={`flex w-full max-w-xl flex-col gap-2 rounded-xl border p-2 shadow-sm sm:flex-row ${glass ? 'border-foreground/10 bg-card/45 backdrop-blur-md' : 'border-border bg-card'} ${className}`}>
-      <label htmlFor={id} className="sr-only">Channel link</label>
-      <input id={id} value={link} onChange={(e) => setLink(e.target.value)} autoComplete="off" spellCheck={false}
-        placeholder="Paste a channel: twitch.tv/name, youtube.com/@name, kick.com/name"
-        className={`h-11 min-w-0 flex-1 rounded-lg px-3 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-primary ${glass ? 'bg-background/55' : 'bg-background'}`} />
-      <Button type="submit" className="h-11 px-5 font-medium">{token ? 'Clip it' : 'Get clips free'}</Button>
-    </form>
+    <div className={`w-full max-w-xl ${className}`}>
+      <form onSubmit={start} className={`flex w-full flex-col gap-2 rounded-xl border p-2 shadow-sm sm:flex-row ${glass ? 'border-foreground/10 bg-card/45 backdrop-blur-md' : 'border-border bg-card'} ${formClassName}`}>
+        <label htmlFor={id} className="sr-only">Stream channel or replay link</label>
+        <input id={id} value={link} onChange={(e) => { setLink(e.target.value); setError(''); }} autoComplete="off" spellCheck={false}
+          placeholder="Paste a stream: twitch.tv/name, kick.com/name, youtube.com/@name"
+          aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined}
+          className={`h-11 min-w-0 flex-1 rounded-lg px-3 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-primary ${glass ? 'bg-background/55' : 'bg-background'}`} />
+        <Button type="submit" className="h-11 px-5 font-medium">{token ? 'Clip it' : 'Get clips free'}</Button>
+      </form>
+      {error && <p id={errorId} role="alert" className="mt-2 px-1 text-left text-xs font-medium text-destructive">{error}</p>}
+    </div>
   );
 }
 
@@ -130,7 +143,7 @@ function HeroSignup() {
 /** The closing band's action, on lime: the same choice as the hero. */
 function FinalSignup() {
   const { token } = useAuth();
-  const paste = <HomePasteBox id="final-channel-link" className="mx-auto border-black/20 text-left text-foreground" />;
+  const paste = <HomePasteBox id="final-channel-link" className="mx-auto text-left text-foreground" formClassName="border-black/20" />;
   if (token) return paste;
   return <SiteWaitlist source="/#end" tone="lime" className="mx-auto" fallback={paste} />;
 }
@@ -174,6 +187,14 @@ function StickyCta() {
   );
 }
 
+/** The platform and hub pages linked under the hero, with the words people search for as their anchors. */
+const HERO_LINKS: [string, string][] = [
+  ['/twitch-clip-maker', 'Twitch clipper'],
+  ['/kick-vod-clipper', 'Kick VOD clipper'],
+  ['/youtube-clip-maker', 'YouTube clipper'],
+  ['/auto-clipper', 'Auto clipper'],
+];
+
 export default function LandingPage() {
   const { plans } = useAuth();
   const shownPlans = plans.length ? plans : FALLBACK_PLANS;
@@ -203,10 +224,17 @@ export default function LandingPage() {
                 </p>
 
                 <p className="max-w-xl text-base font-medium leading-relaxed text-foreground/85 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] sm:text-lg dark:font-normal dark:[text-shadow:none]">
-                  Follow a channel or upload any long video: streams, podcasts, interviews, webinars. Clip Network cuts the
-                  best moments into captioned shorts and posts them to TikTok, YouTube Shorts, Instagram Reels, Facebook
-                  Reels and X, but only the ones you approve. Run one channel or a whole creator network.
+                  Follow a Twitch, Kick or YouTube channel. Every stream becomes captioned shorts, and the ones you
+                  approve post to TikTok, YouTube Shorts, Instagram, Facebook and X.
                 </p>
+
+                {/* Where each source is explained, so search engines and people reach the platform pages from home. */}
+                <nav aria-label="Clip by platform"
+                  className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 font-mono text-xs text-foreground/75 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] dark:text-muted-foreground dark:[text-shadow:none]">
+                  {HERO_LINKS.map(([path, label]) => (
+                    <Link key={path} href={hrefFor(path)} className="underline decoration-border underline-offset-4 hover:text-foreground hover:decoration-primary">{label}</Link>
+                  ))}
+                </nav>
               </div>
             </div>
           </div>
@@ -325,7 +353,7 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* PRICING: four plans, each told by price, who it is for and clips a month; the full comparison is on /pricing */}
+        {/* PRICING: four plans, each told by price, who it is for and hours of streams a month; the full comparison is on /pricing */}
         <section className="border-b border-border bg-card/30">
           <div className="mx-auto max-w-[1280px] space-y-8 px-4 py-20 sm:px-6">
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
@@ -358,8 +386,8 @@ export default function LandingPage() {
                     <span className="text-sm text-muted-foreground"> / month</span>
                   </div>
                   <div className="space-y-1 border-t border-border pt-4 tabular-nums">
-                    <div className="text-lg font-semibold">{p.monthlyClipLimit.toLocaleString()} clips a month</div>
-                    <div className="text-sm text-muted-foreground">{p.maxCreators} creators · {p.maxSocialAccounts} social accounts</div>
+                    <div className="text-lg font-semibold">{streamHoursLabel(p.id)} a month</div>
+                    <div className="text-sm text-muted-foreground">{p.monthlyClipLimit.toLocaleString()} clips, {p.maxCreators} creators, {p.maxSocialAccounts} social accounts</div>
                   </div>
                   <Button variant={p.highlighted ? 'default' : 'outline'} className="mt-auto w-full" asChild>
                     <Link href={appHref(p.id === 'FREE' ? '/register' : `/register?plan=${p.id.toLowerCase()}`)}>{p.id === 'FREE' ? 'Start free' : `Choose ${p.name}`}</Link>
@@ -368,7 +396,8 @@ export default function LandingPage() {
               ))}
             </div>
 
-            {/* What every plan shares, said once instead of on each card. */}
+            {/* Hours against per-minute credits, then what every plan shares, each said once instead of on each card. */}
+            <p className="max-w-3xl text-sm text-foreground/85">{creditComparisonLine()}</p>
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
               <Check className="h-4 w-4 text-primary" aria-hidden />
               Every plan: all editing styles, brand checks, approvals and posting to 5 apps. Free needs no card.
