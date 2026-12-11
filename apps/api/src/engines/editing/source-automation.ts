@@ -14,7 +14,7 @@ const WORD = /[\p{L}\p{M}\p{N}]+/gu;
  */
 const PAYOFF = /\b(because|finally|turns out|instead|realized|won|discovered|solved)\b|क्योंकि|किनभने|किनकि|आखिरकार|अन्ततः|अन्त्यमा|एहसास|थाहा पायो/i;
 import {
-  AUTO_CLIP_LENGTHS, clipLengthsFor, creativeSignalsFor, DEFAULT_SCORE_WEIGHTS, durationFitScore, engagementFromLearned, evaluateClipCompliance,
+  AUTO_CLIP_LENGTHS, clipLengthsFor, creativeSignalsFor, ruleCategory, ruleReactionScore, ruleReason, DEFAULT_SCORE_WEIGHTS, durationFitScore, engagementFromLearned, evaluateClipCompliance,
   EXPLORATION_LEVELS, EXPLORATION_SD, fatigueOf, HIGHLIGHT_CATEGORIES, parseCreativeSignals, parseRunStyle, planPriorityBoost, renderCaptionTemplate, SAAS_PLANS, thompsonOrder, TOTAL_VALUE_WEIGHTS, totalValue,
   type ExplorationLevel, type RecentClip,
   weightedScore, type CaptionStyleId, type ClipLengths, type PlanTier, type ScoreDimension, type ScoreWeights,
@@ -1016,18 +1016,24 @@ export async function prepareMoments(prisma: PrismaClient, storage: S3StorageCon
   const valued = highlights.map((highlight, position) => {
     const compliance = evaluate(highlight.transcript);
     const hook = ruleHooks[position];
-    const scored = scoreHighlight(hook === undefined ? highlight : { ...highlight, scores: { ...highlight.scores, hook } },
-      compliance, requiredTopics.length, choice);
     // Rule picks carry a computed flow score too; only a model hook score means the model ranked it.
     const highlightRankedBy = highlight.scores?.hook !== undefined ? rankedBy : 'RULES';
-    const category = highlightCategory(highlight);
     const captionStyle = creator.defaultCaptionStyle as CaptionStyleId;
-    const signals = creativeSignalsFor({
+    const peaks = manifest.peaks?.filter((t) => t >= highlight.startSec && t <= highlight.endSec).map((t) => t - highlight.startSec);
+    const measured = creativeSignalsFor({
       cues: highlight.cues, transcript: highlight.transcript, durationSec: highlight.endSec - highlight.startSec,
-      category, contentType: highlight.contentType, layout: creator.defaultLayout, captionStyle,
-      matchedTopics: compliance.matchedTopics, modelRanked: highlightRankedBy === 'LLM',
-      peaks: manifest.peaks?.filter((t) => t >= highlight.startSec && t <= highlight.endSec).map((t) => t - highlight.startSec),
+      category: highlightCategory(highlight), contentType: highlight.contentType, layout: creator.defaultLayout, captionStyle,
+      matchedTopics: compliance.matchedTopics, modelRanked: highlightRankedBy === 'LLM', peaks,
     });
+    // A rule pick has no model category, reason or reaction grade: they come from what was measured in it.
+    const rulePick = hook !== undefined;
+    const category = rulePick && measured.category === 'OTHER' ? ruleCategory(measured, highlight.transcript) : measured.category;
+    const signals = { ...measured, category };
+    const reason = highlight.reason ?? (rulePick ? ruleReason(measured, compliance.matchedTopics) : undefined);
+    const reaction = rulePick && highlight.scores?.reaction === undefined ? ruleReactionScore(peaks ? measured.loudPeaks : undefined) : undefined;
+    const scored = scoreHighlight(!rulePick ? highlight
+      : { ...highlight, scores: { ...highlight.scores, hook, ...(reaction === undefined ? {} : { reaction }) } },
+    compliance, requiredTopics.length, choice);
     const learnedPrediction = shadowPrediction(learned, scored.scores);
     // The learned model ranks only once it has beaten the rules on held-out outcomes (Phase 2 gate).
     const engagement = learned?.eligible && learnedPrediction ? engagementFromLearned(learnedPrediction.value) : scored.total / 100;
@@ -1035,7 +1041,7 @@ export async function prepareMoments(prisma: PrismaClient, storage: S3StorageCon
       engagement, durationFit: scored.scores.duration, campaign: scored.scores.campaign, complianceScore: compliance.score,
       fatigue: fatigueOf({ category, topics: signals.topics }, valuation.recent, valuation.now),
     });
-    return { highlight, compliance, scored, highlightRankedBy, category, signals, learnedPrediction, value, ruleEngagement: !(learned?.eligible && learnedPrediction) };
+    return { highlight, compliance, scored, highlightRankedBy, category, signals, reason, learnedPrediction, value, ruleEngagement: !(learned?.eligible && learnedPrediction) };
   });
   const sampled = thompsonOrder(valued.map((v) => v.value.value), valuation.slots, EXPLORATION_SD[valuation.level]);
   const ordered = sampled.order.map((i) => ({ ...valued[i]!, propensity: sampled.propensities[i]!, explored: sampled.explored[i]! }));
@@ -1106,11 +1112,11 @@ export async function prepareMoments(prisma: PrismaClient, storage: S3StorageCon
     };
   };
   const highlightRow = (index: number) => {
-    const { highlight, scored, highlightRankedBy, category, signals } = ordered[index]!;
+    const { highlight, scored, highlightRankedBy, category, signals, reason } = ordered[index]!;
     return {
       workspaceId, channelVideoId: source.id, startSec: highlight.startSec, endSec: highlight.endSec,
       category, scoresJson: JSON.stringify(scored.scores), totalScore: scored.total,
-      rankedBy: highlightRankedBy, reason: highlight.reason ?? null,
+      rankedBy: highlightRankedBy, reason: reason ?? null,
       reasonsJson: highlight.reasons ? JSON.stringify(highlight.reasons) : null,
       creativeSignalsJson: JSON.stringify(signals),
     };

@@ -4,6 +4,8 @@ import {
   alignTranscriptToSpeechWindows,
   buildAutoSfxCuesForCuts,
   buildSfxMixFilterGraph,
+  isSpeakerMark,
+  timedWords,
   buildWordSyncedAss,
   SFX_PRESETS,
 } from '../index.js';
@@ -57,5 +59,24 @@ describe('@clip-network/clip-engine', () => {
     expect(fail.disqualifiersTriggered).toContain('LOGO_DETECTED');
     expect(fail.disqualifiersTriggered).toContain('LOW_VALUE_CLICKBAIT');
     expect(fail.disqualifiersTriggered).toContain('MISSING_REQUIRED_TOPIC');
+  });
+});
+
+describe('caption speaker marks', () => {
+  it('drops subtitle speaker dashes and >> marks from caption words', () => {
+    expect(timedWords({ startSec: 0, endSec: 3, text: '- Are you? - No, I do not know who you are.' }).map((word) => word.text))
+      .toEqual(['Are', 'you?', 'No,', 'I', 'do', 'not', 'know', 'who', 'you', 'are.']);
+    expect(timedWords({ startSec: 0, endSec: 1, text: '>> Hello there' }).map((word) => word.text)).toEqual(['Hello', 'there']);
+    expect(timedWords({ startSec: 0, endSec: 1, text: 'x', words: [
+      { startSec: 0, endSec: 0.2, text: '-' }, { startSec: 0.2, endSec: 0.6, text: 'Yeah' }, { startSec: 0.6, endSec: 1, text: 'well-known' },
+    ] }).map((word) => word.text)).toEqual(['Yeah', 'well-known']);
+  });
+
+  it('keeps hyphens inside words and minus numbers', () => {
+    expect(isSpeakerMark('-')).toBe(true);
+    expect(isSpeakerMark('—')).toBe(true);
+    expect(isSpeakerMark('>>')).toBe(true);
+    expect(isSpeakerMark('-5')).toBe(false);
+    expect(isSpeakerMark('co-op')).toBe(false);
   });
 });

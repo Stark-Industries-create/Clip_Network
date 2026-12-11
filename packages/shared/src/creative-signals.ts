@@ -138,3 +138,51 @@ export function signalsForVersion(base: CreativeSignals,
     ...(version.edited ? { edited: true } : {}),
   };
 }
+
+/*
+ * Moments the transcript rules picked carry no model category, reason or reaction grade. The helpers below read
+ * them from the measured signals instead, so the review page can say why a moment was picked and the scores of a
+ * recording's picks differ by what actually happens in them.
+ */
+
+const LAUGHTER = /\b(ha(ha)+|lol|lmao|lmfao|rofl)\b|\[(laughter|laughs|laughing)\]/i;
+
+/** A category for a rule-picked talk moment: what its audio and opening words show, else OTHER. */
+export function ruleCategory(signals: Pick<CreativeSignals, 'hookType' | 'loudPeaks'>, transcript: string) {
+  if (LAUGHTER.test(transcript)) return 'FUNNY';
+  if (signals.loudPeaks >= 2) return 'REACTION';
+  switch (signals.hookType) {
+    case 'STORY_OPEN': return 'STORY';
+    case 'CONFLICT': case 'BOLD_CLAIM': return 'HOT_TAKE';
+    case 'REVEAL': case 'NUMBER': return 'INSIGHT';
+    default: return 'OTHER';
+  }
+}
+
+const HOOK_REASONS: Partial<Record<HookType, string>> = {
+  QUESTION: 'Opens with a question', NUMBER: 'Opens with a number', CONFLICT: 'Opens on a disagreement',
+  REVEAL: 'Opens with a reveal', STORY_OPEN: 'Opens a story', BOLD_CLAIM: 'Opens with a bold claim',
+};
+
+/** One plain sentence on why the rules picked a moment, from its measured signals. */
+export function ruleReason(signals: Pick<CreativeSignals, 'hookType' | 'loudPeaks' | 'firstPeakSec' | 'pacingWps'>,
+  matchedTopics: readonly string[] = []) {
+  const parts: string[] = [];
+  const hook = HOOK_REASONS[signals.hookType];
+  if (hook) parts.push(hook);
+  if (signals.loudPeaks > 0) {
+    const sec = signals.firstPeakSec === undefined ? undefined : Math.round(signals.firstPeakSec);
+    const at = sec === undefined ? '' : sec <= 1 ? ' right at the start' : ` ${sec} seconds in`;
+    parts.push(signals.loudPeaks === 1 ? `a loud reaction${at}` : `${signals.loudPeaks} loud reactions, the first${at}`);
+  }
+  if (matchedTopics.length) parts.push(`mentions ${matchedTopics.slice(0, 2).join(' and ')}`);
+  if (!parts.length && signals.pacingWps >= 3) parts.push('Fast, steady talk all the way through');
+  if (!parts.length) return 'A complete stretch of clear speech, picked by its words alone.';
+  const sentence = parts.join(', ');
+  return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.`;
+}
+
+/** A reaction grade (0-100) for a rule pick from its loud audio peaks; undefined when the audio was not measured. */
+export function ruleReactionScore(loudPeaks: number | undefined) {
+  return loudPeaks === undefined ? undefined : Math.min(95, 35 + 20 * loudPeaks);
+}

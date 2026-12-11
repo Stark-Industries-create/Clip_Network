@@ -241,7 +241,7 @@ export default function VideoDetailPage() {
               <Section title="How it was clipped">
                 <dl className="grid grid-cols-2 gap-y-1 text-xs">
                   {data.analysis.transcriptSource && <><dt className="text-muted-foreground">Transcript from</dt><dd>{humanize(data.analysis.transcriptSource)}</dd></>}
-                  {data.analysis.rankedBy && <><dt className="text-muted-foreground">Moments ranked by</dt><dd>{data.analysis.rankedBy === 'LLM' ? 'AI' : 'Rules'}</dd></>}
+                  {data.analysis.rankedBy && <><dt className="text-muted-foreground">Moments ranked by</dt><dd>{data.analysis.rankedBy === 'RULES' ? 'Rules' : 'AI'}</dd></>}
                   {data.analysis.recordingSec !== undefined && <><dt className="text-muted-foreground">Recording checked</dt><dd>{clock(data.analysis.recordingSec)}</dd></>}
                   {data.analysis.wallSec !== undefined && <><dt className="text-muted-foreground">Time it took</dt><dd>{clock(data.analysis.wallSec)}</dd></>}
                 </dl>

@@ -412,7 +412,7 @@ function WhyThisMoment({ highlight }: { highlight: NonNullable<ClipDetail['highl
   return (
     <Panel
       title="Why this moment"
-      description={<>{HIGHLIGHT_CATEGORY_LABELS[highlight.category] ?? 'Other'} · {highlight.rankedBy === 'LLM' ? 'picked by AI' : 'picked by our rules'}</>}
+      description={<>{HIGHLIGHT_CATEGORY_LABELS[highlight.category] ?? 'Other'} · {highlight.rankedBy === 'RULES' ? 'picked by our rules' : 'picked by AI'}</>}
       action={<span className={cn('font-display text-3xl font-bold tabular-nums', scoreTone(score))} title="How strong the moment is (0-100)">{score}</span>}
       bodyClassName="space-y-4 text-sm"
     >

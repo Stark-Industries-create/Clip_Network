@@ -27,7 +27,7 @@ import { buildTenantClipObjectKey, createPresignedS3Url, listObjectKeys, type S3
 import { transcribeSpeech } from './speech-timing.js';
 import { deadEdges, runClipQa } from './clip-qa.js';
 
-/** Finished-clip QA runs when CLIP_QA_ENABLED=true. */
+/** Finished-clip QA runs when CLIP_QA_ENABLED=true (set in the worker image, Dockerfile.api). */
 export function clipQaEnabled(env: NodeJS.ProcessEnv = process.env) {
   return env['CLIP_QA_ENABLED']?.trim().toLowerCase() === 'true';
 }
@@ -879,7 +879,9 @@ export async function produceClipMedia(
   const facecamLayout = clip.layout === 'SPLIT_FACECAM_BOTTOM' || clip.layout === 'PIP_FACECAM';
   const inferFacecam = facecamLayout && !wide &&
     (!clip.automationSourceKey || clip.contentType === 'GAMEPLAY');
-  const facecamCrop = cropBox ? undefined : configuredCrop ?? (inferFacecam
+  // The creator's saved facecam box is for their gameplay: an automatic talk or IRL clip has no corner webcam to cut out.
+  const useConfigured = configuredCrop && (!clip.automationSourceKey || clip.contentType === 'GAMEPLAY');
+  const facecamCrop = cropBox ? undefined : (useConfigured ? configuredCrop : undefined) ?? (inferFacecam
     ? await detectFacecam(source, clip.startSec - offset, clip.endSec - offset)
     : undefined);
   const speakerShots: FramingShot[] = [];
@@ -915,12 +917,17 @@ export async function produceClipMedia(
     }
   }
   step('framing');
+  // An automatic talk or IRL clip with no facecam and no speaker found to follow fills the vertical frame from the
+  // centre, instead of showing the whole recording as a thin strip between blurred bands. Gameplay keeps the whole
+  // picture (its HUD sits at the edges), and a wide retry keeps it on purpose.
+  const fillFrame = Boolean(clip.automationSourceKey) && clip.contentType !== 'GAMEPLAY' && !wide && !cropBox && !facecamCrop
+    && !manual && !twoSpeaker && speakerShots.length === 0;
   const captionModel = !overrides.userCaptions && clip.automationSourceKey && finalCaptionModel();
   const captionStyle = clip.captionStyle as CaptionStyleId;
   // An editor version names its own frame; a first render takes the style's shape.
   const styleFormat = !overrides.frame && overrides.styleShape ? look?.format : undefined;
   const frame = overrides.frame ?? (styleFormat ? frameSizeOf(styleFormat) : VERTICAL_FRAME);
-  const { split, letterboxed } = captionFrame(clip, { cropped: cropBox !== null, facecam: facecamCrop !== undefined, speakerFaces: speakerFaces.length }, frame);
+  const { split, letterboxed } = captionFrame(clip, { cropped: cropBox !== null || fillFrame, facecam: facecamCrop !== undefined, speakerFaces: speakerFaces.length }, frame);
   // Colour emoji as stickers when the style asks for emoji and the worker has them; plain symbols otherwise.
   const emojiDir = look?.captions.enabled && look.captions.emoji ? await stickerDirectory() : null;
   // The editor builds its preview captions from the same scene (editor-captions.ts).
@@ -1066,13 +1073,13 @@ export async function produceClipMedia(
     segments: parts.map((part) => ({ startSec: segment.startSec + part.startSec, endSec: segment.startSec + part.endSec })),
     cues: plainCues,
     assScript: captionUpdate?.assScript ?? (look ? captionsFor(plainCues) : place(clip.assScript)),
-    layout: (cropBox ? 'CENTER_CROP_9_16' : clip.layout) as LayoutMode,
+    layout: (cropBox || fillFrame ? 'CENTER_CROP_9_16' : clip.layout) as LayoutMode,
     frame,
     captionStyle: clip.captionStyle as CaptionStyleId,
     enableSfx: look ? clip.enableSfx && look.audio.sfx !== 'OFF' : clip.enableSfx,
     ...(sfxCues ? { sfxCues } : {}),
     facecamCrop,
-    ...(clip.automationSourceKey || (twoSpeaker && !split) || manual ? { speakerShots } : {}),
+    ...((clip.automationSourceKey && !fillFrame) || (twoSpeaker && !split) || manual ? { speakerShots } : {}),
     ...(split ? { speakerFaces } : {}),
     videoFilter,
     voiceFilter: look ? voiceFilter(look.audio) : null,
@@ -1123,6 +1130,8 @@ export async function produceClipMedia(
       step('qa');
     } catch (error) {
       warnOnce('Clip QA', error);
+      // A check that could not run is not a pass: a person looks at the clip before it can post.
+      qualityIssue ??= 'The automatic quality check could not run on this clip. Watch it before approving.';
     }
     if (retrim) throw new DeadEdgesError(retrim.leadSec, retrim.tailSec);
   }

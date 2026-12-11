@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '@prisma/client';
 import {
   classifyHook, creativeSignalsFor, parseCreativeSignals, signalsForVersion, topKeywords, type CreativeSignals,
+  ruleCategory, ruleReactionScore, ruleReason,
 } from '@clip-network/shared';
 import { prismaClientFor } from '../db.js';
 import { createClipVersion } from '../engines/editing/clip-versions.js';
@@ -123,5 +124,34 @@ describe('Creative signals on clip versions', () => {
     const versions = await prisma.clipVersion.findMany({ where: { clipId: clip.id } });
     expect(versions).toHaveLength(2);
     expect(versions.every((v) => v.creativeSignalsJson === null)).toBe(true);
+  });
+});
+
+describe('rule-picked moments', () => {
+  const base = { hookType: 'NONE' as const, loudPeaks: 0, pacingWps: 2 };
+
+  it('names a category from what was measured', () => {
+    expect(ruleCategory(base, 'and then haha no way')).toBe('FUNNY');
+    expect(ruleCategory({ ...base, loudPeaks: 2 }, 'what')).toBe('REACTION');
+    expect(ruleCategory({ ...base, hookType: 'STORY_OPEN' }, 'so one day')).toBe('STORY');
+    expect(ruleCategory({ ...base, hookType: 'BOLD_CLAIM' }, 'best ever')).toBe('HOT_TAKE');
+    expect(ruleCategory({ ...base, hookType: 'REVEAL' }, 'turns out')).toBe('INSIGHT');
+    expect(ruleCategory(base, 'plain talk')).toBe('OTHER');
+  });
+
+  it('writes a plain reason from the signals', () => {
+    expect(ruleReason({ ...base, hookType: 'QUESTION', loudPeaks: 1, firstPeakSec: 4.4 }))
+      .toBe('Opens with a question, a loud reaction 4 seconds in.');
+    expect(ruleReason({ ...base, loudPeaks: 3, firstPeakSec: 0.2 }, ['fortnite']))
+      .toBe('3 loud reactions, the first right at the start, mentions fortnite.');
+    expect(ruleReason({ ...base, pacingWps: 3.4 })).toBe('Fast, steady talk all the way through.');
+    expect(ruleReason(base)).toBe('A complete stretch of clear speech, picked by its words alone.');
+  });
+
+  it('grades reactions only when the audio was measured', () => {
+    expect(ruleReactionScore(undefined)).toBeUndefined();
+    expect(ruleReactionScore(0)).toBe(35);
+    expect(ruleReactionScore(2)).toBe(75);
+    expect(ruleReactionScore(9)).toBe(95);
   });
 });

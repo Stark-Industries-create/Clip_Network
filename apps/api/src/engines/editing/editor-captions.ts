@@ -142,8 +142,10 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   const wide = clip.framingMode === 'WIDE';
   const facecamLayout = clip.layout === 'SPLIT_FACECAM_BOTTOM' || clip.layout === 'PIP_FACECAM';
   const inferFacecam = facecamLayout && !wide && (!clip.automationSourceKey || clip.contentType === 'GAMEPLAY');
-  const facecam = !cropBox && (configuredCrop !== undefined || inferFacecam);
-  if (!cropBox && !configuredCrop && inferFacecam) {
+  // As in the render: the creator's saved facecam box only applies to their automatic gameplay clips.
+  const useConfigured = configuredCrop !== undefined && (!clip.automationSourceKey || clip.contentType === 'GAMEPLAY');
+  const facecam = !cropBox && (useConfigured || inferFacecam);
+  if (!cropBox && !useConfigured && inferFacecam) {
     exact = false;
     notes.push('The facecam is found while exporting, so the caption position may differ.');
   }
@@ -216,7 +218,9 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   const timedCues = cues && parts ? remapCues(cues, parts, blendSec) : cues;
   const timedFraming = framing && parts ? { ...framing, shots: remapShots(framing.shots, parts, blendSec) } : framing;
   const ass = buildEditorCaptionAss({
-    clip, look, keywords, stickers, cues: timedCues, cropped: cropBox !== null, facecam, framing: timedFraming, finishedSec: durationSec, frame,
+    clip, look, keywords, stickers, cues: timedCues,
+    // As in the render: an automatic talk clip with nobody to follow fills the frame from the centre.
+    cropped: cropBox !== null || (framingRuns && framing !== null && framing.shots.length === 0), facecam, framing: timedFraming, finishedSec: durationSec, frame,
   });
   // Stickers, zooms, template graphics and the progress bar come from the same sentences and functions as the
   // render; a missing sticker image is left out there too.

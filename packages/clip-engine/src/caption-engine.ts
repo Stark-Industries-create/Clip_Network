@@ -18,13 +18,21 @@ export interface TimedWord {
 }
 
 /**
+ * A transcript's speaker-change mark ("- ", "-- ", ">> "), which subtitles use between voices. It is not a spoken
+ * word and must not show in captions or count as one.
+ */
+export function isSpeakerMark(text: string) {
+  return /^(?:[-\u2013\u2014]+|>{2,}|(?:&gt;){2,})$/.test(text.trim());
+}
+
+/**
  * Words with times. Recognizer timings are used as given; without them, the cue's duration is shared
  * across its words in proportion to their length (a long word takes longer to say than a short one).
  */
 export function timedWords(cue: TimedSpeechCue): TimedWord[] {
-  const usable = cue.words?.filter(word => word.text.trim() && word.endSec > word.startSec);
+  const usable = cue.words?.filter(word => word.text.trim() && word.endSec > word.startSec && !isSpeakerMark(word.text));
   if (usable?.length) return usable.map(word => ({ ...word, text: word.text.trim() }));
-  const parts = cue.text.trim().split(/\s+/).filter(Boolean);
+  const parts = cue.text.trim().split(/\s+/).filter(part => part && !isSpeakerMark(part));
   const weights = parts.map(part => Math.max(1, [...part].length));
   const total = weights.reduce((a, b) => a + b, 0);
   let at = cue.startSec;
