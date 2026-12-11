@@ -49,7 +49,7 @@ export function generateMetadata(): Metadata {
   const url = siteUrl();
   return {
     metadataBase: new URL(url),
-    title: { default: 'Clip Network: turn streams into short clips and post them', template: '%s · Clip Network' },
+    title: { default: 'Clip Network: turn streams, podcasts and long videos into short clips', template: '%s · Clip Network' },
     description: SITE_DESCRIPTION,
     applicationName: SITE_NAME,
     keywords: [

@@ -37,13 +37,13 @@ export function RotatingHeadline() {
   return (
     <h1 className="font-poster text-[44px] leading-[0.95] sm:text-[64px] lg:text-[80px]">
       <span className="sr-only">
-        AI clip maker for Twitch, Kick and YouTube streams. Streams in. Clips out. Posted everywhere: TikTok, YouTube,
+        AI clip maker for streams, podcasts and long videos. Streams in. Clips out. Posted everywhere: TikTok, YouTube,
         Instagram, Facebook and X.
       </span>
       {/* What the product is, in the words people search for, above the poster line (part of the heading). */}
       <span aria-hidden="true"
         className="mb-5 block font-mono text-[13px] font-normal normal-case leading-snug tracking-normal text-foreground/80 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] sm:text-sm">
-        AI clip maker for Twitch, Kick and YouTube streams
+        AI clip maker for streams, podcasts and long videos
       </span>
       <span aria-hidden="true">
         {/* Each half stays whole; on narrow screens the second half drops to its own line. */}

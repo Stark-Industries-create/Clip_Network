@@ -1,7 +1,7 @@
 import { ImageResponse } from 'next/og';
 import { BRAND_MARK_LIME } from '@/components/seo/brand-mark';
 
-export const alt = 'Clip Network: turn streams into short clips and post them';
+export const alt = 'Clip Network: turn streams, podcasts and long videos into short clips';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 

@@ -224,8 +224,8 @@ export default function LandingPage() {
                 </p>
 
                 <p className="max-w-xl text-base font-medium leading-relaxed text-foreground/85 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] sm:text-lg dark:font-normal dark:[text-shadow:none]">
-                  Follow a Twitch, Kick or YouTube channel. Every stream becomes captioned shorts, and the ones you
-                  approve post to TikTok, YouTube Shorts, Instagram, Facebook and X.
+                  Follow a Twitch, Kick or YouTube channel, or upload a podcast or any long video. It becomes captioned
+                  shorts, and the ones you approve post to TikTok, YouTube Shorts, Instagram, Facebook and X.
                 </p>
 
                 {/* Where each source is explained, so search engines and people reach the platform pages from home. */}
