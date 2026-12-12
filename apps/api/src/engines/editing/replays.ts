@@ -561,6 +561,10 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
         video: {
           id: video.id, title: video.title, thumbnailUrl, videoUrl: video.videoUrl, durationSec: video.durationSec,
           detectionStatus: video.detectionStatus, analysisProgress: video.analysisProgress, automationError: video.automationError,
+          // Seconds since this analysis started, measured here so a wrong clock on the viewer's device cannot skew the
+          // time-left estimate; null while it is not being analysed.
+          analysisElapsedSec: video.analysisStartedAt && video.detectionStatus === 'DETECTED'
+            ? Math.max(0, Math.round((Date.now() - video.analysisStartedAt.getTime()) / 1000)) : null,
           planHold: video.planHold, detectedAt: video.detectedAt, firstClipReadyAt: video.firstClipReadyAt,
           // Clipped while live: how far into the stream the live windows have looked, in seconds.
           liveClipping: video.liveClipping, liveCoveredSec: video.liveCoveredSec,

@@ -3,7 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
-import { Bell, CheckCircle2, Loader2, Radio, Users } from 'lucide-react';
+import { Bell, Check, CheckCircle2, Loader2, Radio, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { VerifyEmailNudge } from '@/components/VerifyEmailNudge';
 import { Badge } from '@/components/ui/badge';
@@ -17,6 +17,7 @@ import { upgradeHref } from '@/lib/upgrade';
 import { apiRequest, type ClipJob } from '@/lib/saas-types';
 import { RecordingClipGrid } from '@/components/clips/RecordingClipGrid';
 import { usePolling } from '@/lib/use-polling';
+import { timeLeftLabel, WAIT_STEPS, waitState } from '@/lib/wait-estimate';
 import { humanize, friendlyError } from '@/lib/humanize';
 import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Panel, Section } from '@/components/ui/section';
@@ -26,6 +27,8 @@ interface ReplayStatus {
   video: {
     id: string; title: string; thumbnailUrl: string | null; videoUrl: string; durationSec: number;
     detectionStatus: string; analysisProgress: number | null; automationError: string | null; planHold: string | null;
+    /** Seconds since the analysis started (server clock); null while not being analysed. */
+    analysisElapsedSec?: number | null;
     detectedAt: string; firstClipReadyAt: string | null; segment: { startSec: number; endSec: number } | null;
     /** Clipped while the broadcast is live, and how far into the stream that has looked (seconds). */
     liveClipping?: boolean; liveCoveredSec?: number;
@@ -107,6 +110,12 @@ function Replay() {
   const [alerts, setAlerts] = useState<NotificationPermission | 'unsupported'>('unsupported');
   // The ready clip seen on the previous load: undefined before the first load, null while none is ready.
   const seenReady = useRef<string | null | undefined>(undefined);
+  // When the status last arrived, so the estimate keeps counting between polls; and whether the first clip arrived
+  // while this page was open, for the moment it lands (peak-end).
+  const loadedAt = useRef(Date.now());
+  const [justReady, setJustReady] = useState(false);
+  const [, setTick] = useState(0);
+  const shownLeft = useRef<number | null>(null);
 
   useEffect(() => {
     if (typeof Notification !== 'undefined') setAlerts(Notification.permission);
@@ -117,6 +126,7 @@ function Replay() {
     const res = await apiRequest<ReplayStatus>(`/api/v1/replays/${encodeURIComponent(id)}`, { token });
     if (res.ok && res.json.data) {
       setStatus(res.json.data);
+      loadedAt.current = Date.now();
       setLoadError(null);
     } else {
       setLoadError(res.status === 404 ? 'This recording no longer exists.' : 'Could not load this recording. Check your connection and try again.');
@@ -145,7 +155,43 @@ function Replay() {
   const allDone = Boolean(status && status.clips.length > 0 && status.clips.every((c) => !['QUEUED', 'RUNNING', 'PENDING'].includes(c.executionStatus)));
   // Asked for more clips: the clips already made are done, but new ones are on their way.
   const makingMore = status?.video.planHold === 'MORE_REQUESTED';
+  const waiting = Boolean(status) && !readyId && !now?.stuck;
   usePolling(load, 4000, Boolean(status) && (!allDone || makingMore) && !now?.stuck);
+  // Once a second while waiting, so the time left and the bar move between polls instead of jumping every few seconds.
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [waiting]);
+  // usePolling rests while the tab is hidden; with browser alerts allowed, check slowly in the background too, so the
+  // alert arrives when the clip does instead of when the person comes back.
+  useEffect(() => {
+    if (!waiting || alerts !== 'granted') return;
+    const timer = setInterval(() => { if (document.visibilityState === 'hidden') void load(); }, 15_000);
+    return () => clearInterval(timer);
+  }, [waiting, alerts, load]);
+  const wait = status && !readyId ? waitState({
+    detectionStatus: status.video.detectionStatus,
+    analysisProgress: status.video.analysisProgress,
+    analysisElapsedSec: status.video.analysisElapsedSec == null ? null
+      : status.video.analysisElapsedSec + Math.max(0, (Date.now() - loadedAt.current) / 1000),
+    durationSec: status.video.segment ? status.video.segment.endSec - status.video.segment.startSec : status.video.durationSec,
+    clips: status.clips,
+  }) : null;
+  // The estimate eases towards each new reading instead of jumping, and counts down a second at a time.
+  if (wait?.remainingSec == null) shownLeft.current = null;
+  else shownLeft.current = shownLeft.current == null ? wait.remainingSec
+    : Math.max(0, shownLeft.current + (wait.remainingSec - shownLeft.current) * 0.2);
+  const leftLabel = wait?.slow ? 'Taking longer than usual' : shownLeft.current != null ? timeLeftLabel(shownLeft.current) : null;
+  // The line under the step under way: what it is doing now, when that says more than the step's own name.
+  const stepNote = (index: number) => {
+    if (index !== 1) return now?.label ?? null;
+    const found = status?.draftMoments.length ?? 0;
+    return found ? `${found} ${found === 1 ? 'moment' : 'moments'} found so far. Checking their exact edges` : null;
+  };
+  // A plain wait follows the three steps; holds, live broadcasts and retries keep their own sentence.
+  const special = Boolean(now && (now.stuck || ['LIVE', 'FINALIZING', 'SKIPPED'].includes(status?.video.detectionStatus ?? '')
+    || (status?.video.automationError && !status.clips.length && status.video.analysisProgress == null)));
   const [askingMore, setAskingMore] = useState(false);
 
   async function makeMore() {
@@ -169,8 +215,18 @@ function Replay() {
       Notification.permission === 'granted' && document.visibilityState === 'hidden') {
       new Notification('Your clip is ready', { body: status.clips.find((c) => c.id === readyId)?.title ?? 'Open Clip Network to watch it.' });
     }
+    if (seenReady.current === null && readyId) setJustReady(true);
     seenReady.current = readyId;
   }, [status, readyId]);
+  // A clip that lands while the tab is in the background shows in its title until the person looks.
+  useEffect(() => {
+    if (!justReady || document.visibilityState === 'visible') return;
+    const before = document.title;
+    document.title = `Clip ready · ${before}`;
+    const back = () => { if (document.visibilityState === 'visible') document.title = before; };
+    document.addEventListener('visibilitychange', back);
+    return () => { document.removeEventListener('visibilitychange', back); document.title = before; };
+  }, [justReady]);
 
   useEffect(() => {
     if (!token || !readyId) return;
@@ -227,26 +283,49 @@ function Replay() {
             {!ready ? (
               <Panel
                 live
-                title={
-                  <span className="inline-flex items-center gap-3">
-                    {!now?.stuck && <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />}
-                    {now?.stuck ? 'This recording is waiting' : 'Making your first clip'}
-                  </span>
-                }
+                title={now?.stuck ? 'This recording is waiting' : 'Making your first clip'}
+                action={!now?.stuck && !special && leftLabel
+                  ? <span className="font-mono text-xs tabular-nums text-muted-foreground">{leftLabel}</span> : undefined}
                 bodyClassName="space-y-4 p-6"
               >
                 {!now?.stuck && (
-                  <div className="h-2 w-full overflow-hidden rounded bg-muted" role="progressbar" aria-label="Progress"
-                    aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((now?.progress ?? 0) * 100)}>
-                    <div className="h-full bg-primary transition-[width] duration-700" style={{ width: `${Math.round((now?.progress ?? 0) * 100)}%` }} />
+                  <div className="h-1.5 w-full overflow-hidden rounded bg-muted" role="progressbar" aria-label="Progress towards the first clip"
+                    aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(((special ? now?.progress : wait?.share) ?? 0) * 100)}>
+                    {/* Eases over the poll interval, so it creeps forward instead of jumping every few seconds. */}
+                    <div className="h-full bg-primary transition-[width] duration-[4000ms] ease-linear motion-reduce:transition-none"
+                      style={{ width: `${Math.round(((special ? now?.progress : wait?.share) ?? 0) * 1000) / 10}%` }} />
                   </div>
                 )}
-                <p className={now?.stuck ? 'text-sm text-warning' : 'text-sm text-muted-foreground'}>{now?.label}</p>
+                {special || !wait ? (
+                  <p className={now?.stuck ? 'text-sm text-warning' : 'text-sm text-muted-foreground'}>{now?.label}</p>
+                ) : (
+                  <ol className="space-y-2.5" aria-label="Steps">
+                    {WAIT_STEPS.map((label, index) => {
+                      const done = index < wait.step;
+                      const current = index === wait.step;
+                      return (
+                        <li key={label} className="flex items-start gap-3 text-sm" aria-current={current ? 'step' : undefined}>
+                          <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                            done ? 'border-success bg-success text-background' : current ? 'border-primary' : 'border-border'}`} aria-hidden="true">
+                            {done ? <Check className="h-3 w-3" strokeWidth={3} />
+                              : current ? <span className="h-1.5 w-1.5 rounded-full bg-primary motion-safe:animate-pulse" /> : null}
+                          </span>
+                          <span className="min-w-0">
+                            <span className={done ? 'text-muted-foreground' : current ? 'font-medium text-foreground' : 'text-muted-foreground/70'}>
+                              {label}{done && <span className="sr-only"> (done)</span>}
+                            </span>
+                            {current && stepNote(index) && <span className="block text-xs text-muted-foreground">{stepNote(index)}</span>}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
                 {limitHold(status.video.planHold) && <Button size="sm" asChild><Link href={upgradeHref(workspace?.planTier)}>Upgrade</Link></Button>}
                 {!now?.stuck && <VerifyEmailNudge when="waiting" />}
                 {!now?.stuck && (
                   <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4 text-xs text-muted-foreground">
-                    <span>You can leave this page. Your alert links straight to the clip.</span>
+                    <span>{alerts === 'granted' ? 'You can leave this page. This browser tells you when the clip is ready.' : 'You can leave this page. Your alert links straight to the clip.'}</span>
                     {alerts === 'default' && (
                       <Button size="sm" variant="outline" onClick={() => void askForAlerts()}><Bell className="mr-1.5 h-3.5 w-3.5" /> Also tell me in this browser</Button>
                     )}
@@ -255,7 +334,7 @@ function Replay() {
               </Panel>
             ) : (
               <Section
-                title={first ? 'Your first clip is ready' : 'The strongest clip'}
+                title={first || justReady ? 'Your first clip is ready' : 'The strongest clip'}
                 action={<Link href={`/clips/${ready.id}`} className="text-xs text-primary hover:underline">Open the clip page</Link>}
               >
                 {mediaUrl ? (

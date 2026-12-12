@@ -991,7 +991,11 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       });
       const labelled: TimedSpeechCue[] = labelledParts.flat();
       timer.step('diarize');
-      progress(0.95);
+      // Without a whisper scan (captions or hosted transcription), refining the strongest moments below is most of the
+      // wall time (95 % of it on captioned recordings), so it gets most of the bar: 30-95 %. Reporting 95 % here left the
+      // bar standing still for minutes just before the end.
+      const refines = cost.transcriptSource !== 'WHISPER';
+      progress(refines ? 0.25 : 0.95);
 
       // 4. Pick moments: the LLM when configured; the rules otherwise, or if the LLM fails or finds nothing.
       // Measured pauses travel with the manifest so every clip edge lands in real silence (padToPauses).
@@ -1053,6 +1057,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       }
       if (partialRuns) cost.firstPassWindows = partialRuns.flat().length;
       timer.step('rank');
+      if (refines) progress(0.3);
 
       // 5. Exact sentence edges from a short, precise transcript around each moment. Only the strongest
       // candidates are worth it (about one more than the clips the recording will get); the others keep their
@@ -1061,7 +1066,9 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       const refineCount = Math.min(candidates.length, Math.ceil(durationSec / 600) + 1);
       const toRefine = new Set([...candidates.keys()].sort((a, b) => candidates[b]!.rank - candidates[a]!.rank).slice(0, refineCount));
       const preciseSpeech = new Map<number, { absolute: TimedSpeechCue[]; localPauses: { startSec: number; endSec: number }[] }>();
-      if (cost.transcriptSource !== 'WHISPER') {
+      if (refines) {
+        let refinedCount = 0;
+        const refineDone = () => { refinedCount += 1; progress(0.3 + 0.65 * refinedCount / Math.max(1, toRefine.size)); };
         await runPool([...toRefine], processes, async (index) => {
           const candidate = candidates[index]!;
           const from = Math.max(0, candidate.startSec - REFINE_CONTEXT_SEC);
@@ -1084,6 +1091,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           }));
           await rm(dir, { recursive: true, force: true });
           preciseSpeech.set(index, { absolute, localPauses });
+          refineDone();
         });
       }
       // The precise words of a refined moment, with the model that heard them (only a local whisper model, so the
