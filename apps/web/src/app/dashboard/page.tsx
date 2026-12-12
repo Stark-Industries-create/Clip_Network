@@ -215,14 +215,14 @@ export default function DashboardPage() {
           </div>
         )}
         {/* The stage: one link in, clips out. Everything else waits further down. */}
-        <HeroPasteBar onAdded={() => void load()} onTrySample={showDemos && demoCount > 0 ? showSamples : undefined}
+        <HeroPasteBar quiet={waitingReview > 0} onAdded={() => void load()} onTrySample={showDemos && demoCount > 0 ? showSamples : undefined}
           aside={clipsLoaded && clips.some((c) => c.executionStatus === 'COMPLETED') ? <LatestClipsWall clips={clips} /> : undefined} />
         {showDemos && <DemoProjects onLoaded={setDemoCount} />}
 
         {/* The calmer half, as a control room: what needs doing on the left, the monitor rail on the right (xl+). */}
         <div className={cn('grid gap-10 xl:items-start', (!loaded || !firstRun) && 'xl:grid-cols-[minmax(0,1fr)_21rem]')}>
           <div className="min-w-0 empty:hidden xl:col-start-1">
-            {loaded && <NeedsYou clips={clips} posts={posts} failingChannels={failingChannels} />}
+            {loaded && <NeedsYou clips={clips} posts={posts} failingChannels={failingChannels} reviewWaiting={waitingReview} />}
           </div>
           {/* The monitor rail: progress you can feel, the numbers and the clip doing best. On narrow screens it sits
               under "Needs you", so the week stays near the top. */}

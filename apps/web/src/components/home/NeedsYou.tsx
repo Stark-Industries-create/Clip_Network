@@ -17,10 +17,12 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  * one button that clears it. Problems first, then decisions, then good news. When nothing waits it says so
  * in one line, so people learn that an empty list means the work is done.
  */
-export function NeedsYou({ clips, posts, failingChannels }: {
+export function NeedsYou({ clips, posts, failingChannels, reviewWaiting = 0 }: {
   clips: { approvalStatus?: string; executionStatus: string }[];
   posts: { status: string; scheduledFor?: string | null }[];
   failingChannels: { id: string }[];
+  /** Clips waiting for review, shown by Home above everything else; with only those, this panel stays away. */
+  reviewWaiting?: number;
 }) {
   const { token } = useAuth();
   const [accounts, setAccounts] = useState<SocialAccount[] | null>(null);
@@ -47,6 +49,8 @@ export function NeedsYou({ clips, posts, failingChannels }: {
     ...(upcoming ? [{ key: 'upcoming', icon: CalendarClock, tone: 'info' as const, text: `${plural(upcoming, 'post goes', 'posts go')} out in the next 24 hours`, cta: 'Open calendar', href: '/calendar' }] : []),
   ];
 
+  // "Nothing needs you" would contradict Home's review banner, so with only reviews waiting the panel is left out.
+  if (rows.length === 0 && reviewWaiting > 0) return null;
   // One panel either way, so the page keeps its shape when the last item is dealt with.
   return (
     <Panel title="Needs you" count={rows.length || undefined} bodyClassName="p-0">

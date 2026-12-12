@@ -43,8 +43,10 @@ const CHIP = 'inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-x
  * `onTrySample` is optional: when the page has sample projects to show, it adds a "Try a sample project"
  * trigger that hands control back to the page (the dashboard scrolls to its demo row).
  */
-export function HeroPasteBar({ onAdded, onTrySample, aside }: {
+export function HeroPasteBar({ onAdded, onTrySample, aside, quiet = false }: {
   onAdded?: () => void; onTrySample?: () => void;
+  /** Outline the submit button: the page has a more urgent lime action (Home with clips waiting for review). */
+  quiet?: boolean;
   /** Shown beside the paste box on wide screens and under it on narrow ones (Home's latest clips). */
   aside?: React.ReactNode;
 }) {
@@ -214,7 +216,7 @@ export function HeroPasteBar({ onAdded, onTrySample, aside }: {
             />
           </div>
           <Button
-            type="submit" disabled={busy || !link.trim()}
+            type="submit" disabled={busy || !link.trim()} variant={quiet ? 'outline' : 'default'}
             className="h-12 shrink-0 rounded-md px-6 text-sm font-semibold transition-all duration-150 ease-out hover:brightness-105 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
           >
             {busy

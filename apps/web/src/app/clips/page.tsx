@@ -15,7 +15,7 @@ import { humanize } from '@/lib/humanize';
 import { RecordingClipGrid } from '@/components/clips/RecordingClipGrid';
 import { ClipCard } from '@/components/clips/ClipCard';
 import { ClipRow, ClipRowSkeletons } from '@/components/clips/ClipRow';
-import { useClipActions } from '@/components/clips/useClipActions';
+import { awaitingApproval, useClipActions } from '@/components/clips/useClipActions';
 import { ClipHistoryTable } from '@/components/clips/ClipHistoryTable';
 import { SkeletonClipGrid, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Section, SectionTitle } from '@/components/ui/section';
@@ -106,7 +106,8 @@ function ClipLibrary() {
   };
   const filtered = searched.filter((c) => matchesStatus(c, statusFilter));
   const countFor = (st: string) => searched.filter((c) => matchesStatus(c, st)).length;
-  const toReview = clips.filter((c) => !c.archivedAt && c.approvalStatus === 'AWAITING_APPROVAL').length;
+  // Same count as Home and the approval queue: finished clips waiting for a decision.
+  const toReview = clips.filter(awaitingApproval).length;
   const filtersActive = statusFilter !== 'ALL' || q.length > 0;
   const clearFilters = () => { setStatusFilter('ALL'); setSearch(''); };
 
