@@ -258,3 +258,14 @@ describe('Fast analysis audio', () => {
     expect(videoEncoderArgs('h264_qsv')[1]).toBe('h264_qsv');
   });
 });
+
+describe('Quick lane', () => {
+  it('keeps one slot off analysis when a process with two or more slots also renders or posts', async () => {
+    const { quickLaneQueues, parseWorkerQueues } = await import('../services/worker-pool.js');
+    const all = parseWorkerQueues(undefined);
+    expect([...quickLaneQueues(all, 2)!].sort()).toEqual(['metrics', 'publish', 'render', 'upkeep']);
+    expect(quickLaneQueues(all, 1)).toBeNull();
+    expect(quickLaneQueues(parseWorkerQueues('analysis'), 4)).toBeNull();
+    expect(quickLaneQueues(parseWorkerQueues('render'), 4)).toBeNull();
+  });
+});

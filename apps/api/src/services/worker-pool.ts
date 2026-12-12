@@ -382,6 +382,16 @@ export const SHUTDOWN_DEADLINE_MS = 9 * 60_000;
  * Run `concurrency` task slots until stopped. Every task claims its own row atomically (lease or status
  * compare-and-set), so several worker processes can share the same database safely.
  */
+/**
+ * The queues of a process's quick lane, or null when it has none. With two or more slots and analysis next to
+ * renders or posts, one slot leaves analysis out: an analysis can run for an hour, and with every slot on one a
+ * finished clip waited that long for its render.
+ */
+export function quickLaneQueues(queues: ReadonlySet<WorkerQueue>, concurrency: number): ReadonlySet<WorkerQueue> | null {
+  if (concurrency < 2 || !queues.has('analysis') || !(queues.has('render') || queues.has('publish'))) return null;
+  return new Set([...queues].filter((queue) => queue !== 'analysis'));
+}
+
 export function startWorkerPool(deps: PoolDeps & {
   concurrency: number; idleMs?: number; log?: (event: Record<string, unknown>) => void;
   onHeartbeat?: (activeTasks: number) => Promise<void>; heartbeatMs?: number;
@@ -401,11 +411,16 @@ export function startWorkerPool(deps: PoolDeps & {
   const heartbeat = deps.onHeartbeat ? setInterval(beat, deps.heartbeatMs ?? POOL_HEARTBEAT_MS) : undefined;
   heartbeat?.unref();
   beat();
+  const queues = deps.queues ?? new Set(WORKER_QUEUES);
+  const slotQueues = quickLaneQueues(queues, deps.concurrency);
   const slot = async (index: number) => {
+    // Slot 0 can be the quick lane: it never starts a recording analysis, so renders and posts never wait for hours
+    // behind analyses that took every slot.
+    const slotDeps = index === 0 && slotQueues ? { ...deps, queues: slotQueues } : deps;
     while (!stopping) {
       let task: PoolTask | null = null;
       try {
-        task = await nextTask(deps);
+        task = await nextTask(slotDeps);
       } catch (error) {
         console.error('Worker could not pick a task', logSafeError(error));
       }
