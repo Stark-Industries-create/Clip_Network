@@ -8,6 +8,7 @@ import { transcribeWithApi, type HostedTranscriptionConfig } from '../../integra
 import { rankWithLlm, type HighlightLlmConfig, type LlmPick } from '../../integrations/llm-highlights.js';
 import { createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import { UnreadableMediaError } from './media-errors.js';
+import type { ClipLengths } from '@clip-network/shared';
 import { classifySegment, padToPauses, realtimeFactor, selectHighlight, selectHighlights, type SelectedHighlight } from './source-automation.js';
 import { detectSpokenLanguage, diarizeCues, readSilences, snapWordsToPauses, transcribeSpeech, whisperProcessPlan } from './speech-timing.js';
 import { runPool } from '../../services/run-pool.js';
@@ -109,6 +110,12 @@ export interface AnalysisRequest {
   bannedKeywords: readonly string[];
   /** Compliance-aware quality score used by selection (0 rejects). */
   score: (transcript: string) => number;
+  /**
+   * Clip lengths the rule-based picker aims for; the automatic preset when left out. Shared analyses
+   * (sharedAnalysis) leave it out on purpose: their candidates serve every workspace, and each workspace then
+   * keeps only the ones that fit its own lengths and fills the rest with its own rule scan (chooseForWorkspace).
+   */
+  lengths?: ClipLengths;
   /** Longest recording the workspace plan allows, in seconds. */
   maxRecordingSec: number;
   /**
@@ -945,7 +952,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           const wanted = Math.ceil(durationSec / 600) * Math.max(1, Math.min(5, request.candidatePool ?? 1));
           const found = selectHighlights({
             durationSec, cues: collect(), beats: [...beats].sort((a, b) => a - b), peaks, scenes: [], pauses: silences,
-          }, request.score, wanted).length;
+          }, request.score, wanted, request.lengths).length;
           if (found < wanted) await transcribeWindows(plan.later);
         }
         cost.windowsTranscribed = byWindow.size;
@@ -1026,8 +1033,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           // One moment per transcribed stretch, chosen from that stretch's lines only, so it never spans untranscribed audio.
           ? bestPerStretch(partialRuns, WHISPER_WINDOW_SEC, durationSec, (from, to) => selectHighlights({
             ...manifest, cues: labelled.filter(cue => cue.startSec >= from && cue.endSec <= to),
-          }, request.score, 1)[0])
-          : selectHighlights(manifest, request.score, poolLimit);
+          }, request.score, 1, request.lengths)[0])
+          : selectHighlights(manifest, request.score, poolLimit, request.lengths);
       }
       if (partialRuns) cost.firstPassWindows = partialRuns.flat().length;
       timer.step('rank');
@@ -1093,7 +1100,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
             }, absolute, durationSec, localPauses);
           }
         } else {
-          const best = selectHighlight(absolute, request.score, manifest.beats, durationSec);
+          const best = selectHighlight(absolute, request.score, manifest.beats, durationSec, request.lengths, { peaks: manifest.peaks, pauses: localPauses });
           refined = best && padToPauses({ ...best, contentType: candidate.contentType }, absolute, durationSec, localPauses);
         }
         // Keep the coarse candidate if refinement found nothing, fails compliance, or drifted onto another clip.

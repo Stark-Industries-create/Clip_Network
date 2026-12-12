@@ -6,7 +6,7 @@ export const DURATION_PRESETS = ['AUTO', '15', '30', '45', '60', '90', '120', 'C
 export type DurationPreset = (typeof DURATION_PRESETS)[number];
 
 export const DURATION_PRESET_LABELS: Record<DurationPreset, string> = {
-  AUTO: 'Automatic (about 12–45 seconds)',
+  AUTO: 'Automatic (about 8–60 seconds, follows the moment)',
   15: 'About 15 seconds',
   30: 'About 30 seconds',
   45: 'About 45 seconds',

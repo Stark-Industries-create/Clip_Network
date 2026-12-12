@@ -181,12 +181,13 @@ export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipJob
             <ProfilePhoto src={clip.creator?.avatarUrl} name={clip.creator?.displayName ?? 'Creator'} size={18} />
             <span className="truncate">{clip.creator?.displayName ?? 'Creator'}</span>
           </span>
-          {/* Settled clips read quietly (a small green mark); only what needs a person gets colour in the text. */}
-          <span className={cn('flex shrink-0 items-center gap-1.5',
+          {/* Settled clips read quietly (a small green mark); only what needs a person gets colour in the text. A clip
+              with its own Approve button needs no "Waiting for approval" line as well (Miller's law). */}
+          {!canApprove && <span className={cn('flex shrink-0 items-center gap-1.5',
             !clip.compliancePassed ? 'text-destructive' : ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(clip.approvalStatus) ? 'text-warning' : 'text-muted-foreground')}>
             {clip.compliancePassed && clip.approvalStatus === 'APPROVED' && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-success" />}
             {clip.compliancePassed ? status : 'Failed brand check'}
-          </span>
+          </span>}
         </div>
       )}
       {posting && <PostClipDialog clip={clip} open={posting} onClose={() => setPosting(false)} onDone={actions.refresh} />}

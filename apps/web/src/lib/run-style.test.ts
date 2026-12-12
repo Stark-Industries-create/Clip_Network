@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PILLS, creatorDefaultsFromPills, runStyleFromPills } from './run-style';
+import { DEFAULT_PILLS, RECIPES, creatorDefaultsFromPills, recipeFor, runStyleFromPills } from './run-style';
 
 describe('run style pills', () => {
   it('turns every pill on into word-pop captions, facecam split and sound effects', () => {
@@ -14,5 +14,11 @@ describe('run style pills', () => {
   it('gives a new channel the same style as its defaults', () => {
     expect(creatorDefaultsFromPills({ wordPop: true, facecamSplit: false, autoSfx: false }))
       .toEqual({ defaultCaptionStyle: 'HIGH_ENERGY', defaultLayout: 'CENTER_CROP_9_16', enableSfx: false });
+  });
+
+  it('names the recipe the pills match, and none for a custom mix', () => {
+    expect(recipeFor(DEFAULT_PILLS)).toBe('gaming');
+    for (const recipe of RECIPES) expect(recipeFor(recipe.pills)).toBe(recipe.key);
+    expect(recipeFor({ wordPop: false, facecamSplit: true, autoSfx: true })).toBeNull();
   });
 });

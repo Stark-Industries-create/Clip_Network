@@ -1,5 +1,6 @@
 'use client';
 
+import { recordingProgress } from '@/lib/recording-progress';
 import React from 'react';
 import Link from 'next/link';
 import { Clapperboard, Clock, Scissors } from 'lucide-react';
@@ -14,11 +15,12 @@ export interface LibraryRecording {
   id: string;
   title: string;
   detectionStatus: string;
+  analysisStartedAt?: string | null;
   clipJobId?: string;
   videoUrl?: string;
   thumbnailUrl?: string | null;
   durationSec?: number;
-  clips?: { id: string }[];
+  clips?: { id: string; executionStatus?: string }[];
   creator?: { displayName: string; avatarUrl?: string | null };
 }
 
@@ -56,6 +58,7 @@ function Cover({ src: original, title }: { src?: string | null; title: string })
 
 /** A 16:9 project card: picture, title, status, clip count and length. Opens the recording's page. */
 export function ProjectCard({ recording }: { recording: LibraryRecording }) {
+  const progress = recordingProgress(recording);
   const clipCount = recording.clips?.length;
   // A length of 0 means the platform has not told us yet, so nothing is shown rather than "0:00".
   const duration = recording.durationSec && recording.durationSec > 0 ? clock(recording.durationSec) : null;
@@ -80,7 +83,8 @@ export function ProjectCard({ recording }: { recording: LibraryRecording }) {
         </div>
         <div className={BODY_CLASSES}>
           <p className="line-clamp-1 text-sm font-medium group-hover:text-primary">{recording.title}</p>
-          <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+          {/* While work is under way the progress takes this line's place, so every card keeps the same height. */}
+          {!progress && <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             {clipCount !== undefined && (
               <span className="inline-flex shrink-0 items-center gap-1 tabular-nums">
                 <Scissors className="h-3.5 w-3.5" aria-hidden />
@@ -88,7 +92,17 @@ export function ProjectCard({ recording }: { recording: LibraryRecording }) {
               </span>
             )}
             {recording.creator && <span className="min-w-0 truncate">{clipCount !== undefined && '· '}{recording.creator.displayName}</span>}
-          </div>
+          </div>}
+          {progress && (
+            <div className="min-w-0 space-y-1">
+              <p role="status" className="min-w-0 truncate text-xs text-foreground/80">{progress.text}</p>
+              {progress.share !== null && (
+                <div aria-hidden className="h-1 overflow-hidden rounded-[2px] bg-secondary">
+                  <span className="block h-full bg-foreground/70 transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${Math.round(progress.share * 100)}%` }} />
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </Link>
     </li>

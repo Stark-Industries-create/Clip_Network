@@ -128,7 +128,9 @@ export default function ClipChoiceSettingsPage() {
               </div>
             )}
             <p className="text-xs text-muted-foreground">
-              Saved setting: clips of {profile.lengths.minSec}–{Math.max(profile.lengths.maxSec, profile.lengths.questionMaxSec)} seconds, aiming for about {profile.lengths.targetSec}.
+              {profile.durationPreset === 'AUTO'
+                ? 'Saved setting: each clip runs as long as its moment, from about 8 seconds to a minute.'
+                : `Saved setting: clips of ${profile.lengths.minSec}–${Math.max(profile.lengths.maxSec, profile.lengths.questionMaxSec)} seconds, aiming for about ${profile.lengths.targetSec}.`}
               {' '}Moments longer than a minute are chosen by our own rules rather than by AI.
             </p>
           </Panel>

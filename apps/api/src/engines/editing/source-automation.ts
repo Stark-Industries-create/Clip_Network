@@ -25,7 +25,7 @@ import { validatePostForPlatform } from '../../integrations/publishing.js';
 import { buildSourceBundlePrefix, createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import type { AnalysisOutcome, AnalysisRequest, DraftMoment } from './recording-analysis.js';
 import { UnreadableMediaError } from './media-errors.js';
-import { dropNearDuplicates, extendForContext, usableModelTitle, withFlow } from './clip-context.js';
+import { dropNearDuplicates, extendForContext, opensDependent, usableModelTitle, withFlow } from './clip-context.js';
 import { momentTitle, speechTitle } from './clip-titles.js';
 import { autoPublishAllowed, publishClipPost, rankPostsForPublishing } from '../distribution/publish-clip.js';
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
@@ -136,68 +136,197 @@ export function speakerTurns(cues: readonly TimedSpeechCue[], originSec = 0): Sp
  */
 const BOILERPLATE = /\b(thanks? (so much |again |you )?(for (joining|watching|having|coming)|everyone)|welcome (back|to)|joining (me|us) (today|now)|pleasure to be here|subscribe|that'?s all (for|we)|see you (next|soon)|until next time|stay tuned|like and share)\b/i;
 
+/** A pause at least this long after a finished sentence ends the thought (automatic length only). */
+export const NATURAL_END_PAUSE_SEC = 1.2;
+/** A pause at least this long after a line lets a short punchy moment stop before the usual minimum. */
+export const PUNCH_PAUSE_SEC = 1.8;
+
+/** Measured silences and loud moments that help decide where a moment ends. */
+export interface MomentSignals {
+  peaks?: readonly number[] | undefined;
+  pauses?: readonly AudioPause[] | undefined;
+}
+
+/**
+ * Sorted copies of the pauses and peaks, made once per array. A long stream can carry hundreds of thousands of
+ * measured pauses, and the window search asks about them many times per region, so each question must be a
+ * binary search rather than a scan.
+ */
+const NO_PAUSES: readonly AudioPause[] = [];
+const NO_PEAKS: readonly number[] = [];
+const sortedPausesCache = new WeakMap<readonly AudioPause[], readonly AudioPause[]>();
+const sortedPeaksCache = new WeakMap<readonly number[], readonly number[]>();
+function sortedPauses(pauses: readonly AudioPause[]) {
+  let sorted = sortedPausesCache.get(pauses);
+  if (!sorted) {
+    sorted = [...pauses].sort((a, b) => a.endSec - b.endSec);
+    sortedPausesCache.set(pauses, sorted);
+  }
+  return sorted;
+}
+function sortedPeaks(peaks: readonly number[]) {
+  let sorted = sortedPeaksCache.get(peaks);
+  if (!sorted) {
+    sorted = [...peaks].sort((a, b) => a - b);
+    sortedPeaksCache.set(peaks, sorted);
+  }
+  return sorted;
+}
+
+/** Index of the first item for which `atOrAfter` holds, in a list sorted so that it turns true once and stays true. */
+function firstIndex<T>(items: readonly T[], atOrAfter: (item: T) => boolean) {
+  let low = 0;
+  let high = items.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (atOrAfter(items[mid]!)) high = mid;
+    else low = mid + 1;
+  }
+  return low;
+}
+
+/** Whether a peak falls in [fromSec, toSec]; `peaks` sorted by time. */
+function hasPeakIn(peaks: readonly number[], fromSec: number, toSec: number) {
+  const at = peaks[firstIndex(peaks, (t) => t >= fromSec)];
+  return at !== undefined && at <= toSec;
+}
+
+/**
+ * How long the speaker is silent between `cue` and `next`: the gap between the cues, or a longer measured
+ * pause around the end of `cue` (caption times can run into a real pause and hide it). `pauses` must be sorted
+ * by end time (sortedPauses); measured silences do not overlap, so they are then in start order too.
+ */
+function pauseBetween(cue: TimedSpeechCue, next: TimedSpeechCue | undefined, pauses: readonly AudioPause[]) {
+  if (!next) return Number.POSITIVE_INFINITY;
+  const gap = next.startSec - cue.endSec;
+  let measured = 0;
+  for (let i = firstIndex(pauses, (p) => p.endSec >= cue.endSec - 0.3); i < pauses.length; i++) {
+    const p = pauses[i]!;
+    if (p.startSec > cue.endSec + 0.3) break;
+    if (p.startSec < next.startSec + 0.3) measured = Math.max(measured, p.endSec - p.startSec);
+  }
+  return Math.max(gap, measured);
+}
+
+/**
+ * pauseBetween, remembered per line: selectHighlights searches the same lines again in every region left after a
+ * pick, so each line's pause is measured once per set of pauses.
+ */
+const pauseAfterCache = new WeakMap<readonly AudioPause[], WeakMap<TimedSpeechCue, { next: TimedSpeechCue | undefined; sec: number }>>();
+function cachedPauseBetween(cue: TimedSpeechCue, next: TimedSpeechCue | undefined, pauses: readonly AudioPause[]) {
+  let byCue = pauseAfterCache.get(pauses);
+  if (!byCue) {
+    byCue = new WeakMap();
+    pauseAfterCache.set(pauses, byCue);
+  }
+  const known = byCue.get(cue);
+  if (known && known.next === next) return known.sec;
+  const sec = pauseBetween(cue, next, pauses);
+  byCue.set(cue, { next, sec });
+  return sec;
+}
+
 export function selectHighlight(cues: readonly TimedSpeechCue[], score: (transcript: string) => number, beats: readonly number[] = [],
-  durationSec?: number, lengths: ClipLengths = AUTO_CLIP_LENGTHS) {
+  durationSec?: number, lengths: ClipLengths = AUTO_CLIP_LENGTHS, signals: MomentSignals = {}) {
+  // With the automatic preset the clip ends where its moment ends rather than near targetSec (see naturalLength).
+  const natural = lengths.naturalLength;
+  const peaks = natural ? sortedPeaks(signals.peaks ?? NO_PEAKS) : [];
+  // Worked out once per line: how long the silence after it is, and whether it can end a moment there (a finished
+  // sentence, then a real pause, and a next line that does not lean back on it with "And then...", "So...").
+  const pauses = natural ? sortedPauses(signals.pauses ?? NO_PAUSES) : [];
+  const pauseAfter = natural ? cues.map((cue, i) => cachedPauseBetween(cue, cues[i + 1], pauses)) : [];
+  const endsMoment = natural ? cues.map((cue, i) => SENTENCE_END.test(cue.text.trim()) && pauseAfter[i]! >= NATURAL_END_PAUSE_SEC &&
+    !(cues[i + 1] && opensDependent(cues[i + 1]!.text))) : [];
   // Longer clips need room for more transcript lines.
-  const maxCues = Math.max(40, Math.ceil(lengths.questionMaxSec * 1.2));
+  const maxCues = Math.max(40, Math.ceil(Math.max(lengths.questionMaxSec, natural?.longestSec ?? 0) * 1.2));
   let best: { startSec: number; endSec: number; transcript: string; cues: TimedSpeechCue[]; rank: number } | undefined;
   const hasCapitalization = cues.some(part => /^[A-Z]/.test(part.text.trim()));
   for (const [index, first] of cues.entries()) {
+    // Openings that can never make a clip: a lower-case start (mid-sentence) or an answer whose question is cut.
+    if (/^[a-z]/.test(first.text.trim()) && hasCapitalization) continue;
+    const previousText = cues[index - 1]?.text.trim() ?? '';
+    if (/[?]$/.test(previousText) && first.startSec - cues[index - 1]!.endSec < 2) continue;
+    const opensThought = index === 0 || SENTENCE_END.test(previousText);
     const window: TimedSpeechCue[] = [];
+    // The window's text, word counts and speaker turns grow with it, so each step costs only the new line.
+    let transcript = '';
+    let wordCount = 0;
+    const distinct = new Set<string>();
+    let turns = 0;
+    let lastSpeaker: string | undefined;
     // End time of the last question asked in this window. Transcribers split speech into short
     // lines, so a question is rarely a single line that also opens the window.
     let questionEndSec: number | undefined;
     let target = lengths.targetSec;
+    let crossedEnds = 0;
     for (let i = index; i < cues.length; i++) {
       const cue = cues[i]!;
       const duration = cue.endSec - first.startSec;
       const previous = window.at(-1);
       // An answer that depends on an early question may run longer than a standalone remark.
       const earlyQuestion = questionEndSec !== undefined && questionEndSec - first.startSec <= 15;
-      const cap = earlyQuestion ? lengths.questionMaxSec : lengths.maxSec;
+      const cap = natural ? natural.longestSec : earlyQuestion ? lengths.questionMaxSec : lengths.maxSec;
       target = earlyQuestion ? lengths.questionTargetSec : lengths.targetSec;
       if (duration > cap || window.length === maxCues || (previous && cue.startSec - previous.endSec > 4)) break;
       window.push(cue);
-      if (/\?["')\]]?$/.test(cue.text.trim())) questionEndSec = cue.endSec;
-      if (duration < lengths.minSec) continue;
+      const text = cue.text.trim();
+      transcript = transcript ? `${transcript} ${text}` : text;
+      for (const word of text.match(WORD) ?? []) { wordCount++; distinct.add(word.toLowerCase()); }
+      if (cue.speaker && cue.speaker !== lastSpeaker) { turns++; lastSpeaker = cue.speaker; }
+      // Stepping over a finished thought into a new one (a natural end too short to be a clip by itself) joins
+      // two moments; it is allowed, but costs rank so a window holding one whole moment wins.
+      if (natural && i > index && endsMoment[i - 1]) crossedEnds++;
+      if (/\?["')\]]?$/.test(text)) questionEndSec = cue.endSec;
+      if (duration < (natural ? natural.shortestSec : lengths.minSec)) continue;
 
-      const transcript = window.map((part) => part.text.trim()).join(' ');
-      const words = transcript.match(WORD) ?? [];
-      const distinctWords = new Set(words.map((word) => word.toLowerCase())).size;
-      if (distinctWords < 12 || distinctWords / words.length < 0.45) continue;
-      const quality = score(transcript);
-      if (!quality) continue;
-      const closesThought = SENTENCE_END.test(cue.text.trim());
-      const opensThought = index === 0 || SENTENCE_END.test(cues[index - 1]!.text.trim());
-      if (/^[a-z]/.test(first.text.trim()) && hasCapitalization) continue;
-      if (!closesThought && cues[i+1] && cues[i+1]!.startSec - cue.endSec < 0.6) continue;
-      const previousText = cues[index - 1]?.text.trim() ?? '';
-      const startsWithAnswer = /[?]$/.test(previousText) && first.startSec - cues[index - 1]!.endSec < 2;
-      if (startsWithAnswer || /[?]$/.test(cue.text.trim())) continue;
-      const questionAnswer = questionEndSec !== undefined;
-      // A real back-and-forth between voices reads as a self-contained exchange.
-      const exchange = speakerTurns(window).length > 1;
-      const next = cues[i + 1];
-      const continuesAtOnce = !!next && next.startSec - cue.endSec < 1;
-      // Ending right after a short answer while speech carries on usually cuts off the real answer.
-      const answerCutShort = questionEndSec !== undefined && continuesAtOnce && cue.endSec - questionEndSec < 20;
-      // Ending while the same voice keeps talking cuts the speaker off mid-turn.
-      const midTurn = continuesAtOnce && !!cue.speaker && next!.speaker === cue.speaker;
-      const payoff = PAYOFF.test(transcript);
-      const beat = beats.some(t => t >= first.startSec && t <= cue.endSec);
-      const boilerplate = BOILERPLATE.test(transcript);
-      // Openings and closings of a recording are mostly intros and sign-offs.
-      const atEdge = durationSec !== undefined && (first.startSec < durationSec * 0.05 || cue.endSec > durationSec * 0.95);
-      const rank = (opensThought ? 6 : -8) + (closesThought ? 8 : -12) +
-        (questionAnswer ? 5 : 0) + (exchange ? 4 : 0) - (answerCutShort ? 12 : 0) - (midTurn ? 10 : 0) + (payoff ? 5 : 0) + (beat ? 5 : 0) +
-        quality + Math.min(24, distinctWords) - Math.abs(duration - target) - (boilerplate ? 20 : 0) - (atEdge ? 8 : 0);
-      if (best && best.rank >= rank) continue;
-      best = {
-        startSec: first.startSec, endSec: cue.endSec, transcript, rank,
-        cues: window.map((part) => ({
-          ...part, startSec: part.startSec - first.startSec, endSec: part.endSec - first.startSec,
-        })),
-      };
+      // The automatic length: a natural end is where the moment ends, so it costs nothing however long it is.
+      // Anywhere else the window still aims near the target, a little behind a natural end.
+      const naturalEnd = !!natural && endsMoment[i]!;
+      if (natural && duration < lengths.minSec) {
+        // Shorter than usual only for a punchy moment: a line followed by a long pause, or a loud reaction in it.
+        // A natural end that is too short and not punchy does not stop the window: the moment may go on.
+        const punchy = naturalEnd && (pauseAfter[i]! >= PUNCH_PAUSE_SEC || hasPeakIn(peaks, first.startSec, cue.endSec + 1));
+        if (!punchy) continue;
+      }
+      consider: {
+        // The cheap checks come first; the score (a compliance check of the whole text) only for windows that pass.
+        const distinctWords = distinct.size;
+        if (distinctWords < 12 || distinctWords / wordCount < 0.45) break consider;
+        const closesThought = SENTENCE_END.test(text);
+        if (!closesThought && cues[i+1] && cues[i+1]!.startSec - cue.endSec < 0.6) break consider;
+        if (/[?]$/.test(text)) break consider;
+        const quality = score(transcript);
+        if (!quality) break consider;
+        const questionAnswer = questionEndSec !== undefined;
+        // A real back-and-forth between voices reads as a self-contained exchange.
+        const exchange = turns > 1;
+        const next = cues[i + 1];
+        const continuesAtOnce = !!next && next.startSec - cue.endSec < 1;
+        // Ending right after a short answer while speech carries on usually cuts off the real answer.
+        const answerCutShort = questionEndSec !== undefined && continuesAtOnce && cue.endSec - questionEndSec < 20;
+        // Ending while the same voice keeps talking cuts the speaker off mid-turn.
+        const midTurn = continuesAtOnce && !!cue.speaker && next!.speaker === cue.speaker;
+        const payoff = PAYOFF.test(transcript);
+        const beat = beats.some(t => t >= first.startSec && t <= cue.endSec);
+        const boilerplate = BOILERPLATE.test(transcript);
+        // Openings and closings of a recording are mostly intros and sign-offs.
+        const atEdge = durationSec !== undefined && (first.startSec < durationSec * 0.05 || cue.endSec > durationSec * 0.95);
+        const lengthCost = (naturalEnd ? 0 : (natural ? 8 : 0) + Math.abs(duration - target)) + crossedEnds * 10;
+        const rank = (opensThought ? 6 : -8) + (closesThought ? 8 : -12) +
+          (questionAnswer ? 5 : 0) + (exchange ? 4 : 0) - (answerCutShort ? 12 : 0) - (midTurn ? 10 : 0) + (payoff ? 5 : 0) + (beat ? 5 : 0) +
+          quality + Math.min(24, distinctWords) - lengthCost - (boilerplate ? 20 : 0) - (atEdge ? 8 : 0);
+        if (!best || rank > best.rank) {
+          best = {
+            startSec: first.startSec, endSec: cue.endSec, transcript, rank,
+            cues: window.map((part) => ({
+              ...part, startSec: part.startSec - first.startSec, endSec: part.endSec - first.startSec,
+            })),
+          };
+        }
+      }
+      // The first natural end is where this opening's moment stops, whether or not the window ending there was
+      // worth keeping: speech after it belongs to another moment.
+      if (naturalEnd) break;
     }
   }
   return best;
@@ -375,6 +504,7 @@ function wordsOf(text: string) {
 export function selectHighlights(manifest: SourceTranscript, score: (text: string) => number,
   limit = clipBudget(manifest), lengths: ClipLengths = AUTO_CLIP_LENGTHS): SelectedHighlight[] {
   const peaks = manifest.peaks ?? [];
+  const signals: MomentSignals = { peaks, pauses: manifest.pauses };
   const label = (candidate: NonNullable<ReturnType<typeof selectHighlight>>): SelectedHighlight => ({
     ...candidate, contentType: classifySegment(manifest.cues, candidate.startSec, candidate.endSec, peaks),
   });
@@ -388,7 +518,7 @@ export function selectHighlights(manifest: SourceTranscript, score: (text: strin
     speechPicks.add(labelled);
     candidates.push(labelled);
   };
-  if (regions[0]) addSpeech(selectHighlight(regions[0], score, manifest.beats, manifest.durationSec, lengths));
+  if (regions[0]) addSpeech(selectHighlight(regions[0], score, manifest.beats, manifest.durationSec, lengths, signals));
 
   const selected: SelectedHighlight[] = [];
   while (candidates.length && selected.length < limit) {
@@ -411,7 +541,7 @@ export function selectHighlights(manifest: SourceTranscript, score: (text: strin
     for (const rest of [region.filter(cue => cue.endSec <= candidate.startSec), region.filter(cue => cue.startSec >= candidate.endSec)]) {
       if (!rest.length) continue;
       regions.push(rest);
-      addSpeech(selectHighlight(rest, score, manifest.beats, manifest.durationSec, lengths));
+      addSpeech(selectHighlight(rest, score, manifest.beats, manifest.durationSec, lengths, signals));
     }
   }
   // Each pick reaches back to its setup and on to its payoff (never into a neighbour), then gets real pauses
@@ -1417,6 +1547,16 @@ export function fitsLengths(highlight: { startSec: number; endSec: number }, len
   return duration >= lengths.pickMinSec - 1 && duration <= lengths.padMaxSec + 1;
 }
 
+/**
+ * Whether a shared candidate may serve a workspace with these lengths. Shared analyses pick by the rules with the
+ * automatic length, where the clip ends with its moment; a workspace that chose a fixed or custom length gets
+ * rule picks aimed at its own target instead (its own scan in chooseForWorkspace and pickForRecording), so only
+ * model-ranked candidates (with a model hook grade) that fit its range are reused for it.
+ */
+export function servesLengths(highlight: Pick<SelectedHighlight, 'startSec' | 'endSec' | 'scores'>, lengths: ClipLengths) {
+  return fitsLengths(highlight, lengths) && (!!lengths.naturalLength || highlight.scores?.hook !== undefined);
+}
+
 /** Whole words of `text`, lower case, space separated with spaces at both ends, for phrase matching. */
 function phraseText(text: string) {
   return ` ${(text.toLowerCase().match(WORD) ?? []).join(' ')} `;
@@ -1473,7 +1613,7 @@ export function chooseForWorkspace(manifest: SourceTranscript,
   };
   // The flow check runs here too, so analyses made before it existed get their Flow grade (it is idempotent).
   const pool = (manifest.highlights ?? []).map((highlight) => withFlow(highlight, manifest.cues)).flatMap(highlight => {
-    if (!fitsLengths(highlight, choice.lengths)) return [];
+    if (!servesLengths(highlight, choice.lengths)) return [];
     const report = evaluate(highlight.transcript);
     if (!report.passed) return [];
     const rank = choice.weights && highlight.scores
@@ -1494,9 +1634,9 @@ export function chooseForWorkspace(manifest: SourceTranscript,
   return kept.sort((a, b) => a.startSec - b.startSec);
 }
 
-/** Picks made for this recording alone, when they fit the workspace's length; otherwise the rule-based scan. */
+/** Picks made for this recording alone, when they may serve the workspace's lengths (servesLengths); otherwise the rule-based scan. */
 export function pickForRecording(manifest: SourceTranscript, score: (text: string) => number, lengths: ClipLengths) {
-  const fitting = (manifest.highlights ?? []).filter((highlight) => fitsLengths(highlight, lengths));
+  const fitting = (manifest.highlights ?? []).filter((highlight) => servesLengths(highlight, lengths));
   return fitting.length ? fitting : selectHighlights(manifest, score, undefined, lengths);
 }
 

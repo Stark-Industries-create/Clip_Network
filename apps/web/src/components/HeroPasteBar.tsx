@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { upgradeHref } from '@/lib/upgrade';
-import { DEFAULT_PILLS, creatorDefaultsFromPills, runStyleFromPills, type StylePills } from '@/lib/run-style';
+import { DEFAULT_PILLS, RECIPES, creatorDefaultsFromPills, recipeFor, runStyleFromPills, type StylePills } from '@/lib/run-style';
 import { cn } from '@/lib/utils';
 import { parseChannelLink, type ParsedLink } from '@/components/QuickStart';
 import { CreatorSetupPanel, type SetupCreator } from '@/components/CreatorSetupPanel';
@@ -245,8 +245,23 @@ export function HeroPasteBar({ onAdded, onTrySample, aside, quiet = false }: {
           </>)}
         </p>
 
-        {/* Style for this run: what the chips pick is sent with the link, exactly as before. */}
+        {/* Style for this run: a recipe sets the chips below in one tap; the chips are sent with the link as before. */}
         <div className="mt-5 space-y-2.5 border-t border-border pt-4">
+          <div role="group" aria-label="Recipe" className="flex flex-wrap items-center gap-2">
+            <span className="w-full font-mono text-xs text-muted-foreground sm:w-14">Recipe</span>
+            {RECIPES.map((recipe) => {
+              const on = recipeFor(pills) === recipe.key;
+              return (
+                <button key={recipe.key} type="button" aria-pressed={on} title={recipe.hint}
+                  onClick={() => setPills({ ...recipe.pills })}
+                  className={cn(CHIP, on
+                    ? 'border-foreground/45 bg-foreground/[0.08] text-foreground'
+                    : 'border-border surface text-muted-foreground hover:border-foreground/25 hover:text-foreground')}>
+                  {recipe.label}
+                </button>
+              );
+            })}
+          </div>
           <div role="group" aria-label="Clip look" className="flex flex-wrap items-center gap-2">
             <span className="w-full font-mono text-xs text-muted-foreground sm:w-14">Look</span>
             {LOOK_PILLS.map(renderPill)}

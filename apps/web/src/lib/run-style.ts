@@ -27,3 +27,24 @@ export function creatorDefaultsFromPills(pills: StylePills) {
   const style = runStyleFromPills(pills);
   return { defaultCaptionStyle: style.captionStyle, defaultLayout: style.layout, enableSfx: style.enableSfx };
 }
+
+/**
+ * One-tap starting points for the kind of video being clipped. Each sets the pills; changing a pill afterwards
+ * makes it a custom mix, and no recipe shows as picked.
+ */
+export const RECIPES = [
+  { key: 'gaming', label: 'Gaming stream', hint: 'Facecam on top, gameplay below, word-pop captions and sound effects on the big plays.',
+    pills: { wordPop: true, facecamSplit: true, autoSfx: true } },
+  { key: 'irl', label: 'IRL or just chatting', hint: 'The streamer fills the frame, with word-pop captions and sound effects.',
+    pills: { wordPop: true, facecamSplit: false, autoSfx: true } },
+  { key: 'talk', label: 'Podcast or talk', hint: 'The speaker fills the frame, with clean captions and no sound effects.',
+    pills: { wordPop: false, facecamSplit: false, autoSfx: false } },
+] as const satisfies ReadonlyArray<{ key: string; label: string; hint: string; pills: StylePills }>;
+
+export type RecipeKey = (typeof RECIPES)[number]['key'];
+
+/** The recipe these pills match exactly, or null for a custom mix. */
+export function recipeFor(pills: StylePills): RecipeKey | null {
+  return RECIPES.find((r) => r.pills.wordPop === pills.wordPop && r.pills.facecamSplit === pills.facecamSplit
+    && r.pills.autoSfx === pills.autoSfx)?.key ?? null;
+}

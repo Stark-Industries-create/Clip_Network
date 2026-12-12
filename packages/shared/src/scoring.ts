@@ -2,15 +2,15 @@ import { z } from 'zod';
 
 /**
  * How clips are chosen from recordings, per workspace: target length and how much each quality of a
- * moment counts. "AUTO" keeps the original picker exactly (about 22 seconds, up to 45 for a question and
- * its answer). Model-picked moments are 10 to 60 seconds; longer presets are filled by the rule-based
+ * moment counts. With "AUTO" a rule-picked clip ends where its moment ends (about 8 to 55 seconds; see
+ * naturalLength), while fixed and custom presets aim at the length chosen. Model-picked moments are 10 to 60 seconds; longer presets are filled by the rule-based
  * picker from the same transcript.
  */
 export const DURATION_PRESETS = ['AUTO', '15', '30', '45', '60', '90', '120', 'CUSTOM'] as const;
 export type DurationPreset = (typeof DURATION_PRESETS)[number];
 
 export const DURATION_PRESET_LABELS: Record<DurationPreset, string> = {
-  AUTO: 'Automatic (about 12–45 seconds)',
+  AUTO: 'Automatic (about 8–60 seconds, follows the moment)',
   15: 'About 15 seconds',
   30: 'About 30 seconds',
   45: 'About 45 seconds',
@@ -44,11 +44,19 @@ export interface ClipLengths {
   pickMaxSec: number;
   /** Hard ceiling after padding a clip into the surrounding pauses. */
   padMaxSec: number;
+  /**
+   * Set only for the automatic preset. When present, a rule-picked clip ends where its moment ends (a
+   * finished sentence followed by a real pause) instead of aiming at targetSec: a punchy line followed by a
+   * long pause or a loud reaction may stop as early as shortestSec, and a story or answer that keeps going
+   * may run to longestSec. Fixed and custom presets leave this out and keep aiming at their target.
+   */
+  naturalLength?: { shortestSec: number; longestSec: number };
 }
 
 export const AUTO_CLIP_LENGTHS: ClipLengths = {
   minSec: 12, targetSec: 22, maxSec: 30, questionTargetSec: 32, questionMaxSec: 45,
   actionMinSec: 12, actionMaxSec: 45, pickMinSec: 10, pickMaxSec: 60, padMaxSec: 60,
+  naturalLength: { shortestSec: 8, longestSec: 55 },
 };
 
 const clampLength = (sec: number) => Math.round(Math.min(CLIP_LENGTH_CEILING_SEC, Math.max(CLIP_LENGTH_FLOOR_SEC, sec)));
@@ -124,8 +132,18 @@ export function weightedScore(scores: Partial<Record<ScoreDimension, number>>, w
   return weight ? Math.round((total / weight) * 10) / 10 : 0;
 }
 
-/** 100 at the target length, falling to 0 at the edges of the allowed range. */
+/**
+ * 100 at the target length, falling to 0 at the edges of the allowed range. With the automatic preset the
+ * length follows the moment, so every length from the shortest natural clip to the padded ceiling scores 100
+ * and only lengths outside that range lose points.
+ */
 export function durationFitScore(durationSec: number, lengths: ClipLengths) {
+  if (lengths.naturalLength) {
+    const shortest = lengths.naturalLength.shortestSec;
+    if (durationSec < shortest) return Math.max(0, Math.round((durationSec / shortest) * 100));
+    if (durationSec > lengths.padMaxSec) return Math.max(0, Math.round(100 - ((durationSec - lengths.padMaxSec) / lengths.padMaxSec) * 100));
+    return 100;
+  }
   const span = durationSec <= lengths.targetSec ? lengths.targetSec - lengths.pickMinSec : lengths.pickMaxSec - lengths.targetSec;
   if (span <= 0) return 100;
   return Math.max(0, Math.round(100 - (Math.abs(durationSec - lengths.targetSec) / span) * 100));
