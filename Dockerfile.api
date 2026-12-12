@@ -77,12 +77,20 @@ RUN curl --fail --silent --show-error --location https://codeload.github.com/ggm
 
 # Colour emoji for stickers (Twemoji, see THIRD_PARTY_NOTICES.md), in their own stage: the worker draws them
 # into renders and the API serves the same files to the editor's preview.
-FROM runner AS clip-emoji
-USER root
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+# Built from the bare image, not from runner: runner holds the app, so every deploy downloaded the emoji again, and a
+# deploy failed whenever the CDN was unreachable. Now the layer stays cached, and each file falls back to two mirrors
+# (the checksums below decide, whichever host served it).
+FROM node:22-bookworm-slim AS clip-emoji
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg && rm -rf /var/lib/apt/lists/*
 ARG TWEMOJI=https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.3/assets/svg
+ARG TWEMOJI_FASTLY=https://fastly.jsdelivr.net/gh/jdecked/twemoji@17.0.3/assets/svg
+ARG TWEMOJI_GITHUB=https://raw.githubusercontent.com/jdecked/twemoji/v17.0.3/assets/svg
 RUN mkdir -p /opt/clip-emoji /tmp/clip-emoji \
- && for code in 1f525 1f4b0 2764 1f3c6 26a1 2600 1f602 1f631 1f92f 1f480 1f440 1f4af 1f680 1f389 1f914 2705; do curl -fsSL --retry 3 -o "/tmp/clip-emoji/$code.svg" "$TWEMOJI/$code.svg"; done \
+ && for code in 1f525 1f4b0 2764 1f3c6 26a1 2600 1f602 1f631 1f92f 1f480 1f440 1f4af 1f680 1f389 1f914 2705; do \
+      curl -fsSL --retry 3 -o "/tmp/clip-emoji/$code.svg" "$TWEMOJI/$code.svg" \
+      || curl -fsSL --retry 3 -o "/tmp/clip-emoji/$code.svg" "$TWEMOJI_FASTLY/$code.svg" \
+      || curl -fsSL --retry 3 -o "/tmp/clip-emoji/$code.svg" "$TWEMOJI_GITHUB/$code.svg" || exit 1; \
+    done \
  && echo '4fa646a4dbc10513ddeb70561789483638faf456e15186f4eb7291c5c455cbb6  /tmp/clip-emoji/1f525.svg' | sha256sum -c - \
  && echo '100ecea07468a02c810a78e200b9e7e874d508e859d3106aa19260bebc46c88b  /tmp/clip-emoji/1f4b0.svg' | sha256sum -c - \
  && echo '09a743ee0c32ca57c9be64b13b29c396310d1dd309cb4d7d3be722e47db95f27  /tmp/clip-emoji/2764.svg' | sha256sum -c - \
