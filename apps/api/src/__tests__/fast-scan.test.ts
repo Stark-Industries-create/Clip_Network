@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   LONG_RECORDING_GATE_SEC, LONG_RECORDING_SHARE, orderedCues, planTranscriptionWindows, savedWindows, transcriptionBudget, transcriptionRouteFor,
 } from '../engines/editing/recording-analysis.js';
-import { parseDetectedLanguage, usableCores, whisperProcessPlan } from '../engines/editing/speech-timing.js';
+import { parseDetectedLanguage, scanThreadBudget, usableCores, whisperProcessPlan } from '../engines/editing/speech-timing.js';
 import { runPool } from '../services/run-pool.js';
 
 const env = { ...process.env };
@@ -163,5 +163,22 @@ describe('fast recording scan', () => {
     ], 60);
     expect(cues.map(c => [c.text, c.startSec, c.endSec])).toEqual([['first', 8, 10.5], ['second', 10.5, 12], ['tail', 59, 60]]);
     expect(cues[1]!.words).toEqual([{ startSec: 10.5, endSec: 12, text: 'second' }]);
+  });
+});
+
+describe('Scan thread budget', () => {
+  it('leaves two cores for the render beside it when the worker runs two jobs, never going below two threads', () => {
+    const saved = process.env['WHISPER_SCAN_THREADS'];
+    delete process.env['WHISPER_SCAN_THREADS'];
+    try {
+      expect(scanThreadBudget(3, 2)).toBe(2);
+      expect(scanThreadBudget(4, 2)).toBe(2);
+      expect(scanThreadBudget(8, 2)).toBe(6);
+      expect(scanThreadBudget(1, 2)).toBe(1);
+      // A worker running one job at a time keeps every core.
+      expect(scanThreadBudget(3, 1)).toBe(3);
+    } finally {
+      if (saved !== undefined) process.env['WHISPER_SCAN_THREADS'] = saved;
+    }
   });
 });

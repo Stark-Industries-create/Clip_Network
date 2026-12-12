@@ -186,12 +186,16 @@ export function whisperThreads() {
  * large one. `WHISPER_THREADS_PER_PROCESS` (1-16, default 2) sets the size of each process.
  */
 /**
- * Threads one recording scan may use in total (`WHISPER_SCAN_THREADS`, 1-32). By default every usable core:
- * measured on 8 cores, a scan on all of them finished twice as fast as on its 4-core share, and a render
- * running at the same time only shares the cores for those minutes.
+ * Threads one recording scan may use in total (`WHISPER_SCAN_THREADS`, 1-32). By default every usable core,
+ * less two for the render that runs beside it when the worker runs two or more jobs (the quick lane keeps one
+ * slot for renders), but never fewer than two. Measured on 8 cores, a scan on all of them finished twice as fast
+ * as on its 4-core share; on a 3-core worker, though, whisper's three spinning threads beside a two-thread render
+ * made the precise pass 5-7x slower (341 s instead of 45-62 s for a 100 s moment), which is what kept analyses
+ * of captioned videos at 10-80 minutes.
  */
-export function scanThreadBudget() {
-  const fallback = Math.min(32, usableCores());
+export function scanThreadBudget(cores = usableCores(), concurrency = Number(process.env['WORKER_CONCURRENCY'] ?? 2) || 1) {
+  const shared = concurrency >= 2 ? Math.max(Math.min(2, cores), cores - 2) : cores;
+  const fallback = Math.min(32, shared);
   const value = Number(process.env['WHISPER_SCAN_THREADS'] || fallback);
   return Number.isInteger(value) && value >= 1 && value <= 32 ? value : fallback;
 }
