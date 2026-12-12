@@ -127,6 +127,21 @@ export default function ClipEditorPage() {
   const [captions, setCaptions] = useState<EditorCaptions | null>(null);
   const [history, setHistory] = useState<History | null>(null);
   const [exporting, setExporting] = useState<Export>({ state: 'idle' });
+  // Seconds since the export started, shown in the Export button so the wait is visible at every width.
+  const [exportSec, setExportSec] = useState(0);
+  useEffect(() => {
+    if (exporting.state !== 'running') { setExportSec(0); return; }
+    const started = Date.now();
+    const tick = setInterval(() => setExportSec(Math.round((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(tick);
+  }, [exporting.state]);
+  // Where the editor was opened from (the review queue passes ?return=/approvals), so back and "done" lead there
+  // instead of dropping the reviewer out of the queue. Only same-site paths are followed.
+  const [returnTo, setReturnTo] = useState<string | null>(null);
+  useEffect(() => {
+    const value = new URLSearchParams(window.location.search).get('return');
+    if (value && value.startsWith('/') && !value.startsWith('//')) setReturnTo(value);
+  }, []);
   const [saved, setSaved] = useState<'saved' | 'saving' | 'failed' | null>(null);
   const [source, setSource] = useState<SourceInfo | null>(null);
   const [tab, setTab] = useState<'transcript' | 'source'>('transcript');
@@ -479,7 +494,7 @@ export default function ClipEditorPage() {
     <div className="flex h-screen flex-col bg-background text-foreground">
       <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
         <div className="flex min-w-0 items-center gap-3">
-          <Link href={`/clips/${clip.id}`} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground" aria-label="Back to the clip">
+          <Link href={returnTo ?? `/clips/${clip.id}`} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground" aria-label={returnTo ? 'Back to the review queue' : 'Back to the clip'}>
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <h1 className="truncate font-display text-sm font-semibold">{data.spec.title ?? clip.title}</h1>
@@ -492,11 +507,7 @@ export default function ClipEditorPage() {
                 : exporting.state === 'failed' ? exporting.message
                   : saved === 'saving' ? 'Saving…' : saved === 'failed' ? 'Your edits could not be saved' : changed ? 'Edits saved as a draft' : ''}
             </span>
-            {clip.currentVersion > 1 && (
-              <Button size="sm" variant="ghost" className="hidden sm:inline-flex" onClick={() => setComparing(clip.currentVersion)}>Compare versions</Button>
-            )}
-            <Button size="icon" variant="ghost" onClick={undo} disabled={!history?.past.length} aria-label="Undo"><Undo2 className="h-4 w-4" /></Button>
-            <Button size="icon" variant="ghost" onClick={redo} disabled={!history?.future.length} aria-label="Redo"><Redo2 className="h-4 w-4" /></Button>
+            {/* Discard sits away from Export (undo and redo between them), so a slip does not throw edits away. */}
             <Button size="sm" variant="ghost" disabled={!changed || exporting.state === 'running'}
               onClick={() => apply(() => ({
                 trim: original, cuts: data.currentCuts, captions: data.captions ?? [], style: data.currentStyle,
@@ -505,8 +516,15 @@ export default function ClipEditorPage() {
               }))} aria-label="Discard edits">
               <RotateCcw className="h-4 w-4 sm:hidden" /><span className="hidden sm:inline">Discard edits</span>
             </Button>
+            {clip.currentVersion > 1 && (
+              <Button size="sm" variant="ghost" className="hidden sm:inline-flex" onClick={() => setComparing(clip.currentVersion)}>Compare versions</Button>
+            )}
+            <Button size="icon" variant="ghost" onClick={undo} disabled={!history?.past.length} aria-label="Undo"><Undo2 className="h-4 w-4" /></Button>
+            <Button size="icon" variant="ghost" onClick={redo} disabled={!history?.future.length} aria-label="Redo"><Redo2 className="h-4 w-4" /></Button>
             <Button size="sm" disabled={!changed || exporting.state === 'running'} onClick={() => void exportClip()}>
-              {exporting.state === 'running' && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Export<span className="hidden sm:inline">&nbsp;clip</span>
+              {exporting.state === 'running'
+                ? <><Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />Exporting <span className="ml-1 font-mono tabular-nums">{Math.floor(exportSec / 60)}:{String(exportSec % 60).padStart(2, '0')}</span></>
+                : <>Export<span className="hidden sm:inline">&nbsp;clip</span></>}
             </Button>
           </div>
         ) : (
@@ -633,9 +651,7 @@ export default function ClipEditorPage() {
 
         <aside aria-label="Style, layout and text" className={`${sheet === 'tools' ? 'fixed inset-x-0 bottom-0 z-40 flex h-[65vh] rounded-t-2xl border-t border-border bg-card shadow-2xl' : 'hidden'} min-h-0 flex-col lg:border-l lg:border-border lg:static lg:z-auto lg:flex lg:h-auto lg:rounded-none lg:border-t-0 lg:bg-transparent lg:shadow-none`}>
           <SheetHeader title="Style, layout and text" onClose={() => setSheet(null)} />
-          <p className="border-b border-border px-3 py-2 text-xs text-muted-foreground">
-            {duration.toFixed(1)} s · {data.shots.length} speaker close-ups · {words.length || 'no'} timed words
-          </p>
+          <p className="border-b border-border px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">{duration.toFixed(1)} s</p>
           {edits && (
             <ToolRail style={edits.style} presets={presets} editable={canEdit} onChange={tryStyle} onSave={saveStyle} music={music}
               crop={<CropPanel format={edits.format} onFormat={(format) => apply((p) => ({ ...p, format }), 'format')}
@@ -674,7 +690,8 @@ export default function ClipEditorPage() {
           }))}
           music={!!edits?.style.spec?.audio.musicTrackId} onTrim={trimBy} editable={canEdit && !!media} />
       </footer>
-      {comparing !== null && <CompareVersions key={comparing} clipId={clip.id} token={token} current={comparing} onClose={() => setComparing(null)} />}
+      {comparing !== null && <CompareVersions key={comparing} clipId={clip.id} token={token} current={comparing} onClose={() => setComparing(null)}
+        done={{ href: returnTo ?? `/clips/${clip.id}`, label: returnTo ? 'Back to review' : 'Review and post' }} />}
     </div>
   );
 }

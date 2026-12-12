@@ -188,7 +188,7 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="space-y-2"><h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>{children}</section>;
+  return <section className="space-y-2"><h3 className="font-mono text-[11px] text-muted-foreground">{title}</h3>{children}</section>;
 }
 
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {

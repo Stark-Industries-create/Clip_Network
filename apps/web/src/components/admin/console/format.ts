@@ -2,11 +2,19 @@
  * Number, money, time and place formatting for the admin console. Mono figures, plain words.
  */
 
+/**
+ * What an empty value reads as. A dash looks like a glitch or a minus to people who are not engineers, so
+ * empty cells and figures say so in words. Use NOT_APPLICABLE where "None" would read wrong, such as a rate
+ * with nothing to divide by. Show either in muted text (EmptyValue in kit.tsx).
+ */
+export const EMPTY_VALUE = 'None';
+export const NOT_APPLICABLE = 'n/a';
+
 const numberFormat = new Intl.NumberFormat('en-US');
 const compactFormat = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 
 export function formatNumber(value: number | null | undefined) {
-  return value === null || value === undefined || !Number.isFinite(value) ? '—' : numberFormat.format(value);
+  return value === null || value === undefined || !Number.isFinite(value) ? EMPTY_VALUE : numberFormat.format(value);
 }
 
 export function formatCompact(value: number) {
@@ -41,12 +49,12 @@ export function percentChange(current: number, previous: number) {
 }
 
 export function formatDate(value: string | number | Date | null | undefined) {
-  if (!value) return '—';
+  if (!value) return EMPTY_VALUE;
   return new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export function formatDateTime(value: string | Date | null | undefined) {
-  if (!value) return '—';
+  if (!value) return EMPTY_VALUE;
   return new Date(value).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
@@ -63,7 +71,7 @@ export function timeAgo(value: string | number | Date | null | undefined, now = 
 
 /** Seconds as "45 s", "12 min", "3 h 20 min". */
 export function formatDuration(seconds: number | null | undefined) {
-  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return '—';
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return EMPTY_VALUE;
   if (seconds < 60) return `${Math.round(seconds)} s`;
   if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
   const h = Math.floor(seconds / 3600);

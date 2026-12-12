@@ -5,7 +5,7 @@ import { History, SearchX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import {
-  AdminPage, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, FactList, Frame, LoadingPanel,
+  AdminPage, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, EmptyValue, FactList, Frame, LoadingPanel,
   RefreshControl, Section, SearchBox, Segmented, SelectFilter, Td, Th, Toolbar, queryString, useAdminData, useDebounced,
 } from '@/components/admin/console/kit';
 import { formatDateTime, formatNumber, timeAgo } from '@/components/admin/console/format';
@@ -57,7 +57,7 @@ function shortRef(id: string) {
 
 /** A detail value as text: nested objects and lists are written out in full. */
 function detailText(value: unknown): React.ReactNode {
-  if (value === null || value === undefined || value === '') return <span className="text-muted-foreground">—</span>;
+  if (value === null || value === undefined || value === '') return <EmptyValue />;
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (typeof value === 'number') return <span className="font-mono text-[13px]">{formatNumber(value)}</span>;
   if (typeof value === 'string') return value;

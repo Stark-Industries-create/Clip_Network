@@ -352,7 +352,7 @@ function PaymentsTable({
                 <Td align="right" className="whitespace-nowrap font-mono text-xs">{formatMoney(p.amountCents, p.currency)}</Td>
                 <Td><StatusBadge tone={st.tone} size="sm">{st.label}</StatusBadge></Td>
                 <Td className="whitespace-nowrap text-xs text-muted-foreground">{billingSourceLabel(p.providerMode)}</Td>
-                <Td className="whitespace-nowrap text-xs text-muted-foreground">{p.country ? countryName(p.country) : '—'}</Td>
+                <Td className="whitespace-nowrap text-xs text-muted-foreground">{p.country ? countryName(p.country) : 'Unknown'}</Td>
               </tr>
             );
           })}

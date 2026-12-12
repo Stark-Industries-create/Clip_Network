@@ -1,7 +1,7 @@
 'use client';
 
-import React from 'react';
-import { Inbox } from 'lucide-react';
+import React, { useState } from 'react';
+import { Inbox, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
@@ -23,13 +23,20 @@ interface AdminTicket {
 }
 
 const STEPS = ['OPEN', 'IN_PROGRESS', 'RESOLVED'] as const;
+type Step = (typeof STEPS)[number];
 
 export default function AdminSupportPage() {
   const { token, notify } = useAuth();
   const state = useAdminData<AdminTicket[]>('/api/v1/admin/support');
+  // The status a person just chose, shown before the server answers so the row moves at once. It is dropped
+  // after the reload (the server then says the same) or on failure (the row goes back to what it was).
+  const [chosen, setChosen] = useState<Record<string, Step>>({});
+  const [saving, setSaving] = useState<Record<string, Step>>({});
 
-  async function setStatus(ticketId: string, status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED') {
-    if (!token) return;
+  async function setStatus(ticketId: string, status: Step) {
+    if (!token || saving[ticketId]) return;
+    setChosen((prev) => ({ ...prev, [ticketId]: status }));
+    setSaving((prev) => ({ ...prev, [ticketId]: status }));
     const res = await apiRequest(`/api/v1/admin/support/${ticketId}`, {
       method: 'PATCH',
       token,
@@ -41,6 +48,13 @@ export default function AdminSupportPage() {
     } else {
       notify(typeof res.json.error === 'string' && res.json.error ? res.json.error : 'Could not update the ticket. Try again.', 'error');
     }
+    const without = (prev: Record<string, Step>) => {
+      const next = { ...prev };
+      delete next[ticketId];
+      return next;
+    };
+    setChosen(without);
+    setSaving(without);
   }
 
   return (
@@ -68,9 +82,10 @@ export default function AdminSupportPage() {
             />
           );
         }
+        const shown = tickets.map((t) => (chosen[t.id] ? { ...t, status: chosen[t.id] } : t));
         // Open and in-progress requests first; resolved ones below, for reference.
-        const open = tickets.filter((t) => t.status !== 'RESOLVED');
-        const resolved = tickets.filter((t) => t.status === 'RESOLVED');
+        const open = shown.filter((t) => t.status !== 'RESOLVED');
+        const resolved = shown.filter((t) => t.status === 'RESOLVED');
         const renderTicket = (t: AdminTicket) => {
           const priority = priorityLabel(t.priority);
           const status = ticketStatusLabel(t.status);
@@ -97,9 +112,12 @@ export default function AdminSupportPage() {
                   size="sm"
                   variant={t.status === st ? 'selected' : 'outline'}
                   aria-pressed={t.status === st}
-                  className="h-7 text-xs"
-                  onClick={() => setStatus(t.id, st)}
+                  aria-busy={saving[t.id] === st || undefined}
+                  disabled={Boolean(saving[t.id])}
+                  className="h-9 text-xs"
+                  onClick={() => void setStatus(t.id, st)}
                 >
+                  {saving[t.id] === st && <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />}
                   {ticketStatusLabel(st).label}
                 </Button>
               ))}

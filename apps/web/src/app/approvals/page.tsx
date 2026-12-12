@@ -55,6 +55,9 @@ function ApprovalsQueue() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [confirmBulkReject, setConfirmBulkReject] = useState(false);
   const [confirmApproveAll, setConfirmApproveAll] = useState(false);
+  // "Approve all" turns into its confirm in the same spot: a double click would approve every clip. Clicks in the
+  // first moment after the switch are ignored.
+  const confirmArmedAt = useRef(0);
   // Connected posting accounts; when there are none, approving says where to connect one.
   const [accountCount, setAccountCount] = useState<number | null>(null);
   const [connectHint, setConnectHint] = useState(false);
@@ -346,9 +349,11 @@ function ApprovalsQueue() {
                         <Button size="sm" variant="ghost" disabled={bulkBusy} onClick={() => setConfirmApproveAll(false)}>Cancel</Button>
                       )}
                       <Button size="sm" variant={confirmApproveAll ? 'default' : 'outline'} disabled={bulkBusy}
-                        onClick={() => (confirmApproveAll
-                          ? void decideMany('APPROVE', selectable.map((c) => c.id))
-                          : setConfirmApproveAll(true))}>
+                        onClick={() => {
+                          if (!confirmApproveAll) { confirmArmedAt.current = Date.now(); setConfirmApproveAll(true); return; }
+                          if (Date.now() - confirmArmedAt.current < 600) return;
+                          void decideMany('APPROVE', selectable.map((c) => c.id));
+                        }}>
                         <CheckCircle2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
                         {confirmApproveAll ? `Approve ${selectable.length} clips? Confirm` : `Approve all ${selectable.length}`}
                       </Button>

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Pause, Play, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -20,7 +21,13 @@ interface VersionRow { version: number; renderStatus: string; hasVideo: boolean;
  * Two versions of the clip side by side, played together: after an export the new one opens beside the one it
  * replaced. Either side can show any finished version.
  */
-export function CompareVersions({ clipId, token, current, onClose }: { clipId: string; token: string | null; current: number; onClose: () => void }) {
+/**
+ * `done`: where to go once the new version looks right. Finishing an export used to end on this comparison with only
+ * Play and Close, so the reviewer had to find their own way back to approving the clip.
+ */
+export function CompareVersions({ clipId, token, current, onClose, done }: {
+  clipId: string; token: string | null; current: number; onClose: () => void; done?: { href: string; label: string };
+}) {
   const [versions, setVersions] = useState<VersionRow[]>([]);
   const [left, setLeft] = useState<number | null>(null);
   const [right, setRight] = useState(current);
@@ -91,6 +98,7 @@ export function CompareVersions({ clipId, token, current, onClose }: { clipId: s
         <h2 className="text-sm font-semibold">Compare versions</h2>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="secondary" onClick={toggle}>{playing ? <Pause className="mr-1 h-3.5 w-3.5" /> : <Play className="mr-1 h-3.5 w-3.5" />}{playing ? 'Pause both' : 'Play both'}</Button>
+          {done && <Button size="sm" asChild><Link href={done.href}>{done.label}</Link></Button>}
           <Button size="icon" variant="ghost" onClick={onClose} aria-label="Close"><X className="h-4 w-4" /></Button>
         </div>
       </div>

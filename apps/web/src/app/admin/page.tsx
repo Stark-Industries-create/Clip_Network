@@ -35,6 +35,9 @@ interface Overview {
   series: Array<{ date: string; signups: number; revenueCents: number; clips: number; failed: number }>;
 }
 
+/** Only the counts of GET /api/v1/admin/jobs?state=FAILED: the same current-state figure Clip processing shows. */
+interface FailedNow { counts: { FAILED: number } }
+
 interface Watch {
   watchlist: Array<{ workspaceId: string; workspaceName: string; ownerEmail: string; planTier: string; quotaPct: number; signal: string }>;
 }
@@ -54,17 +57,19 @@ const WATCH_SIGNAL: Record<string, { label: string; tone: StatusTone }> = {
 const usd = (list: Array<{ currency: string; cents: number }>) => list.find((row) => row.currency === 'USD')?.cents ?? 0;
 const plural = (n: number, one: string, many: string) => `${formatNumber(n)} ${n === 1 ? one : many}`;
 
-/** Things staff should act on, from the overview figures. */
-function attentionItems(data: Overview) {
+/**
+ * Things staff should act on, from the overview figures. Failed jobs count what is failed right now, not the
+ * period's failures: a job that was retried and went through no longer needs anyone, so the item clears.
+ */
+function attentionItems(data: Overview, failedNow: number | null) {
   const items: Array<{ text: string; href: string; tone: 'danger' | 'warning' }> = [];
-  const { revenue, failures, queue, support } = data;
+  const { revenue, queue, support } = data;
   if (revenue.pastDueWorkspaces) items.push({ text: `${plural(revenue.pastDueWorkspaces, 'workspace has', 'workspaces have')} an overdue payment`, href: '/admin/subscriptions', tone: 'danger' });
   if (revenue.failedPayments) items.push({ text: `${plural(revenue.failedPayments, 'payment', 'payments')} failed in this period`, href: '/admin/subscriptions', tone: 'danger' });
   if (support.urgent) items.push({ text: `${plural(support.urgent, 'urgent support request is', 'urgent support requests are')} open`, href: '/admin/support', tone: 'danger' });
   if (queue.workers === 0 && queue.waiting > 0) items.push({ text: `No workers are running and ${plural(queue.waiting, 'job is', 'jobs are')} waiting`, href: '/admin/health', tone: 'danger' });
   if ((queue.oldestWaitSec ?? 0) >= 900) items.push({ text: `The oldest job has waited ${formatDuration(queue.oldestWaitSec)}`, href: '/admin/operations', tone: 'warning' });
-  const failed = failures.clips + failures.posts + failures.versions;
-  if (failed) items.push({ text: `${plural(failed, 'job', 'jobs')} failed in this period`, href: '/admin/operations', tone: 'warning' });
+  if (failedNow) items.push({ text: `${plural(failedNow, 'job has', 'jobs have')} failed and not been tried again`, href: '/admin/operations?state=FAILED', tone: 'warning' });
   if (support.open && !support.urgent) items.push({ text: `${plural(support.open, 'support request is', 'support requests are')} open`, href: '/admin/support', tone: 'warning' });
   return items;
 }
@@ -96,6 +101,7 @@ export default function AdminOverviewPage() {
   const overview = useAdminData<Overview>(`/api/v1/admin/console/overview${queryString({ days })}`, { refreshMs: 60_000 });
   const globe = useAdminData<GlobeData>('/api/v1/admin/console/globe?hours=24', { refreshMs: 30_000 });
   const watch = useAdminData<Watch>('/api/v1/admin/control-center');
+  const failedNow = useAdminData<FailedNow>('/api/v1/admin/jobs?state=FAILED', { refreshMs: 60_000 });
   const pulses = useMemo(() => (globe.data ? toPulses(globe.data.recent) : []), [globe.data]);
 
   return (
@@ -105,13 +111,13 @@ export default function AdminOverviewPage() {
       actions={(
         <>
           <Segmented label="Period" value={days} options={RANGES} onChange={setDays} />
-          <RefreshControl updatedAt={overview.updatedAt} refreshing={overview.refreshing} onRefresh={() => { void overview.reload(); void globe.reload(); }} />
+          <RefreshControl updatedAt={overview.updatedAt} refreshing={overview.refreshing} onRefresh={() => { void overview.reload(); void globe.reload(); void failedNow.reload(); }} />
         </>
       )}
     >
       <DataBoundary state={overview} loading={<OverviewLoading />}>
         {(data) => {
-          const attention = attentionItems(data);
+          const attention = attentionItems(data, failedNow.data?.counts.FAILED ?? null);
           const failed = data.failures.clips + data.failures.posts + data.failures.versions;
           const hasMoneyOrSignups = data.series.some((p) => p.revenueCents !== 0 || p.signups > 0);
           const hasClips = data.series.some((p) => p.clips > 0 || p.failed > 0);
@@ -164,8 +170,9 @@ export default function AdminOverviewPage() {
                         note: data.clips.renderedBefore ? 'against the previous period' : 'none in the period before',
                       },
                       {
-                        label: 'Failed jobs', value: formatNumber(failed), tone: failed ? 'danger' : 'default',
-                        note: `${formatNumber(data.failures.clips)} clips · ${formatNumber(data.failures.posts)} posts · ${formatNumber(data.failures.versions)} edits`, href: '/admin/operations',
+                        // The period's failures include ones retried since, so the red is kept for failures still open.
+                        label: 'Failed in this period', value: formatNumber(failed), tone: failedNow.data?.counts.FAILED ? 'danger' : 'default',
+                        note: `${formatNumber(data.failures.clips)} clips · ${formatNumber(data.failures.posts)} posts · ${formatNumber(data.failures.versions)} edits`, href: '/admin/operations?state=FAILED',
                       },
                       {
                         label: 'Waiting work', value: formatNumber(data.queue.waiting), tone: data.queue.workers === 0 && data.queue.waiting ? 'danger' : 'default',

@@ -23,7 +23,7 @@ import { awaitingApproval, type ClipActions } from './useClipActions';
  * narrow: score and preview side by side, then the words, then the actions;
  * wide (48rem and up): score 110px | preview 180px | words | actions 160px.
  */
-const rowFrame = 'rounded-2xl border border-border bg-card p-4 @3xl:p-5';
+const rowFrame = 'rounded-md border border-border bg-card p-4 @3xl:p-5';
 const rowGrid = 'grid grid-cols-[minmax(0,1fr)_minmax(0,9.5rem)] gap-4 @3xl:grid-cols-[110px_180px_minmax(0,1fr)_160px] @3xl:gap-5';
 const wideCell = 'col-span-2 @3xl:col-span-1';
 
@@ -70,14 +70,14 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
   return (
     <li aria-labelledby={titleId}
       className={cn('@container', rowFrame,
-        'transition-all duration-150 ease-out hover:border-primary/40 hover:shadow-lg hover:shadow-primary/5 focus-within:border-primary/40 motion-reduce:transition-none',
+        'transition-all duration-150 ease-out hover:border-foreground/30 focus-within:border-foreground/30 motion-reduce:transition-none',
         rank === 1 && 'border-primary/30')}>
       <div className={rowGrid}>
         {/* Score and the grades behind it */}
         <div className="min-w-0 space-y-3">
           <div>
             <p className="font-display leading-none">
-              <span className={cn('text-4xl font-bold tabular-nums tracking-tight', score === null ? 'text-muted-foreground' : scoreTone(score))}>{score ?? '–'}</span>
+              <span className={cn('font-mono text-2xl font-semibold tabular-nums', score === null ? 'text-muted-foreground' : scoreTone(score))}>{score ?? '–'}</span>
               {score !== null && <span className="text-sm font-medium text-muted-foreground">/100</span>}
             </p>
             <p className="mt-1.5 text-xs text-muted-foreground">{score === null ? 'Made by hand' : `${humanize(clip.highlight!.category)} moment`}</p>

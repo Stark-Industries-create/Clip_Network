@@ -164,7 +164,7 @@ export function ReviewCard({ clip, token, where, noAccounts, canReview, canEdit,
             )}
             {clip.transcript && <p className="max-h-32 overflow-y-auto leading-relaxed text-muted-foreground">{clip.transcript}</p>}
             <p className="text-muted-foreground">
-              Ready {when(where?.readyAt ?? null) ?? '—'} · Approved {when(where?.approvedAt ?? null) ?? '—'} · First posted {when(where?.firstPostedAt ?? null) ?? '—'}
+              Ready {when(where?.readyAt ?? null) ?? 'not yet'} · Approved {when(where?.approvedAt ?? null) ?? 'not yet'} · First posted {when(where?.firstPostedAt ?? null) ?? 'not yet'}
             </p>
           </div>
         </details>
@@ -173,10 +173,13 @@ export function ReviewCard({ clip, token, where, noAccounts, canReview, canEdit,
         {canReview && (
           <>
             {/* The decision buttons are the page's main targets: full-width and 44 px tall on phones. */}
-            <Button className="h-11 basis-full sm:h-9 sm:basis-auto" disabled={!clip.compliancePassed || busy} onClick={() => onDecide('APPROVED')}
-              aria-keyshortcuts="A">
-              <CheckCircle2 className="mr-1.5 h-4 w-4" aria-hidden="true" /> Approve and post
-            </Button>
+            {/* A clip that failed its checks cannot be approved: no disabled lime button beside "Fix clip". */}
+            {clip.compliancePassed && (
+              <Button className="h-11 basis-full sm:h-9 sm:basis-auto" disabled={busy} onClick={() => onDecide('APPROVED')}
+                aria-keyshortcuts="A">
+                <CheckCircle2 className="mr-1.5 h-4 w-4" aria-hidden="true" /> Approve and post
+              </Button>
+            )}
             <Button className="h-11 flex-1 sm:h-9 sm:flex-none" variant="outline" disabled={busy} onClick={() => onDecide('REJECTED')}
               aria-keyshortcuts="R">
               <XCircle className="mr-1.5 h-4 w-4" aria-hidden="true" /> Reject
@@ -189,14 +192,14 @@ export function ReviewCard({ clip, token, where, noAccounts, canReview, canEdit,
           // its words: on a clip that failed its checks it is the step to take.
           clip.compliancePassed ? (
             <Button className="h-11 w-11 shrink-0 px-0 sm:h-9 sm:w-auto sm:px-4" variant="ghost" asChild>
-              <Link href={`/clips/${clip.id}/edit`} aria-label="Edit">
+              <Link href={`/clips/${clip.id}/edit?return=/approvals`} aria-label="Edit">
                 <Pencil className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Edit</span>
               </Link>
             </Button>
           ) : (
             <Button className="h-11 flex-1 sm:h-9 sm:flex-none" asChild>
-              <Link href={`/clips/${clip.id}/edit`}><Pencil className="mr-1.5 h-4 w-4" aria-hidden="true" /> Fix clip</Link>
+              <Link href={`/clips/${clip.id}/edit?return=/approvals`}><Pencil className="mr-1.5 h-4 w-4" aria-hidden="true" /> Fix clip</Link>
             </Button>
           )
         )}

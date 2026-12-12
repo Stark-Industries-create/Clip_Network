@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { PosterTitle, Timecode } from '@/components/brand/Poster';
 import { PageStack, Panel as SectionPanel, Section, SectionTitle, StatStrip, type Stat } from '@/components/ui/section';
 import { adminPlace } from './nav';
-import { timeAgo } from './format';
+import { EMPTY_VALUE, timeAgo } from './format';
 
 // The page structure every signed-in page uses (docs/FRONTEND_REFERENCE.md section 13), re-exported so admin pages
 // import their building blocks from one place.
@@ -291,6 +291,11 @@ export function DataBoundary<T>({
 }
 
 export { EmptyState };
+
+/** An empty cell or figure in words, muted so it reads as absence rather than as a value. */
+export function EmptyValue({ children = EMPTY_VALUE, className }: { children?: React.ReactNode; className?: string }) {
+  return <span className={cn('text-muted-foreground', className)}>{children}</span>;
+}
 
 /** "Updated 2 min ago" with a refresh button. */
 export function RefreshControl({ updatedAt, refreshing, onRefresh }: { updatedAt: number | null; refreshing: boolean; onRefresh: () => void }) {

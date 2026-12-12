@@ -6,9 +6,9 @@ import { AlertTriangle, CheckCircle2, ServerCog } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
   AdminPage, DataBoundary, DataTable, EmptyState, LoadingPanel, LoadingSheet, Panel, RefreshControl, Section, StatStrip, Td, Th,
-  toStats, useAdminData,
+  EmptyValue, toStats, useAdminData,
 } from '@/components/admin/console/kit';
-import { formatDuration, formatNumber, timeAgo } from '@/components/admin/console/format';
+import { NOT_APPLICABLE, formatDuration, formatNumber, timeAgo } from '@/components/admin/console/format';
 import { cn } from '@/lib/utils';
 
 // Shapes from GET /api/v1/admin/console/health (apps/api/src/admin-console-routes.ts, services/queue-metrics.ts).
@@ -45,7 +45,7 @@ function verdict(data: HealthData) {
 }
 
 function ms(value: number | null) {
-  return value === null ? '—' : formatDuration(value / 1000);
+  return value === null ? 'not measured' : formatDuration(value / 1000);
 }
 
 function OnOff({ on, onLabel = 'On', offLabel = 'Off' }: { on: boolean; onLabel?: string; offLabel?: string }) {
@@ -91,6 +91,9 @@ export default function AdminHealthPage() {
 function HealthBody({ data }: { data: HealthData }) {
   const issues = verdict(data);
   const ok = issues.length === 0;
+  // A database that does not answer or no worker online means nothing is being made: that is an outage, not
+  // slowness, so it reads in the destructive colour. Amber stays for work that is slow or failing in part.
+  const down = !data.database.ok || data.workers.online === 0;
   const sentence = ok ? 'Everything is running' : `Needs attention: ${issues.join('; ')}.`;
   const { waiting, running, lastHour } = data.queue;
   const totalWaiting = waiting.analysis.count + waiting.render.count + waiting.versions.count + waiting.scheduledPosts.count;
@@ -112,14 +115,14 @@ function HealthBody({ data }: { data: HealthData }) {
       <div
         role="status"
         className={cn(
-          'flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border px-4 py-3',
-          ok ? 'border-border surface' : 'border-warning/40 bg-warning/10',
+          'flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border px-4 py-3',
+          ok ? 'border-border surface' : down ? 'border-destructive/40 bg-destructive/10' : 'border-warning/40 bg-warning/10',
         )}
       >
         <p className="flex items-start gap-2 text-sm font-medium">
           {ok
             ? <CheckCircle2 aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-            : <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-warning" />}
+            : <AlertTriangle aria-hidden className={cn('mt-0.5 h-4 w-4 shrink-0', down ? 'text-destructive' : 'text-warning')} />}
           <span>{sentence}</span>
         </p>
       </div>
@@ -145,7 +148,7 @@ function HealthBody({ data }: { data: HealthData }) {
         stats={toStats([
           {
             label: 'Oldest wait',
-            value: totalWaiting ? formatDuration(data.queue.oldestWaitSec) : '—',
+            value: totalWaiting ? formatDuration(data.queue.oldestWaitSec) : <EmptyValue />,
             tone: data.queue.oldestWaitSec >= OLDEST_WAIT_WARN_SEC ? 'warning' : 'default',
             note: totalWaiting ? 'Longest anything has waited' : 'Nothing is waiting',
           },
@@ -158,7 +161,7 @@ function HealthBody({ data }: { data: HealthData }) {
           },
           {
             label: 'Failure rate',
-            value: data.lastDay.completedClips + data.lastDay.failedClips ? `${data.lastDay.failureRatePct}%` : '—',
+            value: data.lastDay.completedClips + data.lastDay.failedClips ? `${data.lastDay.failureRatePct}%` : <EmptyValue>{NOT_APPLICABLE}</EmptyValue>,
             tone: data.lastDay.failureRatePct >= FAILURE_RATE_WARN_PCT ? 'warning' : 'default',
             note: data.lastDay.completedClips + data.lastDay.failedClips ? 'Of clips finished in 24 h' : 'No clips finished in 24 h',
           },
@@ -218,8 +221,8 @@ function HealthBody({ data }: { data: HealthData }) {
                 <tr key={row.label}>
                   <Td>{row.label}</Td>
                   <Td align="right" className="font-mono text-[13px]">{formatNumber(row.kind.count)}</Td>
-                  <Td align="right" className="font-mono text-[13px]">{row.kind.count ? formatDuration(row.kind.oldestWaitSec) : '—'}</Td>
-                  <Td align="right" className="font-mono text-[13px]">{row.running === null ? '—' : formatNumber(row.running)}</Td>
+                  <Td align="right" className="font-mono text-[13px]">{row.kind.count ? formatDuration(row.kind.oldestWaitSec) : <EmptyValue />}</Td>
+                  <Td align="right" className="font-mono text-[13px]">{row.running === null ? <EmptyValue>{NOT_APPLICABLE}</EmptyValue> : formatNumber(row.running)}</Td>
                 </tr>
               ))}
             </tbody>

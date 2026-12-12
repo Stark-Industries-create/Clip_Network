@@ -112,13 +112,23 @@ export default function ClipReviewStudioPage() {
   usePolling(load, 3000, processing);
   const notMadeYet = clip?.executionStatus === 'PENDING' || clip?.executionStatus === 'QUEUED' || clip?.executionStatus === 'RUNNING';
 
+  /** The next clip still waiting for a decision, so a review ends on a way forward instead of a dead end. */
+  async function nextWaiting() {
+    if (!token) return null;
+    const res = await apiRequest<ClipJob[]>('/api/v1/clips', { token });
+    const waiting = (res.ok ? res.json.data ?? [] : []).filter((c) => c.id !== id && c.executionStatus === 'COMPLETED'
+      && ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(c.approvalStatus));
+    return waiting.length ? { href: `/clips/${waiting[0]!.id}`, left: waiting.length } : null;
+  }
+
   async function afterDecision(decision: Decision) {
-    await load();
+    const [, next] = await Promise.all([load(), nextWaiting()]);
+    const action = next ? { label: `Next clip (${next.left} left)`, href: next.href } : { label: 'Back to review', href: '/approvals' };
     if (decision === 'APPROVED' && clip && clip.publishPosts.length === 0) {
-      notify('Clip approved. It has nowhere to post yet: add a posting rule for this creator to publish it.', 'info');
+      notify('Clip approved. It has nowhere to post yet: add a posting rule for this creator to publish it.', 'info', action);
     } else {
       notify(decision === 'APPROVED' ? 'Clip approved.' : decision === 'REJECTED' ? 'Clip rejected.'
-        : 'Sent back for changes. Editors see your note on this page.', 'success');
+        : 'Sent back for changes. Editors see your note on this page.', 'success', action);
     }
   }
 

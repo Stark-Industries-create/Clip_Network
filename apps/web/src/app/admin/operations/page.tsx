@@ -1,15 +1,15 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { CheckCircle2, RotateCcw, SearchX, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
 import {
-  AdminPage, DataBoundary, EmptyState, Frame, LoadingPanel, RefreshControl, Section, queryString, useAdminData,
+  AdminPage, DataBoundary, EmptyState, Frame, LoadingPanel, RefreshControl, Section, Segmented, queryString, useAdminData,
 } from '@/components/admin/console/kit';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
-import { cn } from '@/lib/utils';
 import { Select } from '@/components/ui/select';
 
 type Kind = 'ANALYSIS' | 'RENDER' | 'VERSION' | 'POST';
@@ -60,6 +60,18 @@ const STATES: { id: State | ''; label: string }[] = [
   { id: 'RUNNING', label: 'In progress' }, { id: 'WAITING', label: 'Waiting' }, { id: 'HELD', label: 'On hold (plan limit)' },
   { id: 'DONE', label: 'Done' }, { id: 'CANCELLED', label: 'Cancelled' },
 ];
+/*
+ * The status switch shows the three states staff act on plus All. The rarer ones (trying again, on hold, done,
+ * cancelled) sit behind Other, which opens a small select, so the switch stays one short row.
+ */
+type View = 'FAILED' | 'RUNNING' | 'WAITING' | '' | 'OTHER';
+const MAIN_VIEWS: Array<{ id: Exclude<View, 'OTHER'>; label: string }> = [
+  { id: 'FAILED', label: 'Failed' }, { id: 'RUNNING', label: 'In progress' }, { id: 'WAITING', label: 'Waiting' }, { id: '', label: 'All' },
+];
+const OTHER_STATES: State[] = ['RETRYING', 'HELD', 'DONE', 'CANCELLED'];
+const viewOf = (state: State | ''): View => (OTHER_STATES.includes(state as State) ? 'OTHER' : (state as View));
+const isState = (value: string | null): value is State => STATES.some((option) => option.id === value && value !== '');
+
 const STATE_TONE: Record<State, StatusTone> = {
   FAILED: 'danger', RETRYING: 'warning', HELD: 'warning',
   RUNNING: 'info', WAITING: 'neutral', DONE: 'success', CANCELLED: 'neutral',
@@ -73,27 +85,85 @@ function ago(iso: string) {
   return hours < 24 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
 }
 
+// useSearchParams needs a Suspense boundary so the page can still be prerendered.
 export default function AdminOperationsPage() {
+  return (
+    <Suspense fallback={null}>
+      <OperationsConsole />
+    </Suspense>
+  );
+}
+
+const jobKey = (job: Job) => `${job.kind}:${job.id}`;
+
+function OperationsConsole() {
   const { token, notify } = useAuth();
-  const [state, setState] = useState<State | ''>('FAILED');
+  const params = useSearchParams();
+  // Links from elsewhere in the console (the overview's attention list) can open a status with ?state=.
+  const initial = params?.get('state') ?? null;
+  const [state, setState] = useState<State | ''>(isState(initial) ? initial : initial === '' ? '' : 'FAILED');
   const [kind, setKind] = useState<Kind | ''>('');
-  const [busy, setBusy] = useState<string | null>(null);
+  // Busy rows by key, so acting on one row leaves every other row usable.
+  const [busy, setBusy] = useState<ReadonlyMap<string, 'retry' | 'cancel'>>(new Map());
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
 
   // Every 15 seconds while the tab is visible: jobs move on their own.
   const jobs = useAdminData<JobsPayload>(`/api/v1/admin/jobs${queryString({ state, kind })}`, { refreshMs: 15_000 });
   const data = jobs.data;
 
+  function mark(key: string, action: 'retry' | 'cancel' | null) {
+    setBusy((prev) => {
+      const next = new Map(prev);
+      if (action) next.set(key, action); else next.delete(key);
+      return next;
+    });
+  }
+
+  async function send(job: Job, action: 'retry' | 'cancel') {
+    return apiRequest<{ detail: string }>(`/api/v1/admin/jobs/${job.kind}/${job.id}/${action}`, { method: 'POST', token });
+  }
+
   async function act(job: Job, action: 'retry' | 'cancel') {
-    if (!token || busy) return;
-    setBusy(`${job.id}:${action}`);
+    const key = jobKey(job);
+    if (!token || busy.has(key)) return;
+    mark(key, action);
     setConfirming(null);
-    const res = await apiRequest<{ detail: string }>(`/api/v1/admin/jobs/${job.kind}/${job.id}/${action}`, { method: 'POST', token });
-    setBusy(null);
+    const res = await send(job, action);
+    mark(key, null);
     if (res.ok && res.json.data) notify(`${KIND_LABEL[job.kind]}: ${res.json.data.detail}.`, 'success');
     else notify(typeof res.json.error === 'string' ? res.json.error : 'That did not work. Refresh and try again.', 'error');
     await jobs.reload();
   }
+
+  /**
+   * Tries every failed item again, one after another rather than all at once, so a wave of failures does not
+   * land on the workers in a single burst and each answer can be counted.
+   */
+  async function retryAll(list: Job[]) {
+    if (!token || bulk || list.length === 0) return;
+    let failed = 0;
+    setBulk({ done: 0, total: list.length });
+    for (const [index, job] of list.entries()) {
+      const key = jobKey(job);
+      mark(key, 'retry');
+      const res = await send(job, 'retry');
+      mark(key, null);
+      if (!res.ok) failed += 1;
+      setBulk({ done: index + 1, total: list.length });
+    }
+    setBulk(null);
+    const worked = list.length - failed;
+    if (failed === 0) notify(`Trying ${worked === 1 ? 'that item' : `all ${worked} items`} again.`, 'success');
+    else notify(`${worked} of ${list.length} queued again. ${failed} could not be retried; refresh to see why.`, 'error');
+    await jobs.reload();
+  }
+
+  const view = viewOf(state);
+  // Posts stay one at a time: a post the platform did not confirm may already be live, so each needs a look at the
+  // account first, and retrying them in bulk could post the same clip twice.
+  const retryable = data && state === 'FAILED' ? data.jobs.filter((job) => job.canRetry && job.kind !== 'POST') : [];
+  const viewLabel = (id: Exclude<View, 'OTHER'>, label: string) => (id && data ? `${label} ${data.counts[id]}` : label);
 
   return (
     <AdminPage
@@ -105,18 +175,32 @@ export default function AdminOperationsPage() {
         title={STATES.find((option) => option.id === state)?.label === 'All' ? 'All items' : STATES.find((option) => option.id === state)?.label ?? 'Items'}
         count={data ? data.jobs.length : undefined}
         description="Counts cover the latest 100 of each type."
+        action={retryable.length > 1 || bulk ? (
+          <Button size="sm" disabled={Boolean(bulk)} onClick={() => void retryAll(retryable)} aria-live="polite">
+            <RotateCcw aria-hidden className="mr-1.5 h-3 w-3" />
+            {bulk ? `Trying again: ${bulk.done} of ${bulk.total} done` : `Try again on ${retryable.length} failed (not posts)`}
+          </Button>
+        ) : undefined}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Show by status">
-            {STATES.map((option) => (
-              <button key={option.id || 'all'} type="button" role="tab" aria-selected={state === option.id}
-                onClick={() => setState(option.id)}
-                className={cn('rounded-full border px-3 py-1 text-xs',
-                  state === option.id ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:text-foreground')}>
-                {option.label}
-                {option.id && data ? <span className="ml-1.5 tabular-nums text-muted-foreground">{data.counts[option.id]}</span> : null}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented<View>
+              label="Show by status"
+              value={view}
+              options={[
+                ...MAIN_VIEWS.map((option) => ({ value: option.id as View, label: viewLabel(option.id, option.label) })),
+                { value: 'OTHER' as View, label: 'Other' },
+              ]}
+              onChange={(next) => setState(next === 'OTHER' ? 'RETRYING' : next)}
+            />
+            {view === 'OTHER' && (
+              <Select aria-label="Other status" className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground" value={state}
+                onChange={(event) => setState(event.target.value as State)}>
+                {OTHER_STATES.map((id) => (
+                  <option key={id} value={id}>{STATES.find((option) => option.id === id)?.label}{data ? ` (${data.counts[id]})` : ''}</option>
+                ))}
+              </Select>
+            )}
           </div>
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
             Type
@@ -166,7 +250,8 @@ export default function AdminOperationsPage() {
                   </thead>
                   <tbody className="divide-y divide-border">
                     {data.jobs.map((job) => {
-                      const key = `${job.kind}:${job.id}`;
+                      const key = jobKey(job);
+                      const rowBusy = busy.get(key);
                       return (
                         <tr key={key} className="align-top">
                           <td className="p-3.5">
@@ -186,19 +271,19 @@ export default function AdminOperationsPage() {
                           <td className="p-3.5">
                             <div className="flex flex-wrap justify-end gap-2">
                               {job.canRetry && (
-                                <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void act(job, 'retry')}>
-                                  <RotateCcw className="mr-1.5 h-3 w-3" /> {busy === `${job.id}:retry` ? 'Trying again…' : 'Try again'}
+                                <Button size="sm" variant="outline" disabled={Boolean(rowBusy)} onClick={() => void act(job, 'retry')}>
+                                  <RotateCcw className="mr-1.5 h-3 w-3" /> {rowBusy === 'retry' ? 'Trying again…' : 'Try again'}
                                 </Button>
                               )}
                               {job.canCancel && (confirming === key ? (
                                 <>
-                                  <Button size="sm" variant="destructive" disabled={Boolean(busy)} onClick={() => void act(job, 'cancel')}>
-                                    {busy === `${job.id}:cancel` ? 'Cancelling…' : 'Yes, cancel'}
+                                  <Button size="sm" variant="destructive" disabled={Boolean(rowBusy)} onClick={() => void act(job, 'cancel')}>
+                                    {rowBusy === 'cancel' ? 'Cancelling…' : 'Yes, cancel'}
                                   </Button>
                                   <Button size="sm" variant="ghost" onClick={() => setConfirming(null)}>Keep</Button>
                                 </>
                               ) : (
-                                <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => setConfirming(key)}>
+                                <Button size="sm" variant="ghost" disabled={Boolean(rowBusy)} onClick={() => setConfirming(key)}>
                                   <XCircle className="mr-1.5 h-3 w-3" /> Cancel
                                 </Button>
                               ))}

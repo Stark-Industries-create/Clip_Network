@@ -76,7 +76,7 @@ export function ClipHistoryTable({
                   <td className="p-3.5 font-medium">
                     <Link href={`/clips/${c.id}`} className="text-primary hover:underline">{c.title}</Link>
                   </td>
-                  <td className="p-3.5 text-muted-foreground">{c.creator?.displayName ?? '—'}</td>
+                  <td className="p-3.5 text-muted-foreground">{c.creator?.displayName ?? 'Unknown'}</td>
                   <td className="p-3.5 font-mono">{Math.round(c.durationSec)}s</td>
                   <td className="p-3.5"><Badge variant="outline">{humanize(c.executionStatus)}</Badge></td>
                   <td className="p-3.5 font-mono">{c.complianceScore}/100</td>

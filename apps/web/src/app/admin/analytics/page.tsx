@@ -9,7 +9,7 @@ import {
   AdminPage, CHART, ChartKey, DataBoundary, DataTable, EmptyState, Frame, LoadingPanel, LoadingSheet, Panel, RefreshControl,
   Section, Segmented, StatStrip, Td, Th, toStats, useAdminData,
 } from '@/components/admin/console/kit';
-import { countryName, dayLabel, formatDate, formatMoney, formatMoneyList, formatNumber, formatUsd } from '@/components/admin/console/format';
+import { NOT_APPLICABLE, countryName, dayLabel, formatDate, formatMoney, formatMoneyList, formatNumber, formatUsd } from '@/components/admin/console/format';
 import { planLabel } from '@/components/admin/admin-labels';
 import { humanize } from '@/lib/humanize';
 
@@ -444,7 +444,7 @@ function StepTable({ label, unit, steps }: { label: string; unit: string; steps:
             <tr key={row.step}>
               <Td className="font-medium">{row.step}</Td>
               <Td align="right" className="font-mono text-[13px]">{formatNumber(row.count)}</Td>
-              <Td align="right" className="font-mono text-[13px]">{base ? `${pct}%` : '–'}</Td>
+              <Td align="right" className="font-mono text-[13px]">{base ? `${pct}%` : NOT_APPLICABLE}</Td>
               <Td className="w-2/5">
                 <span aria-hidden className="block h-1.5 overflow-hidden rounded-full bg-secondary">
                   <span className="block h-full rounded-full" style={{ width: `${Math.max(row.count > 0 ? 2 : 0, pct)}%`, background: CHART.soft }} />
@@ -552,13 +552,13 @@ function ActivationPanel({ activation, period }: { activation: AnalyticsData['ac
   );
 }
 
-/** A 0-1 share as a percentage with one decimal; '–' when there was nothing to measure. */
+/** A 0-1 share as a percentage with one decimal; n/a when there was nothing to measure. */
 function percent(value: number | null) {
-  return value === null ? '–' : `${Math.round(value * 1000) / 10}%`;
+  return value === null ? NOT_APPLICABLE : `${Math.round(value * 1000) / 10}%`;
 }
 
 function minutes(value: number | null) {
-  return value === null ? '–' : `${formatNumber(value)} min`;
+  return value === null ? NOT_APPLICABLE : `${formatNumber(value)} min`;
 }
 
 const VARIANT_LABELS: Record<string, string> = {

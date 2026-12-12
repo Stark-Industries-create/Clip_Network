@@ -6,11 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
-  AdminPage, DataBoundary, EmptyState, Frame, LoadingPanel, Panel, RefreshControl, Section, Segmented, StatStrip, queryString, useAdminData,
+  AdminPage, DataBoundary, EmptyState, EmptyValue, Frame, LoadingPanel, Panel, RefreshControl, Section, Segmented, StatStrip, queryString, useAdminData,
   useDebounced,
 } from '@/components/admin/console/kit';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest } from '@/lib/saas-types';
+import { NOT_APPLICABLE } from '@/components/admin/console/format';
 
 interface WaitlistEntry {
   id: string;
@@ -58,6 +59,8 @@ export default function AdminWaitlistPage() {
   const q = useDebounced(query.trim(), 250);
   const waitlist = useAdminData<WaitlistData>(`/api/v1/admin/waitlist${queryString({ status: filter, q })}`);
   const data = waitlist.data;
+  // Before the figures arrive the cells say so; after a failed load they say there is no figure, not zero.
+  const noFigure = <EmptyValue>{waitlist.status === 'loading' ? 'Loading' : NOT_APPLICABLE}</EmptyValue>;
   useEffect(() => setSelected(new Set()), [filter]);
 
   const entries = useMemo(() => data?.entries ?? [], [data]);
@@ -118,11 +121,11 @@ export default function AdminWaitlistPage() {
       <Section title="At a glance">
         <StatStrip
           stats={[
-            { label: 'Waiting', value: data?.counts.waiting ?? '–' },
-            { label: 'Confirmed', value: data?.counts.confirmed ?? '–', sub: 'Waiting, email confirmed: approve these first' },
-            { label: 'Approved', value: data?.counts.approved ?? '–' },
-            { label: 'From the US', value: data?.counts.fromUs ?? '–', sub: 'Everyone, any status' },
-            { label: 'Sign-up is', value: data ? (data.waitlistMode ? 'invite only' : 'open to everyone') : '–' },
+            { label: 'Waiting', value: data?.counts.waiting ?? noFigure },
+            { label: 'Confirmed', value: data?.counts.confirmed ?? noFigure, sub: 'Waiting, email confirmed: approve these first' },
+            { label: 'Approved', value: data?.counts.approved ?? noFigure },
+            { label: 'From the US', value: data?.counts.fromUs ?? noFigure, sub: 'Everyone, any status' },
+            { label: 'Sign-up is', value: data ? (data.waitlistMode ? 'invite only' : 'open to everyone') : noFigure },
           ]}
         />
       </Section>
@@ -190,11 +193,11 @@ export default function AdminWaitlistPage() {
                       <input type="checkbox" aria-label={`Select ${e.email}`} checked={selected.has(e.id)} onChange={() => toggle(e.id)} />
                     </td>
                     <td className="max-w-[240px] truncate px-3 py-2.5 font-medium">{e.email}</td>
-                    <td className="px-3 py-2.5 text-muted-foreground">{e.name ?? '—'}</td>
-                    <td className="px-3 py-2.5 text-muted-foreground">{e.role ? ROLE_LABELS[e.role] ?? e.role : '—'}</td>
-                    <td className="max-w-[180px] truncate px-3 py-2.5 font-mono text-xs text-muted-foreground" title={e.source ?? undefined}>{e.source ?? '—'}</td>
-                    <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground">{e.country ?? '—'}</td>
-                    <td className="px-3 py-2.5 text-right font-mono text-xs tabular-nums text-muted-foreground">{e.referrals || '—'}</td>
+                    <td className="px-3 py-2.5 text-muted-foreground">{e.name ?? <EmptyValue />}</td>
+                    <td className="px-3 py-2.5 text-muted-foreground">{e.role ? ROLE_LABELS[e.role] ?? e.role : <EmptyValue />}</td>
+                    <td className="max-w-[180px] truncate px-3 py-2.5 font-mono text-xs text-muted-foreground" title={e.source ?? undefined}>{e.source ?? <EmptyValue />}</td>
+                    <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground">{e.country ?? <EmptyValue />}</td>
+                    <td className="px-3 py-2.5 text-right font-mono text-xs tabular-nums text-muted-foreground">{e.referrals || <EmptyValue />}</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{new Date(e.createdAt).toLocaleDateString()}</td>
                     <td className="px-3 py-2.5">
                       <StatusBadge status={e.status} tone={e.status === 'APPROVED' ? 'success' : 'neutral'} size="sm">

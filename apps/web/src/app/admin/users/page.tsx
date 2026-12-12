@@ -254,14 +254,11 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
       </div>
     ) : (
       <>
-        {!isAdmin && (person.status === 'ACTIVE' ? (
-          <Button size="sm" variant="outline" onClick={() => setPending('suspend')}>Suspend</Button>
-        ) : (
-          <Button size="sm" onClick={() => setPending('reactivate')}>Reactivate</Button>
-        ))}
+        {/* The safe action sits on the left and the account-changing one on the far right, so a slip of the
+            pointer lands on the harmless button. Both still ask before they act. */}
         <Button
           size="sm"
-          variant="outline"
+          variant="ghost"
           onClick={() => setPending('signout')}
           disabled={isMe}
           title={isMe ? 'Use Settings to sign yourself out.' : undefined}
@@ -269,6 +266,18 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
           <LogOut aria-hidden className="h-3.5 w-3.5" />Sign out everywhere
         </Button>
         {isAdmin && <span className="text-xs text-muted-foreground">Company admins cannot be suspended here.</span>}
+        {!isAdmin && (person.status === 'ACTIVE' ? (
+          <Button
+            size="sm"
+            variant="outline"
+            className="ml-auto border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
+            onClick={() => setPending('suspend')}
+          >
+            Suspend
+          </Button>
+        ) : (
+          <Button size="sm" className="ml-auto" onClick={() => setPending('reactivate')}>Reactivate</Button>
+        ))}
       </>
     )
   ) : undefined;

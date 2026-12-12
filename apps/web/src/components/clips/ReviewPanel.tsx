@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, MessageSquare, XCircle } from 'lucide-react';
+import { CheckCircle2, Loader2, MessageSquare, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Panel } from '@/components/ui/section';
@@ -108,7 +108,7 @@ export function ReviewPanel({ clipId, canDecide, canApprove, canRequestChanges, 
           <div className="flex flex-wrap gap-2">
             {canApprove && (
               <Button size="sm" disabled={busy} onClick={() => void decide('APPROVED')}>
-                <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" /> {postAt ? 'Approve and schedule' : 'Approve and post'}
+                {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />} {postAt ? 'Approve and schedule' : 'Approve and post'}
               </Button>
             )}
             {canRequestChanges && (
