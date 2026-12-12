@@ -79,7 +79,9 @@ export function createPresignedS3Url(params: {
 
   const endpointUrl = new URL(params.config.endpoint);
   const key = params.objectKey.replace(/^\/+/, '');
-  const canonicalUri = key ? `/${params.config.bucket}/${key}` : `/${params.config.bucket}`;
+  // The bucket itself (a listing) is addressed as `/bucket/`, with the slash: S3, R2 and MinIO all accept it, and a
+  // proxy that forwards only `/bucket/*` to storage (the local-MinIO setup behind Caddy) would send `/bucket` to the app.
+  const canonicalUri = key ? `/${params.config.bucket}/${key}` : `/${params.config.bucket}/`;
   const sizeSigned = params.method === 'PUT' && params.contentLength !== undefined;
   if (sizeSigned && (!Number.isSafeInteger(params.contentLength) || params.contentLength! < 0)) throw new Error('Invalid content length');
   const signedHeaders = sizeSigned ? 'content-length;host' : 'host';
