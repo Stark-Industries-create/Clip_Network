@@ -1706,8 +1706,10 @@ export const RENDER_STARVATION_MS = 30 * 60_000;
  * waited RENDER_STARVATION_MS, oldest first; otherwise the highest Total Value first (clips without one last).
  */
 export async function readyClips(prisma: PrismaClient, workspaceId: string, take = 4, now = new Date()) {
+  // Not gated on the channel's automatic clipping: pausing a channel stops new checks and analyses, but a clip
+  // already chosen (and counted against the month's clips) is still rendered.
   const where = {
-    workspaceId, automationSourceKey: { not: null }, creator: { autoMonitorEnabled: true },
+    workspaceId, automationSourceKey: { not: null },
     OR: [{ executionStatus: 'QUEUED' }, {
       executionStatus: 'RUNNING', renderLeaseAt: { lt: new Date(now.getTime() - RENDER_LEASE_MS) }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS },
     }],

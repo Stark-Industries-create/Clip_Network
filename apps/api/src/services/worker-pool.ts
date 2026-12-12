@@ -96,7 +96,8 @@ function readyWorkFilters(queues: ReadonlySet<WorkerQueue>, now: Date): Prisma.W
     if (liveClippingConfig().enabled) filters.push({ channelVideos: { some: liveReadyWhere(now) } });
   }
   if (queues.has('render')) {
-    filters.push({ clips: { some: { automationSourceKey: { not: null }, creator: { autoMonitorEnabled: true },
+    // Clips of a paused channel too: they were already chosen and counted (readyClips).
+    filters.push({ clips: { some: { automationSourceKey: { not: null },
       OR: [{ executionStatus: 'QUEUED' }, { executionStatus: 'RUNNING', renderLeaseAt: { lt: stale }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } }] } } });
     // Edited versions of any clip (automatic or manual) are rendered here.
     filters.push({ clipVersions: { some: { OR: [{ renderStatus: 'QUEUED' }, {

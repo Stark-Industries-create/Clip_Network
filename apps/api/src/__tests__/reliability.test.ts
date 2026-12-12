@@ -14,6 +14,7 @@ import { PUBLISHING_STALE_MS, releaseStalePublishing } from '../engines/distribu
 import { failExhaustedRenders, MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS, renderStoredClip } from '../engines/editing/render-clip.js';
 import { expireStaleLinkImports, LINK_IMPORT_STALE_MS, LINK_IMPORTING } from '../engines/editing/replays.js';
 import { readyClips } from '../engines/editing/source-automation.js';
+import { workspacesWithWork } from '../services/worker-pool.js';
 import { encodeDirectCredential, readDirectCredential } from '../integrations/direct-social.js';
 import { claimDueMetricPost, dueMetricPosts, MAX_METRICS_FAILURES, refreshPostMetrics } from '../engines/distribution/post-metrics.js';
 import { autoApproveClips, logSafeError } from '../engines/distribution/pipeline.js';
@@ -85,6 +86,16 @@ describe('Publishing recovery, render attempts and clip quota refunds', () => {
     expect(staleAfter.status).toBe('FAILED');
     expect(staleAfter.errorMessage).toMatch(/Check the account before retrying/);
     expect(freshAfter.status).toBe('PUBLISHING');
+  });
+
+  it('still renders clips already chosen after their channel is paused', async () => {
+    const { ws, creator } = await workspace(2);
+    const queued = await prisma.clipJob.create({ data: {
+      workspaceId: ws.id, creatorId: creator.id, automationSourceKey: 'k', executionStatus: 'QUEUED', quotaChargedAt: new Date(), ...clipFields,
+    } });
+    await prisma.creatorAccount.update({ where: { id: creator.id }, data: { autoMonitorEnabled: false } });
+    expect((await readyClips(prisma, ws.id, 10)).map(clip => clip.id)).toEqual([queued.id]);
+    expect((await workspacesWithWork(prisma, new Set(['render']))).map(w => w.id)).toContain(ws.id);
   });
 
   it('gives up a render after the attempt cap, refunding the clip, and never reclaims it', async () => {
