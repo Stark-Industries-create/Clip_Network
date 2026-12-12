@@ -102,6 +102,8 @@ function ClipLibrary() {
     // Archived clips only show under their own filter.
     if (st === 'ARCHIVED') return Boolean(c.archivedAt);
     if (c.archivedAt) return false;
+    // "To review" is the approval queue: finished clips waiting for a decision, so it matches the Review count.
+    if (st === 'AWAITING_APPROVAL') return awaitingApproval(c);
     return st === 'ALL' || c.approvalStatus === st;
   };
   const filtered = searched.filter((c) => matchesStatus(c, statusFilter));
