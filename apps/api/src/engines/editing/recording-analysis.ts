@@ -243,8 +243,9 @@ export type AnalysisOutcome =
   /**
    * `unreachable`: the platform returned no recording at all (blocked, removed or private), not one still processing.
    * `blocked`: YouTube refused this server itself (a bot check), so every recording fails the same way until access is fixed.
+   * `permanent`: checking again cannot help (the part asked for is not in the recording).
    */
-  | { status: 'NOT_READY'; reason: string; unreachable?: boolean; blocked?: boolean }
+  | { status: 'NOT_READY'; reason: string; unreachable?: boolean; blocked?: boolean; permanent?: boolean }
   | { status: 'TOO_LONG'; durationSec: number };
 
 /**
@@ -659,6 +660,10 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     }
     // A segment is analysed as if it were the whole recording; times move back to the recording at the end.
     const segment = clampSegment(request.segment, recordingSec);
+    // A part that is not (or barely) in the recording is refused, never widened to the whole recording.
+    if (request.segment && !segment) {
+      return { status: 'NOT_READY', reason: 'The part you picked is not in this recording. Pick another part.', permanent: true };
+    }
     const offsetSec = segment?.startSec ?? 0;
     const durationSec = segment ? segment.endSec - segment.startSec : recordingSec;
     if (durationSec > request.maxRecordingSec) return { status: 'TOO_LONG', durationSec };
@@ -1081,8 +1086,13 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           const to = Math.min(durationSec, candidate.endSec + REFINE_CONTEXT_SEC);
           // Refined by an earlier pass of this recording (same span, same model): reuse it.
           const cacheName = refinedCacheName(from, to, hosted ? 'hosted' : basename(modelPath ?? 'whisper'));
+          // A failed read only costs the refine again, but say so: a storage fault otherwise hides as slowness.
           const cached = await getJson<{ absolute: TimedSpeechCue[]; localPauses: { startSec: number; endSec: number }[] }>(cacheName)
-            .catch(() => null);
+            .catch((error: unknown) => {
+              if (signal.aborted) throw error;
+              console.warn('Refined-words cache read failed; refining again', cacheName, String(error));
+              return null;
+            });
           if (cached?.absolute?.length) {
             preciseSpeech.set(index, cached);
             refineDone();
@@ -1106,7 +1116,13 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           }));
           await rm(dir, { recursive: true, force: true });
           preciseSpeech.set(index, { absolute, localPauses });
-          if (quickRefines) await put(cacheName, JSON.stringify({ absolute, localPauses })).catch(() => undefined);
+          if (quickRefines) {
+            await put(cacheName, JSON.stringify({ absolute, localPauses })).catch((error: unknown) => {
+              if (signal.aborted) throw error;
+              // The second pass then refines this moment again instead of reusing it.
+              console.warn('Refined-words cache write failed', cacheName, String(error));
+            });
+          }
           refineDone();
         });
       }

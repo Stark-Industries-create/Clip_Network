@@ -152,4 +152,17 @@ describe('live fetch', () => {
     const blocked = createRecordingAnalyzer({ modelPath: 'model.bin', fetchLiveAudio: async () => { throw new LiveBlockedError('bot check'); } });
     expect(await blocked(request, storage, 'shared/x')).toEqual({ status: 'NOT_READY', reason: YOUTUBE_BLOCKED_REASON, blocked: true });
   });
+
+  it('refuses a part that is not in the recording instead of analysing the whole recording', async () => {
+    const storage = { endpoint: 'https://storage.example', bucket: 'media', accessKeyId: 'k', secretAccessKey: 's', region: 'us-east-1' };
+    let fetched = false;
+    const analyzer = createRecordingAnalyzer({ modelPath: 'model.bin', fetchLiveAudio: async () => { fetched = true; throw new NotLiveError('x'); } });
+    const outcome = await analyzer({
+      platform: 'YOUTUBE', videoUrl: 'https://www.youtube.com/watch?v=abcdefghijk', title: 'Live', spokenLanguage: 'en',
+      requiredTopics: [], bannedKeywords: [], score: () => 50, maxRecordingSec: 3600,
+      segment: { startSec: 1380, endSec: 2000 }, live: { edgeSec: 1400 },
+    }, storage, 'shared/x');
+    expect(outcome).toMatchObject({ status: 'NOT_READY', permanent: true });
+    expect(fetched).toBe(false);
+  });
 });

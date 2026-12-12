@@ -808,6 +808,10 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         return true;
       }
       if (outcome.status === 'NOT_READY') {
+        if (outcome.permanent) {
+          await release({ detectionStatus: 'SKIPPED', nextAutomationAttemptAt: null, automationError: outcome.reason });
+          return true;
+        }
         if (outcome.blocked) {
           // YouTube refuses this server, not this recording: wait without counting it against the recording, so
           // nothing is given up while access is being fixed (a proxy or cookies), and check again in half an hour.
@@ -1413,7 +1417,7 @@ const SHARED_CANDIDATE_POOL = 3;
 export type SharedAnalysisResult =
   | { status: 'READY'; manifest: SourceTranscript; cost: Record<string, unknown>; cacheHit: boolean; partial?: boolean }
   | { status: 'BUSY' }
-  | { status: 'NOT_READY'; reason: string; unreachable?: boolean; blocked?: boolean }
+  | { status: 'NOT_READY'; reason: string; unreachable?: boolean; blocked?: boolean; permanent?: boolean }
   | { status: 'TOO_LONG'; durationSec: number };
 
 /** Storage prefix for one public recording's shared analysis. IDs are platform video IDs (letters, digits, - _). */
