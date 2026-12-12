@@ -65,6 +65,13 @@ describe('Choosing from shared candidates', () => {
     expect(chooseForWorkspace(manifest, passAll, { lengths: AUTO_CLIP_LENGTHS, weights: informative })[0]!.startSec).toBe(300);
   });
 
+  it('keeps a quick first pass to its refined moments instead of filling up with rule picks', () => {
+    // 30 minutes: a budget of three clips, and one refined moment.
+    const manifest = { ...talk(1800), highlights: [moment(100, 25, { hook: 90 }, 90)] };
+    expect(chooseForWorkspace(manifest, passAll).length).toBeGreaterThan(1);
+    expect(chooseForWorkspace(manifest, passAll, undefined, 0, true).map((m) => m.startSec)).toEqual([100]);
+  });
+
   it('skips shared candidates of the wrong length and makes its own instead', () => {
     const manifest = { ...talk(), highlights: [moment(100, 25, { hook: 90 }, 90)] };
     const lengths = clipLengthsFor({ durationPreset: '90' });

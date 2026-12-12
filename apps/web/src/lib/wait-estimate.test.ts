@@ -21,9 +21,15 @@ describe('the wait for the first clip', () => {
   });
 
   it('then extrapolates from its own pace', () => {
-    const state = waitState({ ...base, analysisProgress: 0.5, analysisElapsedSec: 200 });
+    const state = waitState({ ...base, durationSec: 3600, analysisProgress: 0.5, analysisElapsedSec: 200 });
     expect(state.remainingSec).toBe(200 + FIRST_RENDER_SEC);
     expect(state.share).toBeCloseTo(0.05 + 0.8 * 0.5);
+  });
+
+  it('does not let the time left grow while one long step reports nothing', () => {
+    // A 20-minute talk sits at 25 % while its strongest moment is refined.
+    const at = (elapsed: number) => waitState({ ...base, durationSec: 1203, analysisProgress: 0.25, analysisElapsedSec: elapsed }).remainingSec!;
+    expect(at(150)).toBeGreaterThanOrEqual(at(200));
   });
 
   it('says it is slow instead of counting down past zero', () => {

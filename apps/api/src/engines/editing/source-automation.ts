@@ -750,6 +750,8 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     const earlierClips = await prisma.clipJob.findMany({ where: { sourceVideoId: source.id }, orderBy: { createdAt: 'asc' },
       select: { id: true, startSec: true, endSec: true } });
     let partial = false;
+    /** A quick first pass on a captioned recording: only its refined moments, no rule picks to fill up (first-pass.ts). */
+    let refinedOnly = false;
     if (!manifest && analyzer && (uploaded || isCreatorPlatformUrl(creator.platform, source.videoUrl))) {
       const workspace = await ensureCurrentBillingPeriod(prisma, workspaceId);
       const plan = SAAS_PLANS[(workspace?.planTier ?? 'FREE') as PlanTier] ?? SAAS_PLANS.FREE;
@@ -772,9 +774,13 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       const maxRecordingSec = paidBefore ? plan.maxRecordingHours * 3600 : Math.min(plan.maxRecordingHours * 3600, remainingSec);
       // Progress for the people watching (dashboard and Livestreams), written at most every 5 seconds.
       let progressWrittenAt = 0;
+      let progressWritten = 0;
       const onProgress = (fraction: number) => {
-        if (Date.now() - progressWrittenAt < 5_000 && fraction < 1) return;
+        // A step that ends soon after the last write still lands when it moves the bar a lot (diarize 25 % then
+        // rank 30 % a second later: the 30 % was dropped, and the bar sat at 25 % through the whole refine).
+        if (Date.now() - progressWrittenAt < 5_000 && fraction < 1 && fraction - progressWritten < 0.05) return;
         progressWrittenAt = Date.now();
+        progressWritten = fraction;
         void prisma.channelVideo.updateMany({ where: current, data: { analysisProgress: Math.max(0, Math.min(1, fraction)) } })
           .catch(() => undefined);
       };
@@ -884,6 +890,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       }
       manifest = outcome.manifest;
       partial = outcome.partial === true;
+      refinedOnly = partial && Number((outcome.cost as { firstPassRefined?: unknown }).firstPassRefined) > 0;
       manifestKey = `${sharedRecordingPrefix(creator.platform, source.externalVideoId, creator.spokenLanguage)}/transcript.json`;
       shared = true;
     }
@@ -914,7 +921,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         .map((cue) => cue.text).join(' '),
       cues: manifest.cues.filter((cue) => cue.startSec >= candidate.startSec && cue.endSec <= candidate.endSec)
         .map((cue) => ({ ...cue, startSec: cue.startSec - candidate.startSec, endSec: cue.endSec - candidate.startSec })),
-    }] : shared ? chooseForWorkspace(manifest, evaluate, choice, requiredTopics.length)
+    }] : shared ? chooseForWorkspace(manifest, evaluate, choice, requiredTopics.length, refinedOnly)
       : pickForRecording(manifest, score, choice.lengths);
     // After a first pass, only moments that do not overlap its clips (an identical range is the same clip, linked).
     const highlights = withoutMadeOverlaps(selected, earlierClips).filter(highlight => evaluate(highlight.transcript).passed);
@@ -1605,7 +1612,13 @@ export function scoreHighlight(highlight: SelectedHighlight, report: { matchedTo
  */
 export function chooseForWorkspace(manifest: SourceTranscript,
   evaluate: (transcript: string) => { passed: boolean; score: number; matchedTopics: readonly string[] },
-  choice: ChoiceProfile = DEFAULT_CHOICE, requiredTopicCount = 0) {
+  choice: ChoiceProfile = DEFAULT_CHOICE, requiredTopicCount = 0,
+  /**
+   * Only the analysis's own moments, never rule picks from the captions to fill up to the clip budget. A quick first
+   * pass refines just its strongest moment: filling up made two more clips with rough edges, and their renders held
+   * back the second pass that refines them properly.
+   */
+  refinedOnly = false) {
   const limit = clipBudget(manifest);
   const score = (text: string) => {
     const report = evaluate(text);
@@ -1624,7 +1637,7 @@ export function chooseForWorkspace(manifest: SourceTranscript,
   // The shared pool holds several candidates per slot; near-repeats of a better one are not worth a clip.
   const distinct = dropNearDuplicates(pool);
   pool.splice(0, pool.length, ...distinct);
-  const fallback = pool.length >= limit ? [] : selectHighlights(manifest, score, undefined, choice.lengths);
+  const fallback = pool.length >= limit || refinedOnly ? [] : selectHighlights(manifest, score, undefined, choice.lengths);
   const kept: SelectedHighlight[] = [];
   for (const candidate of [...pool, ...fallback]) {
     if (kept.length >= limit) break;

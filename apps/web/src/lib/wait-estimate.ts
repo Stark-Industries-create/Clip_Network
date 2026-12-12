@@ -29,11 +29,13 @@ export interface WaitState {
 export const FIRST_RENDER_SEC = 90;
 
 /**
- * Analysis takes about half the recording's length (a 15-minute talk: 8 minutes), plus a minute to fetch it. Used
- * until the analysis has reported enough progress to measure its own pace.
+ * How long the analysis behind the first clip usually takes. Up to 10 minutes every moment is refined first: about
+ * half the recording's length plus a minute. Longer recordings get a quick first pass that refines only the strongest
+ * moment (a 20-minute talk: 4 minutes), so fetching and reading the recording dominates. Used until the analysis has
+ * reported enough progress to measure its own pace, and as a ceiling on that pace while one long step reports nothing.
  */
 export function expectedAnalysisSec(durationSec: number) {
-  return Math.max(120, Math.round(durationSec * 0.55) + 60);
+  return durationSec <= 600 ? Math.max(120, Math.round(durationSec * 0.55) + 60) : Math.round(180 + durationSec * 0.08);
 }
 
 export function waitState(input: WaitInput): WaitState {
@@ -49,7 +51,9 @@ export function waitState(input: WaitInput): WaitState {
   const expected = expectedAnalysisSec(input.durationSec);
   // Its own pace once it has done a tenth of the work for half a minute; the typical time before that.
   const measured = progress >= 0.1 && elapsed >= 30 ? (elapsed * (1 - progress)) / progress : null;
-  const analysisLeft = measured ?? expected - elapsed;
+  // A long step that reports only when it ends (refining the strongest moment) would make the pace look slower every
+  // second and the time left grow: the typical time left caps it.
+  const analysisLeft = measured != null ? Math.min(measured, Math.max(60, expected - elapsed)) : expected - elapsed;
   const slow = elapsed > expected * 1.5 || analysisLeft < 0;
   const remainingSec = slow ? null : Math.round(analysisLeft + FIRST_RENDER_SEC);
   // The bar follows time when there is an estimate (so it moves every second), the reported progress otherwise.
