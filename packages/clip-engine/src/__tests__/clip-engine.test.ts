@@ -80,3 +80,12 @@ describe('caption speaker marks', () => {
     expect(isSpeakerMark('co-op')).toBe(false);
   });
 });
+
+describe('Encode time limit', () => {
+  it('grows with the clip, so a long clip on a busy worker is not cut off at two minutes', async () => {
+    const { encodeTimeoutMs } = await import('../stream-pipeline.js');
+    expect(encodeTimeoutMs(0)).toBe(120_000);
+    expect(encodeTimeoutMs(22)).toBe(230_000);
+    expect(encodeTimeoutMs(54)).toBe(390_000);
+  });
+});

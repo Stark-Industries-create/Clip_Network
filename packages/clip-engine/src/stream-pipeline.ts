@@ -55,6 +55,14 @@ export interface RenderVerticalClipOptions {
   still?: { atSec: number; file: string } | undefined;
 }
 
+/**
+ * How long the final encode may take: two minutes plus five seconds per second of clip. A fixed two minutes failed a
+ * 54-second clip with face tracking and zooms on a busy two-thread worker, twice, exactly at the limit.
+ */
+export function encodeTimeoutMs(outputSec: number) {
+  return 120_000 + Math.ceil(Math.max(0, outputSec) * 5_000);
+}
+
 export interface StickerOverlay { file: string; atSec: number; durationSec: number; x: number; y: number; sizePx: number }
 
 /**
@@ -325,10 +333,13 @@ export async function renderVerticalShortWithSfx(
     return { outputMp4Path: '', durationSec: 0, sizeBytes: 0, sfxAppliedCount: sfxGraph.appliedCueCount, captionCueCount: opts.cues.length };
   }
 
+  const outputSec = durations.reduce((sum, sec) => sum + sec, 0) - overlapSec;
   const encode = (encoder: string[]) => run(
     'ffmpeg',
     [
       '-y',
+      // Only real errors on stderr: some filter chains warn on every frame, which filled the output buffer on long clips.
+      '-hide_banner', '-loglevel', 'error',
       '-protocol_whitelist', 'file',
       '-f', 'mov',
       '-enable_drefs', '0',
@@ -350,7 +361,7 @@ export async function renderVerticalShortWithSfx(
       '-movflags', '+faststart',
       path.resolve(opts.outputMp4Path),
     ],
-    { cwd: outDir, timeout: 120_000, maxBuffer: 1024 * 1024 },
+    { cwd: outDir, timeout: encodeTimeoutMs(outputSec), maxBuffer: 8 * 1024 * 1024 },
   );
   const encoder = videoEncoderArgs();
   try {
