@@ -117,6 +117,8 @@ describe('reaching YouTube from a blocked server', () => {
     expect(isYouTubeBlocked('ERROR: [youtube] rb3N-HIODGM: Sign in to confirm you’re not a bot. This helps protect our community.')).toBe(true);
     expect(isYouTubeBlocked('[debug] [youtube] x: web player response playability status: LOGIN_REQUIRED')).toBe(true);
     expect(isYouTubeBlocked('ERROR: [youtube] x: Video unavailable. This video has been removed by the uploader')).toBe(false);
+    // A media download refused with 403 is the address being refused too: it asks WARP for a new one.
+    expect(isYouTubeBlocked('Command failed: python [exit 1] ERROR: unable to download video data: HTTP Error 403: Forbidden')).toBe(true);
   });
 });
 

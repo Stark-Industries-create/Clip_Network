@@ -23,7 +23,7 @@ import { audioEventPeaks, audioEventsConfig, detectAudioEvents } from './audio-e
 import { cascadeEnabled, discoverHighlights, discoveryTierFor, modelPrices, type CascadeCost } from '../discovery/cascade.js';
 import { getJudgeConfig } from '../discovery/judge.js';
 import type { PrismaClient } from '@prisma/client';
-import { isYouTubeBlocked, noteYouTubeBlocked, YOUTUBE_BLOCKED_REASON, youTubeAccessArgs, youTubeProxied } from './yt-dlp-access.js';
+import { isYouTubeBlocked, noteYouTubeBlocked, YOUTUBE_BLOCKED_REASON, YOUTUBE_RETRY_AFTER_BLOCK_MS, youTubeAccessArgs, youTubeProxied } from './yt-dlp-access.js';
 import { fetchLiveAudioWindow, LiveBlockedError, NotLiveError } from './live-fetch.js';
 
 /** A pause this long in caption audio is treated as the end of a sentence. */
@@ -591,6 +591,8 @@ export interface AnalyzerOptions {
   llm?: HighlightLlmConfig | null | undefined;
   /** Fetches a live window's audio (live-fetch.ts); replaceable in tests. */
   fetchLiveAudio?: typeof fetchLiveAudioWindow | undefined;
+  /** Pause before the one retry of a YouTube audio download refused with a 403 or a bot check; shorter in tests. */
+  blockedRetryMs?: number | undefined;
 }
 
 /**
@@ -808,8 +810,21 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         }
       }
       if (!ranged) {
-        await run(python, [...args, ...fallbackAudioArgs(), '-x',
+        const download = (accessArgs: string[]) => run(python, [...accessArgs, ...fallbackAudioArgs(), '-x',
           '-o', 'audio.%(ext)s', request.videoUrl], { cwd: directory, timeout: audioDownloadTimeoutMs(recordingSec), maxBuffer: 1024 * 1024, signal });
+        try {
+          await download(args);
+        } catch (error) {
+          // YouTube refused this address (a 403 or a bot check): ask WARP for a new one and try once more in this run,
+          // instead of failing the recording and waiting for the next automatic retry.
+          const text = error instanceof Error ? error.message : '';
+          if (signal.aborted || request.platform !== 'YOUTUBE' || !isYouTubeBlocked(text)) throw error;
+          noteYouTubeBlocked(args);
+          console.warn('YouTube refused the audio download; retrying through a new proxy address');
+          await new Promise(resolve => setTimeout(resolve, options.blockedRetryMs ?? YOUTUBE_RETRY_AFTER_BLOCK_MS));
+          for (const name of await readdir(directory)) if (name.startsWith('audio.') && name !== audio) await rm(join(directory, name), { force: true });
+          await download(ytDlpArgs(request.platform));
+        }
       }
       cost.audioRanged = ranged;
       const downloaded = (await readdir(directory)).find(name => name.startsWith('audio.') && name !== audio);

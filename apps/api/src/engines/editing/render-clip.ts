@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { copyFile, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -61,7 +61,7 @@ export function shiftClipTimings(json: string, leadSec: number, durationSec: num
 import { downloadHlsSection, downloadMp4Section, hlsCutArgs, isHlsMediaUrl, isYouTubeMediaUrl, sectionMuxArgs } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
 import { retitleFromSpeech } from './clip-titles.js';
-import { youTubeAccessArgs, youTubeProxied } from './yt-dlp-access.js';
+import { isYouTubeBlocked, noteYouTubeBlocked, YOUTUBE_RETRY_AFTER_BLOCK_MS, youTubeAccessArgs, youTubeProxied } from './yt-dlp-access.js';
 import { fetchLiveSection, NotLiveError } from './live-fetch.js';
 
 export const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
@@ -394,6 +394,12 @@ async function downloadSection(url: string, fromSec: number, toSec: number, dire
   }
 }
 
+/** Pause before retrying a section download YouTube refused; RENDER_BLOCKED_RETRY_MS shortens it in tests. */
+function sectionBlockedRetryMs() {
+  const value = Number(process.env['RENDER_BLOCKED_RETRY_MS']);
+  return Number.isFinite(value) && value >= 0 ? value : YOUTUBE_RETRY_AFTER_BLOCK_MS;
+}
+
 /** A section of a published recording (not a live broadcast). Returns where source.mp4 starts. */
 async function downloadPublishedSection(url: string, fromSec: number, toSec: number, directory: string, youtube: boolean): Promise<number> {
   try {
@@ -407,9 +413,9 @@ async function downloadPublishedSection(url: string, fromSec: number, toSec: num
     console.warn('Fast section download failed; using yt-dlp', error instanceof Error ? error.message.slice(0, 200) : 'unknown');
     await rm(join(directory, 'source.mp4'), { force: true });
   }
-  await promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
+  const ytDlp = (access: string[]) => promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
     '-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--retries', '2', '--no-warnings',
-    '--no-progress', ...(youtube ? ['--js-runtimes', 'node', ...youTubeAccessArgs()] : []),
+    '--no-progress', ...access,
     // ffmpeg reads the remote section itself here: reconnect instead of failing on a dropped connection.
     '--downloader-args', 'ffmpeg_i:-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5',
     // No --force-keyframes-at-cuts: it re-encodes the whole section (29 s of 34 s on Twitch, 95 s on YouTube).
@@ -421,6 +427,19 @@ async function downloadPublishedSection(url: string, fromSec: number, toSec: num
     '-f', SECTION_FORMAT,
     '--merge-output-format', 'mp4', '-o', 'section.%(ext)s', url,
   ], { cwd: directory, timeout: 300_000, maxBuffer: 1024 * 1024 });
+  const access = youtube ? ['--js-runtimes', 'node', ...youTubeAccessArgs()] : [];
+  try {
+    await ytDlp(access);
+  } catch (error) {
+    // YouTube refused this address (a 403 or a bot check): ask WARP for a new one and try once more now, instead
+    // of failing the clip (a section that cannot be downloaded is not retried).
+    if (!youtube || !isYouTubeBlocked(error instanceof Error ? error.message : '')) throw error;
+    noteYouTubeBlocked(access);
+    console.warn('YouTube refused the section download; retrying through a new proxy address');
+    await new Promise(resolve => setTimeout(resolve, sectionBlockedRetryMs()));
+    for (const name of await readdir(directory)) if (name.startsWith('section.')) await rm(join(directory, name), { force: true });
+    await ytDlp(['--js-runtimes', 'node', ...youTubeAccessArgs()]);
+  }
   // One normalization pass, as for analysis chunks, so audio and video clocks both start at zero.
   await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', 'section.mp4', '-map', '0:v:0', '-map', '0:a:0',
     '-c:v', 'copy', '-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', 'source.mp4'],
