@@ -17,7 +17,7 @@ import { readRecordingSignals } from './youtube-source.js';
 import { AUDIO_SOURCE_PRINTS, downloadAudioRanges, fallbackAudioArgs, parseAudioSource } from './fast-audio.js';
 import { downloadHlsMedia, hlsAudioPlaylist } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
-import { bestPerStretch, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt } from './first-pass.js';
+import { bestPerStretch, captionFirstPassRefines, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt, refinedCacheName } from './first-pass.js';
 import { shareableMedia, shareScan, type ScanPlan } from './shared-scan.js';
 import { audioEventPeaks, audioEventsConfig, detectAudioEvents } from './audio-events.js';
 import { cascadeEnabled, discoverHighlights, discoveryTierFor, modelPrices, type CascadeCost } from '../discovery/cascade.js';
@@ -73,6 +73,8 @@ export interface AnalysisCost {
   windowsGated?: number;
   /** Windows a first pass transcribed (first-pass.ts). */
   firstPassWindows?: number;
+  /** A quick first pass on a recording without a whisper scan: how many moments it refined (first-pass.ts). */
+  firstPassRefined?: number;
   /** The audio came in parallel byte ranges (fast-audio.ts) rather than through yt-dlp. */
   audioRanged?: boolean;
   whisperProcesses?: number;
@@ -1063,7 +1065,11 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       // candidates are worth it (about one more than the clips the recording will get); the others keep their
       // coarse edges. Their precise transcripts are made in parallel, several whisper processes at once (one
       // after another this took 369 s for 23 candidates on a 20-minute part); deciding the edges stays in order.
-      const refineCount = Math.min(candidates.length, Math.ceil(durationSec / 600) + 1);
+      const fullRefines = Math.min(candidates.length, Math.ceil(durationSec / 600) + 1);
+      // A quick first pass where refining is most of the work: only the strongest moment now (first-pass.ts).
+      const quickRefines = refines && !partialRuns ? captionFirstPassRefines(fullRefines, request.firstPass === true) : null;
+      const refineCount = quickRefines ?? fullRefines;
+      if (quickRefines) cost.firstPassRefined = quickRefines;
       const toRefine = new Set([...candidates.keys()].sort((a, b) => candidates[b]!.rank - candidates[a]!.rank).slice(0, refineCount));
       const preciseSpeech = new Map<number, { absolute: TimedSpeechCue[]; localPauses: { startSec: number; endSec: number }[] }>();
       if (refines) {
@@ -1073,6 +1079,15 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           const candidate = candidates[index]!;
           const from = Math.max(0, candidate.startSec - REFINE_CONTEXT_SEC);
           const to = Math.min(durationSec, candidate.endSec + REFINE_CONTEXT_SEC);
+          // Refined by an earlier pass of this recording (same span, same model): reuse it.
+          const cacheName = refinedCacheName(from, to, hosted ? 'hosted' : basename(modelPath ?? 'whisper'));
+          const cached = await getJson<{ absolute: TimedSpeechCue[]; localPauses: { startSec: number; endSec: number }[] }>(cacheName)
+            .catch(() => null);
+          if (cached?.absolute?.length) {
+            preciseSpeech.set(index, cached);
+            refineDone();
+            return;
+          }
           const dir = join(directory, `r${index}`);
           await mkdir(dir, { recursive: true });
           await extract(from, to - from, join(`r${index}`, 'refine.m4a'), audio);
@@ -1091,6 +1106,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           }));
           await rm(dir, { recursive: true, force: true });
           preciseSpeech.set(index, { absolute, localPauses });
+          if (quickRefines) await put(cacheName, JSON.stringify({ absolute, localPauses })).catch(() => undefined);
           refineDone();
         });
       }
@@ -1109,7 +1125,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           }), labelled, durationSec, silences)
           : candidate;
         const precise = preciseSpeech.get(index);
-        if (!precise) { highlights.push(coarse); continue; }
+        // A quick first pass returns only the moments it refined; the rest come with the second pass.
+        if (!precise) { if (!quickRefines) highlights.push(coarse); continue; }
         const { absolute, localPauses } = precise;
         let refined: SelectedHighlight | null | undefined;
         if (cost.rankedBy !== 'RULES') {
@@ -1153,7 +1170,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         rankedBy: cost.rankedBy, realtimeFactor: realtimeFactor(durationSec, Date.now() - started), ms: timer.steps,
         windows: windowMs.length, slowestWindowMs: windowMs.length ? Math.max(...windowMs) : null,
       }));
-      return { status: 'READY', cost, ...(partialRuns ? { partial: true } : {}) };
+      return { status: 'READY', cost, ...(partialRuns || quickRefines ? { partial: true } : {}) };
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

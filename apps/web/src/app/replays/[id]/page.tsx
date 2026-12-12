@@ -154,7 +154,8 @@ function Replay() {
   const now = status ? stage(status) : null;
   const allDone = Boolean(status && status.clips.length > 0 && status.clips.every((c) => !['QUEUED', 'RUNNING', 'PENDING'].includes(c.executionStatus)));
   // Asked for more clips: the clips already made are done, but new ones are on their way.
-  const makingMore = status?.video.planHold === 'MORE_REQUESTED';
+  // Asked for more clips, or a quick first pass made the first clips and the rest of the recording is being analysed.
+  const makingMore = status?.video.planHold === 'MORE_REQUESTED' || Boolean(status?.firstReadyClipId && status.video.detectionStatus === 'DETECTED');
   const waiting = Boolean(status) && !readyId && !now?.stuck;
   usePolling(load, 4000, Boolean(status) && (!allDone || makingMore) && !now?.stuck);
   // Once a second while waiting, so the time left and the bar move between polls instead of jumping every few seconds.

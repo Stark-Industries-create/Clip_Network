@@ -12,9 +12,7 @@ import { SAAS_PLANS } from '@clip-network/shared';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import type { AnalysisOutcome, AnalysisRequest } from '../engines/editing/recording-analysis.js';
 import { analyzeSource, readySources } from '../engines/editing/source-automation.js';
-import {
-  bestPerStretch, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt, withoutMadeOverlaps,
-} from '../engines/editing/first-pass.js';
+import { bestPerStretch, captionFirstPassRefines, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt, refinedCacheName, withoutMadeOverlaps } from '../engines/editing/first-pass.js';
 
 const RUNS = { numRuns: 300 };
 
@@ -179,5 +177,20 @@ describe('first pass: a long caption-less recording gets its first clips before 
       .toBe(SAAS_PLANS.PRO.monthlyAnalysisHours * 3600);
     // Done: nothing more to analyse.
     expect(await analyzeSource(prisma, source.id, storage, secondPass)).toBe(false);
+  });
+});
+
+describe('quick first pass on captioned recordings', () => {
+  it('refines only the strongest moment when that saves at least two refines', () => {
+    expect(captionFirstPassRefines(3, true)).toBe(1);
+    expect(captionFirstPassRefines(7, true)).toBe(1);
+    // Short recordings finish soon anyway, and a second pass is never a first pass.
+    expect(captionFirstPassRefines(2, true)).toBeNull();
+    expect(captionFirstPassRefines(7, false)).toBeNull();
+  });
+
+  it('keeps a refined moment under its span and model, so the second pass can reuse it', () => {
+    expect(refinedCacheName(100.25, 160, 'ggml-base.en.bin')).toBe('refined/100250-160000-ggml-base.en.bin.json');
+    expect(refinedCacheName(1, 2, 'a/b c')).toBe('refined/1000-2000-a_b_c.json');
   });
 });

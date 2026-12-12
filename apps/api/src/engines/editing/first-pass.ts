@@ -46,6 +46,22 @@ export function contiguousRuns(indices: readonly number[]): number[][] {
   return runs;
 }
 
+/**
+ * How many moments a first pass refines on a recording that needs no whisper scan (captions or hosted transcription).
+ * There, refining the strongest moments with whisper is about 95 % of the analysis (a 15-minute talk: 3 moments, about
+ * 7 of 8 minutes), and the first clip waited for all of them. A first pass refines the strongest one only, so its clip
+ * is made at once; the second pass refines the rest (reusing this one, see refinedCacheName) and adds their clips.
+ * Only when it saves at least two refines: otherwise the second pass costs more than it saves. Pure.
+ */
+export function captionFirstPassRefines(fullRefines: number, firstPass: boolean) {
+  return firstPass && fullRefines >= 3 ? 1 : null;
+}
+
+/** Where a refined moment's precise words are kept between passes: by its audio span and the model that heard it. Pure. */
+export function refinedCacheName(fromSec: number, toSec: number, model: string) {
+  return `refined/${Math.round(fromSec * 1000)}-${Math.round(toSec * 1000)}-${model.replace(/[^\w.-]/g, '_')}.json`;
+}
+
 /** How many clips the first pass makes: enough to watch at once, few enough to leave the choice to the full ranking. */
 export const FIRST_PASS_CLIPS = 2;
 
