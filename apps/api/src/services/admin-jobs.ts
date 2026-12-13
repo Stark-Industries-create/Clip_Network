@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS } from '../engines/editing/render-clip.js';
 import { rechargeClipQuota, refundClipQuota } from '../billing-period.js';
+import { isSkippedShort } from '../engines/editing/channel-monitor.js';
 
 /**
  * The admin job dashboard. There is no separate job table: every piece of background work already lives
@@ -125,6 +126,9 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
       state = 'RUNNING'; progress = 'Moments found; clips being made';
     } else if (v.detectionStatus === 'SKIPPED' && v.planHold) {
       state = 'HELD'; progress = 'Held by the plan; continues after an upgrade';
+    } else if (v.detectionStatus === 'SKIPPED' && isSkippedShort(v.automationError)) {
+      // Skipped on purpose (a Short from a watched channel), not something that went wrong.
+      state = 'DONE'; progress = 'Skipped: already a Short';
     } else if (v.detectionStatus === 'SKIPPED' && v.automationError) {
       state = 'FAILED'; progress = 'Stopped';
     } else if (v.detectionStatus === 'SKIPPED') {
@@ -134,7 +138,7 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
     }
     jobs.push({
       kind: 'ANALYSIS', id: v.id, workspaceId: v.workspaceId, workspaceName: v.workspace.name, title: v.title, state, progress,
-      error: v.automationError, attempts: null, maxAttempts: null, updatedAt: (v.analysisStartedAt ?? v.detectedAt).toISOString(),
+      error: state === 'DONE' ? null : v.automationError, attempts: null, maxAttempts: null, updatedAt: (v.analysisStartedAt ?? v.detectedAt).toISOString(),
       canRetry: state === 'FAILED' || state === 'RETRYING',
       // A live broadcast is not queued work: it starts by itself once the replay is up.
       canCancel: v.detectionStatus === 'DETECTED' && (state === 'WAITING' || state === 'RETRYING'),

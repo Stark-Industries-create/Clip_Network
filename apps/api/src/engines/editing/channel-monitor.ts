@@ -19,7 +19,12 @@ export function isShortForm(durationSec: number | null | undefined) {
 /** Why a Short was not clipped automatically. */
 export function shortFormMessage(durationSec: number | null | undefined) {
   const length = typeof durationSec === 'number' && durationSec > 0 ? `${Math.round(durationSec)}-second ` : '';
-  return `This ${length}video is already short-form, so it was not clipped automatically. Use "Find clips" to clip it.`;
+  return `This ${length}video is already short-form, so it was not clipped automatically. Use "Find clips" to clip it, or turn on "Clip Shorts" for this channel.`;
+}
+
+/** Whether a stopped recording was a Short skipped on purpose (shortFormMessage), not one that went wrong. */
+export function isSkippedShort(automationError: string | null | undefined) {
+  return typeof automationError === 'string' && automationError.includes('is already short-form, so it was not clipped automatically');
 }
 
 /** The kind stored for a listed video: what the listing says, or else its live state and length. */
@@ -162,7 +167,7 @@ export async function scanWorkspaceChannels(params: {
         // First listed by the upload feed (no kind), now by its tab: store the kind it really is. A Short that was
         // waiting to be analysed is left for "Find clips" instead, like any Short found by watching.
         if (video.kind && video.kind !== previous.kind && video.kind !== 'LIVE') {
-          const heldShort = video.kind === 'SHORT' && previous.detectionStatus === 'DETECTED' && !previous.analysisStartedAt;
+          const heldShort = video.kind === 'SHORT' && !creator.clipShorts && previous.detectionStatus === 'DETECTED' && !previous.analysisStartedAt;
           await prisma.channelVideo.updateMany({
             where: { id: previous.id, ...(heldShort ? { detectionStatus: 'DETECTED', analysisStartedAt: null, clipJobId: null } : {}) },
             data: { kind: video.kind, ...(heldShort ? { detectionStatus: 'SKIPPED', automationError: shortFormMessage(video.durationSec) } : {}) },
@@ -190,7 +195,8 @@ export async function scanWorkspaceChannels(params: {
         continue;
       }
       const kind = videoKind(video);
-      const shortForm = detectionStatus === 'DETECTED' && kind === 'SHORT';
+      // A channel can ask for its Shorts too ("Clip Shorts"); otherwise they wait for "Find clips".
+      const shortForm = detectionStatus === 'DETECTED' && kind === 'SHORT' && !creator.clipShorts;
       const created = await prisma.channelVideo.create({
         data: {
           ...metadata,

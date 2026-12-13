@@ -53,6 +53,8 @@ export interface Creator {
   autoMonitorEnabled: boolean;
   /** False for a creator added from one pasted replay: the channel is not watched for new broadcasts. */
   watchNewRecordings?: boolean;
+  /** Clip this channel's Shorts as they are found, instead of skipping them. */
+  clipShorts?: boolean;
   id: string;
   handle: string;
   displayName: string;

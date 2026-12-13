@@ -13,6 +13,7 @@ import { parseDraftMoments, planForReplay } from '../engines/editing/replays.js'
 import { audioDownloadTimeoutMs, clampSegment, draftMoments, shiftManifestToRecording } from '../engines/editing/recording-analysis.js';
 import { clipBudget, sharedAnalysisId, sourceSegment } from '../engines/editing/source-automation.js';
 import { isShortForm, publishedBeforeWatching, scanWorkspaceChannels } from '../engines/editing/channel-monitor.js';
+import { listJobs } from '../services/admin-jobs.js';
 import { cohortWeek, computeRetention, onboardingVariant, percentile } from '../services/retention-metrics.js';
 import { collectEvents, recordEvents, short } from '../services/notifications.js';
 import { clipCaptionCacheKey, clipSpeechCues } from '../engines/editing/render-clip.js';
@@ -381,6 +382,30 @@ describe('Next-stream retention: first run through the API', () => {
     await scanWorkspaceChannels({ prisma, workspaceId, creatorId: creator.id, discoverReplays: async () => listing });
     expect((await prisma.channelVideo.findFirstOrThrow({ where: { creatorId: creator.id, externalVideoId: 'v3000000004' } })).detectionStatus).toBe('DETECTED');
     await prisma.channelVideo.deleteMany({ where: { creatorId: creator.id, externalVideoId: { startsWith: 'v3' } } });
+  });
+
+  it('skips a watched channel\'s Shorts unless "Clip Shorts" is on, and shows skipped ones as skipped in admin', async () => {
+    const creator = await prisma.creatorAccount.findFirstOrThrow({ where: { workspaceId } });
+    await prisma.creatorAccount.update({ where: { id: creator.id }, data: { watchNewRecordings: true, watchStartedAt: new Date(Date.now() - 60_000), discoveryCursor: 'v4000000000' } });
+    const short = (id: string) => [{
+      externalVideoId: id, title: id, videoUrl: `https://www.twitch.tv/videos/${id.slice(1)}`, publishedAt: new Date(), streamStatus: 'REPLAY' as const, durationSec: 45,
+    }];
+    const statusOf = async (id: string) => prisma.channelVideo.findFirstOrThrow({ where: { creatorId: creator.id, externalVideoId: id } });
+
+    await scanWorkspaceChannels({ prisma, workspaceId, creatorId: creator.id, discoverReplays: async () => short('v4000000001') });
+    const skipped = await statusOf('v4000000001');
+    expect(skipped.detectionStatus).toBe('SKIPPED');
+    // Admin lists it as skipped on purpose, not failed, and offers no retry.
+    const listed = (await listJobs(prisma, { kind: 'ANALYSIS' })).jobs.find((job) => job.id === skipped.id);
+    expect(listed).toMatchObject({ state: 'DONE', progress: 'Skipped: already a Short', canRetry: false, error: null });
+
+    const res = await app.inject({ method: 'PATCH', url: `/api/v1/creators/${creator.id}`, headers: owner, payload: { clipShorts: true } });
+    expect(res.statusCode).toBe(200);
+    await scanWorkspaceChannels({ prisma, workspaceId, creatorId: creator.id, discoverReplays: async () => short('v4000000002') });
+    expect((await statusOf('v4000000002')).detectionStatus).toBe('DETECTED');
+
+    await prisma.creatorAccount.update({ where: { id: creator.id }, data: { clipShorts: false } });
+    await prisma.channelVideo.deleteMany({ where: { creatorId: creator.id, externalVideoId: { startsWith: 'v4' } } });
   });
 
   it('counts plays once per clip and every download, and sends one alert per recording', async () => {

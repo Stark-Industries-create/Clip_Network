@@ -44,6 +44,7 @@ export default function CreatorDetailPage() {
   const [banned, setBanned] = useState('');
   const [disallowLogos, setDisallowLogos] = useState(true);
   const [autoMonitorEnabled, setAutoMonitorEnabled] = useState(true);
+  const [clipShorts, setClipShorts] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -65,6 +66,7 @@ export default function CreatorDetailPage() {
       setBanned(res.json.data.bannedKeywords.join(', '));
       setDisallowLogos(res.json.data.disallowLogos);
       setAutoMonitorEnabled(res.json.data.autoMonitorEnabled);
+      setClipShorts(res.json.data.clipShorts === true);
     }
     setLoadFailed(!(res.ok && res.json.data));
   }, [token, id]);
@@ -114,6 +116,7 @@ export default function CreatorDetailPage() {
         bannedKeywords: banned.split(',').map((s) => s.trim()).filter(Boolean),
         disallowLogos,
         autoMonitorEnabled,
+        clipShorts,
       },
     });
     if (res.ok) {
@@ -311,6 +314,16 @@ export default function CreatorDetailPage() {
                 <div className="flex items-center justify-between pt-1">
                   <Label htmlFor="auto-monitor">Watch channel for new videos</Label>
                   <Switch id="auto-monitor" checked={autoMonitorEnabled} onCheckedChange={setAutoMonitorEnabled} />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="clip-shorts">Clip Shorts too</Label>
+                    <Switch id="clip-shorts" checked={clipShorts} onCheckedChange={setClipShorts} />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {clipShorts ? 'New Shorts from this channel are clipped like any other video. Each clip counts toward your plan.'
+                      : 'Videos under 3 minutes are skipped. Use "Find clips" on one to clip it.'}
+                  </p>
                 </div>
                 <details className="group rounded-lg bg-background/40">
                   <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">

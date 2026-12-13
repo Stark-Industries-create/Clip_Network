@@ -283,6 +283,7 @@ model CreatorAccount {
   clipLengthPreset      String? // AUTO, 15, 30, 45, 60, 90 or 120 for this creator's clips; null follows the workspace
   defaultCaptionStyle   String    @default("HIGH_ENERGY")
   enableSfx             Boolean   @default(true)
+  clipShorts            Boolean   @default(false) // true: Shorts found by watching are clipped like any recording, not skipped
   facecamCropJson       String?
   editingStyleId        String? // overrides the workspace default style for this creator's clips
   createdAt             DateTime  @default(now())

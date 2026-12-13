@@ -258,6 +258,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       bannedKeywords?: string[];
       disallowLogos?: boolean;
       enableSfx?: boolean;
+      /** Clip this channel's Shorts as they are found, instead of skipping them. */
+      clipShorts?: boolean;
       autoMonitorEnabled?: boolean;
       spokenLanguage?: string;
       /** Built-in or saved style for this creator's new clips; null follows the workspace default. */
@@ -293,6 +295,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         ...(body.bannedKeywords ? { bannedKeywordsJson: JSON.stringify(body.bannedKeywords) } : {}),
         ...(typeof body.disallowLogos === 'boolean' ? { disallowLogos: body.disallowLogos } : {}),
         ...(typeof body.enableSfx === 'boolean' ? { enableSfx: body.enableSfx } : {}),
+        ...(typeof body.clipShorts === 'boolean' ? { clipShorts: body.clipShorts } : {}),
         ...(typeof body.autoMonitorEnabled === 'boolean' ? { autoMonitorEnabled: body.autoMonitorEnabled } : {}),
         ...(body.spokenLanguage ? { spokenLanguage: body.spokenLanguage } : {}),
         ...(body.editingStyleId !== undefined ? { editingStyleId: body.editingStyleId } : {}),
