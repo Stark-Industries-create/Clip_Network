@@ -65,7 +65,9 @@ export default function CreatorDetailPage() {
       setTopics(res.json.data.requiredTopics.join(', '));
       setBanned(res.json.data.bannedKeywords.join(', '));
       setDisallowLogos(res.json.data.disallowLogos);
-      setAutoMonitorEnabled(res.json.data.autoMonitorEnabled);
+      // "Watch channel" is on only when new videos are really looked for: a creator added from one pasted replay
+      // is not watched until someone switches it on, so the switch must not show it as on.
+      setAutoMonitorEnabled(res.json.data.autoMonitorEnabled && res.json.data.watchNewRecordings !== false);
       setClipShorts(res.json.data.clipShorts === true);
     }
     setLoadFailed(!(res.ok && res.json.data));
@@ -104,6 +106,16 @@ export default function CreatorDetailPage() {
     e.preventDefault();
     if (!token || !id || saving) return;
     setSaving(true);
+    const wasWatching = Boolean(creator?.autoMonitorEnabled && creator.watchNewRecordings !== false);
+    if (autoMonitorEnabled && !wasWatching) {
+      // Switching watching on starts from now, the same as on the creators list.
+      const watch = await apiRequest(`/api/v1/creators/${id}/watch`, { method: 'POST', token, body: { enabled: true } });
+      if (!watch.ok) {
+        notify(typeof watch.json.error === 'string' ? watch.json.error : 'Could not start watching this channel.', 'error');
+        setSaving(false);
+        return;
+      }
+    }
     const res = await apiRequest<{ requeuedVideos?: number }>(`/api/v1/creators/${id}`, {
       method: 'PATCH',
       token,
@@ -115,7 +127,8 @@ export default function CreatorDetailPage() {
         requiredTopics: topics.split(',').map((s) => s.trim()).filter(Boolean),
         bannedKeywords: banned.split(',').map((s) => s.trim()).filter(Boolean),
         disallowLogos,
-        autoMonitorEnabled,
+        // Only a switch turned off pauses the channel; leaving it as it was changes nothing.
+        ...(!autoMonitorEnabled && wasWatching ? { autoMonitorEnabled: false } : {}),
         clipShorts,
       },
     });
@@ -315,7 +328,7 @@ export default function CreatorDetailPage() {
                   <Label htmlFor="auto-monitor">Watch channel for new videos</Label>
                   <Switch id="auto-monitor" checked={autoMonitorEnabled} onCheckedChange={setAutoMonitorEnabled} />
                 </div>
-                <div className="space-y-1">
+                {autoMonitorEnabled && <div className="space-y-1">
                   <div className="flex items-center justify-between">
                     <Label htmlFor="clip-shorts">Clip Shorts too</Label>
                     <Switch id="clip-shorts" checked={clipShorts} onCheckedChange={setClipShorts} />
@@ -324,7 +337,7 @@ export default function CreatorDetailPage() {
                     {clipShorts ? 'New Shorts from this channel are clipped like any other video. Each clip counts toward your plan.'
                       : 'Videos under 3 minutes are skipped. Use "Find clips" on one to clip it.'}
                   </p>
-                </div>
+                </div>}
                 <details className="group rounded-lg bg-background/40">
                   <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                     <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-90" aria-hidden="true" />

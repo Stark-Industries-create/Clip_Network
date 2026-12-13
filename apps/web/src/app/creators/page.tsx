@@ -312,7 +312,7 @@ export default function CreatorsPage() {
                     <th scope="col" className="hidden p-3.5 font-medium lg:table-cell">Clip rules</th>
                     <th scope="col" className="hidden w-48 p-3.5 font-medium xl:table-cell">Defaults</th>
                     <th scope="col" className="w-[45%] p-3.5 font-medium sm:w-64">Auto clipping</th>
-                    <th scope="col" className="w-12 p-3.5 sm:w-36"><span className="sr-only">Actions</span></th>
+                    <th scope="col" className="w-16 p-3.5 sm:w-44"><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
