@@ -2,7 +2,7 @@ import type { ClipJob, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, colorFilter, coordinateEmphasis, planEditTimeline, remapShots, TRANSITION_SEC,
   planZoomRhythm, type PunchIn, type TimedSpeechCue, type ZoomShot,
-  type FrameSize, type TimeRange,
+  type FrameSize, type TimeRange, VERTICAL_FRAME,
 } from '@clip-network/clip-engine';
 import { CreateCreatorRequestSchema, frameSizeOf, type CaptionStyleId, type EditingStyleSpec, type OutputFormat, type TextBox } from '@clip-network/shared';
 import type { S3StorageConfig } from '../../integrations/storage.js';
@@ -13,7 +13,7 @@ import { cachedCutJson } from './editor-assets.js';
 import { readTranscript } from './source-automation.js';
 import { styleForClip } from './editing-styles.js';
 import {
-  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, spreadSentences, stickerDirectory, textsOnTimeline,
+  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, reframeWideScale, spreadSentences, stickersForScene, stickerDirectory, textsOnTimeline,
   type CaptionScene, type PlacedSticker,
 } from './render-clip.js';
 
@@ -22,6 +22,8 @@ export interface EditorCaptions {
   ass: string;
   /** Size of the exported picture (1080x1920 for 9:16), which the preview takes its shape from. */
   frame: FrameSize;
+  /** How much larger the export shows the wide picture between close-ups (1: whole picture fit to the width). */
+  wideScale: number;
   format: OutputFormat;
   /** False when something the export decides only while rendering could change the captions. */
   exact: boolean;
@@ -50,7 +52,7 @@ export interface EditorCaptions {
 
 /** Everything the caption file depends on, as the render would see it. Pure, so it can be checked in tests. */
 export interface EditorCaptionInput {
-  clip: Pick<ClipJob, 'layout' | 'automationSourceKey' | 'captionStyle' | 'assScript' | 'transcript' | 'startSec' | 'endSec'>;
+  clip: Pick<ClipJob, 'layout' | 'automationSourceKey' | 'captionStyle' | 'assScript' | 'transcript' | 'startSec' | 'endSec'> & Partial<Pick<ClipJob, 'contentType'>>;
   look: EditingStyleSpec | null;
   keywords: readonly string[];
   stickers: boolean;
@@ -71,17 +73,27 @@ export interface EditorCaptionInput {
  * the same functions (`clipCaptionAss`, `placeClipCaptions`). With pauses removed, the cues and shots given are
  * already on the finished timeline, as in the render.
  */
-export function buildEditorCaptionAss(input: EditorCaptionInput): string {
+/** Where the captions sit and how large the wide picture is, as the render decides it (render-clip.ts). */
+export function editorCaptionScene(input: EditorCaptionInput): CaptionScene {
   const { clip, framing } = input;
   const twoSpeaker = clip.layout === 'TWO_SPEAKER_SPLIT';
   const speakerFaces = framing?.faces ?? [];
   const { split, letterboxed } = captionFrame(clip, { cropped: input.cropped, facecam: input.facecam, speakerFaces: speakerFaces.length }, input.frame);
-  const scene: CaptionScene = {
+  return {
     look: input.look, captionStyle: clip.captionStyle as CaptionStyleId, keywords: input.keywords, stickers: input.stickers,
     split, letterboxed, frame: input.frame,
     // The split shows both faces all the time, so it never cuts to one of them.
     speakerShots: framing && !(twoSpeaker && speakerFaces.length === 2) ? framing.shots : [],
+    wideScale: reframeWideScale({
+      rhythm: input.look?.motion.zoomRhythm, contentType: clip.contentType ?? 'CONVERSATION', frame: input.frame ?? VERTICAL_FRAME, letterboxed,
+      pip: clip.layout === 'PIP_FACECAM' && Boolean(input.facecam),
+    }),
   };
+}
+
+export function buildEditorCaptionAss(input: EditorCaptionInput): string {
+  const { clip } = input;
+  const scene = editorCaptionScene(input);
   if (input.cues) return clipCaptionAss(input.cues, scene);
   const durationSec = input.finishedSec ?? Math.round((clip.endSec - clip.startSec) * 1000) / 1000;
   return input.look
@@ -240,14 +252,16 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   const { blendSec, durationSec } = timeline;
   const timedCues = timeline.finishedCues;
   const timedFraming = framing && parts ? { ...framing, shots: remapShots(framing.shots, parts, blendSec) } : framing;
-  const ass = buildEditorCaptionAss({
+  const captionInput: EditorCaptionInput = {
     clip, look, keywords, stickers, cues: timedCues,
     // As in the render: an automatic talk clip with nobody to follow fills the frame from the centre.
     cropped: cropBox !== null || (framingRuns && framing !== null && framing.shots.length === 0) || reframeFillsFrame({
       rhythm, contentType: clip.contentType, frame,
       framedOtherwise: Boolean(facecam || manual || twoSpeaker || (framing && framing.shots.length)),
     }), facecam, framing: timedFraming, finishedSec: durationSec, frame,
-  });
+  };
+  const ass = buildEditorCaptionAss(captionInput);
+  const captionScene = editorCaptionScene(captionInput);
   // Stickers, zooms, template graphics and the progress bar come from the same sentences and functions as the
   // render; a missing sticker image is left out there too.
   const sentences = timedCues ?? spreadSentences(clip.transcript, durationSec);
@@ -271,7 +285,9 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   ) : [];
   return {
     ass, exact, notes, frame, format,
-    stickers: placed.filter((sticker): sticker is PlacedSticker => sticker !== null),
+    // As in the render: no sticker over the wide picture, where the captions take the band below it.
+    stickers: stickersForScene(placed.filter((sticker): sticker is PlacedSticker => sticker !== null), captionScene),
+    wideScale: captionScene.wideScale ?? 1,
     overlayAss: buildTemplateAss(look?.templates, {
       title: clip.title, creatorName: creator?.displayName ?? '', durationSec, texts: textsOnTimeline(texts, parts, blendSec, frame),
     }, frame),

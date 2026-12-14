@@ -13,7 +13,7 @@ import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
   containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, reviewEdit, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, mapTime, partOffsets, remapShots, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
-  chooseStickers, STICKER_CODES, atHeight, isLandscape, letterboxHeight, refitAss, VERTICAL_FRAME, type FrameSize, type EditCheck, type OverlayText, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
+  chooseStickers, STICKER_CODES, atHeight, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type OverlayText, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import {
   CreateCreatorRequestSchema, CropBoxSchema, frameSizeOf, type CaptionStyleId, type OutputFormat, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId, type TextBox,
@@ -201,8 +201,23 @@ export function hasCaptionFont(family: string, lang: string) {
  * Bottom margin of a caption under the letterboxed wide shot: 236 px below the scene, in the blurred band
  * (420 on the 9:16 frame), and never closer than 24 px to the frame's edge.
  */
-export function wideCaptionMarginV(frame: FrameSize = VERTICAL_FRAME) {
-  return Math.max(24, Math.round((frame.height - letterboxHeight(frame)) / 2) - 236);
+export function wideCaptionMarginV(frame: FrameSize = VERTICAL_FRAME, wideScale = 1) {
+  return Math.max(24, Math.round((frame.height - wideSceneHeight(frame, wideScale)) / 2) - 236);
+}
+
+/** How much larger a reframing style shows the wide picture between close-ups (its sides cut by a tenth, so side facecams stay). */
+export const REFRAME_WIDE_SCALE = 1.25;
+
+/**
+ * The wide picture's scale for a clip: a style that reframes on every phrase shows a talk or IRL clip's wide shots
+ * larger, so they are not a third of the frame between blurred bands. Gameplay keeps its whole picture (the HUD sits
+ * at the edges), and picture-in-picture and landscape frames have their own layouts. Shared with the editor preview.
+ */
+export function reframeWideScale(input: {
+  rhythm: string | undefined; contentType: string; frame: FrameSize; letterboxed: boolean; pip: boolean;
+}) {
+  return input.letterboxed && !input.pip && Boolean(input.rhythm && input.rhythm !== 'OFF')
+    && input.contentType !== 'GAMEPLAY' && !isLandscape(input.frame) ? REFRAME_WIDE_SCALE : 1;
 }
 const NEWLINE = '\n';
 
@@ -216,14 +231,16 @@ function assSeconds(value: string) {
  * caption shown while the wide shot is on screen is lifted off the faces into the blurred band below
  * (event-level MarginV). Captions during a speaker close-up keep the style's position.
  */
-export function placeCaptionsOutsideScene(ass: string, shots: readonly { start: number; end: number }[], frame: FrameSize = VERTICAL_FRAME) {
-  const marginV = wideCaptionMarginV(frame);
+export function placeCaptionsOutsideScene(ass: string, shots: readonly { start: number; end: number }[], frame: FrameSize = VERTICAL_FRAME,
+  options: { wideScale?: number; realign?: boolean } = {}) {
+  const marginV = wideCaptionMarginV(frame, options.wideScale ?? 1);
   return ass.split(NEWLINE).map((line) => {
-    const match = /^Dialogue: (\d+),([^,]+),([^,]+),([^,]*),([^,]*),(\d+),(\d+),(\d+),/.exec(line);
+    const match = /^Dialogue: (\d+),([^,]+),([^,]+),([^,]*),([^,]*),(\d+),(\d+),(\d+),([^,]*),/.exec(line);
     if (!match) return line;
     const middle = (assSeconds(match[2]!) + assSeconds(match[3]!)) / 2;
     if (shots.some(shot => middle >= shot.start && middle < shot.end)) return line;
-    return line.replace(match[0], `Dialogue: ${match[1]},${match[2]},${match[3]},${match[4]},${match[5]},${match[6]},${match[7]},${marginV},`);
+    // A middle caption is bottom-aligned for the wide shot, so its margin puts it in the band below the picture.
+    return line.replace(match[0], `Dialogue: ${match[1]},${match[2]},${match[3]},${match[4]},${match[5]},${match[6]},${match[7]},${marginV},${match[9]},${options.realign ? '{\\an2}' : ''}`);
   }).join(NEWLINE);
 }
 
@@ -255,6 +272,8 @@ export interface CaptionScene {
   speakerShots: readonly { start: number; end: number }[];
   /** Size of the finished picture; 1080x1920 when absent. */
   frame?: FrameSize | undefined;
+  /** How much larger the wide picture is shown (reframeWideScale); 1 when absent. */
+  wideScale?: number | undefined;
 }
 
 /**
@@ -272,13 +291,33 @@ export function captionFrame(clip: Pick<ClipJob, 'layout' | 'automationSourceKey
   return { split, letterboxed };
 }
 
-/** Moves bottom captions off the faces. Top and middle positions are a deliberate choice of the style and stay. */
-export function placeClipCaptions(ass: string, scene: Pick<CaptionScene, 'look' | 'split' | 'letterboxed' | 'speakerShots' | 'frame'>) {
+/**
+ * Moves captions off the faces. Bottom captions sit on the seam of the split or below a wide picture; middle
+ * captions, which would land on the faces of a wide picture, move below it too. Top captions already sit above it.
+ */
+export function placeClipCaptions(ass: string, scene: Pick<CaptionScene, 'look' | 'split' | 'letterboxed' | 'speakerShots' | 'frame' | 'wideScale'>) {
   const bottom = !scene.look || scene.look.captions.position === 'BOTTOM';
+  const middle = scene.look?.captions.position === 'MIDDLE';
   // A captions file kept from an earlier render may be written for another frame.
   const fitted = refitAss(ass, scene.frame ?? VERTICAL_FRAME);
   return scene.split && bottom ? placeCaptionsAtSeam(fitted, scene.frame)
-    : scene.letterboxed && bottom ? placeCaptionsOutsideScene(fitted, scene.speakerShots, scene.frame) : fitted;
+    : scene.letterboxed && (bottom || middle)
+      ? placeCaptionsOutsideScene(fitted, scene.speakerShots, scene.frame, { wideScale: scene.wideScale ?? 1, realign: middle })
+      : fitted;
+}
+
+/**
+ * Stickers that stay on screen: with a wide picture between blurred bands, a sticker shows only during a speaker
+ * close-up (finished seconds); in the wide shot the captions take the band below the picture and a sticker would
+ * land on the people in it.
+ */
+export function stickersForScene<S extends { atSec: number; durationSec: number }>(stickers: readonly S[],
+  scene: Pick<CaptionScene, 'letterboxed' | 'speakerShots'>): S[] {
+  if (!scene.letterboxed) return [...stickers];
+  return stickers.filter((sticker) => {
+    const middle = sticker.atSec + sticker.durationSec / 2;
+    return scene.speakerShots.some((shot) => middle >= shot.start && middle < shot.end);
+  });
 }
 
 /** The captions file a render burns in for these cues (clip seconds), placed for the scene. */
@@ -743,8 +782,9 @@ async function bundledSfxSamples(directory: string, own: Partial<Record<SfxPrese
 
 /** Where stickers sit: just above bottom captions, below top ones, above middle ones; centred, 170 px. */
 const STICKER_PX = 170;
+/** Sticker tops (9:16 frame): below top and middle captions, above bottom ones, so a sticker never covers a face. */
 function stickerTop(position: 'TOP' | 'MIDDLE' | 'BOTTOM', frame: FrameSize) {
-  return atHeight(position === 'TOP' ? 430 : position === 'MIDDLE' ? 690 : 1250, frame);
+  return atHeight(position === 'TOP' ? 430 : position === 'MIDDLE' ? 1070 : 1250, frame);
 }
 
 /** A sticker on the clip's frame: which emoji, when (finished timeline) and where. */
@@ -991,7 +1031,11 @@ export async function produceClipMedia(
   // Colour emoji as stickers when the style asks for emoji and the worker has them; plain symbols otherwise.
   const emojiDir = look?.captions.enabled && look.captions.emoji ? await stickerDirectory() : null;
   // The editor builds its preview captions from the same scene (editor-captions.ts).
-  const scene: CaptionScene = { look, captionStyle, keywords, stickers: emojiDir !== null, split, letterboxed, speakerShots, frame };
+  const wideScale = reframeWideScale({
+    rhythm: look?.motion.zoomRhythm, contentType: clip.contentType, frame, letterboxed,
+    pip: clip.layout === 'PIP_FACECAM' && facecamCrop !== undefined,
+  });
+  const scene: CaptionScene = { look, captionStyle, keywords, stickers: emojiDir !== null, split, letterboxed, speakerShots, frame, wideScale };
   const place = (ass: string) => placeClipCaptions(ass, scene);
   const captionsFor = (cues: readonly TimedSpeechCue[]) => clipCaptionAss(cues, scene);
   let captionUpdate: { assScript: string; transcript: string } | undefined = overrides.userCaptions
@@ -1127,7 +1171,7 @@ export async function produceClipMedia(
   }
   const stickers: StickerOverlay[] = [];
   if (emojiDir && look) {
-    for (const sticker of emphasis.stickers) {
+    for (const sticker of stickersForScene(emphasis.stickers, scene)) {
       const file = `sticker-${sticker.code}.png`;
       try {
         await copyFile(join(emojiDir, `${sticker.code}.png`), join(directory, file));
@@ -1172,6 +1216,7 @@ export async function produceClipMedia(
     enableSfx: look ? clip.enableSfx && look.audio.sfx !== 'OFF' : clip.enableSfx,
     ...(sfxCues ? { sfxCues } : {}),
     facecamCrop,
+    ...(wideScale > 1 ? { wideScale } : {}),
     ...((clip.automationSourceKey && !fillFrame) || (twoSpeaker && !split) || manual ? { speakerShots } : {}),
     ...(split ? { speakerFaces } : {}),
     videoFilter,

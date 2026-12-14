@@ -28,6 +28,11 @@ export function letterboxHeight(frame: FrameSize = VERTICAL_FRAME) {
   return even((frame.width * 9) / 16);
 }
 
+/** Height of the wide 16:9 picture shown `scale` times larger than fit-to-width (its sides cut), capped at the frame. */
+export function wideSceneHeight(frame: FrameSize = VERTICAL_FRAME, scale = 1) {
+  return Math.min(frame.height, even(letterboxHeight(frame) * Math.max(1, scale)));
+}
+
 /** The frame an ASS script was written for (`PlayResX`/`PlayResY`), or the 9:16 frame when it does not say. */
 export function assFrame(ass: string): FrameSize {
   const width = Number(/^PlayResX:\s*(\d+)/m.exec(ass)?.[1]);

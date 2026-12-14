@@ -179,11 +179,18 @@ export function twoSpeakerFilterParts(input: string, faces: readonly [number, nu
  * The scene letterboxed over a blurred copy of itself, with speaker close-ups cut in during `shots` and
  * gliding between faces when shots follow each other.
  */
-export function speakerTrackingFilterParts(input: string, shots: readonly SpeakerShot[], output: string, frame: FrameSize = VERTICAL_FRAME): string[] {
+export function speakerTrackingFilterParts(
+  input: string, shots: readonly SpeakerShot[], output: string, frame: FrameSize = VERTICAL_FRAME, wideScale = 1,
+): string[] {
   const { width, height } = frame;
+  // `wideScale` above 1 shows the wide picture larger (its sides cut), so it is not a thin strip between bands.
+  const box = Math.max(1, wideScale);
+  const fit = box > 1
+    ? `scale=${even(width * box)}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,crop='min(iw,${width})':ih`
+    : `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos`;
   const parts = [
     shots.length ? `[${input}]split=3[scene][backdrop][focus]` : `[${input}]split=2[scene][backdrop]`,
-    `[scene]scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1[scene_fit]`,
+    `[scene]${fit},setsar=1[scene_fit]`,
     `[backdrop]${backdropFilter(width, height)},setsar=1[scene_background]`,
     `[scene_background][scene_fit]overlay=(W-w)/2:(H-h)/2,setsar=1[${shots.length ? 'wide' : output}]`,
   ];
