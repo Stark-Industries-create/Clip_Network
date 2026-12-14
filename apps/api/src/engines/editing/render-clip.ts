@@ -21,6 +21,7 @@ import {
 import { checkFootageLogos, fetchBroll, fetchLibraryAudio, planPauseCuts, type BrollInsert } from './media-plan.js';
 import type { SeenLogo } from '../../integrations/logo-vision.js';
 import { ensureOriginalVersion, readVersionSpec, type VersionTiming } from './version-spec.js';
+import { editQualitySnapshot } from './edit-quality.js';
 import { styleForClip } from './editing-styles.js';
 import { emitEngineEvent } from '../events.js';
 import { refundClipQuota } from '../../billing-period.js';
@@ -1506,7 +1507,7 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
         // A retried render of an edited clip refreshes that version's media too.
         if (clip.currentVersion === 1 && media.timing && (media.timing.speech || media.timing.sound || media.timing.cutaways.length)) {
           const rendered = await tx.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
-          await ensureOriginalVersion(tx, rendered, media.timing);
+          await ensureOriginalVersion(tx, rendered, media.timing, await editQualitySnapshot(tx, rendered, media));
         } else {
           await tx.clipVersion.updateMany({
             where: { clipId: clip.id, version: clip.currentVersion },

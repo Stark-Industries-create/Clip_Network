@@ -5,6 +5,7 @@ import type { ClipJob, ClipVersion, Prisma, PrismaClient } from '@prisma/client'
 import { alignTranscriptToSpeechWindows, buildWordSyncedAss, type TimedSpeechCue } from '@clip-network/clip-engine';
 import { frameSizeOf, type CaptionStyleId, type ClipEdits, type CropBox, type EditingStyleSpec, type OutputFormat, type ReviewAction, type TextBox } from '@clip-network/shared';
 import { ensureOriginalVersion, readVersionSpec, renderStatusOf, specOfClip, versionSignalsJson } from './version-spec.js';
+import { editQualitySnapshot } from './edit-quality.js';
 export { ensureOriginalVersion, specOfClip, versionSignalsJson } from './version-spec.js';
 import { emitEngineEvent } from '../events.js';
 import type { S3StorageConfig } from '../../integrations/storage.js';
@@ -274,11 +275,13 @@ export async function renderClipVersion(prisma: PrismaClient, versionId: string,
     await stopHeartbeat();
     const compliancePassed = version.clip.compliancePassed;
     await prisma.$transaction(async (tx) => {
+      // What the edit predicted, kept with the version for calibration against published viewing data.
+      const quality = await editQualitySnapshot(tx, { id: version.clipId, transcript: media.captionUpdate?.transcript ?? edited.transcript }, media);
       const done = await tx.clipVersion.updateMany({
         where: { id: versionId, renderStatus: 'RUNNING', updatedAt: lease },
         data: {
           renderStatus: 'COMPLETED', outputKey: media.objectKey, thumbnailKey: media.thumbnailKey, errorMessage: null,
-          durationSec: media.durationSec, editSpecJson: JSON.stringify({ ...spec, timing: media.timing }),
+          durationSec: media.durationSec, editSpecJson: JSON.stringify({ ...spec, timing: media.timing, quality }),
         },
       });
       if (!done.count) return;

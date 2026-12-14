@@ -2,6 +2,7 @@ import type { ClipJob, ClipVersion, Prisma } from '@prisma/client';
 import type { TimedSpeechCue, TimeRange } from '@clip-network/clip-engine';
 import { parseCreativeSignals, signalsForVersion, type CropBox, type EditingStyleSpec, type OutputFormat } from '@clip-network/shared';
 import type { VersionSpec } from './clip-versions.js';
+import type { EditQualitySnapshot } from './edit-quality.js';
 
 /** Private inputs of the rendered cut. Captions in the editor are a separate display track.
  * Kept with the version so a cache eviction or a model upgrade cannot move its cuts.
@@ -15,7 +16,7 @@ export interface VersionTiming {
 }
 
 export function readVersionSpec(version: Pick<ClipVersion, 'editSpecJson'>) {
-  return JSON.parse(version.editSpecJson) as VersionSpec & { timing?: VersionTiming };
+  return JSON.parse(version.editSpecJson) as VersionSpec & { timing?: VersionTiming; quality?: EditQualitySnapshot };
 }
 
 export function specOfClip(
@@ -46,14 +47,14 @@ export async function versionSignalsJson(tx: Prisma.TransactionClient, clipId: s
 }
 
 /** Version 1 is the clip as first rendered. Its row is written with timing data or on the first edit. */
-export async function ensureOriginalVersion(tx: Prisma.TransactionClient, clip: ClipJob, timing?: VersionTiming) {
+export async function ensureOriginalVersion(tx: Prisma.TransactionClient, clip: ClipJob, timing?: VersionTiming, quality?: EditQualitySnapshot) {
   const existing = await tx.clipVersion.findUnique({ where: { clipId_version: { clipId: clip.id, version: 1 } } });
   if (existing) {
     if (!timing) return existing;
     return tx.clipVersion.update({
       where: { id: existing.id },
       data: {
-        editSpecJson: JSON.stringify({ ...specOfClip(clip), timing }), renderStatus: renderStatusOf(clip),
+        editSpecJson: JSON.stringify({ ...specOfClip(clip), timing, ...(quality ? { quality } : {}) }), renderStatus: renderStatusOf(clip),
         outputKey: clip.outputMp4Path, thumbnailKey: clip.thumbnailKey, durationSec: clip.durationSec, errorMessage: null,
       },
     });
@@ -61,7 +62,7 @@ export async function ensureOriginalVersion(tx: Prisma.TransactionClient, clip: 
   return tx.clipVersion.create({
     data: {
       workspaceId: clip.workspaceId, clipId: clip.id, version: 1, kind: 'ORIGINAL',
-      editSpecJson: JSON.stringify({ ...specOfClip(clip), timing }), renderStatus: renderStatusOf(clip),
+      editSpecJson: JSON.stringify({ ...specOfClip(clip), timing, ...(quality ? { quality } : {}) }), renderStatus: renderStatusOf(clip),
       outputKey: clip.outputMp4Path, thumbnailKey: clip.thumbnailKey, durationSec: clip.durationSec,
       creativeSignalsJson: await versionSignalsJson(tx, clip.id, {
         layout: clip.layout, captionStyle: clip.captionStyle, durationSec: clip.durationSec, format: clip.outputFormat, edited: false,
