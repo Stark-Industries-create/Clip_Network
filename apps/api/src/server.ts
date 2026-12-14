@@ -88,6 +88,7 @@ import { registerSuperAdminControlCenterRoutes } from './admin-routes.js';
 import { refreshPlatformSettings } from './platform-settings.js';
 import { registerAdminIntegrationRoutes } from './admin-integrations.js';
 import { registerAdminConsoleRoutes } from './admin-console-routes.js';
+import { registerAdminEmailRoutes } from './admin-email-routes.js';
 import { countryFromRequest } from './services/geo-country.js';
 import { autoApproveClips, resumePlanHolds } from './engines/distribution/pipeline.js';
 import { clearSessionCookie, exposeTokenInBody, registerCookieCsrfGuard, setSessionCookie } from './session-cookie.js';
@@ -2099,6 +2100,7 @@ export function buildServer(prisma: PrismaClient, options: {
   });
   registerAdminIntegrationRoutes(app, prisma, logAudit);
   registerAdminConsoleRoutes(app, prisma, { logAudit });
+  registerAdminEmailRoutes(app, prisma, { logAudit });
 
   return app;
 }

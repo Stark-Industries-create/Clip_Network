@@ -1,5 +1,5 @@
 import {
-  Activity, BarChart3, Building2, CreditCard, Gauge, Globe2, Inbox, LifeBuoy, ListChecks, PlugZap, ScrollText, ShieldCheck, Users,
+  Activity, BarChart3, Building2, CreditCard, Gauge, Globe2, Inbox, LifeBuoy, ListChecks, Mail, PlugZap, ScrollText, ShieldCheck, Users,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -22,6 +22,7 @@ export const ADMIN_NAV: Array<{ group: string; items: AdminNavItem[] }> = [
       { href: '/admin/workspaces', label: 'Workspaces', icon: Building2 },
       { href: '/admin/subscriptions', label: 'Billing', icon: CreditCard },
       { href: '/admin/waitlist', label: 'Waitlist', icon: Inbox },
+      { href: '/admin/email', label: 'Email', icon: Mail },
       { href: '/admin/support', label: 'Support', icon: LifeBuoy },
     ],
   },

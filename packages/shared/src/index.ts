@@ -804,6 +804,46 @@ export const AdminWaitlistUpdateSchema = z.object({
   status: z.enum(['WAITING', 'APPROVED']),
 }).strict();
 
+const BroadcastDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-12-01.');
+
+/** Who an admin email broadcast goes to (apps/api/src/admin-email-routes.ts). Days are UTC and inclusive. */
+export const BroadcastAudienceSchema = z.object({
+  /** Accounts, or approved waitlist people who have not created an account. */
+  audience: z.enum(['accounts', 'waitlist']).default('accounts'),
+  plan: PlanTierSchema.optional(),
+  /** Sign-up day (accounts) or joining day (waitlist). */
+  from: BroadcastDaySchema.optional(),
+  to: BroadcastDaySchema.optional(),
+  noClip: z.boolean().default(false),
+  hitLimit: z.boolean().default(false),
+}).strict().refine((a) => !a.from || !a.to || a.from <= a.to, { message: 'The start date must be on or before the end date.', path: ['to'] });
+export type BroadcastAudience = z.infer<typeof BroadcastAudienceSchema>;
+
+/** The words of a broadcast. The button links to a page in the app. */
+export const BroadcastMessageSchema = z.object({
+  headline: z.string().trim().min(3, 'Write a subject of at least 3 characters.').max(120, 'Keep the subject under 120 characters.'),
+  message: z.string().trim().min(10, 'Write a message of at least 10 characters.').max(4000, 'Keep the message under 4,000 characters.'),
+  actionLabel: z.string().trim().max(40, 'Keep the button under 40 characters.').optional(),
+  actionPath: z.string().trim().max(200).regex(/^(\/(?!\/)[A-Za-z0-9/_\-.?=&#%]*)?$/, 'The button link must be a page in the app, starting with /.').optional(),
+}).strict();
+export type BroadcastMessage = z.infer<typeof BroadcastMessageSchema>;
+
+/** The composer's live count and preview: the words may still be incomplete. */
+export const BroadcastPreviewSchema = z.object({
+  audience: BroadcastAudienceSchema,
+  message: z.object({
+    headline: z.string().max(120).optional(), message: z.string().max(4000).optional(),
+    actionLabel: z.string().max(40).optional(), actionPath: z.string().max(200).optional(),
+  }).strict().optional(),
+}).strict();
+
+export const BroadcastSendSchema = z.object({
+  audience: BroadcastAudienceSchema,
+  message: BroadcastMessageSchema,
+  /** The recipient count the admin confirmed; the send is refused if the audience changed since. */
+  confirmCount: z.number().int().min(1),
+}).strict();
+
 export const REVIEW_ACTIONS = ['APPROVE', 'REJECT', 'REQUEST_CHANGES', 'EDIT', 'REGENERATE'] as const;
 export type ReviewAction = (typeof REVIEW_ACTIONS)[number];
 

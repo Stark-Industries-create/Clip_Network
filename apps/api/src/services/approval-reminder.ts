@@ -11,6 +11,14 @@ const GIVE_UP_AFTER_MS = 30 * 24 * 3_600_000;
 
 type Send = typeof sendTransactionalEmail;
 
+/** The reminder's words (also previewed in the admin Email page). */
+export const APPROVAL_REMINDER_EMAIL = {
+  headline: 'Your Clip Network spot is still waiting',
+  message: 'You were let into the beta a few days ago. Create your workspace, paste one past stream and your first clip is made in minutes. This is the only reminder we will send.',
+  actionLabel: 'Create my workspace',
+  image: 'paste',
+} as const;
+
 export async function runApprovalReminders(prisma: PrismaClient, now = new Date(), send: Send = sendTransactionalEmail) {
   const due = await prisma.waitlistEntry.findMany({
     where: {
@@ -34,9 +42,7 @@ export async function runApprovalReminders(prisma: PrismaClient, now = new Date(
       to: entry.email,
       kind: 'ACTIVITY',
       ...(entry.name ? { recipientName: entry.name } : {}),
-      headline: 'Your Clip Network spot is still waiting',
-      message: 'You were let into the beta a few days ago. Create your workspace, paste one past stream and your first clip is made in minutes. This is the only reminder we will send.',
-      actionLabel: 'Create my workspace', image: 'paste',
+      ...APPROVAL_REMINDER_EMAIL,
       actionUrl: `${appUrl}/register?email=${encodeURIComponent(entry.email)}`,
     }).catch(() => ({ delivered: false }));
     if (sent.delivered) reminded += 1;

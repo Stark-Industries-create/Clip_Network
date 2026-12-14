@@ -690,7 +690,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
 }
 
 /** Rows for computeJourney (services/journey-funnel.ts): waitlist entries and accounts created since `from`. */
-async function journeyReport(prisma: PrismaClient, from: Date) {
+export async function journeyReport(prisma: PrismaClient, from: Date) {
   const [entries, users] = await Promise.all([
     prisma.waitlistEntry.findMany({ where: { createdAt: { gte: from } }, select: { email: true, source: true, createdAt: true, confirmedAt: true, approvedAt: true }, take: 100_000 }),
     prisma.user.findMany({

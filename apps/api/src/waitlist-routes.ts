@@ -29,6 +29,21 @@ export async function signupAllowed(prisma: PrismaClient, email: string): Promis
 /** Places a confirmed referral moves the person who shared the link up the line. */
 export const REFERRAL_JUMP = 5;
 
+/** The email sent when someone joins the waitlist (also previewed in the admin Email page). */
+export const WAITLIST_JOINED_EMAIL = {
+  headline: 'You are on the Clip Network waitlist',
+  message: `Open your page to see your place in line and get your invite link. Every friend who joins with your link and confirms their email moves you up ${REFERRAL_JUMP} places. We will email you again when your spot opens.`,
+  actionLabel: 'See my place in line',
+} as const;
+
+/** The email sent when an admin approves someone from the waitlist. */
+export const WAITLIST_APPROVED_EMAIL = {
+  headline: 'Your Clip Network beta spot is ready',
+  message: 'Your spot is open. Create your workspace with this email address, paste one past stream and your first clip is ready in minutes.',
+  actionLabel: 'Create my workspace',
+  image: 'paste',
+} as const;
+
 // No 0/O or 1/I/L, so a code read aloud or retyped still works.
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
@@ -113,9 +128,7 @@ export function registerWaitlistRoutes(
             to: normalized,
             kind: 'ACTIVITY',
             ...(name ? { recipientName: name } : {}),
-            headline: 'You are on the Clip Network waitlist',
-            message: `Open your page to see your place in line and get your invite link. Every friend who joins with your link and confirms their email moves you up ${REFERRAL_JUMP} places. We will email you again when your spot opens.`,
-            actionLabel: 'See my place in line',
+            ...WAITLIST_JOINED_EMAIL,
             actionUrl: `${siteUrl()}/waitlist#t=${accessToken}`,
           }).catch((error: unknown) => request.log.warn({ err: error }, 'Waitlist welcome email failed'));
         }
@@ -214,9 +227,7 @@ export function registerWaitlistRoutes(
           to: entry.email,
           kind: 'ACTIVITY',
           ...(entry.name ? { recipientName: entry.name } : {}),
-          headline: 'Your Clip Network beta spot is ready',
-          message: 'Your spot is open. Create your workspace with this email address, paste one past stream and your first clip is ready in minutes.',
-          actionLabel: 'Create my workspace', image: 'paste',
+          ...WAITLIST_APPROVED_EMAIL,
           actionUrl: `${appUrl}/register?email=${encodeURIComponent(entry.email)}`,
         }).catch(() => ({ delivered: false }));
         if (sent.delivered) emailed += 1;
