@@ -77,8 +77,13 @@ const NORMALISED_AUDIO = 'aformat=sample_fmts=fltp:sample_rates=48000:channel_la
 /**
  * After loudnorm, FFmpeg 5.1 (the production image) leaves the channel layout open and then cannot pick one for
  * the encoder ("Cannot select channel layout"), so the last step names it again.
+ *
+ * Single-pass loudnorm with TP=-1.5 still left finished clips at -0.9 dBTP: resampling back to 48 kHz and AAC
+ * encoding push peaks up again. Aiming at -2 and a limiter after the resample (-2.5 dBFS sample peak, no make-up
+ * gain) keep the finished file under the -1 dBTP the LOUDNESS check asks for, at about the same loudness.
  */
-const LOUDNORM_OUT = `loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,${NORMALISED_AUDIO}`;
+const PEAK_LIMITER = 'alimiter=limit=0.75:attack=1:release=50:level=disabled';
+const LOUDNORM_OUT = `loudnorm=I=-14:TP=-2:LRA=11,aresample=48000,${PEAK_LIMITER},${NORMALISED_AUDIO}`;
 
 export function buildSfxMixFilterGraph(params: {
   cues: readonly SfxCue[];
