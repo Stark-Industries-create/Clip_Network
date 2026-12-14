@@ -26,6 +26,8 @@ export interface RenderVerticalClipOptions {
   speakerShots?: readonly { start: number; end: number; center: number }[];
   /** How much larger the wide picture is shown between speaker close-ups (1: whole picture, fit to the width). */
   wideScale?: number | undefined;
+  /** Where an enlarged wide picture is cut: 0 keeps its left edge, 0.5 (default) both sides alike, 1 its right edge. */
+  wideFocusX?: number | undefined;
   facecamCrop?: { x: number; y: number; width: number; height: number } | undefined;
   /** Horizontal centres (0-1) of the two faces for the two-speaker split, left to right. */
   speakerFaces?: readonly number[] | undefined;
@@ -272,7 +274,7 @@ export async function renderVerticalShortWithSfx(
     filterParts.push(...twoSpeakerFilterParts('vc', [opts.speakerFaces[0]!, opts.speakerFaces[1]!], 'vframed', frame));
   } else if (opts.layout !== 'CENTER_CROP_9_16' || opts.speakerShots) {
     // Preserve the scene when the creator has no verified facecam crop or the faces were not found.
-    filterParts.push(...speakerTrackingFilterParts('vc', opts.speakerShots ?? [], 'vframed', frame, opts.wideScale ?? 1));
+    filterParts.push(...speakerTrackingFilterParts('vc', opts.speakerShots ?? [], 'vframed', frame, opts.wideScale ?? 1, opts.wideFocusX ?? 0.5));
   } else {
     filterParts.push(`[vc]${coverFilter(frame)},setsar=1[vframed]`);
   }

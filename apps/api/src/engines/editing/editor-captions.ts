@@ -61,7 +61,7 @@ export interface EditorCaptionInput {
   cropped: boolean;
   facecam: boolean;
   /** The framing script's cached answer, when framing ran for this clip (on the same timeline as `cues`). */
-  framing: { shots: { start: number; end: number }[]; faces: number[] } | null;
+  framing: { shots: { start: number; end: number }[]; faces: number[]; extent?: readonly [number, number] | null } | null;
   /** Length of the finished clip when pauses are removed (the timeline `cues` are on); the cut's length otherwise. */
   finishedSec?: number;
   /** Size of the finished picture; 1080x1920 when absent. */
@@ -86,7 +86,7 @@ export function editorCaptionScene(input: EditorCaptionInput): CaptionScene {
     speakerShots: framing && !(twoSpeaker && speakerFaces.length === 2) ? framing.shots : [],
     wideScale: reframeWideScale({
       rhythm: input.look?.motion.zoomRhythm, contentType: clip.contentType ?? 'CONVERSATION', frame: input.frame ?? VERTICAL_FRAME, letterboxed,
-      pip: clip.layout === 'PIP_FACECAM' && Boolean(input.facecam),
+      pip: clip.layout === 'PIP_FACECAM' && Boolean(input.facecam), people: framing?.extent,
     }),
   };
 }

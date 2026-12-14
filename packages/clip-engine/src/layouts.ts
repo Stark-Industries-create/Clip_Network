@@ -180,13 +180,16 @@ export function twoSpeakerFilterParts(input: string, faces: readonly [number, nu
  * gliding between faces when shots follow each other.
  */
 export function speakerTrackingFilterParts(
-  input: string, shots: readonly SpeakerShot[], output: string, frame: FrameSize = VERTICAL_FRAME, wideScale = 1,
+  input: string, shots: readonly SpeakerShot[], output: string, frame: FrameSize = VERTICAL_FRAME, wideScale = 1, wideFocusX = 0.5,
 ): string[] {
   const { width, height } = frame;
-  // `wideScale` above 1 shows the wide picture larger (its sides cut), so it is not a thin strip between bands.
+  // `wideScale` above 1 shows the wide picture larger (its sides cut), so it is not a thin strip between bands;
+  // `wideFocusX` says where it is cut (0 keeps the left edge, 0.5 both sides alike, 1 the right edge).
   const box = Math.max(1, wideScale);
+  const focus = Math.min(1, Math.max(0, wideFocusX));
   const fit = box > 1
-    ? `scale=${even(width * box)}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,crop='min(iw,${width})':ih`
+    ? `scale=${even(width * box)}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,` +
+      `crop='min(iw,${width})':ih:'(iw-ow)*${round(focus)}':0`
     : `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos`;
   const parts = [
     shots.length ? `[${input}]split=3[scene][backdrop][focus]` : `[${input}]split=2[scene][backdrop]`,

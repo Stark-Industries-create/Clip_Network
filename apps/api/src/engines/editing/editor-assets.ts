@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { ClipJob } from '@prisma/client';
 import { createPresignedS3Url, listObjectKeys, type S3StorageConfig } from '../../integrations/storage.js';
-import { downloadSource, MAX_SOURCE_BYTES, pickCachedSection, putFile, sectionCacheFolder } from './render-clip.js';
+import { downloadSource, FRAMING_CACHE_VERSION, MAX_SOURCE_BYTES, pickCachedSection, putFile, sectionCacheFolder } from './render-clip.js';
 
 const run = promisify(execFile);
 
@@ -100,7 +100,8 @@ async function buildEditorMedia(storage: S3StorageConfig, sectionKey: string, ba
  */
 export async function cachedCutJson<T>(storage: S3StorageConfig, clip: ClipJob, kind: 'captions' | 'framing' | 'pauses', variant = ''): Promise<T | null> {
   if (!clip.sourceSectionUrl) return null;
-  const prefix = `${sectionCacheFolder(clip.sourceSectionUrl)}${kind}/v1-${Math.round(clip.startSec * 1000)}-${Math.round(clip.endSec * 1000)}-${variant}`;
+  const version = kind === 'framing' ? FRAMING_CACHE_VERSION : 'v1';
+  const prefix = `${sectionCacheFolder(clip.sourceSectionUrl)}${kind}/${version}-${Math.round(clip.startSec * 1000)}-${Math.round(clip.endSec * 1000)}-${variant}`;
   const key = (await listObjectKeys(storage, prefix)).sort().at(-1);
   if (!key) return null;
   const response = await fetch(createPresignedS3Url({ config: storage, method: 'GET', objectKey: key }), { signal: AbortSignal.timeout(10_000) });

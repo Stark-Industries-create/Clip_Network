@@ -10,10 +10,11 @@ wide two-shot, and a voice with no matching face (offscreen narration) keeps the
 Without turns, or when no voice can be matched, the script falls back to per-second correlation of
 loudness and mouth motion.
 
-Prints {"shots": [{"start", "end", "center", "path"?}], "faces": [left, right] or []} ("path" is a smoothed
-[[time, centre], ...] follow of a face that moves during the shot); "faces" are the two people
+Prints {"shots": [{"start", "end", "center", "path"?}], "faces": [left, right] or [], "extent": [left, right] or null}
+("path" is a smoothed [[time, centre], ...] follow of a face that moves during the shot); "faces" are the two people
 who speak longest (when voices are matched to faces), else the only two faces seen for most of the clip.
-The two-speaker split layout uses them.
+The two-speaker split layout uses them. "extent" is where the outermost faces sit, so an enlarged wide shot keeps
+everyone in.
 """
 import json
 import subprocess
@@ -49,7 +50,7 @@ REACTION_STRENGTH = 1.5
 REACQUIRE_SAMPLES = 3
 
 
-def observe(model, source, start, end):
+def observe(model, source, start, end, edges=None):
     import cv2
 
     pcm = subprocess.check_output([
@@ -81,10 +82,13 @@ def observe(model, source, start, end):
         detector.setInputSize((DETECT_WIDTH, image.shape[0]))
         faces = detector.detect(image)[1]
         current, motion, centers = {}, {}, {}
+        lefts, rights = [], []
         for face in ([] if faces is None else faces):
             x, y, w, h = face[:4]
             if w < MIN_FACE*DETECT_WIDTH:
                 continue
+            lefts.append(float(x/DETECT_WIDTH))
+            rights.append(float((x+w)/DETECT_WIDTH))
             cx = float((x+w/2)/DETECT_WIDTH)
             # Match spatially adjacent faces between samples.
             key = min(previous, key=lambda k: abs(k-cx), default=cx)
@@ -103,6 +107,8 @@ def observe(model, source, start, end):
         samples = audio[int(t*8000):int((t+1/RATE)*8000)]
         level = float(np.sqrt(np.mean(samples**2))) if samples.size else 0
         observations.append((level, motion, centers))
+        if edges is not None and lefts:
+            edges.append((min(lefts), max(rights)))
         previous = current
     capture.release()
     return observations
@@ -366,15 +372,26 @@ def follow_paths(observations, shots):
     return shots
 
 
+def people_extent(edges):
+    """Left edge of the leftmost face and right edge of the rightmost one (0-1 of the width), over the samples
+    with faces; the outer tenth of samples on each side is ignored, so a face crossing the edge for a moment does
+    not count. None when no face was seen."""
+    if not edges:
+        return None
+    return [round(float(np.percentile([e[0] for e in edges], 10)), 3), round(float(np.percentile([e[1] for e in edges], 90)), 3)]
+
+
 def analyze(model, source, start, end, turns=None):
-    observations = observe(model, source, start, end)
+    edges = []
+    observations = observe(model, source, start, end, edges)
+    extent = people_extent(edges)
     if turns:
         mapping = match_voices(observations, turns)
         if mapping:
             faces = speaking_faces(turns, mapping) or steady_faces(observations)
             shots = reaction_shots(observations, turn_shots(turns, mapping, end-start), mapping)
-            return {"shots": follow_paths(observations, shots), "faces": faces}
-    return {"shots": follow_paths(observations, motion_intervals(observations)), "faces": steady_faces(observations)}
+            return {"shots": follow_paths(observations, shots), "faces": faces, "extent": extent}
+    return {"shots": follow_paths(observations, motion_intervals(observations)), "faces": steady_faces(observations), "extent": extent}
 
 
 if __name__ == "__main__":

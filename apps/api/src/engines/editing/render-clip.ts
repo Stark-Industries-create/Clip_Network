@@ -217,9 +217,37 @@ export const REFRAME_WIDE_SCALE = 1.25;
  */
 export function reframeWideScale(input: {
   rhythm: string | undefined; contentType: string; frame: FrameSize; letterboxed: boolean; pip: boolean;
+  /** Where the outermost faces sit (0-1 of the width, speaker framing's `extent`); null when framing saw no face,
+   *  undefined when there is no framing to go by. */
+  people?: readonly [number, number] | null | undefined;
 }) {
-  return input.letterboxed && !input.pip && Boolean(input.rhythm && input.rhythm !== 'OFF')
-    && input.contentType !== 'GAMEPLAY' && !isLandscape(input.frame) ? REFRAME_WIDE_SCALE : 1;
+  const reframes = input.letterboxed && !input.pip && Boolean(input.rhythm && input.rhythm !== 'OFF')
+    && input.contentType !== 'GAMEPLAY' && !isLandscape(input.frame);
+  if (!reframes) return 1;
+  // Nobody known to be on screen yet: enlarging could cut someone at the edge, so the whole picture stays.
+  if (input.people === undefined) return 1;
+  if (input.people === null) return REFRAME_WIDE_SCALE;
+  return Math.min(REFRAME_WIDE_SCALE, peopleScale(input.people));
+}
+
+/** Space kept beside the outermost faces (0-1 of the width): shoulders and arms reach past the face box. */
+const PEOPLE_MARGIN = 0.05;
+
+/** The largest scale whose kept width still holds every face with its margin; 1 when they fill the picture. */
+function peopleScale([left, right]: readonly [number, number]) {
+  const span = Math.min(1, right - left + 2 * PEOPLE_MARGIN);
+  return span <= 0 ? REFRAME_WIDE_SCALE : Math.max(1, Math.floor(100 / span) / 100);
+}
+
+/**
+ * Where the enlarged wide picture is cut (0 keeps the left edge, 0.5 cuts both sides equally, 1 keeps the right
+ * edge): centred on the people, as far as the picture allows. Shared with the editor preview.
+ */
+export function wideFocusX(scale: number, people: readonly [number, number] | null | undefined) {
+  if (scale <= 1 || !people) return 0.5;
+  const kept = 1 / scale;
+  const centre = Math.min(1 - kept / 2, Math.max(kept / 2, (people[0] + people[1]) / 2));
+  return Math.round(((centre - kept / 2) / (1 - kept)) * 1000) / 1000;
 }
 const NEWLINE = '\n';
 
@@ -366,13 +394,22 @@ function cleanShot(raw: FramingShot): FramingShot {
   return ordered && points.length >= 2 ? { ...shot, path: points } : shot;
 }
 
-export function parseSpeakerFraming(stdout: string): { shots: FramingShot[]; faces: number[] } {
+/** Cache version of speaker framing results: v2 adds `extent`, so older results are worked out again once. */
+export const FRAMING_CACHE_VERSION = 'v2';
+
+export function parseSpeakerFraming(stdout: string): {
+  shots: FramingShot[]; faces: number[]; extent?: readonly [number, number] | null;
+} {
   const parsed = JSON.parse(stdout) as unknown;
   if (Array.isArray(parsed)) return { shots: (parsed as FramingShot[]).map(cleanShot), faces: [] };
-  const value = parsed as { shots?: unknown; faces?: unknown };
-  const faces = Array.isArray(value.faces) && value.faces.length === 2 && value.faces.every((face) => typeof face === 'number' && face >= 0 && face <= 1)
-    ? value.faces as number[] : [];
-  return { shots: Array.isArray(value.shots) ? (value.shots as FramingShot[]).map(cleanShot) : [], faces };
+  const value = parsed as { shots?: unknown; faces?: unknown; extent?: unknown };
+  const unit = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
+  const faces = Array.isArray(value.faces) && value.faces.length === 2 && value.faces.every(unit) ? value.faces as number[] : [];
+  // Absent from framing printed before the script reported it; null when no face was seen.
+  const [left, right] = Array.isArray(value.extent) && value.extent.length === 2 ? value.extent as unknown[] : [];
+  const extent: readonly [number, number] | null | undefined = unit(left) && unit(right) && left < right
+    ? [left, right] : value.extent === null ? null : undefined;
+  return { shots: Array.isArray(value.shots) ? (value.shots as FramingShot[]).map(cleanShot) : [], faces, ...(extent !== undefined ? { extent } : {}) };
 }
 
 async function writeTurns(directory: string, turnsJson: string) {
@@ -990,6 +1027,7 @@ export async function produceClipMedia(
     : undefined);
   const speakerShots: FramingShot[] = [];
   let speakerFaces: number[] = [];
+  let people: readonly [number, number] | null | undefined;
   const twoSpeaker = clip.layout === 'TWO_SPEAKER_SPLIT';
   // Manual framing from the editor replaces speaker framing.
   const manual = overrides.reframe?.points.length && !cropBox && !facecamCrop ? manualShot(overrides.reframe.points, clip.durationSec) : null;
@@ -998,7 +1036,7 @@ export async function produceClipMedia(
     const script = fileURLToPath(new URL('../../../scripts/speaker-framing.py', import.meta.url));
     try {
       // The same cut of the same recording with the same voices always frames the same way.
-      const framingKey = clip.sourceSectionUrl ? `${sectionCacheFolder(clip.sourceSectionUrl)}framing/v1-${Math.round(clip.startSec * 1000)}-${
+      const framingKey = clip.sourceSectionUrl ? `${sectionCacheFolder(clip.sourceSectionUrl)}framing/${FRAMING_CACHE_VERSION}-${Math.round(clip.startSec * 1000)}-${
         Math.round(clip.endSec * 1000)}-${createHash('sha256').update(clip.speakerTurnsJson).digest('hex').slice(0, 16)}.json` : null;
       const model = process.env.FACECAM_YUNET_MODEL;
       const { value: { stdout }, cached } = await cachedResult(storage, framingKey, async () => {
@@ -1013,6 +1051,7 @@ export async function produceClipMedia(
       if (cached) reused.push('framing');
       const framing = parseSpeakerFraming(stdout);
       speakerFaces = framing.faces;
+      people = framing.extent;
       // The split shows both faces all the time, so it never cuts to one of them.
       if (!(twoSpeaker && speakerFaces.length === 2)) speakerShots.push(...framing.shots);
     } catch (error) {
@@ -1060,8 +1099,9 @@ export async function produceClipMedia(
   // The editor builds its preview captions from the same scene (editor-captions.ts).
   const wideScale = reframeWideScale({
     rhythm: look?.motion.zoomRhythm, contentType: clip.contentType, frame, letterboxed,
-    pip: clip.layout === 'PIP_FACECAM' && facecamCrop !== undefined,
+    pip: clip.layout === 'PIP_FACECAM' && facecamCrop !== undefined, people,
   });
+  const wideFocus = wideFocusX(wideScale, people);
   const scene: CaptionScene = { look, captionStyle, keywords, stickers: emojiDir !== null, split, letterboxed, speakerShots, frame, wideScale };
   const place = (ass: string) => placeClipCaptions(ass, scene);
   const captionsFor = (cues: readonly TimedSpeechCue[]) => clipCaptionAss(cues, scene);
@@ -1243,7 +1283,7 @@ export async function produceClipMedia(
     enableSfx: look ? clip.enableSfx && look.audio.sfx !== 'OFF' : clip.enableSfx,
     ...(sfxCues ? { sfxCues } : {}),
     facecamCrop,
-    ...(wideScale > 1 ? { wideScale } : {}),
+    ...(wideScale > 1 ? { wideScale, wideFocusX: wideFocus } : {}),
     ...((clip.automationSourceKey && !fillFrame) || (twoSpeaker && !split) || manual ? { speakerShots } : {}),
     ...(split ? { speakerFaces } : {}),
     videoFilter,

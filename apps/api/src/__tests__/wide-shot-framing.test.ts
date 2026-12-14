@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { speakerTrackingFilterParts, VERTICAL_FRAME, wideSceneHeight, zoomShotsFilter } from '@clip-network/clip-engine';
-import { placeCaptionsOutsideScene, reframeWideScale, REFRAME_WIDE_SCALE, stickersForScene, WIDE_PICTURE_ZOOM, wideCaptionMarginV, zoomsForScene } from '../engines/editing/render-clip.js';
+import { parseSpeakerFraming, placeCaptionsOutsideScene, reframeWideScale, REFRAME_WIDE_SCALE, wideFocusX, stickersForScene, WIDE_PICTURE_ZOOM, wideCaptionMarginV, zoomsForScene } from '../engines/editing/render-clip.js';
 
-const talk = { rhythm: 'FAST', contentType: 'CONVERSATION', frame: VERTICAL_FRAME, letterboxed: true, pip: false };
+const talk = { rhythm: 'FAST', contentType: 'CONVERSATION', frame: VERTICAL_FRAME, letterboxed: true, pip: false, people: [0.3, 0.7] as const };
 const dialogue = (start: string, end: string, text = 'HELLO') => `Dialogue: 0,${start},${end},Default,,0,0,0,,${text}`;
 
 describe('wide shots in a reframing style', () => {
@@ -15,10 +15,38 @@ describe('wide shots in a reframing style', () => {
     expect(reframeWideScale({ ...talk, frame: { width: 1920, height: 1080 } })).toBe(1);
   });
 
+  it('enlarges only as far as keeps every face in, and keeps the whole picture when nobody was looked for', () => {
+    // People near both edges (left face from 2% of the width): no room to enlarge.
+    expect(reframeWideScale({ ...talk, people: [0.02, 0.95] })).toBe(1);
+    // Faces between 10% and 90% plus 5% margins need 90% of the width: 1.11x.
+    expect(reframeWideScale({ ...talk, people: [0.1, 0.9] })).toBe(1.11);
+    // Framing ran and saw nobody: nothing to cut off.
+    expect(reframeWideScale({ ...talk, people: null })).toBe(REFRAME_WIDE_SCALE);
+    // No framing at all: the whole picture stays.
+    const { people: _people, ...unknown } = talk;
+    expect(reframeWideScale(unknown)).toBe(1);
+  });
+
+  it('cuts the enlarged picture around the people, as far as the picture allows', () => {
+    expect(wideFocusX(1.25, [0.3, 0.7])).toBe(0.5);
+    // A group on the left: the cut comes off the right side.
+    expect(wideFocusX(1.25, [0.15, 0.7])).toBe(0.125);
+    expect(wideFocusX(1.25, [0, 0.3])).toBe(0);
+    expect(wideFocusX(1, [0, 0.3])).toBe(0.5);
+    expect(speakerTrackingFilterParts('vc', [], 'vframed', VERTICAL_FRAME, 1.25, 0.375)[1]).toContain("crop='min(iw,1080)':ih:'(iw-ow)*0.375':0");
+  });
+
+  it('reads where the outermost faces sit from speaker framing', () => {
+    expect(parseSpeakerFraming('{"shots":[],"faces":[],"extent":[0.12,0.81]}').extent).toEqual([0.12, 0.81]);
+    expect(parseSpeakerFraming('{"shots":[],"faces":[],"extent":null}').extent).toBeNull();
+    expect(parseSpeakerFraming('{"shots":[],"faces":[]}')).not.toHaveProperty('extent');
+    expect(parseSpeakerFraming('{"shots":[],"faces":[],"extent":[0.8,0.2]}')).not.toHaveProperty('extent');
+  });
+
   it('scales the wide picture past the frame width and cuts its sides', () => {
     const larger = speakerTrackingFilterParts('vc', [], 'vframed', VERTICAL_FRAME, 1.5);
     expect(larger[1]).toContain('scale=1620:1920');
-    expect(larger[1]).toContain("crop='min(iw,1080)':ih");
+    expect(larger[1]).toContain("crop='min(iw,1080)':ih:'(iw-ow)*0.5':0");
     // Without a scale the whole picture is fit to the width, as before.
     expect(speakerTrackingFilterParts('vc', [], 'vframed')[1]).toContain('scale=1080:1920');
     expect(wideSceneHeight(VERTICAL_FRAME, 1.5)).toBe(912);
