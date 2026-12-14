@@ -13,6 +13,15 @@ const PROVIDER_NAMES: Record<(typeof DIRECT_PROVIDERS)[number], string> = {
 const unavailable = (provider: (typeof DIRECT_PROVIDERS)[number]) =>
   `${PROVIDER_NAMES[provider]} isn\'t available yet. You can connect it later in Social Accounts.`;
 
+/** Why a sign-in found nothing to post to, in terms of what the person has to fix on that platform. */
+export const NO_POSTABLE_ACCOUNT: Record<(typeof DIRECT_PROVIDERS)[number], string> = {
+  youtube: 'This Google account has no YouTube channel. Create a channel on YouTube, then connect again.',
+  instagram: 'No Instagram business or creator account was found. Switch it to a business or creator account in the Instagram app, then connect again.',
+  facebook: 'No Facebook Page you manage was found. Create a Page or ask to be made an admin of one, then connect again.',
+  tiktok: 'No TikTok account was found for this sign-in. Check the account and connect again.',
+  x: 'No X account was found for this sign-in. Check the account and connect again.',
+};
+
 export function registerDirectSocialRoutes(app: FastifyInstance, prisma: PrismaClient) {
   /** Which providers can be connected right now (their app credentials are configured). */
   app.get('/api/v1/social-accounts/providers', async (request, reply) => {
@@ -71,7 +80,7 @@ export function registerDirectSocialRoutes(app: FastifyInstance, prisma: PrismaC
         accounts = (await exchangeDirectCode(provider, config, code, attempt.verifier))
           .filter(({ credential, handle }) => /^[\w.-]{1,200}$/.test(credential.id) &&
             credential.id !== 'undefined' && credential.id !== 'null' && typeof handle === 'string' && Boolean(handle));
-        if (!accounts.length) return reply.code(422).send({ success: false, error: 'No account or Page we can post to was found. Check the account and try again.' });
+        if (!accounts.length) return reply.code(422).send({ success: false, error: NO_POSTABLE_ACCOUNT[provider] });
         await prisma.directSocialConnection.update({ where: { stateHash: pending.stateHash }, data: { choices: encryptSecret(JSON.stringify(accounts)) } });
       }
     } catch {
