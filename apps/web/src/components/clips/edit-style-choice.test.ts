@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EditingStyle, EditingStyleSpec } from '../../lib/editing-style';
-import { editHighlights, featuredStyles, MAX_CHOICES, previewZoom } from './edit-style-choice';
+import { editHighlights, featuredStyles, MAX_CHOICES, previewZoom, styleVersionRequest } from './edit-style-choice';
 
 const spec = (motion: Partial<EditingStyleSpec['motion']> = {}, sfx: EditingStyleSpec['audio']['sfx'] = 'OFF', emoji = false) => ({
   captions: { enabled: true, emoji },
@@ -46,5 +46,9 @@ describe('previewZoom', () => {
     expect([0, 4, 8, 12, 16].map((t) => previewZoom(fast, t))).toEqual([1.12, 1, 1.25, 1, 1.12]);
     expect(previewZoom(spec(), 9)).toBe(1);
     expect(previewZoom(spec({ punchIns: 2 }), 9)).toBe(1.25);
+  });
+
+  it('puts the chosen style inside edits, the shape the versions API accepts', () => {
+    expect(styleVersionRequest(3, 'builtin:viral-pace')).toEqual({ baseVersion: 3, edits: { editingStyleId: 'builtin:viral-pace' } });
   });
 });

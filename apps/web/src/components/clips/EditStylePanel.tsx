@@ -12,7 +12,7 @@ import { colorFilter } from '@/components/styles/studio-data';
 import { apiRequest } from '@/lib/saas-types';
 import { VIRAL_PACE_STYLE_ID, type EditingStyle, type EditingStyleList } from '@/lib/editing-style';
 import { cn } from '@/lib/utils';
-import { editHighlights, featuredStyles, previewZoom } from './edit-style-choice';
+import { editHighlights, featuredStyles, previewZoom, styleVersionRequest } from './edit-style-choice';
 
 /** Width of the preview frame in pixels; the caption sizes are laid out for a 1080-pixel-wide frame. */
 const PREVIEW_WIDTH = 150;
@@ -71,7 +71,7 @@ export function EditStylePanel({ clip, backdropUrl, busyElsewhere, onQueued }: {
     setBusy(true);
     setError('');
     const res = await apiRequest(`/api/v1/clips/${clip.id}/versions`, {
-      method: 'POST', token, body: { baseVersion: clip.currentVersion ?? 1, editingStyleId: style.id },
+      method: 'POST', token, body: styleVersionRequest(clip.currentVersion ?? 1, style.id),
     });
     setBusy(false);
     if (!res.ok) {
