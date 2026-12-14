@@ -45,6 +45,16 @@ export const FIGURES = {
     alt: 'Clip Network campaign form with a campaign brief, approval setting, TikTok, Instagram Reels and YouTube Shorts selected, and caption guidelines',
     caption: 'A campaign brief in Clip Network: the platforms it pays for and the rules every clip is checked against before it can post.',
   },
+  queue: {
+    src: '/media/guides/review-queue.png', width: 974, height: 523,
+    alt: 'Clip Network approval queue with two clips, each showing its brand check score of 100 out of 100, a note to check before approving, and Approve and post, Reject and Edit buttons',
+    caption: 'The approval queue: every clip shows its brand check score and any note to check before it can post.',
+  },
+  autoClip: {
+    src: '/media/guides/auto-clip-settings.png', width: 392, height: 516,
+    alt: 'Clip Network channel settings with the Watch channel for new videos switch on and the Clip Shorts too switch off',
+    caption: 'Channel settings: switch on watching once, and each new recording on the channel is clipped without anyone starting it.',
+  },
   calculator: {
     src: '/media/guides/pay-calculator.png', width: 1000, height: 441,
     alt: 'Clipping pay calculator showing 50,000 counted views at $1 per 1,000 views, a 10% fee and $45 paid for the clip',
@@ -150,9 +160,48 @@ const VYRO_CHECKED = '2026-12-11';
 const VYRO_CHECKED_LABEL = 'December 11, 2026';
 /** The YouTube, Kick VOD and OpusClip-alternatives pages, the new guides and the clipping hub on /auto-clipper. */
 const HUB_UPDATED = '2026-12-11';
+/** Landing pages and guides refreshed from the December 2026 search and answer-engine review. */
+const SEO_REFRESH = '2026-12-14';
 const OPUS = { name: 'OpusClip', url: 'https://www.opus.pro/' };
 const KLAP = { name: 'Klap', url: 'https://klap.app/' };
 const SUBMAGIC = { name: 'Submagic', url: 'https://www.submagic.co/' };
+/** Every plan's real limits and prices, from SAAS_PLANS, as a table answer engines can read. */
+const PLAN_TABLE: BlockTable = {
+  caption: 'Clip Network plans and prices',
+  columns: ['Plan', 'Price', 'Clips a month', 'Recording hours a month', 'Longest recording', 'Creators', 'Social accounts'],
+  rows: [FREE, STARTER, PRO, ENTERPRISE].map((plan) => [
+    plan.name,
+    plan.priceMonthlyUsd === 0 ? '$0' : `$${plan.priceMonthlyUsd}/month`,
+    plan.monthlyClipLimit.toLocaleString('en-US'),
+    plan.monthlyAnalysisHours.toLocaleString('en-US'),
+    `${plan.maxRecordingHours} hours`,
+    plan.maxCreators.toLocaleString('en-US'),
+    plan.maxSocialAccounts.toLocaleString('en-US'),
+  ]),
+  note: 'US dollars on monthly billing; yearly billing costs ten months for twelve. No plan adds a watermark or logo to clips, Free included. Taxes may be added at checkout.',
+  sources: [{ href: '/pricing', label: 'Clip Network pricing' }],
+};
+/** Free plans and stream support of Clip Network and the tools people compare it with, from each tool's own pages. */
+const FREE_PLANS_TABLE: BlockTable = {
+  caption: 'Clip Network, OpusClip, Klap and Submagic free plans and stream support compared',
+  columns: ['What to compare', 'Clip Network', 'OpusClip', 'Klap', 'Submagic'],
+  rows: [
+    ['Free use', `Free plan: ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of footage a month. Download or post.`, 'Free plan: 60 credits a month. Imports from YouTube and local files.', 'Free trial on one video, no card.', 'Credits for one Magic Clips run a month.'],
+    ['Free exports', 'No watermark.', 'Watermarked, available for three days.', 'Downloading or posting needs a paid plan.', 'Exporting needs a paid plan.'],
+    ['Entry paid plan', `Starter, $${STARTER.priceMonthlyUsd}/month: ${STARTER.monthlyClipLimit} clips.`, 'Starter, $15/month: 150 credits.', 'Basic, $29/month: 100 clips.', 'Starter, $19/month: 15 captioned videos, 5 long videos clipped.'],
+    ['Twitch and Kick', 'Follow Twitch, YouTube and Kick channels, or paste a VOD link. Any plan.', 'Twitch link import on Pro and Business.', 'Its pages describe YouTube links and uploads, not Twitch or Kick.', 'Its pages list uploads, Google Drive and YouTube links, not Twitch or Kick.'],
+    ['New recordings', 'Each new recording on a followed channel is picked up; with auto-clip on, it is clipped automatically.', 'Automatic import from a verified YouTube account on Starter and above.', 'Its pages do not describe following a channel.', 'Its pages do not describe following a channel.'],
+    ['Checks before posting', 'Every clip is scored against your rules. Manual approval by default; flagged clips always wait for a person.', 'Its pricing page does not describe rule checks or an approval step.', 'A virality score per clip. No rule checks or approval step described.', 'A shared team workspace. No rule checks or approval step described.'],
+  ],
+  note: `OpusClip checked ${COMPARISON_CHECKED_LABEL}; Klap and Submagic checked ${ALTERNATIVES_CHECKED_LABEL}. Prices are in US dollars on monthly billing; taxes may be added at checkout, and each tool also lists yearly billing. Plans change, so check each pricing page before you buy.`,
+  sources: [
+    { href: '/pricing', label: 'Clip Network pricing' },
+    { href: 'https://www.opus.pro/pricing', label: 'OpusClip pricing' },
+    { href: 'https://help.opus.pro/docs/article/video-sources-supported', label: 'OpusClip supported video sources' },
+    { href: 'https://klap.app/pricing', label: 'Klap pricing' },
+    { href: 'https://www.submagic.co/pricing', label: 'Submagic pricing' },
+  ],
+};
 const TRY_BOTH_STEPS = [
   { name: 'Pick one recording', text: 'Use a stream or long video you have permission to clip, one that represents a normal week of work.' },
   { name: 'Clip it in both tools', text: 'Generate vertical clips from the same recording and compare the moments chosen, the captions and the framing.' },
@@ -298,6 +347,7 @@ export const LANDING_PAGES: LandingPage[] = [
     blocks: [
       {
         heading: 'Every client’s rules, enforced',
+        figure: FIGURES.queue,
         paragraphs: [
           'Clipping programs come with rules: topics each clip must mention, words that are off limits, no clickbait, no logos. Put them on the creator, and each clip is scored out of 100 against them. A clip that breaks a rule cannot post, and its page says which rule, so an editor can fix it.',
         ],
@@ -317,16 +367,19 @@ export const LANDING_PAGES: LandingPage[] = [
       },
       {
         heading: 'Plans that fit an agency',
-        paragraphs: [PLAN_LINE],
+        paragraphs: [`Every plan has the same features, so an agency picks by volume. As a worked example, ${Math.round(PRO.monthlyAnalysisHours / 10)} clients streaming 10 hours a month each fit Pro’s ${PRO.monthlyAnalysisHours} recording hours, which comes to $${(PRO.priceMonthlyUsd / Math.round(PRO.monthlyAnalysisHours / 10)).toFixed(2)} per client a month before any yearly discount.`],
+        table: PLAN_TABLE,
       },
     ],
     faqs: [
       { q: 'Can one workspace handle many clients?', a: `Yes. Pro holds up to ${PRO.maxCreators} creators and ${PRO.maxSocialAccounts} social accounts; Enterprise up to ${ENTERPRISE.maxCreators} of each.` },
       { q: 'Can clients review only their own clips?', a: 'Yes. Invite them with the Client role and pick their campaigns. A client sees only the clips made for those campaigns, and can approve them or send them back with a note. They do not see your other clients, creators, accounts or settings.' },
       { q: 'Does anything post without a person approving it?', a: 'Not by default. Autopilot is optional, and even with it on, clips flagged by a brand check always wait for a person.' },
+      { q: 'Is there an API?', a: `Yes. Agencies with their own editing tools can send clips in through the API and use the same checks, approval and posting. API keys are under Settings > API keys: up to ${PRO.apiKeysAllowed} on Pro and ${ENTERPRISE.apiKeysAllowed} on Enterprise.` },
+      { q: 'How much does clipping agency software cost per client?', a: `It depends on hours of footage, not seats. On Pro ($${PRO.priceMonthlyUsd}/month, ${PRO.monthlyAnalysisHours} recording hours), ${Math.round(PRO.monthlyAnalysisHours / 10)} clients with 10 hours of streams a month each come to about $${(PRO.priceMonthlyUsd / Math.round(PRO.monthlyAnalysisHours / 10)).toFixed(2)} per client.` },
     ],
     related: ['/guides/clip-approval-workflow', '/clipping-campaigns', '/guides/how-to-start-a-clipping-agency', '/guides/clipping-campaign-rules-checklist'],
-    updated: UPDATED,
+    updated: SEO_REFRESH,
   },
   {
     path: '/clipping-campaigns',
@@ -353,7 +406,8 @@ export const LANDING_PAGES: LandingPage[] = [
           'Each clip is checked against the brief before it posts',
           'Posted clips are submitted, and views that follow the rules are paid',
         ],
-        after: ['Most campaigns pay a rate per 1,000 views, with a minimum and maximum payout per clip. The [clipping pay calculator](/clipping-pay-calculator) shows what one clip earns, and [clipping websites that pay](/guides/clipping-websites-that-pay) lists where to find open campaigns.'],
+        after: ['Most campaigns pay a rate per 1,000 views, with a minimum and maximum payout per clip. In November 2026 the most common listed rate across 707 live per-view campaigns on Content Rewards was exactly $1.00 per 1,000 views, and half were listed between $1.00 and $2.00 ([clipping pay rates](/guides/clipping-pay-rates) has the figures by platform and their sources). The [clipping pay calculator](/clipping-pay-calculator) shows what one clip earns, and [clipping websites that pay](/guides/clipping-websites-that-pay) lists where to find open campaigns.'],
+        figure: FIGURES.brief,
       },
       {
         heading: 'What gets checked',
@@ -364,6 +418,7 @@ export const LANDING_PAGES: LandingPage[] = [
           'Clickbait: misleading caption patterns are flagged',
           'Logos: blocked when the campaign does not allow added logos',
         ],
+        figure: FIGURES.queue,
       },
       {
         heading: 'Speed without surprises',
@@ -381,13 +436,13 @@ export const LANDING_PAGES: LandingPage[] = [
     ],
     faqs: [
       { q: 'What is a clipping campaign?', a: 'A campaign where a creator, show or brand pays for short clips of its content to be posted across short-video platforms, often paid by views. The guide on campaign rules covers what to agree before it starts.' },
-      { q: 'How do clipping campaigns pay?', a: 'Most pay a rate per 1,000 views on each posted clip, counting only views on clips that follow the brief, with a minimum and maximum payout per clip. The clipping pay calculator shows what one clip earns.' },
+      { q: 'How do clipping campaigns pay?', a: 'Most pay a rate per 1,000 views on each posted clip, counting only views on clips that follow the brief, with a minimum and maximum payout per clip. In November 2026 the most common listed rate on Content Rewards was $1.00 per 1,000 views. The clipping pay calculator shows what one clip earns.' },
       { q: 'Where can I find clipping campaigns?', a: 'Campaign marketplaces such as Whop Content Rewards list open campaigns with their rates, platforms and rules. The guide to clipping websites that pay compares where to find them.' },
       { q: 'Can different campaigns have different rules?', a: 'Yes. Rules are set per creator or campaign, and every clip is checked against the rules of the creator it came from.' },
       { q: 'Can I clip a campaign for free?', a: `Yes. Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month with no watermark, with the campaign’s rules checked on every clip. ${PLAN_LINE}` },
     ],
     related: ['/guides/clipping-campaign-rules-checklist', '/guides/clipping-websites-that-pay', '/auto-clipper', '/clipping-agency-software'],
-    updated: UPDATED,
+    updated: SEO_REFRESH,
   },
   {
     path: '/auto-post-clips',
@@ -440,6 +495,7 @@ export const LANDING_PAGES: LandingPage[] = [
         paragraphs: [
           'Each recording is transcribed, then language models score the candidate moments: a quick pass shortlists them, a stronger model reads each one with the conversation around it to choose where the clip should start (the setup) and end (the payoff), and the best moments are compared against each other. You see the suggestions with their timestamps and can keep, trim or replace any of them.',
         ],
+        figure: FIGURES.queue,
       },
       {
         heading: 'What is free',
@@ -464,7 +520,8 @@ export const LANDING_PAGES: LandingPage[] = [
       },
       {
         heading: 'When you need more',
-        paragraphs: [PLAN_LINE],
+        paragraphs: ['Every plan has the same features; the limits grow with the plan:'],
+        table: PLAN_TABLE,
       },
     ],
     faqs: [
@@ -474,7 +531,7 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'Which streams does it work with?', a: 'Twitch, YouTube and Kick recordings, plus any single replay link you paste. It clips recordings, not the live feed.' },
     ],
     related: ['/free-clipping-tool', '/auto-clipper', '/twitch-clip-maker', '/vs-opusclip'],
-    updated: UPDATED,
+    updated: SEO_REFRESH,
   },
   {
     path: '/free-clipping-tool',
@@ -506,22 +563,30 @@ export const LANDING_PAGES: LandingPage[] = [
         ],
       },
       {
+        heading: 'Free clipping tools compared',
+        paragraphs: [`How Clip Network’s free plan compares with the free plans of OpusClip, Klap and Submagic: what you can export for free, whether it is watermarked, and whether Twitch and Kick streams work. Each tool was checked against its own pages; [Clip Network vs OpusClip](/vs-opusclip) has the full comparison.`],
+        table: FREE_PLANS_TABLE,
+        figure: FIGURES.queue,
+      },
+      {
         heading: 'When free is not enough',
         paragraphs: [
-          `The cheapest paid plan is Starter at $${STARTER.priceMonthlyUsd} a month for ${STARTER.monthlyClipLimit} clips and ${STARTER.maxCreators} creators. ${PLAN_LINE} You can cancel any time.`,
+          `The cheapest paid plan is Starter at $${STARTER.priceMonthlyUsd} a month for ${STARTER.monthlyClipLimit} clips and ${STARTER.maxCreators} creators, and you can cancel any time. Every plan’s limits are in the table below.`,
           'If you want every new stream clipped without starting each one, the [auto clipper](/auto-clipper) page explains auto-clip. The [stream clipping guide](/guides/what-is-stream-clipping) covers the workflow from recording to posted clip.',
         ],
+        table: PLAN_TABLE,
       },
     ],
     faqs: [
       { q: 'Is there a free AI clipping tool with no watermark?', a: `Yes. Clip Network’s Free plan includes ${FREE.monthlyClipLimit} AI-picked clips a month, and no plan adds a watermark.` },
       { q: 'Is there a free clipping service?', a: `Clip Network is free clipping software rather than a team of editors: AI picks the moments and makes the clips, and you approve them. The Free plan includes ${FREE.monthlyClipLimit} clips a month. If you want people to clip for you, a clipping agency does that, and many agencies use software like this.` },
+      { q: 'What resolution are free clips?', a: 'The same as on paid plans: vertical clips are 1080 × 1920 pixels, and every plan offers 9:16, 1:1, 4:5 and 16:9.' },
       { q: 'Do I need a card for the free plan?', a: 'No. Create a workspace and start clipping; you only add payment details if you upgrade.' },
       { q: 'What is the cheapest paid plan?', a: `Starter, at $${STARTER.priceMonthlyUsd} a month for ${STARTER.monthlyClipLimit} clips and ${STARTER.maxCreators} creators.` },
       { q: 'Can free clips be posted automatically?', a: `Yes. Connect up to ${FREE.maxSocialAccounts} social accounts on Free; approved clips post at once or on a schedule.` },
     ],
     related: ['/guides/how-to-start-clipping-for-free', '/auto-clipper', '/clipping-campaigns', '/vs-opusclip'],
-    updated: UPDATED,
+    updated: SEO_REFRESH,
   },
   {
     path: '/auto-clipper',
@@ -541,7 +606,9 @@ export const LANDING_PAGES: LandingPage[] = [
         heading: 'Nothing to upload',
         paragraphs: [
           'Auto clipping works from the channel, not from files. Clip Network notices each new recording once it is on the channel, picks the moments, and makes the clips. Recordings from before you switched auto-clip on are listed but not clipped unless you ask.',
+          'Videos under 3 minutes, such as YouTube Shorts, are skipped by default because they are short already. Switch on “Clip Shorts too” for a channel to clip those as well.',
         ],
+        figure: FIGURES.autoClip,
       },
       {
         heading: 'Automatic, but never careless',
@@ -552,7 +619,8 @@ export const LANDING_PAGES: LandingPage[] = [
       },
       {
         heading: 'Fits a plan’s limits',
-        paragraphs: [`Auto clipping counts towards your plan’s monthly clips and recording hours. ${PLAN_LINE}`],
+        paragraphs: ['Auto clipping counts towards your plan’s monthly clips and recording hours. Each plan’s limits:'],
+        table: PLAN_TABLE,
       },
     ],
     faqs: [
@@ -566,7 +634,7 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'Is this the same as game clipping software?', a: 'No. Game clipping software records the last few minutes on your own PC when you press a key. Clip Network works from the stream recording on Twitch, YouTube or Kick after the stream, so it can clip channels you manage without running anything on the streamer’s computer.' },
     ],
     related: ['/ai-clipping-tool', '/vs-opusclip', '/auto-post-clips', '/guides/what-is-stream-clipping'],
-    updated: HUB_UPDATED,
+    updated: SEO_REFRESH,
     hub: [
       { label: 'Clip by platform', paths: ['/twitch-clip-maker', '/kick-vod-clipper', '/kick-clips-to-tiktok', '/youtube-clip-maker', '/youtube-live-clips', '/live-clipping'] },
       { label: 'Learn the workflow', paths: ['/guides/what-is-stream-clipping', '/guides/twitch-vod-to-tiktok', '/guides/how-to-clip-a-youtube-video', '/guides/how-to-clip-kick-streams-for-tiktok', '/guides/twitch-clip-to-mp4', '/guides/youtube-shorts-size'] },
@@ -630,26 +698,7 @@ export const LANDING_PAGES: LandingPage[] = [
       {
         heading: 'Free Opus Clip alternatives compared',
         paragraphs: [`If you are weighing OpusClip against more than one tool, here are the free plans and stream support of Clip Network, OpusClip, [Klap](/klap-alternative) and [Submagic](/submagic-alternative) side by side. OpusClip checked ${COMPARISON_CHECKED_LABEL}; Klap and Submagic checked ${ALTERNATIVES_CHECKED_LABEL}, against each product’s own pages.`],
-        table: {
-          caption: 'Clip Network, OpusClip, Klap and Submagic free plans and stream support compared',
-          columns: ['What to compare', 'Clip Network', 'OpusClip', 'Klap', 'Submagic'],
-          rows: [
-            ['Free use', `Free plan: ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of footage a month. Download or post.`, 'Free plan: 60 credits a month. Imports from YouTube and local files.', 'Free trial on one video, no card.', 'Credits for one Magic Clips run a month.'],
-            ['Free exports', 'No watermark.', 'Watermarked, available for three days.', 'Downloading or posting needs a paid plan.', 'Exporting needs a paid plan.'],
-            ['Entry paid plan', `Starter, $${STARTER.priceMonthlyUsd}/month: ${STARTER.monthlyClipLimit} clips.`, 'Starter, $15/month: 150 credits.', 'Basic, $29/month: 100 clips.', 'Starter, $19/month: 15 captioned videos, 5 long videos clipped.'],
-            ['Twitch and Kick', 'Follow Twitch, YouTube and Kick channels, or paste a VOD link. Any plan.', 'Twitch link import on Pro and Business.', 'Its pages describe YouTube links and uploads, not Twitch or Kick.', 'Its pages list uploads, Google Drive and YouTube links, not Twitch or Kick.'],
-            ['New recordings', 'Each new recording on a followed channel is picked up; with auto-clip on, it is clipped automatically.', 'Automatic import from a verified YouTube account on Starter and above.', 'Its pages do not describe following a channel.', 'Its pages do not describe following a channel.'],
-            ['Checks before posting', 'Every clip is scored against your rules. Manual approval by default; flagged clips always wait for a person.', 'Its pricing page does not describe rule checks or an approval step.', 'A virality score per clip. No rule checks or approval step described.', 'A shared team workspace. No rule checks or approval step described.'],
-          ],
-          note: `OpusClip checked ${COMPARISON_CHECKED_LABEL}; Klap and Submagic checked ${ALTERNATIVES_CHECKED_LABEL}. Prices are in US dollars on monthly billing; taxes may be added at checkout, and each tool also lists yearly billing. Plans change, so check each pricing page before you buy.`,
-          sources: [
-            { href: '/pricing', label: 'Clip Network pricing' },
-            { href: 'https://www.opus.pro/pricing', label: 'OpusClip pricing' },
-            { href: 'https://help.opus.pro/docs/article/video-sources-supported', label: 'OpusClip supported video sources' },
-            { href: 'https://klap.app/pricing', label: 'Klap pricing' },
-            { href: 'https://www.submagic.co/pricing', label: 'Submagic pricing' },
-          ],
-        },
+        table: FREE_PLANS_TABLE,
       },
       {
         heading: 'Which alternative fits',
@@ -1385,8 +1434,22 @@ export const GUIDES: Guide[] = [
     h1: 'How to clip Kick streams for TikTok',
     answer: 'To clip a Kick stream for TikTok: open the stream recording, find a 15 to 60 second moment, reframe it to vertical 9:16 with the facecam kept in frame, add captions timed to the words, and post it with a truthful title, with the streamer’s permission. Clip Network can do this for every new recording on a Kick channel and post approved clips to TikTok for you.',
     published: UPDATED,
-    updated: UPDATED,
+    updated: SEO_REFRESH,
     blocks: [
+      {
+        heading: 'Make a clip on Kick itself',
+        paragraphs: ['Kick has its own clip tool, which is the quickest way to save one moment:'],
+        bullets: [
+          'Click the Clip icon on a live stream or a past broadcast (VOD), or press C',
+          'Trim the clip and give it a title in the Create Clip window',
+          'A Kick clip is 10 seconds to 3 minutes long, and you wait 60 seconds between clips',
+          'Any clip can be downloaded as an MP4 when you view it',
+        ],
+        after: [
+          'Kick saves each finished stream as a VOD automatically and keeps it for up to 30 days for verified streamers and 7 days for others, so clip a broadcast before it expires. Source: Kick Help Center, [how to create clips on Kick](https://help.kick.com/en/articles/7120566-how-to-create-clips-on-kick) and [stream replays (VODs)](https://help.kick.com/en/articles/7112432-kick-stream-replays-vods), checked December 14, 2026.',
+          'A Kick clip is still horizontal 16:9. For TikTok it needs reframing and captions, by hand or with a tool, as below.',
+        ],
+      },
       {
         heading: 'By hand',
         paragraphs: ['The manual way works for a few clips a week:'],
@@ -1415,6 +1478,9 @@ export const GUIDES: Guide[] = [
     faqs: [
       { q: 'What size should a TikTok clip be?', a: 'Vertical 9:16, usually 1080 by 1920 pixels.' },
       { q: 'How long should a Kick clip on TikTok be?', a: 'Usually 15 to 60 seconds. Start on the moment itself rather than the build-up.' },
+      { q: 'How long can a clip made on Kick be?', a: 'Between 10 seconds and 3 minutes, according to the Kick Help Center, with a 60-second wait between clips.' },
+      { q: 'How long does Kick keep VODs?', a: 'Up to 30 days for verified streamers and 7 days for other streamers, according to the Kick Help Center. Clip a broadcast before its VOD expires.' },
+      { q: 'Can I download a Kick clip?', a: 'Yes. Kick lets you download any clip as an MP4 when you view it. It is still horizontal, so reframe it to 9:16 before posting to TikTok.' },
       { q: 'Can Kick clips be posted to TikTok automatically?', a: 'Partly. Clip Network sends approved clips to your connected TikTok account’s inbox, when you send them or at a scheduled time, and you finish the post in the TikTok app. Autopilot can approve clips that pass your brand rules.' },
     ],
     related: ['/kick-clips-to-tiktok', '/auto-post-clips', '/twitch-clip-maker', '/guides/what-is-stream-clipping'],
@@ -1996,7 +2062,7 @@ export const GUIDES: Guide[] = [
     h1: 'YouTube Shorts size and aspect ratio',
     answer: 'Make YouTube Shorts vertical, in a 9:16 aspect ratio at 1080 × 1920 pixels. A Short can be up to 3 minutes long, and YouTube also treats square (1:1) videos of up to 3 minutes as Shorts. A horizontal 16:9 video is published as a regular video, so reframe it to 9:16 before you upload.',
     published: HUB_UPDATED,
-    updated: HUB_UPDATED,
+    updated: SEO_REFRESH,
     blocks: [
       {
         heading: 'YouTube Shorts dimensions',
@@ -2010,6 +2076,30 @@ export const GUIDES: Guide[] = [
             ['Length', 'Up to 3 minutes'],
             ['File', 'MP4 is the usual choice'],
             ['Safe area', 'Keep captions and faces away from the bottom and the right edge, where the title and buttons sit'],
+          ],
+        },
+      },
+      {
+        heading: 'Upload settings YouTube recommends',
+        paragraphs: ['YouTube’s own help pages give the encoding settings for an upload. For a 1080 × 1920 Short:'],
+        table: {
+          caption: 'YouTube upload settings for a 1080p Short',
+          columns: ['Setting', 'YouTube recommends'],
+          rows: [
+            ['Playback resolution', 'Shorts play at up to 1080p, so exporting larger adds file size, not sharpness'],
+            ['Container', 'MP4, with the index at the front of the file (Fast Start)'],
+            ['Video codec', 'H.264, High Profile, 4:2:0'],
+            ['Audio', 'AAC-LC or Opus, 48 kHz'],
+            ['Frame rate', 'The rate it was recorded at, such as 30 or 60 fps'],
+            ['Bitrate at 1080p', '8 Mbps at 24 to 30 fps, 12 Mbps at 48 to 60 fps'],
+            ['File size', 'Up to 256 GB or 12 hours, whichever is less'],
+          ],
+          note: 'Checked December 14, 2026 against YouTube Help. Square and vertical videos of up to 3 minutes count as Shorts for uploads from October 15, 2024; earlier uploads keep their format.',
+          sources: [
+            { href: 'https://support.google.com/youtube/answer/15424877', label: 'YouTube Help, upload YouTube Shorts' },
+            { href: 'https://support.google.com/youtube/answer/10059070', label: 'YouTube Help, Shorts playback resolution' },
+            { href: 'https://support.google.com/youtube/answer/1722171', label: 'YouTube Help, recommended upload encoding settings' },
+            { href: 'https://support.google.com/youtube/answer/71673', label: 'YouTube Help, upload file size limit' },
           ],
         },
         after: [
@@ -2046,6 +2136,8 @@ export const GUIDES: Guide[] = [
       { q: 'What size is a YouTube Short?', a: 'Vertical 9:16 at 1080 × 1920 pixels. Square 1:1 videos also count as Shorts.' },
       { q: 'How long can a YouTube Short be?', a: 'Up to 3 minutes.' },
       { q: 'Can I upload a horizontal video as a Short?', a: 'A horizontal 16:9 video is published as a regular video. Reframe it to 9:16 (or square) to make it a Short.' },
+      { q: 'Can YouTube Shorts be 4K?', a: 'You can upload 4K, but YouTube plays Shorts at up to 1080p, so a 1080 × 1920 export looks the same and uploads faster.' },
+      { q: 'What frame rate and bitrate should a Short use?', a: 'Keep the frame rate it was recorded at, such as 30 or 60 fps. YouTube recommends 8 Mbps for 1080p at 30 fps and 12 Mbps at 60 fps.' },
       { q: 'Is the YouTube Shorts size the same as TikTok and Reels?', a: 'Yes. All three use a vertical 9:16 frame at 1080 × 1920 pixels.' },
     ],
     related: ['/youtube-live-clips', '/guides/how-to-clip-a-youtube-video', '/youtube-clip-maker', '/guides/twitch-vod-to-tiktok'],
