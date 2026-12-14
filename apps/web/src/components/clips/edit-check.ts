@@ -5,6 +5,24 @@ export interface EditCheck {
   detail: string;
 }
 
+/** The API's `checkFixes`: what "Fix these" changes, and the flagged checks it leaves to a person. */
+export interface CheckFixes {
+  fixes: { id: EditCheck['id']; change: string }[];
+  skipped: { id: EditCheck['id']; reason: string }[];
+}
+
+/** The fixes from the API, or null when missing or not the shape this page knows. */
+export function readCheckFixes(value: unknown): CheckFixes | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Partial<CheckFixes>;
+  if (!Array.isArray(raw.fixes) || !Array.isArray(raw.skipped)) return null;
+  const known = (id: unknown): id is EditCheck['id'] => typeof id === 'string' && id in LABELS;
+  return {
+    fixes: raw.fixes.filter((fix) => known(fix?.id) && typeof fix.change === 'string'),
+    skipped: raw.skipped.filter((skip) => known(skip?.id) && typeof skip.reason === 'string'),
+  };
+}
+
 const LABELS: Record<EditCheck['id'], string> = {
   HOOK: 'Opening',
   FRAMING: 'Framing',

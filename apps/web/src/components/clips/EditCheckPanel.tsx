@@ -4,7 +4,8 @@ import { AlertTriangle, Check } from 'lucide-react';
 import { Panel } from '@/components/ui/section';
 import { cn } from '@/lib/utils';
 import { clock, scoreTone } from '@/lib/clip-scores';
-import { summarizeEditChecks, type EditCheck } from './edit-check';
+import { Button } from '@/components/ui/button';
+import { summarizeEditChecks, type CheckFixes, type EditCheck } from './edit-check';
 import { FACTOR_LABELS, SOURCE_LABELS, TIER_LABELS, viralSummary, type ViralScore } from './viral-score';
 import { momentReasons, riskBand, type RetentionRisk } from './retention-risk';
 
@@ -128,11 +129,18 @@ function ViralPotential({ score }: { score: ViralScore }) {
  * the frame, how often the picture changes, how it ends and how many words each caption shows. Things to look at
  * come first and stand out; passed checks stay quiet. It describes the edit and does not hold the clip back.
  */
-export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = null, onSeek }: {
+export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = null, onSeek, fixes = null, onFix, fixing = false }: {
   clipId: string; checks: EditCheck[]; canEdit: boolean; viral?: ViralScore | null;
   risk?: RetentionRisk | null; onSeek?: (sec: number) => void;
+  /** What one click fixes; the button shows only with an `onFix` and something to fix. */
+  fixes?: CheckFixes | null; onFix?: () => void; fixing?: boolean;
 }) {
   const { ordered, missing, open, summary } = summarizeEditChecks(checks);
+  // What a fix would change shows to editors; the button only when there is something to fix.
+  const plan = canEdit ? fixes : null;
+  const fixable = plan?.fixes.length && onFix ? plan : null;
+  const fixOf = (id: EditCheck['id']) => fixable?.fixes.find((fix) => fix.id === id)?.change;
+  const skipOf = (id: EditCheck['id']) => plan?.skipped.find((skip) => skip.id === id)?.reason;
   return (
     <Panel title="Edit check" count={summary} bodyClassName="p-0">
       {viral && <ViralPotential score={viral} />}
@@ -148,6 +156,12 @@ export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = n
                 {check.label}<span className="sr-only">{check.ok ? ': passed' : ': worth a look'}</span>
               </p>
               <p className="text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{check.detail}</p>
+              {!check.ok && fixOf(check.id) && (
+                <p className="text-[13px] leading-relaxed [overflow-wrap:anywhere]"><span className="font-medium">Fix</span> · {fixOf(check.id)}</p>
+              )}
+              {!check.ok && !fixOf(check.id) && skipOf(check.id) && (
+                <p className="text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]"><span className="font-medium text-foreground">Needs you</span> · {skipOf(check.id)}</p>
+              )}
             </div>
           </li>
         ))}
@@ -161,8 +175,14 @@ export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = n
       )}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border px-5 py-2">
         <p className="text-xs leading-relaxed text-muted-foreground">
-          {open > 0 && !canEdit ? 'Ask an editor to review the flagged items.' : 'Based on the edit plan. Check the story during playback.'}
+          {fixable ? <span id="fix-checks-note">Fixing makes a new version. This one stays in the history.</span>
+            : open > 0 && !canEdit ? 'Ask an editor to review the flagged items.' : 'Based on the edit plan. Check the story during playback.'}
         </p>
+        {fixable && (
+          <Button size="sm" variant="outline" onClick={onFix} disabled={fixing} aria-describedby="fix-checks-note">
+            {fixing ? 'Making the new version…' : `Fix ${fixable.fixes.length === 1 ? 'this' : `these ${fixable.fixes.length}`}`}
+          </Button>
+        )}
         {open > 0 && canEdit && (
           <Link href={`/clips/${clipId}/edit`} className="inline-flex min-h-11 items-center text-sm font-medium text-foreground underline underline-offset-4 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             Fix in the editor

@@ -296,6 +296,37 @@ describe('Clip editor data and drafts', () => {
     expect((await requestEditorFrame(prisma, clip, 5)).status).toBe('QUEUED');
   });
 
+  it('fixes the flagged edit checks in a new version, and says what it leaves to a person', async () => {
+    const style = structuredClone(DEFAULT_EDITING_STYLE_SPEC);
+    style.motion.zoomRhythm = 'OFF';
+    await prisma.clipJob.update({ where: { id: clipId }, data: {
+      outputMp4Path: 'clips/fix.mp4', styleJson: JSON.stringify(style),
+      editReviewJson: JSON.stringify([
+        { id: 'HOOK', ok: false, detail: '', value: 2.15, atSec: 0 },
+        { id: 'FRAMING', ok: false, detail: '', value: 25 },
+        { id: 'VISUAL_CHANGE', ok: false, detail: '', value: 25, atSec: 0 },
+      ]),
+    } });
+    try {
+      const detail = (await app.inject({ method: 'GET', url: `/api/v1/clips/${clipId}`, headers: owner })).json().data;
+      expect(detail.checkFixes.fixes.map((fix: { id: string }) => fix.id)).toEqual(['HOOK', 'VISUAL_CHANGE']);
+      expect(detail.checkFixes.skipped).toEqual([{ id: 'FRAMING', reason: expect.any(String) }]);
+      const fixed = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/fix-checks`, headers: owner, payload: { baseVersion: 1 } });
+      expect(fixed.statusCode).toBe(202);
+      const row = await prisma.clipVersion.findFirstOrThrow({ where: { clipId, version: 2 } });
+      const spec = JSON.parse(row.editSpecJson);
+      expect(spec.cuts).toEqual([{ startSec: 0, endSec: 2 }]);
+      expect(spec.style.motion.zoomRhythm).toBe('STEADY');
+      const event = await prisma.reviewEvent.findFirstOrThrow({ where: { clipId, clipVersion: 2 }, orderBy: { createdAt: 'desc' } });
+      expect(event.notes).toMatch(/^Fixed from the edit check: Start 2\.0 s later/);
+      // A second click while that version is being made is refused, like any edit.
+      expect((await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/fix-checks`, headers: owner, payload: { baseVersion: 1 } })).statusCode).toBe(409);
+    } finally {
+      await prisma.clipVersion.deleteMany({ where: { clipId, version: { gt: 1 } } });
+      await prisma.clipJob.update({ where: { id: clipId }, data: { currentVersion: 1, styleJson: null, outputMp4Path: null, editReviewJson: null } });
+    }
+  });
+
   it('turns FFmpeg peak levels into 0-1 waveform bars', () => {
     const log = ['lavfi.astats.Overall.Peak_level=-inf', 'lavfi.astats.Overall.Peak_level=-30.000000', 'lavfi.astats.Overall.Peak_level=0.000000'].join('\n');
     expect(readPeaks(log)).toEqual([0, 0.5, 1]);

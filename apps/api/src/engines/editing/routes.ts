@@ -6,6 +6,7 @@ import {
   ClipDecisionRequestSchema,
   ClientDecisionRequestSchema,
   CreateClipVersionRequestSchema,
+  FixChecksRequestSchema,
   RegenerateClipRequestSchema,
   CreateCreatorRequestSchema,
   evaluateClipCompliance,
@@ -34,6 +35,7 @@ import {
 } from '@clip-network/clip-engine';
 import { assertPublicUrl, requireAuth, requirePermission, type AuthContext } from '../../auth.js';
 import { MAX_SOURCE_BYTES, renderStoredClip } from './render-clip.js';
+import { checkFixPlanForClip } from './check-fixes.js';
 import { getHighlightLlmConfig } from '../../integrations/llm-highlights.js';
 import {
   createClipVersion, listClipVersions, recordReview, REVIEWER_REJECTED_MESSAGE, VersionConflictError,
@@ -1209,6 +1211,26 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     });
   });
 
+  // One-click fix of the flagged edit checks: a new version with only the edits that address them (planCheckFixes).
+  // The current version stays; the new one renders like any edit.
+  app.post('/api/v1/clips/:clipId/fix-checks', async (request, reply) => {
+    const ctx = await requirePermission(prisma, request, reply, 'clip.edit');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const parsed = FixChecksRequestSchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.flatten() });
+    const clip = await prisma.clipJob.findFirst({ where: { id: clipId, workspaceId: ctx.workspaceId } });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    const plan = await checkFixPlanForClip(prisma, clip);
+    if (!plan?.fixes.length) {
+      return reply.status(409).send({ success: false, error: 'Nothing here can be fixed automatically. Use the editor for the flagged items.' });
+    }
+    return queueVersion(ctx, reply, clipId, {
+      baseVersion: parsed.data.baseVersion, kind: 'EDIT', edits: plan.edits,
+      notes: `Fixed from the edit check: ${plan.fixes.map((fix) => fix.change).join(' ')}`.slice(0, 500),
+    });
+  });
+
   // Makes the clip again from the recording at a new length (centred on the same moment) or caption style.
   app.post('/api/v1/clips/:clipId/regenerate', async (request, reply) => {
     const ctx = await requirePermission(prisma, request, reply, 'clip.edit');
@@ -1376,6 +1398,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       wordCount: clip.transcript.trim() ? clip.transcript.trim().split(/\s+/).length : null,
       published: latest.length ? { avgViewPct: mean(latest.map((row) => row.avgViewPct)), hookHoldPct: mean(latest.map((row) => row.hookHoldPct)) } : null,
     }) : null;
+    const fixPlan = await checkFixPlanForClip(prisma, clip);
     // The style's name now; a deleted custom style still shows that the clip had one.
     const styleName = !clip.editingStyleId || clip.editingStyleId === PLAIN_STYLE_ID ? null
       : (await resolveStyle(prisma, ctx.workspaceId, clip.editingStyleId))?.name ?? 'A deleted style';
@@ -1399,6 +1422,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         viralScore,
         // Where viewers may swipe away, per second (mapRetentionRisk); null for clips rendered before it existed.
         retentionRisk: clip.executionStatus === 'COMPLETED' && clip.retentionRiskJson ? JSON.parse(clip.retentionRiskJson) as unknown : null,
+        // What "Fix these" would change for the flagged checks, and which ones need a person; null with nothing flagged.
+        checkFixes: fixPlan ? { fixes: fixPlan.fixes, skipped: fixPlan.skipped } : null,
       },
     };
   });

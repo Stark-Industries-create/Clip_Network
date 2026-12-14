@@ -754,6 +754,9 @@ export const CreateClipVersionRequestSchema = z.object({
   notes: z.string().trim().max(500).optional(),
 }).strict();
 
+/** Fix the flagged edit checks of the version the person was looking at. */
+export const FixChecksRequestSchema = z.object({ baseVersion: z.number().int().min(1) }).strict();
+
 export const RegenerateClipRequestSchema = z.object({
   baseVersion: z.number().int().min(1),
   durationSec: z.number().min(CLIP_EDIT_MIN_SEC).max(CLIP_EDIT_MAX_SEC).optional(),
