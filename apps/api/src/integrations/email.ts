@@ -32,7 +32,20 @@ type EmailParams = {
   progressStep?: number;
   progressTotal?: number;
   progressLabel?: string;
+  /** A screenshot of the app that shows what the button leads to. */
+  image?: EmailImage;
 };
+
+/**
+ * Screenshots of our own app, served from the public site (apps/web/public/media/email).
+ * They show no customer channel or account, only the controls the email points to.
+ */
+const IMAGES = {
+  paste: { path: '/media/email/paste-a-stream.png', width: 810, height: 252, alt: 'The Clip Network box where you paste a stream link to get clips' },
+  autoClip: { path: '/media/email/auto-clip.png', width: 381, height: 206, alt: 'The switch that watches a channel for new videos' },
+} as const;
+
+export type EmailImage = keyof typeof IMAGES;
 
 function escapeHtml(value: string): string {
   return value
@@ -85,6 +98,17 @@ interface Layout {
   note?: string;
   footnote?: string | undefined;
   progress?: { step: number; total: number; label: string } | undefined;
+  image?: EmailImage | undefined;
+}
+
+/** The card's inner width is 480px; narrower shots keep their own size. Clicking the shot does what the button does. */
+function imageHtml(key: EmailImage, href?: string): string {
+  const img = IMAGES[key];
+  if (!img) return '';
+  const width = Math.min(480, img.width);
+  const height = Math.round((img.height * width) / img.width);
+  const tag = `<img src="${siteBase()}${img.path}" width="${width}" height="${height}" alt="${img.alt}" style="display:block;width:100%;max-width:${width}px;height:auto;border:1px solid ${LINE};border-radius:6px;">`;
+  return `<div style="margin:8px 0 28px 0;">${href ? `<a href="${href}" target="_blank" style="text-decoration:none;">${tag}</a>` : tag}</div>`;
 }
 
 function progressHtml(progress: NonNullable<Layout['progress']>): string {
@@ -145,6 +169,7 @@ function layoutHtml(layout: Layout): string {
             ${layout.progress ? progressHtml(layout.progress) : ''}
             <h1 class="h1" style="margin:0 0 20px 0;font-family:${DISPLAY};font-size:28px;font-weight:800;line-height:1.2;letter-spacing:-0.02em;color:${TEXT};">${layout.headline}</h1>
             ${paragraphs}
+            ${layout.image ? imageHtml(layout.image, layout.cta?.url) : ''}
             ${cta}
           </td></tr>
           ${note}
@@ -194,6 +219,7 @@ function renderEmailParts(kind: EmailTemplateKind, params: EmailParams): Rendere
           headline: 'Confirm your email',
           paragraphs: [hi, ...lines],
           cta: button('Confirm my email'),
+          image: 'paste',
           note: 'Did not sign up for Clip Network? Ignore this email and no account will be made.',
         }),
         text: layoutText(name, ['Verify your Clip Network email address.', ...lines], { label: 'Confirm my email', url }),
@@ -284,6 +310,7 @@ function renderEmailParts(kind: EmailTemplateKind, params: EmailParams): Rendere
           paragraphs: [hi, ...toParagraphs(message)],
           cta: button(label),
           footnote: params.footnote,
+          image: params.image,
           progress: params.progressStep && params.progressTotal && params.progressLabel
             ? { step: params.progressStep, total: params.progressTotal, label: params.progressLabel }
             : undefined,
@@ -312,6 +339,7 @@ export async function sendTransactionalEmail(params: {
   progressStep?: number;
   progressTotal?: number;
   progressLabel?: string;
+  image?: EmailImage;
 }): Promise<{ delivered: boolean; mode: 'RESEND_LIVE' | 'SANDBOX_LOG'; providerId?: string; error?: string }> {
   const rendered = renderBrandedEmail(params.kind, params);
   const apiKey = process.env['RESEND_API_KEY']?.trim();

@@ -36,7 +36,7 @@ export async function runApprovalReminders(prisma: PrismaClient, now = new Date(
       ...(entry.name ? { recipientName: entry.name } : {}),
       headline: 'Your Clip Network spot is still waiting',
       message: 'You were let into the beta a few days ago. Create your workspace, paste one past stream and your first clip is made in minutes. This is the only reminder we will send.',
-      actionLabel: 'Create my workspace',
+      actionLabel: 'Create my workspace', image: 'paste',
       actionUrl: `${appUrl}/register?email=${encodeURIComponent(entry.email)}`,
     }).catch(() => ({ delivered: false }));
     if (sent.delivered) reminded += 1;
