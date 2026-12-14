@@ -142,6 +142,7 @@ const FOOTER_USE_CASES: [string, string][] = [
   ['/ai-clipping-tool', 'AI clipping tool'],
   ['/free-clipping-tool', 'Free clipping tool'],
   ['/auto-clipper', 'Auto clipper'],
+  ['/live-clipping', 'AI live clipping'],
   ['/twitch-clip-maker', 'Twitch clipper'],
   ['/kick-vod-clipper', 'Kick VOD clipper'],
   ['/kick-clips-to-tiktok', 'Kick clips to TikTok'],
