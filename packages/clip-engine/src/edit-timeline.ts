@@ -136,8 +136,8 @@ export function coordinateEmphasis<S extends { atSec: number; durationSec: numbe
 
 /** One editorial check on a finished edit. */
 export interface EditCheck {
-  /** HOOK to CAPTION_PACE come from the plan (reviewEdit); LOUDNESS, DEAD_PICTURE and SAFE_ZONE from the finished MP4 (reviewFinishedRender). */
-  id: 'HOOK' | 'FRAMING' | 'VISUAL_CHANGE' | 'ENDING' | 'CAPTION_PACE' | 'LOUDNESS' | 'DEAD_PICTURE' | 'SAFE_ZONE';
+  /** HOOK to CAPTION_PACE come from the plan (reviewEdit); LOUDNESS, DEAD_PICTURE and SAFE_ZONE from the finished MP4 (reviewFinishedRender); MUSIC_LEVEL from the render's stem meters (reviewMusicLevel). */
+  id: 'HOOK' | 'FRAMING' | 'VISUAL_CHANGE' | 'ENDING' | 'CAPTION_PACE' | 'LOUDNESS' | 'DEAD_PICTURE' | 'SAFE_ZONE' | 'MUSIC_LEVEL';
   ok: boolean;
   /** Plain-language result a person reads on the clip page. */
   detail: string;

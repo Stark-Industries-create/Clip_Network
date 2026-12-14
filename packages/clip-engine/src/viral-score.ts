@@ -1,5 +1,5 @@
 import type { EditCheck } from './edit-timeline.js';
-import { LOUDNESS_TARGET_LUFS, LOUDNESS_TOLERANCE_LU } from './render-review.js';
+import { LOUDNESS_TARGET_LUFS, LOUDNESS_TOLERANCE_LU, MIN_MUSIC_GAP_LU } from './render-review.js';
 
 /**
  * Viral potential: an advisory 0-100 estimate of how well a finished clip is set up to hold and spread, explained
@@ -158,15 +158,22 @@ export function scoreViralPotential(input: ViralScoreInput): ViralScore {
   } else factors.push(missing('CAPTIONS', 'No caption measurements stored for this render.'));
 
   // Sound is measured on the finished file (reviewFinishedRender): distance from about -14 LUFS, and peaks that
-  // distort. The music and dialogue balance is not measured yet.
+  // distort; with music, how far the bed sits under the voice (reviewMusicLevel). Without music there is no balance
+  // to judge, so the level alone counts.
   const loudness = check('LOUDNESS');
+  const music = check('MUSIC_LEVEL');
   if (loudness) {
     const off = Math.max(0, Math.abs(loudness.value! - LOUDNESS_TARGET_LUFS) - 1);
     const level = clamp(100 - off * 15);
     const inRange = Math.abs(loudness.value! - LOUDNESS_TARGET_LUFS) <= LOUDNESS_TOLERANCE_LU;
-    const score = !loudness.ok && inRange ? Math.min(level, 60) : level;
-    factors.push(factor('SOUND', score, 'MEASURED', `${one(loudness.value!)} LUFS${!loudness.ok && inRange ? ', with peaks that may distort' : ''}; music and dialogue balance not measured.`));
+    const levelScore = !loudness.ok && inRange ? Math.min(level, 60) : level;
+    // Each dB the music is closer than the minimum gap costs 12 points.
+    const balance = music ? clamp(100 - Math.max(0, MIN_MUSIC_GAP_LU - music.value!) * 12) : null;
+    const score = balance === null ? levelScore : Math.min(levelScore, balance);
+    const mix = music ? `; music ${one(music.value!)} dB under the voice` : '; no music bed';
+    factors.push(factor('SOUND', score, 'MEASURED', `${one(loudness.value!)} LUFS${!loudness.ok && inRange ? ', with peaks that may distort' : ''}${mix}.`));
     if (!loudness.ok) weaknesses.push({ factor: 'SOUND', detail: loudness.detail });
+    if (music && !music.ok) weaknesses.push({ factor: 'SOUND', detail: music.detail });
   } else factors.push(missing('SOUND', 'Loudness is measured on the finished clip; this render has no measurement.'));
 
   const ending = check('ENDING');

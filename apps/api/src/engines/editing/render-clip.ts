@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
-  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, mapRetentionRisk, reviewEdit, reviewFinishedRender, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
+  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, mapRetentionRisk, MIX_LEVEL_FILES, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, mapTime, partOffsets, remapShots, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
   chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type OverlayText, type RetentionRisk, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
@@ -1328,6 +1328,12 @@ export async function produceClipMedia(
   await promisify(execFile)('ffmpeg', ['-v', 'error', '-xerror', '-i', output, '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-'], { timeout: 120_000 });
 
   step('checks');
+  // With a music bed, how far it sits under the voice: the render metered both as mixed (MIX_LEVEL_FILES).
+  if (library.music) {
+    const level = async (file: string) => parseLoudnessLog(await readFile(join(directory, file), 'utf8').catch(() => ''));
+    const musicLevel = reviewMusicLevel({ voiceLufs: await level(MIX_LEVEL_FILES.voice), musicLufs: await level(MIX_LEVEL_FILES.music) });
+    if (musicLevel) editReview.push(musicLevel);
+  }
   // Finished-clip QA (CLIP_QA_ENABLED=true; docs/HIGHLIGHT_DISCOVERY_PLAN.md, D7): black frames, silence,
   // loudness, clipping and caption accuracy. Any issue sends the clip to review with the reason, never to a feed.
   if (clipQaEnabled()) {

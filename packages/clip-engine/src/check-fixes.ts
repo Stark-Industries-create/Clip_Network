@@ -1,6 +1,7 @@
 import type { EditingStyleSpec } from '@clip-network/shared';
 import { partOffsets, type TimeRange } from './edit-plan.js';
 import type { EditCheck } from './edit-timeline.js';
+import { MIN_MUSIC_GAP_LU } from './render-review.js';
 
 /**
  * A one-click fix for an edit's flagged checks: the version edits that address only those checks, what each one
@@ -39,6 +40,9 @@ export const FIX_MIN_CLIP_SEC = 3;
 /** Time kept before the first word and after the last one, so the cut does not clip the breath or the reaction. */
 const HOOK_LEAD_SEC = 0.15;
 const ENDING_TAIL_SEC = 0.6;
+/** The music volume a style without one gets (media-plan.ts), and the quietest the style allows. */
+const DEFAULT_MUSIC_VOLUME_DB = -18;
+const MIN_MUSIC_VOLUME_DB = -30;
 /** Words on screen at once that read comfortably. */
 const COMFORTABLE_CAPTION_WORDS = 4;
 
@@ -121,6 +125,17 @@ export function planCheckFixes(input: CheckFixInput): CheckFixPlan {
         style.captions.wordsPerLine = wordsPerLine;
         styleChanged = true;
         fixes.push({ id: check.id, change: `Show up to ${wordsPerLine * lines} words at once.` });
+        break;
+      }
+      case 'MUSIC_LEVEL': {
+        if (!style || check.value === undefined) { skipped.push({ id: check.id, reason: 'The music level was not measured.' }); break; }
+        // Down by what the gap lacks, plus 2 dB so the next render clears it (ducking varies with the speech).
+        const current = style.audio.musicVolumeDb ?? DEFAULT_MUSIC_VOLUME_DB;
+        const next = Math.max(MIN_MUSIC_VOLUME_DB, Math.round(current - (MIN_MUSIC_GAP_LU - check.value) - 2));
+        if (next >= current) { skipped.push({ id: check.id, reason: 'The music is already as quiet as it goes. Pick other music in the editor.' }); break; }
+        style.audio.musicVolumeDb = next;
+        styleChanged = true;
+        fixes.push({ id: check.id, change: `Turn the music down ${current - next} dB.` });
         break;
       }
       case 'FRAMING':

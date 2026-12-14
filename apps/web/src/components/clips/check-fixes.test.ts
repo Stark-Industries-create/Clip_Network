@@ -16,3 +16,13 @@ describe('readCheckFixes', () => {
     expect(readCheckFixes({ fixes: 'no' })).toBeNull();
   });
 });
+
+describe('music level in the summary', () => {
+  it('counts the music check only on clips that have it', async () => {
+    const { summarizeEditChecks } = await import('./edit-check');
+    const base = ['HOOK', 'FRAMING', 'VISUAL_CHANGE', 'CAPTION_PACE', 'ENDING', 'DEAD_PICTURE', 'SAFE_ZONE', 'LOUDNESS']
+      .map((id) => ({ id, ok: true, detail: '' })) as Parameters<typeof summarizeEditChecks>[0];
+    expect(summarizeEditChecks(base).summary).toBe('8/8 passed');
+    expect(summarizeEditChecks([...base, { id: 'MUSIC_LEVEL', ok: false, detail: 'Loud' }]).summary).toBe('1 to review · 9/9 checked');
+  });
+});

@@ -109,6 +109,21 @@ export function progressBarFilterParts(input: string, output: string, bar: { pos
 }
 
 /** Files referenced inside the filter graph must be plain names in the output folder. */
+/** Files the render writes in its folder with the loudness of the voice and of the music bed, as mixed. */
+export const MIX_LEVEL_FILES = { voice: 'voice-level.log', music: 'music-level.log' } as const;
+
+/** Measures integrated loudness (EBU R128) and prints it to `file` frame by frame; the last value is the whole. */
+function loudnessMeter(file: string) {
+  return `ebur128=metadata=1,ametadata=mode=print:key=lavfi.r128.I:file=${safeFile(file)},anullsink`;
+}
+
+/** Integrated loudness (LUFS) from a meter file; null when it is missing or the track was silent. */
+export function parseLoudnessLog(text: string): number | null {
+  const values = [...text.matchAll(/lavfi\.r128\.I=(-?\d+(?:\.\d+)?)/g)].map((match) => Number(match[1]));
+  const last = values.at(-1);
+  return last === undefined || !Number.isFinite(last) || last <= -69 ? null : last;
+}
+
 function safeFile(name: string) {
   if (!/^[\w.-]{1,80}$/.test(name) || name.startsWith('.')) throw new Error('Unsafe media file name for the render');
   return name;
@@ -303,10 +318,13 @@ export async function renderVerticalShortWithSfx(
   if (opts.music) {
     // Looped under the whole clip; with ducking it drops while someone speaks (sidechain on the voice).
     filterParts.push(`amovie=${safeFile(opts.music.file)}:loop=0,aresample=48000,${STEREO},volume=${opts.music.volumeDb}dB[mus]`);
-    filterParts.push(`[${voice}]${STEREO},asplit=2[vmain][vkey]`);
+    filterParts.push(`[${voice}]${STEREO},asplit=3[vmain][vkey][vmeter]`);
     filterParts.push(opts.music.duck
-      ? '[mus][vkey]sidechaincompress=threshold=0.02:ratio=12:attack=20:release=400[musbed]'
-      : '[mus]anull[musbed];[vkey]anullsink');
+      ? '[mus][vkey]sidechaincompress=threshold=0.02:ratio=12:attack=20:release=400,asplit=2[musbed][mmeter]'
+      : '[mus]asplit=2[musbed][mmeter];[vkey]anullsink');
+    // The voice and the music bed are each measured as mixed, so the render can say how far the music sits under
+    // the voice (MIX_LEVEL_FILES, read with parseLoudnessLog).
+    filterParts.push(`[vmeter]${loudnessMeter(MIX_LEVEL_FILES.voice)}`, `[mmeter]${loudnessMeter(MIX_LEVEL_FILES.music)}`);
     filterParts.push('[vmain][musbed]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[amusic]');
     voice = 'amusic';
   }

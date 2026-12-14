@@ -51,6 +51,21 @@ const round2 = (value: number) => Math.round(value * 100) / 100;
 const sec = (value: number) => `${round1(value).toFixed(1)} s`;
 const clock = (value: number) => `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, '0')}`;
 
+/**
+ * Music under speech should sit well below the voice. Broadcast and podcast mixing practice keeps a music bed
+ * about 10-20 dB under dialogue; closer than this the words compete with it. (Measured on the stems as mixed.)
+ */
+export const MIN_MUSIC_GAP_LU = 8;
+
+/** How far the music bed sits under the voice, from the render's own meters (MIX_LEVEL_FILES). */
+export function reviewMusicLevel(levels: { voiceLufs: number | null; musicLufs: number | null }): EditCheck | null {
+  if (levels.voiceLufs === null || levels.musicLufs === null) return null;
+  const gap = round1(levels.voiceLufs - levels.musicLufs);
+  return gap >= MIN_MUSIC_GAP_LU
+    ? { id: 'MUSIC_LEVEL', ok: true, detail: `Music sits ${gap.toFixed(1)} dB under the voice.`, value: gap }
+    : { id: 'MUSIC_LEVEL', ok: false, detail: `Music sits only ${gap.toFixed(1)} dB under the voice, so it competes with the words. Keep it about ${MIN_MUSIC_GAP_LU} dB or more below.`, value: gap };
+}
+
 function loudnessCheck(loudness: RenderReviewInput['loudness']): EditCheck {
   const lufs = loudness.integratedLufs;
   if (lufs === null) {
