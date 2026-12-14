@@ -8,11 +8,12 @@ import { CreateCreatorRequestSchema, frameSizeOf, type CaptionStyleId, type Edit
 import type { S3StorageConfig } from '../../integrations/storage.js';
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
+import { readVersionSpec } from './version-spec.js';
 import { cachedCutJson } from './editor-assets.js';
 import { readTranscript } from './source-automation.js';
 import { styleForClip } from './editing-styles.js';
 import {
-  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, spreadSentences, stickerDirectory, textsOnTimeline,
+  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, spreadSentences, stickerDirectory, textsOnTimeline,
   type CaptionScene, type PlacedSticker,
 } from './render-clip.js';
 
@@ -106,18 +107,17 @@ export interface EditorDraft {
 }
 
 /** The current version's cuts and typed captions: what an export of the clip as it is now starts from. */
-export async function currentEdits(prisma: PrismaClient, clip: Pick<ClipJob, 'id' | 'currentVersion'>) {
+export async function currentEdits(prisma: PrismaClient, clip: Pick<ClipJob, 'id' | 'currentVersion'> & Partial<Pick<ClipJob, 'outputFormat'>>) {
   const version = await prisma.clipVersion.findFirst({
     where: { clipId: clip.id, version: clip.currentVersion }, select: { captionsJson: true, editSpecJson: true },
   });
-  const spec = version
-    ? JSON.parse(version.editSpecJson) as { cuts?: TimeRange[]; reframe?: EditorDraft['reframe']; texts?: TextBox[]; format?: OutputFormat }
-    : {};
+  const spec = version ? readVersionSpec(version) : null;
   return {
-    format: spec.format ?? 'VERTICAL_9_16' as OutputFormat,
-    reframe: spec.reframe ?? null,
-    texts: spec.texts ?? [],
-    cuts: spec.cuts ?? [],
+    timing: spec?.timing,
+    format: spec?.format ?? (clip.outputFormat ?? 'VERTICAL_9_16') as OutputFormat,
+    reframe: spec?.reframe ?? null,
+    texts: spec?.texts ?? [],
+    cuts: spec?.cuts ?? [],
     captions: version?.captionsJson ? JSON.parse(version.captionsJson) as TimedSpeechCue[] : null,
   };
 }
@@ -163,13 +163,18 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   const texts = draft.texts ?? current.texts;
   const typedCuts = draft.cuts ?? current.cuts;
   let cues: TimedSpeechCue[] | null = draft.captions !== undefined ? draft.captions : current.captions;
+  const timing = retrimmed ? undefined : saved.timing;
+  let sourceCues = timing?.speech ?? null;
   let framing: EditorCaptionInput['framing'] = null;
   const twoSpeaker = clip.layout === 'TWO_SPEAKER_SPLIT';
   // Manual framing replaces speaker framing, as in the render.
   const manual = reframe?.points.length && !cropBox && !facecam ? manualShot(reframe.points, Math.round((clip.endSec - clip.startSec) * 1000) / 1000) : null;
   const framingRuns = !manual && Boolean(clip.automationSourceKey || twoSpeaker) && !wide && !cropBox && clip.contentType !== 'GAMEPLAY' && !facecam;
+  if (!sourceCues && storage && clip.automationSourceKey) {
+    sourceCues = await cachedCutJson<TimedSpeechCue[]>(storage, clip, 'captions');
+  }
+  cues ??= sourceCues;
   if (storage) {
-    if (!cues && clip.automationSourceKey) cues = await cachedCutJson<TimedSpeechCue[]>(storage, clip, 'captions');
     // A new length not exported yet: the recording's own lines stand in, without word timings.
     if (!cues && retrimmed) {
       const lines = await sourceLines(prisma, storage, clip, clip.startSec, clip.endSec);
@@ -196,12 +201,16 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   const emojiDir = look?.captions.enabled && look.captions.emoji ? await stickerDirectory() : null;
   const stickers = emojiDir !== null;
   // The export's pause plan, cached by its last render: the preview skips the same parts.
-  let keptParts: TimeRange[] | null = null;
   const transitionSec = TRANSITION_SEC[look?.motion.transition ?? 'CUT'];
+  let keptParts = timing?.transitionSec === transitionSec ? timing.sound : null;
   const rhythm = look?.motion.zoomRhythm ?? 'OFF';
   // The pause plan is also the sound map the trim to the first and last word reads (as in the render).
-  if ((look?.motion.removePauses || rhythm !== 'OFF') && storage) {
+  if (!keptParts && (look?.motion.removePauses || rhythm !== 'OFF') && storage) {
     keptParts = await cachedCutJson<TimeRange[]>(storage, clip, 'pauses', `t${Math.round(transitionSec * 1000)}`);
+  }
+  if ((look?.motion.removePauses || rhythm !== 'OFF') && !keptParts) {
+    exact = false;
+    if (!look?.motion.removePauses) notes.push('The opening and ending may change when the audio is checked at export.');
   }
   if (look?.motion.removePauses) {
     notes.push(keptParts
@@ -222,7 +231,7 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     pauseParts: look?.motion.removePauses ? keptParts : null,
     sound: keptParts,
     cuts: typedCuts,
-    cues,
+    cues, sourceCues,
     removeFillers: look?.motion.removeFillers ?? false,
     zoomRhythm: rhythm,
     transitionSec,
@@ -234,18 +243,28 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   const ass = buildEditorCaptionAss({
     clip, look, keywords, stickers, cues: timedCues,
     // As in the render: an automatic talk clip with nobody to follow fills the frame from the centre.
-    cropped: cropBox !== null || (framingRuns && framing !== null && framing.shots.length === 0), facecam, framing: timedFraming, finishedSec: durationSec, frame,
+    cropped: cropBox !== null || (framingRuns && framing !== null && framing.shots.length === 0) || reframeFillsFrame({
+      rhythm, contentType: clip.contentType, frame,
+      framedOtherwise: Boolean(facecam || manual || twoSpeaker || (framing && framing.shots.length)),
+    }), facecam, framing: timedFraming, finishedSec: durationSec, frame,
   });
   // Stickers, zooms, template graphics and the progress bar come from the same sentences and functions as the
   // render; a missing sticker image is left out there too.
   const sentences = timedCues ?? spreadSentences(clip.transcript, durationSec);
   // One emphasis at a time, as in the render; cutaways are found while exporting, so only zooms and stickers here.
   const plannedShots = look ? planZoomRhythm(sentences, durationSec, { rhythm, punchZoom: look.motion.punchInZoomPct / 100, keywords }) : [];
+  const cutaways = timing && timing.transitionSec === transitionSec &&
+    JSON.stringify(timing.parts) === JSON.stringify(timeline.parts) && !draft.style && draft.captions === undefined
+    ? timing.cutaways : [];
+  if (look?.motion.broll) {
+    exact = false;
+    notes.push('Playback shows the recording. Pause to check cutaways.');
+  }
   const { zoomShots, punchIns, stickers: shown } = coordinateEmphasis({
     zoomShots: plannedShots,
     punchIns: look && !plannedShots.length ? choosePunchIns(sentences, durationSec, look.motion, keywords) : [],
     stickers: emojiDir && look ? placeStickers(sentences, durationSec, look.captions.position, frame) : [],
-  }, []);
+  }, cutaways);
   const placed = emojiDir && look ? await Promise.all(
     shown
       .map(async (sticker) => (await access(join(emojiDir, `${sticker.code}.png`)).then(() => true, () => false) ? sticker : null)),

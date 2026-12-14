@@ -23,6 +23,8 @@ export interface EditTimelineInput {
   cuts?: readonly TimeRange[];
   /** The clip's words (clip seconds): typed captions when there are any, otherwise the recogniser's. */
   cues?: readonly TimedSpeechCue[] | null;
+  /** Original speech drives cuts. Omit for a single speech track, pass null for display-only captions. */
+  sourceCues?: readonly TimedSpeechCue[] | null;
   removeFillers?: boolean;
   zoomRhythm?: ZoomRhythm;
   /** Overlap at every join when the style blends its cuts. */
@@ -41,6 +43,8 @@ export interface EditTimeline {
   cues: TimedSpeechCue[] | null;
   /** The same words on the finished timeline. */
   finishedCues: TimedSpeechCue[] | null;
+  /** Audible events are independent of hidden caption text. */
+  finishedSpeech: TimedSpeechCue[] | null;
   fillersCut: number;
   /** Seconds the speech trim removed (the lead before the first word and the tail after the last). */
   trimmedSec: number;
@@ -64,19 +68,23 @@ export function planEditTimeline(input: EditTimelineInput): EditTimeline | null 
     if (!parts.length) return null;
   }
   let cues = input.cues ? [...input.cues] : null;
+  let speech = input.sourceCues === undefined ? cues : input.sourceCues;
   let fillersCut = 0;
-  if (input.removeFillers && cues) {
-    const fillers = fillerRanges(cues);
+  if (input.removeFillers && speech) {
+    const fillers = fillerRanges(speech);
     const kept = fillers.length ? subtractRanges(parts, fillers) : parts;
     if (kept.length && fillers.length) {
       fillersCut = fillers.length;
       parts = kept;
-      cues = withoutFillers(cues);
+      // Separate display captions lose only the words inside actual cuts, via remapCues.
+      const cleaned = withoutFillers(speech);
+      if (!input.sourceCues || input.cues === input.sourceCues) cues = cleaned;
+      speech = cleaned;
     }
   }
   let trimmedSec = 0;
-  if (input.zoomRhythm && input.zoomRhythm !== 'OFF' && cues?.length) {
-    const trims = speechTrim(cues, durationSec, input.sound);
+  if (input.zoomRhythm && input.zoomRhythm !== 'OFF' && speech?.length) {
+    const trims = speechTrim(speech, durationSec, input.sound);
     const kept = trims.length ? subtractRanges(parts, trims) : parts;
     const removed = total(parts) - total(kept);
     if (kept.length && removed > 0.05) {
@@ -87,9 +95,11 @@ export function planEditTimeline(input: EditTimelineInput): EditTimeline | null 
   const cut = parts.length > 1 || parts[0]!.startSec > 0.001 || parts[0]!.endSec < durationSec - 0.001;
   const blendSec = parts.length > 1 ? input.transitionSec ?? 0 : 0;
   const kept = parts;
+  const finishedCues = cues && cut ? remapCues(cues, kept, blendSec) : cues;
   return {
     parts, cut, blendSec, durationSec: cut ? editedDuration(parts, blendSec) : durationSec, cues, fillersCut, trimmedSec,
-    finishedCues: cues ? (cut ? remapCues(cues, kept, blendSec) : cues) : null,
+    finishedCues,
+    finishedSpeech: speech && cut ? remapCues(speech, kept, blendSec) : speech ? [...speech] : null,
     toFinished: (t) => (cut ? mapTime(t, kept, blendSec) : t),
   };
 }
@@ -140,6 +150,8 @@ export interface EditReviewInput {
   letterboxed: boolean;
   /** Gameplay keeps its whole picture on purpose (the HUD sits at the edges). */
   gameplay: boolean;
+  /** Full-frame inserts over an otherwise wide picture. */
+  closeUps?: readonly TimeRange[];
   /** Times (finished seconds) where the picture changes: joins, zoom and speaker shot changes, cutaway edges. */
   visualChanges: readonly number[];
   /** Words shown at once on a caption page (words per line times lines), or 0 without captions. */
@@ -168,15 +180,17 @@ export function reviewEdit(input: EditReviewInput): EditCheck[] {
       ? { id: 'HOOK', ok: true, detail: `First word at ${sec(first)}.` }
       : { id: 'HOOK', ok: false, detail: `First word at ${sec(first)}. Viewers decide in the first second, so start closer to the line.` });
   }
-  checks.push(input.letterboxed && !input.gameplay
-    ? { id: 'FRAMING', ok: false, detail: 'The picture fills about a third of the frame, between blurred bands. A crop box or speaker framing fills it.' }
-    : { id: 'FRAMING', ok: true, detail: input.letterboxed ? 'Whole gameplay picture kept, with its HUD.' : 'The picture fills the frame.' });
-  const marks = [0, ...input.visualChanges.filter((t) => t > 0.05 && t < input.durationSec - 0.05), input.durationSec].sort((a, b) => a - b);
+  const wideSec = input.letterboxed
+    ? total(subtractRanges([{ startSec: 0, endSec: input.durationSec }], input.closeUps ?? [])) : 0;
+  checks.push(wideSec > 0 && !input.gameplay
+    ? { id: 'FRAMING', ok: false, detail: `Wide framing with blurred bands for ${sec(wideSec)}. Check the crop or speaker framing.` }
+    : { id: 'FRAMING', ok: true, detail: wideSec > 0 ? 'Whole gameplay picture kept, with its HUD.' : 'The picture fills the frame.' });
+  const marks = [0, ...[...input.visualChanges, ...(input.closeUps ?? []).flatMap((shot) => [shot.startSec, shot.endSec])].filter((t) => t > 0.05 && t < input.durationSec - 0.05), input.durationSec].sort((a, b) => a - b);
   let longest = 0;
   for (let index = 1; index < marks.length; index += 1) longest = Math.max(longest, marks[index]! - marks[index - 1]!);
   checks.push(longest <= STATIC_LIMIT_SEC
-    ? { id: 'VISUAL_CHANGE', ok: true, detail: `The picture changes at least every ${sec(longest)}.` }
-    : { id: 'VISUAL_CHANGE', ok: false, detail: `The picture holds still for ${sec(longest)}. A reframe or cutaway every few seconds keeps attention.` });
+    ? { id: 'VISUAL_CHANGE', ok: true, detail: `Longest planned shot lasts ${sec(longest)}.` }
+    : { id: 'VISUAL_CHANGE', ok: false, detail: `No planned shot change for ${sec(longest)}. A reframe or cutaway every few seconds keeps attention.` });
   if (words.length) {
     const tail = Math.max(0, input.durationSec - Math.max(...words.map((word) => word.endSec)));
     checks.push(tail <= LONG_ENDING_SEC

@@ -1,5 +1,5 @@
 import type { ClipJob, PrismaClient } from '@prisma/client';
-import { planEditTimeline, TRANSITION_SEC, type TimedSpeechCue, type TimeRange } from '@clip-network/clip-engine';
+import { planEditTimeline, remapCues, TRANSITION_SEC, type TimedSpeechCue, type TimeRange } from '@clip-network/clip-engine';
 import { frameSizeOf } from '@clip-network/shared';
 import { buildTenantClipObjectKey, createPresignedS3Url, listObjectKeys, type S3StorageConfig } from '../../integrations/storage.js';
 import { cachedCutJson } from './editor-assets.js';
@@ -137,22 +137,27 @@ export async function timelineExport(prisma: PrismaClient, storage: S3StorageCon
   // editors add their own transitions.
   const transitionMs = Math.round(TRANSITION_SEC[style.spec?.motion.transition ?? 'CUT'] * 1000);
   const rhythm = style.spec?.motion.zoomRhythm ?? 'OFF';
-  const pauses = style.spec?.motion.removePauses || rhythm !== 'OFF' ? await cachedCutJson<TimeRange[]>(storage, clip, 'pauses', `t${transitionMs}`) : null;
+  const timing = saved.timing;
+  const pauses = timing ? timing.sound : style.spec?.motion.removePauses || rhythm !== 'OFF'
+    ? await cachedCutJson<TimeRange[]>(storage, clip, 'pauses', `t${transitionMs}`) : null;
   if (style.spec?.motion.removePauses && !pauses) notes.push('Pauses are not cut in this timeline; remove them in your editor.');
-  const cues = saved.captions ?? (clip.automationSourceKey ? await cachedCutJson<TimedSpeechCue[]>(storage, clip, 'captions') : null);
+  const sourceCues = timing?.speech ?? (clip.automationSourceKey ? await cachedCutJson<TimedSpeechCue[]>(storage, clip, 'captions') : null);
+  const cues = saved.captions ?? sourceCues;
   // The same plan as the render and the editor (planEditTimeline), with straight cuts at the joins.
-  const plan = planEditTimeline({
-    durationSec: clipSec, pauseParts: style.spec?.motion.removePauses ? pauses : null, sound: pauses, cuts: saved.cuts, cues,
+  const plan = timing ? null : planEditTimeline({
+    durationSec: clipSec, pauseParts: style.spec?.motion.removePauses ? pauses : null, sound: pauses, cuts: saved.cuts, cues, sourceCues,
     removeFillers: style.spec?.motion.removeFillers ?? false, zoomRhythm: rhythm, transitionSec: 0,
   });
-  const parts = plan?.parts ?? [{ startSec: 0, endSec: clipSec }];
+  const parts = timing?.parts ?? plan?.parts ?? [{ startSec: 0, endSec: clipSec }];
   // Without word timings (uploads keep no caption cache), the captions burned into the clip stand in; they are
   // already on the finished timeline.
   const burned = cues?.length ? [] : cuesFromAss(clip.assScript);
   if (!cues?.length && !burned.length) notes.push('No timed captions were found for this clip yet.');
   const frame = frameSizeOf(clip.outputFormat);
   const timeline = buildTimelineXml({ name: clip.title, width: frame.width, height: frame.height, sourceFileName, clipInSec: clip.startSec - fileStartSec, parts });
-  const srt = plan?.finishedCues?.length ? buildSrt(plan.finishedCues) : burned.length ? buildSrt(burned) : '';
+  const finished = timing && cues ? remapCues(cues, parts) : plan?.finishedCues;
+  if (transitionMs && parts.length > 1) notes.push('This timeline uses straight cuts. Transition overlaps are excluded.');
+  const srt = finished?.length ? buildSrt(finished) : burned.length ? buildSrt(burned) : '';
   const sourceUrl = createPresignedS3Url({
     config: browserStorage, method: 'GET', objectKey: sourceKey, expiresSec: SOURCE_LINK_SEC,
     query: { 'response-content-disposition': `attachment; filename="${sourceFileName}"` },

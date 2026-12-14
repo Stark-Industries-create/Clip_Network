@@ -18,8 +18,22 @@ const ORDER: EditCheck['id'][] = ['HOOK', 'FRAMING', 'VISUAL_CHANGE', 'CAPTION_P
 
 /** The checks with their labels, things to look at first and then in viewer order; unknown kinds are left out. */
 export function orderEditChecks(checks: readonly EditCheck[]): (EditCheck & { label: string })[] {
-  return checks
-    .filter((check) => check.id in LABELS)
+  const unique = new Map<EditCheck['id'], EditCheck>();
+  for (const check of checks) {
+    if (!check || !ORDER.includes(check.id) || typeof check.ok !== 'boolean' || typeof check.detail !== 'string') continue;
+    if (!unique.has(check.id) || !check.ok) unique.set(check.id, check);
+  }
+  return [...unique.values()]
     .map((check) => ({ ...check, label: LABELS[check.id] }))
     .sort((a, b) => Number(a.ok) - Number(b.ok) || ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
+}
+
+/** Missing measurements are unknown. Only a complete review can pass. */
+export function summarizeEditChecks(checks: readonly EditCheck[]) {
+  const ordered = orderEditChecks(checks);
+  const missing = ORDER.filter((id) => !ordered.some((check) => check.id === id)).map((id) => LABELS[id]);
+  const open = ordered.filter((check) => !check.ok).length;
+  const coverage = `${ordered.length}/${ORDER.length} checked`;
+  const summary = open ? `${open} to review · ${coverage}` : missing.length ? coverage : `${ORDER.length}/${ORDER.length} passed`;
+  return { ordered, missing, open, summary };
 }

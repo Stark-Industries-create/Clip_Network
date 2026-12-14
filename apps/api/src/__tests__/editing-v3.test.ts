@@ -10,7 +10,8 @@ import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import { getS3StorageConfig } from '../integrations/storage.js';
 import { produceClipMedia } from '../engines/editing/render-clip.js';
-import { createClipVersion, renderClipVersion } from '../engines/editing/clip-versions.js';
+import { editorCaptions } from '../engines/editing/editor-captions.js';
+import { createClipVersion, ensureOriginalVersion, parseSpec, renderClipVersion } from '../engines/editing/clip-versions.js';
 import {
   buildTemplateAss, buildWordSyncedAss, chooseBrollMoments, editedDuration, keywordsOf, mapTime, parseSilences, planJumpCuts, remapCues, remapShots,
   renderVerticalShortWithSfx, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
@@ -211,6 +212,16 @@ describe('Editing engine v3: jump cuts, transitions, media, templates, crop', ()
       expect(result.durationSec).toBeLessThan(6.5);
       expect(result.notes.some((note) => note.startsWith('Removed 1 pause'))).toBe(true);
       expect(result.footageLogos).toBeNull();
+      // Reopen without object storage. A new trim must not inherit the previous cut's audio map.
+      expect(result.timing?.sound).toHaveLength(2);
+      const rendered = { ...clip, executionStatus: 'COMPLETED' as const, outputMp4Path: result.objectKey, durationSec: result.durationSec };
+      const original = await prisma.$transaction(tx => ensureOriginalVersion(tx, rendered, result.timing));
+      expect(parseSpec(original)).not.toHaveProperty('timing');
+      const preview = await editorCaptions(prisma, null, rendered);
+      expect(preview.keptParts).toEqual(result.timing!.parts);
+      expect(editedDuration(preview.keptParts!, preview.blendSec)).toBe(result.durationSec);
+      const retrimmed = await editorCaptions(prisma, null, rendered, { trim: { startSec: 0, endSec: 6 } });
+      expect(retrimmed.keptParts).toBeNull();
       // The closing card needs more than 6 s, so this short clip only gets the title card.
       expect(readFileSync(join(directory, 'templates.ass'), 'utf8')).toContain('}Pause test');
       expect(stored.some((path) => path.endsWith('.mp4'))).toBe(true);
@@ -258,6 +269,8 @@ describe('Editing engine v3: jump cuts, transitions, media, templates, crop', ()
         expect({ step: step.edits, status: done.renderStatus, error: done.errorMessage }).toEqual({ step: step.edits, status: 'COMPLETED', error: null });
         expect({ step: step.edits, size: sizeOf(uploads.at(-1)!) }).toEqual({ step: step.edits, size: step.size });
         clip = await prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
+        expect(JSON.parse(done.editSpecJson).timing.parts).toEqual([{ startSec: 0, endSec: 3 }]);
+        expect(done.durationSec).toBe(clip.durationSec);
         // The clip carries the shape of the version it shows, for the grid and players.
         expect(frameSizeOf(clip.outputFormat)).toEqual({ width: Number(step.size.split(',')[0]), height: Number(step.size.split(',')[1]) });
       }

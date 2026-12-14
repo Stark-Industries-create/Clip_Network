@@ -44,6 +44,7 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
     const clip = await prisma.clipJob.findFirst({ where: { id, workspaceId: ctx.workspaceId } });
     if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
     const draft = await prisma.clipDraft.findUnique({ where: { clipId: clip.id } });
+    const edits = await currentEdits(prisma, clip);
     const storage = getS3StorageConfig();
     const browserStorage = getS3StorageConfig(true);
     let media = null;
@@ -53,7 +54,7 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
       try {
         [media, cues] = await Promise.all([
           editorMedia(storage, browserStorage, clip),
-          cachedCutJson<TimedSpeechCue[]>(storage, clip, 'captions'),
+          edits.captions ?? edits.timing?.speech ?? cachedCutJson<TimedSpeechCue[]>(storage, clip, 'captions'),
         ]);
         const framing = await cachedCutJson<{ stdout: string }>(storage, clip, 'framing');
         if (framing) shots = (JSON.parse(framing.stdout) as { shots?: unknown[] }).shots ?? [];
@@ -62,10 +63,9 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
       }
     }
     // Captions typed or edited in the current version win over the words heard in the audio.
-    const edits = await currentEdits(prisma, clip);
     const creatorStyle = await prisma.creatorAccount.findUnique({ where: { id: clip.creatorId }, select: { editingStyleId: true } });
     const currentStyle = await styleForClip(prisma, clip, creatorStyle?.editingStyleId);
-    if (edits.captions) cues = edits.captions;
+    cues = edits.captions ?? edits.timing?.speech ?? cues;
     const current = {
       baseVersion: clip.currentVersion, trim: { startSec: clip.startSec, endSec: clip.endSec }, cuts: edits.cuts,
       layout: clip.layout, crop: clip.cropJson ? JSON.parse(clip.cropJson) as unknown : null,

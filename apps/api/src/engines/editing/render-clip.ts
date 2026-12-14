@@ -20,6 +20,7 @@ import {
 } from '@clip-network/shared';
 import { checkFootageLogos, fetchBroll, fetchLibraryAudio, planPauseCuts, type BrollInsert } from './media-plan.js';
 import type { SeenLogo } from '../../integrations/logo-vision.js';
+import { ensureOriginalVersion, readVersionSpec, type VersionTiming } from './version-spec.js';
 import { styleForClip } from './editing-styles.js';
 import { emitEngineEvent } from '../events.js';
 import { refundClipQuota } from '../../billing-period.js';
@@ -810,8 +811,21 @@ interface ProducedMedia {
   notes: string[];
   /** Editorial checks measured from the edit plan (reviewEdit), stored with the clip. */
   editReview?: EditCheck[];
+  timing?: VersionTiming;
   /** The shape the style asked for, when `styleShape` was set and the style names one. */
   format?: OutputFormat;
+}
+
+/**
+ * Whether a style that reframes on every phrase (a zoom rhythm) fills a vertical frame from the picture's centre.
+ * Talk and IRL clips do; gameplay keeps its whole picture for the HUD; a crop box, a facecam, manual framing, the
+ * two-speaker split or speaker framing already decide the framing. Shared with the editor preview.
+ */
+export function reframeFillsFrame(input: {
+  rhythm: string | undefined; contentType: string; frame: FrameSize; framedOtherwise: boolean;
+}) {
+  return Boolean(input.rhythm && input.rhythm !== 'OFF') && input.contentType !== 'GAMEPLAY'
+    && !isLandscape(input.frame) && !input.framedOtherwise;
 }
 
 /** The clip's crop box, when a person set one and it is still valid. */
@@ -943,13 +957,36 @@ export async function produceClipMedia(
   // An automatic talk or IRL clip with no facecam and no speaker found to follow fills the vertical frame from the
   // centre, instead of showing the whole recording as a thin strip between blurred bands. Gameplay keeps the whole
   // picture (its HUD sits at the edges), and a wide retry keeps it on purpose.
-  const fillFrame = Boolean(clip.automationSourceKey) && clip.contentType !== 'GAMEPLAY' && !wide && !cropBox && !facecamCrop
+  const autoFill = Boolean(clip.automationSourceKey) && clip.contentType !== 'GAMEPLAY' && !wide && !cropBox && !facecamCrop
     && !manual && !twoSpeaker && speakerShots.length === 0;
-  const captionModel = !overrides.userCaptions && clip.automationSourceKey && finalCaptionModel();
+  // New versions and exact frames inherit the source track only for the same recording interval.
+  const prior = clip.outputMp4Path && !overrides.styleShape ? await prisma.clipVersion.findUnique({
+    where: { clipId_version: { clipId: clip.id, version: clip.currentVersion } }, select: { editSpecJson: true },
+  }) : null;
+  const previous = prior ? readVersionSpec(prior) : null;
+  const timing = previous?.startSec === clip.startSec && previous.endSec === clip.endSec ? previous.timing : undefined;
+  let sourceCues = timing?.speech ?? null;
+  const model = clip.automationSourceKey && finalCaptionModel();
+  // Before snapshots existed, the source words were stored only in the recording cache.
+  if (!sourceCues && overrides.userCaptions && model && clip.sourceSectionUrl) {
+    const key = clipCaptionCacheKey(clip.sourceSectionUrl, clip.startSec, clip.endSec, model, creator?.spokenLanguage);
+    try {
+      const response = await fetch(createPresignedS3Url({ config: storage, method: 'GET', objectKey: key }),
+        { redirect: 'error', signal: AbortSignal.timeout(10_000) });
+      if (response.ok) sourceCues = await response.json() as TimedSpeechCue[];
+    } catch (error) { warnOnce('Source timing cache', error); }
+  }
+  const captionModel = !overrides.userCaptions && !sourceCues && model;
   const captionStyle = clip.captionStyle as CaptionStyleId;
   // An editor version names its own frame; a first render takes the style's shape.
   const styleFormat = !overrides.frame && overrides.styleShape ? look?.format : undefined;
   const frame = overrides.frame ?? (styleFormat ? frameSizeOf(styleFormat) : VERTICAL_FRAME);
+  // A style that reframes on every phrase fills the frame too, even after a wide retry: its zooms and captions
+  // need the picture, not a strip between blurred bands (reframeFillsFrame).
+  const fillFrame = autoFill || reframeFillsFrame({
+    rhythm: look?.motion.zoomRhythm, contentType: clip.contentType, frame,
+    framedOtherwise: Boolean(cropBox || facecamCrop || manual || twoSpeaker || speakerShots.length),
+  });
   const { split, letterboxed } = captionFrame(clip, { cropped: cropBox !== null || fillFrame, facecam: facecamCrop !== undefined, speakerFaces: speakerFaces.length }, frame);
   // Colour emoji as stickers when the style asks for emoji and the worker has them; plain symbols otherwise.
   const emojiDir = look?.captions.enabled && look.captions.emoji ? await stickerDirectory() : null;
@@ -960,7 +997,7 @@ export async function produceClipMedia(
   let captionUpdate: { assScript: string; transcript: string } | undefined = overrides.userCaptions
     ? { assScript: captionsFor(overrides.userCaptions), transcript: overrides.userCaptions.map(({ text }) => text).join(' ') }
     : undefined;
-  let timedCues: TimedSpeechCue[] | undefined;
+  let timedCues = overrides.userCaptions ? undefined : sourceCues ?? undefined;
   const segment = { startSec: clip.startSec - offset, endSec: clip.endSec - offset };
   if (captionModel) {
     // Captions are timed from the clip's own audio before the video is made, so the clip is encoded once.
@@ -977,22 +1014,26 @@ export async function produceClipMedia(
     const { value: cues, cached } = await cachedResult(storage, captionKey, () =>
       transcribeSpeech(directory, 'clip-audio.wav', captionModel, clip.durationSec, undefined, creator?.spokenLanguage));
     if (cached) reused.push('captions');
+    sourceCues = timedCues = cues;
+    step('transcribe');
+  }
+  if (timedCues) {
+    const cues = timedCues;
     if (!cues.length && clip.contentType !== 'GAMEPLAY') throw new Error('No timed speech in the clip');
-    timedCues = cues;
     qualityIssue = reviewCaptionTiming(cues, clip.durationSec) ??
       (cues.some(cue => containsDevanagari(cue.text)) && await hasCaptionFont(DEVANAGARI_CAPTION_FONT, 'hi') === false
         ? `Devanagari captions need the ${DEVANAGARI_CAPTION_FONT} font (Debian fonts-noto-core).` : undefined);
     captionUpdate = { assScript: captionsFor(cues), transcript: cues.map(({ text }) => text).join(' ') };
     // Brand and campaign checks run in the campaign engine on `clip.ready`, against the new transcript.
-    step('transcribe');
     stage.message = DEFAULT_RENDER_FAILURE;
   }
   // Jump cuts: pauses come out, and everything timed on the clip moves onto the shorter timeline.
   const transitionKind = look?.motion.transition ?? 'CUT';
   const rhythm = look?.motion.zoomRhythm ?? 'OFF';
   // The pause plan is also the clip's sound map: the trim to the first and last word keeps a reaction it shows.
-  let soundParts: TimeRange[] | null = null;
-  if (look?.motion.removePauses || rhythm !== 'OFF') {
+  const transitionSec = TRANSITION_SEC[transitionKind];
+  let soundParts = timing?.transitionSec === transitionSec ? timing.sound : null;
+  if (!soundParts && (look?.motion.removePauses || rhythm !== 'OFF')) {
     try {
       // The same cut of the same recording has the same pauses; the editor reads this plan to skip them too.
       const { value, cached } = await cachedResult(storage, pauseCacheKey(clip, TRANSITION_SEC[transitionKind]),
@@ -1013,7 +1054,7 @@ export async function produceClipMedia(
     pauseParts: look?.motion.removePauses ? soundParts : null,
     sound: soundParts,
     cuts: overrides.cuts ?? [],
-    cues: timedCues ?? overrides.userCaptions ?? null,
+    cues: timedCues ?? overrides.userCaptions ?? null, sourceCues,
     removeFillers: look?.motion.removeFillers ?? false,
     zoomRhythm: rhythm,
     transitionSec: TRANSITION_SEC[transitionKind],
@@ -1099,15 +1140,17 @@ export async function produceClipMedia(
   const followsSpeaker = Boolean((clip.automationSourceKey && !fillFrame) || (twoSpeaker && !split) || manual);
   const editReview = reviewEdit({
     durationSec: finalDuration,
-    finishedCues: timeline.finishedCues,
-    letterboxed: letterboxed && !fillFrame && !cropBox && !facecamCrop && !(followsSpeaker && speakerShots.length > 0),
+    finishedCues: timeline.finishedSpeech,
+    letterboxed: letterboxed && !fillFrame && !cropBox && !facecamCrop,
+    closeUps: [
+      ...cutaways,
+      ...(followsSpeaker ? speakerShots.map((shot) => ({ startSec: shot.start, endSec: shot.end })) : []),
+    ],
     gameplay: clip.contentType === 'GAMEPLAY',
     visualChanges: [
       ...(cut ? partOffsets(parts, blendSec).slice(1) : []),
       ...zoomShots.filter((shot, index) => index > 0 && shot.zoom !== zoomShots[index - 1]!.zoom).map((shot) => shot.startSec),
       ...punchIns.flatMap((punch) => [punch.startSec, punch.endSec]),
-      ...(followsSpeaker ? speakerShots.slice(1).map((shot) => shot.start) : []),
-      ...cutaways.flatMap((range) => [range.startSec, range.endSec]),
     ],
     wordsPerPage: look?.captions.enabled ? look.captions.wordsPerLine * look.captions.lines : 0,
   });
@@ -1208,9 +1251,10 @@ export async function produceClipMedia(
     const seconds = Math.round((clip.durationSec - finalDuration) * 10) / 10;
     notes.push(overrides.cuts?.length
       ? `Removed ${look?.motion.removePauses ? 'pauses and the parts cut in the editor' : 'the parts cut in the editor'} (${seconds} s).`
-      : `Removed ${parts.length - 1} pause${parts.length === 2 ? '' : 's'} (${seconds} s).`);
+      : parts.length > 1 ? `Removed ${parts.length - 1} pause${parts.length === 2 ? '' : 's'} (${seconds} s).` : `Trimmed ${seconds} s.`);
   }
-  return { style, objectKey, thumbnailKey, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos, notes, editReview, ...(styleFormat ? { format: styleFormat } : {}) };
+  const resolved: VersionTiming = { speech: sourceCues, sound: soundParts, transitionSec, parts, cutaways };
+  return { style, objectKey, thumbnailKey, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos, notes, editReview, timing: resolved, ...(styleFormat ? { format: styleFormat } : {}) };
 }
 
 /** A still frame for the clip grid, next to the MP4. Optional: a failure only means no thumbnail. */
@@ -1318,10 +1362,15 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
         }
         await refreshSourceStatus(tx, clip, 'CLIPPED');
         // A retried render of an edited clip refreshes that version's media too.
-        await tx.clipVersion.updateMany({
-          where: { clipId: clip.id, version: clip.currentVersion },
-          data: { renderStatus: 'COMPLETED', outputKey: objectKey, thumbnailKey, errorMessage: null, durationSec: media.durationSec },
-        });
+        if (clip.currentVersion === 1 && media.timing && (media.timing.speech || media.timing.sound || media.timing.cutaways.length)) {
+          const rendered = await tx.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
+          await ensureOriginalVersion(tx, rendered, media.timing);
+        } else {
+          await tx.clipVersion.updateMany({
+            where: { clipId: clip.id, version: clip.currentVersion },
+            data: { renderStatus: 'COMPLETED', outputKey: objectKey, thumbnailKey, errorMessage: null, durationSec: media.durationSec },
+          });
+        }
         if (compliancePassed && !qualityIssue) {
           await tx.publishPost.updateMany({
             where: { clipJobId: clip.id, status: 'BLOCKED' },

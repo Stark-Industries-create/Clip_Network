@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  coordinateEmphasis, planEditTimeline, reviewEdit, speechTrim, type TimedSpeechCue,
+  coordinateEmphasis, planEditTimeline, planJumpCuts, planZoomRhythm, reviewEdit, speechTrim, type TimedSpeechCue,
 } from '@clip-network/clip-engine';
 
 // A six-second cut: a filler, a short claim, a pause, a reaction line, then the crowd keeps cheering.
@@ -42,6 +42,14 @@ describe('planEditTimeline', () => {
     expect(plan.cues!.map((cue) => cue.text)).toEqual(['We won the championship!', 'That was unreal.']);
     // The first kept word lands right at the start of the finished clip (the hook).
     expect(plan.finishedCues![0]!.words![0]!.startSec).toBeLessThan(0.1);
+  });
+
+  it('never infers cuts or audible speech from a display-only track without original timing', () => {
+    const plan = planEditTimeline({ ...viral, cues: typed, sourceCues: null })!;
+    expect(plan.cut).toBe(false);
+    expect(plan.fillersCut).toBe(0);
+    expect(plan.finishedSpeech).toBeNull();
+    expect(plan.finishedCues).toEqual(typed);
   });
 
   it('keeps the reaction after the last word when the sound map shows it', () => {
@@ -115,5 +123,52 @@ describe('reviewEdit', () => {
       visualChanges: [1.1, 2.2, 3.3], wordsPerPage: 6,
     });
     expect(checks.every((check) => check.ok)).toBe(true);
+  });
+});
+
+describe('source timing and review regressions', () => {
+  const speech: TimedSpeechCue[] = [{
+    startSec: 0, endSec: 3, text: 'Today um we won the final.',
+    words: [
+      { startSec: 0, endSec: 0.9, text: 'Today' }, { startSec: 0.9, endSec: 1.2, text: 'um' },
+      { startSec: 1.2, endSec: 1.5, text: 'we' }, { startSec: 1.5, endSec: 2, text: 'won' },
+      { startSec: 2, endSec: 2.6, text: 'the' }, { startSec: 2.6, endSec: 3, text: 'final.' },
+    ],
+  }];
+
+  it.each(['we', 'um', 'Today', 'final.'])('hiding "%s" leaves the audio edit intact', (hide) => {
+    const captions = speech.map((cue) => {
+      const words = cue.words!.filter((word) => word.text !== hide);
+      return { ...cue, words, text: words.map((word) => word.text).join(' ') };
+    });
+    const plan = planEditTimeline({ ...viral, durationSec: 3, sourceCues: speech, cues: captions })!;
+    expect(plan.durationSec).toBe(2.68);
+    expect(plan.toFinished(1.35)).toBe(1.03);
+    expect(plan.finishedSpeech![0]!.text).toBe('Today we won the final.');
+    expect(plan.finishedCues![0]!.text.split(' ')).not.toContain(hide);
+    expect(plan.finishedCues![0]!.text).not.toContain('um');
+  });
+
+  it('preserves the delayed response across a short pause but ignores a distant scene', () => {
+    const sound = planJumpCuts([{ startSec: 3, endSec: 3.8 }], 5);
+    const plan = planEditTimeline({ durationSec: 5, pauseParts: sound, sound, cues: speech, zoomRhythm: 'FAST' })!;
+    expect(plan.parts).toEqual(sound);
+    const distant = planJumpCuts([{ startSec: 3, endSec: 5 }], 7);
+    expect(planEditTimeline({ durationSec: 7, pauseParts: distant, sound: distant, cues: speech, zoomRhythm: 'FAST' })!.parts)
+      .toEqual([distant[0]]);
+  });
+
+  it('snaps the long phrase split to a real word boundary', () => {
+    const cue = { startSec: 0, endSec: 8, text: 'Ready now?', words: [
+      { startSec: 0, endSec: 4.2, text: 'Ready' }, { startSec: 4.2, endSec: 8, text: 'now?' },
+    ] };
+    expect(planZoomRhythm([cue], 8, { rhythm: 'STEADY', punchZoom: 1.25 })[1]!.startSec).toBe(4.2);
+  });
+
+  it('counts both close-up boundaries and only the uncovered wide intervals', () => {
+    const checks = reviewEdit({ durationSec: 10, letterboxed: true, gameplay: false, visualChanges: [],
+      finishedCues: null, wordsPerPage: 0, closeUps: [{ startSec: 4, endSec: 6 }, { startSec: 5, endSec: 6 }] });
+    expect(checks[0]).toMatchObject({ id: 'FRAMING', ok: false, detail: expect.stringContaining('8.0 s') });
+    expect(checks[1]).toMatchObject({ id: 'VISUAL_CHANGE', ok: true, detail: expect.stringContaining('4.0 s') });
   });
 });

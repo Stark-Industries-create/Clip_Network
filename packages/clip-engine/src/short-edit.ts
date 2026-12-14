@@ -55,7 +55,10 @@ function shotBoundaries(cues: readonly TimedSpeechCue[], durationSec: number, rh
     const starts = timedWords(cue).map((word) => word.startSec);
     for (let piece = 1; piece < pieces; piece += 1) {
       const target = cue.startSec + (length * piece) / pieces;
-      points.push(starts.reduce((best, t) => (Math.abs(t - target) < Math.abs(best - target) ? t : best), target));
+      const candidates = starts.filter((t) => t >= cue.startSec + minShotSec && t <= cue.endSec - minShotSec);
+      points.push(candidates.length
+        ? candidates.reduce((best, t) => Math.abs(t - target) < Math.abs(best - target) ? t : best)
+        : target);
     }
   }
   const kept: number[] = [0];
@@ -139,6 +142,12 @@ export function speechTrim(cues: readonly TimedSpeechCue[], durationSec: number,
   let tail = last + LOOP_TAIL_SEC;
   const after = runAt(last);
   if (after && after.endSec > tail) tail = Math.min(after.endSec, last + REACTION_TAIL_SEC);
+  // A short breath can separate the line and a response. Keep the next sustained sound inside
+  // the same bounded tail. The pause planner already pads both sides of a gap by 120 ms.
+  const response = sound?.find((range) => range.startSec > last + 0.05);
+  if (response && response.startSec - last <= 1 && response.endSec - response.startSec >= 0.5) {
+    tail = Math.max(tail, Math.min(response.endSec, last + REACTION_TAIL_SEC));
+  }
   const cuts: TimeRange[] = [];
   if (lead >= 0.2) cuts.push({ startSec: 0, endSec: round(lead) });
   if (durationSec - tail >= 0.25) cuts.push({ startSec: round(tail), endSec: round(durationSec) });
