@@ -6,6 +6,57 @@ import { cn } from '@/lib/utils';
 import { clock, scoreTone } from '@/lib/clip-scores';
 import { summarizeEditChecks, type EditCheck } from './edit-check';
 import { FACTOR_LABELS, SOURCE_LABELS, TIER_LABELS, viralSummary, type ViralScore } from './viral-score';
+import { momentReasons, riskBand, type RetentionRisk } from './retention-risk';
+
+const BAR_TONE = { HIGH: 'bg-destructive', MEDIUM: 'bg-warning', LOW: 'bg-muted-foreground/30' } as const;
+
+/**
+ * Where viewers may swipe away: one bar per second, taller where the risk is higher, and the risky stretches
+ * listed with their time. A time jumps the player there when the page offers it. Estimated from the edit.
+ */
+function RetentionRiskMap({ risk, onSeek }: { risk: RetentionRisk; onSeek?: ((sec: number) => void) | undefined }) {
+  const high = risk.moments.filter((moment) => moment.level === 'HIGH').length;
+  const label = risk.moments.length
+    ? `${risk.moments.length} risky ${risk.moments.length === 1 ? 'stretch' : 'stretches'}${high ? `, ${high} high` : ''}`
+    : 'No risky stretches';
+  return (
+    <div className="space-y-2 border-b border-border px-5 py-4">
+      <div className="flex items-baseline justify-between gap-4">
+        <p className="text-sm font-medium">Swipe risk</p>
+        <p className="text-xs text-muted-foreground">Estimated · {label}</p>
+      </div>
+      <div className="flex h-8 items-end gap-px" role="img" aria-label={`Swipe risk across the clip: ${label}`}>
+        {risk.bins.map((value, index) => (
+          <span key={index} className={cn('min-w-0 flex-1 rounded-[1px]', BAR_TONE[riskBand(value)])}
+            style={{ height: `${Math.max(8, value)}%` }} />
+        ))}
+      </div>
+      <div className="flex justify-between font-mono text-[11px] text-muted-foreground" aria-hidden="true">
+        <span>0:00</span><span>{clock(risk.bins.length * risk.binSec)}</span>
+      </div>
+      {risk.moments.length > 0 && (
+        <ul className="space-y-1" aria-label="Risky stretches">
+          {risk.moments.map((moment) => {
+            const time = `${clock(moment.startSec)}–${clock(moment.endSec)}`;
+            return (
+              <li key={moment.startSec} className="flex gap-2 text-[13px] leading-relaxed">
+                {onSeek ? (
+                  <button type="button" onClick={() => onSeek(moment.startSec)}
+                    className="-my-2.5 inline-flex min-h-11 w-20 shrink-0 items-center font-mono text-xs text-foreground underline underline-offset-4 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    aria-label={`Play from ${clock(moment.startSec)}`}>{time}</button>
+                ) : <span className="w-20 shrink-0 font-mono text-xs leading-[1.6rem] text-muted-foreground">{time}</span>}
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  <span className={cn('font-medium', moment.level === 'HIGH' ? 'text-destructive' : 'text-warning')}>{moment.level === 'HIGH' ? 'High' : 'Medium'}</span>
+                  <span className="text-muted-foreground"> · {momentReasons(moment)}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /**
  * Viral potential at the top: the advisory number, what share of it was measured, then where the clip is weak
@@ -77,13 +128,15 @@ function ViralPotential({ score }: { score: ViralScore }) {
  * the frame, how often the picture changes, how it ends and how many words each caption shows. Things to look at
  * come first and stand out; passed checks stay quiet. It describes the edit and does not hold the clip back.
  */
-export function EditCheckPanel({ clipId, checks, canEdit, viral = null }: {
+export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = null, onSeek }: {
   clipId: string; checks: EditCheck[]; canEdit: boolean; viral?: ViralScore | null;
+  risk?: RetentionRisk | null; onSeek?: (sec: number) => void;
 }) {
   const { ordered, missing, open, summary } = summarizeEditChecks(checks);
   return (
     <Panel title="Edit check" count={summary} bodyClassName="p-0">
       {viral && <ViralPotential score={viral} />}
+      {risk && <RetentionRiskMap risk={risk} onSeek={onSeek} />}
       {ordered.length > 0 && <ul className="divide-y divide-border">
         {ordered.map((check) => (
           <li key={check.id} className={cn('flex gap-3 px-5 py-3', !check.ok && 'border-l-2 border-l-warning bg-warning/5')}>

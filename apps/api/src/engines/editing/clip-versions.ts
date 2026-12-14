@@ -302,6 +302,7 @@ export async function renderClipVersion(prisma: PrismaClient, versionId: string,
           // The new version needs its own review and brand check before anything posts it.
           approvalStatus: !compliancePassed ? 'DISQUALIFIED' : media.qualityIssue ? 'NEEDS_REVIEW' : 'AWAITING_APPROVAL',
           approvedAt: null, qualityIssue: media.qualityIssue ?? null, editReviewJson: media.editReview ? JSON.stringify(media.editReview) : null,
+          retentionRiskJson: media.retentionRisk ? JSON.stringify(media.retentionRisk) : null,
           campaignEvaluatedAt: null, campaignAutoPublish: false,
           executionLogsJson: JSON.stringify([
             ...(JSON.parse(version.clip.executionLogsJson) as string[]),

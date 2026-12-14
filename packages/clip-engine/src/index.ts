@@ -10,3 +10,4 @@ export * from './short-edit.js';
 export * from './edit-timeline.js';
 export * from './viral-score.js';
 export * from './render-review.js';
+export * from './retention-risk.js';

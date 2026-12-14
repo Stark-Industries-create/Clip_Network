@@ -16,20 +16,22 @@ describe('scoreViralPotential', () => {
     expect(Object.values(VIRAL_WEIGHTS).reduce((sum, weight) => sum + weight, 0)).toBe(100);
   });
 
-  it('reports retention, sound and replay as missing before publishing, and scores over the rest only', () => {
+  it('reports retention and sound as missing before publishing, and scores over the rest only', () => {
     const score = scoreViralPotential(base);
     const byId = Object.fromEntries(score.factors.map((factor) => [factor.id, factor]));
-    for (const id of ['RETENTION', 'SOUND', 'REPLAY'] as const) {
+    for (const id of ['RETENTION', 'SOUND'] as const) {
       expect(byId[id]).toMatchObject({ score: null, source: 'MISSING' });
     }
-    expect(score.coverage).toBe(72);
+    // Replay: 0.1 s before the first word plus 1 s after the last is 1.1 s of quiet at the loop point.
+    expect(byId.REPLAY).toMatchObject({ score: 83, source: 'ESTIMATED' });
+    expect(score.coverage).toBe(75);
     expect(score.confidence).toBe('MEDIUM');
     // Hook: 0.6 x 80 + 0.4 x 100; story is the mean of story and context; emotion the larger of emotion and reaction.
     expect(byId.HOOK).toMatchObject({ score: 88, source: 'MEASURED' });
     expect(byId.STORY).toMatchObject({ score: 80, source: 'ESTIMATED' });
     expect(byId.EMOTION).toMatchObject({ score: 85, source: 'ESTIMATED' });
     const present = score.factors.filter((factor) => factor.score !== null);
-    const expected = Math.round(present.reduce((sum, factor) => sum + factor.weight * factor.score!, 0) / 72);
+    const expected = Math.round(present.reduce((sum, factor) => sum + factor.weight * factor.score!, 0) / 75);
     expect(score.total).toBe(expected);
     expect(score.tier).toBe(viralTier(expected));
     expect(score.weaknesses).toEqual([]);
@@ -71,7 +73,7 @@ describe('scoreViralPotential', () => {
   it('uses published viewing data for retention when the platform reported it', () => {
     const score = scoreViralPotential({ ...base, published: { avgViewPct: 70, hookHoldPct: null } });
     expect(score.factors.find((factor) => factor.id === 'RETENTION')).toMatchObject({ score: 70, source: 'MEASURED' });
-    expect(score.coverage).toBe(92);
+    expect(score.coverage).toBe(95);
     expect(score.confidence).toBe('HIGH');
   });
 });
@@ -79,7 +81,7 @@ describe('scoreViralPotential', () => {
 describe('scoreViralPotential coverage floor', () => {
   it('gives no total for a clip without the moment analysis (edit measurements alone are under half the weight)', () => {
     const score = scoreViralPotential({ ...base, moment: null });
-    expect(score.coverage).toBe(40);
+    expect(score.coverage).toBe(43);
     expect(score.total).toBeNull();
     expect(score.confidence).toBe('LOW');
   });

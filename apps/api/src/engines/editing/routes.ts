@@ -1397,6 +1397,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         editReview,
         // Advisory viral potential of the version shown now (scoreViralPotential); null until it has rendered.
         viralScore,
+        // Where viewers may swipe away, per second (mapRetentionRisk); null for clips rendered before it existed.
+        retentionRisk: clip.executionStatus === 'COMPLETED' && clip.retentionRiskJson ? JSON.parse(clip.retentionRiskJson) as unknown : null,
       },
     };
   });

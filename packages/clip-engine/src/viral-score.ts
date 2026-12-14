@@ -175,7 +175,12 @@ export function scoreViralPotential(input: ViralScoreInput): ViralScore {
     if (!ending.ok) weaknesses.push({ factor: 'PAYOFF', atSec: ending.atSec, detail: `Runs ${one(ending.value!)} s past the last word.` });
   } else factors.push(missing('PAYOFF', 'No timed last word to judge the ending.'));
 
-  factors.push(missing('REPLAY', 'Whether the end leads back into the start is not measured yet.'));
+  // Replay: quiet on both sides of the loop point (after the last word plus before the first) is a pause each time
+  // the clip starts again. Whether the last line leads back into the first one is not judged, so it is an estimate.
+  if (ending && hookCheck) {
+    const seam = ending.value! + hookCheck.value!;
+    factors.push(factor('REPLAY', falling(seam, 0.6, 3.5), 'ESTIMATED', `${one(seam)} s of quiet where the end loops back to the start.`));
+  } else factors.push(missing('REPLAY', 'Needs the timed first and last words to judge the loop.'));
 
   if (hookCheck && !hookCheck.ok) weaknesses.unshift({ factor: 'HOOK', atSec: 0, detail: `The first word only lands at ${one(hookCheck.value!)} s.` });
   for (const item of factors) {

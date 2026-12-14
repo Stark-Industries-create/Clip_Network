@@ -11,9 +11,9 @@ import { promisify } from 'node:util';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
-  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, reviewEdit, reviewFinishedRender, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
+  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, mapRetentionRisk, reviewEdit, reviewFinishedRender, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, mapTime, partOffsets, remapShots, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
-  chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type OverlayText, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
+  chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type OverlayText, type RetentionRisk, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import {
   CreateCreatorRequestSchema, CropBoxSchema, frameSizeOf, type CaptionStyleId, type OutputFormat, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId, type TextBox,
@@ -915,6 +915,8 @@ interface ProducedMedia {
   notes: string[];
   /** Editorial checks measured from the edit plan (reviewEdit), stored with the clip. */
   editReview?: EditCheck[];
+  /** Where viewers may swipe away, per second (mapRetentionRisk), stored with the clip. */
+  retentionRisk?: RetentionRisk;
   timing?: VersionTiming;
   /** The shape the style asked for, when `styleShape` was set and the style names one. */
   format?: OutputFormat;
@@ -1249,22 +1251,31 @@ export async function produceClipMedia(
   // What can be judged from the plan itself (reviewEdit): the hook, framing, how often the picture changes,
   // the ending and caption pace. Shown on the clip page; it does not hold the clip back.
   const followsSpeaker = Boolean((clip.automationSourceKey && !fillFrame) || (twoSpeaker && !split) || manual);
+  const closeUps = [
+    ...cutaways,
+    ...(followsSpeaker ? speakerShots.map((shot) => ({ startSec: shot.start, endSec: shot.end })) : []),
+  ];
+  const visualChanges = [
+    ...(cut ? partOffsets(parts, blendSec).slice(1) : []),
+    ...zoomShots.filter((shot, index) => index > 0 && shot.zoom !== zoomShots[index - 1]!.zoom).map((shot) => shot.startSec),
+    ...punchIns.flatMap((punch) => [punch.startSec, punch.endSec]),
+  ];
   const editReview = reviewEdit({
     durationSec: finalDuration,
     finishedCues: timeline.finishedSpeech,
     letterboxed: letterboxed && !fillFrame && !cropBox && !facecamCrop,
-    closeUps: [
-      ...cutaways,
-      ...(followsSpeaker ? speakerShots.map((shot) => ({ startSec: shot.start, endSec: shot.end })) : []),
-    ],
+    closeUps,
     gameplay: clip.contentType === 'GAMEPLAY',
-    visualChanges: [
-      ...(cut ? partOffsets(parts, blendSec).slice(1) : []),
-      ...zoomShots.filter((shot, index) => index > 0 && shot.zoom !== zoomShots[index - 1]!.zoom).map((shot) => shot.startSec),
-      ...punchIns.flatMap((punch) => [punch.startSec, punch.endSec]),
-    ],
+    visualChanges,
     wordsPerPage: look?.captions.enabled ? look.captions.wordsPerLine * look.captions.lines : 0,
   });
+  // Where viewers may swipe away, second by second (mapRetentionRisk). From the plan here; the finished-video QA
+  // below adds the measured silence and dead picture when it runs.
+  const riskInput = {
+    durationSec: finalDuration, finishedCues: timeline.finishedSpeech,
+    visualChanges: [...visualChanges, ...closeUps.flatMap((range) => [range.startSec, range.endSec])],
+  };
+  let retentionRisk = mapRetentionRisk(riskInput);
   const videoFilter = look
     ? [colorFilter(look.color), zoomShots.length ? zoomShotsFilter(zoomShots, frame) : punchInFilter(punchIns, look.motion.punchInZoomPct, frame)]
       .filter(Boolean).join(',') || null
@@ -1301,7 +1312,7 @@ export async function produceClipMedia(
   });
   if (overrides.still) {
     step('render');
-    return { style, objectKey: '', thumbnailKey: null, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos: null, notes, editReview, ...(styleFormat ? { format: styleFormat } : {}) };
+    return { style, objectKey: '', thumbnailKey: null, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos: null, notes, editReview, retentionRisk, ...(styleFormat ? { format: styleFormat } : {}) };
   }
 
   step('render');
@@ -1346,6 +1357,10 @@ export async function produceClipMedia(
         ...(qa.measurements.freeze ? { freeze: qa.measurements.freeze } : {}),
         captionBoxes, captionSampleSec: CAPTION_SAMPLE_SEC,
       }));
+      retentionRisk = mapRetentionRisk({
+        ...riskInput, silence: qa.measurements.silence,
+        deadPicture: [...qa.measurements.black, ...(qa.measurements.freeze ?? [])],
+      });
       step('qa');
     } catch (error) {
       warnOnce('Clip QA', error);
@@ -1380,7 +1395,7 @@ export async function produceClipMedia(
       : parts.length > 1 ? `Removed ${parts.length - 1} pause${parts.length === 2 ? '' : 's'} (${seconds} s).` : `Trimmed ${seconds} s.`);
   }
   const resolved: VersionTiming = { speech: sourceCues, sound: soundParts, transitionSec, parts, cutaways };
-  return { style, objectKey, thumbnailKey, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos, notes, editReview, timing: resolved, ...(styleFormat ? { format: styleFormat } : {}) };
+  return { style, objectKey, thumbnailKey, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos, notes, editReview, retentionRisk, timing: resolved, ...(styleFormat ? { format: styleFormat } : {}) };
 }
 
 /** A still frame for the clip grid, next to the MP4. Optional: a failure only means no thumbnail. */
@@ -1463,6 +1478,7 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
           detectedLogosJson: media.footageLogos ? JSON.stringify(media.footageLogos) : null,
           logosCheckedAt: media.footageLogos ? new Date() : null,
           editReviewJson: media.editReview ? JSON.stringify(media.editReview) : null,
+          retentionRiskJson: media.retentionRisk ? JSON.stringify(media.retentionRisk) : null,
           approvalStatus, qualityIssue: qualityIssue ?? null,
           executionLogsJson: JSON.stringify([
             ...(JSON.parse(clip.executionLogsJson) as string[]),

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { Archive, ArchiveRestore, Loader2, RotateCcw } from 'lucide-react';
@@ -22,6 +22,7 @@ import { CaptionChoicesPanel } from '@/components/clips/CaptionChoicesPanel';
 import { EditStylePanel } from '@/components/clips/EditStylePanel';
 import { EditCheckPanel } from '@/components/clips/EditCheckPanel';
 import { readViralScore } from '@/components/clips/viral-score';
+import { readRetentionRisk } from '@/components/clips/retention-risk';
 import type { EditCheck } from '@/components/clips/edit-check';
 import { ClipPreviewActions, recordClipEvent } from '@/components/clips/ClipPreviewActions';
 import { HIGHLIGHT_CATEGORY_LABELS, SCORE_DIMENSION_LABELS, SCORE_DIMENSIONS } from '@/lib/scoring';
@@ -44,6 +45,7 @@ interface ClipDetail extends ClipJob {
   publishPosts: PublishPost[];
   /** Editorial checks from the last render's edit plan; null for clips rendered before they existed. */
   editReview?: EditCheck[] | null;
+  retentionRisk?: unknown;
   /** Advisory viral potential of the version shown now; null until rendered. */
   viralScore?: unknown;
   /** Why an automatic clip's moment was picked. */
@@ -66,6 +68,15 @@ export default function ClipReviewStudioPage() {
   const [clip, setClip] = useState<ClipDetail | null>(null);
   const [versions, setVersions] = useState<ClipVersionRow[]>([]);
   const [mediaInfo, setMediaInfo] = useState<MediaUrlInfo | null>(null);
+  const playerRef = useRef<HTMLVideoElement>(null);
+  // A time in the edit check jumps the player there and brings it into view.
+  const seekPlayer = useCallback((sec: number) => {
+    const player = playerRef.current;
+    if (!player) return;
+    player.currentTime = sec;
+    player.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    player.focus({ preventScroll: true });
+  }, []);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [mediaError, setMediaError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -292,7 +303,7 @@ export default function ClipReviewStudioPage() {
             )}
             {mediaInfo?.signedUrl && (
               // The player takes the current version's shape (9:16, 4:5, 1:1 or 16:9).
-              <video className="mx-auto block w-full rounded-lg bg-black" style={playerStyle(clip.outputFormat, 70)} controls playsInline src={mediaInfo.signedUrl}
+              <video ref={playerRef} className="mx-auto block w-full rounded-lg bg-black" style={playerStyle(clip.outputFormat, 70)} controls playsInline src={mediaInfo.signedUrl}
                 onPlay={() => recordClipEvent(token, clip.id, 'PLAYED')}>
                 {/* Off by default: captions are already burned into the video. The track gives screen
                     readers, transcript tools and viewers who prefer player-styled captions the same text. */}
@@ -346,9 +357,9 @@ export default function ClipReviewStudioPage() {
             )}
 
             {/* What the edit shows, right above the styles that change it. */}
-            {clip.executionStatus === 'COMPLETED' && (clip.editReview?.length || readViralScore(clip.viralScore)) ? (
+            {clip.executionStatus === 'COMPLETED' && (clip.editReview?.length || readViralScore(clip.viralScore) || readRetentionRisk(clip.retentionRisk)) ? (
               <EditCheckPanel clipId={clip.id} checks={clip.editReview ?? []} canEdit={permissions.includes('clip.edit')}
-                viral={readViralScore(clip.viralScore)} />
+                viral={readViralScore(clip.viralScore)} risk={readRetentionRisk(clip.retentionRisk)} {...(mediaInfo?.signedUrl ? { onSeek: seekPlayer } : {})} />
             ) : null}
             {/* Right above where it posts: the choice changes those posts' captions. */}
             {permissions.includes('clip.edit') && clip.executionStatus === 'COMPLETED' && mediaInfo?.signedUrl && (
