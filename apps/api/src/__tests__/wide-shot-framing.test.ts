@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { speakerTrackingFilterParts, VERTICAL_FRAME, wideSceneHeight } from '@clip-network/clip-engine';
-import { placeCaptionsOutsideScene, reframeWideScale, REFRAME_WIDE_SCALE, stickersForScene, wideCaptionMarginV } from '../engines/editing/render-clip.js';
+import { placeCaptionsOutsideScene, reframeWideScale, REFRAME_WIDE_SCALE, stickersForScene, wideCaptionMarginV, zoomsForScene } from '../engines/editing/render-clip.js';
 
 const talk = { rhythm: 'FAST', contentType: 'CONVERSATION', frame: VERTICAL_FRAME, letterboxed: true, pip: false };
 const dialogue = (start: string, end: string, text = 'HELLO') => `Dialogue: 0,${start},${end},Default,,0,0,0,,${text}`;
@@ -39,5 +39,16 @@ describe('wide shots in a reframing style', () => {
     const scene = { letterboxed: true, speakerShots: [{ start: 3.5, end: 6 }] };
     expect(stickersForScene(stickers, scene)).toEqual([{ atSec: 4, durationSec: 1 }]);
     expect(stickersForScene(stickers, { ...scene, letterboxed: false })).toEqual(stickers);
+  });
+
+  it('zooms only inside close-ups when the wide picture sits between bands, keeping every phrase cut', () => {
+    const zoomShots = [{ startSec: 0, endSec: 2, zoom: 1.12 }, { startSec: 2, endSec: 4, zoom: 1 }, { startSec: 4, endSec: 6, zoom: 1.12 }];
+    const punchIns = [{ startSec: 1, endSec: 1.6 }, { startSec: 4.5, endSec: 5 }];
+    const scene = { letterboxed: true, speakerShots: [{ start: 3.98, end: 8 }] };
+    const kept = zoomsForScene({ zoomShots, punchIns }, scene);
+    expect(kept.zoomShots).toEqual([{ startSec: 0, endSec: 2, zoom: 1 }, zoomShots[1], zoomShots[2]]);
+    expect(kept.punchIns).toEqual([{ startSec: 4.5, endSec: 5 }]);
+    // A filled frame has no bands: every zoom stays.
+    expect(zoomsForScene({ zoomShots, punchIns }, { ...scene, letterboxed: false })).toEqual({ zoomShots, punchIns });
   });
 });

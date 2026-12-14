@@ -13,7 +13,7 @@ import { cachedCutJson } from './editor-assets.js';
 import { readTranscript } from './source-automation.js';
 import { styleForClip } from './editing-styles.js';
 import {
-  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, reframeWideScale, spreadSentences, stickersForScene, stickerDirectory, textsOnTimeline,
+  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, reframeWideScale, spreadSentences, stickersForScene, zoomsForScene, stickerDirectory, textsOnTimeline,
   type CaptionScene, type PlacedSticker,
 } from './render-clip.js';
 
@@ -274,11 +274,13 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     exact = false;
     notes.push('Playback shows the recording. Pause to check cutaways.');
   }
-  const { zoomShots, punchIns, stickers: shown } = coordinateEmphasis({
+  const { zoomShots: allShots, punchIns: allPunches, stickers: shown } = coordinateEmphasis({
     zoomShots: plannedShots,
     punchIns: look && !plannedShots.length ? choosePunchIns(sentences, durationSec, look.motion, keywords) : [],
     stickers: emojiDir && look ? placeStickers(sentences, durationSec, look.captions.position, frame) : [],
   }, cutaways);
+  // As in the render: no zoom over the wide picture, which would push it under the captions below it.
+  const { zoomShots, punchIns } = zoomsForScene({ zoomShots: allShots, punchIns: allPunches }, captionScene);
   const placed = emojiDir && look ? await Promise.all(
     shown
       .map(async (sticker) => (await access(join(emojiDir, `${sticker.code}.png`)).then(() => true, () => false) ? sticker : null)),

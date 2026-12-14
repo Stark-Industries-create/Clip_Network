@@ -306,6 +306,26 @@ export function placeClipCaptions(ass: string, scene: Pick<CaptionScene, 'look' 
       : fitted;
 }
 
+/** Whether a stretch (finished seconds) lies inside one speaker close-up, give or take a frame or two. */
+function insideCloseUp(startSec: number, endSec: number, shots: readonly { start: number; end: number }[]) {
+  return shots.some((shot) => startSec >= shot.start - 0.05 && endSec <= shot.end + 0.05);
+}
+
+/**
+ * Zooms that stay: with a wide picture between blurred bands, a zoom shows only inside a speaker close-up. A zoom
+ * scales the whole framed picture, so over the wide shot it would push the picture under the captions in the band
+ * below and cut off side facecams. Shots outside a close-up keep their timing at no zoom (the phrase cut stays).
+ */
+export function zoomsForScene<Z extends { startSec: number; endSec: number; zoom: number }, P extends { startSec: number; endSec: number }>(
+  zooms: { zoomShots: readonly Z[]; punchIns: readonly P[] }, scene: Pick<CaptionScene, 'letterboxed' | 'speakerShots'>,
+): { zoomShots: Z[]; punchIns: P[] } {
+  if (!scene.letterboxed) return { zoomShots: [...zooms.zoomShots], punchIns: [...zooms.punchIns] };
+  return {
+    zoomShots: zooms.zoomShots.map((shot) => insideCloseUp(shot.startSec, shot.endSec, scene.speakerShots) ? shot : { ...shot, zoom: 1 }),
+    punchIns: zooms.punchIns.filter((punch) => insideCloseUp(punch.startSec, punch.endSec, scene.speakerShots)),
+  };
+}
+
 /**
  * Stickers that stay on screen: with a wide picture between blurred bands, a sticker shows only during a speaker
  * close-up (finished seconds); in the wide shot the captions take the band below the picture and a sticker would
@@ -1139,7 +1159,7 @@ export async function produceClipMedia(
     punchIns: look && !plannedShots.length ? choosePunchIns(sentences, finalDuration, look.motion, keywords) : [],
     stickers: emojiDir && look ? placeStickers(sentences, finalDuration, look.captions.position, frame) : [],
   }, cutaways);
-  const { zoomShots, punchIns } = emphasis;
+  const { zoomShots, punchIns } = zoomsForScene(emphasis, scene);
   // A style plans its effects on the finished timeline; without one, the clip's own cues are moved onto it.
   let sfxCues: SfxCue[] | undefined = look ? styledSfxCues(clip, look, {
     sentences, durationSec: finalDuration, keywords,
