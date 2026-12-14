@@ -3,7 +3,11 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { LEGAL_EMAIL, LegalPage } from '@/components/layout/LegalPage';
 
-export const metadata: Metadata = { title: 'Refund Policy' };
+export const metadata: Metadata = {
+  title: 'Refund Policy',
+  description: 'Clip Network refunds: the full charge back within 14 days of any payment, what happens after that, and how to ask for one.',
+  alternates: { canonical: '/refunds' },
+};
 
 /** Days after a charge in which a paid plan can be refunded in full. Keep in step with the terms. */
 const REFUND_WINDOW_DAYS = 14;
