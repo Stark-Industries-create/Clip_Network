@@ -215,7 +215,7 @@ export function registerWaitlistRoutes(
           kind: 'ACTIVITY',
           ...(entry.name ? { recipientName: entry.name } : {}),
           headline: 'Your Clip Network beta spot is ready',
-          message: 'You can now create your workspace. Sign up with this email address to get started.',
+          message: 'Your spot is open. Create your workspace with this email address, paste one past stream and your first clip is ready in minutes.',
           actionLabel: 'Create my workspace',
           actionUrl: `${appUrl}/register?email=${encodeURIComponent(entry.email)}`,
         }).catch(() => ({ delivered: false }));

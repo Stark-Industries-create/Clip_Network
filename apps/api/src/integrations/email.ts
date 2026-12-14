@@ -26,6 +26,12 @@ type EmailParams = {
   headline?: string;
   message?: string;
   actionLabel?: string;
+  /** Small print under the card, such as why the person gets this email. */
+  footnote?: string;
+  /** Onboarding emails: which step of the setup this is, shown as a short progress bar. */
+  progressStep?: number;
+  progressTotal?: number;
+  progressLabel?: string;
 };
 
 function escapeHtml(value: string): string {
@@ -45,113 +51,246 @@ function escapeHtml(value: string): string {
 export function renderBrandedEmail(kind: EmailTemplateKind, params: EmailParams): RenderedEmail {
   const plain = renderEmailParts(kind, params);
   const escaped: EmailParams = {};
-  for (const [key, value] of Object.entries(params) as [keyof EmailParams, string | undefined][]) {
-    if (typeof value === 'string') escaped[key] = escapeHtml(value);
+  for (const [key, value] of Object.entries(params) as [keyof EmailParams, unknown][]) {
+    (escaped as Record<string, unknown>)[key] = typeof value === 'string' ? escapeHtml(value) : value;
   }
   return { subject: plain.subject, text: plain.text, html: renderEmailParts(kind, escaped).html };
 }
 
+/** The public site, for the logo and footer links. */
+function siteBase(): string {
+  return (process.env['PUBLIC_SITE_URL']?.trim() || 'https://clipnetwork.io').replace(/\/$/, '');
+}
+
+// Broadcast control room palette. Email clients ignore web fonts often, so the stacks fall back cleanly.
+const INK = '#0B0B0D';
+const PANEL = '#141417';
+const LINE = '#26262B';
+const TEXT = '#F4F4F5';
+const BODY = '#B4B4BB';
+const MUTED = '#7C7C85';
+const LIME = '#D4FF00';
+const SANS = "'IBM Plex Sans',-apple-system,'Segoe UI',Helvetica,Arial,sans-serif";
+const DISPLAY = "Archivo,'Helvetica Neue',Helvetica,Arial,sans-serif";
+const MONO = "'IBM Plex Mono',Menlo,Consolas,monospace";
+
+interface Layout {
+  /** Shown in the inbox list next to the subject. */
+  preview: string;
+  headline: string;
+  /** Paragraphs, already HTML-safe. */
+  paragraphs: string[];
+  cta?: { label: string; url: string } | undefined;
+  /** A quieter line under the button, already HTML-safe. */
+  note?: string;
+  footnote?: string | undefined;
+  progress?: { step: number; total: number; label: string } | undefined;
+}
+
+function progressHtml(progress: NonNullable<Layout['progress']>): string {
+  const total = Math.max(1, Math.min(6, Math.round(progress.total)));
+  const step = Math.max(1, Math.min(total, Math.round(progress.step)));
+  const cells = Array.from({ length: total }, (_, i) =>
+    `<td width="${Math.floor(100 / total)}%" style="height:4px;line-height:4px;font-size:0;background:${i < step ? LIME : LINE};border-radius:2px;">&nbsp;</td>${i < total - 1 ? '<td width="6" style="font-size:0;">&nbsp;</td>' : ''}`).join('');
+  return `<p style="margin:0 0 10px 0;font-family:${MONO};font-size:12px;line-height:1.4;color:${BODY};">Step ${step} of ${total}: ${progress.label}</p>
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px 0;"><tr>${cells}</tr></table>`;
+}
+
+function layoutHtml(layout: Layout): string {
+  const site = siteBase();
+  const paragraphs = layout.paragraphs
+    .filter(Boolean)
+    .map((p, i) => `<p style="margin:0 0 16px 0;font-family:${SANS};font-size:16px;line-height:1.6;color:${i === 0 ? TEXT : BODY};">${p}</p>`)
+    .join('');
+  const cta = layout.cta
+    ? `<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${layout.cta.url}" style="height:48px;v-text-anchor:middle;width:260px;" arcsize="13%" stroke="f" fillcolor="${LIME}"><center style="color:${INK};font-family:Arial,sans-serif;font-size:16px;font-weight:bold;">${layout.cta.label}</center></v:roundrect><![endif]-->
+      <!--[if !mso]><!--><table role="presentation" cellpadding="0" cellspacing="0" border="0" class="btn" style="margin:8px 0 0 0;">
+        <tr><td bgcolor="${LIME}" style="border-radius:6px;background:${LIME};">
+          <a href="${layout.cta.url}" target="_blank" class="btn-a" style="display:inline-block;padding:16px 30px;font-family:${DISPLAY};font-size:16px;font-weight:700;line-height:1;color:${INK};text-decoration:none;border-radius:6px;">${layout.cta.label}&nbsp;&rarr;</a>
+        </td></tr>
+      </table><!--<![endif]-->
+      <p style="margin:20px 0 0 0;font-family:${SANS};font-size:12px;line-height:1.5;color:${MUTED};">Button not working? Paste this link into your browser:<br><a href="${layout.cta.url}" style="font-family:${MONO};font-size:12px;color:${BODY};word-break:break-all;text-decoration:underline;">${layout.cta.url}</a></p>`
+    : '';
+  const note = layout.note
+    ? `<tr><td style="padding:0 40px 32px 40px;" class="pad"><div style="border-top:1px solid ${LINE};padding-top:20px;font-family:${SANS};font-size:13px;line-height:1.6;color:${MUTED};">${layout.note}</div></td></tr>`
+    : '';
+  return `<!doctype html>
+<html lang="en" xmlns:v="urn:schemas-microsoft-com:vml">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="supported-color-schemes" content="dark">
+<title>${layout.headline}</title>
+<style>
+  @media (max-width:600px){ .pad{padding-left:24px !important;padding-right:24px !important;} .h1{font-size:24px !important;} .btn{width:100% !important;} .btn-a{display:block !important;text-align:center !important;} }
+  a{color:${TEXT};}
+</style>
+</head>
+<body style="margin:0;padding:0;background:${INK};">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${INK};font-size:1px;line-height:1px;">${layout.preview}&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${INK}" style="background:${INK};">
+  <tr><td align="center" style="padding:40px 16px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+      <tr><td style="padding:0 0 20px 4px;">
+        <a href="${site}" target="_blank" style="text-decoration:none;">
+          <img src="${site}/brand/mark-lime.png" width="28" height="28" alt="" style="display:inline-block;vertical-align:middle;border:0;border-radius:6px;">
+          <span style="display:inline-block;vertical-align:middle;margin-left:10px;font-family:${DISPLAY};font-size:17px;font-weight:700;letter-spacing:-0.01em;color:${TEXT};">Clip Network</span>
+        </a>
+      </td></tr>
+      <tr><td bgcolor="${PANEL}" style="background:${PANEL};border:1px solid ${LINE};border-radius:6px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+          <tr><td style="height:3px;line-height:3px;font-size:0;background:${LIME};border-radius:6px 6px 0 0;">&nbsp;</td></tr>
+          <tr><td class="pad" style="padding:36px 40px 32px 40px;">
+            ${layout.progress ? progressHtml(layout.progress) : ''}
+            <h1 class="h1" style="margin:0 0 20px 0;font-family:${DISPLAY};font-size:28px;font-weight:800;line-height:1.2;letter-spacing:-0.02em;color:${TEXT};">${layout.headline}</h1>
+            ${paragraphs}
+            ${cta}
+          </td></tr>
+          ${note}
+        </table>
+      </td></tr>
+      <tr><td style="padding:24px 4px 0 4px;font-family:${SANS};font-size:12px;line-height:1.6;color:${MUTED};">
+        ${layout.footnote ? `<p style="margin:0 0 8px 0;">${layout.footnote}</p>` : ''}
+        <p style="margin:0;">Clip Network finds the best moments in your streams and posts them as clips.<br>
+        <a href="${site}" style="color:${MUTED};text-decoration:underline;">clipnetwork.io</a> &nbsp;&nbsp; <a href="${site}/privacy" style="color:${MUTED};text-decoration:underline;">Privacy</a> &nbsp;&nbsp; <a href="${site}/terms" style="color:${MUTED};text-decoration:underline;">Terms</a></p>
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>`;
+}
+
+/** Plain-text part: same words as the HTML, with the link spelled out. */
+function layoutText(name: string, lines: string[], cta?: { label: string; url?: string | undefined }, extra?: string): string {
+  const parts = [`Hi ${name},`, ...lines.filter(Boolean)];
+  if (cta?.url) parts.push(`${cta.label}: ${cta.url}`);
+  if (extra) parts.push(extra);
+  parts.push('Clip Network');
+  return `${parts.join('\n\n')}\n`;
+}
+
+/** Splits a message on blank lines into paragraphs and keeps single line breaks. */
+function toParagraphs(message: string): string[] {
+  return message.split(/\n{2,}/).map((p) => p.trim().replace(/\n/g, '<br>')).filter(Boolean);
+}
+
 function renderEmailParts(kind: EmailTemplateKind, params: EmailParams): RenderedEmail {
-  const name = params.recipientName ?? 'there';
-  const wrapHtml = (headline: string, bodyHtml: string, ctaLabel?: string, ctaUrl?: string) => `
-    <!doctype html>
-    <html>
-      <body style="margin:0;padding:32px;background:#09090B;color:#FAFAFA;font-family:Inter,Arial,sans-serif;">
-        <div style="max-width:520px;margin:0 auto;border:1px solid #27272A;border-radius:8px;background:#111114;padding:28px;">
-          <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#D4FF00;margin-bottom:12px;">
-            CLIP NETWORK
-          </div>
-          <h1 style="margin:0 0 12px 0;font-size:20px;line-height:1.3;color:#FAFAFA;">${headline}</h1>
-          <div style="font-size:14px;line-height:1.6;color:#A1A1AA;">${bodyHtml}</div>
-          ${
-            ctaLabel && ctaUrl
-              ? `<div style="margin-top:24px;"><a href="${ctaUrl}" style="display:inline-block;padding:10px 18px;background:#D4FF00;color:#09090B;text-decoration:none;font-weight:600;font-size:13px;border-radius:6px;">${ctaLabel}</a></div>`
-              : ''
-          }
-          <div style="margin-top:28px;padding-top:16px;border-top:1px solid #27272A;font-size:11px;color:#71717A;">
-            Clip Network — Turn streams into clips and post them everywhere.
-          </div>
-        </div>
-      </body>
-    </html>
-  `;
+  const name = params.recipientName?.trim() || 'there';
+  const hi = `Hi ${name},`;
+  const url = params.actionUrl;
+  const button = (label: string) => (url ? { label, url } : undefined);
+  const workspace = params.workspaceName ?? 'your workspace';
+  const plan = params.planName ?? 'paid';
 
   switch (kind) {
-    case 'VERIFY_EMAIL':
+    case 'VERIFY_EMAIL': {
+      const lines = ['One click and your account is ready. Confirm your email, then paste a past stream and get your first clip in minutes.'];
       return {
         subject: 'Verify your Clip Network email address',
-        html: wrapHtml(
-          'Verify your email',
-          `<p>Hi ${name},</p><p>Confirm your email address to finish setting up your account.</p>`,
-          'Verify Email',
-          params.actionUrl,
-        ),
-        text: `Hi ${name},\n\nVerify your Clip Network email address: ${params.actionUrl ?? ''}\n`,
+        html: layoutHtml({
+          preview: 'Confirm your email to start making clips.',
+          headline: 'Confirm your email',
+          paragraphs: [hi, ...lines],
+          cta: button('Confirm my email'),
+          note: 'Did not sign up for Clip Network? Ignore this email and no account will be made.',
+        }),
+        text: layoutText(name, ['Verify your Clip Network email address.', ...lines], { label: 'Confirm my email', url }),
       };
-    case 'PASSWORD_RESET':
+    }
+    case 'PASSWORD_RESET': {
+      const lines = ['Someone asked to reset the password for your Clip Network account. Choose a new one with the button below.'];
       return {
         subject: 'Reset your Clip Network password',
-        html: wrapHtml(
-          'Password reset requested',
-          `<p>Hi ${name},</p><p>We received a request to reset your password. This link expires in 60 minutes. If you did not request this, you can safely ignore this message.</p>`,
-          'Reset Password',
-          params.actionUrl,
-        ),
-        text: `Hi ${name},\n\nReset your Clip Network password (expires in 60 minutes): ${params.actionUrl ?? ''}\n`,
+        html: layoutHtml({
+          preview: 'This link works for 60 minutes.',
+          headline: 'Reset your password',
+          paragraphs: [hi, ...lines],
+          cta: button('Choose a new password'),
+          note: 'This link works for 60 minutes and only once. If you did not ask for it, ignore this email: your password stays the same.',
+        }),
+        text: layoutText(name, lines, { label: 'Choose a new password (works for 60 minutes)', url }),
       };
-    case 'WORKSPACE_INVITE':
+    }
+    case 'WORKSPACE_INVITE': {
+      const lines = [`You have been invited to <strong style="color:${TEXT};">${workspace}</strong> on Clip Network, where the team reviews clips, sets posting rules and tracks how each one does.`];
+      const textLines = [`You have been invited to ${workspace} on Clip Network, where the team reviews clips, sets posting rules and tracks how each one does.`];
       return {
         subject: `You have been invited to ${params.workspaceName ?? 'a Clip Network workspace'}`,
-        html: wrapHtml(
-          `Join ${params.workspaceName ?? 'Clip Network'}`,
-          `<p>Hi ${name},</p><p>You have been invited to collaborate on <strong>${params.workspaceName ?? 'a Clip Network workspace'}</strong>. Accept your invitation below to access creators, clips, and distribution workflows.</p>`,
-          'Accept Invitation',
-          params.actionUrl,
-        ),
-        text: `You were invited to join ${params.workspaceName ?? 'Clip Network'}: ${params.actionUrl ?? ''}\n`,
+        html: layoutHtml({
+          preview: `Join ${workspace} on Clip Network.`,
+          headline: `Join ${params.workspaceName ?? 'the team'}`,
+          paragraphs: [hi, ...lines],
+          cta: button('Accept invitation'),
+          note: 'Not expecting this? You can ignore it. Nothing happens unless you accept.',
+        }),
+        text: layoutText(name, textLines, { label: 'Accept invitation', url }),
       };
-    case 'SUBSCRIPTION_ACTIVATED':
+    }
+    case 'SUBSCRIPTION_ACTIVATED': {
+      const line = `<strong style="color:${TEXT};">${workspace}</strong> is now on the <strong style="color:${TEXT};">${plan}</strong> plan. Your new clip and creator limits work right away.`;
+      const textLine = `${workspace} is now on the ${plan} plan. Your new clip and creator limits work right away.`;
       return {
         subject: `Clip Network ${params.planName ?? ''} plan activated`,
-        html: wrapHtml(
-          `${params.planName ?? 'Paid'} plan active`,
-          `<p>Workspace <strong>${params.workspaceName ?? ''}</strong> has been upgraded to the <strong>${params.planName ?? ''}</strong> plan. Your updated monthly clip and creator quotas are active immediately.</p>`,
-          'Open Billing',
-          params.actionUrl,
-        ),
-        text: `Workspace ${params.workspaceName ?? ''} is now active on the ${params.planName ?? ''} plan.\n`,
+        html: layoutHtml({
+          preview: 'Your new limits are live.',
+          headline: `Welcome to ${plan}`,
+          paragraphs: [hi, line, 'Thank you for backing Clip Network. Add your next channel and let every stream clip itself.'],
+          cta: button('Open billing'),
+        }),
+        text: layoutText(name, [textLine], { label: 'Open billing', url }),
       };
-    case 'PAYMENT_FAILED':
+    }
+    case 'PAYMENT_FAILED': {
+      const line = `The latest payment for <strong style="color:${TEXT};">${workspace}</strong> did not go through. Update your card to keep clipping without a break.`;
+      const textLine = `The latest payment for ${workspace} did not go through. Update your card to keep clipping without a break.`;
       return {
         subject: 'Action required: Clip Network payment failed',
-        html: wrapHtml(
-          'Payment could not be processed',
-          `<p>A recent invoice for <strong>${params.workspaceName ?? ''}</strong> failed. Update your payment method in Billing to avoid service interruption.</p>`,
-          'Update Payment Method',
-          params.actionUrl,
-        ),
-        text: `Payment failed for workspace ${params.workspaceName ?? ''}. Update your payment method: ${params.actionUrl ?? ''}\n`,
+        html: layoutHtml({
+          preview: 'Update your card to keep your plan.',
+          headline: 'Your payment did not go through',
+          paragraphs: [hi, line],
+          cta: button('Update payment method'),
+          note: 'Banks sometimes block a first charge from a new service. If your card is fine, try again or use another card.',
+        }),
+        text: layoutText(name, [textLine], { label: 'Update payment method', url }),
       };
-    case 'SUBSCRIPTION_CANCELLED':
+    }
+    case 'SUBSCRIPTION_CANCELLED': {
+      const line = `The subscription for <strong style="color:${TEXT};">${workspace}</strong> is cancelled and the workspace is back on the Free plan. Your clips and settings are kept.`;
+      const textLine = `The subscription for ${workspace} is cancelled and the workspace is back on the Free plan. Your clips and settings are kept.`;
       return {
         subject: 'Clip Network subscription cancelled',
-        html: wrapHtml(
-          'Subscription cancelled',
-          `<p>Your subscription for <strong>${params.workspaceName ?? ''}</strong> has been cancelled and reverted to the Free tier quota.</p>`,
-        ),
-        text: `Your subscription for ${params.workspaceName ?? ''} has been cancelled and reverted to Free.\n`,
+        html: layoutHtml({
+          preview: 'You are on the Free plan now. Your clips are kept.',
+          headline: 'Subscription cancelled',
+          paragraphs: [hi, line, 'Changed your mind? You can upgrade again any time from Billing.'],
+          cta: button('Open billing'),
+        }),
+        text: layoutText(name, [textLine], { label: 'Open billing', url }),
       };
-    case 'ACTIVITY':
+    }
+    case 'ACTIVITY': {
+      const headline = params.headline ?? 'Something in Clip Network needs you';
+      const message = params.message ?? '';
+      const label = params.actionLabel ?? 'Open Clip Network';
+      const firstSentence = message.replace(/<br>/g, ' ').split(/(?<=[.!?])\s/)[0] ?? '';
       return {
-        subject: params.headline ?? 'Something in Clip Network needs you',
-        html: wrapHtml(
-          params.headline ?? 'Something needs you',
-          `<p>Hi ${name},</p><p>${params.message ?? ''}</p>${params.workspaceName ? `<p>Workspace: <strong>${params.workspaceName}</strong></p>` : ''}`,
-          params.actionLabel ?? 'Open Clip Network',
-          params.actionUrl,
-        ),
-        text: `Hi ${name},\n\n${params.message ?? ''}\n\n${params.actionUrl ?? ''}\n`,
+        subject: headline,
+        html: layoutHtml({
+          preview: firstSentence,
+          headline,
+          paragraphs: [hi, ...toParagraphs(message)],
+          cta: button(label),
+          footnote: params.footnote,
+          progress: params.progressStep && params.progressTotal && params.progressLabel
+            ? { step: params.progressStep, total: params.progressTotal, label: params.progressLabel }
+            : undefined,
+        }),
+        text: layoutText(name, [message], { label, url }, params.footnote),
       };
+    }
   }
 }
 
@@ -169,6 +308,10 @@ export async function sendTransactionalEmail(params: {
   headline?: string;
   message?: string;
   actionLabel?: string;
+  footnote?: string;
+  progressStep?: number;
+  progressTotal?: number;
+  progressLabel?: string;
 }): Promise<{ delivered: boolean; mode: 'RESEND_LIVE' | 'SANDBOX_LOG'; providerId?: string; error?: string }> {
   const rendered = renderBrandedEmail(params.kind, params);
   const apiKey = process.env['RESEND_API_KEY']?.trim();

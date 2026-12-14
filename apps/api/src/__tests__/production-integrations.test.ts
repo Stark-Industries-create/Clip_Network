@@ -82,7 +82,8 @@ describe('Production Security & External Integration Adapters', () => {
       actionUrl: 'https://app.clipnetwork.io/verify-email?token=abc',
     });
     expect(email.subject).toContain('Verify your Clip Network');
-    expect(email.html).toContain('CLIP NETWORK');
+    expect(email.html).toContain('Clip Network');
+    expect(email.html).toContain('Confirm my email');
     expect(email.html).toContain('https://app.clipnetwork.io/verify-email?token=abc');
     expect(email.text).toContain('Verify your Clip Network email address');
   });

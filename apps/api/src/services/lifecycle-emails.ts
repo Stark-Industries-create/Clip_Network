@@ -35,21 +35,21 @@ export function nextNudge(state: NudgeState): NudgeKey | null {
   return null;
 }
 
-const NUDGES: Record<NudgeKey, { headline: string; message: string; label: string; path: string }> = {
+const NUDGES: Record<NudgeKey, { headline: string; message: string; label: string; path: string; step: number; stepLabel: string }> = {
   'nudge-replay': {
     headline: 'Get your first clip in a few minutes',
     message: 'Paste a link to one past stream or video. Clip Network finds the best moment and makes that clip first, captioned and ready to post.',
-    label: 'Paste a stream', path: '/onboarding',
+    label: 'Paste a stream', path: '/onboarding', step: 1, stepLabel: 'your first clip',
   },
   'nudge-autoclip': {
     headline: 'Let every stream clip itself',
     message: 'You have clips ready. Turn on auto-clip for your channel and each new broadcast is clipped as soon as it is found, without you pasting anything.',
-    label: 'Turn on auto-clip', path: '/creators',
+    label: 'Turn on auto-clip', path: '/creators', step: 2, stepLabel: 'clip every stream',
   },
   'nudge-autopilot': {
     headline: 'Let clips that pass every check post themselves',
     message: 'Autopilot approves clips that pass every check if nobody reviewed them within the time you choose. Flagged clips still wait for you.',
-    label: 'Set up Autopilot', path: '/settings/workspace',
+    label: 'Set up Autopilot', path: '/settings/workspace', step: 3, stepLabel: 'post on autopilot',
   },
 };
 
@@ -129,11 +129,12 @@ export async function runLifecycleEmails(prisma: PrismaClient, now = new Date(),
   const appUrl = (process.env['PUBLIC_APP_URL'] ?? '').replace(/\/$/, '');
   if (!appUrl || (send === sendTransactionalEmail && !isLiveEmailConfigured())) return { nudges: 0, digests: 0, winbacks: 0 };
   const result = { nudges: 0, digests: 0, winbacks: 0 };
-  const deliver = async (owner: Owner, key: string, headline: string, message: string, label: string, path: string) => {
+  const deliver = async (owner: Owner, key: string, headline: string, message: string, label: string, path: string, progress?: { step: number; label: string }) => {
     if (!(await claim(prisma, owner.userId, key))) return false;
     const sent = await send({
       to: owner.email, kind: 'ACTIVITY', recipientName: owner.name, workspaceName: owner.workspaceName,
-      headline, message: `${message} ${FOOTER}`, actionLabel: label, actionUrl: `${appUrl}${path}`,
+      headline, message, footnote: FOOTER, actionLabel: label, actionUrl: `${appUrl}${path}`,
+      ...(progress ? { progressStep: progress.step, progressTotal: 3, progressLabel: progress.label } : {}),
     }).catch(() => ({ delivered: false }));
     return sent.delivered;
   };
@@ -149,7 +150,7 @@ export async function runLifecycleEmails(prisma: PrismaClient, now = new Date(),
     const key = nextNudge({ ageMs: now.getTime() - owner.createdAt.getTime(), recordings, clipsReady, watchedChannels, autopilot: owner.autopilot });
     if (!key) continue;
     const nudge = NUDGES[key];
-    if (await deliver(owner, key, nudge.headline, nudge.message, nudge.label, nudge.path)) result.nudges += 1;
+    if (await deliver(owner, key, nudge.headline, nudge.message, nudge.label, nudge.path, { step: nudge.step, label: nudge.stepLabel })) result.nudges += 1;
   }
 
   // Monday summary, from 09:00 UTC, for the week that just ended.
