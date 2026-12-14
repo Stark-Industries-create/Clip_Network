@@ -409,6 +409,7 @@ model ClipJob {
   outputFormat         String        @default("VERTICAL_9_16") // shape of the current version's video (OUTPUT_FORMATS)
   cropJson             String? // part of the source picture used, as fractions {x,y,width,height}; null: the whole picture
   detectedLogosJson    String? // logos a vision model saw in the rendered clip [{name, atSec}]; null: not checked
+  editReviewJson       String? // editorial checks measured from the edit plan [{id, ok, detail}]; null: rendered before they existed
   logosCheckedAt       DateTime?
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt

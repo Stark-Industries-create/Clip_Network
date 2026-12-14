@@ -7,3 +7,4 @@ export * from './luts.js';
 export * from './edit-plan.js';
 export * from './frame.js';
 export * from './short-edit.js';
+export * from './edit-timeline.js';

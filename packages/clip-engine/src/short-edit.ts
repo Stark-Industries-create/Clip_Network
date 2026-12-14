@@ -114,19 +114,33 @@ export function zoomShotsFilter(shots: readonly ZoomShot[], frame: FrameSize = V
   return `zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='max(0,min(ih-ih/zoom,ih*${focusY}-ih/zoom/2))':d=1:s=${frame.width}x${frame.height}:fps=30`;
 }
 
+/** The most sound kept after the last word: a laugh, a scream or the crowd reacting is the payoff, not dead air. */
+export const REACTION_TAIL_SEC = 2.5;
+/** The most sound kept right before the first word, when it runs straight into it (a gasp, a laugh). */
+export const REACTION_LEAD_SEC = 1.2;
+
 /**
  * The stretches to cut so the clip starts on its first word and ends just after its last (clip seconds, before
  * any other cut). Short silences are left alone; nothing is cut without timed words, or when too little would remain.
+ *
+ * `sound` (clip seconds, the parts of the audio that are not silent, as the pause plan keeps them) protects
+ * reactions: sound that runs on from the last word is kept up to `REACTION_TAIL_SEC`, and sound that runs straight
+ * into the first word up to `REACTION_LEAD_SEC`. Without it only the words count.
  */
-export function speechTrim(cues: readonly TimedSpeechCue[], durationSec: number): TimeRange[] {
+export function speechTrim(cues: readonly TimedSpeechCue[], durationSec: number, sound?: readonly TimeRange[] | null): TimeRange[] {
   const words = cues.flatMap((cue) => timedWords(cue)).filter((word) => word.endSec > word.startSec);
   if (!words.length) return [];
   const first = Math.min(...words.map((word) => word.startSec));
   const last = Math.max(...words.map((word) => word.endSec));
+  const runAt = (t: number) => sound?.find((range) => range.startSec <= t + 0.05 && range.endSec >= t - 0.05);
+  let lead = first - HOOK_LEAD_SEC;
+  const before = runAt(first);
+  if (before && before.startSec < lead && first - before.startSec <= REACTION_LEAD_SEC) lead = before.startSec;
+  let tail = last + LOOP_TAIL_SEC;
+  const after = runAt(last);
+  if (after && after.endSec > tail) tail = Math.min(after.endSec, last + REACTION_TAIL_SEC);
   const cuts: TimeRange[] = [];
-  const lead = first - HOOK_LEAD_SEC;
   if (lead >= 0.2) cuts.push({ startSec: 0, endSec: round(lead) });
-  const tail = last + LOOP_TAIL_SEC;
   if (durationSec - tail >= 0.25) cuts.push({ startSec: round(tail), endSec: round(durationSec) });
   const kept = durationSec - cuts.reduce((sum, cut) => sum + cut.endSec - cut.startSec, 0);
   return kept >= 1 ? cuts : [];

@@ -30,6 +30,7 @@ import {
   assToWebVtt,
   buildAutoSfxCuesForCuts,
   buildWordSyncedAss,
+  type EditCheck,
 } from '@clip-network/clip-engine';
 import { assertPublicUrl, requireAuth, requirePermission, type AuthContext } from '../../auth.js';
 import { MAX_SOURCE_BYTES, renderStoredClip } from './render-clip.js';
@@ -1375,6 +1376,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         sfxCues: JSON.parse(clip.sfxCuesJson),
         complianceReport: JSON.parse(clip.complianceReportJson),
         executionLogs: JSON.parse(clip.executionLogsJson) as string[],
+        // Editorial checks from the last render's edit plan; null for clips rendered before they existed.
+        editReview: clip.editReviewJson ? JSON.parse(clip.editReviewJson) as EditCheck[] : null,
       },
     };
   });

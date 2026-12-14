@@ -20,6 +20,8 @@ import { PostEditor } from '@/components/publishing/PostEditor';
 import { PostClipDialog } from '@/components/clips/PostClipDialog';
 import { CaptionChoicesPanel } from '@/components/clips/CaptionChoicesPanel';
 import { EditStylePanel } from '@/components/clips/EditStylePanel';
+import { EditCheckPanel } from '@/components/clips/EditCheckPanel';
+import type { EditCheck } from '@/components/clips/edit-check';
 import { ClipPreviewActions, recordClipEvent } from '@/components/clips/ClipPreviewActions';
 import { HIGHLIGHT_CATEGORY_LABELS, SCORE_DIMENSION_LABELS, SCORE_DIMENSIONS } from '@/lib/scoring';
 import { grade, headlines, scoreTone } from '@/lib/clip-scores';
@@ -39,6 +41,8 @@ interface ClipDetail extends ClipJob {
   shareToken?: string | null;
   sfxCues: Array<{ presetId?: string; atSec?: number }>;
   publishPosts: PublishPost[];
+  /** Editorial checks from the last render's edit plan; null for clips rendered before they existed. */
+  editReview?: EditCheck[] | null;
   /** Why an automatic clip's moment was picked. */
   highlight?: {
     category: string; totalScore: number; rankedBy: string; reason: string | null; scores: Record<string, number>;
@@ -338,6 +342,10 @@ export default function ClipReviewStudioPage() {
                 canShare={permissions.includes('clip.review') || permissions.includes('clip.edit')} />
             )}
 
+            {/* What the edit shows, right above the styles that change it. */}
+            {clip.executionStatus === 'COMPLETED' && clip.editReview?.length ? (
+              <EditCheckPanel clipId={clip.id} checks={clip.editReview} canEdit={permissions.includes('clip.edit')} />
+            ) : null}
             {/* Right above where it posts: the choice changes those posts' captions. */}
             {permissions.includes('clip.edit') && clip.executionStatus === 'COMPLETED' && mediaInfo?.signedUrl && (
               <EditStylePanel clip={clip} backdropUrl={clip.sourceVideo?.thumbnailUrl ?? null} busyElsewhere={versionPending} onQueued={load} />

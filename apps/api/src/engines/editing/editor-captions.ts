@@ -1,7 +1,7 @@
 import type { ClipJob, PrismaClient } from '@prisma/client';
 import {
-  alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, colorFilter, editedDuration, remapCues, remapShots, subtractRanges, TRANSITION_SEC,
-  planZoomRhythm, speechTrim, type PunchIn, type TimedSpeechCue, type ZoomShot,
+  alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, colorFilter, coordinateEmphasis, planEditTimeline, remapShots, TRANSITION_SEC,
+  planZoomRhythm, type PunchIn, type TimedSpeechCue, type ZoomShot,
   type FrameSize, type TimeRange,
 } from '@clip-network/clip-engine';
 import { CreateCreatorRequestSchema, frameSizeOf, type CaptionStyleId, type EditingStyleSpec, type OutputFormat, type TextBox } from '@clip-network/shared';
@@ -198,8 +198,12 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   // The export's pause plan, cached by its last render: the preview skips the same parts.
   let keptParts: TimeRange[] | null = null;
   const transitionSec = TRANSITION_SEC[look?.motion.transition ?? 'CUT'];
+  const rhythm = look?.motion.zoomRhythm ?? 'OFF';
+  // The pause plan is also the sound map the trim to the first and last word reads (as in the render).
+  if ((look?.motion.removePauses || rhythm !== 'OFF') && storage) {
+    keptParts = await cachedCutJson<TimeRange[]>(storage, clip, 'pauses', `t${Math.round(transitionSec * 1000)}`);
+  }
   if (look?.motion.removePauses) {
-    keptParts = storage ? await cachedCutJson<TimeRange[]>(storage, clip, 'pauses', `t${Math.round(transitionSec * 1000)}`) : null;
     notes.push(keptParts
       ? 'Pauses the export removes are skipped while playing; the joins between parts show in paused frames.'
       : 'Pauses are found while exporting, so the preview still plays them; paused frames show the export.');
@@ -210,18 +214,22 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
       ? 'Colour is close while playing (the automatic exposure is left out); paused frames are exact.'
       : 'Colour is close while playing; paused frames are exact.');
   }
-  // With pauses removed, the render times everything on the finished timeline: words and shots are moved onto it.
-  // Parts cut in the editor come out on top of the pauses, as in the render; a cut at either end still counts.
+  // The same plan as the render (planEditTimeline): pauses, the editor's cuts, filler words and the trim to the
+  // first and last word, from the same words. A cut at either end still counts.
   const clipSec = Math.round((clip.endSec - clip.startSec) * 1000) / 1000;
-  // As in the render: with a zoom rhythm, the clip starts on its first word and ends just after its last.
-  const rhythm = look?.motion.zoomRhythm ?? 'OFF';
-  const userCuts = rhythm !== 'OFF' && cues
-    ? [...typedCuts, ...speechTrim(cues, clipSec)].sort((a, b) => a.startSec - b.startSec) : typedCuts;
-  const kept = userCuts.length ? subtractRanges(keptParts ?? [{ startSec: 0, endSec: clipSec }], userCuts) : keptParts;
-  const parts = kept && kept.length && (kept.length > 1 || kept[0]!.startSec > 0.001 || kept[0]!.endSec < clipSec - 0.001) ? kept : null;
-  const blendSec = parts && parts.length > 1 ? transitionSec : 0;
-  const durationSec = parts ? editedDuration(parts, blendSec) : Math.round((clip.endSec - clip.startSec) * 1000) / 1000;
-  const timedCues = cues && parts ? remapCues(cues, parts, blendSec) : cues;
+  const timeline = planEditTimeline({
+    durationSec: clipSec,
+    pauseParts: look?.motion.removePauses ? keptParts : null,
+    sound: keptParts,
+    cuts: typedCuts,
+    cues,
+    removeFillers: look?.motion.removeFillers ?? false,
+    zoomRhythm: rhythm,
+    transitionSec,
+  }) ?? planEditTimeline({ durationSec: clipSec, cues, transitionSec })!;
+  const parts = timeline.cut ? timeline.parts : null;
+  const { blendSec, durationSec } = timeline;
+  const timedCues = timeline.finishedCues;
   const timedFraming = framing && parts ? { ...framing, shots: remapShots(framing.shots, parts, blendSec) } : framing;
   const ass = buildEditorCaptionAss({
     clip, look, keywords, stickers, cues: timedCues,
@@ -231,9 +239,15 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   // Stickers, zooms, template graphics and the progress bar come from the same sentences and functions as the
   // render; a missing sticker image is left out there too.
   const sentences = timedCues ?? spreadSentences(clip.transcript, durationSec);
-  const zoomShots = look ? planZoomRhythm(sentences, durationSec, { rhythm, punchZoom: look.motion.punchInZoomPct / 100, keywords }) : [];
+  // One emphasis at a time, as in the render; cutaways are found while exporting, so only zooms and stickers here.
+  const plannedShots = look ? planZoomRhythm(sentences, durationSec, { rhythm, punchZoom: look.motion.punchInZoomPct / 100, keywords }) : [];
+  const { zoomShots, punchIns, stickers: shown } = coordinateEmphasis({
+    zoomShots: plannedShots,
+    punchIns: look && !plannedShots.length ? choosePunchIns(sentences, durationSec, look.motion, keywords) : [],
+    stickers: emojiDir && look ? placeStickers(sentences, durationSec, look.captions.position, frame) : [],
+  }, []);
   const placed = emojiDir && look ? await Promise.all(
-    placeStickers(sentences, durationSec, look.captions.position, frame)
+    shown
       .map(async (sticker) => (await access(join(emojiDir, `${sticker.code}.png`)).then(() => true, () => false) ? sticker : null)),
   ) : [];
   return {
@@ -244,7 +258,7 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     }, frame),
     progressBar: look?.templates?.progressBar
       ? { position: look.templates.progressBar, color: look.captions.highlightColor, durationSec } : null,
-    punchIns: look && !zoomShots.length ? choosePunchIns(sentences, durationSec, look.motion, keywords) : [],
+    punchIns,
     zoom: look ? look.motion.punchInZoomPct / 100 : 1,
     zoomShots,
     keptParts: parts,

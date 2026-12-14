@@ -11,9 +11,9 @@ import { promisify } from 'node:util';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
-  containsDevanagari, DEVANAGARI_CAPTION_FONT, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, speechTrim, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
-  buildTemplateAss, editedDuration, fillerRanges, mapTime, partOffsets, remapCues, remapShots, subtractRanges, TEMPLATE_ASS_FILE, TRANSITION_SEC, withoutFillers, XFADE_NAMES,
-  chooseStickers, STICKER_CODES, atHeight, isLandscape, letterboxHeight, refitAss, VERTICAL_FRAME, type FrameSize, type OverlayText, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
+  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, reviewEdit, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
+  buildTemplateAss, mapTime, partOffsets, remapShots, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
+  chooseStickers, STICKER_CODES, atHeight, isLandscape, letterboxHeight, refitAss, VERTICAL_FRAME, type FrameSize, type EditCheck, type OverlayText, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import {
   CreateCreatorRequestSchema, CropBoxSchema, frameSizeOf, type CaptionStyleId, type OutputFormat, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId, type TextBox,
@@ -808,6 +808,8 @@ interface ProducedMedia {
   footageLogos: SeenLogo[] | null;
   /** Parts of the edit that were left out (missing files, providers not set up), for the clip's log. */
   notes: string[];
+  /** Editorial checks measured from the edit plan (reviewEdit), stored with the clip. */
+  editReview?: EditCheck[];
   /** The shape the style asked for, when `styleShape` was set and the style names one. */
   format?: OutputFormat;
 }
@@ -987,89 +989,52 @@ export async function produceClipMedia(
   }
   // Jump cuts: pauses come out, and everything timed on the clip moves onto the shorter timeline.
   const transitionKind = look?.motion.transition ?? 'CUT';
-  let parts: TimeRange[] = [{ startSec: 0, endSec: clip.durationSec }];
-  if (look?.motion.removePauses) {
+  const rhythm = look?.motion.zoomRhythm ?? 'OFF';
+  // The pause plan is also the clip's sound map: the trim to the first and last word keeps a reaction it shows.
+  let soundParts: TimeRange[] | null = null;
+  if (look?.motion.removePauses || rhythm !== 'OFF') {
     try {
       // The same cut of the same recording has the same pauses; the editor reads this plan to skip them too.
       const { value, cached } = await cachedResult(storage, pauseCacheKey(clip, TRANSITION_SEC[transitionKind]),
         () => planPauseCuts(directory, segment, clip.durationSec, TRANSITION_SEC[transitionKind]));
       if (cached) reused.push('pauses');
-      parts = value;
+      soundParts = value;
     } catch (error) {
       warnOnce('Pause detection', error);
-      notes.push('Pauses were not removed: the audio could not be checked.');
+      if (look?.motion.removePauses) notes.push('Pauses were not removed: the audio could not be checked.');
     }
     step('pauses');
   }
-  if (overrides.cuts?.length) {
-    parts = subtractRanges(parts, overrides.cuts);
-    if (!parts.length) throw new Error('Nothing is left of the clip after the cuts');
+  // One plan for the cut, shared with the editor preview and the timeline export (planEditTimeline): typed
+  // captions and the recogniser's words go through the same filler removal and trim, so fixing a word or a comma
+  // never changes the clip's length.
+  const timeline = planEditTimeline({
+    durationSec: clip.durationSec,
+    pauseParts: look?.motion.removePauses ? soundParts : null,
+    sound: soundParts,
+    cuts: overrides.cuts ?? [],
+    cues: timedCues ?? overrides.userCaptions ?? null,
+    removeFillers: look?.motion.removeFillers ?? false,
+    zoomRhythm: rhythm,
+    transitionSec: TRANSITION_SEC[transitionKind],
+  });
+  if (!timeline) throw new Error('Nothing is left of the clip after the cuts');
+  const { parts, cut, blendSec } = timeline;
+  if (timeline.fillersCut) notes.push(`Removed ${timeline.fillersCut} filler ${timeline.fillersCut === 1 ? 'word' : 'words'}.`);
+  if (timeline.trimmedSec) notes.push('Started on the first word and ended just after the last (keeping any reaction).');
+  const finalDuration = timeline.durationSec;
+  if (cut) speakerShots.splice(0, speakerShots.length, ...remapShots(speakerShots, parts, blendSec));
+  if (timeline.cues && timeline.finishedCues && captionUpdate && (cut || timeline.fillersCut)) {
+    captionUpdate = { assScript: captionsFor(timeline.finishedCues), transcript: timeline.cues.map(({ text }) => text).join(' ') };
   }
-  // Filler words ("um", "uh") come out of the video and the captions, from the words the recogniser timed.
-  let fillersCut = 0;
-  if (look?.motion.removeFillers && timedCues) {
-    const fillers = fillerRanges(timedCues);
-    const trimmed = fillers.length ? subtractRanges(parts, fillers) : parts;
-    if (trimmed.length) {
-      fillersCut = fillers.length;
-      parts = trimmed;
-      timedCues = withoutFillers(timedCues);
-      if (captionUpdate) captionUpdate = { assScript: captionsFor(timedCues), transcript: timedCues.map(({ text }) => text).join(' ') };
-    }
-    if (fillersCut) notes.push(`Removed ${fillersCut} filler ${fillersCut === 1 ? 'word' : 'words'}.`);
-  }
-  // Short-form pacing: the clip starts on its first word (the hook) and ends just after its last (a clean loop).
-  const rhythm = look?.motion.zoomRhythm ?? 'OFF';
-  if (rhythm !== 'OFF' && timedCues) {
-    const trims = speechTrim(timedCues, clip.durationSec);
-    const trimmed = trims.length ? subtractRanges(parts, trims) : parts;
-    const length = (ranges: readonly TimeRange[]) => ranges.reduce((sum, part) => sum + part.endSec - part.startSec, 0);
-    if (trimmed.length && length(parts) - length(trimmed) > 0.05) {
-      parts = trimmed;
-      notes.push('Started on the first word and ended just after the last.');
-    }
-  }
-  // A cut at the very start or end leaves one part that still needs remapping.
-  const cut = parts.length > 1 || parts[0]!.startSec > 0.001 || parts[0]!.endSec < clip.durationSec - 0.001;
-  const blendSec = parts.length > 1 ? TRANSITION_SEC[transitionKind] : 0;
-  const finalDuration = cut ? editedDuration(parts, blendSec) : clip.durationSec;
-  const onTimeline = (cues: readonly TimedSpeechCue[]) => (cut ? remapCues(cues, parts, blendSec) : [...cues]);
-  if (cut) {
-    speakerShots.splice(0, speakerShots.length, ...remapShots(speakerShots, parts, blendSec));
-    const spoken = timedCues ?? overrides.userCaptions;
-    if (spoken && captionUpdate) captionUpdate = { ...captionUpdate, assScript: captionsFor(onTimeline(spoken)) };
-  }
-  const stillAt = overrides.still ? (cut ? mapTime(overrides.still.atSec, parts, blendSec) : overrides.still.atSec) : null;
+  const stillAt = overrides.still ? timeline.toFinished(overrides.still.atSec) : null;
   if (overrides.still && stillAt === null) throw new FrameCutError();
   const plainCues = alignTranscriptToSpeechWindows(clip.transcript, [{ startSec: 0, endSec: finalDuration }]);
-  const sentences = timedCues ?? overrides.userCaptions ? onTimeline((timedCues ?? overrides.userCaptions)!) : spreadSentences(clip.transcript, finalDuration);
-  // Zooms follow sentence timings: timed speech, typed captions, or estimates from the transcript.
-  // With a zoom rhythm the framing cuts on every phrase (punch-ins included); otherwise a few punch-ins.
-  const zoomShots = look ? planZoomRhythm(sentences, finalDuration, { rhythm, punchZoom: look.motion.punchInZoomPct / 100, keywords }) : [];
-  const punchIns = look && !zoomShots.length ? choosePunchIns(sentences, finalDuration, look.motion, keywords) : [];
-  // A style plans its effects on the finished timeline; without one, the clip's own cues are moved onto it.
-  let sfxCues: SfxCue[] | undefined = look ? styledSfxCues(clip, look, {
-    sentences, durationSec: finalDuration, keywords,
-    punchIns: zoomShots.length ? punchShotStarts(zoomShots) : punchIns.map((p) => p.startSec),
-    onTimeline: (t) => (cut ? mapTime(t, parts, blendSec) : t),
-    hookHit: zoomShots.length > 0,
-  }) : clip.automationSourceKey ? JSON.parse(clip.sfxCuesJson) as SfxCue[] : undefined;
-  if (cut && sfxCues) {
-    if (!look) {
-      sfxCues = sfxCues.flatMap((cue) => {
-        const at = mapTime(cue.atSec, parts, blendSec);
-        return at === null ? [] : [{ ...cue, atSec: at }];
-      });
-    }
-    // A soft whoosh under each visible transition.
-    if (transitionKind !== 'CUT' && look?.audio.sfx !== 'OFF') {
-      for (const offset of partOffsets(parts, blendSec).slice(1)) sfxCues.push({ preset: 'WHOOSH', atSec: Math.max(0, offset - 0.05), gainDb: -18 });
-    }
-  }
-  // Media from the workspace's library, cutaway footage and template graphics.
+  const sentences = timeline.finishedCues ?? spreadSentences(clip.transcript, finalDuration);
+  // Media from the workspace's library and cutaway footage come first: the cutaways decide which moments
+  // carry the other effects.
   let library: Awaited<ReturnType<typeof fetchLibraryAudio>> = { music: null, sfxSamples: {}, skipped: [] };
   let brolls: BrollInsert[] = [];
-  let templateFile: string | null = null;
   if (look) {
     library = await fetchLibraryAudio(prisma, clip, look, directory, storage, downloadSource);
     // The workspace's own recorded effects win; bundled ones fill the other kinds.
@@ -1079,6 +1044,37 @@ export async function produceClipMedia(
     notes.push(...[...library.skipped, ...found.skipped].map((what) => `Left out ${what}.`));
     step('media');
   }
+  const cutaways = brolls.map((insert) => ({ startSec: insert.atSec, endSec: insert.atSec + insert.durationSec }));
+  // Zooms follow sentence timings: timed speech, typed captions, or estimates from the transcript.
+  // With a zoom rhythm the framing cuts on every phrase (punch-ins included); otherwise a few punch-ins.
+  // One emphasis at a time: a cutaway, then a punch-in, then a sticker (coordinateEmphasis).
+  const plannedShots = look ? planZoomRhythm(sentences, finalDuration, { rhythm, punchZoom: look.motion.punchInZoomPct / 100, keywords }) : [];
+  const emphasis = coordinateEmphasis({
+    zoomShots: plannedShots,
+    punchIns: look && !plannedShots.length ? choosePunchIns(sentences, finalDuration, look.motion, keywords) : [],
+    stickers: emojiDir && look ? placeStickers(sentences, finalDuration, look.captions.position, frame) : [],
+  }, cutaways);
+  const { zoomShots, punchIns } = emphasis;
+  // A style plans its effects on the finished timeline; without one, the clip's own cues are moved onto it.
+  let sfxCues: SfxCue[] | undefined = look ? styledSfxCues(clip, look, {
+    sentences, durationSec: finalDuration, keywords,
+    punchIns: zoomShots.length ? punchShotStarts(zoomShots) : punchIns.map((p) => p.startSec),
+    onTimeline: timeline.toFinished,
+    hookHit: zoomShots.length > 0,
+  }) : clip.automationSourceKey ? JSON.parse(clip.sfxCuesJson) as SfxCue[] : undefined;
+  if (cut && sfxCues) {
+    if (!look) {
+      sfxCues = sfxCues.flatMap((cue) => {
+        const at = timeline.toFinished(cue.atSec);
+        return at === null ? [] : [{ ...cue, atSec: at }];
+      });
+    }
+    // A soft whoosh under each visible transition.
+    if (transitionKind !== 'CUT' && look?.audio.sfx !== 'OFF') {
+      for (const offset of partOffsets(parts, blendSec).slice(1)) sfxCues.push({ preset: 'WHOOSH', atSec: Math.max(0, offset - 0.05), gainDb: -18 });
+    }
+  }
+  let templateFile: string | null = null;
   // Template graphics and the editor's text boxes share one ASS layer above the captions.
   const overlay = buildTemplateAss(look?.templates, {
     title: clip.title, creatorName: creator?.displayName ?? '', durationSec: finalDuration,
@@ -1090,7 +1086,7 @@ export async function produceClipMedia(
   }
   const stickers: StickerOverlay[] = [];
   if (emojiDir && look) {
-    for (const sticker of placeStickers(sentences, finalDuration, look.captions.position, frame)) {
+    for (const sticker of emphasis.stickers) {
       const file = `sticker-${sticker.code}.png`;
       try {
         await copyFile(join(emojiDir, `${sticker.code}.png`), join(directory, file));
@@ -1098,6 +1094,23 @@ export async function produceClipMedia(
       } catch { /* an emoji that is not bundled is left out */ }
     }
   }
+  // What can be judged from the plan itself (reviewEdit): the hook, framing, how often the picture changes,
+  // the ending and caption pace. Shown on the clip page; it does not hold the clip back.
+  const followsSpeaker = Boolean((clip.automationSourceKey && !fillFrame) || (twoSpeaker && !split) || manual);
+  const editReview = reviewEdit({
+    durationSec: finalDuration,
+    finishedCues: timeline.finishedCues,
+    letterboxed: letterboxed && !fillFrame && !cropBox && !facecamCrop && !(followsSpeaker && speakerShots.length > 0),
+    gameplay: clip.contentType === 'GAMEPLAY',
+    visualChanges: [
+      ...(cut ? partOffsets(parts, blendSec).slice(1) : []),
+      ...zoomShots.filter((shot, index) => index > 0 && shot.zoom !== zoomShots[index - 1]!.zoom).map((shot) => shot.startSec),
+      ...punchIns.flatMap((punch) => [punch.startSec, punch.endSec]),
+      ...(followsSpeaker ? speakerShots.slice(1).map((shot) => shot.start) : []),
+      ...cutaways.flatMap((range) => [range.startSec, range.endSec]),
+    ],
+    wordsPerPage: look?.captions.enabled ? look.captions.wordsPerLine * look.captions.lines : 0,
+  });
   const videoFilter = look
     ? [colorFilter(look.color), zoomShots.length ? zoomShotsFilter(zoomShots, frame) : punchInFilter(punchIns, look.motion.punchInZoomPct, frame)]
       .filter(Boolean).join(',') || null
@@ -1133,7 +1146,7 @@ export async function produceClipMedia(
   });
   if (overrides.still) {
     step('render');
-    return { style, objectKey: '', thumbnailKey: null, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos: null, notes, ...(styleFormat ? { format: styleFormat } : {}) };
+    return { style, objectKey: '', thumbnailKey: null, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos: null, notes, editReview, ...(styleFormat ? { format: styleFormat } : {}) };
   }
 
   step('render');
@@ -1197,7 +1210,7 @@ export async function produceClipMedia(
       ? `Removed ${look?.motion.removePauses ? 'pauses and the parts cut in the editor' : 'the parts cut in the editor'} (${seconds} s).`
       : `Removed ${parts.length - 1} pause${parts.length === 2 ? '' : 's'} (${seconds} s).`);
   }
-  return { style, objectKey, thumbnailKey, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos, notes, ...(styleFormat ? { format: styleFormat } : {}) };
+  return { style, objectKey, thumbnailKey, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos, notes, editReview, ...(styleFormat ? { format: styleFormat } : {}) };
 }
 
 /** A still frame for the clip grid, next to the MP4. Optional: a failure only means no thumbnail. */
@@ -1279,6 +1292,7 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
           ...(media.format ? { outputFormat: media.format } : {}),
           detectedLogosJson: media.footageLogos ? JSON.stringify(media.footageLogos) : null,
           logosCheckedAt: media.footageLogos ? new Date() : null,
+          editReviewJson: media.editReview ? JSON.stringify(media.editReview) : null,
           approvalStatus, qualityIssue: qualityIssue ?? null,
           executionLogsJson: JSON.stringify([
             ...(JSON.parse(clip.executionLogsJson) as string[]),
