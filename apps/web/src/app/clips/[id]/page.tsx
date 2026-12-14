@@ -21,6 +21,7 @@ import { PostClipDialog } from '@/components/clips/PostClipDialog';
 import { CaptionChoicesPanel } from '@/components/clips/CaptionChoicesPanel';
 import { EditStylePanel } from '@/components/clips/EditStylePanel';
 import { EditCheckPanel } from '@/components/clips/EditCheckPanel';
+import { readViralScore } from '@/components/clips/viral-score';
 import type { EditCheck } from '@/components/clips/edit-check';
 import { ClipPreviewActions, recordClipEvent } from '@/components/clips/ClipPreviewActions';
 import { HIGHLIGHT_CATEGORY_LABELS, SCORE_DIMENSION_LABELS, SCORE_DIMENSIONS } from '@/lib/scoring';
@@ -43,6 +44,8 @@ interface ClipDetail extends ClipJob {
   publishPosts: PublishPost[];
   /** Editorial checks from the last render's edit plan; null for clips rendered before they existed. */
   editReview?: EditCheck[] | null;
+  /** Advisory viral potential of the version shown now; null until rendered. */
+  viralScore?: unknown;
   /** Why an automatic clip's moment was picked. */
   highlight?: {
     category: string; totalScore: number; rankedBy: string; reason: string | null; scores: Record<string, number>;
@@ -343,8 +346,9 @@ export default function ClipReviewStudioPage() {
             )}
 
             {/* What the edit shows, right above the styles that change it. */}
-            {clip.executionStatus === 'COMPLETED' && clip.editReview?.length ? (
-              <EditCheckPanel clipId={clip.id} checks={clip.editReview} canEdit={permissions.includes('clip.edit')} />
+            {clip.executionStatus === 'COMPLETED' && (clip.editReview?.length || readViralScore(clip.viralScore)) ? (
+              <EditCheckPanel clipId={clip.id} checks={clip.editReview ?? []} canEdit={permissions.includes('clip.edit')}
+                viral={readViralScore(clip.viralScore)} />
             ) : null}
             {/* Right above where it posts: the choice changes those posts' captions. */}
             {permissions.includes('clip.edit') && clip.executionStatus === 'COMPLETED' && mediaInfo?.signedUrl && (

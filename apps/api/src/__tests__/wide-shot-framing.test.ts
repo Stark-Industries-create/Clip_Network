@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { speakerTrackingFilterParts, VERTICAL_FRAME, wideSceneHeight } from '@clip-network/clip-engine';
-import { placeCaptionsOutsideScene, reframeWideScale, REFRAME_WIDE_SCALE, stickersForScene, wideCaptionMarginV, zoomsForScene } from '../engines/editing/render-clip.js';
+import { speakerTrackingFilterParts, VERTICAL_FRAME, wideSceneHeight, zoomShotsFilter } from '@clip-network/clip-engine';
+import { placeCaptionsOutsideScene, reframeWideScale, REFRAME_WIDE_SCALE, stickersForScene, WIDE_PICTURE_ZOOM, wideCaptionMarginV, zoomsForScene } from '../engines/editing/render-clip.js';
 
 const talk = { rhythm: 'FAST', contentType: 'CONVERSATION', frame: VERTICAL_FRAME, letterboxed: true, pip: false };
 const dialogue = (start: string, end: string, text = 'HELLO') => `Dialogue: 0,${start},${end},Default,,0,0,0,,${text}`;
@@ -41,13 +41,17 @@ describe('wide shots in a reframing style', () => {
     expect(stickersForScene(stickers, { ...scene, letterboxed: false })).toEqual(stickers);
   });
 
-  it('zooms only inside close-ups when the wide picture sits between bands, keeping every phrase cut', () => {
+  it('zooms fully only inside close-ups; over the wide picture a tight shot gets a gentle centred zoom', () => {
     const zoomShots = [{ startSec: 0, endSec: 2, zoom: 1.12 }, { startSec: 2, endSec: 4, zoom: 1 }, { startSec: 4, endSec: 6, zoom: 1.12 }];
     const punchIns = [{ startSec: 1, endSec: 1.6 }, { startSec: 4.5, endSec: 5 }];
     const scene = { letterboxed: true, speakerShots: [{ start: 3.98, end: 8 }] };
     const kept = zoomsForScene({ zoomShots, punchIns }, scene);
-    expect(kept.zoomShots).toEqual([{ startSec: 0, endSec: 2, zoom: 1 }, zoomShots[1], zoomShots[2]]);
+    expect(kept.zoomShots).toEqual([{ startSec: 0, endSec: 2, zoom: WIDE_PICTURE_ZOOM, focusY: 0.5 }, zoomShots[1], zoomShots[2]]);
     expect(kept.punchIns).toEqual([{ startSec: 4.5, endSec: 5 }]);
+    // The render zooms that shot about the frame's middle and the close-up about the faces.
+    const filter = zoomShotsFilter(kept.zoomShots)!;
+    expect(filter).toContain('ih*(0.42+0.080*gte(it,0)*lt(it,2))');
+    expect(filter).toContain('+0.050*gte(it,0)*lt(it,2)');
     // A filled frame has no bands: every zoom stays.
     expect(zoomsForScene({ zoomShots, punchIns }, { ...scene, letterboxed: false })).toEqual({ zoomShots, punchIns });
   });

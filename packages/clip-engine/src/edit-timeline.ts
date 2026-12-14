@@ -140,6 +140,10 @@ export interface EditCheck {
   ok: boolean;
   /** Plain-language result a person reads on the clip page. */
   detail: string;
+  /** The measurement behind it (seconds, or words for CAPTION_PACE); absent on checks stored before it was kept. */
+  value?: number;
+  /** Where in the finished clip it applies (seconds), when it is one stretch. */
+  atSec?: number;
 }
 
 export interface EditReviewInput {
@@ -163,6 +167,7 @@ export const STATIC_LIMIT_SEC = 6;
 /** Longest a clip may run past its last word before the check flags it (a reaction can take a couple of seconds). */
 export const LONG_ENDING_SEC = 3;
 
+const round2 = (value: number) => Math.round(value * 100) / 100;
 const sec = (value: number) => `${(Math.round(value * 10) / 10).toFixed(1)} s`;
 
 /**
@@ -177,30 +182,34 @@ export function reviewEdit(input: EditReviewInput): EditCheck[] {
   if (words.length) {
     const first = Math.min(...words.map((word) => word.startSec));
     checks.push(first <= 1
-      ? { id: 'HOOK', ok: true, detail: `First word at ${sec(first)}.` }
-      : { id: 'HOOK', ok: false, detail: `First word at ${sec(first)}. Viewers decide in the first second, so start closer to the line.` });
+      ? { id: 'HOOK', ok: true, detail: `First word at ${sec(first)}.`, value: round2(first), atSec: 0 }
+      : { id: 'HOOK', ok: false, detail: `First word at ${sec(first)}. Viewers decide in the first second, so start closer to the line.`, value: round2(first), atSec: 0 });
   }
   const wideSec = input.letterboxed
     ? total(subtractRanges([{ startSec: 0, endSec: input.durationSec }], input.closeUps ?? [])) : 0;
   checks.push(wideSec > 0 && !input.gameplay
-    ? { id: 'FRAMING', ok: false, detail: `Wide framing with blurred bands for ${sec(wideSec)}. Check the crop or speaker framing.` }
-    : { id: 'FRAMING', ok: true, detail: wideSec > 0 ? 'Whole gameplay picture kept, with its HUD.' : 'The picture fills the frame.' });
+    ? { id: 'FRAMING', ok: false, detail: `Wide framing with blurred bands for ${sec(wideSec)}. Check the crop or speaker framing.`, value: round2(wideSec) }
+    : { id: 'FRAMING', ok: true, detail: wideSec > 0 ? 'Whole gameplay picture kept, with its HUD.' : 'The picture fills the frame.', value: 0 });
   const marks = [0, ...[...input.visualChanges, ...(input.closeUps ?? []).flatMap((shot) => [shot.startSec, shot.endSec])].filter((t) => t > 0.05 && t < input.durationSec - 0.05), input.durationSec].sort((a, b) => a - b);
   let longest = 0;
-  for (let index = 1; index < marks.length; index += 1) longest = Math.max(longest, marks[index]! - marks[index - 1]!);
+  let longestAt = 0;
+  for (let index = 1; index < marks.length; index += 1) {
+    if (marks[index]! - marks[index - 1]! > longest) { longest = marks[index]! - marks[index - 1]!; longestAt = marks[index - 1]!; }
+  }
   checks.push(longest <= STATIC_LIMIT_SEC
-    ? { id: 'VISUAL_CHANGE', ok: true, detail: `Longest planned shot lasts ${sec(longest)}.` }
-    : { id: 'VISUAL_CHANGE', ok: false, detail: `No planned shot change for ${sec(longest)}. A reframe or cutaway every few seconds keeps attention.` });
+    ? { id: 'VISUAL_CHANGE', ok: true, detail: `Longest planned shot lasts ${sec(longest)}.`, value: round2(longest), atSec: round2(longestAt) }
+    : { id: 'VISUAL_CHANGE', ok: false, detail: `No planned shot change for ${sec(longest)}. A reframe or cutaway every few seconds keeps attention.`, value: round2(longest), atSec: round2(longestAt) });
   if (words.length) {
     const tail = Math.max(0, input.durationSec - Math.max(...words.map((word) => word.endSec)));
+    const tailAt = round2(input.durationSec - tail);
     checks.push(tail <= LONG_ENDING_SEC
-      ? { id: 'ENDING', ok: true, detail: `Ends ${sec(tail)} after the last word.` }
-      : { id: 'ENDING', ok: false, detail: `Runs ${sec(tail)} past the last word. End on the line or the reaction to it.` });
+      ? { id: 'ENDING', ok: true, detail: `Ends ${sec(tail)} after the last word.`, value: round2(tail), atSec: tailAt }
+      : { id: 'ENDING', ok: false, detail: `Runs ${sec(tail)} past the last word. End on the line or the reaction to it.`, value: round2(tail), atSec: tailAt });
   }
   if (input.wordsPerPage > 0) {
     checks.push(input.wordsPerPage <= 6
-      ? { id: 'CAPTION_PACE', ok: true, detail: `Captions show up to ${input.wordsPerPage} words at once.` }
-      : { id: 'CAPTION_PACE', ok: false, detail: `Captions show up to ${input.wordsPerPage} words at once. Two to four read faster.` });
+      ? { id: 'CAPTION_PACE', ok: true, detail: `Captions show up to ${input.wordsPerPage} words at once.`, value: input.wordsPerPage }
+      : { id: 'CAPTION_PACE', ok: false, detail: `Captions show up to ${input.wordsPerPage} words at once. Two to four read faster.`, value: input.wordsPerPage });
   }
   return checks;
 }

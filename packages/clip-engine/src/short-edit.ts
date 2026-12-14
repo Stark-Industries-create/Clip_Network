@@ -12,7 +12,11 @@ import { isKeyword } from './styled-edit.js';
  */
 
 /** One stretch of the finished clip at one zoom (1 is the full frame). Times are finished-clip seconds. */
-export interface ZoomShot { startSec: number; endSec: number; zoom: number }
+export interface ZoomShot {
+  startSec: number; endSec: number; zoom: number;
+  /** Where the zoom is centred, as a share of the frame's height; 0.42 (where faces sit) when absent. */
+  focusY?: number;
+}
 
 /**
  * The shortest shot each rhythm allows, how long a single phrase may run before it is split, the tight zoom, and
@@ -114,7 +118,10 @@ export function zoomShotsFilter(shots: readonly ZoomShot[], frame: FrameSize = V
   if (!zoomed.length) return null;
   // Each shot adds its extra zoom while the clock is inside it; shots never overlap, so the sum is one shot's zoom.
   const z = `1${zoomed.map((shot) => `+${(shot.zoom - 1).toFixed(3)}*gte(it,${shot.startSec})*lt(it,${shot.endSec})`).join('')}`;
-  return `zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='max(0,min(ih-ih/zoom,ih*${focusY}-ih/zoom/2))':d=1:s=${frame.width}x${frame.height}:fps=30`;
+  // A shot with its own centre (a wide picture zooms about its middle) moves the focus while it is on screen.
+  const moved = zoomed.filter((shot) => shot.focusY !== undefined && Math.abs(shot.focusY - focusY) > 0.001);
+  const fy = `${focusY}${moved.map((shot) => `+${(shot.focusY! - focusY).toFixed(3)}*gte(it,${shot.startSec})*lt(it,${shot.endSec})`).join('')}`;
+  return `zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='max(0,min(ih-ih/zoom,ih*(${fy})-ih/zoom/2))':d=1:s=${frame.width}x${frame.height}:fps=30`;
 }
 
 /** The most sound kept after the last word: a laugh, a scream or the crowd reacting is the payoff, not dead air. */

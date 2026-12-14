@@ -3,17 +3,87 @@ import Link from 'next/link';
 import { AlertTriangle, Check } from 'lucide-react';
 import { Panel } from '@/components/ui/section';
 import { cn } from '@/lib/utils';
+import { clock, scoreTone } from '@/lib/clip-scores';
 import { summarizeEditChecks, type EditCheck } from './edit-check';
+import { FACTOR_LABELS, SOURCE_LABELS, TIER_LABELS, viralSummary, type ViralScore } from './viral-score';
+
+/**
+ * Viral potential at the top: the advisory number, what share of it was measured, then where the clip is weak
+ * (with the time to look at) and every factor behind it, missing ones said plainly rather than filled in.
+ */
+function ViralPotential({ score }: { score: ViralScore }) {
+  return (
+    <div className="space-y-3 border-b border-border px-5 py-4">
+      <div className="flex items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Viral potential</p>
+          <p className="text-xs text-muted-foreground">Advisory · {viralSummary(score)}</p>
+        </div>
+        {score.total !== null ? (
+          <p className="shrink-0 text-right">
+            {/* A low-confidence number stays quiet: it rests on too little to read as a verdict. */}
+            <span className={cn('font-display text-3xl font-bold tabular-nums', score.confidence === 'LOW' ? 'text-muted-foreground' : scoreTone(score.total))}>{score.total}</span>
+            {score.tier && score.confidence !== 'LOW' && <span className="block text-xs text-muted-foreground">{TIER_LABELS[score.tier]}</span>}
+          </p>
+        ) : null}
+      </div>
+      {score.total === null && (
+        <p className="text-[13px] leading-relaxed text-muted-foreground">
+          Too little measured for a score yet. It needs the moment analysis or published viewing data.
+        </p>
+      )}
+      {score.weaknesses.length > 0 && (
+        <ul className="space-y-1.5" aria-label="Weak spots">
+          {score.weaknesses.map((weak, index) => (
+            <li key={`${weak.factor}-${index}`} className="flex gap-2 text-[13px] leading-relaxed">
+              <span className="w-10 shrink-0 font-mono text-xs leading-[1.6rem] text-muted-foreground">
+                {weak.atSec !== undefined ? clock(weak.atSec) : ''}
+              </span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <span className="font-medium">{FACTOR_LABELS[weak.factor]}</span>
+                <span className="text-muted-foreground"> · {weak.detail}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <details className="text-xs">
+        <summary className="inline-flex min-h-11 cursor-pointer items-center text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          Every factor
+        </summary>
+        <ul className="mt-1 divide-y divide-border">
+          {score.factors.map((factor) => (
+            <li key={factor.id} className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 py-2">
+              <span className="font-medium">{FACTOR_LABELS[factor.id]} <span className="font-normal text-muted-foreground">· weight {factor.weight}</span></span>
+              <span className={cn('text-right font-mono tabular-nums', factor.score === null ? 'text-muted-foreground' : scoreTone(factor.score))}>
+                {factor.score ?? '·'}
+              </span>
+              <span className="col-span-2 leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+                <span className={cn(factor.source === 'MISSING' && 'text-foreground')}>{SOURCE_LABELS[factor.source]}</span> · {factor.evidence}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 leading-relaxed text-muted-foreground">
+          A starting estimate, not a forecast of views. Missing factors are left out of the total, not counted as passed.
+        </p>
+      </details>
+    </div>
+  );
+}
 
 /**
  * What the last render's edit plan shows about the clip: how soon the first word lands, whether the subject fills
  * the frame, how often the picture changes, how it ends and how many words each caption shows. Things to look at
  * come first and stand out; passed checks stay quiet. It describes the edit and does not hold the clip back.
  */
-export function EditCheckPanel({ clipId, checks, canEdit }: { clipId: string; checks: EditCheck[]; canEdit: boolean }) {
+export function EditCheckPanel({ clipId, checks, canEdit, viral = null }: {
+  clipId: string; checks: EditCheck[]; canEdit: boolean; viral?: ViralScore | null;
+}) {
   const { ordered, missing, open, summary } = summarizeEditChecks(checks);
   return (
     <Panel title="Edit check" count={summary} bodyClassName="p-0">
+      {viral && <ViralPotential score={viral} />}
       {ordered.length > 0 && <ul className="divide-y divide-border">
         {ordered.map((check) => (
           <li key={check.id} className={cn('flex gap-3 px-5 py-3', !check.ok && 'border-l-2 border-l-warning bg-warning/5')}>

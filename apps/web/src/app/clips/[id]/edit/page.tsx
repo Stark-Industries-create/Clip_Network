@@ -58,7 +58,7 @@ interface EditorCaptions {
   ass: string; exact: boolean; notes: string[]; stickers: Sticker[];
   overlayAss: string | null; progressBar: ProgressBar | null; punchIns: { startSec: number; endSec: number }[]; zoom: number;
   /** With a zoom rhythm, the framing shot by shot (replaces punchIns); absent from older answers. */
-  zoomShots?: { startSec: number; endSec: number; zoom: number }[];
+  zoomShots?: { startSec: number; endSec: number; zoom: number; focusY?: number }[];
   keptParts: { startSec: number; endSec: number }[] | null; blendSec: number; colour: { vignetteAngle: number | null; autoExposure: boolean } | null;
   /** The export's frame in pixels (absent from an older API: 9:16). */
   frame?: { width: number; height: number };
@@ -116,9 +116,9 @@ type Export = { state: 'idle' } | { state: 'running'; version: number } | { stat
  * Where a zoom-rhythm shot is anchored, as a share of the frame's height: the render frames the picture around
  * 42 % of its height (where faces sit), clamped to the edges (`zoomShotsFilter`), which a CSS scale matches here.
  */
-function rhythmOriginY(zoom: number) {
+function rhythmOriginY(zoom: number, focusY = 0.42) {
   if (zoom <= 1) return 0.5;
-  return Math.min(1, Math.max(0, (0.42 - 1 / (2 * zoom)) / (1 - 1 / zoom)));
+  return Math.min(1, Math.max(0, (focusY - 1 / (2 * zoom)) / (1 - 1 / zoom)));
 }
 
 export default function ClipEditorPage() {
@@ -621,7 +621,7 @@ export default function ClipEditorPage() {
             onPointerCancel={() => { drag.current = null; }}>
             {media ? (
               // The style's punch-ins zoom the framed picture from its centre, under the captions (zoompan in the render).
-              <div className="absolute inset-0" style={zoom === 1 ? undefined : { transform: `scale(${zoom})`, ...(shot ? { transformOrigin: `50% ${rhythmOriginY(zoom) * 100}%` } : {}) }}>
+              <div className="absolute inset-0" style={zoom === 1 ? undefined : { transform: `scale(${zoom})`, ...(shot ? { transformOrigin: `50% ${rhythmOriginY(zoom, shot.focusY) * 100}%` } : {}) }}>
                 <video ref={video} src={media.proxyUrl} muted={muted} playsInline preload="auto" crossOrigin={corsVideo ? 'anonymous' : undefined}
                   onError={() => { if (corsVideo) { setCorsVideo(false); setColourOff(true); } }}
                   onLoadedMetadata={() => seek(0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}

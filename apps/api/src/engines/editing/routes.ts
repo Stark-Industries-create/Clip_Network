@@ -30,7 +30,7 @@ import {
   assToWebVtt,
   buildAutoSfxCuesForCuts,
   buildWordSyncedAss,
-  type EditCheck,
+  type EditCheck, scoreViralPotential,
 } from '@clip-network/clip-engine';
 import { assertPublicUrl, requireAuth, requirePermission, type AuthContext } from '../../auth.js';
 import { MAX_SOURCE_BYTES, renderStoredClip } from './render-clip.js';
@@ -1359,6 +1359,23 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (!clip) {
       return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
     }
+    const editReview = clip.editReviewJson ? JSON.parse(clip.editReviewJson) as EditCheck[] : null;
+    const momentScores = clip.highlight ? JSON.parse(clip.highlight.scoresJson) as Record<string, number> : null;
+    // Viewing data counts only from posts of the version shown now, latest snapshot per post.
+    const viewing = await prisma.postMetricSnapshot.findMany({
+      where: { workspaceId: ctx.workspaceId, publishPost: { clipJobId: clip.id, clipVersion: clip.currentVersion } },
+      orderBy: { capturedAt: 'desc' }, select: { publishPostId: true, avgViewPct: true, hookHoldPct: true },
+    });
+    const latest = [...new Map(viewing.map((row) => [row.publishPostId, row])).values()];
+    const mean = (values: (number | null)[]) => {
+      const known = values.filter((value): value is number => value !== null);
+      return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null;
+    };
+    const viralScore = clip.executionStatus === 'COMPLETED' ? scoreViralPotential({
+      durationSec: clip.durationSec, moment: momentScores, checks: editReview,
+      wordCount: clip.transcript.trim() ? clip.transcript.trim().split(/\s+/).length : null,
+      published: latest.length ? { avgViewPct: mean(latest.map((row) => row.avgViewPct)), hookHoldPct: mean(latest.map((row) => row.hookHoldPct)) } : null,
+    }) : null;
     // The style's name now; a deleted custom style still shows that the clip had one.
     const styleName = !clip.editingStyleId || clip.editingStyleId === PLAIN_STYLE_ID ? null
       : (await resolveStyle(prisma, ctx.workspaceId, clip.editingStyleId))?.name ?? 'A deleted style';
@@ -1370,14 +1387,16 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         // Why the moment was picked (automatic clips only).
         highlight: clip.highlight ? {
           category: clip.highlight.category, totalScore: clip.highlight.totalScore, rankedBy: clip.highlight.rankedBy,
-          reason: clip.highlight.reason, scores: JSON.parse(clip.highlight.scoresJson) as Record<string, number>,
+          reason: clip.highlight.reason, scores: momentScores ?? {},
           reasons: clip.highlight.reasonsJson ? JSON.parse(clip.highlight.reasonsJson) as Record<string, string> : {},
         } : null,
         sfxCues: JSON.parse(clip.sfxCuesJson),
         complianceReport: JSON.parse(clip.complianceReportJson),
         executionLogs: JSON.parse(clip.executionLogsJson) as string[],
         // Editorial checks from the last render's edit plan; null for clips rendered before they existed.
-        editReview: clip.editReviewJson ? JSON.parse(clip.editReviewJson) as EditCheck[] : null,
+        editReview,
+        // Advisory viral potential of the version shown now (scoreViralPotential); null until it has rendered.
+        viralScore,
       },
     };
   });

@@ -311,17 +311,22 @@ function insideCloseUp(startSec: number, endSec: number, shots: readonly { start
   return shots.some((shot) => startSec >= shot.start - 0.05 && endSec <= shot.end + 0.05);
 }
 
+/** The zoom a tight phrase shot gets over the wide picture: small enough to keep side facecams and clear the captions. */
+export const WIDE_PICTURE_ZOOM = 1.05;
+
 /**
- * Zooms that stay: with a wide picture between blurred bands, a zoom shows only inside a speaker close-up. A zoom
- * scales the whole framed picture, so over the wide shot it would push the picture under the captions in the band
- * below and cut off side facecams. Shots outside a close-up keep their timing at no zoom (the phrase cut stays).
+ * Zooms that stay: with a wide picture between blurred bands, a full zoom shows only inside a speaker close-up. A big
+ * zoom scales the whole framed picture, so over the wide shot it would push the picture under the captions in the
+ * band below and cut off side facecams. There a tight shot gets a gentle zoom about the frame's middle instead, so
+ * the phrase cuts still change the picture; punch-ins over the wide picture are dropped.
  */
-export function zoomsForScene<Z extends { startSec: number; endSec: number; zoom: number }, P extends { startSec: number; endSec: number }>(
+export function zoomsForScene<Z extends { startSec: number; endSec: number; zoom: number; focusY?: number }, P extends { startSec: number; endSec: number }>(
   zooms: { zoomShots: readonly Z[]; punchIns: readonly P[] }, scene: Pick<CaptionScene, 'letterboxed' | 'speakerShots'>,
 ): { zoomShots: Z[]; punchIns: P[] } {
   if (!scene.letterboxed) return { zoomShots: [...zooms.zoomShots], punchIns: [...zooms.punchIns] };
   return {
-    zoomShots: zooms.zoomShots.map((shot) => insideCloseUp(shot.startSec, shot.endSec, scene.speakerShots) ? shot : { ...shot, zoom: 1 }),
+    zoomShots: zooms.zoomShots.map((shot) => insideCloseUp(shot.startSec, shot.endSec, scene.speakerShots) || shot.zoom <= 1.001
+      ? shot : { ...shot, zoom: Math.min(shot.zoom, WIDE_PICTURE_ZOOM), focusY: 0.5 }),
     punchIns: zooms.punchIns.filter((punch) => insideCloseUp(punch.startSec, punch.endSec, scene.speakerShots)),
   };
 }
