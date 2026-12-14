@@ -10,6 +10,7 @@ import { prismaClientFor } from '../db.js';
 import { creatorTrends, resetTrendSourceState } from '../engines/trends/trend-source.js';
 import { ensureRoutePosts } from '../engines/distribution/publish-clip.js';
 import type { FetchLike } from '../engines/trends/google-trends.js';
+import { buildServer } from '../server.js';
 
 const DB_PATH = join(process.cwd(), 'data', 'test-trend-captions.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
@@ -34,6 +35,7 @@ const RELATED = `)]}',\n${JSON.stringify({ default: { rankedList: [
 
 describe('Trend captions end to end', () => {
   let prisma: PrismaClient;
+  let app: ReturnType<typeof buildServer>;
   const savedProvider = process.env['TRENDS_PROVIDER'];
   const savedRegion = process.env['TRENDS_REGION'];
 
@@ -56,6 +58,7 @@ describe('Trend captions end to end', () => {
   afterAll(async () => {
     if (savedProvider === undefined) delete process.env['TRENDS_PROVIDER']; else process.env['TRENDS_PROVIDER'] = savedProvider;
     if (savedRegion === undefined) delete process.env['TRENDS_REGION']; else process.env['TRENDS_REGION'] = savedRegion;
+    await app?.close();
     await prisma?.$disconnect();
     rmSync(DB_PATH, { force: true });
   });
@@ -114,4 +117,62 @@ describe('Trend captions end to end', () => {
     // TikTok has room for the moment line under the hook.
     expect(posts.find((post) => post.platform === 'TIKTOK')!.captionText).toContain('\n');
   }, 60_000); // Google Trends calls are spaced 5 seconds apart, as in production.
+
+  it('ranks title and hashtag choices for the clip page and applies a choice to posts not yet out', async () => {
+    // Needs the week's trends cached by the test above.
+    app = buildServer(prisma);
+    await app.ready();
+    const registered = await app.inject({ method: 'POST', url: '/api/v1/auth/register', payload: {
+      name: 'Trend Owner', email: 'trend-owner@example.com', password: 'Password123', workspaceName: 'Trend Studio', termsAccepted: true,
+    } });
+    expect(registered.statusCode, registered.body).toBe(201);
+    const { token, workspace } = registered.json().data as { token: string; workspace: { id: string } };
+    const auth = { authorization: `Bearer ${token}` };
+    const creator = await prisma.creatorAccount.create({ data: {
+      workspaceId: workspace.id, handle: 'IShowSpeed', displayName: 'IShowSpeed', platform: 'YOUTUBE', channelUrl: 'https://www.youtube.com/@IShowSpeed', tagsJson: '["ishowspeed"]',
+    } });
+    const social = await prisma.socialAccount.create({ data: { workspaceId: workspace.id, platform: 'X', accountName: 'Test X', accountHandle: 'test-x' } });
+    await prisma.creatorRouteRule.create({ data: { workspaceId: workspace.id, creatorId: creator.id, socialAccountId: social.id } });
+    const clip = await prisma.clipJob.create({ data: {
+      workspaceId: workspace.id, creatorId: creator.id, sourceUrl: 'https://www.youtube.com/watch?v=test2', title: 'Ni hao chat',
+      startSec: 0, endSec: 30, durationSec: 30, transcript: 'speaking chinese and my mandarin is great, china is amazing',
+      layout: 'SPLIT_FACECAM_BOTTOM', captionStyle: 'HIGH_ENERGY', assScript: '', compliancePassed: true, complianceScore: 100,
+      complianceReportJson: '{}', approvalStatus: 'AWAITING_APPROVAL',
+    } });
+    await ensureRoutePosts(prisma, workspace.id, { clipIds: [clip.id] });
+
+    const options = await app.inject({ method: 'GET', url: `/api/v1/clips/${clip.id}/caption-options`, headers: auth });
+    expect(options.statusCode, options.body).toBe(200);
+    const data = options.json().data as {
+      titles: { text: string; score: number; trend: { query: string } | null }[]; hashtags: { tag: string; score: number }[];
+      defaults: { title: string; hashtags: string[] }; trends: { status: string; source: string }; editablePosts: number; ownTags: string[];
+    };
+    expect(data.trends).toMatchObject({ status: 'READY', source: 'GOOGLE_TRENDS' });
+    expect(data.titles.length).toBeGreaterThan(1);
+    expect(data.titles.map((t) => t.score)).toEqual([...data.titles.map((t) => t.score)].sort((a, b) => b - a));
+    expect(data.titles.at(-1)).toMatchObject({ text: 'Ni hao chat', trend: null });
+    expect(data.defaults.title).toBe(data.titles[0]!.text);
+    expect(data.defaults.hashtags).toEqual(data.hashtags.slice(0, 3).map((h) => h.tag));
+    expect(data.hashtags.map((h) => h.tag)).not.toContain('#ishowspeedmarried');
+    expect(data.ownTags).toEqual(['#ishowspeed']);
+    expect(data.editablePosts).toBe(1);
+    // The post made automatically already uses the top-rated hashtag.
+    const [before] = await prisma.publishPost.findMany({ where: { clipJobId: clip.id } });
+    expect(before!.captionText).toContain(data.hashtags[0]!.tag);
+
+    // Pick the plain title and the second hashtag only.
+    const chosen = data.hashtags[1]!.tag;
+    const applied = await app.inject({ method: 'POST', url: `/api/v1/clips/${clip.id}/caption-options`, headers: auth,
+      payload: { title: 'Ni hao chat', hashtags: [chosen] } });
+    expect(applied.statusCode, applied.body).toBe(200);
+    expect(applied.json().data).toEqual({ updated: 1, tooLong: [] });
+    const [after] = await prisma.publishPost.findMany({ where: { clipJobId: clip.id } });
+    expect(after!.captionText).toBe(`Ni hao chat #ishowspeed ${chosen}`);
+
+    // Bad input and other workspaces' clips are refused.
+    const bad = await app.inject({ method: 'POST', url: `/api/v1/clips/${clip.id}/caption-options`, headers: auth, payload: { title: 'x', hashtags: ['not a tag'] } });
+    expect(bad.statusCode).toBe(400);
+    const missing = await app.inject({ method: 'GET', url: '/api/v1/clips/nope/caption-options', headers: auth });
+    expect(missing.statusCode).toBe(404);
+  }, 60_000);
 });

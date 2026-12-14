@@ -89,6 +89,7 @@ import { refreshPlatformSettings } from './platform-settings.js';
 import { registerAdminIntegrationRoutes } from './admin-integrations.js';
 import { registerAdminConsoleRoutes } from './admin-console-routes.js';
 import { registerAdminEmailRoutes } from './admin-email-routes.js';
+import { registerCaptionOptionRoutes } from './engines/trends/caption-routes.js';
 import { countryFromRequest } from './services/geo-country.js';
 import { autoApproveClips, resumePlanHolds } from './engines/distribution/pipeline.js';
 import { clearSessionCookie, exposeTokenInBody, registerCookieCsrfGuard, setSessionCookie } from './session-cookie.js';
@@ -1035,6 +1036,7 @@ export function buildServer(prisma: PrismaClient, options: {
   // Distribution engine: social accounts, posting rules, publish queue, pipeline status, analytics
   // (apps/api/src/engines/distribution/routes.ts).
   registerDistributionRoutes(app, prisma, { logAudit, executePublishPost });
+  registerCaptionOptionRoutes(app, prisma, { logAudit });
 
   // ============================================================================
   // 8. Subscription & Billing (Server-Verified HMAC Webhooks — Never Trust Frontend)

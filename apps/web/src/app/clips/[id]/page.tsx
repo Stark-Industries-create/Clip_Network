@@ -18,6 +18,7 @@ import { ReviewPanel, type Decision } from '@/components/clips/ReviewPanel';
 import { VersionHistory, type ClipVersionRow } from '@/components/clips/VersionHistory';
 import { PostEditor } from '@/components/publishing/PostEditor';
 import { PostClipDialog } from '@/components/clips/PostClipDialog';
+import { CaptionChoicesPanel } from '@/components/clips/CaptionChoicesPanel';
 import { ClipPreviewActions, recordClipEvent } from '@/components/clips/ClipPreviewActions';
 import { HIGHLIGHT_CATEGORY_LABELS, SCORE_DIMENSION_LABELS, SCORE_DIMENSIONS } from '@/lib/scoring';
 import { grade, headlines, scoreTone } from '@/lib/clip-scores';
@@ -335,6 +336,9 @@ export default function ClipReviewStudioPage() {
               <ShareLinkPanel key={clip.id} clipId={clip.id} shareToken={clip.shareToken}
                 canShare={permissions.includes('clip.review') || permissions.includes('clip.edit')} />
             )}
+
+            {/* Right above where it posts: the choice changes those posts' captions. */}
+            <CaptionChoicesPanel clipId={clip.id} canChange={permissions.includes('post.schedule')} onApplied={load} />
 
             <Panel
               id="where-it-posts"

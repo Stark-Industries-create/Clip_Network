@@ -35,7 +35,7 @@ export const CATEGORY_LINES: Record<string, readonly string[]> = {
 };
 
 /** How the trend label and the clip title are put together into the caption's first line. */
-const HOOK_PATTERNS: readonly ((label: string, title: string) => string)[] = [
+export const HOOK_PATTERNS: readonly ((label: string, title: string) => string)[] = [
   (label, title) => `${label}: ${title}`,
   (label, title) => `${title} | ${label}`,
   (label, title) => `${title} (${label})`,
@@ -78,7 +78,7 @@ export function trendHashtag(query: string): string {
 }
 
 /** Whether the title already says the whole topic (then a label would repeat it). */
-function titleCovers(title: string, term: ScoredTrendTerm): boolean {
+export function titleCovers(title: string, term: ScoredTrendTerm): boolean {
   const titleWords = new Set(words(title));
   return words(term.topic).every((word) => titleWords.has(word));
 }
