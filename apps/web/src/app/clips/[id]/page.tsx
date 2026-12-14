@@ -19,6 +19,7 @@ import { VersionHistory, type ClipVersionRow } from '@/components/clips/VersionH
 import { PostEditor } from '@/components/publishing/PostEditor';
 import { PostClipDialog } from '@/components/clips/PostClipDialog';
 import { CaptionChoicesPanel } from '@/components/clips/CaptionChoicesPanel';
+import { EditStylePanel } from '@/components/clips/EditStylePanel';
 import { ClipPreviewActions, recordClipEvent } from '@/components/clips/ClipPreviewActions';
 import { HIGHLIGHT_CATEGORY_LABELS, SCORE_DIMENSION_LABELS, SCORE_DIMENSIONS } from '@/lib/scoring';
 import { grade, headlines, scoreTone } from '@/lib/clip-scores';
@@ -338,6 +339,9 @@ export default function ClipReviewStudioPage() {
             )}
 
             {/* Right above where it posts: the choice changes those posts' captions. */}
+            {permissions.includes('clip.edit') && clip.executionStatus === 'COMPLETED' && mediaInfo?.signedUrl && (
+              <EditStylePanel clip={clip} backdropUrl={clip.sourceVideo?.thumbnailUrl ?? null} busyElsewhere={versionPending} onQueued={load} />
+            )}
             <CaptionChoicesPanel clipId={clip.id} canChange={permissions.includes('post.schedule')} onApplied={load} />
 
             <Panel

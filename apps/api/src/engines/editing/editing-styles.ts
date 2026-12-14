@@ -104,6 +104,11 @@ const RULES: readonly { pattern: RegExp; patch: EditingStylePatch; says: string 
   { pattern: /\b(more|add|lots of)\b[^.]*\b(zooms?|punch[- ]?ins?)\b/, patch: { motion: { punchIns: 3 } }, says: 'More zooms' },
   { pattern: /\b(calm|calmer|minimal|subtle)\b/, patch: { audio: { sfx: 'OFF' }, motion: { punchIns: 0 } }, says: 'Calmer edit' },
   { pattern: /\b(energetic|hype|high energy|exciting|more energy)\b/, patch: { audio: { sfx: 'PUNCHY' }, motion: { punchIns: 2 } }, says: 'More energy' },
+  { pattern: /\b(viral|fast[- ]paced?|dynamic edit|clip channel|tik ?tok style|shorts style)\b/,
+    patch: { captions: { animation: 'HIGHLIGHT' }, audio: { sfx: 'PUNCHY' }, motion: { zoomRhythm: 'FAST', removePauses: true } }, says: 'Fast short-form pacing' },
+  { pattern: /\b(reframe|reframing|jump zooms?|zoom (on|every) (each|every) (line|phrase|sentence))\b/, patch: { motion: { zoomRhythm: 'FAST' } }, says: 'Reframe on every phrase' },
+  { pattern: /\b(no|without|stop)\b[^.]*\breframing\b|\b(still|steady|locked) (framing|camera|shot)\b/, patch: { motion: { zoomRhythm: 'OFF' } }, says: 'Still framing' },
+  { pattern: /\b(colou?rful captions|changing colou?rs?|different colou?rs?)\b/, patch: { captions: { animation: 'HIGHLIGHT' } }, says: 'Each phrase in its own colour' },
   { pattern: /\b(no|without|remove|cut|drop)\b[^.]*\b(filler words?|fillers|ums?|uhs?)\b/, patch: { motion: { removeFillers: true } }, says: 'Filler words removed' },
   { pattern: /\b(square|1:1|1x1)\b/, patch: { format: 'SQUARE_1_1' }, says: 'Square clips' },
   { pattern: /\b(landscape|horizontal|widescreen|16:9|16x9)\b/, patch: { format: 'LANDSCAPE_16_9' }, says: 'Landscape clips' },
@@ -144,7 +149,8 @@ captions: { enabled: boolean, font: one of ${CAPTION_FONTS.join(' | ')}, sizePx:
   keywordHighlight: boolean, emoji: boolean }
 audio: { denoise: boolean, voiceEq: boolean, compress: boolean, sfx: one of ${SFX_PROFILES.join(' | ')} }
 color: { profile: one of ${COLOR_PROFILES.join(' | ')}, intensity: 0-100, lut: one of ${LUT_IDS.join(' | ')} or null, lutStrength: 0-100 }
-motion: { punchIns: 0-4, punchInZoomPct: 105-130, removeFillers: boolean }
+motion: { punchIns: 0-4, punchInZoomPct: 105-130, removeFillers: boolean, removePauses: boolean,
+  zoomRhythm: OFF | STEADY | FAST (framing cuts between zooms on every phrase; FAST is the short-form clip-channel pace) }
 format: one of ${OUTPUT_FORMATS.join(' | ')} (the clip's shape; only when the person asks for one)
 Change only what the person asked for. If the request asks for something not listed (music, B-roll, logos,
 transitions), leave it out and do not mention it in changes.`;

@@ -57,6 +57,8 @@ interface EditorData {
 interface EditorCaptions {
   ass: string; exact: boolean; notes: string[]; stickers: Sticker[];
   overlayAss: string | null; progressBar: ProgressBar | null; punchIns: { startSec: number; endSec: number }[]; zoom: number;
+  /** With a zoom rhythm, the framing shot by shot (replaces punchIns); absent from older answers. */
+  zoomShots?: { startSec: number; endSec: number; zoom: number }[];
   keptParts: { startSec: number; endSec: number }[] | null; blendSec: number; colour: { vignetteAngle: number | null; autoExposure: boolean } | null;
   /** The export's frame in pixels (absent from an older API: 9:16). */
   frame?: { width: number; height: number };
@@ -110,6 +112,15 @@ type Export = { state: 'idle' } | { state: 'running'; version: number } | { stat
  * preview in the export's shape (9:16, 4:5, 1:1 or 16:9) drawn like the export (M9.3) and a timeline. Edits autosave as a draft; "Export clip" makes them a new
  * version through the renderer.
  */
+/**
+ * Where a zoom-rhythm shot is anchored, as a share of the frame's height: the render frames the picture around
+ * 42 % of its height (where faces sit), clamped to the edges (`zoomShotsFilter`), which a CSS scale matches here.
+ */
+function rhythmOriginY(zoom: number) {
+  if (zoom <= 1) return 0.5;
+  return Math.min(1, Math.max(0, (0.42 - 1 / (2 * zoom)) / (1 - 1 / zoom)));
+}
+
 export default function ClipEditorPage() {
   const { id } = useParams<{ id: string }>();
   const { token, permissions } = useAuth();
@@ -474,7 +485,9 @@ export default function ClipEditorPage() {
   const sourceWidth = (frameHeight * 16) / 9;
   keptParts.current = captions?.keptParts ?? null;
   const layerTime = finishedTime(time, captions?.keptParts ?? null, captions?.blendSec ?? 0);
-  const zoom = captions?.punchIns.some((p) => layerTime >= p.startSec && layerTime <= p.endSec) ? captions.zoom : 1;
+  const shot = captions?.zoomShots?.find((s) => layerTime >= s.startSec && layerTime < s.endSec);
+  const zoom = shot ? shot.zoom
+    : captions?.punchIns.some((p) => layerTime >= p.startSec && layerTime <= p.endSec) ? captions.zoom : 1;
   const left = center === null ? 0 : Math.min(0, Math.max(frameWidth - sourceWidth, frameWidth / 2 - center * sourceWidth));
 
   if (state === 'loading') {
@@ -608,7 +621,7 @@ export default function ClipEditorPage() {
             onPointerCancel={() => { drag.current = null; }}>
             {media ? (
               // The style's punch-ins zoom the framed picture from its centre, under the captions (zoompan in the render).
-              <div className="absolute inset-0" style={zoom === 1 ? undefined : { transform: `scale(${zoom})` }}>
+              <div className="absolute inset-0" style={zoom === 1 ? undefined : { transform: `scale(${zoom})`, ...(shot ? { transformOrigin: `50% ${rhythmOriginY(zoom) * 100}%` } : {}) }}>
                 <video ref={video} src={media.proxyUrl} muted={muted} playsInline preload="auto" crossOrigin={corsVideo ? 'anonymous' : undefined}
                   onError={() => { if (corsVideo) { setCorsVideo(false); setColourOff(true); } }}
                   onLoadedMetadata={() => seek(0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
@@ -684,7 +697,7 @@ export default function ClipEditorPage() {
           texts={edits?.texts ?? []} selectedText={selectedText} onSelectText={setSelectedText}
           onTextTime={(textId, startSec, endSec, key) => apply((p) => ({ ...p, texts: p.texts.map((b) => (b.id === textId ? { ...b, startSec, endSec } : b)) }), key)}
           stickers={(captions?.stickers ?? []).map((st) => clipTimeOf(st.atSec, captions?.keptParts ?? null, captions?.blendSec ?? 0))}
-          zooms={(captions?.punchIns ?? []).map((z) => ({
+          zooms={[...(captions?.punchIns ?? []), ...(captions?.zoomShots ?? []).filter((z) => z.zoom > 1)].map((z) => ({
             startSec: clipTimeOf(z.startSec, captions?.keptParts ?? null, captions?.blendSec ?? 0),
             endSec: clipTimeOf(z.endSec, captions?.keptParts ?? null, captions?.blendSec ?? 0),
           }))}

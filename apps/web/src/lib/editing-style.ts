@@ -4,7 +4,19 @@
  */
 export const CAPTION_FONTS = ['DejaVu Sans', 'DejaVu Serif', 'DejaVu Sans Mono', 'Noto Sans', 'Noto Serif'] as const;
 export const CAPTION_POSITIONS = ['TOP', 'MIDDLE', 'BOTTOM'] as const;
-export const CAPTION_ANIMATIONS = ['KARAOKE', 'POP', 'BOUNCE', 'WORD_BY_WORD', 'SCALE', 'NONE'] as const;
+export const CAPTION_ANIMATIONS = ['KARAOKE', 'POP', 'BOUNCE', 'WORD_BY_WORD', 'SCALE', 'NONE', 'HIGHLIGHT'] as const;
+export const ZOOM_RHYTHMS = ['OFF', 'STEADY', 'FAST'] as const;
+export type ZoomRhythm = (typeof ZOOM_RHYTHMS)[number];
+export const ZOOM_RHYTHM_LABELS: Record<ZoomRhythm, string> = {
+  OFF: 'Still framing', STEADY: 'Reframe every few seconds', FAST: 'Reframe on every phrase',
+};
+/** The built-in style the clip page suggests first. */
+export const VIRAL_PACE_STYLE_ID = 'builtin:viral-pace';
+
+/** The accent colours HIGHLIGHT captions rotate through, phrase by phrase (as `highlightAccents` in the renderer). */
+export function highlightAccents(first: string) {
+  return [...new Set([first, '#FF3B5C', '#2EE6FF', '#FF4FD8', '#7CFF4F', '#FFE600'].map((c) => c.toUpperCase()))];
+}
 export const COLOR_PROFILES = ['NONE', 'NATURAL', 'VIVID', 'WARM', 'COOL', 'MONO', 'FILM'] as const;
 export const SFX_PROFILES = ['OFF', 'SUBTLE', 'PUNCHY'] as const;
 export const LUT_IDS = ['TEAL_ORANGE', 'GOLDEN_HOUR', 'BLEACH_BYPASS', 'FADED_MATTE', 'CROSS_PROCESS', 'NOIR'] as const;
@@ -34,6 +46,7 @@ export const CAPTION_ANIMATION_LABELS: Record<(typeof CAPTION_ANIMATIONS)[number
   WORD_BY_WORD: 'Words appear as spoken',
   SCALE: 'Captions grow in',
   NONE: 'No animation',
+  HIGHLIGHT: 'Words appear as spoken, each phrase in its own colour',
 };
 export const CAPTION_POSITION_LABELS: Record<(typeof CAPTION_POSITIONS)[number], string> = { TOP: 'Top', MIDDLE: 'Middle', BOTTOM: 'Bottom' };
 export const COLOR_PROFILE_LABELS: Record<(typeof COLOR_PROFILES)[number], string> = {
@@ -80,7 +93,7 @@ export interface EditingStyleSpec {
     musicTrackId?: string | null; musicVolumeDb?: number; duckMusic?: boolean;
   };
   color: { profile: (typeof COLOR_PROFILES)[number]; intensity: number; lut?: LutId | null; lutStrength?: number };
-  motion: { punchIns: number; punchInZoomPct: number; removePauses?: boolean; removeFillers?: boolean; transition?: Transition; broll?: number };
+  motion: { punchIns: number; punchInZoomPct: number; removePauses?: boolean; removeFillers?: boolean; transition?: Transition; broll?: number; zoomRhythm?: ZoomRhythm };
   templates?: TemplateLook;
   /** Shape automatic clips are made in; 9:16 when absent. */
   format?: 'VERTICAL_9_16' | 'PORTRAIT_4_5' | 'SQUARE_1_1' | 'LANDSCAPE_16_9';
@@ -108,7 +121,8 @@ export function summarizeStyle(spec: EditingStyleSpec) {
     COLOR_PROFILE_LABELS[spec.color.profile].toLowerCase(),
     ...(spec.color.lut ? [`${LUT_LABELS[spec.color.lut].toLowerCase()} grade`] : []),
     SFX_PROFILE_LABELS[spec.audio.sfx].toLowerCase(),
-    spec.motion.punchIns ? `up to ${spec.motion.punchIns} ${spec.motion.punchIns === 1 ? 'zoom' : 'zooms'}` : 'no zooms',
+    spec.motion.zoomRhythm && spec.motion.zoomRhythm !== 'OFF' ? ZOOM_RHYTHM_LABELS[spec.motion.zoomRhythm].toLowerCase()
+      : spec.motion.punchIns ? `up to ${spec.motion.punchIns} ${spec.motion.punchIns === 1 ? 'zoom' : 'zooms'}` : 'no zooms',
   ];
   const text = parts.join(', ');
   return text.charAt(0).toUpperCase() + text.slice(1);

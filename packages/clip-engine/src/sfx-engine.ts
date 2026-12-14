@@ -140,6 +140,11 @@ export interface SoundDesignInput {
   loudMoments?: readonly number[];
   /** Where zoom punch-ins start. */
   punchIns?: readonly number[];
+  /**
+   * The clip opens on its first word (a short-form hook): a low hit plays under it at 0 s, quiet enough to sit
+   * below the voice, instead of a pop before the first word.
+   */
+  hookHit?: boolean;
   /** PUNCHY: up to five effects; SUBTLE: up to two, the strongest kinds only. */
   profile: 'SUBTLE' | 'PUNCHY';
 }
@@ -175,9 +180,11 @@ export function planSoundDesign(input: SoundDesignInput): SfxCue[] {
     if (quiet(at, SFX_PRESETS.WHOOSH.durationSec)) add('WHOOSH', at, 2, -16);
     else candidates.push({ cue: { preset: 'WHOOSH', atSec: Math.round(at * 100) / 100, gainDb: -22 }, priority: 2 });
   }
-  // Opening: a short pop just before the first word (or at the start when speech starts at once).
+  // Opening: a short pop just before the first word (or at the start when speech starts at once). A clip that
+  // opens on its first word gets a low hit under it instead: a sub-bass boom does not mask speech.
   const first = cues[0];
-  add('POP', first ? Math.max(0.05, first.startSec - SFX_PRESETS.POP.durationSec - 0.1) : 0.05, 3, -15);
+  if (input.hookHit) candidates.push({ cue: { preset: 'BOOM', atSec: 0, gainDb: -18 }, priority: 0 });
+  else add('POP', first ? Math.max(0.05, first.startSec - SFX_PRESETS.POP.durationSec - 0.1) : 0.05, 3, -15);
   // A chime after a sentence that ends on a number or key word.
   const keys = (input.keywords ?? []).map((k) => k.toLowerCase());
   for (const cue of cues) {

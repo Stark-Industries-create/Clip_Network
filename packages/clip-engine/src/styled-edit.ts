@@ -143,6 +143,9 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
 
   const highlight = tagColour(look.highlightColor);
   const text = tagColour(look.textColor);
+  // HIGHLIGHT gives each phrase the next accent colour, so consecutive captions never look the same.
+  const accents = highlightAccents(look.highlightColor).map(tagColour);
+  let phrase = 0;
   for (const cue of cues) {
     if (cue.endSec <= cue.startSec || !cue.text.trim()) continue;
     const devanagari = containsDevanagari(cue.text);
@@ -153,6 +156,31 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
       symbol: look.emoji && !options.stickers ? symbolFor(word.text) : null,
       text: (look.uppercase && !devanagari ? word.text.toUpperCase() : word.text).replace(/[{}\\]/g, ''),
     }));
+    if (look.animation === 'HIGHLIGHT') {
+      for (const page of phrasePages(words, look.wordsPerLine * look.lines)) {
+        const accent = accents[phrase % accents.length]!;
+        // Every other phrase without a key word is drawn wholly in its accent; the rest are white with the key words in it.
+        const whole = phrase % 2 === 1 && !page.some((word) => word.key);
+        phrase += 1;
+        const pageStart = page[0]!.startSec;
+        const pageEnd = Math.max(pageStart + 0.1, page.at(-1)!.endSec);
+        const separator = (index: number) => (index === 0 ? '' : index % look.wordsPerLine === 0 ? '\\N' : ' ');
+        page.forEach((current, at) => {
+          const start = at === 0 ? pageStart : current.startSec;
+          const end = at === page.length - 1 ? pageEnd : Math.max(start + 0.04, page[at + 1]!.startSec);
+          const body = page.map((word, index) => {
+            // Words not said yet take their space but stay hidden, so the line never shifts as it fills.
+            const said = word.text + (word.symbol ? ` ${word.symbol}` : '');
+            if (index > at) return `${separator(index)}{\\alpha&HFF&}${said}`;
+            const colour = whole || word.key ? accent : text;
+            const pop = index === at ? '\\fscx122\\fscy122\\t(0,110,\\fscx100\\fscy100)' : '';
+            return `${separator(index)}{\\alpha&H00&\\c${colour}${pop}}${said}${pop ? '{\\fscx100\\fscy100}' : ''}`;
+          }).join('');
+          lines.push(`Dialogue: 0,${fmtTime(start)},${fmtTime(end)},${style},,0,0,0,,${body}`);
+        });
+      }
+      continue;
+    }
     const pageSize = look.wordsPerLine * look.lines;
     for (let offset = 0; offset < words.length; offset += pageSize) {
       const page = words.slice(offset, offset + pageSize);
@@ -201,6 +229,29 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
     }
   }
   return `${lines.join('\n')}\n`;
+}
+
+/** The accent colours HIGHLIGHT captions rotate through: the style's own highlight first, then fixed bright ones. */
+export function highlightAccents(first: string) {
+  return [...new Set([first, '#FF3B5C', '#2EE6FF', '#FF4FD8', '#7CFF4F', '#FFE600'].map((c) => c.toUpperCase()))];
+}
+
+/**
+ * Words grouped into short caption pages that follow the speech: a page ends at a clause or sentence end, before
+ * a pause of 0.45 s or more, or when it holds `max` words.
+ */
+export function phrasePages<T extends { text: string; startSec: number; endSec: number }>(words: readonly T[], max: number): T[][] {
+  const pages: T[][] = [];
+  let page: T[] = [];
+  words.forEach((word, index) => {
+    page.push(word);
+    const next = words[index + 1];
+    if (page.length >= max || !next || /[.!?,;:\u0964\u0965]["')\]]?$/.test(word.text) || next.startSec - word.endSec >= 0.45) {
+      pages.push(page);
+      page = [];
+    }
+  });
+  return pages;
 }
 
 const scale = (neutral: number, target: number, intensity: number) =>

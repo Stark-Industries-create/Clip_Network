@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
-  containsDevanagari, DEVANAGARI_CAPTION_FONT, planSoundDesign, punchInFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
+  containsDevanagari, DEVANAGARI_CAPTION_FONT, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, speechTrim, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, editedDuration, fillerRanges, mapTime, partOffsets, remapCues, remapShots, subtractRanges, TEMPLATE_ASS_FILE, TRANSITION_SEC, withoutFillers, XFADE_NAMES,
   chooseStickers, STICKER_CODES, atHeight, isLandscape, letterboxHeight, refitAss, VERTICAL_FRAME, type FrameSize, type OverlayText, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
@@ -776,6 +776,8 @@ export async function stickerDirectory() {
 function styledSfxCues(clip: ClipJob, spec: EditingStyleSpec, timeline: {
   sentences: readonly TimedSpeechCue[]; durationSec: number; keywords: readonly string[]; punchIns: readonly number[];
   onTimeline: (t: number) => number | null;
+  /** The clip opens on its first word (zoom rhythm on). */
+  hookHit?: boolean;
 }): SfxCue[] {
   if (spec.audio.sfx === 'OFF') return [];
   const loudMoments = clip.automationSourceKey
@@ -786,7 +788,7 @@ function styledSfxCues(clip: ClipJob, spec: EditingStyleSpec, timeline: {
     : [];
   const planned = planSoundDesign({
     cues: timeline.sentences, durationSec: timeline.durationSec, keywords: timeline.keywords, loudMoments,
-    punchIns: timeline.punchIns, profile: spec.audio.sfx,
+    punchIns: timeline.punchIns, profile: spec.audio.sfx, hookHit: timeline.hookHit ?? false,
   });
   return spec.audio.sfx === 'SUBTLE'
     ? planned.map((cue) => ({ ...cue, gainDb: (cue.gainDb ?? SFX_PRESETS[cue.preset].defaultGainDb) - 6 }))
@@ -1016,6 +1018,17 @@ export async function produceClipMedia(
     }
     if (fillersCut) notes.push(`Removed ${fillersCut} filler ${fillersCut === 1 ? 'word' : 'words'}.`);
   }
+  // Short-form pacing: the clip starts on its first word (the hook) and ends just after its last (a clean loop).
+  const rhythm = look?.motion.zoomRhythm ?? 'OFF';
+  if (rhythm !== 'OFF' && timedCues) {
+    const trims = speechTrim(timedCues, clip.durationSec);
+    const trimmed = trims.length ? subtractRanges(parts, trims) : parts;
+    const length = (ranges: readonly TimeRange[]) => ranges.reduce((sum, part) => sum + part.endSec - part.startSec, 0);
+    if (trimmed.length && length(parts) - length(trimmed) > 0.05) {
+      parts = trimmed;
+      notes.push('Started on the first word and ended just after the last.');
+    }
+  }
   // A cut at the very start or end leaves one part that still needs remapping.
   const cut = parts.length > 1 || parts[0]!.startSec > 0.001 || parts[0]!.endSec < clip.durationSec - 0.001;
   const blendSec = parts.length > 1 ? TRANSITION_SEC[transitionKind] : 0;
@@ -1031,11 +1044,15 @@ export async function produceClipMedia(
   const plainCues = alignTranscriptToSpeechWindows(clip.transcript, [{ startSec: 0, endSec: finalDuration }]);
   const sentences = timedCues ?? overrides.userCaptions ? onTimeline((timedCues ?? overrides.userCaptions)!) : spreadSentences(clip.transcript, finalDuration);
   // Zooms follow sentence timings: timed speech, typed captions, or estimates from the transcript.
-  const punchIns = look ? choosePunchIns(sentences, finalDuration, look.motion, keywords) : [];
+  // With a zoom rhythm the framing cuts on every phrase (punch-ins included); otherwise a few punch-ins.
+  const zoomShots = look ? planZoomRhythm(sentences, finalDuration, { rhythm, punchZoom: look.motion.punchInZoomPct / 100, keywords }) : [];
+  const punchIns = look && !zoomShots.length ? choosePunchIns(sentences, finalDuration, look.motion, keywords) : [];
   // A style plans its effects on the finished timeline; without one, the clip's own cues are moved onto it.
   let sfxCues: SfxCue[] | undefined = look ? styledSfxCues(clip, look, {
-    sentences, durationSec: finalDuration, keywords, punchIns: punchIns.map((p) => p.startSec),
+    sentences, durationSec: finalDuration, keywords,
+    punchIns: zoomShots.length ? punchShotStarts(zoomShots) : punchIns.map((p) => p.startSec),
     onTimeline: (t) => (cut ? mapTime(t, parts, blendSec) : t),
+    hookHit: zoomShots.length > 0,
   }) : clip.automationSourceKey ? JSON.parse(clip.sfxCuesJson) as SfxCue[] : undefined;
   if (cut && sfxCues) {
     if (!look) {
@@ -1082,7 +1099,8 @@ export async function produceClipMedia(
     }
   }
   const videoFilter = look
-    ? [colorFilter(look.color), punchInFilter(punchIns, look.motion.punchInZoomPct, frame)].filter(Boolean).join(',') || null
+    ? [colorFilter(look.color), zoomShots.length ? zoomShotsFilter(zoomShots, frame) : punchInFilter(punchIns, look.motion.punchInZoomPct, frame)]
+      .filter(Boolean).join(',') || null
     : null;
   // The grade's LUT file sits next to the captions file; FFmpeg runs in this folder.
   if (look?.color.lut) await writeFile(join(directory, LUT_FILE_NAME), buildLutCube(look.color.lut, look.color.lutStrength ?? 100));

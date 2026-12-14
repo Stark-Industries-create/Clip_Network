@@ -1,7 +1,7 @@
 import type { ClipJob, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, colorFilter, editedDuration, remapCues, remapShots, subtractRanges, TRANSITION_SEC,
-  type PunchIn, type TimedSpeechCue,
+  planZoomRhythm, speechTrim, type PunchIn, type TimedSpeechCue, type ZoomShot,
   type FrameSize, type TimeRange,
 } from '@clip-network/clip-engine';
 import { CreateCreatorRequestSchema, frameSizeOf, type CaptionStyleId, type EditingStyleSpec, type OutputFormat, type TextBox } from '@clip-network/shared';
@@ -35,6 +35,8 @@ export interface EditorCaptions {
   /** Zoom punch-ins on the picture (clip seconds), and how far each zooms (1.15 is 115 %). */
   punchIns: PunchIn[];
   zoom: number;
+  /** With a zoom rhythm: the framing shot by shot (finished-clip seconds), which replaces `punchIns`; empty otherwise. */
+  zoomShots: ZoomShot[];
   /**
    * With pause removal: the parts of the clip the export keeps (clip seconds) and the transition overlapping each
    * join; null when nothing is removed or not known yet. Every time above is then on the finished timeline.
@@ -159,7 +161,7 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   const frame = frameSizeOf(format);
   const reframe = draft.reframe !== undefined ? draft.reframe : current.reframe;
   const texts = draft.texts ?? current.texts;
-  const userCuts = draft.cuts ?? current.cuts;
+  const typedCuts = draft.cuts ?? current.cuts;
   let cues: TimedSpeechCue[] | null = draft.captions !== undefined ? draft.captions : current.captions;
   let framing: EditorCaptionInput['framing'] = null;
   const twoSpeaker = clip.layout === 'TWO_SPEAKER_SPLIT';
@@ -211,6 +213,10 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   // With pauses removed, the render times everything on the finished timeline: words and shots are moved onto it.
   // Parts cut in the editor come out on top of the pauses, as in the render; a cut at either end still counts.
   const clipSec = Math.round((clip.endSec - clip.startSec) * 1000) / 1000;
+  // As in the render: with a zoom rhythm, the clip starts on its first word and ends just after its last.
+  const rhythm = look?.motion.zoomRhythm ?? 'OFF';
+  const userCuts = rhythm !== 'OFF' && cues
+    ? [...typedCuts, ...speechTrim(cues, clipSec)].sort((a, b) => a.startSec - b.startSec) : typedCuts;
   const kept = userCuts.length ? subtractRanges(keptParts ?? [{ startSec: 0, endSec: clipSec }], userCuts) : keptParts;
   const parts = kept && kept.length && (kept.length > 1 || kept[0]!.startSec > 0.001 || kept[0]!.endSec < clipSec - 0.001) ? kept : null;
   const blendSec = parts && parts.length > 1 ? transitionSec : 0;
@@ -225,6 +231,7 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   // Stickers, zooms, template graphics and the progress bar come from the same sentences and functions as the
   // render; a missing sticker image is left out there too.
   const sentences = timedCues ?? spreadSentences(clip.transcript, durationSec);
+  const zoomShots = look ? planZoomRhythm(sentences, durationSec, { rhythm, punchZoom: look.motion.punchInZoomPct / 100, keywords }) : [];
   const placed = emojiDir && look ? await Promise.all(
     placeStickers(sentences, durationSec, look.captions.position, frame)
       .map(async (sticker) => (await access(join(emojiDir, `${sticker.code}.png`)).then(() => true, () => false) ? sticker : null)),
@@ -237,8 +244,9 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     }, frame),
     progressBar: look?.templates?.progressBar
       ? { position: look.templates.progressBar, color: look.captions.highlightColor, durationSec } : null,
-    punchIns: look ? choosePunchIns(sentences, durationSec, look.motion, keywords) : [],
+    punchIns: look && !zoomShots.length ? choosePunchIns(sentences, durationSec, look.motion, keywords) : [],
     zoom: look ? look.motion.punchInZoomPct / 100 : 1,
+    zoomShots,
     keptParts: parts,
     blendSec,
     colour,

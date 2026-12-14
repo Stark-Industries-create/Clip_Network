@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import type { CaptionLook } from '@/lib/editing-style';
+import { highlightAccents, type CaptionLook } from '@/lib/editing-style';
 import { usePrefersReducedMotion } from '@/components/home/HeroClip';
 import { fontStack } from './studio-data';
 
@@ -41,6 +41,10 @@ export function CaptionPreview({ captions: c, scale, playing = true }: { caption
   const phrase = playing && !reduced ? Math.floor(tick / steps) % phrases : 0;
   const active = playing && !reduced ? Math.min(tick % steps, perPhrase - 1) : 1;
   const words = SAMPLE.slice(phrase * perPhrase, phrase * perPhrase + perPhrase);
+  // HIGHLIGHT: each phrase takes the next accent; every other phrase without a key word is drawn wholly in it.
+  const highlight = c.animation === 'HIGHLIGHT';
+  const accent = highlightAccents(c.highlightColor)[phrase % highlightAccents(c.highlightColor).length]!;
+  const wholePhrase = highlight && phrase % 2 === 1 && !words.some(isKeyword);
   const lines: string[][] = [];
   for (let i = 0; i < words.length; i += c.wordsPerLine) lines.push(words.slice(i, i + c.wordsPerLine));
 
@@ -73,15 +77,16 @@ export function CaptionPreview({ captions: c, scale, playing = true }: { caption
               {line.map((word, i) => {
                 const index = row * c.wordsPerLine + i;
                 const spoken = index === active;
-                const hidden = c.animation === 'WORD_BY_WORD' && animated && index > active;
+                const hidden = (c.animation === 'WORD_BY_WORD' || highlight) && animated && index > active;
                 const filled = c.animation === 'KARAOKE' ? index <= active : (c.animation === 'POP' || c.animation === 'WORD_BY_WORD') && spoken;
-                const color = filled || (c.keywordHighlight && isKeyword(word)) ? c.highlightColor : c.textColor;
+                const color = highlight ? (wholePhrase || (c.keywordHighlight && isKeyword(word)) ? accent : c.textColor)
+                  : filled || (c.keywordHighlight && isKeyword(word)) ? c.highlightColor : c.textColor;
                 return (
                   <React.Fragment key={i}>
                     {i > 0 && ' '}
                     <span style={{
                       color, visibility: hidden ? 'hidden' : undefined, display: 'inline-block',
-                      transform: c.animation === 'POP' && spoken ? 'scale(1.14)' : undefined,
+                      transform: (c.animation === 'POP' || highlight) && spoken ? 'scale(1.14)' : undefined,
                       transition: reduced ? undefined : 'transform 120ms ease-out, color 120ms ease-out',
                     }}>
                       {word}{c.emoji && SYMBOLS[word] ? ` ${SYMBOLS[word]}` : ''}
