@@ -220,7 +220,7 @@ describe('dry-run regressions (NASA studio interview)', () => {
       'Dialogue: 0,0:00:06.00,0:00:07.00,ClipCaption,,0,0,0,,Close-up',
     ].join('\n');
     const placed = placeCaptionsOutsideScene(ass, [{ start: 5, end: 10 }]).split('\n');
-    expect(placed[1]).toBe('Dialogue: 0,0:00:01.00,0:00:02.00,ClipCaption,,0,0,420,,Wide');
+    expect(placed[1]).toBe('Dialogue: 0,0:00:01.00,0:00:02.00,ClipCaption,,0,0,480,,Wide');
     expect(placed[2]).toBe('Dialogue: 0,0:00:06.00,0:00:07.00,ClipCaption,,0,0,0,,Close-up');
   });
 });

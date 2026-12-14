@@ -8,6 +8,13 @@ export interface FrameSize { width: number; height: number }
 /** The 9:16 frame every clip starts with. */
 export const VERTICAL_FRAME: Readonly<FrameSize> = { width: 1080, height: 1920 };
 
+/**
+ * Bottom margin of bottom captions on the 1080x1920 frame. The Shorts player covers about the bottom 470 px with the
+ * title, channel name and sound; a two-line caption whose last line ends 480 px up stays above it (the SAFE_ZONE check
+ * in render-review.ts measures this on every render).
+ */
+export const BOTTOM_CAPTION_MARGIN_V = 480;
+
 /** A distance laid out on the 1080x1920 frame, at the same share of `frame`'s height (unchanged on 9:16). */
 export function atHeight(y: number, frame: FrameSize = VERTICAL_FRAME) {
   return Math.round((y * frame.height) / VERTICAL_FRAME.height);

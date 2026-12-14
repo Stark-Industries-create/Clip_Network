@@ -21,17 +21,20 @@ describe('orderEditChecks', () => {
 });
 
 describe('edit check coverage', () => {
-  const checks: EditCheck[] = (['HOOK', 'FRAMING', 'VISUAL_CHANGE', 'ENDING', 'CAPTION_PACE'] as const)
+  const checks: EditCheck[] = (['HOOK', 'FRAMING', 'VISUAL_CHANGE', 'ENDING', 'CAPTION_PACE', 'DEAD_PICTURE', 'SAFE_ZONE', 'LOUDNESS'] as const)
     .map((id) => ({ id, ok: true, detail: 'OK' }));
   it('distinguishes missing checks from successful checks', () => {
-    expect(summarizeEditChecks([]).summary).toBe('0/5 checked');
+    expect(summarizeEditChecks([]).summary).toBe('0/8 checked');
     expect(summarizeEditChecks(checks.slice(1, 3))).toMatchObject({
-      summary: '2/5 checked', missing: ['Opening', 'Caption pace', 'Ending'],
+      summary: '2/8 checked', missing: ['Opening', 'Caption pace', 'Ending', 'Moving picture', 'Caption placement', 'Sound level'],
     });
-    expect(summarizeEditChecks(checks).summary).toBe('5/5 passed');
+    expect(summarizeEditChecks(checks).summary).toBe('8/8 passed');
   });
   it('keeps a warning when duplicate results disagree', () => {
     expect(summarizeEditChecks([{ id: 'HOOK', ok: false, detail: 'Late' }, ...checks]))
-      .toMatchObject({ open: 1, summary: '1 to review · 5/5 checked' });
+      .toMatchObject({ open: 1, summary: '1 to review · 8/8 checked' });
+  });
+  it('lists checks on the finished video after the plan checks', () => {
+    expect(orderEditChecks(checks).map((check) => check.label).slice(-3)).toEqual(['Moving picture', 'Caption placement', 'Sound level']);
   });
 });

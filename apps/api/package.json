@@ -8,7 +8,8 @@
     "build": "prisma generate && tsc -p tsconfig.json",
     "typecheck": "prisma generate && tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "trends": "tsx scripts/trends.ts"
+    "trends": "tsx scripts/trends.ts",
+    "render-qa": "tsx scripts/render-qa.ts"
   },
   "dependencies": {
     "@clip-network/clip-engine": "workspace:*",

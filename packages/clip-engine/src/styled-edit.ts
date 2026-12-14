@@ -1,6 +1,6 @@
 import type { AudioLook, CaptionLook, ColorLook, MotionLook } from '@clip-network/shared';
 import { LUT_FILE_NAME } from './luts.js';
-import { atHeight, VERTICAL_FRAME, type FrameSize } from './frame.js';
+import { atHeight, BOTTOM_CAPTION_MARGIN_V, VERTICAL_FRAME, type FrameSize } from './frame.js';
 import { containsDevanagari, DEVANAGARI_CAPTION_FONT, SENTENCE_END, timedWords, type TimedSpeechCue } from './caption-engine.js';
 
 /**
@@ -65,7 +65,7 @@ export function symbolFor(word: string) {
 }
 
 const POSITION = {
-  BOTTOM: { alignment: 2, marginV: 300 },
+  BOTTOM: { alignment: 2, marginV: BOTTOM_CAPTION_MARGIN_V },
   MIDDLE: { alignment: 5, marginV: 0 },
   TOP: { alignment: 8, marginV: 220 },
 } as const;

@@ -1,4 +1,5 @@
 import type { EditCheck } from './edit-timeline.js';
+import { LOUDNESS_TARGET_LUFS, LOUDNESS_TOLERANCE_LU } from './render-review.js';
 
 /**
  * Viral potential: an advisory 0-100 estimate of how well a finished clip is set up to hold and spread, explained
@@ -125,7 +126,10 @@ export function scoreViralPotential(input: ViralScoreInput): ViralScore {
   if (framing && still && input.durationSec > 0) {
     // Gameplay keeps its whole picture on purpose, so its wide picture is not held against it.
     const wideShare = framing.ok ? 0 : Math.min(1, framing.value! / input.durationSec);
-    const score = clamp(0.5 * (100 * (1 - 0.6 * wideShare)) + 0.5 * falling(still.value!, 3, 12));
+    // Black or frozen picture in the finished file costs the most: nothing on screen moves.
+    const dead = check('DEAD_PICTURE');
+    const score = clamp(0.5 * (100 * (1 - 0.6 * wideShare)) + 0.5 * falling(still.value!, 3, 12) - (dead && !dead.ok ? 25 : 0));
+    if (dead && !dead.ok) weaknesses.push({ factor: 'VISUAL', atSec: dead.atSec, detail: dead.detail });
     factors.push(factor('VISUAL', score, 'MEASURED',
       `${Math.round(wideShare * 100)}% of the clip is a wide picture between bands; longest shot ${one(still.value!)} s.`));
     if (still.value! > 6) weaknesses.push({ factor: 'VISUAL', atSec: still.atSec, detail: `The picture stays the same for ${one(still.value!)} s.` });
@@ -144,11 +148,26 @@ export function scoreViralPotential(input: ViralScoreInput): ViralScore {
   const captions = check('CAPTION_PACE');
   if (captions) {
     const words = captions.value!;
-    const score = words <= 4 ? 100 : words <= 6 ? 80 : clamp(80 - (words - 6) * 12);
-    factors.push(factor('CAPTIONS', score, 'MEASURED', `Up to ${words} words on screen at once.`));
+    // Captions under the player's own title or top bar are partly hidden on the phone.
+    const safe = check('SAFE_ZONE');
+    const covered = safe && !safe.ok;
+    const score = clamp((words <= 4 ? 100 : words <= 6 ? 80 : 80 - (words - 6) * 12) - (covered ? 30 : 0));
+    factors.push(factor('CAPTIONS', score, 'MEASURED',
+      `Up to ${words} words on screen at once${covered ? `; partly under the Shorts title for ${one(safe.value!)} s` : safe ? '; clear of the Shorts title' : ''}.`));
+    if (covered) weaknesses.push({ factor: 'CAPTIONS', atSec: safe.atSec, detail: safe.detail });
   } else factors.push(missing('CAPTIONS', 'No caption measurements stored for this render.'));
 
-  factors.push(missing('SOUND', 'Loudness and the music and dialogue mix are not measured yet.'));
+  // Sound is measured on the finished file (reviewFinishedRender): distance from about -14 LUFS, and peaks that
+  // distort. The music and dialogue balance is not measured yet.
+  const loudness = check('LOUDNESS');
+  if (loudness) {
+    const off = Math.max(0, Math.abs(loudness.value! - LOUDNESS_TARGET_LUFS) - 1);
+    const level = clamp(100 - off * 15);
+    const inRange = Math.abs(loudness.value! - LOUDNESS_TARGET_LUFS) <= LOUDNESS_TOLERANCE_LU;
+    const score = !loudness.ok && inRange ? Math.min(level, 60) : level;
+    factors.push(factor('SOUND', score, 'MEASURED', `${one(loudness.value!)} LUFS${!loudness.ok && inRange ? ', with peaks that may distort' : ''}; music and dialogue balance not measured.`));
+    if (!loudness.ok) weaknesses.push({ factor: 'SOUND', detail: loudness.detail });
+  } else factors.push(missing('SOUND', 'Loudness is measured on the finished clip; this render has no measurement.'));
 
   const ending = check('ENDING');
   if (ending) {

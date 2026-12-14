@@ -50,8 +50,8 @@ describe('Editor preview captions', () => {
     expect(ass).toBe(renderReference(value));
     // The first caption is during the wide shot, so it moves below the scene; the second keeps the style's place.
     const dialogue = ass.split('\n').filter((line) => line.startsWith('Dialogue:'));
-    expect(dialogue[0]).toContain(',420,');
-    expect(dialogue.at(-1)).not.toContain(',420,');
+    expect(dialogue[0]).toContain(',480,');
+    expect(dialogue.at(-1)).not.toContain(',480,');
     // Clip time: the first caption starts with the first word, not at the recording's time.
     expect(dialogue[0]).toMatch(/^Dialogue: \d+,0:00:00\.(3|4)\d/);
   });

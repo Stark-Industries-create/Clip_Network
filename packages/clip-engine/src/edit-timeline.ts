@@ -136,11 +136,12 @@ export function coordinateEmphasis<S extends { atSec: number; durationSec: numbe
 
 /** One editorial check on a finished edit. */
 export interface EditCheck {
-  id: 'HOOK' | 'FRAMING' | 'VISUAL_CHANGE' | 'ENDING' | 'CAPTION_PACE';
+  /** HOOK to CAPTION_PACE come from the plan (reviewEdit); LOUDNESS, DEAD_PICTURE and SAFE_ZONE from the finished MP4 (reviewFinishedRender). */
+  id: 'HOOK' | 'FRAMING' | 'VISUAL_CHANGE' | 'ENDING' | 'CAPTION_PACE' | 'LOUDNESS' | 'DEAD_PICTURE' | 'SAFE_ZONE';
   ok: boolean;
   /** Plain-language result a person reads on the clip page. */
   detail: string;
-  /** The measurement behind it (seconds, or words for CAPTION_PACE); absent on checks stored before it was kept. */
+  /** The measurement behind it (seconds; words for CAPTION_PACE; LUFS for LOUDNESS); absent on checks stored before it was kept. */
   value?: number;
   /** Where in the finished clip it applies (seconds), when it is one stretch. */
   atSec?: number;

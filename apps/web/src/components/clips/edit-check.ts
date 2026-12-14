@@ -1,6 +1,6 @@
 /** One editorial check from the clip's last render (the API's `editReview`, made by reviewEdit in clip-engine). */
 export interface EditCheck {
-  id: 'HOOK' | 'FRAMING' | 'VISUAL_CHANGE' | 'ENDING' | 'CAPTION_PACE';
+  id: 'HOOK' | 'FRAMING' | 'VISUAL_CHANGE' | 'ENDING' | 'CAPTION_PACE' | 'LOUDNESS' | 'DEAD_PICTURE' | 'SAFE_ZONE';
   ok: boolean;
   detail: string;
 }
@@ -11,10 +11,13 @@ const LABELS: Record<EditCheck['id'], string> = {
   VISUAL_CHANGE: 'Picture changes',
   ENDING: 'Ending',
   CAPTION_PACE: 'Caption pace',
+  DEAD_PICTURE: 'Moving picture',
+  SAFE_ZONE: 'Caption placement',
+  LOUDNESS: 'Sound level',
 };
 
-/** Viewer order: what they meet first comes first. */
-const ORDER: EditCheck['id'][] = ['HOOK', 'FRAMING', 'VISUAL_CHANGE', 'CAPTION_PACE', 'ENDING'];
+/** Viewer order: what they meet first comes first. The last three are measured on the finished video. */
+const ORDER: EditCheck['id'][] = ['HOOK', 'FRAMING', 'VISUAL_CHANGE', 'CAPTION_PACE', 'ENDING', 'DEAD_PICTURE', 'SAFE_ZONE', 'LOUDNESS'];
 
 /** The checks with their labels, things to look at first and then in viewer order; unknown kinds are left out. */
 export function orderEditChecks(checks: readonly EditCheck[]): (EditCheck & { label: string })[] {

@@ -87,8 +87,8 @@ describe('Editor exact frames', () => {
     const landscape = frameSizeOf('LANDSCAPE_16_9');
     // Unknown or absent formats are the 9:16 frame.
     expect(frameSizeOf(undefined)).toEqual({ width: 1080, height: 1920 });
-    // Under the letterboxed scene: 420 on 9:16, in the band below the scene on the others, never off the frame.
-    expect(wideCaptionMarginV()).toBe(420);
+    // Under the letterboxed scene: 480 on 9:16 (above the Shorts title), in the band below the scene on the others, never off the frame.
+    expect(wideCaptionMarginV()).toBe(480);
     expect(wideCaptionMarginV(frameSizeOf('PORTRAIT_4_5'))).toBe(135);
     expect(wideCaptionMarginV(square)).toBe(24);
     // A landscape frame is neither letterboxed nor split.
@@ -104,7 +104,7 @@ describe('Editor exact frames', () => {
     // A 9:16 captions file kept from an earlier render moves onto the square frame without stretching.
     const refitted = refitAss(buildStyledAss([{ startSec: 0, endSec: 1, text: 'hello there' }], DEFAULT_EDITING_STYLE_SPEC.captions), square);
     expect(refitted).toBe(ass);
-    expect(placeStickers([{ startSec: 0.5, endSec: 1, text: 'fire' }], 3, 'BOTTOM', landscape)[0]).toMatchObject({ x: 875, y: 703 });
+    expect(placeStickers([{ startSec: 0.5, endSec: 1, text: 'fire' }], 3, 'BOTTOM', landscape)[0]).toMatchObject({ x: 875, y: 636 });
     expect(buildTemplateAss({ hookTitle: true, lowerThird: false, endCard: null }, { title: 'Hook', creatorName: '', durationSec: 10 }, landscape))
       .toContain('\\pos(960,146)');
     // Text boxes placed on a taller shape stay inside a shorter one.

@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { basename } from 'node:path';
 import { promisify } from 'node:util';
+import type { CaptionBox, FrameSize } from '@clip-network/clip-engine';
 
 /**
  * Automated QA of a rendered clip (highlight discovery plan, phase D7). One ffmpeg pass measures black
@@ -22,6 +23,8 @@ export interface LoudnessSummary {
 export interface ClipQaMeasurements {
   durationSec: number;
   black: TimeSpan[];
+  /** Frozen picture (freezedetect); absent on measurements taken before it was added. */
+  freeze?: TimeSpan[];
   silence: TimeSpan[];
   loudness: LoudnessSummary;
   /** Word error rate of the burned-in captions against the reference transcript, when both were given. */
@@ -70,6 +73,40 @@ export function parseBlackDetect(stderr: string): TimeSpan[] {
     if ([startSec, endSec, durationSec].every(Number.isFinite)) spans.push({ startSec, endSec, durationSec });
   }
   return spans;
+}
+
+/**
+ * Frozen spans reported by ffmpeg's freezedetect filter. A freeze still open when the stream ends has no
+ * freeze_end line, so it runs to the clip end.
+ */
+export function parseFreezeDetect(stderr: string, durationSec: number): TimeSpan[] {
+  const spans: TimeSpan[] = [];
+  let openStart: number | null = null;
+  for (const match of stderr.matchAll(/freeze_(start|end):\s*(-?[\d.]+)/g)) {
+    const value = Number(match[2]);
+    if (!Number.isFinite(value)) continue;
+    if (match[1] === 'start') {
+      openStart = Math.max(0, value);
+    } else if (openStart !== null) {
+      spans.push({ startSec: openStart, endSec: value, durationSec: round3(value - openStart) });
+      openStart = null;
+    }
+  }
+  if (openStart !== null && durationSec > openStart) {
+    spans.push({ startSec: openStart, endSec: durationSec, durationSec: round3(durationSec - openStart) });
+  }
+  return spans;
+}
+
+/** Per-frame boxes of lit pixels reported by ffmpeg's bbox filter (frames with nothing drawn print no line). */
+export function parseBboxFrames(stderr: string): CaptionBox[] {
+  const boxes: CaptionBox[] = [];
+  const pattern = /pts_time:\s*(-?[\d.]+)\s+x1:(\d+)\s+x2:(\d+)\s+y1:(\d+)\s+y2:(\d+)/g;
+  for (const match of stderr.matchAll(pattern)) {
+    const [atSec, x1, x2, y1, y2] = match.slice(1, 6).map(Number) as [number, number, number, number, number];
+    if (x2 >= x1 && y2 >= y1) boxes.push({ atSec, x1, y1, x2, y2 });
+  }
+  return boxes;
 }
 
 /**
@@ -219,7 +256,8 @@ export async function runClipQa(filePath: string, options: RunClipQaOptions): Pr
   try {
     ({ stderr } = await promisify(execFile)(ffmpeg, [
       '-hide_banner', '-nostats', '-i', filePath,
-      '-vf', 'blackdetect=d=0.3:pix_th=0.10',
+      // freezedetect at its default noise floor; 2 s keeps a held reaction from counting as a stall.
+      '-vf', 'blackdetect=d=0.3:pix_th=0.10,freezedetect=n=-60dB:d=2',
       '-af', 'silencedetect=n=-45dB:d=1,ebur128=peak=true',
       '-f', 'null', '-',
     ], { timeout: options.timeoutMs ?? 120_000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }));
@@ -236,9 +274,36 @@ export async function runClipQa(filePath: string, options: RunClipQaOptions): Pr
   const measurements: ClipQaMeasurements = {
     durationSec: options.durationSec,
     black: parseBlackDetect(stderr),
+    freeze: parseFreezeDetect(stderr, options.durationSec),
     silence: parseSilenceDetect(stderr, options.durationSec),
     loudness: parseEbur128Summary(stderr),
     captionWer,
   };
   return { measurements, issues: assessClipQa(measurements) };
+}
+
+/** Seconds between the frames sampled for caption boxes. */
+export const CAPTION_SAMPLE_SEC = 0.5;
+
+/**
+ * Where the clip's captions are drawn: libass renders the same caption files the clip used onto a blank frame,
+ * two frames a second, and ffmpeg's bbox filter reports the lit box in each. Reads the files, not the video, so
+ * captions are found exactly even over a bright picture. Sticker images are not caption files and are not included.
+ */
+export async function measureCaptionBoxes(assFiles: readonly string[], options: {
+  cwd: string; frame: FrameSize; durationSec: number; ffmpegPath?: string; timeoutMs?: number;
+}): Promise<CaptionBox[]> {
+  if (assFiles.length === 0) return [];
+  const ffmpeg = options.ffmpegPath ?? (process.env['FFMPEG_PATH'] || 'ffmpeg');
+  // Plain file names inside cwd, as the renderer uses them: no quoting or path escaping inside the filter.
+  if (assFiles.some((file) => !/^[\w.-]+$/.test(file))) throw new Error('Caption file names must be plain names inside the render folder');
+  const { width, height } = options.frame;
+  const rate = 1 / CAPTION_SAMPLE_SEC;
+  const { stderr } = await promisify(execFile)(ffmpeg, [
+    '-hide_banner', '-nostats', '-f', 'lavfi',
+    '-i', `color=c=black:s=${width}x${height}:r=${rate}:d=${Math.max(0.1, options.durationSec).toFixed(2)}`,
+    '-vf', `${assFiles.map((file) => `ass='${file}'`).join(',')},bbox=min_val=48`,
+    '-f', 'null', '-',
+  ], { cwd: options.cwd, timeout: options.timeoutMs ?? 60_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  return parseBboxFrames(stderr);
 }

@@ -11,9 +11,9 @@ import { promisify } from 'node:util';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
-  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, reviewEdit, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
+  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, reviewEdit, reviewFinishedRender, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, mapTime, partOffsets, remapShots, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
-  chooseStickers, STICKER_CODES, atHeight, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type OverlayText, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
+  chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type OverlayText, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import {
   CreateCreatorRequestSchema, CropBoxSchema, frameSizeOf, type CaptionStyleId, type OutputFormat, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId, type TextBox,
@@ -26,7 +26,7 @@ import { emitEngineEvent } from '../events.js';
 import { refundClipQuota } from '../../billing-period.js';
 import { buildTenantClipObjectKey, createPresignedS3Url, listObjectKeys, type S3StorageConfig } from '../../integrations/storage.js';
 import { transcribeSpeech } from './speech-timing.js';
-import { deadEdges, runClipQa } from './clip-qa.js';
+import { CAPTION_SAMPLE_SEC, deadEdges, measureCaptionBoxes, runClipQa } from './clip-qa.js';
 
 /** Finished-clip QA runs when CLIP_QA_ENABLED=true (set in the worker image, Dockerfile.api). */
 export function clipQaEnabled(env: NodeJS.ProcessEnv = process.env) {
@@ -198,11 +198,13 @@ export function hasCaptionFont(family: string, lang: string) {
 }
 
 /**
- * Bottom margin of a caption under the letterboxed wide shot: 236 px below the scene, in the blurred band
- * (420 on the 9:16 frame), and never closer than 24 px to the frame's edge.
+ * Bottom margin of a caption under the letterboxed wide shot: 236 px below the scene, in the blurred band, and never
+ * closer than 24 px to the frame's edge. On a tall frame it stays at least as high as bottom captions, above the
+ * Shorts title (BOTTOM_CAPTION_MARGIN_V), even if a two-line caption then touches the wide picture's lower edge.
  */
 export function wideCaptionMarginV(frame: FrameSize = VERTICAL_FRAME, wideScale = 1) {
-  return Math.max(24, Math.round((frame.height - wideSceneHeight(frame, wideScale)) / 2) - 236);
+  const inBand = Math.max(24, Math.round((frame.height - wideSceneHeight(frame, wideScale)) / 2) - 236);
+  return frame.height / frame.width >= 1.7 ? Math.max(inBand, atHeight(BOTTOM_CAPTION_MARGIN_V, frame)) : inBand;
 }
 
 /** How much larger a reframing style shows the wide picture between close-ups (its sides cut by a tenth, so side facecams stay). */
@@ -807,9 +809,9 @@ async function bundledSfxSamples(directory: string, own: Partial<Record<SfxPrese
 
 /** Where stickers sit: just above bottom captions, below top ones, above middle ones; centred, 170 px. */
 const STICKER_PX = 170;
-/** Sticker tops (9:16 frame): below top and middle captions, above bottom ones, so a sticker never covers a face. */
+/** Sticker tops (9:16 frame): below top and middle captions, above bottom ones (which end 480 px up), clear of faces. */
 function stickerTop(position: 'TOP' | 'MIDDLE' | 'BOTTOM', frame: FrameSize) {
-  return atHeight(position === 'TOP' ? 430 : position === 'MIDDLE' ? 1070 : 1250, frame);
+  return atHeight(position === 'TOP' ? 430 : position === 'MIDDLE' ? 1070 : 1130, frame);
 }
 
 /** A sticker on the clip's frame: which emoji, when (finished timeline) and where. */
@@ -1290,6 +1292,20 @@ export async function produceClipMedia(
       retrim = trimmable ? deadEdges(qa.measurements) : null;
       const issue = qa.issues.find((i) => i.severity === 'FIX') ?? qa.issues[0];
       if (issue && !retrim) qualityIssue ??= issue.message;
+      // The same measurements, kept as checks on the clip page: loudness, black or frozen picture, and where the
+      // drawn captions sit against the Shorts player's own title and top bar. Advisory, like the plan checks.
+      let captionBoxes: Awaited<ReturnType<typeof measureCaptionBoxes>> | null = null;
+      try {
+        const captionFiles = ['output.ass', ...(templateFile ? [templateFile] : [])];
+        captionBoxes = await measureCaptionBoxes(captionFiles, { cwd: directory, frame, durationSec: outputDuration });
+      } catch (error) {
+        warnOnce('Caption placement check', error);
+      }
+      editReview.push(...reviewFinishedRender({
+        durationSec: outputDuration, frame, loudness: qa.measurements.loudness, black: qa.measurements.black,
+        ...(qa.measurements.freeze ? { freeze: qa.measurements.freeze } : {}),
+        captionBoxes, captionSampleSec: CAPTION_SAMPLE_SEC,
+      }));
       step('qa');
     } catch (error) {
       warnOnce('Clip QA', error);

@@ -1,5 +1,5 @@
 import type { CaptionStyleId } from '@clip-network/shared';
-import { atHeight, VERTICAL_FRAME, type FrameSize } from './frame.js';
+import { atHeight, BOTTOM_CAPTION_MARGIN_V, VERTICAL_FRAME, type FrameSize } from './frame.js';
 
 export interface TimedSpeechCue {
   startSec: number;
@@ -153,7 +153,7 @@ const CAPTION_STYLES: Readonly<Record<CaptionStyleId, AssStyleConfig>> = {
     primaryColour: '&H0000E6FF',
     secondaryColour: '&H00FFFFFF',
     outlinePx: 6,
-    marginV: 310,
+    marginV: BOTTOM_CAPTION_MARGIN_V,
     uppercase: true,
     maxWordsPerLine: 4,
   },
@@ -163,7 +163,7 @@ const CAPTION_STYLES: Readonly<Record<CaptionStyleId, AssStyleConfig>> = {
     primaryColour: '&H00FFFFFF',
     secondaryColour: '&H00E4E4E7',
     outlinePx: 3,
-    marginV: 250,
+    marginV: BOTTOM_CAPTION_MARGIN_V,
     uppercase: false,
     maxWordsPerLine: 5,
   },
@@ -173,7 +173,7 @@ const CAPTION_STYLES: Readonly<Record<CaptionStyleId, AssStyleConfig>> = {
     primaryColour: '&H000B9EF5',
     secondaryColour: '&H00FAF9F6',
     outlinePx: 4,
-    marginV: 270,
+    marginV: BOTTOM_CAPTION_MARGIN_V,
     uppercase: false,
     maxWordsPerLine: 5,
   },

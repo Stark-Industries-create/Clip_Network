@@ -25,11 +25,11 @@ describe('wide shots in a reframing style', () => {
   });
 
   it('puts captions in the band below the larger picture, middle ones too', () => {
-    expect(wideCaptionMarginV()).toBe(420);
-    expect(wideCaptionMarginV(VERTICAL_FRAME, REFRAME_WIDE_SCALE)).toBe(344);
+    expect(wideCaptionMarginV()).toBe(480);
+    expect(wideCaptionMarginV(VERTICAL_FRAME, REFRAME_WIDE_SCALE)).toBe(480);
     const ass = [dialogue('0:00:00.00', '0:00:01.00'), dialogue('0:00:02.00', '0:00:03.00')].join('\n');
     const placed = placeCaptionsOutsideScene(ass, [{ start: 2, end: 3 }], VERTICAL_FRAME, { wideScale: REFRAME_WIDE_SCALE, realign: true }).split('\n');
-    expect(placed[0]).toBe('Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,344,,{\\an2}HELLO');
+    expect(placed[0]).toBe('Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,480,,{\\an2}HELLO');
     // A caption during a close-up keeps the style's position.
     expect(placed[1]).toBe(dialogue('0:00:02.00', '0:00:03.00'));
   });
