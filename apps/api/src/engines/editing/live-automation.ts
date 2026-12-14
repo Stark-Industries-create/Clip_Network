@@ -12,6 +12,7 @@ import {
   sharedAnalysis, sharedRecordingPrefix, type RecordingAnalyzer,
 } from './source-automation.js';
 import { YOUTUBE_BLOCKED_REASON } from './yt-dlp-access.js';
+import { clipTrends, creatorTrends } from '../trends/index.js';
 
 /**
  * Clipping a YouTube broadcast while it is still live (docs/LIVE_CLIPPING_PLAN.md, steps 4 and 8).
@@ -267,6 +268,8 @@ export async function analyzeLiveWindow(prisma: PrismaClient, sourceId: string, 
     const edgeNowSec = probe.edgeSec + (Date.now() - claimedAt.getTime()) / 1000;
     const nextDue = after(Math.max(60, next.endSec - (edgeNowSec - config.edgeLagSec)) * 1000);
 
+    // Trends for captions are looked up before the transaction: it never waits on the network.
+    const trends = await creatorTrends(prisma, creator, { wait: true });
     const made = await prisma.$transaction(async (tx) => {
       // Still ours: the broadcast is still live under this worker's lease, and the window still RUNNING under its own.
       const current = await tx.channelVideo.findFirst({ where: holds(), select: { liveCoveredSec: true } });
@@ -306,7 +309,8 @@ export async function analyzeLiveWindow(prisma: PrismaClient, sourceId: string, 
           if (!await reserveClipQuota(tx, workspaceId, clipCeiling)) break;
           const clipData = momentClips[index]!;
           const posts = routePostsFor({ workspaceId, clipId: id, title: clipData.title, transcript: highlight.transcript,
-            durationSec: clipData.durationSec, tags, routes: creator.routes, evaluate, campaignPlatforms });
+            durationSec: clipData.durationSec, tags, routes: creator.routes, evaluate, campaignPlatforms,
+            trends: clipTrends(trends, { transcript: highlight.transcript, title: clipData.title, category: highlight.category }, creator) });
           await tx.clipJob.create({ data: {
             ...clipData, id, workspaceId, creatorId: creator.id, quotaChargedAt: new Date(), liveWindowIndex: window.index,
             createdAt: new Date(createdBase + index), sourceVideoId: source.id, executionStatus: 'QUEUED', compliancePassed: true,

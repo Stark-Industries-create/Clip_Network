@@ -1,7 +1,8 @@
 import { campaignHashtagsForClip } from '../campaign/service.js';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { allowedPlatforms, dailyLimitReached, remainingDailySlots, utcDayStart } from './campaign-limits.js';
-import { EXPLORATION_LEVELS, EXPLORATION_SD, renderCaptionTemplate, thompsonOrder, type ExplorationLevel } from '@clip-network/shared';
+import { EXPLORATION_LEVELS, EXPLORATION_SD, thompsonOrder, type ExplorationLevel } from '@clip-network/shared';
+import { clipTrends, creatorTrends, postCaption, type CreatorTrends } from '../trends/index.js';
 import { dispatchSocialPublish, validatePostForPlatform } from '../../integrations/publishing.js';
 import { createPresignedS3Url, getS3StorageConfig, publicMediaUrl } from '../../integrations/storage.js';
 
@@ -54,7 +55,7 @@ export async function ensureRoutePosts(
       publishPosts: { select: { socialAccountId: true } },
       creator: {
         select: {
-          tagsJson: true,
+          tagsJson: true, displayName: true, handle: true, bannedKeywordsJson: true,
           routes: { where: { enabled: true }, include: { socialAccount: { select: { platform: true, integrationMode: true } } } },
         },
       },
@@ -62,6 +63,8 @@ export async function ensureRoutePosts(
     take: 200,
   });
   const created: string[] = [];
+  // Trending searches per creator, cached only: posting rules can be added from a request, which never waits on them.
+  const trendsByCreator = new Map<string, CreatorTrends | null>();
   for (const clip of clips) {
     const routed = new Set(clip.publishPosts.map((post) => post.socialAccountId));
     // Hashtags a campaign requires go on every post of the clip.
@@ -73,12 +76,17 @@ export async function ensureRoutePosts(
       if (platforms && !platforms.has(route.socialAccount.platform)) continue;
       const hashtags = [...new Set([...JSON.parse(clip.creator.tagsJson) as string[], ...JSON.parse(route.hashtagsJson) as string[]]
         .map((tag) => (tag.startsWith('#') ? tag : `#${tag.replace(/\s+/g, '')}`)).concat(campaignTags))];
+      if (!trendsByCreator.has(clip.creatorId)) trendsByCreator.set(clip.creatorId, await creatorTrends(prisma, clip.creator, { wait: false }));
+      const trends = clipTrends(trendsByCreator.get(clip.creatorId), { transcript: clip.transcript, title: clip.title }, clip.creator);
       try {
         const post = await prisma.publishPost.create({
           data: {
             workspaceId, clipJobId: clip.id, socialAccountId: route.socialAccountId, platform: route.socialAccount.platform,
             idempotencyKey: `clip-${clip.id}-acct-${route.socialAccountId}`,
-            captionText: renderCaptionTemplate(route.captionTemplate, { hook: clip.title, tags: hashtags.join(' ') }),
+            captionText: postCaption({
+              template: route.captionTemplate, title: clip.title, tags: hashtags, platform: route.socialAccount.platform, clipId: clip.id, trends,
+              accept: (captionText) => validatePostForPlatform({ platform: route.socialAccount.platform, durationSec: clip.durationSec, captionText }).valid,
+            }).captionText,
             status: 'AWAITING_APPROVAL', executionMode: route.socialAccount.integrationMode,
           },
           select: { id: true },

@@ -23,7 +23,6 @@ import {
   type EditingStyleSpec,
   type LayoutMode,
   LayoutModeSchema,
-  renderCaptionTemplate,
 } from '@clip-network/shared';
 import { planStyle, resolveStyle, styleForClip } from './editing-styles.js';
 import {
@@ -40,6 +39,8 @@ import {
 } from './clip-versions.js';
 import { ensureRoutePosts, TIKTOK_INBOX_NEXT_STEP } from '../distribution/publish-clip.js';
 import { isTikTokDirectPostEnabled } from '../../integrations/direct-social.js';
+import { validatePostForPlatform } from '../../integrations/publishing.js';
+import { clipTrends, creatorTrends, postCaption } from '../trends/index.js';
 import {
   buildSourceBundlePrefix,
   buildTenantClipObjectKey,
@@ -574,15 +575,20 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       ? await campaignHashtagsForClip(prisma, ctx.workspaceId, creator.id, clipJob.createdAt) : [];
     // Campaigns that name target platforms keep the clip off the others.
     const campaignPlatforms = routable && creator.routes.length ? await allowedPlatforms(prisma, ctx.workspaceId, creator.id) : null;
+    // Trending searches for the creator that fit this clip (cached only; a request never waits on a lookup).
+    const trends = routable && creator.routes.length
+      ? clipTrends(await creatorTrends(prisma, creator, { wait: false }), { transcript, title }, creator) : null;
     if (routable) {
       for (const route of creator.routes) {
         if (routeScore < route.minComplianceScore) continue;
         if (campaignPlatforms && !campaignPlatforms.has(route.socialAccount.platform)) continue;
         const routeTags = JSON.parse(route.hashtagsJson) as string[];
-        const tagLine = [...new Set([...tags, ...routeTags]
-          .map((t) => (t.startsWith('#') ? t : `#${t.replace(/\s+/g, '')}`)).concat(campaignTags))]
-          .join(' ');
-        const captionText = renderCaptionTemplate(route.captionTemplate, { hook: title, tags: tagLine });
+        const tagList = [...new Set([...tags, ...routeTags]
+          .map((t) => (t.startsWith('#') ? t : `#${t.replace(/\s+/g, '')}`)).concat(campaignTags))];
+        const { captionText } = postCaption({
+          template: route.captionTemplate, title, tags: tagList, platform: route.socialAccount.platform, clipId: clipJob.id, trends,
+          accept: (caption) => validatePostForPlatform({ platform: route.socialAccount.platform, durationSec: clipJob.durationSec, captionText: caption }).valid,
+        });
 
         const post = await prisma.publishPost.create({
           data: {

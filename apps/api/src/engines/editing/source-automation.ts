@@ -15,7 +15,7 @@ const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 const PAYOFF = /\b(because|finally|turns out|instead|realized|won|discovered|solved)\b|क्योंकि|किनभने|किनकि|आखिरकार|अन्ततः|अन्त्यमा|एहसास|थाहा पायो/i;
 import {
   AUTO_CLIP_LENGTHS, clipLengthsFor, creativeSignalsFor, ruleCategory, ruleReactionScore, ruleReason, DEFAULT_SCORE_WEIGHTS, durationFitScore, engagementFromLearned, evaluateClipCompliance,
-  EXPLORATION_LEVELS, EXPLORATION_SD, fatigueOf, HIGHLIGHT_CATEGORIES, parseCreativeSignals, parseRunStyle, planPriorityBoost, renderCaptionTemplate, SAAS_PLANS, thompsonOrder, TOTAL_VALUE_WEIGHTS, totalValue,
+  EXPLORATION_LEVELS, EXPLORATION_SD, fatigueOf, HIGHLIGHT_CATEGORIES, parseCreativeSignals, parseRunStyle, planPriorityBoost, SAAS_PLANS, thompsonOrder, TOTAL_VALUE_WEIGHTS, totalValue,
   type ExplorationLevel, type RecentClip,
   weightedScore, type CaptionStyleId, type ClipLengths, type PlanTier, type ScoreDimension, type ScoreWeights,
 } from '@clip-network/shared';
@@ -27,6 +27,7 @@ import type { AnalysisOutcome, AnalysisRequest, DraftMoment } from './recording-
 import { UnreadableMediaError } from './media-errors.js';
 import { dropNearDuplicates, extendForContext, opensDependent, usableModelTitle, withFlow } from './clip-context.js';
 import { momentTitle, speechTitle } from './clip-titles.js';
+import { clipTrends, creatorTrends, postCaption, type ClipTrends } from '../trends/index.js';
 import { autoPublishAllowed, publishClipPost, rankPostsForPublishing } from '../distribution/publish-clip.js';
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { withoutMadeOverlaps } from './first-pass.js';
@@ -978,6 +979,8 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       source, creator, manifest, highlights, evaluate, requiredTopics, choice, sectionUrl, prefix, sourceKey,
     });
     const tags = JSON.parse(creator.tagsJson) as string[];
+    // This week's searches for the creator's name, for captions (cached per week; fetched now when missing).
+    const trends = await creatorTrends(prisma, creator, { wait: true });
     const createdBase = Date.now();
 
     // Moments first: store the moments (see momentsFirst above); Autopilot renders every moment below.
@@ -1040,6 +1043,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           const posts = routePostsFor({
             workspaceId, clipId, title: clipData.title, transcript: highlight.transcript, durationSec: clipData.durationSec,
             tags, routes: creator.routes, evaluate, campaignPlatforms,
+            trends: clipTrends(trends, { transcript: highlight.transcript, title: clipData.title, category: highlight.category }, creator),
           });
 
           if (runCap !== null && madeThisRun >= runCap) {
@@ -1315,19 +1319,28 @@ export function routePostsFor(params: {
   accountIds?: readonly string[];
   /** SCHEDULED with a time posts once the clip is rendered (a person already approved it). */
   status?: 'AWAITING_APPROVAL' | 'SCHEDULED'; scheduledFor?: Date | null;
+  /** This week's trending searches that fit the clip (clipTrends); captions use them when they pass every check. */
+  trends?: ClipTrends | null;
 }) {
   const { workspaceId, clipId, title, routes } = params;
   return routes.flatMap((route) => {
     if (params.accountIds && !params.accountIds.includes(route.socialAccountId)) return [];
     const hashtags = [...params.tags, ...(JSON.parse(route.hashtagsJson) as string[])].map((tag) =>
       tag.startsWith('#') ? tag : `#${tag.replace(/\s+/g, '')}`);
-    const captionText = renderCaptionTemplate(route.captionTemplate, { hook: title, tags: hashtags.join(' ') });
+    const platform = route.socialAccount.platform;
+    const fits = (caption: string) => {
+      const check = params.evaluate(params.transcript, caption);
+      return check.passed && check.score >= route.minComplianceScore
+        && validatePostForPlatform({ platform, durationSec: params.durationSec, captionText: caption }).valid;
+    };
+    // A trend caption the creator's rules or the platform would refuse falls back to the plain caption.
+    const { captionText } = postCaption({ template: route.captionTemplate, title, tags: hashtags, platform, clipId, trends: params.trends, accept: fits });
     const report = params.evaluate(params.transcript, captionText);
     if (!report.passed || report.score < route.minComplianceScore) return [];
-    if (params.campaignPlatforms && !params.campaignPlatforms.has(route.socialAccount.platform)) return [];
+    if (params.campaignPlatforms && !params.campaignPlatforms.has(platform)) return [];
     // Per destination: a clip longer than the platform takes, or a caption it rejects, gets no post there
     // (instead of a post that can only fail when it goes out).
-    if (!validatePostForPlatform({ platform: route.socialAccount.platform, durationSec: params.durationSec, captionText }).valid) return [];
+    if (!validatePostForPlatform({ platform, durationSec: params.durationSec, captionText }).valid) return [];
     return [{
       workspaceId, socialAccountId: route.socialAccountId, platform: route.socialAccount.platform,
       idempotencyKey: `clip-${clipId}-acct-${route.socialAccountId}`,
@@ -1366,6 +1379,9 @@ export async function clipMoment(prisma: PrismaClient, params: {
   const { evaluate } = creatorCompliance(creator);
   const now = new Date();
   const clipId = moment.id;
+  // A click waits for no lookup: cached trends only (a missing week is fetched in the background).
+  const trends = clipTrends(await creatorTrends(prisma, creator, { wait: false }),
+    { transcript: clip.transcript, title: clip.title, category: moment.category }, creator);
   await ensureCurrentBillingPeriod(prisma, workspaceId);
   try {
     return await prisma.$transaction(async (tx) => {
@@ -1378,7 +1394,7 @@ export async function clipMoment(prisma: PrismaClient, params: {
       const campaignPlatforms = await allowedPlatforms(tx, workspaceId, creator.id);
       const posts = routePostsFor({
         workspaceId, clipId, title: clip.title, transcript: clip.transcript, durationSec: clip.durationSec, tags,
-        routes: creator.routes, evaluate, campaignPlatforms,
+        routes: creator.routes, evaluate, campaignPlatforms, trends,
         ...(params.accountIds?.length ? { accountIds: params.accountIds } : {}),
         ...(params.post ? { status: 'SCHEDULED' as const, scheduledFor: params.scheduledFor ?? now } : {}),
       });

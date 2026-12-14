@@ -1137,3 +1137,18 @@ model WaitlistEntry {
   @@index([status, createdAt])
   @@index([referredById])
 }
+
+/// Related searches for a creator's name (engines/trends), fetched at most once per search term, region and
+/// week and shared by every workspace: it is public search data, not anything about a workspace.
+model SearchTrendSnapshot {
+  id        String   @id @default(uuid())
+  seed      String // the search term, lowercase, e.g. "ishowspeed"
+  region    String // "" for worldwide, else a country code such as "US"
+  week      String // ISO week, e.g. "2026-W51"
+  source    String // SERPAPI_TRENDS or YOUTUBE_SUGGEST
+  termsJson String   @default("[]") // TrendTerm[]: { query, kind, value }
+  fetchedAt DateTime @default(now())
+
+  @@unique([seed, region, week])
+  @@index([seed, region, fetchedAt])
+}
