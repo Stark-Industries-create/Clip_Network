@@ -1,9 +1,19 @@
 import type { ClipJob, PrismaClient } from '@prisma/client';
 import { planCheckFixes, type CheckFixPlan, type EditCheck } from '@clip-network/clip-engine';
-import type { EditingStyleSpec } from '@clip-network/shared';
+import { readEditPlan, type EditingStyleSpec, type StoryBeat } from '@clip-network/shared';
 import { readVersionSpec } from './version-spec.js';
 
 type FixClip = Pick<ClipJob, 'id' | 'currentVersion' | 'executionStatus' | 'editReviewJson' | 'durationSec' | 'startSec' | 'endSec' | 'styleJson' | 'contentType'>;
+
+/** Story beats of the version shown now (planStoryBeats, stored with its timing); null before they existed. */
+export async function storyBeatsForClip(prisma: PrismaClient, clip: Pick<ClipJob, 'id' | 'currentVersion' | 'executionStatus'>): Promise<StoryBeat[] | null> {
+  if (clip.executionStatus !== 'COMPLETED') return null;
+  const version = await prisma.clipVersion.findUnique({
+    where: { clipId_version: { clipId: clip.id, version: clip.currentVersion } }, select: { editSpecJson: true },
+  });
+  const plan = version ? readEditPlan(readVersionSpec(version).timing?.plan) : null;
+  return plan?.beats.length ? plan.beats : null;
+}
 
 /**
  * What a one-click fix of the clip's flagged checks would change (planCheckFixes), from the current version's

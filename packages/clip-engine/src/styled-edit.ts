@@ -313,14 +313,17 @@ export interface PunchIn { startSec: number; endSec: number }
  * Where to zoom in: at the start of emphatic sentences (exclamations, questions, numbers, key words), at
  * least four seconds apart, never in the first second or the last 1.5 seconds, at most `motion.punchIns`.
  */
-export function choosePunchIns(cues: readonly TimedSpeechCue[], durationSec: number, motion: MotionLook, keywords: readonly string[] = []): PunchIn[] {
+export function choosePunchIns(cues: readonly TimedSpeechCue[], durationSec: number, motion: MotionLook, keywords: readonly string[] = [],
+  peak: { startSec: number; endSec: number } | null = null): PunchIn[] {
   if (motion.punchIns === 0) return [];
   const candidates = cues
     .filter((cue) => cue.startSec >= 1 && cue.startSec < durationSec - 1.5)
     .map((cue) => {
       const trimmed = cue.text.trim();
       const score = (/[!?]["')\]]?$/.test(trimmed) ? 3 : 0) + (SENTENCE_END.test(trimmed) ? 1 : 0) +
-        trimmed.split(/\s+/).filter((word) => isKeyword(word, keywords)).length;
+        trimmed.split(/\s+/).filter((word) => isKeyword(word, keywords)).length +
+        // The story's peak (planStoryBeats) is the moment worth the zoom.
+        (peak && cue.startSec >= peak.startSec - 0.05 && cue.startSec < peak.endSec ? 3 : 0);
       return { cue, score };
     })
     .sort((a, b) => b.score - a.score || a.cue.startSec - b.cue.startSec);

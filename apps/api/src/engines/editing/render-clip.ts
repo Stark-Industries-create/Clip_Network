@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
-  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, mapRetentionRisk, MIX_LEVEL_FILES, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
+  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, planStoryBeats, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, mapTime, partOffsets, remapShots, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
   chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type OverlayText, type RetentionRisk, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
@@ -1203,10 +1203,14 @@ export async function produceClipMedia(
   // Zooms follow sentence timings: timed speech, typed captions, or estimates from the transcript.
   // With a zoom rhythm the framing cuts on every phrase (punch-ins included); otherwise a few punch-ins.
   // One emphasis at a time: a cutaway, then a punch-in, then a sticker (coordinateEmphasis).
-  const plannedShots = look ? planZoomRhythm(sentences, finalDuration, { rhythm, punchZoom: look.motion.punchInZoomPct / 100, keywords }) : [];
+  // Story beats from the finished words (planStoryBeats): the peak gets the punch-in, and the plan is stored with
+  // the version. Estimated sentence timings are too rough to time beats, so those clips have none.
+  const beats = timeline.finishedCues ? planStoryBeats(timeline.finishedCues, finalDuration, keywords) : [];
+  const peak = beats.find((beat) => beat.kind === 'PEAK') ?? null;
+  const plannedShots = look ? planZoomRhythm(sentences, finalDuration, { rhythm, punchZoom: look.motion.punchInZoomPct / 100, keywords, peak }) : [];
   const emphasis = coordinateEmphasis({
     zoomShots: plannedShots,
-    punchIns: look && !plannedShots.length ? choosePunchIns(sentences, finalDuration, look.motion, keywords) : [],
+    punchIns: look && !plannedShots.length ? choosePunchIns(sentences, finalDuration, look.motion, keywords, peak) : [],
     stickers: emojiDir && look ? placeStickers(sentences, finalDuration, look.captions.position, frame) : [],
   }, cutaways);
   const { zoomShots, punchIns } = zoomsForScene(emphasis, scene);
@@ -1401,7 +1405,7 @@ export async function produceClipMedia(
       ? `Removed ${look?.motion.removePauses ? 'pauses and the parts cut in the editor' : 'the parts cut in the editor'} (${seconds} s).`
       : parts.length > 1 ? `Removed ${parts.length - 1} pause${parts.length === 2 ? '' : 's'} (${seconds} s).` : `Trimmed ${seconds} s.`);
   }
-  const resolved: VersionTiming = { speech: sourceCues, sound: soundParts, transitionSec, parts, cutaways };
+  const resolved: VersionTiming = { speech: sourceCues, sound: soundParts, transitionSec, parts, cutaways, plan: buildEditPlan(parts, beats) };
   return { style, objectKey, thumbnailKey, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos, notes, editReview, retentionRisk, timing: resolved, ...(styleFormat ? { format: styleFormat } : {}) };
 }
 

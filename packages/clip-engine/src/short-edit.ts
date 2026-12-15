@@ -80,6 +80,8 @@ function shotBoundaries(cues: readonly TimedSpeechCue[], durationSec: number, rh
  */
 export function planZoomRhythm(cues: readonly TimedSpeechCue[], durationSec: number, options: {
   rhythm: ZoomRhythm | undefined; punchZoom: number; keywords?: readonly string[];
+  /** The story's peak (planStoryBeats): its opening phrase gets the punch-in even when not said with emphasis. */
+  peak?: { startSec: number; endSec: number } | null;
 }): ZoomShot[] {
   const rhythm = options.rhythm ?? 'OFF';
   const spoken = cues.filter((cue) => cue.endSec > cue.startSec && cue.text.trim()).sort((a, b) => a.startSec - b.startSec);
@@ -88,6 +90,8 @@ export function planZoomRhythm(cues: readonly TimedSpeechCue[], durationSec: num
   const punch = round(Math.max(tight + 0.04, options.punchZoom));
   const starts = shotBoundaries(spoken, durationSec, rhythm);
   const shots: ZoomShot[] = [];
+  const peak = options.peak;
+  const opensPeak = (cue: TimedSpeechCue) => Boolean(peak) && cue.startSec >= peak!.startSec - 0.05 && cue.startSec < Math.min(peak!.endSec, peak!.startSec + 1);
   starts.forEach((startSec, index) => {
     const endSec = starts[index + 1] ?? durationSec;
     const opening = spoken.find((cue) => cue.startSec >= startSec - 0.05 && cue.startSec < endSec);
@@ -96,7 +100,7 @@ export function planZoomRhythm(cues: readonly TimedSpeechCue[], durationSec: num
     const punchAllowed = !lastPunch || startSec - lastPunch.startSec >= punchGapSec;
     let zoom: number;
     if (index === 0) zoom = tight;
-    else if (opening && punchAllowed && previous?.zoom !== punch && isEmphatic(opening.text, options.keywords)) zoom = punch;
+    else if (opening && punchAllowed && previous?.zoom !== punch && (isEmphatic(opening.text, options.keywords) || opensPeak(opening))) zoom = punch;
     else zoom = previous && previous.zoom > 1 ? 1 : tight;
     shots.push({ startSec: round(startSec), endSec: round(endSec), zoom: round(zoom) });
   });

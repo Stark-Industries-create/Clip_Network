@@ -12,3 +12,4 @@ export * from './viral-score.js';
 export * from './render-review.js';
 export * from './retention-risk.js';
 export * from './check-fixes.js';
+export * from './story-beats.js';

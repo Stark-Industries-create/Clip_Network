@@ -1,6 +1,6 @@
 import type { ClipJob, ClipVersion, Prisma } from '@prisma/client';
 import type { TimedSpeechCue, TimeRange } from '@clip-network/clip-engine';
-import { parseCreativeSignals, signalsForVersion, type CropBox, type EditingStyleSpec, type OutputFormat } from '@clip-network/shared';
+import { parseCreativeSignals, signalsForVersion, type CropBox, type EditingStyleSpec, type EditPlan, type OutputFormat } from '@clip-network/shared';
 import type { VersionSpec } from './clip-versions.js';
 import type { EditQualitySnapshot } from './edit-quality.js';
 
@@ -13,6 +13,8 @@ export interface VersionTiming {
   transitionSec: number;
   parts: TimeRange[];
   cutaways: TimeRange[];
+  /** Kept parts and story beats (EditPlanSchema, read with readEditPlan); absent on versions rendered before it. */
+  plan?: EditPlan;
 }
 
 export function readVersionSpec(version: Pick<ClipVersion, 'editSpecJson'>) {

@@ -21,6 +21,7 @@ import { PostClipDialog } from '@/components/clips/PostClipDialog';
 import { CaptionChoicesPanel } from '@/components/clips/CaptionChoicesPanel';
 import { EditStylePanel } from '@/components/clips/EditStylePanel';
 import { EditCheckPanel } from '@/components/clips/EditCheckPanel';
+import { readStoryBeats } from '@/components/clips/story-beats';
 import { readViralScore } from '@/components/clips/viral-score';
 import { readRetentionRisk } from '@/components/clips/retention-risk';
 import { readCheckFixes, type EditCheck } from '@/components/clips/edit-check';
@@ -46,6 +47,7 @@ interface ClipDetail extends ClipJob {
   /** Editorial checks from the last render's edit plan; null for clips rendered before they existed. */
   editReview?: EditCheck[] | null;
   retentionRisk?: unknown;
+  storyBeats?: unknown;
   checkFixes?: unknown;
   /** Advisory viral potential of the version shown now; null until rendered. */
   viralScore?: unknown;
@@ -374,7 +376,7 @@ export default function ClipReviewStudioPage() {
             {/* What the edit shows, right above the styles that change it. */}
             {clip.executionStatus === 'COMPLETED' && (clip.editReview?.length || readViralScore(clip.viralScore) || readRetentionRisk(clip.retentionRisk)) ? (
               <EditCheckPanel clipId={clip.id} checks={clip.editReview ?? []} canEdit={permissions.includes('clip.edit')}
-                viral={readViralScore(clip.viralScore)} risk={readRetentionRisk(clip.retentionRisk)} {...(mediaInfo?.signedUrl ? { onSeek: seekPlayer } : {})}
+                viral={readViralScore(clip.viralScore)} risk={readRetentionRisk(clip.retentionRisk)} beats={readStoryBeats(clip.storyBeats)} {...(mediaInfo?.signedUrl ? { onSeek: seekPlayer } : {})}
                 fixes={versionPending ? null : readCheckFixes(clip.checkFixes)} onFix={() => void fixChecks()} fixing={busy} />
             ) : null}
             {/* Right above where it posts: the choice changes those posts' captions. */}

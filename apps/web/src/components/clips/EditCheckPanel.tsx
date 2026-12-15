@@ -8,6 +8,39 @@ import { Button } from '@/components/ui/button';
 import { summarizeEditChecks, type CheckFixes, type EditCheck } from './edit-check';
 import { FACTOR_LABELS, SOURCE_LABELS, TIER_LABELS, viralSummary, type ViralScore } from './viral-score';
 import { momentReasons, riskBand, type RetentionRisk } from './retention-risk';
+import { BEAT_LABELS, beatSpan, type StoryBeat } from './story-beats';
+
+/**
+ * The story's beats under the risk bars, on the same timeline, so a risky stretch reads against what is being
+ * said there. A beat jumps the player to its start when the page offers it.
+ */
+function StoryBeatRow({ beats, totalSec, onSeek }: { beats: StoryBeat[]; totalSec: number; onSeek?: ((sec: number) => void) | undefined }) {
+  return (
+    <ol className="relative h-11" aria-label="Story beats">
+      {beats.map((beat) => {
+        const { left, width } = beatSpan(beat, totalSec);
+        const name = `${BEAT_LABELS[beat.kind]}, ${clock(beat.startSec)} to ${clock(beat.endSec)}: ${beat.text}`;
+        const tone = beat.kind === 'PEAK' ? 'border-foreground/40 bg-foreground/10 text-foreground' : 'border-border bg-muted/40 text-muted-foreground';
+        const className = cn('absolute inset-y-0 flex min-w-0 items-center overflow-hidden rounded-[3px] border px-1.5 text-[11px]', tone);
+        return (
+          <li key={beat.kind} className="contents">
+            {onSeek ? (
+              <button type="button" onClick={() => onSeek(beat.startSec)} title={beat.text} aria-label={`Play from ${name}`}
+                className={cn(className, 'hover:border-foreground/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring')}
+                style={{ left: `${left}%`, width: `${width}%` }}>
+                <span className="truncate">{BEAT_LABELS[beat.kind]}</span>
+              </button>
+            ) : (
+              <span title={beat.text} aria-label={name} className={className} style={{ left: `${left}%`, width: `${width}%` }}>
+                <span className="truncate">{BEAT_LABELS[beat.kind]}</span>
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 const BAR_TONE = { HIGH: 'bg-destructive', MEDIUM: 'bg-warning', LOW: 'bg-muted-foreground/30' } as const;
 
@@ -15,7 +48,7 @@ const BAR_TONE = { HIGH: 'bg-destructive', MEDIUM: 'bg-warning', LOW: 'bg-muted-
  * Where viewers may swipe away: one bar per second, taller where the risk is higher, and the risky stretches
  * listed with their time. A time jumps the player there when the page offers it. Estimated from the edit.
  */
-function RetentionRiskMap({ risk, onSeek }: { risk: RetentionRisk; onSeek?: ((sec: number) => void) | undefined }) {
+function RetentionRiskMap({ risk, beats, onSeek }: { risk: RetentionRisk; beats: StoryBeat[] | null; onSeek?: ((sec: number) => void) | undefined }) {
   const high = risk.moments.filter((moment) => moment.level === 'HIGH').length;
   const label = risk.moments.length
     ? `${risk.moments.length} risky ${risk.moments.length === 1 ? 'stretch' : 'stretches'}${high ? `, ${high} high` : ''}`
@@ -32,6 +65,7 @@ function RetentionRiskMap({ risk, onSeek }: { risk: RetentionRisk; onSeek?: ((se
             style={{ height: `${Math.max(8, value)}%` }} />
         ))}
       </div>
+      {beats && <StoryBeatRow beats={beats} totalSec={risk.bins.length * risk.binSec} onSeek={onSeek} />}
       <div className="flex justify-between font-mono text-[11px] text-muted-foreground" aria-hidden="true">
         <span>0:00</span><span>{clock(risk.bins.length * risk.binSec)}</span>
       </div>
@@ -129,9 +163,9 @@ function ViralPotential({ score }: { score: ViralScore }) {
  * the frame, how often the picture changes, how it ends and how many words each caption shows. Things to look at
  * come first and stand out; passed checks stay quiet. It describes the edit and does not hold the clip back.
  */
-export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = null, onSeek, fixes = null, onFix, fixing = false }: {
+export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = null, beats = null, onSeek, fixes = null, onFix, fixing = false }: {
   clipId: string; checks: EditCheck[]; canEdit: boolean; viral?: ViralScore | null;
-  risk?: RetentionRisk | null; onSeek?: (sec: number) => void;
+  risk?: RetentionRisk | null; beats?: StoryBeat[] | null; onSeek?: (sec: number) => void;
   /** What one click fixes; the button shows only with an `onFix` and something to fix. */
   fixes?: CheckFixes | null; onFix?: () => void; fixing?: boolean;
 }) {
@@ -144,7 +178,7 @@ export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = n
   return (
     <Panel title="Edit check" count={summary} bodyClassName="p-0">
       {viral && <ViralPotential score={viral} />}
-      {risk && <RetentionRiskMap risk={risk} onSeek={onSeek} />}
+      {risk && <RetentionRiskMap risk={risk} beats={beats} onSeek={onSeek} />}
       {ordered.length > 0 && <ul className="divide-y divide-border">
         {ordered.map((check) => (
           <li key={check.id} className={cn('flex gap-3 px-5 py-3', !check.ok && 'border-l-2 border-l-warning bg-warning/5')}>

@@ -35,7 +35,7 @@ import {
 } from '@clip-network/clip-engine';
 import { assertPublicUrl, requireAuth, requirePermission, type AuthContext } from '../../auth.js';
 import { MAX_SOURCE_BYTES, renderStoredClip } from './render-clip.js';
-import { checkFixPlanForClip } from './check-fixes.js';
+import { checkFixPlanForClip, storyBeatsForClip } from './check-fixes.js';
 import { getHighlightLlmConfig } from '../../integrations/llm-highlights.js';
 import {
   createClipVersion, listClipVersions, recordReview, REVIEWER_REJECTED_MESSAGE, VersionConflictError,
@@ -1399,6 +1399,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       published: latest.length ? { avgViewPct: mean(latest.map((row) => row.avgViewPct)), hookHoldPct: mean(latest.map((row) => row.hookHoldPct)) } : null,
     }) : null;
     const fixPlan = await checkFixPlanForClip(prisma, clip);
+    const storyBeats = await storyBeatsForClip(prisma, clip);
     // The style's name now; a deleted custom style still shows that the clip had one.
     const styleName = !clip.editingStyleId || clip.editingStyleId === PLAIN_STYLE_ID ? null
       : (await resolveStyle(prisma, ctx.workspaceId, clip.editingStyleId))?.name ?? 'A deleted style';
@@ -1424,6 +1425,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         retentionRisk: clip.executionStatus === 'COMPLETED' && clip.retentionRiskJson ? JSON.parse(clip.retentionRiskJson) as unknown : null,
         // What "Fix these" would change for the flagged checks, and which ones need a person; null with nothing flagged.
         checkFixes: fixPlan ? { fixes: fixPlan.fixes, skipped: fixPlan.skipped } : null,
+        // Hook, setup, peak and payoff of the version shown now (finished seconds); null without them.
+        storyBeats,
       },
     };
   });
