@@ -1,5 +1,5 @@
 import { SENTENCE_END, type TimedSpeechCue } from '@clip-network/clip-engine';
-import { opensDependent } from '../editing/clip-context.js';
+import { hookStrength, opensDependent } from '../editing/clip-context.js';
 import { contentWords, type TopicSegment } from './topic-segments.js';
 
 /**
@@ -77,6 +77,8 @@ export function priorScore(text: string, durationSec: number, signals: Candidate
   score += Math.min(0.25, 0.12 * signals.reactions + 0.1 * signals.replayed + 0.1 * signals.chat + 0.05 * signals.loud);
   if (BOILERPLATE.test(text)) score -= 0.25;
   if (opensDependent(text)) score -= 0.1;
+  // The first seconds: a question, a stake or a number in the opening line; throat-clearing costs.
+  score += 0.1 * hookStrength(text);
   score -= Math.min(0.15, Math.abs(durationSec - band.targetSec) / Math.max(1, band.targetSec) * 0.15);
   return Math.max(0, Math.min(1, Math.round(score * 1000) / 1000));
 }

@@ -14,7 +14,7 @@ const WORD = /[\p{L}\p{M}\p{N}]+/gu;
  */
 const PAYOFF = /\b(because|finally|turns out|instead|realized|won|discovered|solved)\b|क्योंकि|किनभने|किनकि|आखिरकार|अन्ततः|अन्त्यमा|एहसास|थाहा पायो/i;
 import {
-  AUTO_CLIP_LENGTHS, clipLengthsFor, creativeSignalsFor, ruleCategory, ruleReactionScore, ruleReason, DEFAULT_SCORE_WEIGHTS, durationFitScore, engagementFromLearned, evaluateClipCompliance,
+  AUTO_CLIP_LENGTHS, CLIP_LENGTH_CEILING_SEC, clipLengthsFor, creativeSignalsFor, ruleCategory, ruleReactionScore, ruleReason, DEFAULT_SCORE_WEIGHTS, durationFitScore, engagementFromLearned, evaluateClipCompliance,
   EXPLORATION_LEVELS, EXPLORATION_SD, fatigueOf, HIGHLIGHT_CATEGORIES, parseCreativeSignals, parseRunStyle, planPriorityBoost, SAAS_PLANS, thompsonOrder, TOTAL_VALUE_WEIGHTS, totalValue,
   type ExplorationLevel, type RecentClip,
   weightedScore, type CaptionStyleId, type ClipLengths, type PlanTier, type ScoreDimension, type ScoreWeights,
@@ -25,7 +25,7 @@ import { validatePostForPlatform } from '../../integrations/publishing.js';
 import { buildSourceBundlePrefix, createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import type { AnalysisOutcome, AnalysisRequest, DraftMoment } from './recording-analysis.js';
 import { UnreadableMediaError } from './media-errors.js';
-import { dropNearDuplicates, extendForContext, opensDependent, usableModelTitle, withFlow } from './clip-context.js';
+import { dropNearDuplicates, extendForContext, hookStrength, shiftCue, opensDependent, trimFillerEdges, usableModelTitle, withFlow } from './clip-context.js';
 import { momentTitle, speechTitle } from './clip-titles.js';
 import { clipTrends, creatorTrends, postCaption, type ClipTrends } from '../trends/index.js';
 import { autoPublishAllowed, publishClipPost, rankPostsForPublishing } from '../distribution/publish-clip.js';
@@ -102,7 +102,8 @@ export function parseTranscript(raw: unknown): SourceTranscript {
   }
   if (highlights !== undefined && (!Array.isArray(highlights) || highlights.length > 500 || highlights.some(h =>
     !h || !Number.isFinite(h.startSec) || !Number.isFinite(h.endSec) || h.startSec < 0 || h.endSec > durationSec ||
-    h.endSec - h.startSec < 5 || h.endSec - h.startSec > 60 || typeof h.transcript !== 'string' || !Array.isArray(h.cues) ||
+    // Longer presets and the discovery cascade make clips up to the length ceiling, plus the pauses padded at either edge.
+    h.endSec - h.startSec < 5 || h.endSec - h.startSec > CLIP_LENGTH_CEILING_SEC + 2 || typeof h.transcript !== 'string' || !Array.isArray(h.cues) ||
     !['CONVERSATION', 'GAMEPLAY', 'COMMENTARY'].includes(h.contentType) ||
     h.cues.some(c => !c || typeof c.text !== 'string' || !Number.isFinite(c.startSec) || !Number.isFinite(c.endSec))))) {
     throw new Error('Invalid selected highlights');
@@ -248,6 +249,8 @@ export function selectHighlight(cues: readonly TimedSpeechCue[], score: (transcr
     const previousText = cues[index - 1]?.text.trim() ?? '';
     if (/[?]$/.test(previousText) && first.startSec - cues[index - 1]!.endSec < 2) continue;
     const opensThought = index === 0 || SENTENCE_END.test(previousText);
+    // The first seconds decide whether anyone keeps watching. Read once per opening, from its first few lines only.
+    const hook = Math.round(hookStrength(cues.slice(index, index + 4).map((cue) => cue.text.trim()).join(' ')) * 8);
     const window: TimedSpeechCue[] = [];
     // The window's text, word counts and speaker turns grow with it, so each step costs only the new line.
     let transcript = '';
@@ -315,13 +318,11 @@ export function selectHighlight(cues: readonly TimedSpeechCue[], score: (transcr
         const lengthCost = (naturalEnd ? 0 : (natural ? 8 : 0) + Math.abs(duration - target)) + crossedEnds * 10;
         const rank = (opensThought ? 6 : -8) + (closesThought ? 8 : -12) +
           (questionAnswer ? 5 : 0) + (exchange ? 4 : 0) - (answerCutShort ? 12 : 0) - (midTurn ? 10 : 0) + (payoff ? 5 : 0) + (beat ? 5 : 0) +
-          quality + Math.min(24, distinctWords) - lengthCost - (boilerplate ? 20 : 0) - (atEdge ? 8 : 0);
+          quality + Math.min(24, distinctWords) - lengthCost - (boilerplate ? 20 : 0) - (atEdge ? 8 : 0) + hook;
         if (!best || rank > best.rank) {
           best = {
             startSec: first.startSec, endSec: cue.endSec, transcript, rank,
-            cues: window.map((part) => ({
-              ...part, startSec: part.startSec - first.startSec, endSec: part.endSec - first.startSec,
-            })),
+            cues: window.map((part) => shiftCue(part, -first.startSec)),
           };
         }
       }
@@ -385,7 +386,7 @@ export function classifySegment(cues: readonly TimedSpeechCue[], startSec: numbe
 
 function relativeCues(cues: readonly TimedSpeechCue[], startSec: number, endSec: number) {
   return cues.filter(cue => cue.startSec >= startSec && cue.endSec <= endSec)
-    .map(cue => ({ ...cue, startSec: cue.startSec - startSec, endSec: cue.endSec - startSec }));
+    .map(cue => shiftCue(cue, -startSec));
 }
 
 /**
@@ -441,6 +442,17 @@ const PAUSE_MATCH_SEC = 0.2;
 export interface AudioPause { startSec: number; endSec: number }
 
 /**
+ * The latest end within `maxSec` of `startSec` that does not cut a line: when the clip would run past the limit,
+ * it ends after the last of its lines that still fits (a hard cut at the limit landed mid-word). `endSec` when it fits.
+ */
+function fitEnd(candidate: SelectedHighlight, startSec: number, maxSec: number, endSec: number) {
+  const limit = startSec + maxSec;
+  if (endSec <= limit) return endSec;
+  const lastFitting = candidate.cues.filter(cue => candidate.startSec + cue.endSec <= limit).at(-1);
+  return lastFitting && candidate.startSec + lastFitting.endSec > startSec + 1 ? candidate.startSec + lastFitting.endSec : limit;
+}
+
+/**
  * Leave a natural pause on either side without reaching into the neighbouring phrase: up to
  * CLIP_LEAD_IN_SEC before the first word and CLIP_TAIL_SEC after the last one.
  *
@@ -466,20 +478,18 @@ export function padToPauses(candidate: SelectedHighlight, cues: readonly TimedSp
     endSec = closing ? Math.min(closing.endSec - Math.min(NEIGHBOUR_GUARD_SEC, (closing.endSec - closing.startSec) / 2),
       lastWord + CLIP_TAIL_SEC) : candidate.endSec;
     startSec = Math.max(0, startSec);
-    endSec = Math.min(durationSec, Math.max(endSec, startSec + 1), startSec + maxSec);
+    endSec = Math.min(durationSec, Math.max(endSec, startSec + 1), fitEnd(candidate, startSec, maxSec, endSec));
   } else {
     const before = cues.filter(cue => cue.endSec <= candidate.startSec).at(-1)?.endSec ?? 0;
     const after = cues.find(cue => cue.startSec >= candidate.endSec)?.startSec ?? durationSec;
     startSec = Math.max(0, candidate.startSec - CLIP_LEAD_IN_SEC,
       Math.min(candidate.startSec, before + NEIGHBOUR_GUARD_SEC));
     endSec = Math.min(durationSec, candidate.endSec + CLIP_TAIL_SEC,
-      Math.max(candidate.endSec, after - NEIGHBOUR_GUARD_SEC), startSec + maxSec);
+      Math.max(candidate.endSec, after - NEIGHBOUR_GUARD_SEC), fitEnd(candidate, startSec, maxSec, durationSec));
   }
   return {
     ...candidate, startSec, endSec,
-    cues: candidate.cues.map(cue => ({
-      ...cue, startSec: cue.startSec + candidate.startSec - startSec, endSec: cue.endSec + candidate.startSec - startSec,
-    })),
+    cues: candidate.cues.map(cue => shiftCue(cue, candidate.startSec - startSec)),
   };
 }
 
@@ -497,6 +507,10 @@ export function pickSfxBeat(manifest: Pick<SourceTranscript, 'beats' | 'peaks' |
 function wordsOf(text: string) {
   return new Set(text.toLowerCase().match(WORD) ?? []);
 }
+
+/** Picks allowed to start close together (selectHighlights). */
+export const CROWD_SEC = 300;
+export const CROWD_MAX = 2;
 
 /**
  * Pick self-contained moments across the whole recording. One slot per ten minutes (rounded up) is a
@@ -532,7 +546,10 @@ export function selectHighlights(manifest: SourceTranscript, score: (text: strin
       const shared = [...unique].filter(word => words.has(word)).length;
       return shared / Math.max(words.size, unique.size) > 0.75;
     });
-    if (!overlapsTime && !repeats) selected.push(candidate);
+    // Spread across the recording: at most CROWD_MAX picks start within CROWD_SEC of each other. On a long podcast the
+    // best-scored windows bunched up (four of twelve clips inside four minutes) while whole topics went unclipped.
+    const crowded = selected.filter(other => Math.abs(other.startSec - candidate.startSec) < CROWD_SEC).length >= CROWD_MAX;
+    if (!overlapsTime && !repeats && !crowded) selected.push(candidate);
     // Action windows come from audio peaks, not from a speech region, so they never split one.
     if (!speechPicks.has(candidate)) continue;
 
@@ -548,10 +565,11 @@ export function selectHighlights(manifest: SourceTranscript, score: (text: strin
   // Each pick reaches back to its setup and on to its payoff (never into a neighbour), then gets real pauses
   // at its edges and its flow grade.
   const ordered = selected.sort((a, b) => a.startSec - b.startSec);
-  return ordered.map((pick, index) => withFlow(padToPauses(extendForContext(pick, manifest.cues, manifest.durationSec, {
+  // Filler at either edge ("Yeah. Okay so." before the story, "All right. Yeah." after it) is dropped before the pauses.
+  return ordered.map((pick, index) => withFlow(padToPauses(trimFillerEdges(extendForContext(pick, manifest.cues, manifest.durationSec, {
     // Up to the chosen range (AUTO: 59 s); longer presets may reach their setup and payoff too.
     maxSec: lengths.padMaxSec - 1, notBefore: ordered[index - 1]?.endSec, notAfter: ordered[index + 1]?.startSec,
-  }), manifest.cues, manifest.durationSec, manifest.pauses, lengths.padMaxSec), manifest.cues));
+  }), pick.contentType === 'GAMEPLAY' ? lengths.actionMinSec : lengths.minSec), manifest.cues, manifest.durationSec, manifest.pauses, lengths.padMaxSec), manifest.cues));
 }
 
 export async function readTranscript(storage: S3StorageConfig, key: string) {
@@ -925,7 +943,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       transcript: manifest.cues.filter((cue) => cue.startSec >= candidate.startSec && cue.endSec <= candidate.endSec)
         .map((cue) => cue.text).join(' '),
       cues: manifest.cues.filter((cue) => cue.startSec >= candidate.startSec && cue.endSec <= candidate.endSec)
-        .map((cue) => ({ ...cue, startSec: cue.startSec - candidate.startSec, endSec: cue.endSec - candidate.startSec })),
+        .map((cue) => shiftCue(cue, -candidate.startSec)),
     }] : shared ? chooseForWorkspace(manifest, evaluate, choice, requiredTopics.length, refinedOnly)
       : pickForRecording(manifest, score, choice.lengths);
     // After a first pass, only moments that do not overlap its clips (an identical range is the same clip, linked).

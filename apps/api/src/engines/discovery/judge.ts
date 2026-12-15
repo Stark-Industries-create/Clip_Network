@@ -195,6 +195,8 @@ export function buildDeepEvalMessages(cues: readonly TimedSpeechCue[], fromLine:
     'Answer only with JSON: {"first_line":<n>,"last_line":<n>,"standalone":true|false,"needs_context":true|false,"dead_air":true|false,',
     `"scores":{${dims.map((d) => `"${d}":<0-100>`).join(',')}},"evidence":{"<criterion>":"<short quote>"},`,
     `"title":"<plain title, at most 60 characters>","reason":"<one sentence>","category":"<one of ${CATEGORIES.join(', ')}>"}`,
+    'The title says what happens in the clip in plain words, ideally words the speaker said: no emoji, no clickbait, no "Topic: The Point"',
+    'headline, and none of: unlock, unleash, journey, the power of, navigating, embrace, mastery, secrets, game-changer.',
   ].join('\n');
   return [{ role: 'system', content: system }, { role: 'user', content: lines.join('\n') }];
 }

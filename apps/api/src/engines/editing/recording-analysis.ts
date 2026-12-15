@@ -12,7 +12,7 @@ import type { ClipLengths } from '@clip-network/shared';
 import { classifySegment, padToPauses, realtimeFactor, selectHighlight, selectHighlights, type SelectedHighlight } from './source-automation.js';
 import { detectSpokenLanguage, diarizeCues, readSilences, snapWordsToPauses, transcribeSpeech, whisperProcessPlan } from './speech-timing.js';
 import { runPool } from '../../services/run-pool.js';
-import { extendForContext, withFlow } from './clip-context.js';
+import { extendForContext, shiftCue, trimFillerEdges, withFlow } from './clip-context.js';
 import { readRecordingSignals } from './youtube-source.js';
 import { AUDIO_SOURCE_PRINTS, downloadAudioRanges, fallbackAudioArgs, parseAudioSource } from './fast-audio.js';
 import { downloadHlsMedia, hlsAudioPlaylist } from './fast-section.js';
@@ -286,9 +286,15 @@ export function parseJson3Words(json: unknown): TimedWord[] {
  * `pauseSec` or more is treated as a sentence end: the line before it gets a period and the line after
  * it a capital. Exact punctuation comes later, when candidates are re-transcribed.
  */
+/** Share of lines ending on a sentence end above which captions count as punctuated by a person. */
+const PUNCTUATED_SHARE = 0.05;
+
 export function punctuateByPauses(cues: TimedSpeechCue[], pauseSec = 0.6): TimedSpeechCue[] {
-  const punctuated = cues.some(cue => /[.!?।]$/.test(cue.text.trim()));
-  if (punctuated) return cues;
+  // Punctuated captions end a good share of their lines on a sentence end. Automatic ones end almost none, but a
+  // single "5 a.m." or "Dr." among thousands of lines once made a whole recording count as punctuated: it got one
+  // sentence end in 2,974 lines, so every clip of it read as opening and closing mid-thought.
+  const ended = cues.filter(cue => /[.!?।]$/.test(cue.text.trim())).length;
+  if (ended > 0 && ended >= cues.length * PUNCTUATED_SHARE) return cues;
   return cues.map((cue, index) => {
     const next = cues[index + 1];
     const previous = cues[index - 1];
@@ -422,7 +428,7 @@ export function picksToHighlights(picks: readonly LlmPick[], cues: readonly Time
       ...(pick.reason ? { reason: pick.reason } : {}),
       ...(pick.title ? { title: pick.title } : {}),
       ...(pick.reasons ? { reasons: pick.reasons } : {}),
-      cues: range.map(cue => ({ ...cue, startSec: cue.startSec - startSec, endSec: cue.endSec - startSec })),
+      cues: range.map(cue => shiftCue(cue, -startSec)),
     };
     return [highlight];
   }).sort((a, b) => b.rank - a.rank);
@@ -440,7 +446,7 @@ export function picksToHighlights(picks: readonly LlmPick[], cues: readonly Time
  * the sentence that begins nearest the old start, end at the first sentence end at or just after the old
  * end. The moment itself is kept; only its edges move by a few seconds.
  */
-export function snapToSentences(precise: readonly TimedSpeechCue[], startSec: number, endSec: number) {
+export function snapToSentences(precise: readonly TimedSpeechCue[], startSec: number, endSec: number, maxSec = 60) {
   const opens = (i: number) => i === 0 || SENTENCE_END.test(precise[i - 1]!.text.trim());
   const starts = precise.map((cue, i) => ({ cue, i })).filter(({ cue, i }) => opens(i) && Math.abs(cue.startSec - startSec) <= 3);
   const first = starts.sort((a, b) => Math.abs(a.cue.startSec - startSec) - Math.abs(b.cue.startSec - startSec))[0];
@@ -453,7 +459,7 @@ export function snapToSentences(precise: readonly TimedSpeechCue[], startSec: nu
   if (lastIndex < 0) return null;
   const range = precise.slice(first.i, lastIndex + 1);
   const duration = precise[lastIndex]!.endSec - first.cue.startSec;
-  return duration >= 10 && duration <= 60 ? range : null;
+  return duration >= 10 && duration <= maxSec ? range : null;
 }
 
 /**
@@ -1135,10 +1141,12 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       for (const [index, candidate] of candidates.entries()) {
         // Model picks arrive as bare line ranges: they reach back to their setup and on to their payoff
         // (never into a neighbouring pick), then get real pauses. Rule picks already had this in selectHighlights.
-        const coarse = cost.rankedBy === 'LLM'
-          ? padToPauses(extendForContext(candidate, labelled, durationSec, {
-            maxSec: 59, notBefore: highlights.at(-1)?.endSec, notAfter: candidates[index + 1]?.startSec,
-          }), labelled, durationSec, silences)
+        // Cascade picks too: a moment the judge never saw keeps its candidate window, which may open mid-thought.
+        const longest = cost.rankedBy === 'CASCADE' ? Math.max(59, discoveryBand().maxSec) : 59;
+        const coarse = cost.rankedBy === 'LLM' || cost.rankedBy === 'CASCADE'
+          ? padToPauses(trimFillerEdges(extendForContext(candidate, labelled, durationSec, {
+            maxSec: longest, notBefore: highlights.at(-1)?.endSec, notAfter: candidates[index + 1]?.startSec,
+          })), labelled, durationSec, silences, longest + 1)
           : candidate;
         const precise = preciseSpeech.get(index);
         // A quick first pass returns only the moments it refined; the rest come with the second pass.
@@ -1147,17 +1155,17 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         let refined: SelectedHighlight | null | undefined;
         if (cost.rankedBy !== 'RULES') {
           // Keep the model's moment; move only its edges onto whole sentences.
-          const range = snapToSentences(absolute, candidate.startSec, candidate.endSec);
+          const range = snapToSentences(absolute, candidate.startSec, candidate.endSec, longest);
           if (range) {
             const startSec = range[0]!.startSec;
-            refined = padToPauses({
+            refined = padToPauses(trimFillerEdges({
               ...candidate, startSec, endSec: range.at(-1)!.endSec, transcript: range.map(cue => cue.text.trim()).join(' '),
-              cues: range.map(cue => ({ ...cue, startSec: cue.startSec - startSec, endSec: cue.endSec - startSec })),
-            }, absolute, durationSec, localPauses);
+              cues: range.map(cue => shiftCue(cue, -startSec)),
+            }), absolute, durationSec, localPauses, longest + 1);
           }
         } else {
           const best = selectHighlight(absolute, request.score, manifest.beats, durationSec, request.lengths, { peaks: manifest.peaks, pauses: localPauses });
-          refined = best && padToPauses({ ...best, contentType: candidate.contentType }, absolute, durationSec, localPauses);
+          refined = best && padToPauses(trimFillerEdges({ ...best, contentType: candidate.contentType }), absolute, durationSec, localPauses);
         }
         // Keep the coarse candidate if refinement found nothing, fails compliance, or drifted onto another clip.
         const collides = !!refined && [...highlights, ...candidates.slice(index + 1)]

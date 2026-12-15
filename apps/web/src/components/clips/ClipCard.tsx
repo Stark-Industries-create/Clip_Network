@@ -142,11 +142,12 @@ export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipJob
         {actions.canReview && ready && actions.playing?.id !== clip.id && <ClipRating clip={clip} actions={actions} />}
       </div>
       <div className="flex items-center justify-between gap-2">
-        <Tooltip content={score === null ? 'Made by hand, so it has no highlight score.' : `Highlight score: how strong this moment is (${humanize(clip.highlight!.category)}).`} align="start">
-          <span tabIndex={0} className={cn('font-display text-2xl font-bold tabular-nums', score === null ? 'text-muted-foreground' : scoreTone(score))}>
-            {score ?? '–'}
-          </span>
-        </Tooltip>
+        {/* A clip made by hand has no score; an empty slot reads quieter than a dash on every such card. */}
+        {score === null ? <span /> : (
+          <Tooltip content={`Highlight score: how strong this moment is (${humanize(clip.highlight!.category)}).`} align="start">
+            <span tabIndex={0} className={cn('font-display text-2xl font-bold tabular-nums', scoreTone(score))}>{score}</span>
+          </Tooltip>
+        )}
         <div className="flex items-center">
           <button type="button" aria-label={`Post or schedule ${clip.title}`} title="Post or schedule" disabled={clip.executionStatus !== 'COMPLETED'}
             onClick={() => setPosting(true)} className={iconAction}>

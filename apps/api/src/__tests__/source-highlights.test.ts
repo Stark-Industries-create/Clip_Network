@@ -343,9 +343,11 @@ describe('WebVTT caption track', () => {
     ], 'CLEAN_MINIMAL', true);
     const vtt = assToWebVtt(ass);
     expect(vtt.startsWith('WEBVTT\n\n')).toBe(true);
-    expect(vtt).toContain('00:00:00.180 --> 00:00:01.760\nAnd so tell me, how\ndoes');
-    // Same five-word line wrap as the burned-in captions.
-    expect(vtt).toContain('00:00:02.000 --> 00:00:04.000\nR&amp;D &lt;costs&gt; rose; पानी अमूल्य\nहुन्छ।');
+    // Pages break after a clause ("me,") as the burned-in captions do, so one page never runs into the next thought.
+    expect(vtt).toContain('00:00:00.180 --> 00:00:01.240\nAnd so tell me,');
+    expect(vtt).toContain('00:00:01.240 --> 00:00:01.760\nhow does');
+    expect(vtt).toContain('R&amp;D &lt;costs&gt; rose;\n');
+    expect(vtt).toContain('पानी अमूल्य हुन्छ।');
     expect(vtt).not.toMatch(/\{|\k|\N/);
     expect(assToWebVtt('[Events]\n')).toBe('WEBVTT\n\n');
   });

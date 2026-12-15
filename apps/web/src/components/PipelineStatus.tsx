@@ -113,6 +113,8 @@ export function describeStage(item: PipelineItem, workerOnline: boolean) {
     case 'FINDING_MOMENTS': return `Finding the best moments (${minutesSince(item.since)})`;
     case 'RETRYING': return isPlannedWait(item)
       ? `${item.detail}${nextCheck(item.nextAttemptAt)}`
+      // While clip making is paused on our side, the banner above says so once; each row waits quietly.
+      : !workerOnline ? 'Waiting. It continues on its own.'
       : friendlyError(item.detail, 'Hit a problem. Trying again automatically.');
     case 'RENDERING': {
       // The first clips can be reviewed while the rest are made: say so instead of a bare count.
@@ -135,13 +137,13 @@ function stepIndex(stage: Stage) {
 }
 
 /** Found, Finding moments, Making clips, Ready for review, with the current step highlighted. */
-function Steps({ stage }: { stage: Stage }) {
+function Steps({ stage, moving = true }: { stage: Stage; moving?: boolean }) {
   const current = stepIndex(stage);
   return (
     <ol className="mt-2 flex items-center gap-1" aria-label="Progress">
       {STEPS.map((label, index) => (
         <li key={label} className="flex flex-1 flex-col gap-1" aria-current={index === current ? 'step' : undefined}>
-          <span className={cn('h-1 rounded-full', index < current ? 'bg-primary' : index === current ? 'bg-primary animate-pulse' : 'bg-muted')} />
+          <span className={cn('h-1 rounded-full', index < current ? 'bg-primary' : index === current ? cn('bg-primary', moving && 'animate-pulse motion-reduce:animate-none') : 'bg-muted')} />
           <span className={cn('text-xs', index === current ? 'text-foreground' : 'text-muted-foreground')}>{label}</span>
         </li>
       ))}
@@ -210,11 +212,12 @@ function ItemRow({ item, workerOnline, reviewLink }: { item: PipelineItem; worke
           <ProfilePhoto src={item.creator.avatarUrl} name={item.creator.displayName} size={14} />
           <span className="truncate">{item.creator.displayName}</span>
         </div>
-        <p className={cn('mt-1 text-xs', item.stage === 'HELD_BY_PLAN' ? 'text-warning' : item.stage === 'RETRYING' && !isPlannedWait(item) ? 'text-destructive' : 'text-muted-foreground')}>
+        <p className={cn('mt-1 text-xs', item.stage === 'HELD_BY_PLAN' ? 'text-warning' : item.stage === 'RETRYING' && !isPlannedWait(item) && workerOnline ? 'text-destructive' : 'text-muted-foreground')}>
           {describeStage(item, workerOnline)}
           {item.stage === 'HELD_BY_PLAN' && <> <Link href="/settings/billing" className="underline">Upgrade</Link></>}
         </p>
-        {item.stage !== 'HELD_BY_PLAN' && item.stage !== 'PAUSED' && <Steps stage={item.stage} />}
+        {/* Nothing moves while clip making is paused or a step is being retried, so the bar does not pulse. */}
+        {item.stage !== 'HELD_BY_PLAN' && item.stage !== 'PAUSED' && <Steps stage={item.stage} moving={workerOnline && item.stage !== 'RETRYING'} />}
       </div>
       {reviewLink && ready > 0 && (
         <Link href={`/approvals?recording=${encodeURIComponent(item.videoId)}`}
@@ -315,7 +318,7 @@ export function PipelineList({ className, reviewLinks, hideHint }: {
     <section className={cn('rounded-lg border border-border bg-card', className)} aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
         <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
-          {working.length > 0 && <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />}
+          {working.length > 0 && status.workerOnline && <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />}
           {working.length ? `Making clips from ${working.length} ${working.length === 1 ? 'video' : 'videos'}` : 'Waiting on your plan'}
         </h2>
         <QueueControls paused={Boolean(status.paused)} canClear />

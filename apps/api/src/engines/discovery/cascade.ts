@@ -1,8 +1,9 @@
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
 import type { ScoreDimension } from '@clip-network/shared';
 import { classifySegment, padToPauses, type AudioPause, type SelectedHighlight } from '../editing/source-automation.js';
+import { shiftCue, trimFillerEdges } from '../editing/clip-context.js';
 import { runPool } from '../../services/run-pool.js';
-import { BOILERPLATE, generateCandidates, mmrSelect, temporalIoU, type Candidate, type LengthBand, type SignalMarkers } from './candidates.js';
+import { BOILERPLATE, generateCandidates, mmrSelect, type Candidate, type LengthBand, type SignalMarkers } from './candidates.js';
 import {
   buildDeepEvalMessages, buildPairMessages, buildShortlistMessages, makeChat, parseDeepEval, parsePair, parseShortlist, qualityScore, roundRobin,
   type ChatFn, type DeepEvaluation, type JudgeConfig, type ModelUsage, type RubricScores,
@@ -228,7 +229,8 @@ export async function discoverHighlights(input: CascadeInput): Promise<{ highlig
 
   // Final order: quality (model) or prior (no model), then the tournament for the top.
   const ranked = [...shortlist].sort((a, b) => b.quality - a.quality || a.startSec - b.startSec)
-    .filter((s, i, all) => input.score(s.text) > 0 && !all.slice(0, i).some((o) => temporalIoU(o, s) > 0.5));
+    // Deep evaluation moves edges, so two picks can now overlap; clips of one recording never share footage.
+    .filter((s, i, all) => input.score(s.text) > 0 && !all.slice(0, i).some((o) => s.startSec < o.endSec && o.startSec < s.endSec));
   let consistency: number | null = null;
   const top = chat && settings.tournament > 1 ? ranked.slice(0, settings.tournament) : [];
   if (top.length > 1) {
@@ -278,12 +280,12 @@ function toHighlight(s: Scored, cues: readonly TimedSpeechCue[], durationSec: nu
   const highlight: SelectedHighlight = {
     startSec: s.startSec, endSec: s.endSec, transcript: s.text, rank: Math.round(s.quality * 10) / 10,
     contentType: classifySegment(cues, s.startSec, s.endSec, input.markers.loud ?? []),
-    cues: window.map((c) => ({ ...c, startSec: c.startSec - s.startSec, endSec: c.endSec - s.startSec })),
+    cues: window.map((c) => shiftCue(c, -s.startSec)),
     scores,
     ...(s.deep?.category ? { category: s.deep.category } : {}),
     ...(s.deep?.title ? { title: s.deep.title } : {}),
     ...(s.deep?.reason ? { reason: s.deep.reason } : {}),
     ...(Object.keys(reasons).length ? { reasons } : {}),
   };
-  return padToPauses(highlight, cues, durationSec, input.pauses, input.band.maxSec);
+  return padToPauses(trimFillerEdges(highlight, input.band.minSec), cues, durationSec, input.pauses, input.band.maxSec);
 }

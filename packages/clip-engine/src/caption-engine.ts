@@ -189,6 +189,27 @@ function fmtAssTime(sec: number): string {
   return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
 }
 
+/** A pause this long between two words starts a new caption page. */
+export const CAPTION_PAGE_PAUSE_SEC = 0.45;
+
+/**
+ * Words grouped into caption pages of at most `pageSize`. A page also ends after a sentence or clause ends
+ * (". ? ! , ;") or before a pause, once it holds two words, so a page never shows the end of one thought with
+ * the start of the next ("…THE PAD. NOBODY WAS").
+ */
+export function captionPages<T extends TimedWord>(words: readonly T[], pageSize: number): T[][] {
+  const pages: T[][] = [];
+  let page: T[] = [];
+  words.forEach((word, i) => {
+    page.push(word);
+    const next = words[i + 1];
+    const full = page.length >= pageSize;
+    const breaks = page.length >= 2 && (/[.!?;,।॥]["')\]]?$/.test(word.text) || (!!next && next.startSec - word.endSec >= CAPTION_PAGE_PAUSE_SEC));
+    if (!next || full || breaks) { pages.push(page); page = []; }
+  });
+  return pages;
+}
+
 export function buildWordSyncedAss(
   cues: readonly TimedSpeechCue[],
   styleId: CaptionStyleId = 'HIGH_ENERGY',
@@ -220,9 +241,7 @@ export function buildWordSyncedAss(
     const words = timedWords(cue).map(word => ({
       ...word, text: cfg.uppercase && !devanagari ? word.text.toUpperCase() : word.text,
     }));
-    const pageSize = cfg.maxWordsPerLine * 2;
-    for (let offset = 0; offset < words.length; offset += pageSize) {
-      const pageWords = words.slice(offset, offset + pageSize);
+    for (const pageWords of captionPages(words, cfg.maxWordsPerLine * 2)) {
       // A page appears when its first word is spoken and stays until its last word ends.
       const pageStart = pageWords[0]!.startSec;
       const pageEnd = Math.max(pageStart + 0.1, pageWords.at(-1)!.endSec);

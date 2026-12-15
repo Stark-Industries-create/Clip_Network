@@ -54,6 +54,11 @@ describe('Caption-first analysis', () => {
     expect(cues.map(c => c.text)).toEqual(['And so tell me', 'how it works.', 'Well it is simple.']);
     const already = [{ startSec: 0, endSec: 1, text: 'Done.' }];
     expect(punctuateByPauses(already)).toBe(already);
+    // One abbreviation among many unpunctuated lines does not make automatic captions punctuated.
+    const auto = Array.from({ length: 40 }, (_, i) => ({ startSec: i * 2, endSec: i * 2 + (i % 4 === 3 ? 1 : 1.9), text: i === 7 ? 'wake up at 5 a.m.' : 'and then we talked' }));
+    const marked = punctuateByPauses(auto);
+    expect(marked).not.toBe(auto);
+    expect(marked.filter(c => c.text.endsWith('.')).length).toBeGreaterThan(5);
   });
 
   it('requests the spoken-language transcript, never a machine translation', () => {

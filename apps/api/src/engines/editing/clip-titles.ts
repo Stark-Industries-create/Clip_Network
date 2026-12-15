@@ -1,6 +1,9 @@
 import type { ClipJob, Prisma } from '@prisma/client';
 import { validatePostForPlatform } from '../../integrations/publishing.js';
+import { isFillerLine, isSloppyTitle } from './clip-context.js';
 
+/** Hesitations inside a line ("divided um about that"): spoken, but never written in a title. */
+const INLINE_HESITATION = /,?\s+\b(?:um+|uh+|uhm+|erm+)\b,?(?=\s)/gi;
 const LEADING_FILLER = /^(?:(?:so|and|but|um+|uh+|like|okay|ok|well|yeah|you know|i mean|right|anyway)[,.!]?\s+)+/i;
 const MAX_TITLE = 100;
 
@@ -12,10 +15,12 @@ const MAX_TITLE = 100;
 export function speechTitle(transcript: string): string | null {
   const sentences = transcript
     // Caption tracks mark speaker changes with ">>" and sounds with [brackets]; neither belongs in a title.
-    .replace(/>>+/g, ' ').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/>>+/g, ' ').replace(/\[[^\]]*\]/g, ' ').replace(INLINE_HESITATION, ' ').replace(/\s+/g, ' ').trim()
     .split(/(?<=[.!?])\s+/)
     .map((sentence) => sentence.replace(/^[^\p{L}\p{N}]+/u, '').replace(LEADING_FILLER, '').replace(/^[^\p{L}\p{N}]+/u, '').trim())
-    .filter((sentence) => sentence.replace(/[^\p{L}\p{N}]/gu, '').length >= 12);
+    // Emoji never belong in a title, and a line of filler or one with generated-title vocabulary is not the clip's line.
+    .map((sentence) => sentence.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').replace(/\s+/g, ' ').replace(/\s+([.,!?;:])/g, '$1').trim())
+    .filter((sentence) => sentence.replace(/[^\p{L}\p{N}]/gu, '').length >= 12 && !isFillerLine(sentence) && !isSloppyTitle(sentence));
   if (!sentences.length) return null;
   // Prefer a full, specific line; a question or exclamation only wins when it says something.
   const score = (sentence: string, index: number) => (/[!?]$/.test(sentence) && sentence.length >= 25 ? 2 : 0)

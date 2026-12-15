@@ -20,18 +20,19 @@ const YOUTUBE_TITLE = 100;
 /**
  * A second line per moment category. Each is a complete sentence that reads right for any clip of that kind and
  * says nothing about who is in it, so it can never misgender anyone or claim something the clip does not show.
+ * No bait ("Watch till the end" is on the clickbait list) and no claims about an audience the clip may not have.
  */
 export const CATEGORY_LINES: Record<string, readonly string[]> = {
-  FUNNY: ['Chat could not hold it together.', 'Watch it twice. It gets funnier.', 'The timing on this is perfect.'],
-  REACTION: ['The reaction says it all.', 'Watch the face at the end.', 'Nobody was ready for this.'],
-  GAMEPLAY: ['Watch till the end.', 'Nobody saw that coming.', 'The ending is the best part.'],
-  EMOTIONAL: ['This one hits different.', 'A moment people will remember.'],
+  FUNNY: ['Watch it twice. It gets funnier.', 'The timing on this is perfect.'],
+  REACTION: ['The reaction says it all.', 'Watch the face at the end.'],
+  GAMEPLAY: ['The ending is the best part.', 'Look at the last few seconds.'],
+  EMOTIONAL: ['Sound on for this one.', 'A moment people will remember.'],
   STORY: ['Wait for the ending.', 'Stay for the last part.'],
   HOT_TAKE: ['Agree or disagree?', 'This take split the chat.'],
   INSIGHT: ['Most people miss this.', 'Worth hearing twice.'],
   TUTORIAL: ['Save this for later.', 'Worth saving.'],
   ANNOUNCEMENT: ['Big news.', 'It is official.'],
-  OTHER: ['Watch till the end.', 'Wait for it.'],
+  OTHER: ['Wait for it.', 'Sound on for this one.'],
 };
 
 /** How the trend label and the clip title are put together into the caption's first line. */

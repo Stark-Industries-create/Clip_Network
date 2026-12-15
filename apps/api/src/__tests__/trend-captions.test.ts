@@ -135,7 +135,7 @@ describe('trend captions', () => {
     expect(caption.captionText).toMatch(/#speed #ishowspeedspeakingchinese/);
     expect(caption.trendTerms[0]).toBe('ishowspeed speaking chinese');
     // TikTok gets a second line for the moment, chosen from the category's lines.
-    expect(caption.captionText.split('\n')[1]).toMatch(/^(Chat could not hold it together\.|Watch it twice\. It gets funnier\.|The timing on this is perfect\.)/);
+    expect(caption.captionText.split('\n')[1]).toMatch(/^(Watch it twice\. It gets funnier\.|The timing on this is perfect\.)/);
   });
 
   it('is the same for the same clip and keeps the first line within the YouTube title', () => {

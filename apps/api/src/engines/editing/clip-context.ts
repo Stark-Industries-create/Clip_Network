@@ -20,6 +20,18 @@ const MAX_PAYOFF_SEC = 12;
 
 const opening = (text: string) => text.trim().replace(/^[^\p{L}\p{N}']+/u, '');
 
+/**
+ * A line moved by `deltaSec` onto another clock (recording seconds to clip seconds and back), its recognizer
+ * word times with it. Moving only the line left its words on the old clock, and captions built from them
+ * (timedWords prefers word times) then ran at recording times inside a 30-second clip.
+ */
+export function shiftCue<T extends TimedSpeechCue>(cue: T, deltaSec: number): T {
+  return {
+    ...cue, startSec: cue.startSec + deltaSec, endSec: cue.endSec + deltaSec,
+    ...(cue.words ? { words: cue.words.map((word) => ({ ...word, startSec: word.startSec + deltaSec, endSec: word.endSec + deltaSec })) } : {}),
+  };
+}
+
 export function opensDependent(text: string) {
   return DEPENDENT_OPENER.test(opening(text));
 }
@@ -103,7 +115,7 @@ export function extendForContext(highlight: SelectedHighlight, cues: readonly Ti
   return {
     ...highlight, startSec, endSec,
     transcript: inside.map((cue) => cue.text.trim()).join(' '),
-    cues: inside.map((cue) => ({ ...cue, startSec: cue.startSec - startSec, endSec: cue.endSec - startSec })),
+    cues: inside.map((cue) => shiftCue(cue, -startSec)),
   };
 }
 
@@ -158,13 +170,124 @@ export function withFlow(highlight: SelectedHighlight, cues: readonly TimedSpeec
 /** Bait the campaign clickbait rule would also catch, plus shouting and links. */
 const BAIT = /\b(you won'?t believe|shocking|gone wrong|must see|watch till the end|\(?not clickbait\)?)\b|!{2,}|https?:\/\//i;
 
-/** A model-written title when it is a usable one: a plain sentence of 8-60 characters without bait. */
+/**
+ * The vocabulary of generated filler titles ("Unlocking Mastery: The Power of In-Person Learning", "Navigating
+ * the Pain of Love", "Unleash Your Creative Journey"). A person would not title a clip of their own talk this way,
+ * and viewers read it as machine copy, so a title using it is replaced by a line the speaker actually said.
+ */
+export const AI_TITLE_CLICHE = new RegExp([
+  String.raw`\bunlock(?:s|ed|ing)?\b`, String.raw`\bunleash(?:es|ed|ing)?\b`, String.raw`\bthe power of\b`, String.raw`\bjourney\b`,
+  String.raw`\bnavigat(?:e|es|ed|ing)\b`, String.raw`\bembrac(?:e|es|ed|ing)\b`, String.raw`\bmaster(?:y|ing)\b`, String.raw`\bgame[- ]?changer\b`,
+  String.raw`\brevolutioni[sz](?:e|es|ed|ing)\b`, String.raw`\btransformative\b`, String.raw`\belevat(?:e|es|ed|ing)\b`, String.raw`\bdelv(?:e|es|ing)\b`,
+  String.raw`\bdive (?:deep )?into\b`, String.raw`\bdeep dive\b`, String.raw`\bultimate guide\b`, String.raw`\bmind[- ]?blowing\b`,
+  String.raw`\bsecrets? (?:of|to|behind)\b`, String.raw`\bdiscover (?:the|how|why|your)\b`, String.raw`\bthe art of\b`, String.raw`\bresilience\b`,
+  String.raw`\bempower(?:s|ed|ing|ment)?\b`, String.raw`\bunveil(?:s|ed|ing)?\b`, String.raw`\btapestry\b`, String.raw`\bepic\b`,
+].join('|'), 'i');
+/** Pictographic emoji and their joiners. A clip title is words. */
+const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{200D}]/u;
+/** "Big Topic: The Thing About It", the two-part headline shape generated titles fall into. */
+const HEADLINE_COLON = /^[^:]{3,40}:\s+(?:the|why|how|what|a|an|from|finding|turning)\b/i;
+
+/** Whether a title reads like generated filler (cliché vocabulary, emoji, or the "Topic: The Point" headline shape). */
+export function isSloppyTitle(title: string) {
+  return AI_TITLE_CLICHE.test(title) || EMOJI.test(title) || HEADLINE_COLON.test(title);
+}
+
+/** A model-written title when it is a usable one: a plain sentence of 8-60 characters without bait or generated filler. */
 export function usableModelTitle(title: string | undefined) {
   const text = title?.replace(/\s+/g, ' ').trim().replace(/^["'“]+|["'”]+$/g, '');
-  if (!text || text.length < 8 || text.length > 60 || BAIT.test(text)) return undefined;
+  if (!text || text.length < 8 || text.length > 60 || BAIT.test(text) || isSloppyTitle(text)) return undefined;
   const letters = text.replace(/[^\p{L}]/gu, '');
   if (letters.length >= 8 && letters === letters.toUpperCase()) return undefined;
   return text.replace(/\.$/, '');
+}
+
+/** Words that carry nothing on their own: hesitations, backchannel and starters. */
+const FILLER_WORD = /^(?:um+|uh+|uhm+|erm+|er+|ah+|hm+|mm+|mhm+|uh-huh|yeah|yep|yup|okay|ok|alright|so|well|like|right|anyway|cool|and|but|oh)$/i;
+/** Two-word fillers, checked before single words. */
+const FILLER_PAIR = /^(?:you know|i mean|all right|kind of|sort of)$/i;
+
+const tokens = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}'-]+/gu) ?? [];
+
+/** Whether a line says nothing but filler ("Yeah.", "Um, okay so", "All right. Yeah."). A laugh or a reaction is not filler. */
+export function isFillerLine(text: string) {
+  if (REACTION.test(text)) return false;
+  const words = tokens(text);
+  if (!words.length) return true;
+  for (let i = 0; i < words.length; i++) {
+    if (i + 1 < words.length && FILLER_PAIR.test(`${words[i]} ${words[i + 1]}`)) { i++; continue; }
+    if (!FILLER_WORD.test(words[i]!)) return false;
+  }
+  return true;
+}
+
+/** Leading hesitations dropped from the first line's words ("Um, so, the reason..." starts at "the reason"). */
+const LEADING_FILLER_WORD = /^(?:um+|uh+|uhm+|erm+|er+|ah+|hm+|mm+|so|well|okay|ok|yeah|like|alright)$/i;
+
+/**
+ * Tighten a moment's edges so the first second is speech that matters and the last line is the payoff:
+ * whole lines of filler are dropped at both ends ("Yeah. Okay so." before the story, "All right. Yeah." after
+ * it), and with recognizer word times, hesitations at the start of the first line too. A reaction (laughter,
+ * "no way") is never dropped, and the moment never becomes shorter than `minSec` or loses its last spoken line.
+ */
+export function trimFillerEdges(highlight: SelectedHighlight, minSec = 8): SelectedHighlight {
+  const cues = highlight.cues;
+  if (cues.length < 2) return highlight;
+  let first = 0;
+  let last = cues.length - 1;
+  const length = (from: number, to: number) => cues[to]!.endSec - cues[from]!.startSec;
+  while (first < last && isFillerLine(cues[first]!.text) && length(first + 1, last) >= minSec) first++;
+  while (last > first && isFillerLine(cues[last]!.text) && length(first, last - 1) >= minSec) last--;
+  let opening = cues[first]!;
+  // Hesitations at the start of the first line, when its words are timed on the same clock as the line.
+  const words = opening.words ?? [];
+  const sameClock = words.length > 1 && words[0]!.startSec >= opening.startSec - 0.5 && words.at(-1)!.endSec <= opening.endSec + 0.5;
+  if (sameClock) {
+    let skip = 0;
+    while (skip < Math.min(3, words.length - 2) && LEADING_FILLER_WORD.test(tokens(words[skip]!.text).join(' '))) skip++;
+    const rest = words.slice(skip);
+    if (skip && length(first, last) - (rest[0]!.startSec - opening.startSec) >= minSec) {
+      const text = rest.map((w) => w.text.trim()).join(' ').replace(/\s+([,.!?;:])/g, '$1');
+      opening = { ...opening, startSec: rest[0]!.startSec, text: text.charAt(0).toUpperCase() + text.slice(1), words: rest };
+    }
+  }
+  if (first === 0 && last === cues.length - 1 && opening === cues[0]) return highlight;
+  const kept = [opening, ...cues.slice(first + 1, last + 1)];
+  const shift = opening.startSec;
+  return {
+    ...highlight,
+    startSec: highlight.startSec + shift,
+    endSec: highlight.startSec + kept.at(-1)!.endSec,
+    transcript: kept.map((cue) => cue.text.trim()).join(' '),
+    cues: kept.map((cue) => shiftCue(cue, -shift)),
+  };
+}
+
+/** Openings that stop a scroll: a question, a number, a stake, a contrast, a strong claim. */
+const HOOK_SIGNALS: [RegExp, number][] = [
+  [/^(?:why|how|what|who|when|would|have you|did you|do you|is it|can you)\b[^.!]*\?/i, 0.35],
+  [/\b\d[\d,.]*\s*(?:%|percent|k\b|million|billion|thousand|hundred|dollars?|years?|hours?|days?)|\$\d/i, 0.25],
+  [/\b(?:never|nobody|no one|everyone|worst|best|biggest|first time|last time|only|almost|nearly)\b/i, 0.2],
+  [/\b(?:but|until|except|instead|turns out|the problem|the truth|the reason|the mistake|the moment)\b/i, 0.15],
+  [/\b(?:quit|fired|lost|broke|died|crashed|banned|cried|failed|won|stole|lied|scared|hate|love)\b/i, 0.2],
+  [/^(?:i|you|we|my|your)\b/i, 0.1],
+];
+/** Openings that make a viewer wait: meta talk about the video or the show instead of the moment. */
+const HOOK_DRAG = /^(?:so )?(?:let me|let's|i'?m (?:gonna|going to)|we'?re (?:gonna|going to)|today|in this (?:video|episode)|before (?:we|i) (?:start|begin)|first of all|um|uh|okay|alright|all right|yeah|hi|hey|hello|welcome)\b/i;
+
+/**
+ * How strongly the first seconds of a moment hook a viewer, from -0.5 to 1, read from its opening words (about
+ * the first twelve, roughly three seconds of speech). A heuristic, not a measurement: it orders otherwise similar
+ * cuts so that one opening on a question, a stake or a number beats one opening on throat-clearing.
+ */
+export function hookStrength(text: string) {
+  const opening = text.replace(/\s+/g, ' ').trim().split(' ').slice(0, 12).join(' ');
+  if (!opening) return 0;
+  let score = 0;
+  for (const [pattern, weight] of HOOK_SIGNALS) if (pattern.test(opening)) score += weight;
+  if (HOOK_DRAG.test(opening)) score -= 0.4;
+  if (isFillerLine(opening.split(/(?<=[.!?])\s/)[0] ?? '')) score -= 0.1;
+  return Math.max(-0.5, Math.min(1, Math.round(score * 100) / 100));
 }
 
 /**
