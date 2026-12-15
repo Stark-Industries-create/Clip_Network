@@ -6,6 +6,10 @@ import { isDodoConfigured } from './integrations/dodo.js';
 import { isLiveEmailConfigured } from './integrations/email.js';
 import { getS3StorageConfig } from './integrations/storage.js';
 import { queueMetrics } from './services/queue-metrics.js';
+import { PAUSED_MESSAGE, postingPauseState, setPostingPause } from './services/posting-pause.js';
+import { releaseHeldPosts } from './engines/distribution/publish-clip.js';
+import { routeStatsSinceSec, routeSummary } from './services/route-stats.js';
+import { hostname } from 'node:os';
 import { geoSourceStatus } from './services/geo-country.js';
 import { computeJourney } from './services/journey-funnel.js';
 import { groupCancelReasons } from './services/cancel-reasons.js';
@@ -104,7 +108,11 @@ function planPrice(tier: string, status: string) {
   return status === 'ACTIVE' ? SAAS_PLANS[tier as PlanTier]?.priceMonthlyUsd ?? 0 : 0;
 }
 
-export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaClient, deps: { logAudit: AuditFn }) {
+export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaClient, deps: {
+  logAudit: AuditFn;
+  /** Posts one post with the app's usual follow-up (sandbox numbers, audit); used when posting resumes. */
+  executePublishPost?: (postId: string, workspaceId: string) => Promise<unknown>;
+}) {
   // -----------------------------------------------------------------------------------------------------------
   // Overview: the KPIs and a daily series for the chosen range, with the previous range for comparison.
   app.get('/api/v1/admin/console/overview', async (request, reply) => {
@@ -650,6 +658,52 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
   });
 
   // -----------------------------------------------------------------------------------------------------------
+  // Posting pause: one switch that holds every post on every platform (for a deploy or an incident).
+  async function pauseReport(now = new Date()) {
+    const [state, scheduled, automatic, uploading, platformScheduled, instagramWaiting] = await Promise.all([
+      postingPauseState(prisma),
+      // Held now: posts that go out when posting resumes.
+      prisma.publishPost.count({ where: { status: 'SCHEDULED', externalPostId: null, scheduledFor: { lte: now } } }),
+      prisma.publishPost.count({ where: { status: 'AWAITING_APPROVAL', externalPostId: null, errorMessage: PAUSED_MESSAGE } }),
+      // Uploads that passed the check before the pause: they finish.
+      prisma.publishPost.count({ where: { status: 'PUBLISHING' } }),
+      // Already uploaded with a future time: the platform publishes these itself, a pause cannot hold them.
+      prisma.publishPost.count({ where: { status: 'SUBMITTED', scheduledFor: { gt: now }, platform: { not: 'INSTAGRAM_REELS' } } }),
+      // Uploaded to Instagram, waiting for the step that makes them live; Instagram drops them after about a day.
+      prisma.publishPost.count({ where: { status: 'SUBMITTED', platform: 'INSTAGRAM_REELS' } }),
+    ]);
+    return { ...state, waiting: scheduled + automatic, uploading, platformScheduled, instagramWaiting };
+  }
+
+  app.get('/api/v1/admin/posting-pause', async (request, reply) => {
+    const ctx = await requireSuperAdmin(prisma, request, reply);
+    if (!ctx) return;
+    return { success: true, data: await pauseReport() };
+  });
+
+  app.put('/api/v1/admin/posting-pause', async (request, reply) => {
+    const ctx = await requireSuperAdmin(prisma, request, reply);
+    if (!ctx) return;
+    const body = (request.body ?? {}) as { paused?: unknown; reason?: unknown };
+    if (typeof body.paused !== 'boolean') return reply.status(400).send({ success: false, error: 'Choose pause or resume.' });
+    const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim().slice(0, 200) : null;
+    const before = await postingPauseState(prisma);
+    await setPostingPause(prisma, body.paused, reason, ctx.userId);
+    if (before.paused !== body.paused) {
+      await deps.logAudit(body.paused ? 'ADMIN_POSTING_PAUSED' : 'ADMIN_POSTING_RESUMED', 'PostingPause', 'global', { reason }, undefined, ctx.userId);
+      // Automatic posts held without a schedule go through the usual checks again, in the background: real uploads
+      // can take minutes each. Scheduled posts need nothing; the worker picks them up.
+      const send = deps.executePublishPost;
+      if (!body.paused && send) {
+        void releaseHeldPosts(prisma, send).catch((error: unknown) => {
+          request.log.error({ error: error instanceof Error ? error.message : 'unknown' }, 'Releasing held posts failed');
+        });
+      }
+    }
+    return { success: true, data: await pauseReport() };
+  });
+
+  // -----------------------------------------------------------------------------------------------------------
   // System health: database, workers, queue, failures in the last day, connected services, location sources.
   app.get('/api/v1/admin/console/health', async (request, reply) => {
     const ctx = await requireSuperAdmin(prisma, request, reply);
@@ -677,7 +731,9 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
         uptimeSec: Math.round(process.uptime()),
         database: { ok: databaseOk, latencyMs: databaseMs },
         workers: { online: workers.filter((w) => w.online).length, list: workers },
-        queue: { waiting: queue.waiting, running: queue.running, oldestWaitSec: queue.oldestWaitSec, advice: queue.advice, lastHour: queue.lastHour },
+        queue: { waiting: queue.waiting, running: queue.running, oldestWaitSec: queue.oldestWaitSec, advice: queue.advice, lastHour: queue.lastHour, stages: queue.stages },
+        // This API process only (each instance counts its own requests), since it last started.
+        http: { instance: hostname(), sinceSec: routeStatsSinceSec(), routes: routeSummary().slice(0, 25) },
         lastDay: {
           failedClips, failedPosts, failedVersions, completedClips: doneClips,
           failureRatePct: finished ? Math.round((failedClips / finished) * 1000) / 10 : 0,

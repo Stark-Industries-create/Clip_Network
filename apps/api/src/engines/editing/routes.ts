@@ -41,6 +41,7 @@ import {
   createClipVersion, listClipVersions, recordReview, REVIEWER_REJECTED_MESSAGE, VersionConflictError,
 } from './clip-versions.js';
 import { ensureRoutePosts, TIKTOK_INBOX_NEXT_STEP } from '../distribution/publish-clip.js';
+import { PAUSED_MESSAGE } from '../../services/posting-pause.js';
 import { isTikTokDirectPostEnabled } from '../../integrations/direct-social.js';
 import { validatePostForPlatform } from '../../integrations/publishing.js';
 import { clipTrends, creatorTrends, postCaption } from '../trends/index.js';
@@ -797,7 +798,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
      * the proxy's 120-second request limit runs out.
      */
     posting: 'now' | 'queue' = 'now',
-  ): Promise<{ ok: true; clip: ClipJob; publishedPosts: unknown[]; tiktokInboxPosts: unknown[] } | { ok: false; status: number; error: string }> {
+  ): Promise<{ ok: true; clip: ClipJob; publishedPosts: unknown[]; tiktokInboxPosts: unknown[]; heldPosts?: unknown[] } | { ok: false; status: number; error: string }> {
     const clip = await prisma.clipJob.findFirst({ where: { id: clipId, workspaceId: ctx.workspaceId } });
     if (!clip) return { ok: false, status: 404, error: 'That clip no longer exists.' };
     if (clip.archivedAt) return { ok: false, status: 409, error: ARCHIVED_MESSAGE };
@@ -835,6 +836,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     // TikTok posts an unaudited app cannot post directly: approved, but nothing is live until a person sends
     // them to the TikTok inbox (Calendar) and finishes the post in the TikTok app.
     const tiktokInboxPosts = [];
+    // Posts held by the global posting pause: approved, and they go out when posting resumes.
+    const heldPosts = [];
     if (decision === 'APPROVED') {
       // Routes added after the clip was made still receive it once it is approved.
       await ensureRoutePosts(prisma, ctx.workspaceId, { clipIds: [clip.id] });
@@ -883,7 +886,9 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
           continue;
         }
         if (!pub) continue;
-        if (pub.platform === 'TIKTOK' && pub.status === 'AWAITING_APPROVAL') {
+        if (pub.errorMessage === PAUSED_MESSAGE) {
+          heldPosts.push(pub);
+        } else if (pub.platform === 'TIKTOK' && pub.status === 'AWAITING_APPROVAL') {
           tiktokInboxPosts.push(await prisma.publishPost.update({ where: { id: pub.id }, data: { errorMessage: TIKTOK_INBOX_NEXT_STEP } }));
         } else {
           publishedPosts.push(pub);
@@ -895,7 +900,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         data: { status: 'BLOCKED', errorMessage: REVIEWER_REJECTED_MESSAGE },
       });
     }
-    return { ok: true, clip: updatedClip, publishedPosts, tiktokInboxPosts };
+    return { ok: true, clip: updatedClip, publishedPosts, tiktokInboxPosts, heldPosts };
   }
 
   app.post('/api/v1/clips/:clipId/decision', async (request, reply) => {
@@ -917,7 +922,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     }
     const result = await decideClip(ctx, clipId, parsed.data.decision, parsed.data.notes, scheduledFor);
     if (!result.ok) return reply.status(result.status).send({ success: false, error: result.error });
-    return { success: true, data: { clip: result.clip, publishedPosts: result.publishedPosts, tiktokInboxPosts: result.tiktokInboxPosts } };
+    return { success: true, data: { clip: result.clip, publishedPosts: result.publishedPosts, tiktokInboxPosts: result.tiktokInboxPosts, heldPosts: result.heldPosts ?? [] } };
   });
 
   // ============================================================================

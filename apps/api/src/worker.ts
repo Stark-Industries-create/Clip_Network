@@ -9,7 +9,7 @@ import { getSourceConnectorConfig, syncSourceConnectorSubscriptions } from './in
 import { getHostedTranscriptionConfig } from './integrations/hosted-transcription.js';
 import { getHighlightLlmConfig } from './integrations/llm-highlights.js';
 import { getS3StorageConfig } from './integrations/storage.js';
-import { reconcileSubmittedPosts } from './engines/distribution/publish-clip.js';
+import { publishClipPost, reconcileSubmittedPosts, releaseHeldPosts } from './engines/distribution/publish-clip.js';
 import { createRecordingAnalyzer } from './engines/editing/recording-analysis.js';
 import { releaseRunningAnalyses } from './engines/editing/source-automation.js';
 import { createScanHelper } from './engines/editing/shared-scan.js';
@@ -214,6 +214,9 @@ const stopDiscovery = !upkeep ? async () => { if (aliveTimer) clearInterval(aliv
     ...(analyzer ? { discoverReplays: discoverRecordings } : {}),
   });
   await reconcileSubmittedPosts(prisma, workspaceId);
+  // Automatic posts the posting pause held: sent once posting is on again (does nothing while paused).
+  const released = await releaseHeldPosts(prisma, (postId, ws) => publishClipPost(prisma, postId, ws), 25, workspaceId);
+  if (released) log({ event: 'HELD_POSTS_RELEASED', workspaceId, count: released });
   const exhausted = await failExhaustedRenders(prisma, workspaceId) + await failExhaustedVersionRenders(prisma, workspaceId);
   if (exhausted) log({ event: 'RENDERS_GIVEN_UP', workspaceId, count: exhausted });
   // An upgrade, Dodo payment or new month may have made room for recordings a plan limit held back.

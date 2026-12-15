@@ -268,6 +268,14 @@ describe('Admin console API', () => {
     expect(data.lastDay).toMatchObject({ failedClips: 0, failureRatePct: 0 });
     expect(data.services).toMatchObject({ payments: false });
     expect(data.location).toMatchObject({ proxyHeader: false, rangeFile: false, rangeCount: 0 });
+    // Route timings: earlier requests in this file are counted by route template, never by raw URL, and the
+    // health check does not count itself.
+    const routes = data.http.routes as Array<{ route: string; count: number; p95Ms: number; p95Bytes: number }>;
+    expect(routes.length).toBeGreaterThan(0);
+    expect(routes.every((r) => !/[0-9a-f]{8}-[0-9a-f]{4}/.test(r.route))).toBe(true);
+    expect(routes.some((r) => r.route.includes('/admin/console/health'))).toBe(false);
+    expect(routes.some((r) => r.p95Bytes > 0)).toBe(true);
+    expect(data.queue.stages).toBeDefined();
   });
 
   it('looks up a country in a local range file, for IPv4, IPv6 and decimal rows', () => {

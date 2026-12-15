@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS } from '../engines/editing/render-clip.js';
 import { rechargeClipQuota, refundClipQuota } from '../billing-period.js';
 import { isSkippedShort } from '../engines/editing/channel-monitor.js';
+import { postingPaused } from './posting-pause.js';
 
 /**
  * The admin job dashboard. There is no separate job table: every piece of background work already lives
@@ -310,6 +311,7 @@ export async function runJobAction(
   if (!post) return gone;
   if (action === 'retry') {
     if (post.status !== 'FAILED') return conflict(moved);
+    if (await postingPaused(prisma)) return conflict('Posting is paused. Resume it on System health first.');
     await deps.executePublishPost(id, post.workspaceId, deps.adminUserId);
     const after = await prisma.publishPost.findUniqueOrThrow({ where: { id }, select: { status: true } });
     return { ok: true, workspaceId: post.workspaceId, detail: after.status === 'FAILED' ? 'Tried again; it failed again' : 'Tried again' };

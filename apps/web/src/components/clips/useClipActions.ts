@@ -52,12 +52,12 @@ export function useClipActions(onChanged?: () => Promise<void> | void) {
   async function approve(clip: ClipJob) {
     if (!token || busy) return;
     setBusy(`ok:${clip.id}`);
-    const res = await apiRequest<{ publishedPosts: unknown[]; tiktokInboxPosts?: unknown[] }>(`/api/v1/clips/${clip.id}/decision`, {
+    const res = await apiRequest<{ publishedPosts: unknown[]; tiktokInboxPosts?: unknown[]; heldPosts?: unknown[] }>(`/api/v1/clips/${clip.id}/decision`, {
       method: 'POST', token, body: { decision: 'APPROVED' },
     });
     setBusy(null);
     if (res.ok) {
-      notify(approvalToast(res.json.data?.publishedPosts?.length ?? 0, res.json.data?.tiktokInboxPosts?.length ?? 0), 'success');
+      notify(approvalToast(res.json.data?.publishedPosts?.length ?? 0, res.json.data?.tiktokInboxPosts?.length ?? 0, res.json.data?.heldPosts?.length ?? 0), 'success');
       await onChanged?.();
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not approve this clip. Try again.', 'error');

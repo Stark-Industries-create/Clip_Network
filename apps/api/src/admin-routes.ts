@@ -17,6 +17,7 @@ import { JOB_KINDS, JOB_STATES, listJobs, runJobAction, type JobKind, type JobSt
 import { queueMetrics } from './services/queue-metrics.js';
 import { summarizeAnalysisCosts } from './engines/discovery/cascade.js';
 import { evaluatePolicies } from './services/policy-eval.js';
+import { postingPaused } from './services/posting-pause.js';
 
 const ESTIMATED_COGS_PER_CLIP_USD = 0.013;
 
@@ -425,6 +426,7 @@ export function registerSuperAdminControlCenterRoutes(
     const { postId } = request.params as { postId: string };
     const post = await prisma.publishPost.findUnique({ where: { id: postId } });
     if (!post) return reply.status(404).send({ success: false, error: 'Publish post not found' });
+    if (await postingPaused(prisma)) return reply.status(409).send({ success: false, error: 'Posting is paused. Resume it on System health first.' });
     const result = await deps.executePublishPost(post.id, post.workspaceId, ctx.userId);
     return { success: true, data: result };
   });

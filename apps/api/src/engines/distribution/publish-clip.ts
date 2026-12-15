@@ -5,6 +5,7 @@ import { EXPLORATION_LEVELS, EXPLORATION_SD, thompsonOrder, type ExplorationLeve
 import { clipTrends, creatorTrends, postCaption, type CreatorTrends } from '../trends/index.js';
 import { dispatchSocialPublish, validatePostForPlatform } from '../../integrations/publishing.js';
 import { createPresignedS3Url, getS3StorageConfig, publicMediaUrl } from '../../integrations/storage.js';
+import { PAUSED_MESSAGE, PAUSED_RETRY_MESSAGE, postingPaused } from '../../services/posting-pause.js';
 
 import {
   directPlatform, encodeDirectCredential, isTikTokDirectPostEnabled, readDirectCredential, refreshDirectCredential, type DirectCredential,
@@ -200,6 +201,13 @@ export async function publishClipPost(prisma: PrismaClient, id: string, workspac
   const now = new Date();
   const clip = post.clipJob;
   const credential = readDirectCredential(post.socialAccount.encryptedToken);
+  // The global posting pause holds every post before anything is checked, claimed or counted: no upload, no
+  // attempt, no FAILED status and no daily-limit move. A post a person asked to go out now waits on the
+  // schedule and goes out when posting resumes.
+  if (await postingPaused(prisma)) {
+    const inboxOnly = credential?.provider === 'tiktok' && !isTikTokDirectPostEnabled() && !sendTikTokDraft && !scheduledRun;
+    return { post: await holdForPause(prisma, post, now, inboxOnly), dispatched: false, paused: true as const };
+  }
   // Uploaded early for the platform to publish at the scheduled time (see YOUTUBE_EARLY_UPLOAD_MS).
   const nativeSchedule = credential?.provider === 'facebook' || (credential?.provider === 'youtube' && post.socialAccount.visibility === 'public');
   const publishAt = scheduledRun && nativeSchedule &&
@@ -411,6 +419,79 @@ export async function releaseStalePublishing(prisma: PrismaClient, workspaceId: 
   return released.count;
 }
 
+/**
+ * While posting is paused, decides what happens to a post something tried to send. Held posts say why they wait
+ * and go out on resume:
+ * - approved by a person to go out now (AWAITING_APPROVAL on an approved clip): moved to the schedule at its
+ *   time, or now, so the worker posts it on resume;
+ * - SCHEDULED and due: keeps its place on the schedule;
+ * - an automatic post on a clip nobody approved (campaign auto-posting): stays as it is, marked, and the resume
+ *   sweep (releaseHeldPosts) sends it through the normal checks again.
+ * Anything else is not held: a TikTok post that only a person can send to the inbox, a FAILED post (it may be
+ * live if its upload was not confirmed, so it is never put on the schedule), or a post set for a later time.
+ * Those are left untouched; the caller is only told posting is paused.
+ */
+async function holdForPause(
+  prisma: PrismaClient, post: Prisma.PublishPostGetPayload<{ include: { clipJob: true; socialAccount: true } }>, now: Date, inboxOnly: boolean,
+) {
+  const clip = post.clipJob;
+  const where = { id: post.id, workspaceId: post.workspaceId, externalPostId: null };
+  const ready = clip.executionStatus === 'COMPLETED' && clip.compliancePassed;
+  let held = 0;
+  if (inboxOnly || post.externalPostId) {
+    held = 0;
+  } else if (ready && clip.approvalStatus === 'APPROVED' && post.status === 'AWAITING_APPROVAL') {
+    held = (await prisma.publishPost.updateMany({
+      where: { ...where, status: 'AWAITING_APPROVAL' },
+      data: { status: 'SCHEDULED', scheduledFor: post.scheduledFor && post.scheduledFor > now ? post.scheduledFor : now, errorMessage: PAUSED_MESSAGE },
+    })).count;
+  } else if (post.status === 'SCHEDULED' && post.scheduledFor && post.scheduledFor <= now) {
+    held = (await prisma.publishPost.updateMany({ where: { ...where, status: 'SCHEDULED' }, data: { errorMessage: PAUSED_MESSAGE } })).count;
+  } else if (ready && clip.approvalStatus === 'AWAITING_APPROVAL' && post.status === 'AWAITING_APPROVAL' &&
+    clip.campaignAutoPublish && clip.campaignEvaluatedAt && post.socialAccount.autoPublishApproved) {
+    held = (await prisma.publishPost.updateMany({ where: { ...where, status: 'AWAITING_APPROVAL' }, data: { errorMessage: PAUSED_MESSAGE } })).count;
+  }
+  const { clipJob: _clip, socialAccount: _account, ...current } = post;
+  if (inboxOnly) return current;
+  const fresh = (await prisma.publishPost.findUnique({ where: { id: post.id } })) ?? current;
+  return { ...fresh, errorMessage: held ? PAUSED_MESSAGE : PAUSED_RETRY_MESSAGE };
+}
+
+/**
+ * After posting resumes: automatic posts the pause held without a schedule (see holdForPause) go through the
+ * normal posting checks again, oldest first. Runs once right after resume and again on every worker upkeep
+ * tick, so a restart part-way or a long backlog still finishes. A post loses the pause note only once it was
+ * really tried with posting on; if posting is paused again meanwhile, the rest keep it for the next resume.
+ * Scheduled posts need nothing here; the worker picks them up.
+ */
+export async function releaseHeldPosts(
+  prisma: PrismaClient, send: (postId: string, workspaceId: string) => Promise<unknown>, take = 500, workspaceId?: string,
+) {
+  if (await postingPaused(prisma)) return 0;
+  const held = await prisma.publishPost.findMany({
+    where: { status: 'AWAITING_APPROVAL', errorMessage: PAUSED_MESSAGE, externalPostId: null, ...(workspaceId ? { workspaceId } : {}) },
+    orderBy: { updatedAt: 'asc' }, take, select: { id: true, workspaceId: true },
+  });
+  let released = 0;
+  for (const post of held) {
+    if (await postingPaused(prisma)) break;
+    try {
+      await send(post.id, post.workspaceId);
+    } catch (error) {
+      console.error('Releasing a held post failed', post.id, errorText(error));
+    }
+    // Paused again while this one was tried: it may have been held again, so its note stays.
+    if (await postingPaused(prisma)) break;
+    // Not eligible any more (for example, a person rejected the clip): it stays for review, without the note.
+    await prisma.publishPost.updateMany({
+      where: { id: post.id, status: 'AWAITING_APPROVAL', errorMessage: PAUSED_MESSAGE },
+      data: { errorMessage: null },
+    });
+    released += 1;
+  }
+  return released;
+}
+
 export async function reconcileSubmittedPosts(prisma: PrismaClient, workspaceId: string) {
   await releaseStalePublishing(prisma, workspaceId);
   const submitted = await prisma.publishPost.findMany({
@@ -433,6 +514,8 @@ export async function reconcileSubmittedPosts(prisma: PrismaClient, workspaceId:
       const refreshed = await refreshAccount(prisma, post.socialAccountId, encrypted, direct);
       const status = await getDirectVideoStatus(refreshed, post.externalPostId!);
       if (status === 'finish-instagram') {
+        // Making an uploaded Reel live is posting: it waits while posting is paused.
+        if (await postingPaused(prisma)) continue;
         const claim = await prisma.publishPost.updateMany({ where, data: { status: 'PUBLISHING' } });
         if (!claim.count) continue;
         try {

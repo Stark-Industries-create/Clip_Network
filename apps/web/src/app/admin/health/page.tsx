@@ -10,6 +10,7 @@ import {
 } from '@/components/admin/console/kit';
 import { NOT_APPLICABLE, formatDuration, formatNumber, timeAgo } from '@/components/admin/console/format';
 import { cn } from '@/lib/utils';
+import { PostingPausePanel } from '@/components/admin/console/PostingPausePanel';
 
 // Shapes from GET /api/v1/admin/console/health (apps/api/src/admin-console-routes.ts, services/queue-metrics.ts).
 interface WaitKind { count: number; oldestWaitSec: number | null; workspaces?: number }
@@ -25,7 +26,11 @@ interface HealthData {
     oldestWaitSec: number;
     advice: string;
     lastHour: { renders: Timing; analyses: Timing & { medianRealtimeFactor: number | null } };
+    /** Per task and step, merged across workers seen in the last 5 minutes. */
+    stages?: Record<string, { n: number; p50: number | null; p95: number | null }>;
   };
+  /** Request timings of the API process that answered, since it started. */
+  http?: { instance: string; sinceSec: number; routes: Array<{ route: string; count: number; p50Ms: number; p95Ms: number; p95Bytes: number; errorPct: number }> };
   lastDay: { failedClips: number; failedPosts: number; failedVersions: number; completedClips: number; failureRatePct: number };
   services: { payments: boolean; email: boolean; storage: boolean };
   location: { proxyHeader: boolean; rangeFile: boolean; rangeFileLoaded: boolean; rangeCount: number };
@@ -47,6 +52,20 @@ function verdict(data: HealthData) {
 function ms(value: number | null) {
   return value === null ? 'not measured' : formatDuration(value / 1000);
 }
+
+/** A duration in ms, short: "180 ms", "2.4 s", then minutes. */
+function quick(value: number | null) {
+  if (value === null) return 'not measured';
+  return value < 1000 ? `${Math.round(value)} ms` : value < 60_000 ? `${(value / 1000).toFixed(1)} s` : formatDuration(value / 1000);
+}
+
+function bytes(value: number) {
+  if (!value) return '';
+  return value < 1024 ? `${value} B` : value < 1024 * 1024 ? `${Math.round(value / 1024)} KB` : `${(value / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** Requests slower than this at the slowest 5% are marked: past it, people notice the wait (Doherty threshold). */
+const SLOW_ROUTE_MS = 400;
 
 function OnOff({ on, onLabel = 'On', offLabel = 'Off' }: { on: boolean; onLabel?: string; offLabel?: string }) {
   return <StatusBadge tone={on ? 'success' : 'neutral'} size="sm" dot>{on ? onLabel : offLabel}</StatusBadge>;
@@ -112,6 +131,7 @@ function HealthBody({ data }: { data: HealthData }) {
         action={<span className="font-mono text-xs text-muted-foreground">Server up for {formatDuration(data.uptimeSec)}</span>}
       >
       <div className="space-y-3">
+      <PostingPausePanel />
       <div
         role="status"
         className={cn(
@@ -248,6 +268,8 @@ function HealthBody({ data }: { data: HealthData }) {
       </div>
       </Section>
 
+      <SpeedSection data={data} />
+
       <Section title="Services and locations">
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel
@@ -300,5 +322,81 @@ function HealthBody({ data }: { data: HealthData }) {
       </div>
       </Section>
     </>
+  );
+}
+
+/** Which routes and which worker steps are slow: the numbers every speed change is measured against. */
+function SpeedSection({ data }: { data: HealthData }) {
+  const routes = data.http?.routes ?? [];
+  const stages = Object.entries(data.queue.stages ?? {})
+    .filter(([, stat]) => stat.n > 0)
+    .sort(([, a], [, b]) => (b.p95 ?? 0) - (a.p95 ?? 0))
+    .slice(0, 20);
+  return (
+    <Section title="Speed">
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Panel
+          as="h3"
+          title="Slowest requests"
+          meta={data.http ? `Server ${data.http.instance}, last ${formatDuration(data.http.sinceSec)}, last 200 per route` : undefined}
+        >
+          {routes.length === 0 ? (
+            <p className="px-4 py-3 text-sm text-muted-foreground">No requests measured since this server started.</p>
+          ) : (
+            <DataTable label="Slowest requests" compact>
+              <thead>
+                <tr>
+                  <Th>Route</Th>
+                  <Th align="right">Count</Th>
+                  <Th align="right">Typical</Th>
+                  <Th align="right">Slowest 5%</Th>
+                  <Th align="right">Size</Th>
+                  <Th align="right">Errors</Th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {routes.map((row) => (
+                  <tr key={row.route}>
+                    <Td className="max-w-[18rem] truncate font-mono text-[12px]"><span title={row.route}>{row.route}</span></Td>
+                    <Td align="right" className="font-mono text-[13px]">{formatNumber(row.count)}</Td>
+                    <Td align="right" className="font-mono text-[13px]">{quick(row.p50Ms)}</Td>
+                    <Td align="right" className={cn('font-mono text-[13px]', row.p95Ms >= SLOW_ROUTE_MS && 'text-warning')}>{quick(row.p95Ms)}</Td>
+                    <Td align="right" className="font-mono text-[13px]">{bytes(row.p95Bytes) || <EmptyValue />}</Td>
+                    <Td align="right" className={cn('font-mono text-[13px]', row.errorPct > 0 && 'text-destructive')}>{row.errorPct ? `${row.errorPct}%` : <EmptyValue />}</Td>
+                  </tr>
+                ))}
+              </tbody>
+            </DataTable>
+          )}
+        </Panel>
+
+        <Panel as="h3" title="Worker steps" meta="Workers seen in the last 5 minutes, last 200 per step">
+          {stages.length === 0 ? (
+            <p className="px-4 py-3 text-sm text-muted-foreground">No worker has reported step times yet.</p>
+          ) : (
+            <DataTable label="Worker step times" compact>
+              <thead>
+                <tr>
+                  <Th>Step</Th>
+                  <Th align="right">Count</Th>
+                  <Th align="right">Typical</Th>
+                  <Th align="right">Slowest 5%</Th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {stages.map(([stage, stat]) => (
+                  <tr key={stage}>
+                    <Td className={cn('font-mono text-[12px]', stage.endsWith('.failed') && 'text-destructive')}>{stage}</Td>
+                    <Td align="right" className="font-mono text-[13px]">{formatNumber(stat.n)}</Td>
+                    <Td align="right" className="font-mono text-[13px]">{quick(stat.p50)}</Td>
+                    <Td align="right" className="font-mono text-[13px]">{quick(stat.p95)}</Td>
+                  </tr>
+                ))}
+              </tbody>
+            </DataTable>
+          )}
+        </Panel>
+      </div>
+    </Section>
   );
 }

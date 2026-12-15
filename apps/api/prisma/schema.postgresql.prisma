@@ -632,6 +632,16 @@ model UpkeepCursor {
   updatedAt DateTime @updatedAt
 }
 
+/// The global posting pause (one row, id "global"): while paused nothing is sent to a social platform.
+/// A plain row, not an encrypted PlatformSetting, so a missing key can never read as "not paused".
+model PostingPause {
+  id          String   @id @default("global")
+  paused      Boolean  @default(false)
+  reason      String?
+  changedById String?
+  updatedAt   DateTime @updatedAt
+}
+
 /// Integration credentials a super admin enters in the Control Center (Stripe, social logins, email).
 /// Values are encrypted with ENCRYPTION_MASTER_KEY and override the same-named environment variables.
 model PlatformSetting {

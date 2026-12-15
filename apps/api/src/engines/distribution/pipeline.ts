@@ -1,4 +1,5 @@
 import { hostname } from 'node:os';
+import { postingPaused } from '../../services/posting-pause.js';
 import type { PrismaClient } from '@prisma/client';
 import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
 import { ensureCurrentBillingPeriod } from '../../billing-period.js';
@@ -196,6 +197,9 @@ export async function getPipelineOutcomes(prisma: PrismaClient, workspaceId: str
  * step to accounts with automatic posting on. Returns the IDs of the clips it approved.
  */
 export async function autoApproveClips(prisma: PrismaClient, workspaceId: string, now = new Date()) {
+  // Autopilot does not approve clips while posting is paused: nobody would see them post, and on resume they
+  // would all go out at once.
+  if (await postingPaused(prisma)) return [];
   const workspace = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { autoApproveAfterHours: true } });
   const hours = workspace?.autoApproveAfterHours;
   if (hours === null || hours === undefined || hours < 0) return [];

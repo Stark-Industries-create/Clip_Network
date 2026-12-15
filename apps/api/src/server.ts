@@ -92,6 +92,8 @@ import { registerAdminEmailRoutes } from './admin-email-routes.js';
 import { registerCaptionOptionRoutes } from './engines/trends/caption-routes.js';
 import { countryFromRequest } from './services/geo-country.js';
 import { autoApproveClips, resumePlanHolds } from './engines/distribution/pipeline.js';
+import { postingPaused } from './services/posting-pause.js';
+import { recordRoute, routeKey } from './services/route-stats.js';
 import { clearSessionCookie, exposeTokenInBody, registerCookieCsrfGuard, setSessionCookie } from './session-cookie.js';
 import { createLoginChallenge, registerTwoFactorRoutes } from './two-factor.js';
 
@@ -247,6 +249,16 @@ export function buildServer(prisma: PrismaClient, options: {
 
   // Pick up integration credentials a super admin saved, including from another API instance.
   app.addHook('onRequest', async () => { await refreshPlatformSettings(prisma); });
+
+  // How long each route takes and how big its answers are (admin System health). Keyed by the route template,
+  // so IDs never become keys. CORS preflights and the health check itself are left out.
+  app.addHook('onResponse', async (request, reply) => {
+    if (request.method === 'OPTIONS') return;
+    const template = request.routeOptions.url;
+    if (template === '/api/v1/admin/console/health' || template === '/api/health' || template === '/api/readyz') return;
+    recordRoute(routeKey(request.method, template, reply.statusCode), reply.elapsedTime,
+      Number(reply.getHeader('content-length')) || 0, reply.statusCode);
+  });
 
   app.addHook('onSend', async (request, reply, payload) => {
     // A plan limit hit (every limit answers 402): a LIMIT_REACHED funnel event, at most once a day per workspace.
@@ -1692,6 +1704,8 @@ export function buildServer(prisma: PrismaClient, options: {
       connectedAccounts: accounts,
       autoPostingAccounts,
       autoPublishGloballyDisabled: process.env['AUTO_PUBLISH_DISABLED'] === 'true',
+      // Staff paused all posting for a moment (a deploy or an incident); posts wait and go out on resume.
+      postingPaused: await postingPaused(prisma),
       analysisHoursUsed: Math.round(workspace.analysisSecondsUsed / 36) / 100,
       monthlyAnalysisHours: plan.monthlyAnalysisHours,
       maxRecordingHours: plan.maxRecordingHours,
@@ -2101,7 +2115,7 @@ export function buildServer(prisma: PrismaClient, options: {
     executePublishPost,
   });
   registerAdminIntegrationRoutes(app, prisma, logAudit);
-  registerAdminConsoleRoutes(app, prisma, { logAudit });
+  registerAdminConsoleRoutes(app, prisma, { logAudit, executePublishPost });
   registerAdminEmailRoutes(app, prisma, { logAudit });
 
   return app;

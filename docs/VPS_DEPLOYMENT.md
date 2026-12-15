@@ -60,6 +60,8 @@ dev work --> origin (private)  Stark-Industries-create/Clip_Network
   `deploy/rollback.sh` does the same by hand later. Migrations are never undone, so keep them additive.
 - **Hand deploy** (only if Actions is down): SSH in as `deploy`, `cd /opt/clip-network`, `git pull`,
   then `./deploy/deploy.sh --no-pull`.
+- **Every deploy**: follow [DEPLOY_CHECKLIST.md](DEPLOY_CHECKLIST.md), which covers pausing posting around a
+  deploy and the pages to check afterwards.
 
 ## The repositories
 

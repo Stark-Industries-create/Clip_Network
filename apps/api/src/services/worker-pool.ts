@@ -1,4 +1,5 @@
 import { autoApproveClips, logSafeError } from '../engines/distribution/pipeline.js';
+import { postingPaused } from './posting-pause.js';
 import { readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -254,7 +255,11 @@ export function orderByPlanTurn<T extends { id: string; planTier: string; lastSe
  * process never exceed the cap or pick the same subject. Each task's own atomic database claim (lease
  * or compare-and-set) is the guard across processes.
  */
-export async function nextTask({ prisma, storage, analyzer, queues = new Set(WORKER_QUEUES) }: PoolDeps): Promise<PoolTask | null> {
+export async function nextTask({ prisma, storage, analyzer, queues: wanted = new Set(WORKER_QUEUES) }: PoolDeps): Promise<PoolTask | null> {
+  // While posting is paused this process takes no publish work at all: a held post would otherwise be picked
+  // first on every loop, return at once, and spin the slot without sleeping.
+  const queues = wanted.has('publish') && await postingPaused(prisma)
+    ? new Set([...wanted].filter((queue) => queue !== 'publish')) : wanted;
   const takes = (kind: TaskKind) => queues.has(QUEUE_OF[kind]);
   const batch = scanBatch();
   for (let page = 0; page < MAX_SCAN_PAGES; page++) {
@@ -445,6 +450,8 @@ export function startWorkerPool(deps: PoolDeps & {
         recordDuration(`task.${task.kind}`, Date.now() - started);
         deps.log?.({ event: 'TASK_DONE', slot: index, kind: task.kind, workspaceId: task.workspaceId, ms: Date.now() - started });
       } catch (error) {
+        // Failures are timed apart, so a slow timeout shows up instead of hiding behind fast successes.
+        recordDuration(`task.${task.kind}.failed`, Date.now() - started);
         console.error('Worker task failed', task.kind, task.subjectId, logSafeError(error));
       } finally {
         active--;

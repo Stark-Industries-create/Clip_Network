@@ -133,7 +133,7 @@ function ApprovalsQueue() {
     setClips((prev) => prev.filter((c) => c.id !== id));
     setSelected((prev) => { const next = new Set(prev); next.delete(id); return next; });
     if (nextId) requestAnimationFrame(() => document.getElementById(`review-${nextId}`)?.focus({ preventScroll: false }));
-    const res = await apiRequest<{ publishedPosts?: unknown[]; tiktokInboxPosts?: unknown[] }>(`/api/v1/clips/${id}/decision`, {
+    const res = await apiRequest<{ publishedPosts?: unknown[]; tiktokInboxPosts?: unknown[]; heldPosts?: unknown[] }>(`/api/v1/clips/${id}/decision`, {
       method: 'POST',
       token,
       body: { decision },
@@ -142,7 +142,7 @@ function ApprovalsQueue() {
       record(decision);
       if (decision === 'APPROVED') afterApprove();
       notify(decision === 'REJECTED' ? 'Clip rejected.'
-        : approvalToast(res.json.data?.publishedPosts?.length ?? 0, res.json.data?.tiktokInboxPosts?.length ?? 0), 'success');
+        : approvalToast(res.json.data?.publishedPosts?.length ?? 0, res.json.data?.tiktokInboxPosts?.length ?? 0, res.json.data?.heldPosts?.length ?? 0), 'success');
     } else {
       // e.g. someone else already decided on this clip; reload so the list matches reality.
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save your decision. Try again.', 'error');
