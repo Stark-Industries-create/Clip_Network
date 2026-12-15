@@ -6,6 +6,7 @@ import { AlertTriangle, CheckCircle2, Loader2, Pencil, Play, XCircle } from 'luc
 import { Button } from '@/components/ui/button';
 import { Thumbnail } from '@/components/ui/profile-photo';
 import { ComplianceBadge } from '@/components/campaigns/ComplianceBits';
+import { warmEditor } from '@/components/clips/ClipPreviewActions';
 import { apiRequest, type ClipJob } from '@/lib/saas-types';
 import { aspectOf, isLandscapeFormat, ratioLabel } from '@/lib/formats';
 import { clock, grade, headlines, scoreTone } from '@/lib/clip-scores';
@@ -70,7 +71,7 @@ export function ClipPreview({ clip, token, className }: { clip: ClipJob; token: 
 }
 
 /** What stops a clip from going out: still being made, or accounts it cannot post to. Silent when all is well. */
-function States({ clip, where, noAccounts }: { clip: ClipJob; where: ClipDestinations | undefined; noAccounts?: boolean }) {
+function States({ clip, where, noAccounts, noRuleBanner }: { clip: ClipJob; where: ClipDestinations | undefined; noAccounts?: boolean; noRuleBanner?: boolean }) {
   const ready = clip.executionStatus === 'COMPLETED';
   const blocked = where?.destinations.filter((d) => d.state === 'BLOCKED' || d.state === 'FAILED') ?? [];
   const warnings = where?.destinations.filter((d) => d.warning) ?? [];
@@ -87,11 +88,11 @@ function States({ clip, where, noAccounts }: { clip: ClipJob; where: ClipDestina
         {!ready && pill(false, 'Still being made')}
         {/* With no account connected at all, the queue says so once at the top instead. */}
         {noAccounts || !where ? null
-          : where.total === 0 ? pill(false, 'No account to post to')
+          : where.total === 0 ? (noRuleBanner ? null : pill(false, 'No account to post to'))
             : where.canPost < where.total ? pill(false, `Can post to ${where.canPost} of ${where.total} ${where.total === 1 ? 'account' : 'accounts'}`)
               : null}
       </div>
-      {where?.total === 0 && !noAccounts && (
+      {where?.total === 0 && !noAccounts && !noRuleBanner && (
         <p className="text-xs text-muted-foreground">No posting rule is turned on for this creator. <Link href="/social-accounts" className="underline">Set posting rules</Link></p>
       )}
       {blocked.map((d) => (
@@ -109,8 +110,12 @@ function States({ clip, where, noAccounts }: { clip: ClipJob; where: ClipDestina
  * how it scored, its brand checks and where it can post. The transcript, the score breakdown and when each
  * step happened open on demand.
  */
-export function ReviewCard({ clip, token, where, noAccounts, canReview, canEdit, selected, onSelect, busy, onDecide }: {
+export function ReviewCard({ clip, token, where, noAccounts, noRuleBanner, primary = true, canReview, canEdit, selected, onSelect, busy, onDecide }: {
   clip: ClipJob; token: string | null; where: ClipDestinations | undefined; noAccounts?: boolean;
+  /** The queue says once at the top which clips have no posting rule, so the row stays quiet about it. */
+  noRuleBanner?: boolean;
+  /** Only the clip to decide next gets the lime button; the rest are outlined (one lime action per screen). */
+  primary?: boolean;
   canReview: boolean; canEdit: boolean; selected: boolean; onSelect: () => void; busy: boolean;
   onDecide: (decision: 'APPROVED' | 'REJECTED') => void;
 }) {
@@ -148,7 +153,7 @@ export function ReviewCard({ clip, token, where, noAccounts, canReview, canEdit,
           {clip.approvalStatus === 'NEEDS_REVIEW' && <span className="text-warning">Flagged</span>}
         </div>
         {clip.qualityIssue && <p className="text-xs text-warning">Check before approving: {clip.qualityIssue}</p>}
-        <States clip={clip} where={where} noAccounts={noAccounts} />
+        <States clip={clip} where={where} noAccounts={noAccounts} noRuleBanner={noRuleBanner} />
         <details className="text-xs">
           <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Transcript, scores and timeline</summary>
           <div className="mt-2 space-y-3">
@@ -175,7 +180,7 @@ export function ReviewCard({ clip, token, where, noAccounts, canReview, canEdit,
             {/* The decision buttons are the page's main targets: full-width and 44 px tall on phones. */}
             {/* A clip that failed its checks cannot be approved: no disabled lime button beside "Fix clip". */}
             {clip.compliancePassed && (
-              <Button className="h-11 basis-full sm:h-9 sm:basis-auto" disabled={busy} onClick={() => onDecide('APPROVED')}
+              <Button className="h-11 basis-full sm:h-9 sm:basis-auto" variant={primary ? 'default' : 'outline'} disabled={busy} onClick={() => onDecide('APPROVED')}
                 aria-keyshortcuts="A">
                 <CheckCircle2 className="mr-1.5 h-4 w-4" aria-hidden="true" /> Approve and post
               </Button>
@@ -192,7 +197,7 @@ export function ReviewCard({ clip, token, where, noAccounts, canReview, canEdit,
           // its words: on a clip that failed its checks it is the step to take.
           clip.compliancePassed ? (
             <Button className="h-11 w-11 shrink-0 px-0 sm:h-9 sm:w-auto sm:px-4" variant="ghost" asChild>
-              <Link href={`/clips/${clip.id}/edit?return=/approvals`} aria-label="Edit">
+              <Link href={`/clips/${clip.id}/edit?return=/approvals`} aria-label="Edit" onMouseEnter={() => warmEditor(token, clip.id)} onFocus={() => warmEditor(token, clip.id)}>
                 <Pencil className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Edit</span>
               </Link>

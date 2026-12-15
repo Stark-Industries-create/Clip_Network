@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { requireAuth, requirePermission } from '../../auth.js';
 import { getS3StorageConfig } from '../../integrations/storage.js';
 import type { LogAudit } from '../shared.js';
-import { cachedCutJson, editorMedia } from './editor-assets.js';
+import { cachedCutJson, editorMediaState } from './editor-assets.js';
 import { currentEdits, editorCaptions, sourceLines, type EditorDraft } from './editor-captions.js';
 import { CLIP_EDIT_MAX_SEC, CLIP_EDIT_MIN_SEC, EditorColourRequestSchema, EditorDraftSchema } from '@clip-network/shared';
 import { readEditorFrame, requestEditorFrame } from './editor-frames.js';
@@ -48,14 +48,20 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
     const storage = getS3StorageConfig();
     const browserStorage = getS3StorageConfig(true);
     let media = null;
+    let mediaPending = false;
     let cues: TimedSpeechCue[] | null = null;
     let shots: unknown[] = [];
+    // `?wait=0`: never wait for the first proxy build; the editor opens on the current version and asks again.
+    const wait = (request.query as { wait?: string }).wait !== '0';
     if (storage && browserStorage) {
       try {
-        [media, cues] = await Promise.all([
-          editorMedia(storage, browserStorage, clip),
+        let state;
+        [state, cues] = await Promise.all([
+          editorMediaState(storage, browserStorage, clip, wait),
           edits.captions ?? edits.timing?.speech ?? cachedCutJson<TimedSpeechCue[]>(storage, clip, 'captions'),
         ]);
+        media = state.media;
+        mediaPending = state.pending;
         const framing = await cachedCutJson<{ stdout: string }>(storage, clip, 'framing');
         if (framing) shots = (JSON.parse(framing.stdout) as { shots?: unknown[] }).shots ?? [];
       } catch (error) {
@@ -95,6 +101,8 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
         shots,
         // A small proxy of the recording around the clip; null: the editor shows the current version instead.
         media,
+        // True while that proxy is still being made in the background: ask again in a few seconds.
+        mediaPending,
       },
     };
   });
@@ -148,7 +156,8 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
     const browserStorage = getS3StorageConfig(true);
     const limits = { minSec: CLIP_EDIT_MIN_SEC, maxSec: CLIP_EDIT_MAX_SEC };
     try {
-      const media = storage && browserStorage ? await editorMedia(storage, browserStorage, clip) : null;
+      const wait = (request.query as { wait?: string }).wait !== '0';
+      const media = storage && browserStorage ? (await editorMediaState(storage, browserStorage, clip, wait)).media : null;
       if (!media) {
         return { success: true, data: { lines: [], earliestSec: clip.startSec, latestSec: clip.endSec, previewFrom: clip.startSec, previewTo: clip.endSec, ...limits } };
       }

@@ -52,6 +52,8 @@ interface EditorData {
   captions: Cue[] | null;
   shots: Shot[];
   media: Media | null;
+  /** True while the recording's proxy is still being made: the editor asks again until it is ready. */
+  mediaPending?: boolean;
 }
 /** The captions file the export burns in (clip seconds), and whether anything could still change it. */
 interface EditorCaptions {
@@ -177,14 +179,16 @@ export default function ClipEditorPage() {
   const [frameHeight, setFrameHeight] = useState(640);
   const [frameBoxWidth, setFrameBoxWidth] = useState(360);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async function run(wait = false): Promise<void> {
     if (!token) return;
     setState('loading');
     // Everything the editor needs, asked for at once: the clip, the recording's lines around it (for the
     // "Full source" tab and a draft with a new length), the music library and the styles to choose from.
+    // `wait=0` opens at once on the current version while the recording's proxy is made in the background.
+    const q = wait ? '' : '?wait=0';
     const [res, sourceRes, tracks, styles] = await Promise.all([
-      apiRequest<EditorData>(`/api/v1/clips/${id}/editor`, { token }),
-      apiRequest<SourceInfo>(`/api/v1/clips/${id}/editor/source`, { token }),
+      apiRequest<EditorData>(`/api/v1/clips/${id}/editor${q}`, { token }),
+      apiRequest<SourceInfo>(`/api/v1/clips/${id}/editor/source${q}`, { token }),
       apiRequest<{ assets: { id: string; name: string }[] }>('/api/v1/media-assets?kind=MUSIC', { token }),
       apiRequest<{ builtIn: StyleOption[]; custom: StyleOption[] }>('/api/v1/editing-styles', { token }),
     ]);
@@ -197,6 +201,8 @@ export default function ClipEditorPage() {
     const spec = loaded.spec;
     const trim = spec.trim ?? { startSec: loaded.clip.startSec, endSec: loaded.clip.endSec };
     const retrimmed = trim.startSec !== loaded.clip.startSec || trim.endSec !== loaded.clip.endSec;
+    // A draft with a new length and no captions of its own needs the recording's lines: wait for them.
+    if (!wait && loaded.mediaPending && retrimmed && !spec.captions) { await run(true); return; }
     setHistory({ past: [], future: [], present: {
       // Drafts saved before the timeline fix carried an extra `cut` field per cut; keep only start and end.
       trim, cuts: (spec.cuts ?? loaded.currentCuts).map((c) => ({ startSec: c.startSec, endSec: c.endSec })),
@@ -217,6 +223,31 @@ export default function ClipEditorPage() {
     setState('ready');
   }, [id, token]);
   useEffect(() => { void load(); }, [load]);
+
+  // While the recording's proxy is being made, the editor shows the current version and asks every few
+  // seconds; once it is ready the full editor (source, framing, live captions) switches on without a reload.
+  const mediaPending = state === 'ready' && !!data?.mediaPending;
+  useEffect(() => {
+    if (!mediaPending || !token) return;
+    let cancelled = false;
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries += 1;
+      const res = await apiRequest<EditorData>(`/api/v1/clips/${id}/editor?wait=0`, { token });
+      const next = res.ok ? res.json.data : null;
+      if (cancelled) return;
+      if (next?.media) {
+        const sourceRes = await apiRequest<SourceInfo>(`/api/v1/clips/${id}/editor/source?wait=0`, { token });
+        if (cancelled) return;
+        if (sourceRes.ok && sourceRes.json.data) setSource(sourceRes.json.data);
+        setData((prev) => (prev ? { ...prev, media: next.media, shots: next.shots, mediaPending: false } : prev));
+      } else if (!next?.mediaPending || tries >= 60) {
+        // Built and failed, or still not ready after about 4 minutes: stay on the current version.
+        setData((prev) => (prev ? { ...prev, mediaPending: false } : prev));
+      }
+    }, 4000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [mediaPending, id, token]);
 
   useEffect(() => {
     const element = frame.current;
@@ -650,7 +681,9 @@ export default function ClipEditorPage() {
             ))}
           </div>
           {media && captions?.notes.map((note) => <p key={note} className="max-w-sm text-center text-xs text-muted-foreground">{note}</p>)}
-          {!media && fallbackUrl && <p className="text-xs text-muted-foreground">Showing the current version: the original recording is not available for this clip.</p>}
+          {!media && fallbackUrl && (data?.mediaPending
+            ? <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> Loading the full recording for trimming and the live preview. The first time takes about a minute.</p>
+            : <p className="text-xs text-muted-foreground">Showing the current version: the original recording is not available for this clip.</p>)}
           <div className="flex items-center gap-3">
             <Button size="icon" variant="secondary" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}>
               {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}

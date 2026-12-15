@@ -235,7 +235,7 @@ export default function DashboardPage() {
             <Section title="At a glance" action={<Link href="/analytics" className="text-xs text-muted-foreground hover:text-foreground hover:underline">Analytics</Link>}>
               <StatStrip narrow stats={[
                 { label: 'Recordings', value: analytics?.totals.detectedVideosCount ?? 0, sub: 'Found on channels', href: '/sources' },
-                { label: 'Clips made', value: analytics?.totals.totalClips ?? clips.length, sub: `${analytics?.totals.pendingCount ?? 0} waiting`, href: '/clips' },
+                { label: 'Clips made', value: analytics?.totals.totalClips ?? clips.length, sub: `${waitingReview} waiting`, href: '/clips' },
                 { label: 'Posts out', value: analytics?.totals.publishedCount ?? 0, sub: `${posts.length} scheduled ${posts.length === 1 ? 'post' : 'posts'}`, href: '/calendar' },
                 {
                   label: 'Views',

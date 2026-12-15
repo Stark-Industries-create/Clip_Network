@@ -37,6 +37,9 @@ export function readPeaks(log: string) {
 }
 
 const building = new Map<string, Promise<Omit<EditorMedia, 'proxyUrl' | 'spriteUrl'> | null>>();
+/** When each section's last build failed, so a waiting editor stops asking for a while. */
+const failedBuilds = new Map<string, number>();
+const FAILED_BUILD_PAUSE_MS = 10 * 60_000;
 
 /**
  * The editor's media for a clip cut from a platform recording: a small proxy of the cached section (540 px
@@ -45,10 +48,19 @@ const building = new Map<string, Promise<Omit<EditorMedia, 'proxyUrl' | 'spriteU
  * before the cache existed, or was uploaded); the editor then shows the current version instead.
  */
 export async function editorMedia(storage: S3StorageConfig, browserStorage: S3StorageConfig, clip: ClipJob): Promise<EditorMedia | null> {
-  if (!clip.sourceSectionUrl) return null;
+  return (await editorMediaState(storage, browserStorage, clip, true)).media;
+}
+
+/**
+ * Like `editorMedia`, but with `wait` false it never waits for a first build: it starts the build in the
+ * background and answers at once with `pending: true`, so the editor opens on the current version within a
+ * moment instead of after the proxy is made (that took about 40 s on a long section).
+ */
+export async function editorMediaState(storage: S3StorageConfig, browserStorage: S3StorageConfig, clip: ClipJob, wait: boolean): Promise<{ media: EditorMedia | null; pending: boolean }> {
+  if (!clip.sourceSectionUrl) return { media: null, pending: false };
   const folder = sectionCacheFolder(clip.sourceSectionUrl);
   const section = pickCachedSection(await listObjectKeys(storage, folder), clip.sourceOffsetSec, clip.endSec);
-  if (!section) return null;
+  if (!section) return { media: null, pending: false };
   // v2: the preview is made at the section's own resolution (up to 1080p); v1 was 540p and looked soft once cropped.
   const base = `${folder}editor/v2-${Math.round(section.fromSec * 1000)}-${Math.round(section.toSec * 1000)}/`;
   const sign = (name: string) => createPresignedS3Url({ config: browserStorage, method: 'GET', objectKey: `${base}${name}` });
@@ -56,12 +68,18 @@ export async function editorMedia(storage: S3StorageConfig, browserStorage: S3St
   let saved: Omit<EditorMedia, 'proxyUrl' | 'spriteUrl'> | null = meta.ok ? await meta.json() as Omit<EditorMedia, 'proxyUrl' | 'spriteUrl'> : null;
   if (!saved) {
     // One build per section at a time; a second editor opening a clip of the same section waits for it.
+    // A build that just failed is not retried by every poll: the editor keeps the current version instead.
+    const failed = failedBuilds.get(base);
+    if (!wait && failed && Date.now() - failed < FAILED_BUILD_PAUSE_MS) return { media: null, pending: false };
     if (!building.has(base)) {
-      building.set(base, buildEditorMedia(storage, section.key, base, section.fromSec, section.toSec).finally(() => building.delete(base)));
+      building.set(base, buildEditorMedia(storage, section.key, base, section.fromSec, section.toSec)
+        .then((made) => { if (made) failedBuilds.delete(base); else failedBuilds.set(base, Date.now()); return made; })
+        .finally(() => building.delete(base)));
     }
+    if (!wait) return { media: null, pending: true };
     saved = await building.get(base)!;
   }
-  return saved && { ...saved, proxyUrl: sign('proxy.mp4'), spriteUrl: sign('sprite.jpg') };
+  return { media: saved && { ...saved, proxyUrl: sign('proxy.mp4'), spriteUrl: sign('sprite.jpg') }, pending: false };
 }
 
 async function buildEditorMedia(storage: S3StorageConfig, sectionKey: string, base: string, fromSec: number, toSec: number) {

@@ -14,6 +14,17 @@ export function recordClipEvent(token: string | null, clipId: string, kind: 'PLA
   void apiRequest(`/api/v1/clips/${encodeURIComponent(clipId)}/events`, { method: 'POST', token, body: { kind } }).catch(() => undefined);
 }
 
+const warmed = new Set<string>();
+/**
+ * Starts making the editor's copy of the recording as soon as someone points at Edit, so the editor usually
+ * opens with it ready. Once per clip per page load; the answer is not used and failures are ignored.
+ */
+export function warmEditor(token: string | null, clipId: string) {
+  if (!token || warmed.has(clipId)) return;
+  warmed.add(clipId);
+  void apiRequest(`/api/v1/clips/${encodeURIComponent(clipId)}/editor?wait=0`, { token }).catch(() => undefined);
+}
+
 /**
  * The three things to do with a finished clip, next to its preview: save it (people often post by hand),
  * make a quick change, or publish. Publishing asks to connect a social account first when none is connected.
@@ -68,7 +79,9 @@ export function ClipPreviewActions({ clipId, onClipPage = false, className }: { 
         {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />} Download
       </Button>
       <Button variant="outline" asChild>
-        <Link href={editHref}><Pencil className="mr-1.5 h-4 w-4" /> Edit</Link>
+        <Link href={editHref} onMouseEnter={() => warmEditor(token, clipId)} onFocus={() => warmEditor(token, clipId)} onTouchStart={() => warmEditor(token, clipId)}>
+          <Pencil className="mr-1.5 h-4 w-4" /> Edit
+        </Link>
       </Button>
       <Button variant="outline" asChild>
         <Link href={publishHref} onClick={connected === false ? connectFirst : undefined}>
