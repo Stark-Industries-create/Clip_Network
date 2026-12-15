@@ -5,10 +5,11 @@ const NOW = new Date(2026, 11, 11, 15, 0, 0);
 const at = (daysAgo: number, hour = 12) => new Date(2026, 11, 11 - daysAgo, hour).toISOString();
 
 describe('clip groups', () => {
-  it('reads the grouping from the address, defaulting to date', () => {
-    expect(groupingFromParam(null)).toBe('date');
+  it('reads the grouping from the address, defaulting to score', () => {
+    expect(groupingFromParam(null)).toBe('score');
+    expect(groupingFromParam('date')).toBe('date');
     expect(groupingFromParam('source')).toBe('source');
-    expect(groupingFromParam('bogus')).toBe('date');
+    expect(groupingFromParam('bogus')).toBe('score');
   });
 
   it('names recent days, then months', () => {

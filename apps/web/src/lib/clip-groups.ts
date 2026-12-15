@@ -5,15 +5,16 @@
 
 export type ClipGrouping = 'date' | 'score' | 'source' | 'none';
 
+// Score comes first and is the default: a results list reads best moment first, as other clip tools do.
 export const CLIP_GROUPINGS: { value: ClipGrouping; label: string }[] = [
-  { value: 'date', label: 'Date made' },
   { value: 'score', label: 'Score' },
+  { value: 'date', label: 'Date made' },
   { value: 'source', label: 'Source video' },
   { value: 'none', label: 'No groups' },
 ];
 
 export const groupingFromParam = (value: string | null): ClipGrouping =>
-  value === 'score' || value === 'source' || value === 'none' ? value : 'date';
+  value === 'date' || value === 'source' || value === 'none' ? value : 'score';
 
 /** The fields grouping reads; ClipJob has all of them. */
 export interface GroupableClip {

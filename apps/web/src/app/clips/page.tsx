@@ -56,11 +56,11 @@ function ClipLibrary() {
     const query = params.toString();
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
-  // `?group=score` (or `source`, `none`) picks how the library is split into sections; by date made otherwise.
+  // `?group=date` (or `source`, `none`) picks how the library is split into sections; by score otherwise.
   const grouping = groupingFromParam(searchParams.get('group'));
   const setGrouping = (next: ClipGrouping) => {
     const params = new URLSearchParams(searchParams.toString());
-    if (next === 'date') params.delete('group');
+    if (next === 'score') params.delete('group');
     else params.set('group', next);
     const query = params.toString();
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });

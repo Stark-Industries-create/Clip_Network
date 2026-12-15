@@ -1015,7 +1015,7 @@ export function buildServer(prisma: PrismaClient, options: {
   registerTwoFactorRoutes(app, prisma, { logAudit });
   // Editing engine: creators, channel monitor, clips (apps/api/src/engines/editing/routes.ts).
   registerEditingRoutes(app, prisma, { logAudit, trackConversion, executePublishPost, kickCampaignEngine });
-  registerDemoProjectRoutes(app, prisma);
+  registerDemoProjectRoutes(app, prisma, { logAudit });
   registerReplayRoutes(app, prisma, { logAudit, trackConversion, ...(options.lookupRecording ? { lookup: options.lookupRecording } : {}) });
   registerNotificationRoutes(app, prisma);
   registerDeletionRoutes(app, prisma, { logAudit });
