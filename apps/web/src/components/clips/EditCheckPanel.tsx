@@ -163,7 +163,9 @@ function ViralPotential({ score }: { score: ViralScore }) {
  * the frame, how often the picture changes, how it ends and how many words each caption shows. Things to look at
  * come first and stand out; passed checks stay quiet. It describes the edit and does not hold the clip back.
  */
-export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = null, beats = null, onSeek, fixes = null, onFix, fixing = false }: {
+export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = null, beats = null, onSeek, fixes = null, onFix, fixing = false, styleTarget }: {
+  /** Id of the edit style chooser on the same page, so a check that needs a style can jump straight to it. */
+  styleTarget?: string | undefined;
   clipId: string; checks: EditCheck[]; canEdit: boolean; viral?: ViralScore | null;
   risk?: RetentionRisk | null; beats?: StoryBeat[] | null; onSeek?: (sec: number) => void;
   /** What one click fixes; the button shows only with an `onFix` and something to fix. */
@@ -196,6 +198,10 @@ export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = n
               {!check.ok && !fixOf(check.id) && skipOf(check.id) && (
                 <p className="text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]"><span className="font-medium text-foreground">Needs you</span> · {skipOf(check.id)}</p>
               )}
+              {!check.ok && !fixOf(check.id) && styleTarget && canEdit && skipOf(check.id)?.endsWith('Pick an editing style.') && (
+                // The chooser is a few panels down: one click takes the reader to the fix instead of hunting for it.
+                <Button size="sm" variant="outline" className="mt-1.5" onClick={() => jumpTo(styleTarget)}>Pick an edit style</Button>
+              )}
             </div>
           </li>
         ))}
@@ -225,4 +231,13 @@ export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = n
       </div>
     </Panel>
   );
+}
+
+/** Scrolls to a panel on the page and moves keyboard focus to its first choice. */
+function jumpTo(id: string) {
+  const target = document.getElementById(id);
+  if (!target) return;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  target.querySelector<HTMLElement>('input:checked, input, button')?.focus({ preventScroll: true });
 }

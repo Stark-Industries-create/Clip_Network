@@ -310,8 +310,9 @@ export default function ClipReviewStudioPage() {
       ) : (
         <PageStack>
         <div className="grid gap-6 lg:grid-cols-12">
-          {/* Left: preview, upload and why the moment was picked */}
-          <div className="lg:col-span-7 space-y-6">
+          {/* Left: the preview. It stays in view on wide screens while the right column scrolls, so every check,
+              style and caption choice is judged against the picture (and seeking from a check is visible). */}
+          <div className="lg:col-span-7 space-y-6 lg:sticky lg:top-16 lg:self-start">
             {mediaError && (
               <div role="alert" className="flex items-center gap-3 text-sm">
                 <span>Could not load clip media.</span>
@@ -366,18 +367,15 @@ export default function ClipReviewStudioPage() {
                 ['AWAITING_APPROVAL', 'NEEDS_REVIEW', 'DISQUALIFIED'].includes(clip.approvalStatus)}
               refreshKey={`${clip.approvalStatus}:${clip.currentVersion ?? 1}:${versions.length}`}
               onDecided={afterDecision}
+              hasDestinations={clip.publishPosts.length > 0}
             />
             <BrandCheckPanel clipId={id} clipReady={clip.executionStatus === 'COMPLETED'} onChanged={load} />
-            {clip.executionStatus === 'COMPLETED' && (
-              <ShareLinkPanel key={clip.id} clipId={clip.id} shareToken={clip.shareToken}
-                canShare={permissions.includes('clip.review') || permissions.includes('clip.edit')} />
-            )}
-
             {/* What the edit shows, right above the styles that change it. */}
             {clip.executionStatus === 'COMPLETED' && (clip.editReview?.length || readViralScore(clip.viralScore) || readRetentionRisk(clip.retentionRisk)) ? (
               <EditCheckPanel clipId={clip.id} checks={clip.editReview ?? []} canEdit={permissions.includes('clip.edit')}
                 viral={readViralScore(clip.viralScore)} risk={readRetentionRisk(clip.retentionRisk)} beats={readStoryBeats(clip.storyBeats)} {...(mediaInfo?.signedUrl ? { onSeek: seekPlayer } : {})}
-                fixes={versionPending ? null : readCheckFixes(clip.checkFixes)} onFix={() => void fixChecks()} fixing={busy} />
+                fixes={versionPending ? null : readCheckFixes(clip.checkFixes)} onFix={() => void fixChecks()} fixing={busy}
+                styleTarget={permissions.includes('clip.edit') && mediaInfo?.signedUrl ? 'edit-style' : undefined} />
             ) : null}
             {/* Right above where it posts: the choice changes those posts' captions. */}
             {permissions.includes('clip.edit') && clip.executionStatus === 'COMPLETED' && mediaInfo?.signedUrl && (
@@ -391,7 +389,10 @@ export default function ClipReviewStudioPage() {
               count={clip.publishPosts.length}
               action={permissions.includes('post.schedule') && clip.executionStatus === 'COMPLETED' && clip.compliancePassed &&
                 !clip.archivedAt && !['REJECTED', 'DISQUALIFIED'].includes(clip.approvalStatus) ? (
-                <Button size="sm" variant={clip.publishPosts.length ? 'outline' : 'default'} onClick={() => setPosting(true)}>
+                // Lime only when nothing else on the page is the main step: while the clip waits for review,
+                // the lime button is the approval above.
+                <Button size="sm" variant={clip.publishPosts.length || ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(clip.approvalStatus) ? 'outline' : 'default'}
+                  onClick={() => setPosting(true)}>
                   {clip.publishPosts.length ? 'Add accounts' : 'Post to accounts'}
                 </Button>
               ) : undefined}
@@ -453,6 +454,11 @@ export default function ClipReviewStudioPage() {
                     <ClipEditor clip={clip} busyElsewhere={versionPending} onQueued={load} />
                   </div>
                 </details>
+              )}
+              {/* Rarely needed, so below the work rather than between the review and the edit check. */}
+              {clip.executionStatus === 'COMPLETED' && (
+                <ShareLinkPanel key={clip.id} clipId={clip.id} shareToken={clip.shareToken}
+                  canShare={permissions.includes('clip.review') || permissions.includes('clip.edit')} />
               )}
             </div>
           </div>

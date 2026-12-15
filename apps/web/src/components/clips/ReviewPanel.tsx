@@ -29,7 +29,9 @@ export type Decision = 'APPROVED' | 'REJECTED' | 'CHANGES_REQUESTED';
  * Review decisions with an optional note (shown to the team in the history below), and the clip's review
  * history: who approved, rejected, asked for changes or edited which version, and why.
  */
-export function ReviewPanel({ clipId, canDecide, canApprove, canRequestChanges, refreshKey, onDecided }: {
+export function ReviewPanel({ clipId, canDecide, canApprove, canRequestChanges, refreshKey, onDecided, hasDestinations = true }: {
+  /** The clip already has accounts to post to. Without any, approval posts only where the creator's rules send it. */
+  hasDestinations?: boolean;
   clipId: string;
   /** The person's role allows reviewing. */
   canDecide: boolean;
@@ -99,9 +101,10 @@ export function ReviewPanel({ clipId, canDecide, canApprove, canRequestChanges, 
               <Label htmlFor="review-post-at">Post at (optional, {timeZoneName()})</Label>
               <input id="review-post-at" type="datetime-local" value={postAt} disabled={busy}
                 min={toLocalInput(new Date().toISOString())} onChange={(e) => setPostAt(e.target.value)}
-                className="h-9 rounded-md border border-border bg-background px-2 text-sm" />
+                className="block h-9 rounded-md border border-border bg-background px-2 text-sm" />
               <p className="text-xs text-muted-foreground">
                 {postAt ? 'Every destination posts at this time. You can move each one later.' : 'Leave empty to post as soon as you approve.'}
+                {!hasDestinations && ' No accounts are picked yet: it posts only to the creator’s usual accounts, if any are set.'}
               </p>
             </div>
           )}

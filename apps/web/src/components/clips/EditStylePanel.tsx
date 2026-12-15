@@ -84,7 +84,7 @@ export function EditStylePanel({ clip, backdropUrl, busyElsewhere, onQueued }: {
   }
 
   return (
-    <Panel title="Edit style" description="How the clip is cut, framed, captioned and scored." bodyClassName="p-4">
+    <Panel id="edit-style" title="Edit style" description="How the clip is cut, framed, captioned and scored." bodyClassName="p-4">
       {loadFailed ? (
         <div role="alert" className="flex items-center gap-3 text-sm">
           <span>Could not load the styles.</span>
