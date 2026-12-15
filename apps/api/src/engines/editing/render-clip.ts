@@ -250,6 +250,43 @@ export function wideFocusX(scale: number, people: readonly [number, number] | nu
   const centre = Math.min(1 - kept / 2, Math.max(kept / 2, (people[0] + people[1]) / 2));
   return Math.round(((centre - kept / 2) / (1 - kept)) * 1000) / 1000;
 }
+/**
+ * Whether a wide retry keeps one steady crop instead of the whole recording between blurred bands. A wide retry
+ * (framingMode WIDE, after a failed render) drops the moving speaker shots and the facecam, but an automatic talk
+ * or IRL clip still fills the vertical frame; gameplay keeps its whole picture (its HUD sits at the edges).
+ */
+export function wideRetryCrops(
+  clip: Pick<ClipJob, 'framingMode' | 'automationSourceKey' | 'contentType'>,
+  input: { framedOtherwise: boolean; frame: FrameSize },
+) {
+  return clip.framingMode === 'WIDE' && Boolean(clip.automationSourceKey) && clip.contentType !== 'GAMEPLAY'
+    && !input.framedOtherwise && !isLandscape(input.frame);
+}
+
+/**
+ * The steady crop of a wide retry: the frame's shape at full height, centred on the people the speaker framing
+ * found (the middle when it found none), kept inside the picture. `sourceAspect` is the recording's width over height.
+ */
+export function steadyPeopleCrop(people: readonly [number, number] | null | undefined, sourceAspect: number, frame: FrameSize = VERTICAL_FRAME): CropBox {
+  const aspect = Number.isFinite(sourceAspect) && sourceAspect > 0 ? sourceAspect : 16 / 9;
+  const width = Math.min(1, Math.max(0.2, (frame.width / frame.height) / aspect));
+  const centre = people ? (people[0] + people[1]) / 2 : 0.5;
+  const x = Math.min(1 - width, Math.max(0, centre - width / 2));
+  return { x: Math.round(x * 1000) / 1000, y: 0, width: Math.round(width * 1000) / 1000, height: 1 };
+}
+
+/** The recording's width over height; 16:9 when it cannot be read. */
+async function sourceAspect(source: string) {
+  try {
+    const { stdout } = await promisify(execFile)('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
+      'stream=width,height', '-of', 'csv=p=0:s=x', source], { timeout: 15_000 });
+    const [width, height] = stdout.trim().split('x').map(Number);
+    return width && height ? width / height : 16 / 9;
+  } catch {
+    return 16 / 9;
+  }
+}
+
 const NEWLINE = '\n';
 
 function assSeconds(value: string) {
@@ -942,6 +979,18 @@ export function cropOf(clip: Pick<ClipJob, 'cropJson'>): CropBox | null {
   return parsed.success ? parsed.data : null;
 }
 
+/**
+ * One line on why a render failed, for the clip's log: the error's first line without file paths (they name the
+ * worker's folders), at most 160 characters.
+ */
+export function failureSummary(error: unknown) {
+  const raw = error instanceof Error ? `${error.name === 'Error' ? '' : `${error.name}: `}${error.message}` : String(error);
+  const killed = (error as { killed?: boolean; signal?: string } | null)?.killed ? ' (stopped: took too long)' : '';
+  const line = (raw.split('\n').find((part) => part.trim()) ?? 'unknown error')
+    .replace(/(?:[A-Za-z]:)?(?:[\\/][\w.@-]+){2,}/g, '<file>').trim();
+  return `${line.slice(0, 160 - killed.length)}${killed}`;
+}
+
 export const DEFAULT_RENDER_FAILURE = 'Could not render the supplied MP4. Check its format and selected timestamps.';
 
 /**
@@ -1035,7 +1084,8 @@ export async function produceClipMedia(
   // Manual framing from the editor replaces speaker framing.
   const manual = overrides.reframe?.points.length && !cropBox && !facecamCrop ? manualShot(overrides.reframe.points, clip.durationSec) : null;
   if (manual) speakerShots.push(manual);
-  if (!manual && (clip.automationSourceKey || twoSpeaker) && !wide && !cropBox && clip.contentType !== 'GAMEPLAY' && !facecamCrop && process.env.FACECAM_YUNET_MODEL) {
+  // A wide retry runs it too, for where the people are (its steady crop); it does not follow them shot by shot.
+  if (!manual && (clip.automationSourceKey || twoSpeaker) && !cropBox && clip.contentType !== 'GAMEPLAY' && !facecamCrop && process.env.FACECAM_YUNET_MODEL) {
     const script = fileURLToPath(new URL('../../../scripts/speaker-framing.py', import.meta.url));
     try {
       // The same cut of the same recording with the same voices always frames the same way.
@@ -1053,10 +1103,12 @@ export async function produceClipMedia(
       });
       if (cached) reused.push('framing');
       const framing = parseSpeakerFraming(stdout);
-      speakerFaces = framing.faces;
       people = framing.extent;
-      // The split shows both faces all the time, so it never cuts to one of them.
-      if (!(twoSpeaker && speakerFaces.length === 2)) speakerShots.push(...framing.shots);
+      if (!wide) {
+        speakerFaces = framing.faces;
+        // The split shows both faces all the time, so it never cuts to one of them.
+        if (!(twoSpeaker && speakerFaces.length === 2)) speakerShots.push(...framing.shots);
+      }
     } catch (error) {
       // Wide framing preserves the scene when speaker evidence is unavailable.
       warnOnce('Speaker framing', error);
@@ -1092,7 +1144,11 @@ export async function produceClipMedia(
   const frame = overrides.frame ?? (styleFormat ? frameSizeOf(styleFormat) : VERTICAL_FRAME);
   // A style that reframes on every phrase fills the frame too, even after a wide retry: its zooms and captions
   // need the picture, not a strip between blurred bands (reframeFillsFrame).
-  const fillFrame = autoFill || reframeFillsFrame({
+  // A wide retry of a talk or IRL clip: one steady crop on the people (wideRetryCrops).
+  const steadyCrop = !cropBox && wideRetryCrops(clip, { framedOtherwise: Boolean(facecamCrop || manual || twoSpeaker), frame })
+    ? steadyPeopleCrop(people, await sourceAspect(source), frame) : null;
+  if (steadyCrop) notes.push('Kept one steady crop on the people after an earlier attempt failed.');
+  const fillFrame = autoFill || steadyCrop !== null || reframeFillsFrame({
     rhythm: look?.motion.zoomRhythm, contentType: clip.contentType, frame,
     framedOtherwise: Boolean(cropBox || facecamCrop || manual || twoSpeaker || speakerShots.length),
   });
@@ -1304,7 +1360,7 @@ export async function produceClipMedia(
     ...(split ? { speakerFaces } : {}),
     videoFilter,
     voiceFilter: look ? voiceFilter(look.audio) : null,
-    crop: cropBox,
+    crop: cropBox ?? steadyCrop,
     transition: blendSec > 0 ? { xfade: XFADE_NAMES[transitionKind as Exclude<typeof transitionKind, 'CUT'>], durationSec: blendSec } : null,
     music: library.music,
     sfxSamples: library.sfxSamples,
@@ -1567,11 +1623,16 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
     // Retry an automatic clip once with wide framing before asking a person to review it. Not when the section
     // could not be downloaded: wide framing cannot help, and it would drop the creator's layout for nothing.
     const retryWide = Boolean(clip.automationSourceKey) && clip.framingMode !== 'WIDE' && stage.message !== SECTION_DOWNLOAD_FAILURE;
+    // The first attempt's failure stays in the clip's log: the wide render that follows clears the quality issue.
+    const firstFailure = `First attempt failed: ${stage.message} (${failureSummary(error)})`;
     await prisma.$transaction(async (tx) => {
       const failed = await tx.clipJob.updateMany({
         where: { id: clip.id, executionStatus: 'RUNNING', renderLeaseAt: lease },
         data: retryWide
-          ? { executionStatus: 'QUEUED', framingMode: 'WIDE', errorMessage: null, qualityIssue: stage.message }
+          ? {
+            executionStatus: 'QUEUED', framingMode: 'WIDE', errorMessage: null, qualityIssue: stage.message,
+            executionLogsJson: JSON.stringify([...(JSON.parse(clip.executionLogsJson) as string[]), firstFailure]),
+          }
           : { executionStatus: 'FAILED', errorMessage: stage.message, qualityIssue: stage.message },
       });
       if (failed.count && !retryWide) {

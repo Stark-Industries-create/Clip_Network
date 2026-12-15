@@ -13,7 +13,7 @@ import { cachedCutJson } from './editor-assets.js';
 import { readTranscript } from './source-automation.js';
 import { styleForClip } from './editing-styles.js';
 import {
-  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, reframeWideScale, spreadSentences, stickersForScene, zoomsForScene, stickerDirectory, textsOnTimeline,
+  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, reframeWideScale, spreadSentences, stickersForScene, zoomsForScene, stickerDirectory, textsOnTimeline, wideRetryCrops,
   type CaptionScene, type PlacedSticker,
 } from './render-clip.js';
 
@@ -254,8 +254,10 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   const timedFraming = framing && parts ? { ...framing, shots: remapShots(framing.shots, parts, blendSec) } : framing;
   const captionInput: EditorCaptionInput = {
     clip, look, keywords, stickers, cues: timedCues,
-    // As in the render: an automatic talk clip with nobody to follow fills the frame from the centre.
-    cropped: cropBox !== null || (framingRuns && framing !== null && framing.shots.length === 0) || reframeFillsFrame({
+    // As in the render: an automatic talk clip with nobody to follow fills the frame from the centre, and a wide
+    // retry of one keeps a steady crop on the people (wideRetryCrops).
+    cropped: cropBox !== null || (framingRuns && framing !== null && framing.shots.length === 0)
+      || wideRetryCrops(clip, { framedOtherwise: Boolean(facecam || manual || twoSpeaker), frame }) || reframeFillsFrame({
       rhythm, contentType: clip.contentType, frame,
       framedOtherwise: Boolean(facecam || manual || twoSpeaker || (framing && framing.shots.length)),
     }), facecam, framing: timedFraming, finishedSec: durationSec, frame,

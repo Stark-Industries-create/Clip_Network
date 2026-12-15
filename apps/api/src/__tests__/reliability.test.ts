@@ -237,6 +237,20 @@ describe('Publishing recovery, render attempts and clip quota refunds', () => {
     expect((await prisma.workspace.findUniqueOrThrow({ where: { id: ws.id } })).clipsUsedThisPeriod).toBe(0);
   });
 
+  it('retries a failed automatic clip with wide framing and keeps why the first attempt failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+    const { ws, creator } = await workspace(1);
+    const clip = await prisma.clipJob.create({
+      data: { workspaceId: ws.id, creatorId: creator.id, executionStatus: 'QUEUED', quotaChargedAt: new Date(), automationSourceKey: 'test:wide-retry', ...clipFields },
+    });
+    const rendered = await renderStoredClip(prisma, clip, storage);
+    expect(rendered).toMatchObject({ executionStatus: 'QUEUED', framingMode: 'WIDE' });
+    const logs = JSON.parse(rendered!.executionLogsJson) as string[];
+    expect(logs.at(-1)).toMatch(/^First attempt failed: .+ \(.+\)$/);
+    expect(logs.at(-1)).not.toMatch(/[\\/]tmp[\\/]|AppData/);
+  });
+
   async function destination(wsId: string) {
     return prisma.socialAccount.create({ data: { workspaceId: wsId, platform: 'YOUTUBE_SHORTS', accountHandle: '@d', accountName: 'D' } });
   }
