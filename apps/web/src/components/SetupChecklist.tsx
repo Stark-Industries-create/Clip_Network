@@ -21,8 +21,9 @@ export function SetupChecklist({ clipsReady, approved }: { clipsReady: number; a
   useEffect(() => {
     if (!token) return;
     void Promise.all([
-      apiRequest<unknown[]>('/api/v1/creators', { token }),
-      apiRequest<unknown[]>('/api/v1/social-accounts', { token }),
+      // Shared with the rest of Home through the 10 s cache, so the page asks for each once.
+      apiRequest<unknown[]>('/api/v1/creators', { token, cache: true }),
+      apiRequest<unknown[]>('/api/v1/social-accounts', { token, cache: true }),
       apiRequest<unknown[]>('/api/v1/routes', { token }),
     ]).then(([creators, accounts, routes]) => {
       if (!creators.ok || !accounts.ok || !routes.ok) return;

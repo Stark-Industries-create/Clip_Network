@@ -37,8 +37,22 @@ const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let currentToken: string | null = null;
 
+let polling = false;
+
 async function poll() {
   clearTimeout(timer);
+  // Every component on the page listens for the tab coming back into view; one request answers all of them.
+  if (polling) return;
+  polling = true;
+  try {
+    await pollOnce();
+  } finally {
+    polling = false;
+  }
+  if (currentToken && listeners.size) timer = setTimeout(() => void poll(), snapshot?.working ? 8_000 : 60_000);
+}
+
+async function pollOnce() {
   if (!currentToken || !listeners.size) return;
   if (document.visibilityState === 'visible') {
     const res = await apiRequest<PipelineStatus>('/api/v1/pipeline/status', { token: currentToken }).catch(() => null);
@@ -47,7 +61,6 @@ async function poll() {
       listeners.forEach((notify) => notify());
     }
   }
-  if (listeners.size) timer = setTimeout(() => void poll(), snapshot?.working ? 8_000 : 60_000);
 }
 
 function subscribe(token: string | null) {
