@@ -14,6 +14,14 @@ describe('render failures', () => {
     expect(failureSummary(failed(LONG, '', { code: null, signal: 'SIGKILL' }))).toBe('ffmpeg failed (killed by the system, usually out of memory)');
   });
 
+  it('names the first complaint, not the noise before it or the general lines after it', () => {
+    expect(failureSummary(failed(LONG, [
+      'Fontconfig error: No writable cache directories',
+      '[Parsed_aresample_19 @ 0x5a] Cannot select channel layout for the link between filters Parsed_aresample_19 and Parsed_alimiter_20.',
+      'Error reinitializing filters!', 'Error while processing the decoded data for stream #0:0',
+    ].join('\n')))).toMatch(/^ffmpeg: \[Parsed_aresample_19 @ 0x5a\] Cannot select channel layout/);
+  });
+
   it('never shows a proxy address or its password', () => {
     const summary = failureSummary(failed('python3 -m yt_dlp --proxy http://user:secret@host:80 x', 'ERROR: Unable to connect to proxy http://user:secret@host:80'));
     expect(summary).toBe('yt-dlp: ERROR: Unable to connect to proxy <address>');

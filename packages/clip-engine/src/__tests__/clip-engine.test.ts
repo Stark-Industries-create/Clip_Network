@@ -29,7 +29,7 @@ describe('@clip-network/clip-engine', () => {
     const sfxCues = buildAutoSfxCuesForCuts([4.5, 6.2, 8.0]);
     const graph = buildSfxMixFilterGraph({ cues: sfxCues });
     expect(graph.appliedCueCount).toBe(sfxCues.length);
-    expect(graph.filterParts.join(';')).toContain('loudnorm=I=-14:TP=-2:LRA=11,aresample=48000,alimiter=limit=0.75:attack=1:release=50:level=disabled,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[aout]');
+    expect(graph.filterParts.join(';')).toContain('loudnorm=I=-14:TP=-2:LRA=11,aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,alimiter=limit=0.75:attack=1:release=50:level=disabled,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[aout]');
     // Without SFX the dialogue still gets a fixed format before loudnorm (FFmpeg 5.1 truncates otherwise).
     const plain = buildSfxMixFilterGraph({ cues: [] }).filterParts.join(';');
     expect(plain).toMatch(/^\[ac\]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,loudnorm=/);

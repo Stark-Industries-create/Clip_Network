@@ -315,9 +315,14 @@ export async function renderVerticalShortWithSfx(
   if (opts.progressBar) filterParts.push(...progressBarFilterParts(stickered, 'vout', opts.progressBar, frame));
   if (opts.voiceFilter) filterParts.push(`[ac]${opts.voiceFilter}[avoice]`);
   let voice = opts.voiceFilter ? 'avoice' : 'ac';
+  const durations = opts.segments.map((s) => Math.max(0.1, s.endSec - s.startSec));
+  const overlapSec = blend ? blend.durationSec * (opts.segments.length - 1) : 0;
+  const outputSec = durations.reduce((sum, sec) => sum + sec, 0) - overlapSec;
   if (opts.music) {
+    // Cut to the clip's length: without ducking nothing else ends the loop, and its meter kept the render running
+    // until the time limit stopped it. Each loop restarts the timestamps, so they are counted afresh before the cut.
     // Looped under the whole clip; with ducking it drops while someone speaks (sidechain on the voice).
-    filterParts.push(`amovie=${safeFile(opts.music.file)}:loop=0,aresample=48000,${STEREO},volume=${opts.music.volumeDb}dB[mus]`);
+    filterParts.push(`amovie=${safeFile(opts.music.file)}:loop=0,asetpts=N/SR/TB,atrim=duration=${outputSec.toFixed(3)},aresample=48000,${STEREO},volume=${opts.music.volumeDb}dB[mus]`);
     filterParts.push(`[${voice}]${STEREO},asplit=3[vmain][vkey][vmeter]`);
     filterParts.push(opts.music.duck
       ? '[mus][vkey]sidechaincompress=threshold=0.02:ratio=12:attack=20:release=400,asplit=2[musbed][mmeter]'
@@ -329,8 +334,6 @@ export async function renderVerticalShortWithSfx(
     voice = 'amusic';
   }
 
-  const durations = opts.segments.map((s) => Math.max(0.1, s.endSec - s.startSec));
-  const overlapSec = blend ? blend.durationSec * (opts.segments.length - 1) : 0;
   const cuesToMix = opts.enableSfx ? (opts.sfxCues ?? buildAutoSfxCuesForCuts(durations)) : [];
   const sfxGraph = buildSfxMixFilterGraph({
     cues: cuesToMix,
@@ -355,7 +358,6 @@ export async function renderVerticalShortWithSfx(
     return { outputMp4Path: '', durationSec: 0, sizeBytes: 0, sfxAppliedCount: sfxGraph.appliedCueCount, captionCueCount: opts.cues.length };
   }
 
-  const outputSec = durations.reduce((sum, sec) => sum + sec, 0) - overlapSec;
   const encode = (encoder: string[]) => run(
     'ffmpeg',
     [

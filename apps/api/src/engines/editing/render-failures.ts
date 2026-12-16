@@ -57,11 +57,13 @@ export function isTemporaryRenderFailure(error: unknown) {
 }
 
 const TELLING = /error|fail|denied|forbidden|invalid|unable|cannot|no space|not found|unavailable|refused|timed out/i;
+/** Printed by healthy renders too, so never the reason. */
+const NOISE = /^Fontconfig error/i;
 const MAX_SUMMARY = 160;
 
 /**
  * One line on why a render failed, for the clip's log, at most 160 characters. For a failed command it is what the
- * program said last, not the command: the command alone filled the line and hid the reason. Without file paths and
+ * program complained about first (the lines after it only say that it stopped), not the command: the command alone filled the line and hid the reason. Without file paths and
  * addresses (they name the worker's folders, and a proxy's address carries its password).
  */
 export function failureSummary(error: unknown) {
@@ -71,12 +73,12 @@ export function failureSummary(error: unknown) {
   const ending = killed ? ' (stopped: took too long)'
     : signal === 'SIGKILL' ? ' (killed by the system, usually out of memory)'
       : signal ? ` (stopped: ${signal})` : '';
-  const lines = words(error).split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
+  const lines = words(error).split(/[\r\n]+/).map((line) => line.trim()).filter((line) => line && !NOISE.test(line));
   let line: string;
   if (command) {
     const program = /yt_dlp/.test(command) ? 'yt-dlp' : command.trim().split(/\s+/)[0]!.split(/[\\/]/).pop()!;
     // Killed programs leave only progress output behind, which explains nothing.
-    const said = lines.filter((part) => TELLING.test(part)).at(-1) ?? (ending ? null : lines.at(-1));
+    const said = lines.find((part) => TELLING.test(part)) ?? (ending ? null : lines.at(-1));
     line = said ? `${program}: ${said}` : `${program} failed`;
   } else {
     const name = error instanceof Error && error.name !== 'Error' ? `${error.name}: ` : '';
