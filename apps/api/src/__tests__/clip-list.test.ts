@@ -8,10 +8,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
+import { createPresignedS3Url, getS3StorageConfig } from '../integrations/storage.js';
 
 const DB_PATH = join(process.cwd(), 'data', 'test-clip-list.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
 const DAY = 86_400_000;
+const SCHEDULED_AT = new Date('2031-01-02T18:00:00.000Z');
 
 type ListClip = Record<string, unknown> & { id: string; title: string };
 
@@ -46,10 +48,10 @@ describe('Clip list views, filters and summary', () => {
     return job;
   }
 
-  async function post(clipKey: string, status: string, publishedAt: Date | null) {
+  async function post(clipKey: string, status: string, publishedAt: Date | null, extra: Record<string, unknown> = {}) {
     await prisma.publishPost.create({ data: {
       workspaceId, clipJobId: ids[clipKey]!, socialAccountId: accountId, idempotencyKey: `p-${clipKey}-${status}-${Math.random()}`,
-      platform: 'YOUTUBE_SHORTS', captionText: 'caption', status, publishedAt,
+      platform: 'YOUTUBE_SHORTS', captionText: 'caption', status, publishedAt, ...extra,
     } });
   }
 
@@ -114,7 +116,8 @@ describe('Clip list views, filters and summary', () => {
       scoresJson: '{"hook":90}', reason: 'Big laugh', reasonsJson: '{"hook":"opens on the joke"}', rankedBy: 'LLM',
     } });
     await post('approved', 'PUBLISHED_LIVE', new Date(now - 1 * DAY));
-    await post('approved', 'FAILED', null);
+    await post('approved', 'FAILED', null, { errorMessage: 'Token expired' });
+    await post('needsReview', 'SCHEDULED', null, { scheduledFor: SCHEDULED_AT });
     await post('approvedOld', 'PUBLISHED', new Date(now - 199 * DAY));
     await post('approvedOld', 'SUBMITTED', new Date(now - 3 * DAY));
   });
@@ -168,8 +171,56 @@ describe('Clip list views, filters and summary', () => {
     expect(waiting['sourceVideo']).toEqual({ id: videoId, title: 'Stream one', videoUrl: 'https://www.twitch.tv/videos/1', thumbnailUrl: null });
     expect(waiting['highlight']).toEqual(full.data.find((c) => c.title === 'waiting')!['highlight']);
     const approved = light.data.find((c) => c.title === 'approved')!;
-    expect((approved['publishPosts'] as Array<Record<string, unknown>>).map((p) => Object.keys(p).sort()))
-      .toEqual([['id', 'platform', 'publishedAt', 'status'], ['id', 'platform', 'publishedAt', 'status']]);
+    // scheduledFor and errorMessage are there for the Clips library's Scheduled and Post failed marks.
+    const postKeys = ['errorMessage', 'id', 'platform', 'publishedAt', 'scheduledFor', 'status'];
+    const lightPosts = approved['publishPosts'] as Array<Record<string, unknown>>;
+    expect(lightPosts.map((p) => Object.keys(p).sort())).toEqual([postKeys, postKeys]);
+    expect(lightPosts.find((p) => p['status'] === 'FAILED')).toMatchObject({ errorMessage: 'Token expired', scheduledFor: null });
+    const scheduled = light.data.find((c) => c.title === 'needsReview')!['publishPosts'] as Array<Record<string, unknown>>;
+    expect(scheduled).toEqual([expect.objectContaining({ status: 'SCHEDULED', scheduledFor: SCHEDULED_AT.toISOString(), errorMessage: null })]);
+  });
+
+  /**
+   * Contract for API-key callers: the list without view must not change when the light list grows. The key sets
+   * below are the response as it was before scheduledFor and errorMessage joined the light list, and every value
+   * is checked against the stored row, so a new select or include on the full list fails here first.
+   */
+  it('keeps the list without view exactly as it was', async () => {
+    const { data } = await list();
+    const approved = data.find((c) => c.title === 'approved')!;
+    expect(Object.keys(approved).sort()).toEqual([
+      'approvalStatus', 'approvedAt', 'archivedAt', 'assScript', 'automationSourceKey', 'campaignAutoPublish', 'campaignEvaluatedAt',
+      'campaignStatus', 'captionStyle', 'completedAt', 'compliancePassed', 'complianceReport', 'complianceReportJson', 'complianceScore',
+      'contentType', 'createdAt', 'creator', 'creatorId', 'cropJson', 'currentVersion', 'detectedLogosJson', 'durationMs', 'durationSec',
+      'editReviewJson', 'editingStyleId', 'enableSfx', 'endSec', 'errorMessage', 'executionLogs', 'executionLogsJson', 'executionStatus',
+      'framingMode', 'highlight', 'id', 'layout', 'liveWindowIndex', 'logosCheckedAt', 'outputFormat', 'outputMp4Path', 'priority',
+      'publishPosts', 'qualityIssue', 'quotaChargedAt', 'rating', 'renderAttempts', 'renderLeaseAt', 'retentionRiskJson', 'sfxCues',
+      'sfxCuesJson', 'shareToken', 'sourceChunkCount', 'sourceOffsetSec', 'sourceSectionUrl', 'sourceUrl', 'sourceVideo', 'sourceVideoId',
+      'speakerTurnsJson', 'startSec', 'styleJson', 'thumbnailKey', 'thumbnailUrl', 'title', 'transcript', 'updatedAt', 'workspaceId',
+    ]);
+    const fullPosts = approved['publishPosts'] as Array<Record<string, unknown>>;
+    expect(Object.keys(fullPosts[0]!).sort()).toEqual([
+      'captionText', 'clipJobId', 'clipVersion', 'createdAt', 'directProvider', 'errorMessage', 'executionMode', 'externalPostId', 'id',
+      'idempotencyKey', 'metricsCheckedAt', 'metricsError', 'metricsFailures', 'metricsStage', 'platform', 'publishAttempts', 'publishedAt',
+      'scheduledFor', 'socialAccount', 'socialAccountId', 'status', 'updatedAt', 'workspaceId',
+    ]);
+    expect(Object.keys(fullPosts[0]!['socialAccount'] as object).sort()).toEqual([
+      'accountHandle', 'accountName', 'autoPublishApproved', 'avatarUrl', 'createdAt', 'id', 'integrationMode', 'isDefault',
+      'lastCheckedAt', 'lastPublishedAt', 'permissionsJson', 'platform', 'status', 'timezone', 'updatedAt', 'visibility', 'workspaceId',
+    ]);
+
+    // Every stored column comes back unchanged, dates as ISO text, as JSON serialisation always sent them.
+    const rows = await prisma.clipJob.findMany({ where: { workspaceId }, include: { publishPosts: true, creator: true } });
+    const asJson = (value: unknown) => JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
+    for (const row of rows) {
+      const sent = data.find((c) => c.id === row.id)!;
+      const { publishPosts, creator, ...columns } = asJson(row);
+      for (const [key, value] of Object.entries(columns)) expect(sent[key], `${row.title}.${key}`).toEqual(value);
+      expect(sent['creator']).toEqual(creator);
+      const sentPosts = (sent['publishPosts'] as Array<Record<string, unknown>>).map(({ socialAccount: _account, ...post }) => post);
+      expect(sentPosts.sort((a, b) => String(a['id']).localeCompare(String(b['id']))))
+        .toEqual((publishPosts as Array<Record<string, unknown>>).sort((a, b) => String(a['id']).localeCompare(String(b['id']))));
+    }
   });
 
   it('filters by review queue, status, render state, recording and archive', async () => {
@@ -263,6 +314,44 @@ describe('Clip list views, filters and summary', () => {
       // The next half hour signs afresh.
       vi.setSystemTime(start + windowMs);
       expect(thumb((await list('?view=list')).data)).toContain(`X-Amz-Date=${amzDate(start + windowMs)}`);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.stubEnv('ENCRYPTION_MASTER_KEY', 'a'.repeat(64));
+    }
+  });
+  it('media-url signs the same link as before, and a saving link only with download=1', async () => {
+    await prisma.clipJob.update({ where: { id: ids['approved']! }, data: { outputMp4Path: 'workspaces/w/clips/approved.mp4', title: 'Big win: round 2!' } });
+    vi.stubEnv('S3_ENDPOINT', 'https://storage.example');
+    vi.stubEnv('S3_BUCKET', 'media');
+    vi.stubEnv('S3_ACCESS_KEY_ID', 'key');
+    vi.stubEnv('S3_SECRET_ACCESS_KEY', 'secret');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date());
+    try {
+      const mediaUrl = async (query: string) => {
+        const res = await app.inject({ method: 'GET', url: `/api/v1/clips/${ids['approved']}/media-url${query}`, headers: owner });
+        expect(res.statusCode, res.body).toBe(200);
+        return res;
+      };
+      // Without the param the body is exactly the plain presigned GET the route always sent.
+      const plain = await mediaUrl('');
+      const expected = createPresignedS3Url({ config: getS3StorageConfig(true)!, method: 'GET', objectKey: 'workspaces/w/clips/approved.mp4', expiresSec: 900 });
+      expect(plain.body).toBe(JSON.stringify({
+        success: true, data: { storageMode: 'S3_LIVE', objectKey: 'workspaces/w/clips/approved.mp4', signedUrl: expected, expiresSec: 900 },
+      }));
+      expect(plain.body).not.toContain('response-content-disposition');
+      for (const query of ['?download=0', '?download=true', '?download=']) expect((await mediaUrl(query)).body, query).toBe(plain.body);
+
+      const saving = (await mediaUrl('?download=1')).json().data as { signedUrl: string; objectKey: string; storageMode: string; expiresSec: number };
+      expect(saving).toMatchObject({ storageMode: 'S3_LIVE', objectKey: 'workspaces/w/clips/approved.mp4', expiresSec: 900 });
+      const disposition = new URL(saving.signedUrl).searchParams.get('response-content-disposition');
+      expect(disposition).toBe('attachment; filename="Big win round 2.mp4"');
+
+      // Same workspace scope as before: another workspace gets a 404, not a link.
+      const other = await register('Other', 'other@cliplist.test');
+      const res = await app.inject({ method: 'GET', url: `/api/v1/clips/${ids['approved']}/media-url?download=1`, headers: { authorization: `Bearer ${other.token}` } });
+      expect(res.statusCode).toBe(404);
     } finally {
       vi.useRealTimers();
       vi.unstubAllEnvs();

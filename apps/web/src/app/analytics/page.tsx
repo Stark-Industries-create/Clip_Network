@@ -212,7 +212,7 @@ export default function AnalyticsPage() {
   /** What to do next for each kind of insight, so a win can be repeated straight away. */
   function insightAction(category: string): { label: string; href: string } | null {
     if (!data) return null;
-    if (category === 'DISTRIBUTION') return { label: 'Post another clip', href: '/clips' };
+    if (category === 'DISTRIBUTION') return { label: 'Post another clip', href: '/clips?status=ready' };
     if (category === 'CONTENT_HOOK') {
       const top = data.topPosts.find((p) => p.source === 'PLATFORM');
       return top ? { label: 'Open the clip', href: `/clips/${top.clipId}` } : null;
@@ -222,7 +222,7 @@ export default function AnalyticsPage() {
         ? { label: 'Review waiting clips', href: '/approvals' }
         : { label: 'See campaigns', href: '/campaigns' };
     }
-    if (category === 'GETTING_STARTED') return { label: 'Find a clip to post', href: '/clips' };
+    if (category === 'GETTING_STARTED') return { label: 'Find a clip to post', href: '/clips?status=ready' };
     return null;
   }
 
@@ -271,7 +271,7 @@ export default function AnalyticsPage() {
               icon={Send}
               title="Post your first clip to see what works"
               description="Views, likes and what is working show up here once a clip goes out to a connected account."
-              action={{ label: 'Find a clip to post', href: '/clips', icon: Film }}
+              action={{ label: 'Find a clip to post', href: '/clips?status=ready', icon: Film }}
               secondary={{ label: 'Connect an account', href: '/social-accounts', icon: Link2 }}
             />
             <PipelineStrip totals={data.totals} />
@@ -418,7 +418,7 @@ export default function AnalyticsPage() {
                   ) : (
                     <EmptyState compact className="h-full border-0" icon={BarChart3} title="No platform numbers yet"
                       description="Post a clip to a connected account to compare platforms."
-                      action={{ label: 'Find a clip to post', href: '/clips', icon: Film }} />
+                      action={{ label: 'Find a clip to post', href: '/clips?status=ready', icon: Film }} />
                   )
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
@@ -444,7 +444,7 @@ export default function AnalyticsPage() {
                   ) : (
                     <EmptyState compact icon={Film} title="No posted clips yet"
                       description="Clips you post to connected accounts are listed here with their numbers."
-                      action={{ label: 'Find a clip to post', href: '/clips', icon: Film }} />
+                      action={{ label: 'Find a clip to post', href: '/clips?status=ready', icon: Film }} />
                   )}
                 </div>
               ) : (

@@ -214,7 +214,7 @@ function PublishingCalendar() {
         <>
           <AutopilotButton />
           <Button size="sm" asChild>
-            <Link href="/clips"><Send className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Post a clip</Link>
+            <Link href="/clips?status=ready"><Send className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Post a clip</Link>
           </Button>
         </>
       }
@@ -347,7 +347,7 @@ function PublishingCalendar() {
                     title={`Nothing in this ${view}`}
                     description="Approve a clip to give it a posting time, or post one now."
                     action={{ label: 'Review clips', href: '/approvals' }}
-                    secondary={{ label: 'Post a clip', href: '/clips' }}
+                    secondary={{ label: 'Post a clip', href: '/clips?status=ready' }}
                   />
                 ) : (
                   <div className="space-y-4">

@@ -36,3 +36,7 @@ apps/api/bench/
 # Copied in at build time: the libass WebAssembly build and the caption fonts.
 apps/web/public/caption-renderer/
 apps/web/public/caption-fonts/
+
+# Playwright output for the clips library checks (apps/web/e2e)
+apps/web/e2e/playwright-report/
+apps/web/e2e/test-results/

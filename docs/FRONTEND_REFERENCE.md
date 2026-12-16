@@ -351,11 +351,26 @@ The app pages were stacked full-width boxes of text. The main pages now have rea
   - Views is the one large number, with likes, comments and shares under it.
   - "From clip to post" shows approval, posting and brand check as thin rulers, plus watch time.
   - Chart legend text is foreground colour, so a lime series label stays readable on white.
-- **Clips** is split into sections by a "Group by" control: Date made (default), Score, Source video or No groups. It is kept in `?group=`.
+- **Clips** is split into sections by a "Group by" control: Score (default), Date made, Source video or No groups. It is kept in `?group=`. Full build spec: `docs/CLIPS_LIBRARY_PLAN.md`.
+  - **Score:** "80 and up", "60 to 79", "Under 60", then "Made by hand". Best score first inside each group; `?sort=recent` gives newest first.
   - **Date made:** Today, Yesterday and weekdays for the last week, then each day ("Tue, Nov 25") for two months, then months.
-  - **Score:** 80 and up, 60 to 79, under 60, then clips made by hand.
-  - **Source video:** one section per recording, with its picture, creator and an "Open recording" link. Uploads come last.
+  - **Source video:** one section per recording, with its picture, creator and an "Open recording" link. Uploads come last. Hidden when the page is narrowed to one recording.
   - The logic lives in `lib/clip-groups.ts` (tested in `clip-groups.test.ts`).
+  - **Status rail.** A sticky 216 px filter rail on the left (200 px on tablets; a sticky search bar, segments and a Filters sheet on phones). Top to bottom: search, Status, the "approved clips not posted yet" line, Group by, Order, Clear filters. Status rows are All, To review, Needs a fix, Ready to post, Scheduled, Posted and Draft, each with a mono count; an "Other statuses" disclosure (not "More", so it is never confused with a clip's More menu) holds Approved (all), Rejected, Disqualified and Archived. The chosen row is marked with a 2 px foreground bar, never lime. It is kept in `?status=` (`review`, `fix`, `ready`, `scheduled`, `posted`, `draft`, and so on); an unknown value shows All.
+  - **What each status means.** The mapping lives in `lib/clip-stages.ts` and is unit tested.
+    - To review is `awaitingApproval()`, the same rule as /approvals and Home, so the three counts always match.
+    - Posted means a post that was submitted or published. A sandbox post counts as posted but is marked "Test post".
+    - Scheduled means a post that is scheduled or publishing. Post failed means failed or blocked.
+    - Posts waiting for approval or cancelled are ignored, so they never make a clip look posted.
+    - Needs a fix covers clips that did not finish, posts that failed, and clips waiting for review that failed the brand check. Those last ones show under both To review and Needs a fix.
+  - **Marks.** Each card carries at most one small mark at its top-left, a CSS shape plus the word for screen readers and in the `title`:
+    - To review: hollow square, warning colour. Ready to post: hollow square, foreground.
+    - Scheduled: a clock, with the day and time ("Thu 18:00") when it is set.
+    - Posted: filled square, success. Test post: filled square, muted.
+    - Post failed, Failed brand check and Did not finish: filled triangle, destructive.
+    - Making: the mono word "Making". Archived: the word "Archived" and a faded tile. Draft, Rejected and Disqualified have no mark.
+  - **Inbound links.** "Post a clip" on Calendar and "Find a clip to post" on Analytics open `/clips?status=ready`. The failed clips email summary opens `/clips?status=fix`. Every other link to plain `/clips` lands on the default grid.
+  - **Old page.** `?layout=classic` shows the previous library for one release, so a person can fall back without a deploy.
 
 ## 16. UX laws in the app (2026-12-11)
 

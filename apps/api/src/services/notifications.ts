@@ -344,7 +344,9 @@ const SUMMARY: Record<NotificationKind, (count: number) => string> = {
 };
 const ACTION: Record<NotificationKind, { label: string; path: string }> = {
   CLIP_NEEDS_REVIEW: { label: 'Open the approval queue', path: '/approvals' },
-  CLIP_FAILED: { label: 'Open clips', path: '/clips' },
+  // The Needs a fix filter on the clips library, so a summary of failed clips lands on exactly those clips.
+  // The classic library ignores the unknown status and shows every clip, so the link never breaks.
+  CLIP_FAILED: { label: 'Open clips', path: '/clips?status=fix' },
   POST_FAILED: { label: 'Open publishing', path: '/publishing' },
   PLAN_NEARLY_USED: { label: 'Open billing', path: '/settings/billing' },
   SECURITY: { label: 'Open Clip Network', path: '/settings/profile' },

@@ -10,7 +10,7 @@ import { ProfilePhoto } from '@/components/ui/profile-photo';
 import { type ClipListItem } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { ratioLabel } from '@/lib/formats';
-import { grade, headlines, scoreTone } from '@/lib/clip-scores';
+import { headlines, scoreTone } from '@/lib/clip-scores';
 import { cn } from '@/lib/utils';
 import { ClipMedia } from './ClipCard';
 import { PostClipDialog } from './PostClipDialog';
@@ -41,7 +41,7 @@ function Marked({ text, words }: { text: string; words: string[] }) {
 }
 
 /**
- * A clip as one ranked row: its score and the four grades behind it (hover or focus a grade for why), the
+ * A clip as one ranked row: its score and the grades behind it (hover or focus them for why), the
  * clip itself to preview and play, its place in the recording and what is said, and the actions that
  * matter: approve and post, open in the editor, schedule, download.
  */
@@ -64,45 +64,44 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
   const said = clip.transcript?.trim();
   const titleId = `clip-row-${clip.id}`;
   const [posting, setPosting] = React.useState(false);
+  const [openSaid, setOpenSaid] = React.useState(false);
+  const hitInSaid = Boolean(said) && words.length > 0 && words.some((w) => said!.toLowerCase().includes(w));
+  const showSaid = openSaid || hitInSaid;
   // With nowhere set to post, approving alone would send it nowhere: pick the accounts first.
   const pickAccounts = destinations === 0;
 
   return (
     <li aria-labelledby={titleId}
       className={cn('@container', rowFrame,
-        'transition-all duration-150 ease-out hover:border-foreground/30 focus-within:border-foreground/30 motion-reduce:transition-none',
-        rank === 1 && 'border-primary/30')}>
+        'transition-all duration-150 ease-out hover:border-foreground/30 focus-within:border-foreground/30 motion-reduce:transition-none')}>
       <div className={rowGrid}>
         {/* Score and the grades behind it */}
         <div className="min-w-0 space-y-3">
           <div>
             <p className="font-display leading-none">
-              <span className={cn('font-mono text-2xl font-semibold tabular-nums', score === null ? 'text-muted-foreground' : scoreTone(score))}>{score ?? '–'}</span>
+              <span className={cn('font-mono text-2xl font-semibold tabular-nums', score === null ? 'text-muted-foreground' : scoreTone(score))}>{score ?? 'None'}</span>
               {score !== null && <span className="text-sm font-medium text-muted-foreground">/100</span>}
             </p>
             <p className="mt-1.5 text-xs text-muted-foreground">{score === null ? 'Made by hand' : `${humanize(clip.highlight!.category)} moment`}</p>
           </div>
           {grades.length > 0 && (
-            <ul className="space-y-0.5" aria-label="Grades">
-              {grades.map(({ key, label, score: value, help, reason }) => (
-                <li key={key}>
-                  <Tooltip align="start" className="w-full" content={(
-                    <span className="block w-56 space-y-1">
-                      <span className="block font-semibold">{grade(value)} {label} · {Math.round(value)}/100</span>
-                      <span className="block text-muted-foreground">{help}</span>
-                      {reason && <span className="block">{reason}</span>}
-                      {key === 'hook' && clip.highlight?.reason && <span className="block text-muted-foreground">Why it was picked: {clip.highlight.reason}</span>}
-                    </span>
-                  )}>
-                    <span tabIndex={0}
-                      className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-xs outline-none hover:bg-secondary focus-visible:bg-secondary focus-visible:ring-2 focus-visible:ring-ring">
-                      <span className={cn('w-6 font-display font-bold tabular-nums', scoreTone(value))}>{grade(value)}</span>
-                      <span className="text-muted-foreground">{label}</span>
-                    </span>
-                  </Tooltip>
-                </li>
-              ))}
-            </ul>
+            // One mono line instead of four chips; the reasons behind each grade sit in one hint on hover or focus.
+            <Tooltip align="start" className="w-full" content={(
+              <span className="block w-64 space-y-1.5">
+                {grades.map(({ key, label, score: value, help, reason }) => (
+                  <span key={key} className="block">
+                    <span className="block font-semibold">{label} {Math.round(value)}</span>
+                    <span className="block text-muted-foreground">{reason || help}</span>
+                  </span>
+                ))}
+                {clip.highlight?.reason && <span className="block text-muted-foreground">Why it was picked: {clip.highlight.reason}</span>}
+              </span>
+            )}>
+              <span tabIndex={0} aria-label={`Grades: ${grades.map((g) => `${g.label} ${Math.round(g.score)}`).join(', ')}`}
+                className="block whitespace-pre-wrap rounded-md font-mono text-[12px] leading-5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                {grades.map((g) => `${g.label} ${Math.round(g.score)}`).join('  ')}
+              </span>
+            </Tooltip>
           )}
         </div>
 
@@ -110,7 +109,7 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
         <div className="min-w-0 space-y-2">
           <ClipMedia clip={clip} actions={actions} showPlay showDuration={false} className="w-full" />
           <p className="flex justify-center">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-2.5 py-0.5 font-mono text-xs tabular-nums text-secondary-foreground">
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-secondary px-2.5 py-0.5 font-mono text-xs tabular-nums text-secondary-foreground">
               <Timer className="h-3 w-3" aria-hidden="true" />
               <span className="sr-only">Shape and length: </span>{ratioLabel(clip.outputFormat)} · {stamp(clip.durationSec)}
             </span>
@@ -121,7 +120,7 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
         <div className={cn(wideCell, 'flex min-w-0 flex-col gap-2.5')}>
           <div className="flex items-start gap-2.5">
             {rank !== undefined && (
-              <span className={cn('shrink-0 font-display text-lg font-bold leading-snug tabular-nums', rank === 1 ? 'text-primary' : 'text-muted-foreground')}>
+              <span className={cn('shrink-0 font-display text-lg font-bold leading-snug tabular-nums', rank === 1 ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
                 <span className="sr-only">Rank </span>#{rank}
               </span>
             )}
@@ -135,7 +134,7 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
             {hasRange && (
               <span className="inline-flex items-center rounded-md border border-border px-1.5 py-0.5 font-mono text-xs tabular-nums text-foreground"
                 aria-label={`From ${stamp(clip.startSec!)} to ${stamp(clip.endSec!)} in the recording`}>
-                {stamp(clip.startSec!)} – {stamp(clip.endSec!)}
+                {stamp(clip.startSec!)} to {stamp(clip.endSec!)}
               </span>
             )}
             {showCreator && (
@@ -148,14 +147,24 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
               {!clip.compliancePassed ? 'Failed brand check' : clip.archivedAt ? 'Archived' : humanize(clip.approvalStatus)}
             </span>
             {!ready && <span>{humanize(clip.executionStatus)}</span>}
-            <span>{destinations} {destinations === 1 ? 'destination' : 'destinations'}</span>
+            <span>{destinations} {destinations === 1 ? 'account' : 'accounts'}</span>
           </div>
           {said ? (
-            // Scrolls inside itself; the fade says there is more below. Padding keeps the last line clear of it.
-            <div tabIndex={0} role="region" aria-label={`What is said in ${clip.title}`}
-              className="max-h-28 overflow-y-auto rounded-lg bg-secondary/40 px-3 pb-5 pt-2.5 text-sm leading-relaxed text-muted-foreground outline-none [mask-image:linear-gradient(to_bottom,black_75%,transparent)] focus-visible:ring-2 focus-visible:ring-ring">
-              <Marked text={said} words={words} />
-            </div>
+            // The words load closed unless the search found something in them, so a long list stays light.
+            showSaid ? (
+              <div className="space-y-1">
+                <div tabIndex={0} role="region" aria-label={`What is said in ${clip.title}`}
+                  className="max-h-24 overflow-y-auto border-t border-border pt-2 text-sm leading-relaxed text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <Marked text={said} words={words} />
+                </div>
+                {!hitInSaid && (
+                  <button type="button" onClick={() => setOpenSaid(false)} className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">Hide transcript</button>
+                )}
+              </div>
+            ) : (
+              <button type="button" onClick={() => setOpenSaid(true)} aria-expanded={false}
+                className="self-start text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">Show transcript</button>
+            )
           ) : clip.highlight?.reason ? (
             <p className="line-clamp-3 text-sm text-muted-foreground"><Marked text={clip.highlight.reason} words={words} /></p>
           ) : null}
@@ -164,17 +173,17 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
         {/* Actions: the main one first, full width; the rest two to a line on phones, stacked when wide */}
         <div className={cn(wideCell, 'flex min-w-0 flex-col gap-2')}>
           {canApprove && !pickAccounts ? (
-            <Button size="sm" className="w-full" onClick={() => void actions.approve(clip)} disabled={actions.busy !== null}
+            <Button size="sm" variant="outline" className="w-full" onClick={() => void actions.approve(clip)} disabled={actions.busy !== null}
               title={`Posts to the ${destinations === 1 ? 'account' : `${destinations} accounts`} set for this creator`}>
-              {actions.busy === `ok:${clip.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Approve &amp; post
+              {actions.busy === `ok:${clip.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Approve and post
             </Button>
           ) : (canApprove || (clip.approvalStatus === 'APPROVED' && ready)) && pickAccounts ? (
-            <Button size="sm" className="w-full" onClick={() => setPosting(true)} disabled={actions.busy !== null}>
-              <Send className="h-3.5 w-3.5" /> {canApprove ? 'Approve & post…' : 'Post to accounts'}
+            <Button size="sm" variant="outline" className="w-full" onClick={() => setPosting(true)} disabled={actions.busy !== null}>
+              <Send className="h-3.5 w-3.5" /> {canApprove ? 'Approve and post' : 'Post to accounts'}
             </Button>
           ) : awaitingApproval(clip) && !clip.compliancePassed && ready ? (
             // A clip that failed its checks cannot be approved, so fixing it is the one step forward.
-            <Button size="sm" className="w-full" asChild>
+            <Button size="sm" variant="outline" className="w-full" asChild>
               <Link href={`/clips/${clip.id}/edit`}><Pencil className="h-3.5 w-3.5" /> Fix clip</Link>
             </Button>
           ) : clip.approvalStatus === 'APPROVED' ? (
@@ -195,7 +204,7 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
               <CalendarClock className="h-3.5 w-3.5" /> Post or schedule
             </Button>
           </div>
-          {posting && <PostClipDialog clip={clip} open={posting} onClose={() => setPosting(false)} onDone={actions.refresh} />}
+          {posting && <PostClipDialog clip={clip} open={posting} onClose={() => setPosting(false)} onDone={() => actions.afterChange(clip.id)} />}
         </div>
       </div>
     </li>
@@ -215,8 +224,8 @@ export function ClipRowSkeletons({ count = 3 }: { count?: number }) {
               <div className="space-y-2 pt-1">{[0, 1, 2, 3].map((g) => <Skeleton key={g} className="h-5 w-16" />)}</div>
             </div>
             <div className="space-y-2">
-              <Skeleton className="aspect-[9/16] w-full rounded-xl" />
-              <Skeleton className="mx-auto h-5 w-24 rounded-full" />
+              <Skeleton className="aspect-[9/16] w-full rounded-md" />
+              <Skeleton className="mx-auto h-5 w-24 rounded-md" />
             </div>
             <div className={cn(wideCell, 'space-y-2.5')}>
               <Skeleton className="h-6 w-3/4" />

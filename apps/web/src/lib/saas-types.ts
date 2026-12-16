@@ -160,7 +160,13 @@ export interface ClipJob {
   /** Crop box ({x,y,width,height} fractions of the source picture) as JSON, or null. */
   cropJson?: string | null;
   /** Destinations this clip posts to (one per routed account). */
-  publishPosts?: { id: string; platform: string; status: string; publishedAt?: string | null }[];
+  publishPosts?: {
+    id: string; platform: string; status: string; publishedAt?: string | null;
+    /** When a SCHEDULED post goes out. The light list sends it so the Clips library can show the time. */
+    scheduledFor?: string | null;
+    /** Why a FAILED or BLOCKED post did not go out, shown on the clip's Post failed mark. */
+    errorMessage?: string | null;
+  }[];
   /** Score (0-100) and kind of moment, for automatic clips. */
   highlight?: {
     totalScore: number; category: string; rankedBy?: string; reason?: string | null;

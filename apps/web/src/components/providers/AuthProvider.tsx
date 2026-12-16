@@ -47,10 +47,14 @@ function writeStorage(key: string, value: string | null) {
 }
 const THEME_STORAGE_KEY = 'clip_network_theme';
 
-/** A link shown in a toast, e.g. "Upgrade" next to a plan-limit error. */
+/**
+ * A link or button shown in a toast, e.g. "Upgrade" next to a plan-limit error (href), or "Undo" after the Clips
+ * library archives clips (onClick, which also closes the toast so it cannot be pressed twice).
+ */
 export interface ToastAction {
   label: string;
-  href: string;
+  href?: string;
+  onClick?: () => void;
 }
 
 /** `milestone` is a round-number moment (first clip approved, 25 posts live) and stays a little longer. */
@@ -341,7 +345,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // phones); toast-stack lets a page move them to the left with data-toast-side (globals.css).
           className="toast-stack fixed bottom-[calc(1.25rem+var(--toast-offset,0px))] right-5 z-50 flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0"
         >
-          {toasts.map((t) => <Toast key={t.id} toast={t} />)}
+          {toasts.map((t) => <Toast key={t.id} toast={t} onDismiss={(id) => setToasts((prev) => prev.filter((x) => x.id !== id))} />)}
         </div>
       )}
     </AuthContext.Provider>
@@ -358,7 +362,7 @@ export function useAuth() {
  * One toast: an icon for its tone, the message, an optional link, and a thin bar that drains while it stays.
  * Success drains in lime (the work moved); a milestone gets a mono label and a lime stamp.
  */
-function Toast({ toast: t }: { toast: ToastNotice }) {
+function Toast({ toast: t, onDismiss }: { toast: ToastNotice; onDismiss: (id: string) => void }) {
   const Icon = t.tone === 'error' ? AlertCircle : t.tone === 'milestone' ? Award : t.tone === 'success' ? CheckCircle2 : Info;
   return (
     <div
@@ -376,11 +380,16 @@ function Toast({ toast: t }: { toast: ToastNotice }) {
         <div className="min-w-0 flex-1 leading-relaxed">
           {t.tone === 'milestone' && <p className="font-mono text-[11px] font-normal text-muted-foreground">Milestone</p>}
           <span className={t.tone === 'error' ? 'text-destructive' : t.tone === 'milestone' ? 'text-sm font-semibold' : undefined}>{t.message}</span>
-          {t.action && (
+          {t.action?.href ? (
             <a href={t.action.href} className="ml-1.5 whitespace-nowrap text-primary underline underline-offset-2">
               {t.action.label}
             </a>
-          )}
+          ) : t.action?.onClick ? (
+            <button type="button" onClick={() => { t.action?.onClick?.(); onDismiss(t.id); }}
+              className="ml-1.5 whitespace-nowrap text-primary underline underline-offset-2">
+              {t.action.label}
+            </button>
+          ) : null}
         </div>
       </div>
       <span aria-hidden

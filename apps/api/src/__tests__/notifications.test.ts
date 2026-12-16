@@ -211,6 +211,30 @@ describe('Notifications', () => {
     }
   });
 
+  // A summary of failed clips must open the library on the Needs a fix filter, not the whole library.
+  it('links a summary of failed clips to the clips that need a fix', async () => {
+    const previousUrl = process.env['PUBLIC_APP_URL'];
+    process.env['PUBLIC_APP_URL'] = 'https://app.notify.test';
+    const send = vi.fn(async (_params: Record<string, unknown>) => ({ delivered: true, mode: 'RESEND_LIVE' as const }));
+    await prisma.notification.deleteMany({ where: { workspaceId } });
+    try {
+      await prisma.user.update({ where: { id: ownerId }, data: { emailVerifiedAt: new Date(),
+        notificationPrefsJson: JSON.stringify({ approvals: true, failures: true, billing: true, security: true }) } });
+      for (const dedupeKey of ['fix-a', 'fix-b']) {
+        await prisma.notification.create({ data: {
+          workspaceId, userId: ownerId, kind: 'CLIP_FAILED', title: 'A clip could not be made', body: dedupeKey, link: '/clips/x', dedupeKey,
+        } });
+      }
+      expect(await deliverEmails(prisma, new Date(), send, true)).toBe(1);
+      expect(send.mock.calls[0]![0]).toMatchObject({
+        headline: '2 clips could not be made', actionLabel: 'Open clips', actionUrl: 'https://app.notify.test/clips?status=fix',
+      });
+    } finally {
+      if (previousUrl === undefined) delete process.env['PUBLIC_APP_URL']; else process.env['PUBLIC_APP_URL'] = previousUrl;
+      await prisma.notification.deleteMany({ where: { workspaceId } });
+    }
+  });
+
   it('sends security notices to the right people, each email at once', async () => {
     await prisma.notification.deleteMany({ where: { workspaceId } });
     // The member changes their own password: only they hear about it.

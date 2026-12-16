@@ -48,7 +48,7 @@ export function ClipMedia({ clip, actions, className, showPlay = false, showDura
 
   return (
     <div
-      className={cn('relative overflow-hidden rounded-xl border border-border bg-muted', className)}
+      className={cn('relative overflow-hidden rounded-md border border-border bg-muted', className)}
       style={{ aspectRatio: aspectOf(clip.outputFormat) }}
       onMouseEnter={startPreview}
       onMouseLeave={stopPreview}
@@ -70,7 +70,7 @@ export function ClipMedia({ clip, actions, className, showPlay = false, showDura
           {ready && (
             <span className={cn('absolute inset-0 flex items-center justify-center transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100',
               showPlay && !preview ? 'opacity-100' : 'opacity-0')}>
-              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-black shadow-lg">
+              <span className="flex h-11 w-11 items-center justify-center rounded-md bg-white/90 text-black">
                 {actions.busy === `play:${clip.id}` ? <Loader2 className="h-5 w-5 animate-spin" /> : <Play className="ml-0.5 h-5 w-5 fill-current" />}
               </span>
             </span>
@@ -81,7 +81,7 @@ export function ClipMedia({ clip, actions, className, showPlay = false, showDura
         <>
           {showDuration && <span className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-xs text-white">{clock(clip.durationSec)}</span>}
           {!ready && (
-            <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-black/75 px-1.5 py-0.5 text-[11px] text-white">{humanize(clip.executionStatus)}</span>
+            <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-black/75 px-1.5 py-0.5 text-[12px] text-white">{humanize(clip.executionStatus)}</span>
           )}
         </>
       )}
@@ -159,16 +159,16 @@ export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipLis
           </button>
         </div>
       </div>
-      <Link href={`/clips/${clip.id}`} className="line-clamp-2 text-sm font-medium leading-snug hover:text-primary">{clip.title}</Link>
+      <Link href={`/clips/${clip.id}`} className="line-clamp-2 text-sm font-medium leading-snug hover:underline">{clip.title}</Link>
       {canApprove ? (
         // Outline in the grid: one lime button per card made twenty compete; the header's Review stays the main action.
         <Button size="sm" variant="outline" className="w-full" disabled={actions.busy !== null}
           onClick={() => (pickAccounts ? setPosting(true) : void actions.approve(clip))}>
           {actions.busy === `ok:${clip.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-          {pickAccounts ? 'Approve & post…' : 'Approve & post'}
+          Approve and post
         </Button>
       ) : needsFix ? (
-        <Button size="sm" className="w-full" asChild>
+        <Button size="sm" variant="outline" className="w-full" asChild>
           <Link href={`/clips/${clip.id}/edit`}><Pencil className="h-3.5 w-3.5" /> Fix clip</Link>
         </Button>
       ) : unsent ? (
@@ -186,12 +186,12 @@ export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipLis
               with its own Approve button needs no "Waiting for approval" line as well (Miller's law). */}
           {!canApprove && <span className={cn('flex shrink-0 items-center gap-1.5',
             !clip.compliancePassed ? 'text-destructive' : ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(clip.approvalStatus) ? 'text-warning' : 'text-muted-foreground')}>
-            {clip.compliancePassed && clip.approvalStatus === 'APPROVED' && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-success" />}
+            {clip.compliancePassed && clip.approvalStatus === 'APPROVED' && <span aria-hidden className="h-1.5 w-1.5 rounded-sm bg-success" />}
             {clip.compliancePassed ? status : 'Failed brand check'}
           </span>}
         </div>
       )}
-      {posting && <PostClipDialog clip={clip} open={posting} onClose={() => setPosting(false)} onDone={actions.refresh} />}
+      {posting && <PostClipDialog clip={clip} open={posting} onClose={() => setPosting(false)} onDone={() => actions.afterChange(clip.id)} />}
     </li>
   );
 }

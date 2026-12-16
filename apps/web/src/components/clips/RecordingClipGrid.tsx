@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { ClipCard } from './ClipCard';
 import { ClipRow, ClipRowSkeletons } from './ClipRow';
 import { findMoments, rankByScore, sortClips, type ClipSort } from './clip-search';
-import { awaitingApproval, useClipActions } from './useClipActions';
+import { awaitingApproval, useClipActions, type ClipActions } from './useClipActions';
 
 type Show = 'all' | 'waiting' | 'approved' | 'making';
 
@@ -29,16 +29,22 @@ const keeps: Record<Show, (clip: ClipListItem) => boolean> = {
  * finds moments by what they are about, matching every word against the title, the transcript and why each
  * moment was picked; "/" or Ctrl/Cmd+K jumps to it. `loading` shows placeholders of the same size until the
  * clips arrive. `summary` names what the list is (the recording), shown above it with the count.
+ *
+ * `clips` may already be narrowed by the caller (the Clips library passes the recording's clips under the Status
+ * chosen in its rail); this grid's own Show and search narrow further. `actions` lets the library share its clip
+ * actions, so a change here reads back only that clip; without it the grid makes its own and calls `onChanged`.
  */
-export function RecordingClipGrid({ clips, onChanged, loading = false, expected = 3, summary }: {
+export function RecordingClipGrid({ clips, onChanged, actions: shared, loading = false, expected = 3, summary }: {
   clips: ClipListItem[];
   onChanged?: () => Promise<void> | void;
+  actions?: ClipActions;
   loading?: boolean;
   /** How many placeholders to show while loading. */
   expected?: number;
   summary?: string | undefined;
 }) {
-  const actions = useClipActions(onChanged);
+  const own = useClipActions(onChanged);
+  const actions = shared ?? own;
   const [view, setView] = useState<'grid' | 'list'>('list');
   const [sort, setSort] = useState<ClipSort>('score');
   const [show, setShow] = useState<Show>('all');
@@ -76,10 +82,10 @@ export function RecordingClipGrid({ clips, onChanged, loading = false, expected 
       {/* The search: wide and central, the main way into a long recording */}
       <div className="relative mx-auto w-full max-w-2xl">
         <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-        <Input ref={search} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find moments about…"
+        <Input ref={search} type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find moments about a topic"
           onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.preventDefault(); setQuery(''); } }}
-          aria-label="Find moments by what they are about" aria-keyshortcuts="/ Control+K Meta+K" aria-controls="recording-clips"
-          className="h-12 rounded-xl pl-11 pr-20 text-base shadow-sm sm:text-sm [&::-webkit-search-cancel-button]:hidden" />
+          aria-label="Search moments by what they are about" aria-keyshortcuts="/ Control+K Meta+K" aria-controls="recording-clips"
+          className="h-12 rounded-md pl-11 pr-20 text-base sm:text-sm" />
         <span className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
           {query ? (
             <button type="button" onClick={() => setQuery('')} aria-label="Clear the search"
@@ -87,7 +93,7 @@ export function RecordingClipGrid({ clips, onChanged, loading = false, expected 
               <X className="h-4 w-4" />
             </button>
           ) : (
-            <kbd className="pointer-events-none hidden rounded-md border border-border bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground sm:inline-block"
+            <kbd className="pointer-events-none hidden rounded-md border border-border bg-secondary px-1.5 py-0.5 font-mono text-[12px] text-muted-foreground sm:inline-block"
               aria-hidden="true">{mac ? '⌘K' : 'Ctrl K'}</kbd>
           )}
         </span>
@@ -95,7 +101,7 @@ export function RecordingClipGrid({ clips, onChanged, loading = false, expected 
 
       {/* Layout on the left, what this is in the middle, narrowing and order on the right */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex rounded-lg bg-secondary p-1" role="group" aria-label="Show clips as">
+        <div className="flex rounded-md bg-secondary p-1" role="group" aria-label="Show clips as">
           {([['list', List, 'Rows'], ['grid', LayoutGrid, 'Grid']] as const).map(([value, Icon, label]) => (
             <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}
               className={cn('flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
@@ -138,8 +144,8 @@ export function RecordingClipGrid({ clips, onChanged, loading = false, expected 
             </p>
           </div>
           {shown.length === 0 ? (
-            <div className="space-y-3 rounded-2xl border border-dashed border-border p-10 text-center">
-              <p className="break-words text-sm font-medium">{query.trim() ? `No moments match “${query.trim()}”` : 'No clips here yet'}</p>
+            <div className="space-y-3 rounded-md border border-border p-10 text-center">
+              <p className="break-words text-sm font-medium">{query.trim() ? `No moments match "${query.trim()}"` : 'No clips here yet'}</p>
               {query.trim() && <p className="text-xs text-muted-foreground">Every word has to appear in a clip&apos;s title, what is said, or why it was picked.</p>}
               <Button size="sm" variant="outline" onClick={clear}>{show !== 'all' ? 'Show all clips' : 'Clear the search'}</Button>
             </div>

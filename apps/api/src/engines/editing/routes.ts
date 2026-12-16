@@ -123,7 +123,9 @@ const CLIP_LIST_SELECT = {
   campaignStatus: true, currentVersion: true, transcript: true, thumbnailKey: true,
   creator: { select: { id: true, displayName: true, avatarUrl: true } },
   sourceVideo: { select: { id: true, title: true, videoUrl: true, thumbnailUrl: true } },
-  publishPosts: { select: { id: true, platform: true, status: true, publishedAt: true } },
+  // scheduledFor and errorMessage let the Clips library show "Scheduled Thu 18:00" and why a post failed without
+  // loading each clip. Only this light list sends them; the full list (no view) is left exactly as it was.
+  publishPosts: { select: { id: true, platform: true, status: true, publishedAt: true, scheduledFor: true, errorMessage: true } },
   highlight: { select: { totalScore: true, category: true, scoresJson: true, reason: true, reasonsJson: true, rankedBy: true } },
 } satisfies Prisma.ClipJobSelect;
 

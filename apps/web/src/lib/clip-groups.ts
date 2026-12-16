@@ -65,12 +65,15 @@ export function dateBucket(iso: string | undefined, now = new Date()): { key: st
   return { key: `m${month.getFullYear()}-${month.getMonth()}`, label: month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }), order: month.getTime() };
 }
 
-/** Score bands, strongest first; clips made by hand have no score. */
+/**
+ * Score bands, strongest first; clips made by hand have no score. The labels are short because the section header
+ * already sits under "Group by: Score"; only the words changed, the keys and order are the same.
+ */
 export function scoreBucket(score: number | null | undefined): { key: string; label: string; order: number } {
-  if (score === null || score === undefined) return { key: 'none', label: 'No score (made by hand)', order: -1 };
-  if (score >= 80) return { key: 'top', label: 'Score 80 and up', order: 3 };
-  if (score >= 60) return { key: 'good', label: 'Score 60 to 79', order: 2 };
-  return { key: 'low', label: 'Score under 60', order: 1 };
+  if (score === null || score === undefined) return { key: 'none', label: 'Made by hand', order: -1 };
+  if (score >= 80) return { key: 'top', label: '80 and up', order: 3 };
+  if (score >= 60) return { key: 'good', label: '60 to 79', order: 2 };
+  return { key: 'low', label: 'Under 60', order: 1 };
 }
 
 const madeAt = (clip: GroupableClip) => (clip.createdAt ? new Date(clip.createdAt).getTime() || 0 : 0);

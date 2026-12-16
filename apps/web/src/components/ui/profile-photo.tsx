@@ -39,11 +39,18 @@ export function PlatformIcon({ platform, className }: { platform: string; classN
   return <BrandLogo brand={brand} className={cn('h-3.5 w-3.5', className)} />;
 }
 
-/** A recording or clip thumbnail with a neutral placeholder when the platform gave none. */
-export function Thumbnail({ src: original, className }: { src?: string | null; className?: string }) {
+/**
+ * A recording or clip thumbnail with a neutral placeholder when the platform gave none. `fallback`, when given,
+ * replaces that placeholder, so a caller can try another image (or show something useful) when this one is missing
+ * or fails to load. Callers that leave it out get the same placeholder as before.
+ */
+export function Thumbnail({ src: original, className, fallback }: { src?: string | null; className?: string; fallback?: React.ReactNode }) {
   // The sharpest size the platform has (useSharpImage steps down when it is missing).
   const { src, failed, onError, onLoad } = useSharpImage(original);
-  if (!src || failed) return <span aria-hidden="true" className={cn('block shrink-0 rounded-md bg-muted', className)} />;
+  if (!src || failed) {
+    if (fallback !== undefined) return <>{fallback}</>;
+    return <span aria-hidden="true" className={cn('block shrink-0 rounded-md bg-muted', className)} />;
+  }
   // Lazy and decoded off the main thread: the clip lists show many of these at once and most start off screen.
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={onError} onLoad={onLoad}
