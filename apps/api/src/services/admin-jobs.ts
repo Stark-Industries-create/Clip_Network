@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS } from '../engines/editing/render-clip.js';
 import { rechargeClipQuota, refundClipQuota } from '../billing-period.js';
 import { isSkippedShort } from '../engines/editing/channel-monitor.js';
+import { UNCONFIRMED_MESSAGE } from '../engines/distribution/publish-clip.js';
 import { postingPaused } from './posting-pause.js';
 
 /**
@@ -188,6 +189,7 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
   }
   for (const p of posts) {
     const status = p.status;
+    const unconfirmed = status === 'FAILED' && p.errorMessage === UNCONFIRMED_MESSAGE;
     const state: JobState = status === 'SCHEDULED' ? 'WAITING'
       : status === 'PUBLISHING' || status === 'SUBMITTED' ? 'RUNNING'
         : status === 'FAILED' ? 'FAILED'
@@ -198,9 +200,10 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
       progress: status === 'SCHEDULED' ? (p.scheduledFor ? `Posts at ${at(p.scheduledFor)}` : 'Waiting to post')
         : status === 'PUBLISHING' ? 'Uploading' : status === 'SUBMITTED' ? 'Platform is finishing the upload'
           : state === 'DONE' ? (status === 'PUBLISHED_LIVE' ? 'Posted' : 'Posted (test account)')
-            : state === 'CANCELLED' ? (status === 'BLOCKED' ? 'Blocked' : 'Cancelled') : 'Did not go out',
+            : state === 'CANCELLED' ? (status === 'BLOCKED' ? 'Blocked' : 'Cancelled') : unconfirmed ? 'Not confirmed; it may be live' : 'Did not go out',
       error: p.errorMessage, attempts: p.publishAttempts, maxAttempts: null, updatedAt: p.updatedAt.toISOString(),
-      canRetry: state === 'FAILED', canCancel: (status === 'SCHEDULED' || status === 'FAILED') && !p.externalPostId, note: null, speed: null,
+      canRetry: state === 'FAILED', canCancel: (status === 'SCHEDULED' || status === 'FAILED') && !p.externalPostId,
+      note: unconfirmed ? 'Look at the account first. If the clip is there, cancel this; trying again would post it twice.' : null, speed: null,
     });
   }
 

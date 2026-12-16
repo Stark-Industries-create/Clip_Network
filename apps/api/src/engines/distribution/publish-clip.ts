@@ -13,12 +13,13 @@ import {
 import {
   finishInstagramVideo, getDirectVideoStatus, setYouTubeThumbnail, submitDirectVideo, updateFacebookSchedule, updateYouTubeSchedule, VISIBILITIES, type Visibility,
 } from '../../integrations/direct-video.js';
+import { NotPostedError } from '../../integrations/not-posted.js';
 
 /**
  * Automatic publishing needs the workspace's own opt-in (each destination must also have
  * autoPublishApproved). AUTO_PUBLISH_DISABLED=true is a global kill switch for every workspace.
  */
-const UNCONFIRMED_MESSAGE = 'The platform did not confirm this post. Check the account before retrying.';
+export const UNCONFIRMED_MESSAGE = 'The platform did not confirm this post. Check the account before retrying.';
 
 function errorText(error: unknown) {
   return error instanceof Error ? error.message.replace(/\s+/g, ' ').slice(0, 300) : 'UnknownError';
@@ -319,11 +320,13 @@ export async function publishClipPost(prisma: PrismaClient, id: string, workspac
     return { post: updated, dispatched: true };
   };
   /** A failure the platform certainly did not post: try again later, until the attempts run out. */
-  const retryOrFail = (code: string, message: string) => {
+  const retryOrFail = (code: string, message: string, after?: Date) => {
     if (attemptNumber >= MAX_PUBLISH_ATTEMPTS) {
       return finish('FAILED', { status: 'FAILED', errorMessage: `${message} Gave up after ${attemptNumber} tries.` }, { code, detail: message });
     }
-    const retryAt = new Date(Date.now() + retryDelayMs(attemptNumber));
+    const wait = after ?? new Date(Date.now() + retryDelayMs(attemptNumber));
+    // An upload made ahead of its time keeps that time, so the retry never publishes it early.
+    const retryAt = publishAt && publishAt > wait ? publishAt : wait;
     const detail = `${message} Trying again at ${clockUtc(retryAt)}.`;
     return finish('RETRY', { status: 'SCHEDULED', scheduledFor: retryAt, errorMessage: detail }, { code, detail, retryAt });
   };
@@ -372,6 +375,13 @@ export async function publishClipPost(prisma: PrismaClient, id: string, workspac
         ...(publishAt ? { errorMessage: null } : {}),
       }, thumbnailNote);
     } catch (error) {
+      if (error instanceof NotPostedError) {
+        console.warn('Direct publish was refused', id, credential.provider, error.code, errorText(error));
+        if (error.options.reconnect) await prisma.socialAccount.update({ where: { id: post.socialAccountId }, data: { status: 'NEEDS_RECONNECT' } });
+        // The worker only picks up approved clips; others would wait on the schedule for ever.
+        if (error.options.temporary && clip.approvalStatus === 'APPROVED') return retryOrFail(error.code, error.message, error.options.retryAt);
+        return finish('FAILED', { status: 'FAILED', errorMessage: error.message }, { code: error.code, detail: error.message });
+      }
       console.warn('Direct publish was not confirmed', id, credential.provider, errorText(error));
       // A provider may have accepted the post before the response failed, so this is never retried
       // automatically. A person checks the destination first.

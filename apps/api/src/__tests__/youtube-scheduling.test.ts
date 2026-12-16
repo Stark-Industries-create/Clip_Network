@@ -11,6 +11,7 @@ import { buildServer } from '../server.js';
 import { encodeDirectCredential } from '../integrations/direct-social.js';
 import { getDirectVideoStatus, setYouTubeThumbnail, submitDirectVideo, updateYouTubeSchedule } from '../integrations/direct-video.js';
 import { dueScheduledPosts, publishClipPost, reconcileSubmittedPosts } from '../engines/distribution/publish-clip.js';
+import { listJobs } from '../services/admin-jobs.js';
 
 const DB_PATH = join(process.cwd(), 'data', 'test-youtube-scheduling.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
@@ -20,7 +21,8 @@ const credential = { provider: 'youtube' as const, id: 'channel', accessToken: '
 /** A YouTube (and storage) stand-in: records every request; answers like the real APIs. */
 function fakeYouTube() {
   const calls: { method: string; url: string; body: string }[] = [];
-  const state = { videoStatus: { uploadStatus: 'processed', privacyStatus: 'private', publishAt: '2030-01-01T00:00:00.000Z' } as Record<string, string>, thumbnail: 200 };
+  const state = { videoStatus: { uploadStatus: 'processed', privacyStatus: 'private', publishAt: '2030-01-01T00:00:00.000Z' } as Record<string, string>, thumbnail: 200,
+    start: null as null | (() => Response), upload: null as null | (() => Response) };
   const fetcher = vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
@@ -30,9 +32,10 @@ function fakeYouTube() {
       return new Response(jpeg ? 'jpegbytes' : 'video', { headers: { 'content-length': jpeg ? '9' : '5' } });
     }
     if (method === 'POST' && url.startsWith('https://www.googleapis.com/upload/youtube/v3/videos')) {
+      if (state.start) return state.start();
       return new Response('{}', { headers: { location: 'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=abc' } });
     }
-    if (method === 'PUT' && url.includes('upload_id=abc')) return Response.json({ id: 'yt123' });
+    if (method === 'PUT' && url.includes('upload_id=abc')) return state.upload ? state.upload() : Response.json({ id: 'yt123' });
     if (url.startsWith('https://www.googleapis.com/upload/youtube/v3/thumbnails/set')) return new Response('{}', { status: state.thumbnail });
     if (method === 'GET' && url.startsWith('https://www.googleapis.com/youtube/v3/videos?part=status')) return Response.json({ items: [{ status: state.videoStatus }] });
     if (method === 'PUT' && url === 'https://www.googleapis.com/youtube/v3/videos?part=status') return Response.json({ id: 'yt123' });
@@ -107,6 +110,54 @@ describe('YouTube native scheduling and thumbnails', () => {
     await app?.close();
     await prisma?.$disconnect();
     rmSync(DB_PATH, { force: true });
+  });
+
+  it('tells a refusal, which is safe to try again, from an upload YouTube may have taken', async () => {
+    const channel = await account('@refused');
+    const refuse = (status: number, reason: string) => () => Response.json({ error: { errors: [{ reason }] } }, { status });
+    const send = async (at = new Date(Date.now() - MIN), scheduledRun = false) => {
+      const { id } = await scheduledPost(channel.id, at);
+      const { post } = (await publishClipPost(prisma, id, workspaceId, false, scheduledRun))!;
+      return { post, attempt: await prisma.publishAttempt.findFirstOrThrow({ where: { postId: id } }) };
+    };
+    const unconfirmed = 'The platform did not confirm this post. Check the account before retrying.';
+
+    // The channel's own limit: tries again a day later by itself.
+    youtube.state.start = refuse(400, 'uploadLimitExceeded');
+    const limited = await send();
+    expect(limited.post.status).toBe('SCHEDULED');
+    expect(limited.post.errorMessage).toMatch(/^This YouTube channel reached its upload limit for now\. Trying again at/);
+    expect(limited.post.scheduledFor!.getTime()).toBeGreaterThan(Date.now() + 23 * 60 * MIN);
+    expect(limited.attempt).toMatchObject({ outcome: 'RETRY', errorCode: 'YOUTUBE_CHANNEL_LIMIT' });
+
+    youtube.state.start = refuse(403, 'quotaExceeded');
+    expect((await send()).attempt).toMatchObject({ outcome: 'RETRY', errorCode: 'YOUTUBE_QUOTA' });
+
+    // Uploading ahead of its time and failing never moves the post to an earlier time.
+    youtube.state.start = () => new Response('busy', { status: 503 });
+    const later = new Date(Date.now() + 60 * MIN);
+    const early = await send(later, true);
+    expect(early.post.status).toBe('SCHEDULED');
+    expect(early.post.scheduledFor!.getTime()).toBe(later.getTime());
+
+    // Something a person has to fix: stops, with the reason.
+    youtube.state.start = refuse(400, 'invalidTitle');
+    expect((await send()).post).toMatchObject({ status: 'FAILED', errorMessage: expect.stringContaining('did not accept the title') });
+    youtube.state.start = refuse(401, 'authError');
+    expect((await send()).post.status).toBe('FAILED');
+    expect((await prisma.socialAccount.findUniqueOrThrow({ where: { id: channel.id } })).status).toBe('NEEDS_RECONNECT');
+
+    // The bytes went out: a server error leaves it unknown, a refusal does not.
+    youtube.state.start = null;
+    youtube.state.upload = () => new Response('', { status: 500 });
+    expect((await send()).post).toMatchObject({ status: 'FAILED', errorMessage: unconfirmed });
+    // The admin list warns about that one before anybody posts it again, and only about that one.
+    const listed = (await listJobs(prisma, { kind: 'POST', state: 'FAILED' })).jobs;
+    expect(listed.filter((job) => job.note).map((job) => [job.progress, job.error])).toEqual([['Not confirmed; it may be live', unconfirmed]]);
+    expect(listed.length).toBeGreaterThan(1);
+    youtube.state.upload = refuse(403, 'forbidden');
+    expect((await send()).post).toMatchObject({ status: 'FAILED', errorMessage: 'YouTube refused the upload (forbidden).' });
+    await prisma.publishPost.deleteMany({ where: { socialAccountId: channel.id } });
   });
 
   it('uploads a scheduled Short ahead of time as private with a publish time and sets its thumbnail', async () => {

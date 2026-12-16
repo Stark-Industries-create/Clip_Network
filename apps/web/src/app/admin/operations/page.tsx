@@ -143,19 +143,23 @@ function OperationsConsole() {
   async function retryAll(list: Job[]) {
     if (!token || bulk || list.length === 0) return;
     let failed = 0;
+    const reasons = new Set<string>();
     setBulk({ done: 0, total: list.length });
     for (const [index, job] of list.entries()) {
       const key = jobKey(job);
       mark(key, 'retry');
       const res = await send(job, 'retry');
       mark(key, null);
-      if (!res.ok) failed += 1;
+      if (!res.ok) {
+        failed += 1;
+        if (typeof res.json.error === 'string') reasons.add(res.json.error);
+      }
       setBulk({ done: index + 1, total: list.length });
     }
     setBulk(null);
     const worked = list.length - failed;
     if (failed === 0) notify(`Trying ${worked === 1 ? 'that item' : `all ${worked} items`} again.`, 'success');
-    else notify(`${worked} of ${list.length} queued again. ${failed} could not be retried; refresh to see why.`, 'error');
+    else notify(`${worked} of ${list.length} queued again. ${failed} could not be retried. ${[...reasons].join(' ')}`, 'error');
     await jobs.reload();
   }
 
@@ -270,8 +274,14 @@ function OperationsConsole() {
                           <td className="p-3.5 whitespace-nowrap text-muted-foreground" title={new Date(job.updatedAt).toLocaleString()}>{ago(job.updatedAt)}</td>
                           <td className="p-3.5">
                             <div className="flex flex-wrap justify-end gap-2">
-                              {job.canRetry && (
-                                <Button size="sm" variant="outline" disabled={Boolean(rowBusy)} onClick={() => void act(job, 'retry')}>
+                              {job.canRetry && confirming === `${key}:retry` ? (
+                                <>
+                                  <Button size="sm" variant="destructive" disabled={Boolean(rowBusy)} onClick={() => void act(job, 'retry')}>Not there, post it</Button>
+                                  <Button size="sm" variant="ghost" onClick={() => setConfirming(null)}>Back</Button>
+                                </>
+                              ) : job.canRetry && (
+                                <Button size="sm" variant="outline" disabled={Boolean(rowBusy)}
+                                  onClick={() => (job.kind === 'POST' && job.note ? setConfirming(`${key}:retry`) : void act(job, 'retry'))}>
                                   <RotateCcw className="mr-1.5 h-3 w-3" /> {rowBusy === 'retry' ? 'Trying again…' : 'Try again'}
                                 </Button>
                               )}

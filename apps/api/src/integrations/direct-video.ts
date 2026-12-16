@@ -1,4 +1,5 @@
 import { bearer, form, isTikTokDirectPostEnabled, META_VERSION, providerRequest, type DirectCredential } from './direct-social.js';
+import { NotPostedError, youTubeRefusal } from './not-posted.js';
 
 const ig = `https://graph.instagram.com/${META_VERSION}`;
 const fb = `https://graph.facebook.com/${META_VERSION}`;
@@ -122,29 +123,37 @@ export async function submitDirectVideo(
     case 'youtube': {
       // The source body streams straight into the YouTube upload, so both requests live for the whole
       // transfer: up to 250 MB on a slow link.
-      const source = await fetch(mediaUrl, { redirect: 'error', signal: AbortSignal.timeout(YOUTUBE_TRANSFER_MS) });
+      // YouTube makes a video only from uploaded bytes, so until the PUT below every failure is certainly not posted.
+      const unread = (temporary: boolean) => new NotPostedError('CLIP_FILE', 'The clip\'s video file could not be read for the upload.', { temporary });
+      const source = await fetch(mediaUrl, { redirect: 'error', signal: AbortSignal.timeout(YOUTUBE_TRANSFER_MS) })
+        .catch(() => { throw unread(true); });
       const length = Number(source.headers.get('content-length'));
       if (!source.ok || !source.body || !Number.isSafeInteger(length) || length <= 0 || length > 250 * 1024 * 1024) {
         await source.body?.cancel();
-        throw new Error('Video storage response is invalid');
+        throw unread(!source.ok);
       }
       const started = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?part=snippet,status&uploadType=resumable', {
         ...json(accessToken, { snippet: { title: caption.slice(0, 100).trim() || 'Clip Network short', description: caption },
           status: youtubeStatus(options.publishAt ? 'private' : visibility, options.publishAt ?? null) }),
         headers: { ...bearer(accessToken), 'Content-Type': 'application/json', 'X-Upload-Content-Type': 'video/mp4', 'X-Upload-Content-Length': String(length) },
         redirect: 'error', signal: AbortSignal.timeout(30_000),
+      }).catch(async () => {
+        await source.body?.cancel();
+        throw new NotPostedError('YOUTUBE_BUSY', 'YouTube could not be reached.', { temporary: true });
       });
       const location = started.headers.get('location');
       if (!started.ok || !location) {
         await source.body.cancel();
-        throw new Error('YouTube did not create an upload session');
+        throw await youTubeRefusal(started);
       }
       const upload = await fetch(safeUploadEndpoint(location, 'www.googleapis.com'), {
         method: 'PUT', body: source.body, duplex: 'half',
         headers: { ...bearer(accessToken), 'Content-Type': 'video/mp4', 'Content-Length': String(length) },
         redirect: 'error', signal: AbortSignal.timeout(YOUTUBE_TRANSFER_MS),
       } as RequestInit);
-      if (!upload.ok) throw new Error('YouTube upload failed');
+      // A refused upload (4xx) made no video. After a server error YouTube may still have it, so that stays unconfirmed.
+      if (upload.status >= 400 && upload.status < 500) throw await youTubeRefusal(upload);
+      if (!upload.ok) throw new Error(`YouTube upload failed (HTTP ${upload.status})`);
       return requiredId((await upload.json() as { id: string }).id);
     }
     case 'tiktok': {
