@@ -146,10 +146,10 @@ async function runningJobIdsFor(prisma: PrismaClient, workspaceIds: readonly str
   const select = { id: true, workspaceId: true } as const;
   const [analyses, renders, versionRenders, liveWindows] = await Promise.all([
     prisma.channelVideo.findMany({ where: { workspaceId, analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } }, select }),
-    // A lease set in the future is a live clip waiting for its replay (render-clip.ts ReplayPendingError), not a
+    // A lease set in the future is a clip waiting for its replay or its next try (render-clip.ts), not a
     // render: it holds no job slot. A minute of slack covers clocks that differ between processes.
     prisma.clipJob.findMany({ where: { workspaceId, executionStatus: 'RUNNING', renderLeaseAt: { gt: fresh, lte: new Date(now.getTime() + 60_000) } }, select }),
-    prisma.clipVersion.findMany({ where: { workspaceId, renderStatus: 'RUNNING', updatedAt: { gt: fresh } }, select }),
+    prisma.clipVersion.findMany({ where: { workspaceId, renderStatus: 'RUNNING', updatedAt: { gt: fresh, lte: new Date(now.getTime() + 60_000) } }, select }),
     // A live window under lease: keyed by its broadcast, the subject the task reserved, so it is counted once.
     prisma.liveWindow.findMany({ where: { workspaceId, status: 'RUNNING', leaseUntil: { gt: now } }, select: { sourceId: true, workspaceId: true } }),
   ]);

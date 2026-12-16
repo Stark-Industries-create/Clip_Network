@@ -63,13 +63,14 @@ export function shiftClipTimings(json: string, leadSec: number, durationSec: num
 import { downloadHlsSection, downloadMp4Section, hlsCutArgs, isHlsMediaUrl, isYouTubeMediaUrl, sectionMuxArgs } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
 import { retitleFromSpeech } from './clip-titles.js';
+import { failureSummary, isOutOfResources, isTemporaryDownloadFailure, isTemporaryRenderFailure, renderRetryWaitMs } from './render-failures.js';
 import { isYouTubeBlocked, noteYouTubeBlocked, YOUTUBE_RETRY_AFTER_BLOCK_MS, youTubeAccessArgs, youTubeProxied } from './yt-dlp-access.js';
 import { fetchLiveSection, NotLiveError } from './live-fetch.js';
 
 export const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
 
 /** Why a render stopped when the recording's section could not be fetched: framing has no part in it. */
-const SECTION_DOWNLOAD_FAILURE = 'Could not download this section of the recording. Check that it is still available.';
+export const SECTION_DOWNLOAD_FAILURE = 'Could not download this section of the recording. Check that it is still available.';
 /**
  * Largest video a person may upload. Files above MAX_SOURCE_BYTES are never downloaded whole: the analyzer
  * streams only their audio and each render cuts only its clip's part (cutStoredSection).
@@ -979,17 +980,6 @@ export function cropOf(clip: Pick<ClipJob, 'cropJson'>): CropBox | null {
   return parsed.success ? parsed.data : null;
 }
 
-/**
- * One line on why a render failed, for the clip's log: the error's first line without file paths (they name the
- * worker's folders), at most 160 characters.
- */
-export function failureSummary(error: unknown) {
-  const raw = error instanceof Error ? `${error.name === 'Error' ? '' : `${error.name}: `}${error.message}` : String(error);
-  const killed = (error as { killed?: boolean; signal?: string } | null)?.killed ? ' (stopped: took too long)' : '';
-  const line = (raw.split('\n').find((part) => part.trim()) ?? 'unknown error')
-    .replace(/(?:[A-Za-z]:)?(?:[\\/][\w.@-]+){2,}/g, '<file>').trim();
-  return `${line.slice(0, 160 - killed.length)}${killed}`;
-}
 
 export const DEFAULT_RENDER_FAILURE = 'Could not render the supplied MP4. Check its format and selected timestamps.';
 
@@ -1622,18 +1612,38 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
     console.error('Clip rendering failed', clip.id, error);
     // Retry an automatic clip once with wide framing before asking a person to review it. Not when the section
     // could not be downloaded: wide framing cannot help, and it would drop the creator's layout for nothing.
-    const retryWide = Boolean(clip.automationSourceKey) && clip.framingMode !== 'WIDE' && stage.message !== SECTION_DOWNLOAD_FAILURE;
-    // The first attempt's failure stays in the clip's log: the wide render that follows clears the quality issue.
-    const firstFailure = `First attempt failed: ${stage.message} (${failureSummary(error)})`;
+    // Nor when the worker itself ran out of memory or space: the layout is not to blame.
+    const downloading = stage.message === SECTION_DOWNLOAD_FAILURE;
+    const automatic = Boolean(clip.automationSourceKey);
+    const retryWide = automatic && clip.framingMode !== 'WIDE' && !downloading && !isOutOfResources(error);
+    const reason = `${stage.message} (${failureSummary(error)})`;
+    const { renderAttempts } = await prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id }, select: { renderAttempts: true } });
+    if (!retryWide && automatic && renderAttempts < MAX_RENDER_ATTEMPTS
+      && (downloading ? isTemporaryDownloadFailure(error) : isTemporaryRenderFailure(error))) {
+      // Left RUNNING with a lease that runs out after the wait, as for a pending replay: the stale-lease path claims
+      // it again then. The claim stays used, so a clip that keeps failing still ends after MAX_RENDER_ATTEMPTS.
+      const waitMs = renderRetryWaitMs(renderAttempts);
+      await prisma.clipJob.updateMany({
+        where: { id: clip.id, executionStatus: 'RUNNING', renderLeaseAt: lease },
+        data: {
+          renderLeaseAt: new Date(Date.now() + waitMs - RENDER_LEASE_MS),
+          executionLogsJson: JSON.stringify([...(JSON.parse(clip.executionLogsJson) as string[]),
+            `Attempt ${renderAttempts} failed: ${reason}. Trying again in ${Math.round(waitMs / 60_000)} minutes.`]),
+        },
+      });
+      return prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
+    }
+    // Every failure's reason stays in the clip's log: the wide render that follows clears the quality issue.
+    const executionLogsJson = JSON.stringify([...(JSON.parse(clip.executionLogsJson) as string[]),
+      `${retryWide ? 'First attempt failed' : 'Rendering failed'}: ${reason}`]);
     await prisma.$transaction(async (tx) => {
       const failed = await tx.clipJob.updateMany({
         where: { id: clip.id, executionStatus: 'RUNNING', renderLeaseAt: lease },
         data: retryWide
           ? {
-            executionStatus: 'QUEUED', framingMode: 'WIDE', errorMessage: null, qualityIssue: stage.message,
-            executionLogsJson: JSON.stringify([...(JSON.parse(clip.executionLogsJson) as string[]), firstFailure]),
+            executionStatus: 'QUEUED', framingMode: 'WIDE', errorMessage: null, qualityIssue: stage.message, executionLogsJson,
           }
-          : { executionStatus: 'FAILED', errorMessage: stage.message, qualityIssue: stage.message },
+          : { executionStatus: 'FAILED', errorMessage: stage.message, qualityIssue: stage.message, executionLogsJson },
       });
       if (failed.count && !retryWide) {
         // A clip that never produced media gives its monthly clip back.

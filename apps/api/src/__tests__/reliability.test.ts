@@ -251,6 +251,35 @@ describe('Publishing recovery, render attempts and clip quota refunds', () => {
     expect(logs.at(-1)).not.toMatch(/[\\/]tmp[\\/]|AppData/);
   });
 
+  it('waits and tries again when a section download fails, and gives up only after the last try', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+    // No such program: every download fails at once, without reaching the internet.
+    vi.stubEnv('YOUTUBE_SOURCE_PYTHON', 'clip-network-no-such-python');
+    const { ws, creator } = await workspace(1);
+    let clip = await prisma.clipJob.create({
+      data: { workspaceId: ws.id, creatorId: creator.id, executionStatus: 'QUEUED', quotaChargedAt: new Date(), automationSourceKey: 'test:download-retry',
+        sourceSectionUrl: 'https://www.twitch.tv/videos/1', ...clipFields },
+    });
+    for (let attempt = 1; attempt < MAX_RENDER_ATTEMPTS; attempt++) {
+      const waiting = (await renderStoredClip(prisma, clip, storage))!;
+      // Still the creator's layout, still charged, and not picked up again before its wait is over.
+      expect(waiting).toMatchObject({ executionStatus: 'RUNNING', framingMode: 'AUTO', renderAttempts: attempt, errorMessage: null });
+      expect(waiting.quotaChargedAt).not.toBeNull();
+      expect((JSON.parse(waiting.executionLogsJson) as string[]).at(-1)).toContain(`Attempt ${attempt} failed: Could not download this section`);
+      expect(await readyClips(prisma, ws.id)).toEqual([]);
+      const due = new Date(Date.now() + 17 * 60_000);
+      [clip] = await readyClips(prisma, ws.id, 4, due) as [typeof clip];
+      expect(clip.id).toBe(waiting.id);
+      clip = await prisma.clipJob.update({ where: { id: clip.id }, data: { renderLeaseAt: new Date(Date.now() - RENDER_LEASE_MS - 1000) } });
+    }
+    const failed = (await renderStoredClip(prisma, clip, storage))!;
+    expect(failed).toMatchObject({ executionStatus: 'FAILED', quotaChargedAt: null, renderAttempts: MAX_RENDER_ATTEMPTS });
+    expect((JSON.parse(failed.executionLogsJson) as string[]).at(-1)).toMatch(/^Rendering failed: Could not download this section/);
+    vi.unstubAllEnvs();
+  });
+
   async function destination(wsId: string) {
     return prisma.socialAccount.create({ data: { workspaceId: wsId, platform: 'YOUTUBE_SHORTS', accountHandle: '@d', accountName: 'D' } });
   }

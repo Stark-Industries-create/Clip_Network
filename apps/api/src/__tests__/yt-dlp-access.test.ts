@@ -119,6 +119,9 @@ describe('reaching YouTube from a blocked server', () => {
     expect(isYouTubeBlocked('ERROR: [youtube] x: Video unavailable. This video has been removed by the uploader')).toBe(false);
     // A media download refused with 403 is the address being refused too: it asks WARP for a new one.
     expect(isYouTubeBlocked('Command failed: python [exit 1] ERROR: unable to download video data: HTTP Error 403: Forbidden')).toBe(true);
+    // ffmpeg fetches sections for yt-dlp and words the same refusal its own way.
+    expect(isYouTubeBlocked('Error opening input files: Server returned 403 Forbidden (access denied)')).toBe(true);
+    expect(isYouTubeBlocked('ERROR: [youtube] x: Video unavailable. This content isn’t available, try again later.')).toBe(true);
   });
 });
 

@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import {
+  failureSummary, isOutOfResources, isTemporaryDownloadFailure, isTemporaryRenderFailure, RENDER_RETRY_WAITS_MS, renderRetryWaitMs,
+} from '../engines/editing/render-failures.js';
+
+const failed = (cmd: string, stderr: string, extra: object = {}) =>
+  Object.assign(new Error(`Command failed: ${cmd}\n${stderr}`), { cmd, stderr, code: 1, killed: false, signal: null, ...extra });
+const LONG = `ffmpeg -y -i /dev/shm/clip-network-x/source.mp4 -filter_complex ${'[0:a]aresample=async=1;'.repeat(30)}`;
+
+describe('render failures', () => {
+  it('says what ffmpeg said, however long its command is', () => {
+    expect(failureSummary(failed(LONG, 'Conversion notes\nav_interleaved_write_frame(): No space left on device\n')))
+      .toBe('ffmpeg: av_interleaved_write_frame(): No space left on device');
+    expect(failureSummary(failed(LONG, '', { code: null, signal: 'SIGKILL' }))).toBe('ffmpeg failed (killed by the system, usually out of memory)');
+  });
+
+  it('never shows a proxy address or its password', () => {
+    const summary = failureSummary(failed('python3 -m yt_dlp --proxy http://user:secret@host:80 x', 'ERROR: Unable to connect to proxy http://user:secret@host:80'));
+    expect(summary).toBe('yt-dlp: ERROR: Unable to connect to proxy <address>');
+  });
+
+  it('tells a worker out of memory or space apart from a clip that cannot render', () => {
+    expect(isOutOfResources(failed(LONG, '', { signal: 'SIGKILL' }))).toBe(true);
+    expect(isOutOfResources(Object.assign(new Error('write'), { code: 'ENOSPC' }))).toBe(true);
+    expect(isOutOfResources(failed(LONG, 'Invalid data found when processing input'))).toBe(false);
+    // Stopped by our own time limit, not by the system.
+    expect(isOutOfResources(failed(LONG, '', { killed: true, signal: 'SIGKILL' }))).toBe(false);
+  });
+
+  it('waits for failures that pass, not for a removed recording or our own checks', () => {
+    expect(isTemporaryDownloadFailure(failed('python3 -m yt_dlp', 'Server returned 403 Forbidden (access denied)'))).toBe(true);
+    expect(isTemporaryDownloadFailure(failed('python3 -m yt_dlp', 'ERROR: Connection reset by peer'))).toBe(true);
+    expect(isTemporaryDownloadFailure(failed('python3 -m yt_dlp', 'ERROR: Video unavailable. This content is not available, try again later.'))).toBe(true);
+    expect(isTemporaryDownloadFailure(failed('python3 -m yt_dlp', 'ERROR: Private video. Sign in if you have access'))).toBe(false);
+    expect(isTemporaryDownloadFailure(new Error('Recording section is too large'))).toBe(false);
+    expect(isTemporaryRenderFailure(failed(LONG, 'x'))).toBe(true);
+    expect(isTemporaryRenderFailure(new TypeError('fetch failed'))).toBe(true);
+    expect(isTemporaryRenderFailure(new Error('No timed speech in the clip'))).toBe(false);
+  });
+
+  it('waits longer after the second try', () => {
+    expect([1, 2, 9].map(renderRetryWaitMs)).toEqual([RENDER_RETRY_WAITS_MS[0], RENDER_RETRY_WAITS_MS[1], RENDER_RETRY_WAITS_MS[1]]);
+  });
+});

@@ -8,9 +8,10 @@ import { ensureOriginalVersion, readVersionSpec, renderStatusOf, specOfClip, ver
 import { editQualitySnapshot } from './edit-quality.js';
 export { ensureOriginalVersion, specOfClip, versionSignalsJson } from './version-spec.js';
 import { emitEngineEvent } from '../events.js';
+import { isTemporaryDownloadFailure, isTemporaryRenderFailure, renderRetryWaitMs } from './render-failures.js';
 import type { S3StorageConfig } from '../../integrations/storage.js';
 import {
-  DEFAULT_RENDER_FAILURE, MAX_RENDER_ATTEMPTS, produceClipMedia, RENDER_HEARTBEAT_MS, RENDER_LEASE_MS, type RenderStage,
+  DEFAULT_RENDER_FAILURE, MAX_RENDER_ATTEMPTS, produceClipMedia, RENDER_HEARTBEAT_MS, RENDER_LEASE_MS, SECTION_DOWNLOAD_FAILURE, type RenderStage,
 } from './render-clip.js';
 
 /** Posts a reviewer blocked by rejecting a clip; a new version of the clip unblocks them. */
@@ -324,10 +325,16 @@ export async function renderClipVersion(prisma: PrismaClient, versionId: string,
   } catch (error) {
     console.error('Clip version rendering failed', versionId, error);
     await stopHeartbeat();
-    await prisma.clipVersion.updateMany({
-      where: { id: versionId, renderStatus: 'RUNNING', updatedAt: lease },
-      data: { renderStatus: 'FAILED', errorMessage: stage.message },
-    });
+    const held = { id: versionId, renderStatus: 'RUNNING', updatedAt: lease };
+    const temporary = stage.message === SECTION_DOWNLOAD_FAILURE ? isTemporaryDownloadFailure(error) : isTemporaryRenderFailure(error);
+    if (temporary && version.renderAttempts < MAX_RENDER_ATTEMPTS) {
+      // Tried again after a wait, through the stale-lease path (see renderStoredClip).
+      await prisma.clipVersion.updateMany({
+        where: held, data: { updatedAt: new Date(Date.now() + renderRetryWaitMs(version.renderAttempts) - RENDER_LEASE_MS) },
+      });
+    } else {
+      await prisma.clipVersion.updateMany({ where: held, data: { renderStatus: 'FAILED', errorMessage: stage.message } });
+    }
   } finally {
     clearInterval(heartbeat);
     if (directory) await rm(directory, { recursive: true, force: true });

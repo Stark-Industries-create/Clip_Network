@@ -50,6 +50,24 @@ describe('bulk archive', () => {
     expect(archiveMessage('UNARCHIVE', 3, 0).text).toBe('3 clips unarchived.');
     expect(archiveMessage('ARCHIVE', 0, 1).tone).toBe('error');
   });
+
+  it('says why the server refused, and only offers another try when there was no answer', () => {
+    const waiting = 'This clip is waiting for a decision. Approve or reject it first.';
+    expect(archiveMessage('ARCHIVE', 0, 1, [waiting]).text).toBe(`Could not archive this clip. ${waiting}`);
+    expect(archiveMessage('ARCHIVE', 0, 3, [waiting, waiting, waiting]).text)
+      .toBe('Could not archive these 3 clips. They are waiting for a decision. Approve or reject them first.');
+    expect(archiveMessage('ARCHIVE', 2, 1, [waiting]).text).toBe(`2 archived. 1 could not be archived. ${waiting}`);
+    expect(archiveMessage('ARCHIVE', 0, 2, [waiting, 'This clip is still being made.']).text)
+      .toBe('Could not archive these 2 clips. Some are waiting for a decision, still being made or have posts waiting to go out.');
+    expect(archiveMessage('ARCHIVE', 0, 2).text).toBe('Could not archive these 2 clips. Try again.');
+    expect(archiveMessage('ARCHIVE', 0, 2, [waiting]).text).toBe('Could not archive these 2 clips. Try again.');
+  });
+
+  it('collects the reason for every refused clip across calls', async () => {
+    const result = await archiveInChunks(ids(150), async (chunk) => ({ ok: chunk.slice(1), failed: chunk.slice(0, 1), reasons: ['why'] }));
+    expect(result.failed).toEqual(['c0', 'c100']);
+    expect(result.reasons).toEqual(['why', 'why']);
+  });
 });
 
 describe('pending changes', () => {

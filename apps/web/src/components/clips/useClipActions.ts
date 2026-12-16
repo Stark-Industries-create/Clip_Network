@@ -185,13 +185,18 @@ export function useClipActions(onChanged?: () => Promise<void> | void, list?: Cl
     for (const id of ids) pendingIds.current.add(id);
     setClips((prev) => prev.map((clip) => (idSet.has(clip.id) ? withArchived(clip, action, now) : clip)));
 
-    const { succeeded, failed } = await archiveInChunks(ids, async (chunk) => {
-      const res = await apiRequest<{ results: { clipId: string; ok: boolean }[] }>('/api/v1/clips/bulk', {
+    const { succeeded, failed, reasons } = await archiveInChunks(ids, async (chunk) => {
+      const res = await apiRequest<{ results: { clipId: string; ok: boolean; error?: string }[] }>('/api/v1/clips/bulk', {
         method: 'POST', token, body: { clipIds: chunk, action },
       });
       if (!res.ok || !res.json.data) return null;
       const results = res.json.data.results ?? [];
-      return { ok: results.filter((r) => r.ok).map((r) => r.clipId), failed: results.filter((r) => !r.ok).map((r) => r.clipId) };
+      const refused = results.filter((r) => !r.ok);
+      return {
+        ok: results.filter((r) => r.ok).map((r) => r.clipId),
+        failed: refused.map((r) => r.clipId),
+        reasons: refused.flatMap((r) => (r.error ? [r.error] : [])),
+      };
     });
 
     if (failed.length) {
@@ -201,10 +206,10 @@ export function useClipActions(onChanged?: () => Promise<void> | void, list?: Cl
     for (const id of ids) pendingIds.current.delete(id);
 
     if (options?.quiet) {
-      if (failed.length) notify(archiveMessage(action, succeeded.length, failed.length).text, 'error');
+      if (failed.length) notify(archiveMessage(action, succeeded.length, failed.length, reasons).text, 'error');
       return;
     }
-    const message = archiveMessage(action, succeeded.length, failed.length);
+    const message = archiveMessage(action, succeeded.length, failed.length, reasons);
     const undoAction: ArchiveAction = action === 'ARCHIVE' ? 'UNARCHIVE' : 'ARCHIVE';
     notify(message.text, message.tone, succeeded.length
       ? { label: 'Undo', onClick: () => { void archiveRef.current(succeeded, undoAction, { quiet: true }); } }

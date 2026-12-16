@@ -85,7 +85,7 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
       orderBy: { updatedAt: 'desc' }, take: PER_KIND,
       select: {
         id: true, workspaceId: true, title: true, executionStatus: true, renderAttempts: true, errorMessage: true,
-        automationSourceKey: true, updatedAt: true, renderLeaseAt: true, workspace: { select: { name: true } },
+        automationSourceKey: true, updatedAt: true, renderLeaseAt: true, executionLogsJson: true, workspace: { select: { name: true } },
       },
     }) : [],
     want('VERSION') ? prisma.clipVersion.findMany({
@@ -150,19 +150,22 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
   for (const c of clips) {
     const status = c.executionStatus;
     // A lease in the future: a live clip waiting for its replay (render-clip.ts ReplayPendingError).
-    const awaitingReplay = status === 'RUNNING' && Boolean(c.renderLeaseAt && c.renderLeaseAt.getTime() > Date.now() + 60_000);
+    // A clip whose last try failed for a passing reason waits the same way; its log says which try that was.
+    const lastLog = status === 'RUNNING' ? (JSON.parse(c.executionLogsJson) as string[]).at(-1) ?? '' : '';
+    const retryWait = lastLog.startsWith(`Attempt ${c.renderAttempts} failed: `);
+    const awaitingReplay = status === 'RUNNING' && !retryWait && Boolean(c.renderLeaseAt && c.renderLeaseAt.getTime() > Date.now() + 60_000);
     const state: JobState = status === 'PENDING' || status === 'QUEUED' || awaitingReplay ? 'WAITING'
-      : status === 'RUNNING' ? (c.renderLeaseAt && c.renderLeaseAt > fresh ? 'RUNNING' : 'RETRYING')
+      : status === 'RUNNING' ? (!retryWait && c.renderLeaseAt && c.renderLeaseAt > fresh ? 'RUNNING' : 'RETRYING')
         : status === 'FAILED' || status === 'TIMED_OUT' ? 'FAILED'
           : status === 'CANCELLED' ? 'CANCELLED' : 'DONE';
     const automatic = Boolean(c.automationSourceKey);
     jobs.push({
       kind: 'RENDER', id: c.id, workspaceId: c.workspaceId, workspaceName: c.workspace.name, title: c.title, state,
       progress: state === 'RUNNING' ? `Rendering (try ${c.renderAttempts} of ${MAX_RENDER_ATTEMPTS})`
-        : state === 'RETRYING' ? 'Stopped responding; another try starts shortly'
+        : state === 'RETRYING' ? (retryWait && c.renderLeaseAt ? `Failed; tries again at ${at(new Date(c.renderLeaseAt.getTime() + RENDER_LEASE_MS))}` : 'Stopped responding; another try starts shortly')
           : awaitingReplay ? 'Made live; waiting for the platform to finish the replay'
             : state === 'WAITING' ? 'Waiting for a free job slot' : state === 'DONE' ? 'Rendered' : state === 'CANCELLED' ? 'Cancelled' : 'Gave up',
-      error: c.errorMessage, attempts: c.renderAttempts, maxAttempts: MAX_RENDER_ATTEMPTS, updatedAt: c.updatedAt.toISOString(),
+      error: c.errorMessage ?? (retryWait ? lastLog : null), attempts: c.renderAttempts, maxAttempts: MAX_RENDER_ATTEMPTS, updatedAt: c.updatedAt.toISOString(),
       canRetry: automatic && (state === 'FAILED' || state === 'CANCELLED'), canCancel: state === 'WAITING' && !awaitingReplay,
       note: !automatic && (state === 'FAILED' || state === 'CANCELLED') ? 'A clip made by hand is retried from its clip page.' : null,
       speed: null,

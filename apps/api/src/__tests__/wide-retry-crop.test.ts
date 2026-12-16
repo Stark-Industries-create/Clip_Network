@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CropBoxSchema } from '@clip-network/shared';
 import { VERTICAL_FRAME } from '@clip-network/clip-engine';
-import { failureSummary, steadyPeopleCrop, wideRetryCrops } from '../engines/editing/render-clip.js';
+import { steadyPeopleCrop, wideRetryCrops } from '../engines/editing/render-clip.js';
+import { failureSummary } from '../engines/editing/render-failures.js';
 
 const talk = { framingMode: 'WIDE', automationSourceKey: 'live:abc', contentType: 'CONVERSATION' };
 const vertical = { framedOtherwise: false, frame: VERTICAL_FRAME };
@@ -33,7 +34,7 @@ describe('wide retry of a talk clip', () => {
 
   it('keeps one line on why the first attempt failed, without the worker\'s file paths', () => {
     const ffmpeg = Object.assign(new Error('Command failed: ffmpeg -i /tmp/clip-render-abc/source.mp4 -filter_complex ...\nError while filtering'), { killed: true, signal: 'SIGTERM' });
-    expect(failureSummary(ffmpeg)).toBe('Command failed: ffmpeg -i <file> -filter_complex ... (stopped: took too long)');
+    expect(failureSummary(ffmpeg)).toBe('ffmpeg: Error while filtering (stopped: took too long)');
     expect(failureSummary(new TypeError('x is undefined'))).toBe('TypeError: x is undefined');
     expect(failureSummary('a'.repeat(300))).toHaveLength(160);
   });

@@ -27,8 +27,8 @@ export function chunkIds<T>(ids: readonly T[], size: number = BULK_CHUNK): T[][]
   return out;
 }
 
-/** What one bulk call answered: the ids it changed and the ids it could not. */
-export interface ChunkResult { ok: string[]; failed: string[] }
+/** What one bulk call answered: the ids it changed, the ids it could not, and why (one reason per refused clip). */
+export interface ChunkResult { ok: string[]; failed: string[]; reasons?: string[] }
 
 /**
  * Sends ids in chunks of 100, one call after the other (the server works through each clip in turn, so parallel
@@ -38,17 +38,19 @@ export interface ChunkResult { ok: string[]; failed: string[] }
 export async function archiveInChunks(
   ids: readonly string[],
   send: (chunk: string[]) => Promise<ChunkResult | null>,
-): Promise<{ succeeded: string[]; failed: string[] }> {
+): Promise<{ succeeded: string[]; failed: string[]; reasons: string[] }> {
   const succeeded: string[] = [];
   const failed: string[] = [];
+  const reasons: string[] = [];
   for (const chunk of chunkIds([...new Set(ids)])) {
     let result: ChunkResult | null = null;
     try { result = await send(chunk); } catch { result = null; }
     if (!result) { failed.push(...chunk); continue; }
     const okSet = new Set(result.ok);
     for (const id of chunk) (okSet.has(id) ? succeeded : failed).push(id);
+    reasons.push(...(result.reasons ?? []));
   }
-  return { succeeded, failed };
+  return { succeeded, failed, reasons };
 }
 
 /**
@@ -66,14 +68,38 @@ export function withArchived<T extends { archivedAt?: string | null }>(clip: T, 
   return { ...clip, archivedAt: action === 'ARCHIVE' ? now : null };
 }
 
-/** The toast after an archive or unarchive, from what the server changed. */
-export function archiveMessage(action: ArchiveAction, succeeded: number, failed: number): { text: string; tone: 'success' | 'error' } {
+/** The server words each refusal for one clip; these are the same reasons worded for several. */
+const REASON_FOR_MANY: Record<string, string> = {
+  'This clip is waiting for a decision. Approve or reject it first.': 'They are waiting for a decision. Approve or reject them first.',
+  'This clip is still being made.': 'They are still being made.',
+  'A new version of this clip is still being made.': 'New versions of them are still being made.',
+  'This clip still has posts waiting to go out. Cancel them first.': 'They still have posts waiting to go out. Cancel those first.',
+  'That clip no longer exists.': 'They no longer exist.',
+};
+
+/** Why clips were refused, or null when a call failed without an answer and trying again can help. */
+function refusal(failed: number, reasons: readonly string[]): string | null {
+  if (!failed || reasons.length < failed) return null;
+  const [first, ...others] = [...new Set(reasons)];
+  if (!first) return null;
+  if (others.length) return 'Some are waiting for a decision, still being made or have posts waiting to go out.';
+  return failed === 1 ? first : REASON_FOR_MANY[first] ?? null;
+}
+
+/**
+ * The toast after an archive or unarchive, from what the server changed. When the server said why it refused, the
+ * toast says so: "Try again" would send people round in circles on a clip that needs a decision first.
+ */
+export function archiveMessage(
+  action: ArchiveAction, succeeded: number, failed: number, reasons: readonly string[] = [],
+): { text: string; tone: 'success' | 'error' } {
   const verb = action === 'ARCHIVE' ? 'archived' : 'unarchived';
   const bare = action === 'ARCHIVE' ? 'archive' : 'unarchive';
+  const why = refusal(failed, reasons);
   if (succeeded === 0) {
-    return { text: failed === 1 ? `Could not ${bare} this clip. Try again.` : `Could not ${bare} these clips. Try again.`, tone: 'error' };
+    return { text: `Could not ${bare} ${failed === 1 ? 'this clip' : `these ${failed} clips`}. ${why ?? 'Try again.'}`, tone: 'error' };
   }
-  if (failed > 0) return { text: `${succeeded} ${verb}. ${failed} could not be ${verb}.`, tone: 'error' };
+  if (failed > 0) return { text: `${succeeded} ${verb}. ${failed} could not be ${verb}.${why ? ` ${why}` : ''}`, tone: 'error' };
   return { text: succeeded === 1 ? `Clip ${verb}.` : `${succeeded} clips ${verb}.`, tone: 'success' };
 }
 

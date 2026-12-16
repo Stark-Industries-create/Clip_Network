@@ -138,6 +138,12 @@ describe('Clip review and versions', () => {
     await prisma.clipJob.update({ where: { id: clipId }, data: { sourceOffsetSec: 0 } });
     const queued = await app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/versions`, headers: owner,
       payload: { baseVersion: 1, edits: { trim: { startSec: 5, endSec: 30 } } } });
+    // Out of memory is the worker's trouble, not the version's: it waits for another try.
+    media.mockRejectedValueOnce(Object.assign(new Error('Command failed: ffmpeg'), { cmd: 'ffmpeg', killed: false, signal: 'SIGKILL' }));
+    const waiting = await renderClipVersion(prisma, queued.json().data.version.id, storage);
+    expect(waiting).toMatchObject({ renderStatus: 'RUNNING', renderAttempts: 1, errorMessage: null });
+    expect(await renderClipVersion(prisma, queued.json().data.version.id, storage)).toBeNull();
+    await prisma.clipVersion.update({ where: { id: queued.json().data.version.id }, data: { updatedAt: new Date(Date.now() - 10 * 60_000) } });
     media.mockRejectedValueOnce(new Error('ffmpeg exploded'));
     const failed = await renderClipVersion(prisma, queued.json().data.version.id, storage);
     expect(failed).toMatchObject({ renderStatus: 'FAILED', errorMessage: 'Could not render the supplied MP4. Check its format and selected timestamps.' });

@@ -197,7 +197,8 @@ export function youTubeFetch(url: string | URL, init: RequestInit = {}, pinned?:
 /** yt-dlp's words for YouTube refusing this server (a bot check or a sign-in wall), as opposed to a removed video. */
 export function isYouTubeBlocked(stderr: string): boolean {
   // A media download answered 403 is the same refusal of this address (the stream URL is bound to it), not a removed video.
-  return /confirm you.?re not a bot|LOGIN_REQUIRED|Sign in to confirm|HTTP Error 403/i.test(stderr);
+  // ffmpeg, which fetches sections for yt-dlp, words it "Server returned 403 Forbidden"; the last one is YouTube's rate limit.
+  return /confirm you.?re not a bot|LOGIN_REQUIRED|Sign in to confirm|HTTP Error 403|Server returned 403|content isn.?t available, try again later/i.test(stderr);
 }
 
 /** How long a blocked download waits before its one retry: the warp service checks for a rotation every 10 s. */
