@@ -21,6 +21,8 @@ export function Dialog({
 }) {
   const ref = React.useRef<HTMLDialogElement>(null);
   const titleId = React.useId();
+  // Selecting text and letting go outside the dialog also ends in a click on it; only a press that began there closes.
+  const pressedBackdrop = React.useRef(false);
   React.useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -33,7 +35,8 @@ export function Dialog({
       aria-labelledby={titleId}
       onClose={onClose}
       onCancel={(e) => { e.preventDefault(); onClose(); }}
-      onClick={(e) => { if (e.target === ref.current) onClose(); }}
+      onPointerDown={(e) => { pressedBackdrop.current = e.target === ref.current; }}
+      onClick={(e) => { if (e.target === ref.current && pressedBackdrop.current) onClose(); }}
       className={cn(
         // m-auto centres it: the global reset sets every margin to 0, which would pin it to the top left.
         'm-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl border border-border bg-card p-0 text-card-foreground shadow-xl backdrop:bg-black/60 backdrop:backdrop-blur-sm',

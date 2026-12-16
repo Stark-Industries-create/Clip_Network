@@ -13,17 +13,20 @@ import { fromLocalInput, timeZoneName } from '@/components/publishing/PostEditor
 import { humanize } from '@/lib/humanize';
 import { apiRequest, type SocialAccount } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
-import { AWAITING, postButtonLabel } from './post-label';
+import { AWAITING, postButtonLabel, repeatedTitles } from './post-label';
 
 export type PostableClip = { id: string; title: string; approvalStatus: string; executionStatus: string };
 
 type Posted = { created: number; skipped: number; published: number; routed: number; waitingForApproval: boolean; scheduledFor: string | null };
 
+/** YouTube uses the first 100 characters of the caption as the video title. */
+const YOUTUBE_TITLE = 100;
+
 const accountsWord = (n: number) => `${n} ${n === 1 ? 'account' : 'accounts'}`;
 
 /**
- * Post one clip to the accounts a person ticks: caption, now or a set time, and optionally every future
- * clip of the creator too. No posting rule is needed first. Accounts the clip already posts to stay
+ * Post one clip to the accounts a person ticks: a title and hashtags per account (or the same words for all), now
+ * or at a set time, and optionally every future clip of the creator too. No posting rule is needed first. Accounts the clip already posts to stay
  * ticked and locked; accounts that need a new sign-in cannot be picked.
  */
 export function PostClipDialog({ clip, open, onClose, onDone }: {
@@ -37,7 +40,12 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
   const [accounts, setAccounts] = useState<SocialAccount[] | null>(null);
   const [already, setAlready] = useState<Set<string>>(new Set());
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  // One caption for every account, or a caption each: suggested ones until a person changes them.
+  const [same, setSame] = useState(false);
   const [caption, setCaption] = useState('');
+  const [suggested, setSuggested] = useState<Record<string, string>>({});
+  const [written, setWritten] = useState<Record<string, string>>({});
+  const [suggesting, setSuggesting] = useState(false);
   const [later, setLater] = useState(false);
   const [when, setWhen] = useState('');
   const [future, setFuture] = useState(false);
@@ -49,7 +57,10 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
     let live = true;
     setAccounts(null);
     setError('');
+    setSame(false);
     setCaption('');
+    setSuggested({});
+    setWritten({});
     void Promise.all([
       apiRequest<SocialAccount[]>('/api/v1/social-accounts', { token }),
       apiRequest<{ publishPosts?: { socialAccountId: string }[] }>(`/api/v1/clips/${clip.id}`, { token }),
@@ -64,6 +75,31 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
     });
     return () => { live = false; };
   }, [open, token, clip.id, clip.title]);
+
+  // Picked accounts in the order shown, so the first one keeps the strongest title.
+  const pickedIds = (accounts ?? []).filter((account) => picked.has(account.id)).map((account) => account.id);
+  const pickedKey = pickedIds.join(',');
+
+  // Titles depend on which accounts are picked together, so ask again when that changes. Written ones stay.
+  useEffect(() => {
+    if (!open || !token || same || !pickedKey) { setSuggesting(false); return; }
+    let live = true;
+    setSuggesting(true);
+    const timer = setTimeout(() => {
+      void apiRequest<{ captions: Record<string, string> }>(`/api/v1/clips/${clip.id}/posts/preview`, {
+        method: 'POST', token, body: { socialAccountIds: pickedKey.split(',') },
+      }).then((res) => {
+        if (!live) return;
+        // Without suggestions the fields stay empty and the server writes the captions when it posts.
+        setSuggested(res.ok ? res.json.data?.captions ?? {} : {});
+        setSuggesting(false);
+      });
+    }, 200);
+    return () => { live = false; clearTimeout(timer); };
+  }, [open, token, clip.id, pickedKey, same]);
+
+  const captionOf = (id: string) => written[id] ?? suggested[id] ?? '';
+  const repeated = same ? new Set<string>() : repeatedTitles(Object.fromEntries(pickedIds.map((id) => [id, captionOf(id)])));
 
   const scheduledFor = later ? fromLocalInput(when) : null;
   const label = postButtonLabel(clip, later, canReview);
@@ -83,11 +119,18 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
   async function submit() {
     if (!token || busy || picked.size === 0) return;
     if (later && !scheduledFor) { setError('Pick a date and time, or choose to post it without one.'); return; }
+    const empty = same ? undefined : accounts?.find((a) => picked.has(a.id) && suggested[a.id] !== undefined && !captionOf(a.id).trim());
+    if (same && !caption.trim()) { setError('Write a caption, or choose a title per account.'); return; }
+    if (empty) { setError(`Write a title for ${empty.accountHandle}.`); return; }
     setBusy(true);
     setError('');
+    const captions = Object.fromEntries(pickedIds.map((id) => [id, captionOf(id).trim()]).filter(([, text]) => text));
     const res = await apiRequest<Posted>(`/api/v1/clips/${clip.id}/posts`, {
       method: 'POST', token,
-      body: { socialAccountIds: [...picked], captionText: caption.trim() || undefined, scheduledFor, alsoRouteFuture: future },
+      body: {
+        socialAccountIds: pickedIds, scheduledFor, alsoRouteFuture: future,
+        ...(same ? { captionText: caption.trim() || undefined } : Object.keys(captions).length ? { captions } : {}),
+      },
     });
     if (!res.ok || !res.json.data) {
       setBusy(false);
@@ -133,7 +176,7 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
       ) : (
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button onClick={() => void submit()} disabled={busy || accounts === null || picked.size === 0}>
+          <Button onClick={() => void submit()} disabled={busy || accounts === null || picked.size === 0 || (suggesting && !same)}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : later ? <CalendarClock className="h-4 w-4" /> : <Send className="h-4 w-4" />}
             {label}
           </Button>
@@ -152,11 +195,23 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
         <div className="space-y-4">
           <fieldset className="min-w-0">
             <legend className="mb-2 text-xs font-medium text-muted-foreground">Where it goes</legend>
-            <ul className="max-h-56 space-y-1.5 overflow-y-auto">
+            <div className="mb-2 inline-flex rounded-full border border-border p-0.5 text-sm" role="radiogroup" aria-label="Title and hashtags">
+              {[{ value: false, text: 'Title per account' }, { value: true, text: 'Same for all' }].map((option) => (
+                <button key={String(option.value)} type="button" role="radio" aria-checked={same === option.value}
+                  onClick={() => setSame(option.value)} disabled={busy}
+                  className={cn('rounded-full px-3 py-1 font-medium transition-colors duration-150 ease-out motion-reduce:transition-none',
+                    same === option.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
+                  {option.text}
+                </button>
+              ))}
+            </div>
+            <ul className="max-h-[45vh] space-y-1.5 overflow-y-auto">
               {accounts.map((account) => {
                 const set = already.has(account.id);
                 const signedOut = (account.status ?? 'CONNECTED') !== 'CONNECTED';
                 const disabled = set || signedOut || busy;
+                const text = captionOf(account.id);
+                const onYouTube = account.platform === 'YOUTUBE_SHORTS';
                 return (
                   <li key={account.id}>
                     <label className={cn(
@@ -177,6 +232,26 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
                       {set && <span className="shrink-0 text-xs text-muted-foreground">Already set</span>}
                       {signedOut && !set && <span className="shrink-0 text-xs text-destructive">Sign in again</span>}
                     </label>
+                    {!same && picked.has(account.id) && (
+                      <div className="mt-1.5 mb-3 px-1">
+                        <Textarea value={text} rows={2} maxLength={5000} disabled={busy} className="min-h-[56px]"
+                          aria-label={`Title and hashtags for ${account.accountHandle}`} aria-describedby={`words-${account.id}`}
+                          placeholder={suggesting ? 'Writing a title…' : 'A title and hashtags are added when it posts'}
+                          onChange={(e) => { const value = e.target.value; setWritten((now) => ({ ...now, [account.id]: value })); setError(''); }} />
+                        <p id={`words-${account.id}`} className="mt-1 flex flex-wrap justify-between gap-x-3 text-xs text-muted-foreground">
+                          <span className={cn(repeated.has(account.id) && 'text-warning')}>
+                            {repeated.has(account.id) ? 'Same title as another account'
+                              : onYouTube && text.trim().length > YOUTUBE_TITLE ? `YouTube’s title is the first ${YOUTUBE_TITLE} characters, hashtags included` : ''}
+                          </span>
+                          {written[account.id] !== undefined && suggested[account.id] !== undefined && written[account.id] !== suggested[account.id] && (
+                            <button type="button" disabled={busy} className="font-medium text-primary hover:underline"
+                              onClick={() => setWritten(({ [account.id]: _dropped, ...rest }) => rest)}>
+                              Use the suggestion
+                            </button>
+                          )}
+                        </p>
+                      </div>
+                    )}
                   </li>
                 );
               })}
@@ -186,14 +261,14 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
             </Link>
           </fieldset>
 
-          <div>
-            <label htmlFor={`caption-${clip.id}`} className="mb-1.5 block text-xs font-medium text-muted-foreground">Caption (optional)</label>
+          {same && <div>
+            <label htmlFor={`caption-${clip.id}`} className="mb-1.5 block text-xs font-medium text-muted-foreground">Caption</label>
             <Textarea id={`caption-${clip.id}`} value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={5000} rows={3} disabled={busy}
               placeholder={clip.title} aria-describedby={`caption-help-${clip.id}`} />
             <p id={`caption-help-${clip.id}`} className="mt-1 text-xs text-muted-foreground">
-              {caption.trim() ? 'These words go on every account you picked.' : 'Left empty, each account gets its own title and hashtags.'}
+              {caption.trim() ? 'These words go on every account you picked.' : 'Write the words for every account you picked.'}
             </p>
-          </div>
+          </div>}
 
           <fieldset className="min-w-0 space-y-2">
             <legend className="mb-1 text-xs font-medium text-muted-foreground">When</legend>
@@ -223,6 +298,9 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
             </span>
           </label>
 
+          {repeated.size > 0 && (
+            <p role="status" className="text-xs text-warning">{repeated.size} of {pickedIds.length} accounts share a title. Change the marked ones, or post them as they are.</p>
+          )}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </div>
       )}

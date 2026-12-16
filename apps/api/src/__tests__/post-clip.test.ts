@@ -128,6 +128,32 @@ describe('Post a clip to picked accounts', () => {
     await prisma.creatorAccount.update({ where: { id: creatorId }, data: { bannedKeywordsJson: '[]' } });
   });
 
+  it('shows the captions first, then posts exactly the words given for each account', async () => {
+    const id = await clip('Preview me');
+    const preview = (socialAccountIds: string[], headers = owner) =>
+      app.inject({ method: 'POST', url: `/api/v1/clips/${id}/posts/preview`, headers, payload: { socialAccountIds } });
+    const shown = (await preview([reels, shorts])).json().data.captions as Record<string, string>;
+    expect(Object.keys(shown)).toEqual([reels, shorts]);
+    expect(shown[reels]!.split(' #')[0]).toBe('Preview me');
+    expect(shown[shorts]!.split(' #')[0]).not.toBe('Preview me');
+    expect(await prisma.publishPost.count({ where: { clipJobId: id } })).toBe(0);
+    expect((await preview([])).statusCode).toBe(400);
+
+    expect((await post(id, { socialAccountIds: [reels, shorts], captions: { [reels]: ' ' } })).json().error).toBe('Write a title for every account.');
+    // Words for one account only: the other gets an automatic caption.
+    expect((await post(id, { socialAccountIds: [reels, shorts], captions: { [reels]: 'Mine #own' } })).json().data).toMatchObject({ created: 2 });
+    const saved = new Map((await prisma.publishPost.findMany({ where: { clipJobId: id } })).map((p) => [p.socialAccountId, p.captionText]));
+    expect(saved.get(reels)).toBe('Mine #own');
+    expect(saved.get(shorts)).toContain('Preview me');
+    // Nothing to write for accounts that already have the clip.
+    expect((await preview([reels, shorts])).json().data.captions).toEqual({});
+
+    const other = await app.inject({ method: 'POST', url: '/api/v1/auth/register', payload: {
+      name: 'Other', email: 'other@post-clip.test', password: 'Password123', workspaceName: 'Other Studio', termsAccepted: true,
+    } });
+    expect((await preview([reels], { authorization: `Bearer ${other.json().data.token}` })).statusCode).toBe(404);
+  });
+
   it('refuses what cannot be posted', async () => {
     const id = await clip('Checks');
     expect((await post(id, { socialAccountIds: [] })).json().error).toBe('Pick at least one account.');

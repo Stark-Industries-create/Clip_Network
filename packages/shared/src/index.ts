@@ -867,14 +867,19 @@ export const UpdatePublishPostRequestSchema = z.object({
 /** Post one clip to accounts a person picks, without a posting rule (the clip page's "Post to accounts"). */
 export const PostClipRequestSchema = z.object({
   socialAccountIds: z.array(z.string().min(1)).min(1, 'Pick at least one account.').max(20),
-  /** The words that go with the post; the clip's title when left out. */
+  /** The same words for every account. Left out, each account without its own in `captions` gets an automatic one. */
   captionText: z.string().trim().min(1).max(5000).optional(),
+  /** Words for single accounts, by social account ID; they win over captionText. */
+  captions: z.record(z.string().min(1), z.string().trim().min(1, 'Write a title for every account.').max(5000)).optional(),
   /** When to post (ISO 8601); left out or null posts it as soon as the clip is approved. */
   scheduledFor: z.string().datetime({ offset: true }).nullable().optional(),
   /** Also send this creator's future clips to these accounts (adds a posting rule per account). */
   alsoRouteFuture: z.boolean().default(false),
 }).strict();
 export type PostClipRequest = z.infer<typeof PostClipRequestSchema>;
+
+/** Which accounts to write captions for before posting (nothing is saved or posted). */
+export const PreviewCaptionsRequestSchema = PostClipRequestSchema.pick({ socialAccountIds: true });
 
 /** Review states a clip can be in (ClipJob.approvalStatus). */
 export const ClipApprovalStatusSchema = z.enum(['DRAFT', 'AWAITING_APPROVAL', 'NEEDS_REVIEW', 'APPROVED', 'REJECTED', 'DISQUALIFIED']);

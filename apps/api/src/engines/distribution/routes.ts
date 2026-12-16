@@ -6,6 +6,7 @@ import {
   CreateRouteRuleRequestSchema,
   UpdatePublishPostRequestSchema,
   PostClipRequestSchema,
+  PreviewCaptionsRequestSchema,
   CreateSocialAccountRequestSchema,
   ToggleAutoPublishRequestSchema,
   evaluateClipCompliance,
@@ -35,6 +36,25 @@ type Deps = {
   logAudit: LogAudit;
   executePublishPost: ExecutePublishPost;
 };
+
+/** What posting a clip to picked accounts needs to know about it. */
+const CLIP_TO_POST = {
+  id: true, title: true, creatorId: true, archivedAt: true, compliancePassed: true, approvalStatus: true,
+  executionStatus: true, durationSec: true, transcript: true, createdAt: true,
+  creator: {
+    select: {
+      tagsJson: true, displayName: true, handle: true, bannedKeywordsJson: true, requiredTopicsJson: true, disallowLogos: true,
+      routes: { select: { socialAccountId: true, captionTemplate: true, hashtagsJson: true } },
+    },
+  },
+  publishPosts: { select: { socialAccountId: true, captionText: true } },
+} satisfies Prisma.ClipJobSelect;
+type ClipToPost = Prisma.ClipJobGetPayload<{ select: typeof CLIP_TO_POST }>;
+
+/** Rows in the order their IDs were asked for, so the same accounts always get the same captions. */
+function inOrder<T extends { id: string }>(ids: readonly string[], rows: readonly T[]): T[] {
+  return [...rows].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+}
 
 /** Hashtags one posting rule may add to its account's posts. */
 const MAX_RULE_HASHTAGS = 10;
@@ -468,6 +488,58 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
   });
 
   /**
+   * The caption for each picked account the clip does not post to yet: the words given for it, or its own title and
+   * hashtags as automatic posts get them (its posting rule's layout and hashtags when it has one). Cached trends
+   * only; a request never waits for a lookup.
+   */
+  async function captionsForAccounts(workspaceId: string, clip: ClipToPost, accounts: readonly { id: string; platform: string }[],
+    given: ReadonlyMap<string, string>) {
+    const captions = new Map(given);
+    const already = new Set(clip.publishPosts.map((post) => post.socialAccountId));
+    const open = accounts.filter((account) => !already.has(account.id) && !given.has(account.id));
+    if (!open.length) return captions;
+    const trends = clipTrends(await creatorTrends(prisma, clip.creator, { wait: false }),
+      { transcript: clip.transcript, title: clip.title }, clip.creator);
+    const campaignTags = await campaignHashtagsForClip(prisma, workspaceId, clip.creatorId, clip.createdAt);
+    // The creator's brand rules hold for words nobody typed.
+    const onBrand = (caption: string) => evaluateClipCompliance({
+      transcript: clip.transcript, caption, disallowLogos: clip.creator.disallowLogos, hasAddedLogos: false,
+      requiredTopics: JSON.parse(clip.creator.requiredTopicsJson) as string[], bannedKeywords: JSON.parse(clip.creator.bannedKeywordsJson) as string[],
+    }).passed;
+    const otherCaptions = [...clip.publishPosts.map((post) => post.captionText), ...given.values()];
+    for (const account of open) {
+      const rule = clip.creator.routes.find((route) => route.socialAccountId === account.id);
+      const tags = [...new Set([...JSON.parse(clip.creator.tagsJson) as string[], ...JSON.parse(rule?.hashtagsJson ?? '[]') as string[]]
+        .map((tag) => (tag.startsWith('#') ? tag : `#${tag.replace(/\s+/g, '')}`)).concat(campaignTags))];
+      const { captionText } = postCaption({
+        template: rule?.captionTemplate ?? '{hook} {tags}', title: clip.title, tags, platform: account.platform, clipId: clip.id, trends,
+        otherCaptions, creatorName: clip.creator.displayName,
+        accept: (caption) => onBrand(caption)
+          && validatePostForPlatform({ platform: account.platform, durationSec: clip.durationSec, captionText: caption }).valid,
+      });
+      captions.set(account.id, captionText);
+      otherCaptions.push(captionText);
+    }
+    return captions;
+  }
+
+  // The captions picked accounts would get, for a person to read and change before posting. Saves and posts nothing.
+  app.post('/api/v1/clips/:clipId/posts/preview', async (request, reply) => {
+    const ctx = await requirePermission(prisma, request, reply, 'post.schedule');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const parsed = PreviewCaptionsRequestSchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.issues[0]?.message ?? 'Pick at least one account.' });
+    const clip = await prisma.clipJob.findFirst({ where: { id: clipId, workspaceId: ctx.workspaceId }, select: CLIP_TO_POST });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    const ids = [...new Set(parsed.data.socialAccountIds)];
+    const accounts = inOrder(ids, await prisma.socialAccount.findMany({
+      where: { workspaceId: ctx.workspaceId, id: { in: ids } }, select: { id: true, platform: true },
+    }));
+    return { success: true, data: { captions: Object.fromEntries(await captionsForAccounts(ctx.workspaceId, clip, accounts, new Map())) } };
+  });
+
+  /**
    * Post one clip to accounts a person picks, without a posting rule: the direct "post this clip there"
    * path. An approved clip goes out now (or waits for its time); a clip still in review gets its posts
    * ready and they go out when it is approved. Optionally the creator's future clips follow (a rule per
@@ -484,17 +556,7 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
     const d = parsed.data;
     const clip = await prisma.clipJob.findFirst({
       where: { id: clipId, workspaceId: ctx.workspaceId },
-      select: {
-        id: true, title: true, creatorId: true, archivedAt: true, compliancePassed: true, approvalStatus: true,
-        executionStatus: true, durationSec: true, transcript: true, createdAt: true,
-        creator: {
-          select: {
-            tagsJson: true, displayName: true, handle: true, bannedKeywordsJson: true, requiredTopicsJson: true, disallowLogos: true,
-            routes: { select: { socialAccountId: true, captionTemplate: true, hashtagsJson: true } },
-          },
-        },
-        publishPosts: { select: { socialAccountId: true, captionText: true } },
-      },
+      select: CLIP_TO_POST,
     });
     if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
     if (clip.archivedAt) return reply.status(409).send({ success: false, error: 'Restore this clip from the archive before posting it.' });
@@ -510,10 +572,10 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
       if (problem) return reply.status(400).send({ success: false, error: problem });
     }
     const ids = [...new Set(d.socialAccountIds)];
-    const accounts = await prisma.socialAccount.findMany({
+    const accounts = inOrder(ids, await prisma.socialAccount.findMany({
       where: { workspaceId: ctx.workspaceId, id: { in: ids } },
       select: { id: true, platform: true, accountHandle: true, status: true, integrationMode: true },
-    });
+    }));
     if (accounts.length !== ids.length) {
       return reply.status(404).send({ success: false, error: 'One of those accounts is no longer connected to this workspace.' });
     }
@@ -521,36 +583,12 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
     if (signedOut) return reply.status(409).send({ success: false, error: `Sign in to ${signedOut.accountHandle} again before posting to it.` });
 
     const already = new Set(clip.publishPosts.map((post) => post.socialAccountId));
-    const captions = new Map<string, string>();
-    if (d.captionText) {
-      for (const account of accounts) captions.set(account.id, d.captionText);
-    } else {
-      // No words given: each account gets its own title and hashtags, as automatic posts do (its posting rule's
-      // layout and hashtags when it has one). Cached trends only; a request never waits for a lookup.
-      const trends = clipTrends(await creatorTrends(prisma, clip.creator, { wait: false }),
-        { transcript: clip.transcript, title: clip.title }, clip.creator);
-      const campaignTags = await campaignHashtagsForClip(prisma, ctx.workspaceId, clip.creatorId, clip.createdAt);
-      // The creator's brand rules hold for words nobody typed.
-      const onBrand = (caption: string) => evaluateClipCompliance({
-        transcript: clip.transcript, caption, disallowLogos: clip.creator.disallowLogos, hasAddedLogos: false,
-        requiredTopics: JSON.parse(clip.creator.requiredTopicsJson) as string[], bannedKeywords: JSON.parse(clip.creator.bannedKeywordsJson) as string[],
-      }).passed;
-      const otherCaptions = clip.publishPosts.map((post) => post.captionText);
-      for (const account of accounts) {
-        if (already.has(account.id)) continue;
-        const rule = clip.creator.routes.find((route) => route.socialAccountId === account.id);
-        const tags = [...new Set([...JSON.parse(clip.creator.tagsJson) as string[], ...JSON.parse(rule?.hashtagsJson ?? '[]') as string[]]
-          .map((tag) => (tag.startsWith('#') ? tag : `#${tag.replace(/\s+/g, '')}`)).concat(campaignTags))];
-        const { captionText } = postCaption({
-          template: rule?.captionTemplate ?? '{hook} {tags}', title: clip.title, tags, platform: account.platform, clipId: clip.id, trends,
-          otherCaptions, creatorName: clip.creator.displayName,
-          accept: (caption) => onBrand(caption)
-            && validatePostForPlatform({ platform: account.platform, durationSec: clip.durationSec, captionText: caption }).valid,
-        });
-        captions.set(account.id, captionText);
-        otherCaptions.push(captionText);
-      }
+    const given = new Map<string, string>();
+    for (const account of accounts) {
+      const words = d.captions?.[account.id] ?? d.captionText;
+      if (words) given.set(account.id, words);
     }
+    const captions = await captionsForAccounts(ctx.workspaceId, clip, accounts, given);
     for (const account of accounts) {
       const captionText = captions.get(account.id);
       // Already posting there, so nothing new is made for it.
@@ -558,7 +596,7 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
       const check = validatePostForPlatform({ platform: account.platform, durationSec: clip.durationSec, captionText });
       if (!check.valid) {
         const name = (SOCIAL_PLATFORM_NAMES as Record<string, string>)[account.platform] ?? account.platform;
-        return reply.status(400).send({ success: false, error: `${name}: ${check.errors.join(' ')}` });
+        return reply.status(400).send({ success: false, error: `${name} (${account.accountHandle}): ${check.errors.join(' ')}` });
       }
     }
 
