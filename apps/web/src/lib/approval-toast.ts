@@ -13,3 +13,31 @@ export function approvalToast(posted: number, tiktokInbox: number, held = 0) {
   if (tiktokInbox) return `Approved. ${inbox}`;
   return 'Approved. Use Post or schedule to pick the accounts it goes to.';
 }
+
+/**
+ * True when a single approval's outcome is plain enough to say in the review queue's own status line instead of
+ * a toast: it went out to at least one account, nothing was held by a posting pause, and nothing waits in the
+ * TikTok inbox. Anything else needs the fuller toast text from approvalToast.
+ */
+export function isPlainApproval(published: number, tiktokInbox: number, held: number): boolean {
+  return published > 0 && tiktokInbox === 0 && held === 0;
+}
+
+/**
+ * What a group approval did, in one toast. `totals` comes from newer servers only (the bulk route counts the
+ * posts each approval made); without it the toast says just how many clips were approved.
+ */
+export function bulkApprovalToast(succeeded: number, totals?: { published: number; tiktokInbox: number; held: number }): string {
+  const clips = `${succeeded} ${succeeded === 1 ? 'clip' : 'clips'}`;
+  if (!totals) return `Approved ${clips}.`;
+  const inbox = totals.tiktokInbox
+    ? ' TikTok is not posted yet: send it to your TikTok inbox from Calendar, then finish it in the TikTok app.'
+    : '';
+  if (totals.held > 0 && totals.published === 0) {
+    return `Approved ${clips}. Posting is paused for a moment, so they go out as soon as it resumes.${inbox}`;
+  }
+  if (totals.published > 0) {
+    return `Approved ${clips}. Posting to ${totals.published} ${totals.published === 1 ? 'account' : 'accounts'}.${inbox}`;
+  }
+  return `Approved ${clips}.${inbox}`;
+}

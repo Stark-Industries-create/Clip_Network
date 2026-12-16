@@ -235,6 +235,8 @@ describe('Clip review and versions', () => {
     const before = Date.now();
     const bulk = await app.inject({ method: 'POST', url: '/api/v1/clips/bulk', headers: owner, payload: { action: 'APPROVE', clipIds: [clipId] } });
     expect(bulk.json().data).toMatchObject({ succeeded: 1, failed: 0 });
+    // The approval says what it posted: the Shorts post goes out, TikTok waits in the inbox, nothing is held.
+    expect(bulk.json().data.totals).toEqual({ published: 1, tiktokInbox: 1, held: 0 });
     const queued = await prisma.publishPost.findUniqueOrThrow({ where: { id: shortsPost.id } });
     expect(queued.status).toBe('SCHEDULED');
     expect(queued.scheduledFor!.getTime()).toBeGreaterThanOrEqual(before - 1000);
@@ -253,6 +255,8 @@ describe('Clip review and versions', () => {
     const archive = await app.inject({ method: 'POST', url: '/api/v1/clips/bulk', headers: owner,
       payload: { action: 'ARCHIVE', clipIds: [waiting, rejected] } });
     expect(archive.statusCode).toBe(200);
+    // Only an approval reports post totals.
+    expect(archive.json().data).not.toHaveProperty('totals');
     expect(archive.json().data.results).toEqual([
       { clipId: waiting, ok: false, error: 'This clip is waiting for a decision. Approve or reject it first.' },
       { clipId: rejected, ok: true },

@@ -517,3 +517,12 @@ html.app-calm .font-poster:not(.keep-poster) {
   .surface { background-color: hsl(var(--card)); }
   .dark .surface { box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.045); }
 }
+
+/*
+ * Toasts on wide screens sit bottom right by default. The review queue puts its decision rail and Up next list
+ * there, so from 1280px up it sets data-toast-side="left" on <html> while it is open and toasts move to the
+ * bottom left, where they cover neither. Below 1280px the attribute changes nothing.
+ */
+@media (min-width: 1280px) {
+  [data-toast-side='left'] .toast-stack { left: 1.25rem; right: auto; }
+}

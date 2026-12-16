@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { approvalToast } from '@/lib/approval-toast';
+import { getMediaUrl } from '@/lib/media-url-cache';
 import { apiRequest, type ClipListItem } from '@/lib/saas-types';
 
 /** Waiting for someone to approve it (and not archived). */
@@ -17,19 +18,11 @@ export function useClipActions(onChanged?: () => Promise<void> | void) {
   const { token, notify, permissions } = useAuth();
   const [busy, setBusy] = useState<string | null>(null);
   const [playing, setPlaying] = useState<{ id: string; url: string } | null>(null);
-  const urls = useRef(new Map<string, { url: string; at: number }>());
   const canReview = permissions.includes('clip.review');
 
-  const mediaUrl = useCallback(async (clip: ClipListItem) => {
-    const cached = urls.current.get(clip.id);
-    // Signed links last 15 minutes; refresh after 10.
-    if (cached && Date.now() - cached.at < 10 * 60_000) return cached.url;
-    if (!token) return null;
-    const res = await apiRequest<{ signedUrl: string | null }>(`/api/v1/clips/${clip.id}/media-url`, { token });
-    const url = res.ok ? res.json.data?.signedUrl ?? null : null;
-    if (url) urls.current.set(clip.id, { url, at: Date.now() });
-    return url;
-  }, [token]);
+  // The tab-wide cache (lib/media-url-cache.ts) keeps links fresh for 10 minutes and shares them with the
+  // review queue, so a clip played in one place does not ask the server again in another.
+  const mediaUrl = useCallback((clip: ClipListItem) => getMediaUrl(token, clip.id), [token]);
 
   async function download(clip: ClipListItem) {
     if (!token || busy) return;

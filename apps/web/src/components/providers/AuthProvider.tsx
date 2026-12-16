@@ -10,6 +10,7 @@ import {
   type SaasWorkspace,
 } from '@/lib/saas-types';
 import { clearApiCache } from '@/lib/api-cache';
+import { clearMediaUrls } from '@/lib/media-url-cache';
 import { onPublicSiteHost } from '@/lib/hosts';
 import { capturePendingLinkFromUrl } from '@/lib/pending-link';
 import {
@@ -169,6 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       writeStorage(SIGNED_IN_HINT_KEY, null);
       // Signed out by the server: the next person to sign in on this tab must not see this person's cached answers.
       clearApiCache();
+      clearMediaUrls();
       setToken(null);
       setUser(null);
       setWorkspace(null);
@@ -200,6 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!choice) return;
     // Kept answers belong to the old workspace; the page reloads anyway, this keeps it true if that ever changes.
     clearApiCache();
+    clearMediaUrls();
     setActiveWorkspaceId(id);
     window.location.assign(homeFor(choice.role));
   }, [workspaces]);
@@ -271,6 +274,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }) => {
       // A new sign-in starts with an empty cache, whoever was signed in on this tab before.
       clearApiCache();
+      clearMediaUrls();
       // The API already set the session cookie on the sign-in response.
       writeStorage(SIGNED_IN_HINT_KEY, '1');
       setToken(COOKIE_SESSION);
@@ -297,6 +301,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     writeStorage(LEGACY_TOKEN_STORAGE_KEY, null);
     // The cookie session's marker is the same for everyone, so kept answers must not outlive the person.
     clearApiCache();
+    clearMediaUrls();
     setActiveWorkspaceId(null);
     setToken(null);
     setUser(null);
@@ -332,7 +337,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       {toasts.length > 0 && (
         <div
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0"
+          // --toast-offset lifts the toasts above a page's fixed bottom bar (the review queue's decision bar on
+          // phones); toast-stack lets a page move them to the left with data-toast-side (globals.css).
+          className="toast-stack fixed bottom-[calc(1.25rem+var(--toast-offset,0px))] right-5 z-50 flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0"
         >
           {toasts.map((t) => <Toast key={t.id} toast={t} />)}
         </div>

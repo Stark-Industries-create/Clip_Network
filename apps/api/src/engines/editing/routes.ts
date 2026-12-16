@@ -37,12 +37,13 @@ import {
 import { assertPublicUrl, requireAuth, requirePermission, type AuthContext } from '../../auth.js';
 import { MAX_SOURCE_BYTES, renderStoredClip } from './render-clip.js';
 import { checkFixPlanForClip, storyBeatsForClip } from './check-fixes.js';
+import { bulkTotals, type BulkDecisionOutcome } from './bulk-totals.js';
 import { getHighlightLlmConfig } from '../../integrations/llm-highlights.js';
 import {
   createClipVersion, listClipVersions, recordReview, REVIEWER_REJECTED_MESSAGE, VersionConflictError,
 } from './clip-versions.js';
 import { ensureRoutePosts, TIKTOK_INBOX_NEXT_STEP } from '../distribution/publish-clip.js';
-import { PAUSED_MESSAGE } from '../../services/posting-pause.js';
+import { PAUSED_MESSAGE, postingPaused } from '../../services/posting-pause.js';
 import { isTikTokDirectPostEnabled } from '../../integrations/direct-social.js';
 import { validatePostForPlatform } from '../../integrations/publishing.js';
 import { clipTrends, creatorTrends, postCaption } from '../trends/index.js';
@@ -1002,7 +1003,13 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         if (inbox.length) {
           await prisma.publishPost.updateMany({ where: { id: { in: inbox }, workspaceId: ctx.workspaceId }, data: { errorMessage: TIKTOK_INBOX_NEXT_STEP } });
         }
-        return { ok: true, clip: updatedClip, publishedPosts: [], tiktokInboxPosts: [] };
+        // Nothing was sent here, but the group approval's totals still say what happens next: queued posts go out
+        // with the worker, or wait for posting to resume while it is paused. Only the bulk route uses this mode.
+        const paused = queued.length > 0 && await postingPaused(prisma);
+        return {
+          ok: true, clip: updatedClip,
+          publishedPosts: paused ? [] : queued, tiktokInboxPosts: inbox, heldPosts: paused ? queued : [],
+        };
       }
       for (const post of pending) {
         // One post failing unexpectedly must not leave the clip's other destinations unposted.
@@ -1195,14 +1202,19 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.flatten() });
     const { action } = parsed.data;
     const results: { clipId: string; ok: boolean; error?: string }[] = [];
+    // What each approval posted, kept apart from `results` so that list stays exactly as older clients read it.
+    const outcomes: BulkDecisionOutcome[] = [];
     for (const clipId of [...new Set(parsed.data.clipIds)]) {
       const result = action === 'ARCHIVE' || action === 'UNARCHIVE'
         ? await setArchived(ctx, clipId, action === 'ARCHIVE')
         : await decideClip(ctx, clipId, action === 'APPROVE' ? 'APPROVED' : 'REJECTED', parsed.data.notes, undefined, 'queue');
       results.push(result.ok ? { clipId, ok: true } : { clipId, ok: false, error: result.error });
+      outcomes.push(result);
     }
     const succeeded = results.filter((r) => r.ok).length;
-    return { success: true, data: { succeeded, failed: results.length - succeeded, results } };
+    // Only an approval posts anything, so only an approval says how many posts it made (an additive field).
+    const totals = action === 'APPROVE' ? { totals: bulkTotals(outcomes) } : {};
+    return { success: true, data: { succeeded, failed: results.length - succeeded, results, ...totals } };
   });
 
   /** A thumbs up or down on a clip pick (or clearing it). Only records taste; never changes approval or posts. */

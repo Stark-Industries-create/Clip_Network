@@ -1,13 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, Loader2, Pencil, Play, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Thumbnail } from '@/components/ui/profile-photo';
 import { ComplianceBadge } from '@/components/campaigns/ComplianceBits';
 import { warmEditor } from '@/components/clips/ClipPreviewActions';
-import { apiRequest, type ClipListItem } from '@/lib/saas-types';
+import { getMediaUrl, peekMediaUrl } from '@/lib/media-url-cache';
+import type { ClipListItem } from '@/lib/saas-types';
 import { aspectOf, isLandscapeFormat, ratioLabel } from '@/lib/formats';
 import { clock, grade, headlines, scoreTone } from '@/lib/clip-scores';
 import { cn } from '@/lib/utils';
@@ -31,17 +32,24 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefin
 
 /**
  * The clip itself, in its shape: a still frame that plays in place when pressed (the signed video link is
- * fetched only then), so a reviewer can watch without leaving the queue.
+ * fetched only then, through the tab-wide media link cache, so a clip played before starts at once), so a reviewer
+ * can watch without leaving the queue.
  */
 export function ClipPreview({ clip, token, className }: { clip: ClipListItem; token: string | null; className?: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | 'missing'>('idle');
   const playable = clip.executionStatus === 'COMPLETED';
+  // A link answered after the card left (or moved to another clip) is dropped instead of set on the wrong card.
+  const current = React.useRef(clip.id);
+  useEffect(() => { current.current = clip.id; setUrl(null); setState('idle'); }, [clip.id]);
   async function play() {
     if (!token || state === 'loading') return;
+    const kept = peekMediaUrl(clip.id);
+    if (kept) { setUrl(kept); return; }
     setState('loading');
-    const res = await apiRequest<{ signedUrl: string | null }>(`/api/v1/clips/${clip.id}/media-url`, { token });
-    const signed = res.ok ? res.json.data?.signedUrl ?? null : null;
+    const id = clip.id;
+    const signed = await getMediaUrl(token, id);
+    if (current.current !== id) return;
     setUrl(signed);
     setState(signed ? 'idle' : 'missing');
   }
@@ -54,7 +62,7 @@ export function ClipPreview({ clip, token, className }: { clip: ClipListItem; to
           <Thumbnail src={clip.thumbnailUrl ?? clip.sourceVideo?.thumbnailUrl} className="h-full w-full rounded-none object-cover" />
           {playable && (
             <span className="absolute inset-0 flex items-center justify-center bg-black/10 opacity-80 transition-opacity group-hover:opacity-100">
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-black shadow-sm">
+              <span className="flex h-9 w-9 items-center justify-center rounded-md bg-white/90 text-black shadow-sm">
                 {state === 'loading' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="ml-0.5 h-4 w-4 fill-current" />}
               </span>
             </span>
@@ -71,12 +79,12 @@ export function ClipPreview({ clip, token, className }: { clip: ClipListItem; to
 }
 
 /** What stops a clip from going out: still being made, or accounts it cannot post to. Silent when all is well. */
-function States({ clip, where, noAccounts, noRuleBanner }: { clip: ClipListItem; where: ClipDestinations | undefined; noAccounts?: boolean; noRuleBanner?: boolean }) {
+export function States({ clip, where, noAccounts, noRuleBanner }: { clip: ClipListItem; where: ClipDestinations | undefined; noAccounts?: boolean; noRuleBanner?: boolean }) {
   const ready = clip.executionStatus === 'COMPLETED';
   const blocked = where?.destinations.filter((d) => d.state === 'BLOCKED' || d.state === 'FAILED') ?? [];
   const warnings = where?.destinations.filter((d) => d.warning) ?? [];
   const pill = (ok: boolean | null, text: string) => (
-    <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs',
+    <span className={cn('inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs',
       ok === null ? 'border-border text-muted-foreground' : ok ? 'border-success/40 text-success' : 'border-warning/50 text-warning')}>
       {ok ? <CheckCircle2 className="h-3 w-3" aria-hidden="true" /> : ok === false ? <AlertTriangle className="h-3 w-3" aria-hidden="true" /> : null}{text}
     </span>
@@ -110,7 +118,7 @@ function States({ clip, where, noAccounts, noRuleBanner }: { clip: ClipListItem;
  * how it scored, its brand checks and where it can post. The transcript, the score breakdown and when each
  * step happened open on demand.
  */
-export function ReviewCard({ clip, token, where, noAccounts, noRuleBanner, primary = true, canReview, canEdit, selected, onSelect, busy, onDecide }: {
+export function ReviewCard({ clip, token, where, noAccounts, noRuleBanner, primary = true, canReview, canEdit, selected, onSelect, busy, onDecide, editHref }: {
   clip: ClipListItem; token: string | null; where: ClipDestinations | undefined; noAccounts?: boolean;
   /** The queue says once at the top which clips have no posting rule, so the row stays quiet about it. */
   noRuleBanner?: boolean;
@@ -118,6 +126,8 @@ export function ReviewCard({ clip, token, where, noAccounts, noRuleBanner, prima
   primary?: boolean;
   canReview: boolean; canEdit: boolean; selected: boolean; onSelect: () => void; busy: boolean;
   onDecide: (decision: 'APPROVED' | 'REJECTED') => void;
+  /** Where Edit and Fix clip go, with the way back (the page adds `at` and `recording`); defaults to plain /approvals. */
+  editHref?: string;
 }) {
   const score = clip.highlight ? Math.round(clip.highlight.totalScore) : null;
   const grades = headlines(clip.highlight?.scores, clip.highlight?.reasons);
@@ -140,7 +150,7 @@ export function ReviewCard({ clip, token, where, noAccounts, noRuleBanner, prima
         </div>
         <p className="text-xs text-muted-foreground">
           {clip.creator?.displayName ?? 'Creator'}
-          {fromRecording && <> · {clock(clip.startSec!)}–{clock(clip.endSec!)} in <span className="text-foreground">{clip.sourceVideo!.title}</span></>}
+          {fromRecording && <> · {clock(clip.startSec!)} to {clock(clip.endSec!)} in <span className="text-foreground">{clip.sourceVideo!.title}</span></>}
           {' · '}{Math.round(clip.durationSec)} s{clip.outputFormat && clip.outputFormat !== 'VERTICAL_9_16' ? ` · ${ratioLabel(clip.outputFormat)}` : ''}
         </p>
         {clip.highlight?.reason && <p className="line-clamp-2 text-sm"><span className="text-muted-foreground">Why: </span>{clip.highlight.reason}</p>}
@@ -197,14 +207,15 @@ export function ReviewCard({ clip, token, where, noAccounts, noRuleBanner, prima
           // its words: on a clip that failed its checks it is the step to take.
           clip.compliancePassed ? (
             <Button className="h-11 w-11 shrink-0 px-0 sm:h-9 sm:w-auto sm:px-4" variant="ghost" asChild>
-              <Link href={`/clips/${clip.id}/edit?return=/approvals`} aria-label="Edit" onMouseEnter={() => warmEditor(token, clip.id)} onFocus={() => warmEditor(token, clip.id)}>
+              <Link href={editHref ?? `/clips/${clip.id}/edit?return=/approvals`} aria-label="Edit" onMouseEnter={() => warmEditor(token, clip.id)} onFocus={() => warmEditor(token, clip.id)}>
                 <Pencil className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Edit</span>
               </Link>
             </Button>
           ) : (
-            <Button className="h-11 flex-1 sm:h-9 sm:flex-none" asChild>
-              <Link href={`/clips/${clip.id}/edit?return=/approvals`}><Pencil className="mr-1.5 h-4 w-4" aria-hidden="true" /> Fix clip</Link>
+            // Outline, not lime: the one lime button belongs to the current clip's approve (spec section 3).
+            <Button className="h-11 flex-1 sm:h-9 sm:flex-none" variant="outline" asChild>
+              <Link href={editHref ?? `/clips/${clip.id}/edit?return=/approvals`} onMouseEnter={() => warmEditor(token, clip.id)} onFocus={() => warmEditor(token, clip.id)}><Pencil className="mr-1.5 h-4 w-4" aria-hidden="true" /> Fix clip</Link>
             </Button>
           )
         )}

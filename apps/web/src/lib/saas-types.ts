@@ -214,6 +214,17 @@ export interface ClipSummary {
   publishedAt: string[];
 }
 
+/**
+ * POST /api/v1/clips/bulk. `totals` is only sent for an approval, and only by servers new enough to count the
+ * posts it made, so a page must still read well without it.
+ */
+export interface BulkClipResult {
+  succeeded: number;
+  failed: number;
+  results: { clipId: string; ok: boolean; error?: string }[];
+  totals?: { published: number; tiktokInbox: number; held: number };
+}
+
 export interface PublishPost {
   id: string;
   platform: string;
@@ -294,6 +305,11 @@ export async function apiRequest<T = unknown>(
      * workspace automation settings are ever cached; on any other path this is ignored.
      */
     cache?: boolean;
+    /**
+     * Let the request finish after the page is left. The review queue uses it to send a decision that was
+     * still inside its undo window when the person navigates away or closes the tab.
+     */
+    keepalive?: boolean;
   } = {},
 ): Promise<ApiResult<T>> {
   const method = (options.method ?? 'GET').toUpperCase();
@@ -313,7 +329,7 @@ export async function apiRequest<T = unknown>(
 
 async function sendApiRequest<T>(
   path: string,
-  options: { method?: string; token?: string | null; body?: unknown; extraHeaders?: Record<string, string> },
+  options: { method?: string; token?: string | null; body?: unknown; extraHeaders?: Record<string, string>; keepalive?: boolean },
 ): Promise<ApiResult<T>> {
   const headers: Record<string, string> = {
     ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
@@ -330,6 +346,8 @@ async function sendApiRequest<T>(
       credentials: 'include',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      // Only set when asked, so every other request is sent exactly as before.
+      ...(options.keepalive ? { keepalive: true } : {}),
     });
   } catch {
     return { ok: false, status: 0, json: { error: 'Could not reach Clip Network. Check your connection and retry.' } };
