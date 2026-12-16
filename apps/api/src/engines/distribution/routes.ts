@@ -14,7 +14,7 @@ import {
 import { encryptSecret } from '@clip-network/shared/crypto';
 import { requireAuth, requirePermission } from '../../auth.js';
 import { effectivePlan, planLimitError } from '../../billing-period.js';
-import { changePlatformSchedule, ensureRoutePosts, refreshAccount, schedulingPlatform } from './publish-clip.js';
+import { changePlatformSchedule, ensureRoutePosts, refreshAccount, schedulingPlatform, UNCONFIRMED_MESSAGE } from './publish-clip.js';
 import { fetchDirectProfile, readDirectCredential } from '../../integrations/direct-social.js';
 import { createPresignedS3Url, getS3StorageConfig } from '../../integrations/storage.js';
 import { VISIBILITIES } from '../../integrations/direct-video.js';
@@ -37,6 +37,16 @@ type Deps = {
   executePublishPost: ExecutePublishPost;
 };
 
+/** Tries that may have reached the platform although nothing confirmed it: the post could be live. */
+const MAYBE_LIVE = { OR: [{ outcome: 'UNCONFIRMED' }, { finishedAt: null }] } satisfies Prisma.PublishAttemptWhereInput;
+
+/**
+ * A post someone cancelled that certainly never reached the platform: the clip can be posted to that account again.
+ * One that may be live is not, so the account never gets the clip twice.
+ */
+const calledOff = (post: { status: string; externalPostId: string | null; attempts: unknown[] }) =>
+  post.status === 'CANCELLED' && !post.externalPostId && !post.attempts.length;
+
 /** What posting a clip to picked accounts needs to know about it. */
 const CLIP_TO_POST = {
   id: true, title: true, creatorId: true, archivedAt: true, compliancePassed: true, approvalStatus: true,
@@ -47,7 +57,8 @@ const CLIP_TO_POST = {
       routes: { select: { socialAccountId: true, captionTemplate: true, hashtagsJson: true } },
     },
   },
-  publishPosts: { select: { socialAccountId: true, captionText: true } },
+  publishPosts: { select: { id: true, socialAccountId: true, captionText: true, status: true, externalPostId: true,
+    attempts: { where: MAYBE_LIVE, select: { id: true }, take: 1 } } },
 } satisfies Prisma.ClipJobSelect;
 type ClipToPost = Prisma.ClipJobGetPayload<{ select: typeof CLIP_TO_POST }>;
 
@@ -66,8 +77,8 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
    * A new or re-enabled route also receives the creator's clips from the last 14 days. Clips a person
    * already approved are published to it now; the rest follow the normal approval or auto-post rules.
    */
-  async function routeRecentClips(creatorId: string, workspaceId: string, userId?: string) {
-    const created = await ensureRoutePosts(prisma, workspaceId, { creatorId, sinceDays: 14 });
+  async function routeRecentClips(creatorId: string, socialAccountId: string, workspaceId: string, userId?: string) {
+    const created = await ensureRoutePosts(prisma, workspaceId, { creatorId, socialAccountId, sinceDays: 14 });
     if (!created.length) return 0;
     const approved = await prisma.publishPost.findMany({
       where: { id: { in: created }, clipJob: { approvalStatus: 'APPROVED', executionStatus: 'COMPLETED' } }, select: { id: true },
@@ -339,7 +350,7 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
       ctx.workspaceId,
       ctx.userId,
     );
-    const backfilled = d.enabled ? await routeRecentClips(d.creatorId, ctx.workspaceId, ctx.userId) : 0;
+    const backfilled = d.enabled ? await routeRecentClips(d.creatorId, d.socialAccountId, ctx.workspaceId, ctx.userId) : 0;
     return reply.status(201).send({
       success: true,
       data: { ...created, hashtags: d.hashtags, backfilledPosts: backfilled },
@@ -375,7 +386,7 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
       include: { creator: true, socialAccount: SAFE_SOCIAL_ACCOUNT },
     });
     const backfilled = body.enabled === true && !existing.enabled
-      ? await routeRecentClips(updated.creatorId, ctx.workspaceId, ctx.userId) : 0;
+      ? await routeRecentClips(updated.creatorId, updated.socialAccountId, ctx.workspaceId, ctx.userId) : 0;
     return { success: true, data: { ...updated, hashtags: JSON.parse(updated.hashtagsJson) as string[], backfilledPosts: backfilled } };
   });
 
@@ -495,7 +506,7 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
   async function captionsForAccounts(workspaceId: string, clip: ClipToPost, accounts: readonly { id: string; platform: string }[],
     given: ReadonlyMap<string, string>) {
     const captions = new Map(given);
-    const already = new Set(clip.publishPosts.map((post) => post.socialAccountId));
+    const already = new Set(clip.publishPosts.filter((post) => !calledOff(post)).map((post) => post.socialAccountId));
     const open = accounts.filter((account) => !already.has(account.id) && !given.has(account.id));
     if (!open.length) return captions;
     const trends = clipTrends(await creatorTrends(prisma, clip.creator, { wait: false }),
@@ -582,7 +593,7 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
     const signedOut = accounts.find((a) => a.status !== 'CONNECTED');
     if (signedOut) return reply.status(409).send({ success: false, error: `Sign in to ${signedOut.accountHandle} again before posting to it.` });
 
-    const already = new Set(clip.publishPosts.map((post) => post.socialAccountId));
+    const already = new Set(clip.publishPosts.filter((post) => !calledOff(post)).map((post) => post.socialAccountId));
     const given = new Map<string, string>();
     for (const account of accounts) {
       const words = d.captions?.[account.id] ?? d.captionText;
@@ -600,12 +611,14 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
       }
     }
 
-    const approved = clip.approvalStatus === 'APPROVED' && clip.executionStatus === 'COMPLETED';
+    let approved = clip.approvalStatus === 'APPROVED' && clip.executionStatus === 'COMPLETED';
     const created: string[] = [];
     let skipped = 0;
     for (const account of accounts) {
       const captionText = captions.get(account.id);
       if (already.has(account.id) || captionText === undefined) { skipped += 1; continue; }
+      const cancelled = clip.publishPosts.find((post) => post.socialAccountId === account.id && calledOff(post));
+      if (cancelled) await prisma.publishPost.deleteMany({ where: { id: cancelled.id, status: 'CANCELLED', externalPostId: null, attempts: { none: MAYBE_LIVE } } });
       try {
         const post = await prisma.publishPost.create({
           data: {
@@ -620,6 +633,17 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
         // Another request added the same post first.
         if ((error as { code?: string }).code !== 'P2002') throw error;
         skipped += 1;
+      }
+    }
+
+    if (!approved && created.length) {
+      // Approved while these posts were being made: that approval did not see them, so they follow it here.
+      const now = await prisma.clipJob.findUnique({ where: { id: clip.id }, select: { approvalStatus: true, executionStatus: true } });
+      approved = now?.approvalStatus === 'APPROVED' && now.executionStatus === 'COMPLETED';
+      if (approved && at) {
+        await prisma.publishPost.updateMany({
+          where: { id: { in: created }, status: 'AWAITING_APPROVAL', externalPostId: null }, data: { status: 'SCHEDULED' },
+        });
       }
     }
 
@@ -666,9 +690,12 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
       await logAudit('POST_CANCELLED', 'PublishPost', postId, { heldBy, outcome: heldBy === 'YouTube' ? 'kept private' : 'removed' }, ctx.workspaceId, ctx.userId);
       return { success: true, data: await prisma.publishPost.findUniqueOrThrow({ where: { id: postId } }) };
     }
+    // Cancelled already (a second click): that is what was asked for.
+    if (existing?.status === 'CANCELLED') return { success: true, data: existing };
     const cancelled = await prisma.publishPost.updateMany({
       where: { id: postId, workspaceId: ctx.workspaceId, status: { in: EDITABLE }, externalPostId: null },
-      data: { status: 'CANCELLED', errorMessage: null },
+      // A post that may be live keeps saying so.
+      data: { status: 'CANCELLED', errorMessage: existing?.errorMessage === UNCONFIRMED_MESSAGE ? UNCONFIRMED_MESSAGE : null },
     });
     if (!cancelled.count) {
       const exists = await prisma.publishPost.findFirst({ where: { id: postId, workspaceId: ctx.workspaceId }, select: { id: true } });

@@ -42,7 +42,7 @@ import { getHighlightLlmConfig } from '../../integrations/llm-highlights.js';
 import {
   createClipVersion, listClipVersions, recordReview, REVIEWER_REJECTED_MESSAGE, VersionConflictError,
 } from './clip-versions.js';
-import { ensureRoutePosts, TIKTOK_INBOX_NEXT_STEP } from '../distribution/publish-clip.js';
+import { ensureRoutePosts, schedulingPlatform, TIKTOK_INBOX_NEXT_STEP } from '../distribution/publish-clip.js';
 import { PAUSED_MESSAGE, postingPaused } from '../../services/posting-pause.js';
 import { isTikTokDirectPostEnabled } from '../../integrations/direct-social.js';
 import { validatePostForPlatform } from '../../integrations/publishing.js';
@@ -53,7 +53,7 @@ import {
   createPresignedS3Url,
   getS3StorageConfig,
 } from '../../integrations/storage.js';
-import { effectivePlan, ensureCurrentBillingPeriod, planLimitError, rechargeClipQuota, refundClipQuota, reserveClipQuota } from '../../billing-period.js';
+import { effectivePlan, ensureCurrentBillingPeriod, planLimitError, rechargeClipQuota, reserveClipQuota } from '../../billing-period.js';
 import { clipEstimate } from './clip-estimate.js';
 import { linkNewCreator } from '../distribution/default-routes.js';
 
@@ -66,7 +66,7 @@ import { isCreatorPlatformUrl, resolveSourceConnectorWorkspace } from '../../int
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { campaignHashtagsForClip, evaluateClipCampaigns, syncCreatorDefaultCampaign } from '../campaign/service.js';
 import { scanWorkspaceChannels } from './channel-monitor.js';
-import { clipMoment, readTranscript, REQUESTED_ATTEMPT_AT } from './source-automation.js';
+import { BEING_MADE, cancelClip, clipMoment, readTranscript, reclaimMoment, REQUESTED_ATTEMPT_AT } from './source-automation.js';
 import { refreshCreatorProfile } from './channel-profile.js';
 import { embedFor, fetchSourceVideoStats } from './video-details.js';
 import { SAFE_SOCIAL_ACCOUNT, scheduleProblem, type ExecutePublishPost, type LogAudit, type TrackConversion } from '../shared.js';
@@ -796,32 +796,12 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (!clip) {
       return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
     }
-    if (clip.executionStatus === 'RUNNING') {
-      return reply.status(409).send({ success: false, error: 'This clip is still being made. Try again when it is ready.' });
-    }
-    const logs = JSON.parse(clip.executionLogsJson) as string[];
-    logs.push(`[${new Date().toISOString()}] CANCELLED by user ${ctx.email}`);
-    const updated = await prisma.$transaction(async (tx) => {
-      const cancelled = await tx.clipJob.updateMany({
-        // Only from the state read above: a render that started or finished since then is not cancelled (and so not
-        // refunded) on stale facts.
-        where: { id: clip.id, executionStatus: clip.executionStatus, outputMp4Path: clip.outputMp4Path },
-        data: { executionStatus: 'CANCELLED', approvalStatus: 'REJECTED', executionLogsJson: JSON.stringify(logs) },
-      });
-      if (!cancelled.count) return null;
-      // A clip cancelled while still waiting for (or after failing) its render gives its monthly clip back.
-      // A COMPLETED clip keeps its charge, also a sandbox clip that never needed media.
-      if (!clip.outputMp4Path && ['PENDING', 'QUEUED', 'FAILED', 'TIMED_OUT'].includes(clip.executionStatus)) {
-        await refundClipQuota(tx, clip);
-      }
-      await tx.publishPost.updateMany({
-        where: { clipJobId: clip.id, workspaceId: ctx.workspaceId, status: { in: ['AWAITING_APPROVAL', 'FAILED'] } },
-        data: { status: 'BLOCKED', errorMessage: 'Execution cancelled by user.' },
-      });
-      return tx.clipJob.findUniqueOrThrow({ where: { id: clip.id } });
-    });
-    if (!updated) return reply.status(409).send({ success: false, error: 'This clip is still being made. Try again when it is ready.' });
-    return { success: true, data: { ...updated, executionLogs: logs } };
+    // Stop on a clip that finished since the page last looked must not throw the finished clip away.
+    const onlyIfMaking = (request.body as { onlyIfMaking?: unknown } | null | undefined)?.onlyIfMaking === true;
+    const stopped = onlyIfMaking && !BEING_MADE.includes(clip.executionStatus) ? null : await cancelClip(prisma, clip, ctx.email);
+    if (!stopped) return reply.status(409).send({ success: false, error: 'This clip was finished before it could be stopped.' });
+    await logAudit('CLIP_CANCELLED', 'ClipJob', clip.id, { from: clip.executionStatus }, ctx.workspaceId, ctx.userId);
+    return { success: true, data: { ...stopped.clip, executionLogs: stopped.logs, backToMoments: stopped.backToMoments } };
   });
 
   app.post('/api/v1/clips/:clipId/retry', async (request, reply) => {
@@ -852,6 +832,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
           data: { executionStatus: 'QUEUED', errorMessage: null, framingMode: 'AUTO', renderAttempts: 0 },
         });
         if (!updated.count) return null;
+        await reclaimMoment(tx, clip);
         // A refunded clip takes a monthly clip again; roll the retry back when none are left.
         if (!await rechargeClipQuota(tx, clip)) throw new QuotaExhausted();
         await tx.channelVideo.updateMany({
@@ -1663,11 +1644,15 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       include: {
         creator: { select: { id: true, displayName: true, handle: true, platform: true, avatarUrl: true, channelUrl: true } },
         clips: {
-          orderBy: { startSec: 'asc' },
+          // A clip stopped before it was made is a moment again (cancelClip).
+          where: { NOT: { executionStatus: 'CANCELLED', archivedAt: { not: null } } },
+          orderBy: { createdAt: 'desc' },
           select: {
             id: true, title: true, startSec: true, endSec: true, durationSec: true, executionStatus: true, approvalStatus: true,
-            qualityIssue: true, complianceScore: true, thumbnailKey: true,
-            publishPosts: { select: { id: true, platform: true, status: true, metricSnapshots: { orderBy: { capturedAt: 'desc' }, take: 1 } } },
+            qualityIssue: true, complianceScore: true, compliancePassed: true, thumbnailKey: true, outputFormat: true, outputMp4Path: true,
+            archivedAt: true, approvedAt: true, campaignEvaluatedAt: true, createdAt: true,
+            publishPosts: { orderBy: { createdAt: 'asc' }, select: { id: true, platform: true, status: true, errorMessage: true, scheduledFor: true,
+              directProvider: true, externalPostId: true, socialAccount: { select: { accountHandle: true } }, metricSnapshots: { orderBy: { capturedAt: 'desc' }, take: 1 } } },
           },
         },
         // Moments found and not rendered yet (moments-first clipping), strongest first.
@@ -1705,7 +1690,16 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         embed: embedFor(video.creator.platform, video.externalVideoId),
         stats,
         analysis,
-        clips: video.clips.map(({ publishPosts, thumbnailKey: _thumbnailKey, ...clip }) => ({ ...clip, posts: publishPosts.length })),
+        clips: video.clips.map(({ publishPosts, thumbnailKey, outputMp4Path, campaignEvaluatedAt, approvedAt, ...clip }) => ({
+          ...clip, thumbnailUrl: signedThumbnail(thumbnailKey), hasVideo: Boolean(outputMp4Path), posts: publishPosts.length,
+          // Clipped with "Clip & post" and waiting for its last check, which approves it (evaluateClipCampaigns).
+          finalCheck: clip.executionStatus === 'COMPLETED' && clip.approvalStatus === 'AWAITING_APPROVAL' && approvedAt !== null && campaignEvaluatedAt === null,
+          publishPosts: publishPosts.map((post) => ({
+            id: post.id, platform: post.platform, errorMessage: post.errorMessage, scheduledFor: post.scheduledFor, accountHandle: post.socialAccount.accountHandle,
+            // Uploaded early and held by YouTube or Facebook until its time: not live yet, and it can still be cancelled.
+            status: schedulingPlatform(post) ? 'SCHEDULED' : post.status,
+          })),
+        })),
         clipPerformance: { ...clipPerformance, postsTracked: latest.length },
       },
     };

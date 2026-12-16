@@ -106,6 +106,7 @@ function readyWorkFilters(queues: ReadonlySet<WorkerQueue>, now: Date): Prisma.W
   }
   if (queues.has('publish')) {
     filters.push({ autoPublishEnabled: true, publishPosts: { some: { status: 'AWAITING_APPROVAL', socialAccount: { autoPublishApproved: true },
+      OR: [{ scheduledFor: null }, { scheduledFor: { lte: now } }],
       clipJob: { automationSourceKey: { not: null }, executionStatus: 'COMPLETED', approvalStatus: 'APPROVED' } } } });
     // Posts a person scheduled whose time has come (and retries of posts that failed safely).
     filters.push({ publishPosts: { some: scheduledDueWhere(now) } });

@@ -159,6 +159,13 @@ async function detectFacecam(source: string, startSec: number, endSec: number) {
   }
 }
 
+/** Puts a clip's posts that have not gone out back in review: they keep their time and go out once it is approved. */
+export async function holdScheduledPosts(tx: Prisma.TransactionClient, clipId: string) {
+  await tx.publishPost.updateMany({
+    where: { clipJobId: clipId, status: 'SCHEDULED', externalPostId: null }, data: { status: 'AWAITING_APPROVAL' },
+  });
+}
+
 export async function refreshSourceStatus(tx: Prisma.TransactionClient, clip: ClipJob, fallback: string) {
   if (!clip.sourceVideoId) {
     await tx.channelVideo.updateMany({ where: { workspaceId: clip.workspaceId, clipJobId: clip.id }, data: { detectionStatus: fallback } });
@@ -175,9 +182,16 @@ export async function refreshSourceStatus(tx: Prisma.TransactionClient, clip: Cl
   const queued = source?.detectionStatus === 'DETECTED' && !source.clipJobId;
   // Serialize sibling completions before reading their combined state.
   await tx.channelVideo.update({ where: { id: clip.sourceVideoId }, data: { detectionStatus: queued ? 'DETECTED' : 'PROCESSING' } });
-  const jobs = await tx.clipJob.findMany({ where: { sourceVideoId: clip.sourceVideoId }, select: { executionStatus: true } });
+  // A clip stopped before it was made is a moment again (cancelClip), so it no longer counts.
+  const jobs = await tx.clipJob.findMany({
+    where: { sourceVideoId: clip.sourceVideoId, NOT: { executionStatus: 'CANCELLED', archivedAt: { not: null } } }, select: { executionStatus: true },
+  });
   const pending = jobs.some(job => ['QUEUED', 'RUNNING', 'PENDING'].includes(job.executionStatus));
   if (pending || queued) return;
+  if (!jobs.length) {
+    await tx.channelVideo.update({ where: { id: clip.sourceVideoId }, data: { detectionStatus: 'MOMENTS_READY' } });
+    return;
+  }
   await tx.channelVideo.updateMany({ where: { id: clip.sourceVideoId, allClipsReadyAt: null }, data: { allClipsReadyAt: new Date() } });
   const failed = jobs.some(job => job.executionStatus !== 'COMPLETED');
   await tx.channelVideo.update({ where: { id: clip.sourceVideoId }, data: { detectionStatus: failed ? 'NEEDS_REVIEW' : 'CLIPPED' } });
@@ -1482,7 +1496,9 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
     where: {
       id: clip.id,
       OR: [
-        { executionStatus: { in: ['PENDING', 'QUEUED', 'FAILED', 'TIMED_OUT', 'CANCELLED'] } },
+        // A cancelled clip is made only when someone retries it as cancelled: a worker that read it while it was
+        // still queued must not start it after it was stopped.
+        { executionStatus: { in: ['PENDING', 'QUEUED', 'FAILED', 'TIMED_OUT', ...(clip.executionStatus === 'CANCELLED' ? ['CANCELLED'] : [])] } },
         { executionStatus: 'RUNNING', renderLeaseAt: { lt: staleBefore }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } },
         { executionStatus: 'COMPLETED', outputMp4Path: null },
       ],
@@ -1520,6 +1536,11 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
     const compliancePassed = clip.compliancePassed;
     const approvalStatus = !compliancePassed ? 'DISQUALIFIED' : qualityIssue ? 'NEEDS_REVIEW' : 'AWAITING_APPROVAL';
     await prisma.$transaction(async (tx) => {
+      // "Clip & post" approves a clip before it is made. That approval is kept (approvedAt) until the campaign check
+      // right after this render, which approves the clip when it passes (evaluateClipCampaigns). A clip with a
+      // quality issue, or one that was finished before, needs a person to look at it.
+      const before = await tx.clipJob.findUnique({ where: { id: clip.id }, select: { approvalStatus: true, completedAt: true } });
+      const keepApproval = before?.approvalStatus === 'APPROVED' && !before.completedAt && compliancePassed && !qualityIssue;
       const completed = await tx.clipJob.updateMany({
         where: { id: clip.id, executionStatus: 'RUNNING', renderLeaseAt: lease },
         data: {
@@ -1536,7 +1557,7 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
           logosCheckedAt: media.footageLogos ? new Date() : null,
           editReviewJson: media.editReview ? JSON.stringify(media.editReview) : null,
           retentionRiskJson: media.retentionRisk ? JSON.stringify(media.retentionRisk) : null,
-          approvalStatus, qualityIssue: qualityIssue ?? null,
+          approvalStatus, ...(keepApproval ? {} : { approvedAt: null }), qualityIssue: qualityIssue ?? null,
           executionLogsJson: JSON.stringify([
             ...(JSON.parse(clip.executionLogsJson) as string[]),
             ...(captionUpdate ? ['Generated subtitles from rendered audio'] : []),
@@ -1552,6 +1573,8 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
         console.warn('Render finished after losing its lease; result discarded', clip.id);
       }
       if (completed.count) {
+        // Posts of a clip that now needs a person wait for that person, like the posts of any clip in review.
+        if (!keepApproval) await holdScheduledPosts(tx, clip.id);
         // The campaign engine decides whether the clip meets its campaigns before anything posts it.
         await emitEngineEvent(tx, { workspaceId: clip.workspaceId, type: 'clip.ready', subjectId: clip.id });
         if (clip.sourceVideoId) {

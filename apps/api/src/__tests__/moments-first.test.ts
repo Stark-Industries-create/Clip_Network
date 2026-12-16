@@ -9,7 +9,10 @@ import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import type { AnalysisOutcome } from '../engines/editing/recording-analysis.js';
-import { analyzeSource, clipMoment, readySources, REQUESTED_ATTEMPT_AT } from '../engines/editing/source-automation.js';
+import { analyzeSource, cancelClip, clipMoment, readyPosts, readySources, reclaimMoment, REQUESTED_ATTEMPT_AT } from '../engines/editing/source-automation.js';
+import { evaluateClipCampaigns } from '../engines/campaign/service.js';
+import { dueScheduledPosts } from '../engines/distribution/publish-clip.js';
+import { renderStoredClip } from '../engines/editing/render-clip.js';
 import { nextDiscoveryCursor, videoKind } from '../engines/editing/channel-monitor.js';
 import { formatTabCursors, parseTabCursors, youTubeVideoKind } from '../engines/editing/youtube-source.js';
 
@@ -147,6 +150,104 @@ describe('moments first: analysis keeps moments, a click renders one', () => {
     const clip = await prisma.clipJob.findFirstOrThrow({ where: { sourceVideoId: source.id }, include: { publishPosts: true } });
     expect(clip).toMatchObject({ approvalStatus: 'APPROVED', approvedAt: expect.any(Date), executionStatus: 'QUEUED' });
     expect(clip.publishPosts).toEqual([expect.objectContaining({ status: 'SCHEDULED', scheduledFor: later })]);
+  });
+
+  it('posts to accounts picked by hand that have no posting rule, and refuses accounts that cannot post', async () => {
+    const { workspace, source, account } = await analysedVideo('MOMENTS');
+    const [first, second] = await prisma.highlight.findMany({ where: { channelVideoId: source.id }, orderBy: { startSec: 'asc' } });
+    const add = (handle: string, status = 'CONNECTED') => prisma.socialAccount.create({
+      data: { workspaceId: workspace.id, platform: 'YOUTUBE_SHORTS', accountName: handle, accountHandle: `@${handle}-${workspace.id}`, integrationMode: 'SANDBOX_SIMULATED', status },
+    });
+    const extra = await add('extra');
+    const signedOut = await add('out', 'NEEDS_RECONNECT');
+    const clip = (highlightId: string, accountIds: string[]) => clipMoment(prisma, { workspaceId: workspace.id, highlightId, post: true, accountIds });
+    expect(await clip(first!.id, [account.id, extra.id])).toMatchObject({ ok: true, created: true, posts: 2 });
+    const posts = await prisma.publishPost.findMany({ where: { clipJobId: first!.id } });
+    expect(posts.map((post) => post.socialAccountId).sort()).toEqual([account.id, extra.id].sort());
+    expect(await clip(second!.id, [signedOut.id])).toMatchObject({ ok: false, status: 409 });
+    expect(await clip(second!.id, ['not-mine'])).toMatchObject({ ok: false, status: 404 });
+    expect((await prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } })).clipsUsedThisPeriod).toBe(1);
+  });
+
+  it.each(['QUEUED', 'RUNNING'])('stops a %s clip: the moment is back, the clip is not counted, and it can be clipped again', async (state) => {
+    const { workspace, source, account } = await analysedVideo('MOMENTS');
+    const [picked] = await prisma.highlight.findMany({ where: { channelVideoId: source.id }, orderBy: { startSec: 'asc' } });
+    const request = { workspaceId: workspace.id, highlightId: picked!.id, post: true, accountIds: [account.id] };
+    await clipMoment(prisma, request);
+    const clip = await prisma.clipJob.update({ where: { id: picked!.id }, data: { executionStatus: state, ...(state === 'RUNNING' ? { renderLeaseAt: new Date() } : {}) } });
+    expect(await cancelClip(prisma, clip, 'someone')).toMatchObject({ backToMoments: true, clip: { executionStatus: 'CANCELLED', archivedAt: expect.any(Date), quotaChargedAt: null } });
+    expect((await prisma.highlight.findUniqueOrThrow({ where: { id: picked!.id } })).clipId).toBeNull();
+    expect((await prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } })).clipsUsedThisPeriod).toBe(0);
+    expect((await prisma.publishPost.findMany({ where: { clipJobId: clip.id } })).map((post) => post.status)).toEqual(['BLOCKED']);
+    expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: source.id } })).toMatchObject({ detectionStatus: 'MOMENTS_READY', clipJobId: null });
+    // A worker that read the clip while it was still queued does not start it any more.
+    expect(await renderStoredClip(prisma, { ...clip, executionStatus: 'QUEUED' }, storage)).toBeNull();
+    // Stopping it twice changes nothing more.
+    expect(await cancelClip(prisma, clip, 'someone')).toBeNull();
+
+    expect(await clipMoment(prisma, request)).toMatchObject({ ok: true, created: true, posts: 1, clipId: clip.id });
+    const again = await prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id }, include: { publishPosts: true } });
+    expect(again).toMatchObject({ executionStatus: 'QUEUED', approvalStatus: 'APPROVED', archivedAt: null, renderLeaseAt: null });
+    expect(again.publishPosts.map((post) => post.status)).toEqual(['SCHEDULED']);
+    expect((await prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } })).clipsUsedThisPeriod).toBe(1);
+  });
+
+  it.each([
+    ['approves it once it passes its campaigns', null, 'APPROVED', 'SCHEDULED', 1],
+    ['waits for a person when something needs a look', 'The sound is very quiet.', 'NEEDS_REVIEW', 'AWAITING_APPROVAL', 0],
+  ])('"Clip & post" after the render: %s', async (_name, qualityIssue, approvalStatus, postStatus, due) => {
+    const { workspace, source, account } = await analysedVideo('MOMENTS');
+    const [picked] = await prisma.highlight.findMany({ where: { channelVideoId: source.id }, orderBy: { startSec: 'asc' } });
+    await clipMoment(prisma, { workspaceId: workspace.id, highlightId: picked!.id, post: true, accountIds: [account.id] });
+    // What a finished render leaves (render-clip.ts): in review, with the approval given ahead kept in approvedAt.
+    await prisma.clipJob.update({ where: { id: picked!.id }, data: {
+      executionStatus: 'COMPLETED', completedAt: new Date(), outputMp4Path: 'clip.mp4', approvalStatus: 'AWAITING_APPROVAL', qualityIssue, campaignEvaluatedAt: null,
+    } });
+    // Nothing goes out before the check.
+    expect(await dueScheduledPosts(prisma, workspace.id)).toEqual([]);
+    await evaluateClipCampaigns(prisma, picked!.id);
+    const clip = await prisma.clipJob.findUniqueOrThrow({ where: { id: picked!.id }, include: { publishPosts: true } });
+    expect(clip.approvalStatus).toBe(approvalStatus);
+    expect(clip.publishPosts.map((post) => post.status)).toEqual([postStatus]);
+    expect(await dueScheduledPosts(prisma, workspace.id)).toHaveLength(due);
+  });
+
+  it('sends posts added while the clip was made when its check passes, each at its own time and never early', async () => {
+    const { workspace, source, account } = await analysedVideo('MOMENTS');
+    await prisma.workspace.update({ where: { id: workspace.id }, data: { autoPublishEnabled: true } });
+    const [picked] = await prisma.highlight.findMany({ where: { channelVideoId: source.id }, orderBy: { startSec: 'asc' } });
+    await clipMoment(prisma, { workspaceId: workspace.id, highlightId: picked!.id, post: true, accountIds: [account.id] });
+    const friday = new Date(Date.now() + 48 * 3600_000);
+    const add = async (handle: string, scheduledFor: Date | null) => {
+      const added = await prisma.socialAccount.create({ data: { workspaceId: workspace.id, platform: 'X', accountName: handle, accountHandle: `@${handle}-${workspace.id}`,
+        integrationMode: 'SANDBOX_SIMULATED', autoPublishApproved: true } });
+      return (await prisma.publishPost.create({ data: { workspaceId: workspace.id, clipJobId: picked!.id, socialAccountId: added.id, platform: 'X', captionText: 'x',
+        idempotencyKey: `${handle}-${picked!.id}`, status: 'AWAITING_APPROVAL', scheduledFor, executionMode: 'SANDBOX_SIMULATED' } })).id;
+    };
+    const later = await add('later', friday);
+    const soon = await add('soon', null);
+    await prisma.clipJob.update({ where: { id: picked!.id }, data: {
+      executionStatus: 'COMPLETED', completedAt: new Date(), outputMp4Path: 'clip.mp4', approvalStatus: 'AWAITING_APPROVAL', campaignEvaluatedAt: null,
+    } });
+    await evaluateClipCampaigns(prisma, picked!.id);
+    expect(await prisma.publishPost.findUniqueOrThrow({ where: { id: later } })).toMatchObject({ status: 'SCHEDULED', scheduledFor: friday });
+    const due = (await dueScheduledPosts(prisma, workspace.id)).map((post) => post.id);
+    expect(due).toContain(soon);
+    expect(due).not.toContain(later);
+    // Autopilot leaves a post with a later time alone, whatever state it is in.
+    await prisma.publishPost.updateMany({ where: { id: { in: [later, soon] } }, data: { status: 'AWAITING_APPROVAL' } });
+    expect((await readyPosts(prisma, workspace.id)).map((post) => post.id)).toEqual([soon]);
+  });
+
+  it('retrying a stopped clip takes its moment again, so it cannot be made twice', async () => {
+    const { workspace, source } = await analysedVideo('MOMENTS');
+    const [picked] = await prisma.highlight.findMany({ where: { channelVideoId: source.id }, orderBy: { startSec: 'asc' } });
+    await clipMoment(prisma, { workspaceId: workspace.id, highlightId: picked!.id });
+    const clip = await prisma.clipJob.findUniqueOrThrow({ where: { id: picked!.id } });
+    const stopped = await cancelClip(prisma, clip, 'someone');
+    await prisma.$transaction((tx) => reclaimMoment(tx, stopped!.clip));
+    expect((await prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id } })).archivedAt).toBeNull();
+    expect(await prisma.highlight.findUniqueOrThrow({ where: { id: clip.id } })).toMatchObject({ clipId: clip.id });
   });
 
   it('refuses a moment when the monthly clip limit is used up', async () => {

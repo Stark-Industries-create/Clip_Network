@@ -39,11 +39,15 @@ export async function autoPublishAllowed(prisma: Pick<PrismaClient, 'workspace'>
  * (or account) added later would otherwise never receive the creator's existing clips, so this adds
  * the missing posts: for the given clips, or for a creator's clips from the last `sinceDays` days.
  * Only compliant clips that are not rejected are routed. Returns the IDs of the posts it created.
+ *
+ * A clip whose posts have a time had its accounts picked by a person ("Clip & post", or Post with a time), so
+ * approving it adds no others: an account that was left out stays left out. A rule's own posts have no time.
+ * `socialAccountId` limits a creator's backfill to the one account a rule was just added for.
  */
 export async function ensureRoutePosts(
   prisma: PrismaClient,
   workspaceId: string,
-  scope: { clipIds: string[] } | { creatorId: string; sinceDays: number },
+  scope: { clipIds: string[] } | { creatorId: string; sinceDays: number; socialAccountId?: string },
 ) {
   const clips = await prisma.clipJob.findMany({
     where: {
@@ -54,11 +58,11 @@ export async function ensureRoutePosts(
         : { creatorId: scope.creatorId, createdAt: { gte: new Date(Date.now() - scope.sinceDays * 86_400_000) } }),
     },
     include: {
-      publishPosts: { select: { socialAccountId: true, captionText: true } },
+      publishPosts: { select: { socialAccountId: true, captionText: true, scheduledFor: true } },
       creator: {
         select: {
           tagsJson: true, displayName: true, handle: true, bannedKeywordsJson: true,
-          routes: { where: { enabled: true }, include: { socialAccount: { select: { platform: true, integrationMode: true } } } },
+          routes: { where: { enabled: true, ...('creatorId' in scope && scope.socialAccountId ? { socialAccountId: scope.socialAccountId } : {}) }, include: { socialAccount: { select: { platform: true, integrationMode: true } } } },
         },
       },
     },
@@ -68,6 +72,7 @@ export async function ensureRoutePosts(
   // Trending searches per creator, cached only: posting rules can be added from a request, which never waits on them.
   const trendsByCreator = new Map<string, CreatorTrends | null>();
   for (const clip of clips) {
+    if ('clipIds' in scope && clip.publishPosts.some((post) => post.scheduledFor)) continue;
     const routed = new Set(clip.publishPosts.map((post) => post.socialAccountId));
     // Each account gets its own title and hashtags, also when it joins later than the others.
     const captions = clip.publishPosts.map((post) => post.captionText);

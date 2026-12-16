@@ -1,7 +1,7 @@
 import { autoApproveClips, logSafeError } from '../distribution/pipeline.js';
 import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
-import { Prisma, type PrismaClient } from '@prisma/client';
+import { Prisma, type ClipJob, type PrismaClient } from '@prisma/client';
 import { buildWordSyncedAss, SENTENCE_END, type TimedSpeechCue } from '@clip-network/clip-engine';
 import { loadLearnedModel, shadowPrediction } from '../../services/ranking-weights.js';
 import { chatPeaksForRecording } from '../../services/chat-activity.js';
@@ -19,7 +19,7 @@ import {
   type ExplorationLevel, type RecentClip,
   weightedScore, type CaptionStyleId, type ClipLengths, type PlanTier, type ScoreDimension, type ScoreWeights,
 } from '@clip-network/shared';
-import { ensureCurrentBillingPeriod, lapsedClipCeiling, reserveClipQuota } from '../../billing-period.js';
+import { ensureCurrentBillingPeriod, lapsedClipCeiling, refundClipQuota, reserveClipQuota } from '../../billing-period.js';
 import { isCreatorPlatformUrl } from '../../integrations/source-connector.js';
 import { validatePostForPlatform } from '../../integrations/publishing.js';
 import { buildSourceBundlePrefix, createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
@@ -32,7 +32,7 @@ import { autoPublishAllowed, publishClipPost, rankPostsForPublishing } from '../
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { withoutMadeOverlaps } from './first-pass.js';
 import { finalPassChargeSec } from './live-windows.js';
-import { clipCaptionCacheKey, clipSpeechCues, finalCaptionModel, MAX_RENDER_ATTEMPTS, MAX_SOURCE_BYTES, MAX_UPLOAD_BYTES, RENDER_LEASE_MS, renderStoredClip, seedClipCaptions } from './render-clip.js';
+import { clipCaptionCacheKey, clipSpeechCues, finalCaptionModel, MAX_RENDER_ATTEMPTS, MAX_SOURCE_BYTES, MAX_UPLOAD_BYTES, refreshSourceStatus, RENDER_LEASE_MS, renderStoredClip, seedClipCaptions } from './render-clip.js';
 
 export interface SourceTranscript {
   durationSec: number;
@@ -766,7 +766,8 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     let shared = false;
     const choice = await loadChoiceProfile(prisma, workspaceId, creator.id);
     // Clips a first pass already made of this recording (first-pass.ts); none means this run may be a first pass.
-    const earlierClips = await prisma.clipJob.findMany({ where: { sourceVideoId: source.id }, orderBy: { createdAt: 'asc' },
+    // A clip that was stopped is a moment again (cancelClip), so its part of the video is free.
+    const earlierClips = await prisma.clipJob.findMany({ where: { sourceVideoId: source.id, NOT: { executionStatus: 'CANCELLED', archivedAt: { not: null } } }, orderBy: { createdAt: 'asc' },
       select: { id: true, startSec: true, endSec: true } });
     let partial = false;
     /** A quick first pass on a captioned recording: only its refined moments, no rule picks to fill up (first-pass.ts). */
@@ -1404,6 +1405,22 @@ export async function clipMoment(prisma: PrismaClient, params: {
   const { evaluate } = creatorCompliance(creator);
   const now = new Date();
   const clipId = moment.id;
+  // Accounts picked by hand need no posting rule: a rule's hashtags and wording are used when there is one.
+  const picked = params.post && params.accountIds?.length ? [...new Set(params.accountIds)] : null;
+  let routes: readonly RouteForPosts[] = creator.routes;
+  if (picked) {
+    const accounts = await prisma.socialAccount.findMany({ where: { workspaceId, id: { in: picked } } });
+    if (accounts.length !== picked.length) return { ok: false, status: 404, error: 'One of those accounts is no longer connected to this workspace.' };
+    const signedOut = accounts.find((account) => account.status !== 'CONNECTED');
+    if (signedOut) return { ok: false, status: 409, error: `Sign in to ${signedOut.accountHandle} again before posting to it.` };
+    routes = picked.map((id) => {
+      const rule = creator.routes.find((route) => route.socialAccountId === id);
+      return {
+        socialAccountId: id, hashtagsJson: rule?.hashtagsJson ?? '[]', captionTemplate: rule?.captionTemplate ?? '{hook} {tags}',
+        minComplianceScore: 0, socialAccount: accounts.find((account) => account.id === id)!,
+      };
+    });
+  }
   // A click waits for no lookup: cached trends only (a missing week is fetched in the background).
   const trends = clipTrends(await creatorTrends(prisma, creator, { wait: false }),
     { transcript: clip.transcript, title: clip.title, category: moment.category }, creator);
@@ -1413,24 +1430,43 @@ export async function clipMoment(prisma: PrismaClient, params: {
       // Claim the moment first: a second click (or another tab) finds it taken and gets the same clip.
       const claimed = await tx.highlight.updateMany({ where: { id: moment.id, clipId: null }, data: { clipId: null } });
       if (!claimed.count) return { ok: true as const, clipId, created: false, posts: 0 };
-      if (!await reserveClipQuota(tx, workspaceId, await lapsedClipCeiling(tx, workspaceId))) {
-        return { ok: false as const, status: 402, error: 'The monthly clip limit is used up. Upgrade the plan to make more clips.' };
-      }
       const campaignPlatforms = await allowedPlatforms(tx, workspaceId, creator.id);
       const posts = routePostsFor({
         workspaceId, clipId, title: clip.title, transcript: clip.transcript, durationSec: clip.durationSec, tags,
-        routes: creator.routes, evaluate, campaignPlatforms, trends, creatorName: creator.displayName,
+        routes, evaluate, campaignPlatforms, trends, creatorName: creator.displayName,
         ...(params.accountIds?.length ? { accountIds: params.accountIds } : {}),
         ...(params.post ? { status: 'SCHEDULED' as const, scheduledFor: params.scheduledFor ?? now } : {}),
       });
-      await tx.clipJob.create({
+      // Nothing is charged or approved for a clip that could not be posted anywhere the person picked.
+      if (picked && !posts.length) {
+        return { ok: false as const, status: 409, error: 'None of these accounts can take this clip: it is too long for them, or your brand or campaign rules do not allow it. Choose other accounts, or use Clip only.' };
+      }
+      if (!await reserveClipQuota(tx, workspaceId, await lapsedClipCeiling(tx, workspaceId))) {
+        return { ok: false as const, status: 402, error: 'The monthly clip limit is used up. Upgrade the plan to make more clips.' };
+      }
+      const data = {
+        ...clip, quotaChargedAt: now, createdAt: now, executionStatus: 'QUEUED', compliancePassed: true,
+        approvalStatus: params.post ? 'APPROVED' : 'AWAITING_APPROVAL', approvedAt: params.post ? now : null,
+      };
+      // Clipped again after it was stopped (cancelClip): the same clip starts over, with new posts.
+      const again = await tx.clipJob.updateMany({
+        where: { id: clipId, workspaceId, executionStatus: 'CANCELLED', outputMp4Path: null },
         data: {
-          ...clip, id: clipId, workspaceId, creatorId: creator.id, sourceVideoId: video.id, quotaChargedAt: now, createdAt: now,
-          executionStatus: 'QUEUED', compliancePassed: true,
-          ...(params.post ? { approvalStatus: 'APPROVED', approvedAt: now } : {}),
-          publishPosts: { create: posts },
+          ...data, archivedAt: null, renderAttempts: 0, renderLeaseAt: null, errorMessage: null, qualityIssue: null, framingMode: 'AUTO',
+          campaignStatus: null, campaignEvaluatedAt: null, campaignAutoPublish: false, executionLogsJson: '[]',
         },
       });
+      if (again.count) {
+        await tx.publishPost.deleteMany({ where: { clipJobId: clipId, externalPostId: null } });
+        await tx.rankDecision.deleteMany({ where: { clipId, stage: 'CHOOSE' } });
+        for (const { workspaceId: _workspaceId, socialAccountId, ...post } of posts) {
+          await tx.publishPost.create({ data: { ...post, workspaceId, socialAccountId, clipJobId: clipId } });
+        }
+      } else {
+        await tx.clipJob.create({
+          data: { ...data, id: clipId, workspaceId, creatorId: creator.id, sourceVideoId: video.id, publishPosts: { create: posts } },
+        });
+      }
       await tx.highlight.update({ where: { id: moment.id }, data: { clipId } });
       await tx.rankDecision.create({ data: { workspaceId, clipId, stage: 'CHOOSE', policyVersion: RANKING_POLICY_VERSION, ...decision } });
       // The first clip of the recording is its link to Review; later ones keep it. Not while the recording is still
@@ -1445,6 +1481,54 @@ export async function clipMoment(prisma: PrismaClient, params: {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return { ok: true, clipId, created: false, posts: 0 };
     throw error;
   }
+}
+
+/**
+ * Retrying a clip that was stopped takes it out of the archive and its moment off the list again (the moment has the
+ * clip's ID), so one moment is never both a clip being made and free to pick.
+ */
+export async function reclaimMoment(tx: Prisma.TransactionClient, clip: Pick<ClipJob, 'id' | 'workspaceId' | 'executionStatus' | 'archivedAt'>) {
+  if (clip.executionStatus !== 'CANCELLED' || !clip.archivedAt) return;
+  const taken = await tx.highlight.updateMany({ where: { id: clip.id, workspaceId: clip.workspaceId, clipId: null }, data: { clipId: clip.id } });
+  if (taken.count) await tx.clipJob.update({ where: { id: clip.id }, data: { archivedAt: null } });
+}
+
+/** Render states of a clip that is still being made. */
+export const BEING_MADE = ['PENDING', 'QUEUED', 'RUNNING'];
+
+/**
+ * Stops a clip. One that is still waiting or being made gives its monthly clip back, its posts are called off, and a
+ * moment it came from goes back on the list to be clipped again (the clip itself is put away in the archive). A
+ * render already running is not interrupted: its result is thrown away, because every write that ends a render
+ * requires the clip to be RUNNING still. Returns null when the clip finished meanwhile.
+ */
+export async function cancelClip(prisma: PrismaClient, clip: ClipJob, actor: string) {
+  const making = BEING_MADE.includes(clip.executionStatus) && !clip.outputMp4Path;
+  const logs = [...JSON.parse(clip.executionLogsJson) as string[], `[${new Date().toISOString()}] CANCELLED by user ${actor}`];
+  return prisma.$transaction(async (tx) => {
+    const cancelled = await tx.clipJob.updateMany({
+      // Only from the state read before: a clip that finished since then is not cancelled (and so not refunded) on
+      // stale facts. Waiting or already started is the same to the person stopping it.
+      where: { id: clip.id, executionStatus: making ? { in: BEING_MADE } : clip.executionStatus, outputMp4Path: clip.outputMp4Path },
+      data: { executionStatus: 'CANCELLED', approvalStatus: 'REJECTED', approvedAt: null, executionLogsJson: JSON.stringify(logs) },
+    });
+    if (!cancelled.count) return null;
+    // A COMPLETED clip keeps its charge, also a sandbox clip that never needed media.
+    if (making || (!clip.outputMp4Path && ['FAILED', 'TIMED_OUT'].includes(clip.executionStatus))) await refundClipQuota(tx, clip);
+    await tx.publishPost.updateMany({
+      where: { clipJobId: clip.id, workspaceId: clip.workspaceId, status: { in: ['AWAITING_APPROVAL', 'SCHEDULED', 'FAILED'] }, externalPostId: null },
+      data: { status: 'BLOCKED', errorMessage: 'Execution cancelled by user.' },
+    });
+    const returned = making ? await tx.highlight.updateMany({
+      where: { clipId: clip.id, workspaceId: clip.workspaceId, clipDataJson: { not: null } }, data: { clipId: null },
+    }) : { count: 0 };
+    if (returned.count) {
+      await tx.clipJob.update({ where: { id: clip.id }, data: { archivedAt: new Date() } });
+      await tx.channelVideo.updateMany({ where: { workspaceId: clip.workspaceId, clipJobId: clip.id }, data: { clipJobId: null } });
+    }
+    if (making && clip.sourceVideoId) await refreshSourceStatus(tx, clip, 'SKIPPED');
+    return { clip: await tx.clipJob.findUniqueOrThrow({ where: { id: clip.id } }), logs, backToMoments: returned.count > 0 };
+  });
 }
 
 /** Tries (10 minutes apart) before a recording the platform never returns is given up on. */
@@ -1793,6 +1877,8 @@ export async function readyPosts(prisma: PrismaClient, workspaceId: string, take
   const candidates = await prisma.publishPost.findMany({
     where: {
       workspaceId, status: 'AWAITING_APPROVAL', socialAccount: { autoPublishApproved: true },
+      // Never before a time someone picked for it.
+      OR: [{ scheduledFor: null }, { scheduledFor: { lte: now } }],
       clipJob: {
         automationSourceKey: { not: null }, executionStatus: 'COMPLETED', compliancePassed: true,
         // Only approved clips post: by a person, or by Autopilot once its review window has passed.

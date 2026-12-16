@@ -154,6 +154,62 @@ describe('Post a clip to picked accounts', () => {
     expect((await preview([reels], { authorization: `Bearer ${other.json().data.token}` })).statusCode).toBe(404);
   });
 
+  it('posts again to an account whose post was cancelled, unless that post may be live', async () => {
+    const cancel = (postId: string) => app.inject({ method: 'POST', url: `/api/v1/publish-queue/${postId}/cancel`, headers: owner });
+    const id = await clip('Called off');
+    await post(id, { socialAccountIds: [shorts, reels] });
+    const rows = await prisma.publishPost.findMany({ where: { clipJobId: id } });
+    const of = (accountId: string) => rows.find((p) => p.socialAccountId === accountId)!.id;
+    // The upload to one account was never confirmed, so it may be live.
+    const unconfirmed = 'The platform did not confirm this post. Check the account before retrying.';
+    await prisma.publishPost.update({ where: { id: of(reels) }, data: { status: 'FAILED', errorMessage: unconfirmed } });
+    await prisma.publishAttempt.create({ data: { workspaceId, postId: of(reels), outcome: 'UNCONFIRMED', startedAt: new Date(), finishedAt: new Date() } });
+    for (const account of [shorts, reels]) expect((await cancel(of(account))).statusCode).toBe(200);
+    // A second click says the same, not that the post went out.
+    expect((await cancel(of(shorts))).statusCode).toBe(200);
+    expect((await prisma.publishPost.findUniqueOrThrow({ where: { id: of(reels) } })).errorMessage).toBe(unconfirmed);
+
+    expect((await post(id, { socialAccountIds: [shorts, reels] })).json().data).toMatchObject({ created: 1, skipped: 1 });
+    const now = await prisma.publishPost.findMany({ where: { clipJobId: id } });
+    expect(now.find((p) => p.socialAccountId === shorts)).toMatchObject({ status: 'AWAITING_APPROVAL' });
+    expect(now.find((p) => p.socialAccountId === reels)).toMatchObject({ id: of(reels), status: 'CANCELLED' });
+  });
+
+  it('approving a clip whose accounts were picked with a time adds no other account', async () => {
+    await prisma.creatorRouteRule.updateMany({ where: { creatorId, socialAccountId: shorts }, data: { enabled: false } });
+    const id = await clip('Only Reels');
+    const at = new Date(Date.now() + 3 * 3600_000).toISOString();
+    await post(id, { socialAccountIds: [reels], scheduledFor: at });
+    await prisma.creatorRouteRule.updateMany({ where: { creatorId, socialAccountId: shorts }, data: { enabled: true } });
+    expect((await app.inject({ method: 'POST', url: `/api/v1/clips/${id}/decision`, headers: owner, payload: { decision: 'APPROVED' } })).statusCode).toBe(200);
+    expect((await prisma.publishPost.findMany({ where: { clipJobId: id } })).map((p) => [p.socialAccountId, p.status])).toEqual([[reels, 'SCHEDULED']]);
+    await prisma.creatorRouteRule.updateMany({ where: { creatorId, socialAccountId: shorts }, data: { enabled: false } });
+  });
+
+  it('a Stop that arrives after the clip is finished leaves the clip alone', async () => {
+    const id = await clip('Just finished');
+    const stop = (payload?: Record<string, unknown>) => app.inject({ method: 'POST', url: `/api/v1/clips/${id}/cancel`, headers: owner, ...(payload ? { payload } : {}) });
+    expect((await stop({ onlyIfMaking: true })).statusCode).toBe(409);
+    expect((await prisma.clipJob.findUniqueOrThrow({ where: { id } })).executionStatus).toBe('COMPLETED');
+    expect((await stop()).statusCode).toBe(200);
+  });
+
+  it('shows a post held by YouTube until its time as scheduled on the video page', async () => {
+    const id = await clip('Held');
+    await post(id, { socialAccountIds: [shorts] });
+    const video = await prisma.channelVideo.create({ data: { workspaceId, creatorId, externalVideoId: 'held-1', title: 'Held', videoUrl: 'https://www.twitch.tv/videos/91', durationSec: 60, detectionStatus: 'CLIPPED' } });
+    await prisma.clipJob.update({ where: { id }, data: { sourceVideoId: video.id, approvalStatus: 'APPROVED' } });
+    const held = { status: 'SUBMITTED', directProvider: 'youtube', externalPostId: 'yt-held' };
+    const status = async (scheduledFor: Date) => {
+      await prisma.publishPost.updateMany({ where: { clipJobId: id }, data: { ...held, scheduledFor } });
+      return (await app.inject({ method: 'GET', url: `/api/v1/monitor/videos/${video.id}/details`, headers: owner })).json().data.clips[0].publishPosts[0];
+    };
+    const shown = await status(new Date(Date.now() + 3600_000));
+    expect(shown).toMatchObject({ status: 'SCHEDULED', accountHandle: '@post_shorts' });
+    expect(shown).not.toHaveProperty('externalPostId');
+    expect(await status(new Date(Date.now() - 1000))).toMatchObject({ status: 'SUBMITTED' });
+  });
+
   it('refuses what cannot be posted', async () => {
     const id = await clip('Checks');
     expect((await post(id, { socialAccountIds: [] })).json().error).toBe('Pick at least one account.');

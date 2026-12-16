@@ -3,6 +3,7 @@ import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS } from '../engines/editing/render-
 import { rechargeClipQuota, refundClipQuota } from '../billing-period.js';
 import { isSkippedShort } from '../engines/editing/channel-monitor.js';
 import { UNCONFIRMED_MESSAGE } from '../engines/distribution/publish-clip.js';
+import { reclaimMoment } from '../engines/editing/source-automation.js';
 import { postingPaused } from './posting-pause.js';
 
 /**
@@ -270,6 +271,7 @@ export async function runJobAction(
           data: { executionStatus: 'QUEUED', renderAttempts: 0, errorMessage: null },
         });
         if (!queued.count) return 'MOVED' as const;
+        await reclaimMoment(tx, clip);
         // A clip that gave its monthly clip back takes one again; none left means no retry.
         if (!await rechargeClipQuota(tx, clip)) throw new Error('QUOTA');
         return 'OK' as const;

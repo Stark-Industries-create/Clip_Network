@@ -266,9 +266,13 @@ export async function evaluateClipCampaigns(prisma: PrismaClient, clipId: string
   const autoPublish = combined.status === 'PASSED' && perCampaign.every((c) => c.approvalPolicy === 'AUTO_IF_PASSED');
   // DRAFT is a reviewer's request for changes: it stays until an editor makes a new version.
   const humanDecided = clip.approvalStatus === 'APPROVED' || clip.approvalStatus === 'REJECTED' || clip.approvalStatus === 'DRAFT';
+  // "Clip & post": a person approved this clip before it was made (render-clip.ts keeps approvedAt). Its first check
+  // turns that into a real approval when everything passed; otherwise a person has to look at it.
+  const approvedAhead = clip.approvalStatus === 'AWAITING_APPROVAL' && clip.approvedAt !== null && clip.campaignEvaluatedAt === null;
   const approvalStatus = humanDecided ? clip.approvalStatus
     : combined.status === 'FAILED' ? 'DISQUALIFIED'
-      : combined.status === 'NEEDS_REVIEW' || clip.qualityIssue ? 'NEEDS_REVIEW' : 'AWAITING_APPROVAL';
+      : combined.status === 'NEEDS_REVIEW' || clip.qualityIssue ? 'NEEDS_REVIEW'
+        : approvedAhead ? 'APPROVED' : 'AWAITING_APPROVAL';
 
   await prisma.$transaction(async (tx) => {
     // Guarded on the review state read above: a decision made meanwhile wins.
@@ -278,10 +282,16 @@ export async function evaluateClipCampaigns(prisma: PrismaClient, clipId: string
         campaignStatus: combined.status, campaignEvaluatedAt: now, campaignAutoPublish: autoPublish,
         compliancePassed: combined.status !== 'FAILED', complianceScore: combined.score,
         complianceReportJson: JSON.stringify(legacyReport(combined.status, combined.score, perCampaign)),
-        approvalStatus,
+        approvalStatus, ...(approvedAhead && approvalStatus !== 'APPROVED' ? { approvedAt: null } : {}),
       },
     });
     if (!updated.count) return;
+    if (approvedAhead && approvalStatus !== 'APPROVED') {
+      // Its posts wait for that person, at the times that were picked.
+      await tx.publishPost.updateMany({
+        where: { clipJobId: clip.id, status: 'SCHEDULED', externalPostId: null }, data: { status: 'AWAITING_APPROVAL' },
+      });
+    }
     if (combined.status === 'FAILED') {
       await tx.publishPost.updateMany({
         where: { clipJobId: clip.id, status: 'AWAITING_APPROVAL' },
@@ -292,6 +302,13 @@ export async function evaluateClipCampaigns(prisma: PrismaClient, clipId: string
         where: { clipJobId: clip.id, status: 'BLOCKED', errorMessage: CAMPAIGN_BLOCK_MESSAGE },
         data: { status: 'AWAITING_APPROVAL', errorMessage: null },
       });
+    }
+    if (approvedAhead && approvalStatus === 'APPROVED') {
+      // Posts added while the clip was being made wait for its approval, and this is it: no person comes after it.
+      // Each keeps the time picked for it; one without a time goes out now.
+      const added = { clipJobId: clip.id, status: 'AWAITING_APPROVAL', externalPostId: null };
+      await tx.publishPost.updateMany({ where: { ...added, scheduledFor: null }, data: { scheduledFor: now } });
+      await tx.publishPost.updateMany({ where: added, data: { status: 'SCHEDULED', errorMessage: null } });
     }
   });
   return { status: combined.status, score: combined.score, autoPublish, campaigns: perCampaign.length };

@@ -63,11 +63,12 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
     setWritten({});
     void Promise.all([
       apiRequest<SocialAccount[]>('/api/v1/social-accounts', { token }),
-      apiRequest<{ publishPosts?: { socialAccountId: string }[] }>(`/api/v1/clips/${clip.id}`, { token }),
+      apiRequest<{ publishPosts?: { socialAccountId: string; status: string; externalPostId?: string | null; errorMessage?: string | null }[] }>(`/api/v1/clips/${clip.id}`, { token }),
     ]).then(([list, detail]) => {
       if (!live) return;
       const connected = list.ok ? list.json.data ?? [] : [];
-      const posting = new Set((detail.json.data?.publishPosts ?? []).map((post) => post.socialAccountId));
+      // A post cancelled before it went out can be made again.
+      const posting = new Set((detail.json.data?.publishPosts ?? []).filter((post) => post.status !== 'CANCELLED' || post.externalPostId || post.errorMessage).map((post) => post.socialAccountId));
       setAccounts(connected);
       setAlready(posting);
       // Start with every account that can take it, except ones already set: most people post everywhere.

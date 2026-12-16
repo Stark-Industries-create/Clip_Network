@@ -227,6 +227,11 @@ export async function autoApproveClips(prisma: PrismaClient, workspaceId: string
   if (approved.length) {
     // Accounts routed after the clip was made receive it too.
     await ensureRoutePosts(prisma, workspaceId, { clipIds: approved });
+    // Posts someone already gave a time keep it, as when a person approves the clip.
+    await prisma.publishPost.updateMany({
+      where: { workspaceId, clipJobId: { in: approved }, status: 'AWAITING_APPROVAL', externalPostId: null, scheduledFor: { not: null } },
+      data: { status: 'SCHEDULED', errorMessage: null },
+    });
     await prisma.auditLog.create({ data: {
       workspaceId, action: 'CLIPS_AUTO_APPROVED', entityType: 'Workspace', entityId: workspaceId,
       details: JSON.stringify({ clipIds: approved, afterHours: hours }),
