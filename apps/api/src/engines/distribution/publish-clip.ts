@@ -53,7 +53,7 @@ export async function ensureRoutePosts(
         : { creatorId: scope.creatorId, createdAt: { gte: new Date(Date.now() - scope.sinceDays * 86_400_000) } }),
     },
     include: {
-      publishPosts: { select: { socialAccountId: true } },
+      publishPosts: { select: { socialAccountId: true, captionText: true } },
       creator: {
         select: {
           tagsJson: true, displayName: true, handle: true, bannedKeywordsJson: true,
@@ -68,6 +68,8 @@ export async function ensureRoutePosts(
   const trendsByCreator = new Map<string, CreatorTrends | null>();
   for (const clip of clips) {
     const routed = new Set(clip.publishPosts.map((post) => post.socialAccountId));
+    // Each account gets its own title and hashtags, also when it joins later than the others.
+    const captions = clip.publishPosts.map((post) => post.captionText);
     // Hashtags a campaign requires go on every post of the clip.
     const campaignTags = clip.creator.routes.length ? await campaignHashtagsForClip(prisma, workspaceId, clip.creatorId, clip.createdAt) : [];
     // Campaigns that name target platforms keep the clip off the others.
@@ -86,13 +88,15 @@ export async function ensureRoutePosts(
             idempotencyKey: `clip-${clip.id}-acct-${route.socialAccountId}`,
             captionText: postCaption({
               template: route.captionTemplate, title: clip.title, tags: hashtags, platform: route.socialAccount.platform, clipId: clip.id, trends,
+              otherCaptions: captions, creatorName: clip.creator.displayName,
               accept: (captionText) => validatePostForPlatform({ platform: route.socialAccount.platform, durationSec: clip.durationSec, captionText }).valid,
             }).captionText,
             status: 'AWAITING_APPROVAL', executionMode: route.socialAccount.integrationMode,
           },
-          select: { id: true },
+          select: { id: true, captionText: true },
         });
         created.push(post.id);
+        captions.push(post.captionText);
         routed.add(route.socialAccountId);
       } catch (error) {
         // Another request created the same post first (unique idempotency key); nothing to add.

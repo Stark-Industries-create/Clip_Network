@@ -1,15 +1,17 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Loader2, RotateCcw } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Check, Loader2, RotateCcw, Shuffle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { Panel } from '@/components/ui/section';
+import { PlatformIcon } from '@/components/ui/profile-photo';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { grade, scoreTone } from '@/lib/clip-scores';
+import { humanize } from '@/lib/humanize';
 import { cn } from '@/lib/utils';
-import { previewCaption, trendNote, type TrendSource } from './caption-choices';
+import { ALL_ACCOUNTS, previewCaption, sameChoice, startingScope, titlesDiffer, trendNote, type CaptionPost, type TrendSource } from './caption-choices';
 
 export interface CaptionChoices {
   titles: { text: string; score: number; trend: TrendSource | null }[];
@@ -18,7 +20,9 @@ export interface CaptionChoices {
   defaults: { title: string; hashtags: string[] };
   trends: { status: 'READY' | 'STALE' | 'PENDING' | 'OFF'; source: string | null; week: string | null; searchedCount: number };
   editablePosts: number;
-  /** The title and hashtags the waiting posts use now; title null when it is none of the choices. */
+  /** The waiting posts, one per account, with what each caption uses now. */
+  posts: CaptionPost[];
+  /** What the waiting posts share; title null when they use different ones or none of the choices. */
   current: { title: string | null; hashtags: string[] } | null;
 }
 
@@ -31,8 +35,8 @@ const SOURCE_NAMES: Record<string, string> = {
 
 /**
  * Ranked titles and hashtags for a clip from this week's trending searches, scored 0-100 like the moment. The
- * top-rated title and hashtags are picked to start with (what automatic captions use); a person can pick others
- * and put them on every post that has not gone out.
+ * top-rated title and hashtags are picked to start with (what automatic captions use). A person can pick others for
+ * every post that has not gone out or for one account, or give each account a different title and hashtags at once.
  */
 export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
   clipId: string;
@@ -44,11 +48,21 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
   const [failed, setFailed] = useState(false);
   const [title, setTitle] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
+  // ALL_ACCOUNTS, or the post of the one account being changed.
+  const [scope, setScope] = useState(ALL_ACCOUNTS);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
+  /** Show what the chosen accounts use now; the top-rated choice when they share none of these (or nothing waits). */
+  const show = useCallback((data: CaptionChoices, next: string) => {
+    const now = next === ALL_ACCOUNTS ? data.current : data.posts.find((post) => post.id === next);
+    setScope(next);
+    setTitle(now?.title ?? data.defaults.title);
+    setPicked(now?.title ? now.hashtags : data.defaults.hashtags);
+  }, []);
+
+  const load = useCallback(async (keepScope?: string) => {
     if (!token) return;
     setFailed(false);
     const res = await apiRequest<CaptionChoices>(`/api/v1/clips/${clipId}/caption-options`, { token });
@@ -56,23 +70,26 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
       setFailed(true);
       return;
     }
-    const data = res.json.data;
+    const data = { ...res.json.data, posts: res.json.data.posts ?? [] };
     setChoices(data);
-    // Start from what the posts use; the top-rated choice when they use none of these (or nothing waits yet).
-    setTitle(data.current?.title ?? data.defaults.title);
-    setPicked(data.current?.title ? data.current.hashtags : data.defaults.hashtags);
-  }, [token, clipId]);
+    show(data, startingScope(data.posts, keepScope));
+  }, [token, clipId, show]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const same = (a: string, list: string[], b: { title: string | null; hashtags: string[] } | null | undefined) =>
-    Boolean(b) && a === b!.title && list.join(' ') === b!.hashtags.join(' ');
-  const atTopPicks = same(title, picked, choices?.defaults);
-  // Nothing to apply while the posts already use exactly this choice.
-  const inUse = same(title, picked, choices?.current);
-  const preview = useMemo(() => (choices ? previewCaption(title, choices.ownTags, picked) : ''), [choices, title, picked]);
+  const post = choices?.posts.find((item) => item.id === scope);
+  const targets = post ? [post] : choices?.posts ?? [];
+  const choice = { title, hashtags: picked };
+  const atTopPicks = sameChoice(choice, choices?.defaults);
+  // Nothing to apply while every post it would go to already uses exactly this choice.
+  const inUse = targets.length > 0 && targets.every((item) => sameChoice(choice, item));
+  // One account's caption as it is now, until something else is picked.
+  const preview = !choices ? '' : post && inUse ? post.captionText : previewCaption(title, post?.keptTags ?? choices.ownTags, picked);
+  const alwaysOn = post?.keptTags ?? choices?.ownTags ?? [];
+  const differ = titlesDiffer(choices?.posts ?? []);
+  const several = (choices?.posts.length ?? 0) > 1;
 
   function toggle(tag: string) {
     setDone(null);
@@ -84,23 +101,27 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
     });
   }
 
-  async function apply() {
+  async function apply(vary = false) {
     if (!token || !choices) return;
     setBusy(true);
     setError('');
     const res = await apiRequest<{ updated: number; tooLong: string[] }>(`/api/v1/clips/${clipId}/caption-options`, {
-      method: 'POST', token, body: { title, hashtags: picked },
+      method: 'POST', token,
+      body: vary ? { vary } : { title, hashtags: picked, ...(post ? { postIds: [post.id] } : {}) },
     });
-    setBusy(false);
     if (!res.ok || !res.json.data) {
+      setBusy(false);
       setError(typeof res.json.error === 'string' ? res.json.error : 'Could not update the captions. Try again.');
       return;
     }
     const { updated, tooLong } = res.json.data;
-    const message = updated === 1 ? 'Caption updated on 1 post.' : `Captions updated on ${updated} posts.`;
+    const message = vary ? `Titles and hashtags spread over ${updated} posts.`
+      : updated === 1 ? 'Caption updated on 1 post.' : `Captions updated on ${updated} posts.`;
     setDone(tooLong.length ? `${message} Too long for ${tooLong.length === 1 ? 'one account' : `${tooLong.length} accounts`}; those keep their caption.` : message);
     notify(message, 'success');
-    setChoices({ ...choices, current: { title, hashtags: picked } });
+    // Read back what each post uses now. After spreading, open the first account to show it has its own.
+    await load(vary ? undefined : scope);
+    setBusy(false);
     await onApplied();
   }
 
@@ -147,6 +168,39 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
             </div>
           )}
 
+          {several && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium" id={`caption-scope-${clipId}`}>Change captions for</span>
+                {canChange && (
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => void apply(true)}
+                    title="Gives every waiting post another title and hashtag mix from the choices below">
+                    <Shuffle className="h-3.5 w-3.5" aria-hidden />Different for each account
+                  </Button>
+                )}
+              </div>
+              <div role="radiogroup" aria-labelledby={`caption-scope-${clipId}`} className="flex flex-wrap gap-2">
+                {[{ id: ALL_ACCOUNTS, accountHandle: 'All accounts', platform: '' }, ...choices.posts].map((item) => {
+                  const on = item.id === scope;
+                  return (
+                    <label key={item.id}
+                      className={cn('inline-flex h-9 max-w-full cursor-pointer items-center gap-2 rounded-md border px-3 text-xs transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
+                        on ? 'border-foreground bg-foreground text-background' : 'border-border bg-card hover:bg-secondary')}>
+                      <input type="radio" className="sr-only" name={`scope-${clipId}`} checked={on} disabled={busy}
+                        aria-label={item.platform ? `${item.accountHandle} on ${humanize(item.platform)}` : item.accountHandle}
+                        onChange={() => { show(choices, item.id); setDone(null); setError(''); }} />
+                      {item.platform && <PlatformIcon platform={item.platform} className="h-3.5 w-3.5 shrink-0" />}
+                      <span className="truncate font-medium">{item.accountHandle}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              {scope === ALL_ACCOUNTS && differ && (
+                <p className="text-xs text-muted-foreground">Accounts use different titles now. A choice here replaces all of them.</p>
+              )}
+            </div>
+          )}
+
           <fieldset className="space-y-2">
             <legend className="mb-2 flex w-full items-baseline justify-between text-xs font-medium">
               <span>Title</span>
@@ -155,6 +209,7 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
             <div role="radiogroup" aria-label="Title" className="space-y-2">
               {choices.titles.map((option, index) => {
                 const selected = option.text === title;
+                const usedBy = several ? choices.posts.filter((item) => item.title === option.text) : [];
                 return (
                   <label key={option.text}
                     className={cn('flex min-h-12 cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 transition-colors',
@@ -169,6 +224,11 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
                         {trendNote(option.trend)}
                         {option.text.length > YOUTUBE_TITLE && <span className="ml-2 text-warning">Cut at {YOUTUBE_TITLE} on YouTube</span>}
                       </span>
+                      {usedBy.length > 0 && (
+                        <span className="block truncate text-[11px] text-muted-foreground">
+                          Used by {usedBy.length === choices.posts.length ? 'all accounts' : usedBy.map((item) => item.accountHandle).join(', ')}
+                        </span>
+                      )}
                     </span>
                     <span className="shrink-0 text-right">
                       <span className={cn('block font-mono text-sm font-semibold tabular-nums', scoreTone(option.score))}>{option.score}</span>
@@ -210,8 +270,8 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
                 })}
               </ul>
             )}
-            {choices.ownTags.length > 0 && (
-              <p className="font-mono text-[11px] text-muted-foreground">Always on: {choices.ownTags.join(' ')}</p>
+            {alwaysOn.length > 0 && (
+              <p className="font-mono text-[11px] text-muted-foreground">Always on: {alwaysOn.join(' ')}</p>
             )}
           </fieldset>
 
@@ -236,12 +296,12 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
                 {inUse ? (done ? null : (
                   <p className="flex items-center gap-2 text-xs text-muted-foreground">
                     <Check className="h-3.5 w-3.5 text-success" aria-hidden />
-                    {choices.editablePosts === 1 ? 'The post uses' : `All ${choices.editablePosts} posts use`} {atTopPicks ? 'the top picks' : 'this choice'}.
+                    {post && several ? `${post.accountHandle} uses` : choices.editablePosts === 1 ? 'The post uses' : `All ${choices.editablePosts} posts use`} {atTopPicks ? 'the top picks' : 'this choice'}.
                   </p>
                 )) : (
                   <Button className="w-full sm:w-auto" disabled={busy || !title} onClick={() => void apply()}>
                     {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-                    {busy ? 'Updating…' : `Use on ${choices.editablePosts === 1 ? '1 post' : `${choices.editablePosts} posts`}`}
+                    {busy ? 'Updating…' : post && several ? `Use on ${post.accountHandle}` : `Use on ${choices.editablePosts === 1 ? '1 post' : `${choices.editablePosts} posts`}`}
                   </Button>
                 )}
                 {!atTopPicks && (

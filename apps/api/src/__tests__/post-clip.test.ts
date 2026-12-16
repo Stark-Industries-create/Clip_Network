@@ -103,6 +103,31 @@ describe('Post a clip to picked accounts', () => {
     expect(await prisma.publishPost.findFirst({ where: { clipJobId: later, socialAccountId: reels } })).toMatchObject({ status: 'SCHEDULED' });
   });
 
+  it('gives each account its own title when no caption is written, with the hashtags its rule adds', async () => {
+    const rule = await prisma.creatorRouteRule.findFirstOrThrow({ where: { creatorId, socialAccountId: shorts } });
+    const patch = (hashtags: unknown) => app.inject({ method: 'PATCH', url: `/api/v1/routes/${rule.id}`, headers: owner, payload: { hashtags } });
+    expect((await patch(['not a tag'])).statusCode).toBe(400);
+    expect((await patch('#shorts')).statusCode).toBe(400);
+    expect((await patch(['#shorts', '#Shorts', '#daily'])).json().data.hashtags).toEqual(['#shorts', '#daily']);
+    await prisma.creatorRouteRule.update({ where: { id: rule.id }, data: { enabled: false } });
+
+    const id = await clip('Launch window');
+    expect((await post(id, { socialAccountIds: [shorts, reels] })).json().data).toMatchObject({ created: 2 });
+    const captions = new Map((await prisma.publishPost.findMany({ where: { clipJobId: id } })).map((p) => [p.socialAccountId, p.captionText]));
+    expect(new Set([...captions.values()].map((caption) => caption.split(' #')[0])).size).toBe(2);
+    expect([...captions.values()].every((caption) => caption.includes('Launch window'))).toBe(true);
+    expect(captions.get(shorts)).toContain('#shorts #daily');
+    expect(captions.get(reels)).not.toContain('#shorts');
+
+    // Nobody typed the creator's name into the title, so a banned one is never added.
+    await prisma.creatorAccount.update({ where: { id: creatorId }, data: { bannedKeywordsJson: '["poster"]' } });
+    const banned = await clip('Launch again');
+    expect((await post(banned, { socialAccountIds: [shorts, reels] })).json().data).toMatchObject({ created: 2 });
+    const plain = await prisma.publishPost.findMany({ where: { clipJobId: banned } });
+    expect(plain.every((p) => p.captionText.startsWith('Launch again') && !/poster/i.test(p.captionText))).toBe(true);
+    await prisma.creatorAccount.update({ where: { id: creatorId }, data: { bannedKeywordsJson: '[]' } });
+  });
+
   it('refuses what cannot be posted', async () => {
     const id = await clip('Checks');
     expect((await post(id, { socialAccountIds: [] })).json().error).toBe('Pick at least one account.');

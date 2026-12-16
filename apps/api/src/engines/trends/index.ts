@@ -3,9 +3,11 @@
  * they go into a caption (trend-caption) and where the searches come from (trend-source).
  */
 import { renderCaptionTemplate } from '@clip-network/shared';
+import { titleOptions, titlesForPost } from './caption-options.js';
 import { assembleTrendCaption } from './trend-caption.js';
 import { scoreTrendTerms, type ClipForTrends, type ScoredTrendTerm, type TrendTerm } from './trend-scoring.js';
 
+export { isHashtag } from './caption-options.js';
 export { creatorTrends, trendsConfig, type CreatorTrends } from './trend-source.js';
 export type { TrendTerm, ScoredTrendTerm } from './trend-scoring.js';
 
@@ -29,12 +31,34 @@ export function clipTrends(trends: { terms: readonly TrendTerm[] } | null | unde
 /**
  * The caption for one post: with trends that fit, the trend caption when `accept` takes it (the creator's rules
  * and the platform's limits); otherwise the plain caption from the template, exactly as before trends.
+ *
+ * `otherCaptions` are the captions of the clip's other posts. With any, this post gets a title none of them use
+ * and its own mix of trend hashtags, so one clip does not read the same on every account. Titles repeat only once
+ * every choice is taken.
  */
 export function postCaption(params: {
   template: string; title: string; tags: readonly string[]; platform: string; clipId: string;
   trends: ClipTrends | null | undefined; accept?: (captionText: string) => boolean;
+  otherCaptions?: readonly string[]; creatorName?: string;
 }): { captionText: string; trendTerms: string[] } {
   const plain = renderCaptionTemplate(params.template, { hook: params.title, tags: params.tags.join(' ') });
+  const others = params.otherCaptions ?? [];
+  if (others.length) {
+    const creatorName = params.trends?.creatorName ?? params.creatorName ?? '';
+    // With trends first; without any when the creator's rules or the platform refuse every one of those captions.
+    for (const terms of params.trends ? [params.trends.terms, []] : [[]]) {
+      const titles = titleOptions({ title: params.title, terms, creatorName, seed: params.clipId });
+      for (const option of titlesForPost(titles, others, params.platform)) {
+        const built = assembleTrendCaption({
+          template: params.template, title: params.title, tags: params.tags, terms, creatorName,
+          category: params.trends?.category ?? null, platform: params.platform, seed: params.clipId,
+          headline: { text: option.text, query: option.trend?.query ?? null }, variant: others.length,
+        });
+        if (!params.accept || params.accept(built.captionText)) return built;
+      }
+    }
+    return { captionText: plain, trendTerms: [] };
+  }
   if (!params.trends) return { captionText: plain, trendTerms: [] };
   const built = assembleTrendCaption({
     template: params.template, title: params.title, tags: params.tags, terms: params.trends.terms,

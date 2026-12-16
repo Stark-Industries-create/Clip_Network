@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { previewCaption, trendNote } from './caption-choices';
+import { ALL_ACCOUNTS, previewCaption, sameChoice, startingScope, trendNote, type CaptionPost } from './caption-choices';
 
 describe('caption choices', () => {
   it('says why a choice ranks where it does, in Google Trends words', () => {
@@ -13,5 +13,23 @@ describe('caption choices', () => {
   it('previews the title, the creator tags, then the picked trend tags', () => {
     expect(previewCaption('Ni hao chat', ['#ishowspeed'], ['#ishowspeedrobot'])).toBe('Ni hao chat #ishowspeed #ishowspeedrobot');
     expect(previewCaption('Ni hao chat', [], [])).toBe('Ni hao chat');
+  });
+
+  it('opens on one account once titles differ, so a click cannot replace them all', () => {
+    const post = (id: string, title: string | null): CaptionPost => ({
+      id, title, hashtags: [], keptTags: [], captionText: title ?? '', platform: 'X', accountName: id, accountHandle: id, avatarUrl: null,
+    });
+    expect(startingScope([])).toBe(ALL_ACCOUNTS);
+    expect(startingScope([post('a', 'One'), post('b', 'One')])).toBe(ALL_ACCOUNTS);
+    expect(startingScope([post('a', 'One'), post('b', 'Two')])).toBe('a');
+    expect(startingScope([post('a', 'One'), post('b', 'Two')], 'b')).toBe('b');
+    expect(startingScope([post('a', 'One'), post('b', 'Two')], ALL_ACCOUNTS)).toBe(ALL_ACCOUNTS);
+    expect(startingScope([post('a', 'One')], 'gone')).toBe(ALL_ACCOUNTS);
+  });
+
+  it('compares hashtags in any order', () => {
+    expect(sameChoice({ title: 'A', hashtags: ['#x', '#y'] }, { title: 'A', hashtags: ['#y', '#x'] })).toBe(true);
+    expect(sameChoice({ title: 'A', hashtags: [] }, { title: 'B', hashtags: [] })).toBe(false);
+    expect(sameChoice({ title: 'A', hashtags: [] }, null)).toBe(false);
   });
 });

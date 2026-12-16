@@ -708,6 +708,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     }
 
     const routedPosts = [];
+    // Captions of the posts made so far: each account gets its own title and hashtags.
+    const captions: string[] = [];
     const routable = verdict ? verdict.status !== 'FAILED' : compliance.passed;
     const routeScore = verdict?.score ?? compliance.score;
     const campaignTags = routable && creator.routes.length
@@ -726,8 +728,10 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
           .map((t) => (t.startsWith('#') ? t : `#${t.replace(/\s+/g, '')}`)).concat(campaignTags))];
         const { captionText } = postCaption({
           template: route.captionTemplate, title, tags: tagList, platform: route.socialAccount.platform, clipId: clipJob.id, trends,
+          otherCaptions: captions, creatorName: creator.displayName,
           accept: (caption) => validatePostForPlatform({ platform: route.socialAccount.platform, durationSec: clipJob.durationSec, captionText: caption }).valid,
         });
+        captions.push(captionText);
 
         const post = await prisma.publishPost.create({
           data: {

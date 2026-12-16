@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PLATFORM_PUBLISHING_LIMITS } from '../integrations/publishing.js';
-import { assembleTrendCaption, stableIndex, trendHashtag, trendLabel } from '../engines/trends/trend-caption.js';
+import { titlesForPost } from '../engines/trends/caption-options.js';
+import { assembleTrendCaption, hashtagMix, stableIndex, trendHashtag, trendLabel } from '../engines/trends/trend-caption.js';
 import { kindWeight, scoreTrendTerms, stem, topicWords, creatorNameWords, type TrendTerm } from '../engines/trends/trend-scoring.js';
 import {
   creatorTrends, isoWeek, parseSerpApiRelatedQueries, parseSuggestResponse, RateLimiter, resetTrendSourceState,
@@ -200,12 +201,64 @@ describe('trend captions', () => {
     const trends = clipTrends({ terms: SPEED_TERMS }, { title: 'Ni hao chat!', transcript: 'speaking chinese', category: 'FUNNY' }, CREATOR);
     const base = {
       workspaceId: 'w', clipId: 'clip', title: 'Ni hao chat!', transcript: 'speaking chinese', durationSec: 30, tags: ['speed'],
-      routes: [route], campaignPlatforms: null, trends,
+      routes: [route], campaignPlatforms: null, trends, creatorName: 'IShowSpeed',
     };
     const [post] = routePostsFor({ ...base, evaluate: () => ({ passed: true, score: 100 }) });
     expect(post?.captionText).toContain('#ishowspeedspeakingchinese');
     const [plain] = routePostsFor({ ...base, evaluate: (_t, caption) => ({ passed: !caption?.includes('chinese'), score: 100 }) });
     expect(plain?.captionText).toBe('Ni hao chat! #speed');
+  });
+
+  describe('for several accounts', () => {
+    const firstLine = (caption: string) => caption.split('\n')[0]!.split(' #')[0]!;
+    const platforms = ['TIKTOK', 'TIKTOK', 'INSTAGRAM_REELS', 'YOUTUBE_SHORTS', 'X'];
+    const captionsFor = (trends: ReturnType<typeof clipTrends>, accept?: (caption: string) => boolean) => {
+      const captions: string[] = [];
+      for (const platform of platforms) {
+        captions.push(postCaption({
+          template: '{hook} {tags}', title: 'Ni hao chat!', tags: ['#speed'], platform, clipId: 'clip', trends,
+          otherCaptions: captions, creatorName: 'IShowSpeed', ...(accept ? { accept } : {}),
+        }).captionText);
+      }
+      return captions;
+    };
+    const trends = clipTrends({ terms: SPEED_TERMS }, { title: 'Ni hao chat!', transcript: 'speaking chinese, china mandarin robot gta', category: 'FUNNY' }, CREATOR);
+
+    it('gives each its own title around the clip title, and keeps the first as it always was', () => {
+      const captions = captionsFor(trends);
+      expect(new Set(captions.map(firstLine)).size).toBe(platforms.length);
+      expect(captions.every((caption) => caption.includes('Ni hao chat!') && caption.includes('#speed'))).toBe(true);
+      expect(captions[0]).toBe(postCaption({ template: '{hook} {tags}', title: 'Ni hao chat!', tags: ['#speed'], platform: 'TIKTOK', clipId: 'clip', trends }).captionText);
+      expect(captionsFor(trends)).toEqual(captions);
+    });
+
+    it('rewords the title with the creator name when no trend fits, then repeats', () => {
+      const lines = captionsFor(null).map(firstLine);
+      expect(lines.slice(0, 3)).toEqual(['Ni hao chat!', 'Ni hao chat! | IShowSpeed', 'Ni hao chat! (IShowSpeed)']);
+      expect(lines.slice(3).every((line) => lines.slice(0, 3).includes(line))).toBe(true);
+    });
+
+    it('keeps different titles when the creator rules refuse every trend', () => {
+      const captions = captionsFor(trends, (caption) => !/chinese|china|mandarin|robot|gta/i.test(caption));
+      expect(captions.slice(0, 3).map(firstLine)).toEqual(['Ni hao chat!', 'Ni hao chat! | IShowSpeed', 'Ni hao chat! (IShowSpeed)']);
+    });
+
+    it('keeps the strongest hashtag everywhere and takes turns with the rest', () => {
+      expect(hashtagMix(['a', 'b', 'c', 'd'], 0, 3)).toEqual(['a', 'b', 'c']);
+      expect(hashtagMix(['a', 'b', 'c', 'd'], 1, 3)).toEqual(['a', 'c', 'd']);
+      expect(hashtagMix(['a', 'b', 'c', 'd'], 2, 3)).toEqual(['a', 'd', 'b']);
+      expect(hashtagMix(['a', 'b', 'c'], 1, 3)).toEqual(['a', 'c']);
+      expect(hashtagMix(['a', 'b', 'c'], 2, 3)).toEqual(['a', 'b']);
+      expect(hashtagMix(['a', 'b', 'c'], 1, 1)).toEqual(['b']);
+      expect(hashtagMix([], 2, 3)).toEqual([]);
+    });
+
+    it('prefers a title that fits YouTube', () => {
+      const titles = [{ text: `${'x'.repeat(95)} | China`, score: 80, trend: null }, { text: 'x'.repeat(95), score: 30, trend: null }];
+      expect(titlesForPost(titles, [], 'YOUTUBE_SHORTS')[0]).toBe(titles[1]);
+      expect(titlesForPost(titles, [], 'TIKTOK')[0]).toBe(titles[0]);
+      expect(titlesForPost(titles, [titles[0]!.text], 'TIKTOK')[0]).toBe(titles[1]);
+    });
   });
 });
 

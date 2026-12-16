@@ -1062,6 +1062,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
             workspaceId, clipId, title: clipData.title, transcript: highlight.transcript, durationSec: clipData.durationSec,
             tags, routes: creator.routes, evaluate, campaignPlatforms,
             trends: clipTrends(trends, { transcript: highlight.transcript, title: clipData.title, category: highlight.category }, creator),
+            creatorName: creator.displayName,
           });
 
           if (runCap !== null && madeThisRun >= runCap) {
@@ -1339,8 +1340,12 @@ export function routePostsFor(params: {
   status?: 'AWAITING_APPROVAL' | 'SCHEDULED'; scheduledFor?: Date | null;
   /** This week's trending searches that fit the clip (clipTrends); captions use them when they pass every check. */
   trends?: ClipTrends | null;
+  /** The creator's name, for titles that differ per account when no trend fits. */
+  creatorName: string;
 }) {
   const { workspaceId, clipId, title, routes } = params;
+  // Captions of the posts made so far: each account gets its own title and hashtags.
+  const captions: string[] = [];
   return routes.flatMap((route) => {
     if (params.accountIds && !params.accountIds.includes(route.socialAccountId)) return [];
     const hashtags = [...params.tags, ...(JSON.parse(route.hashtagsJson) as string[])].map((tag) =>
@@ -1352,13 +1357,15 @@ export function routePostsFor(params: {
         && validatePostForPlatform({ platform, durationSec: params.durationSec, captionText: caption }).valid;
     };
     // A trend caption the creator's rules or the platform would refuse falls back to the plain caption.
-    const { captionText } = postCaption({ template: route.captionTemplate, title, tags: hashtags, platform, clipId, trends: params.trends, accept: fits });
+    const { captionText } = postCaption({ template: route.captionTemplate, title, tags: hashtags, platform, clipId, trends: params.trends, accept: fits,
+      otherCaptions: captions, creatorName: params.creatorName });
     const report = params.evaluate(params.transcript, captionText);
     if (!report.passed || report.score < route.minComplianceScore) return [];
     if (params.campaignPlatforms && !params.campaignPlatforms.has(platform)) return [];
     // Per destination: a clip longer than the platform takes, or a caption it rejects, gets no post there
     // (instead of a post that can only fail when it goes out).
     if (!validatePostForPlatform({ platform, durationSec: params.durationSec, captionText }).valid) return [];
+    captions.push(captionText);
     return [{
       workspaceId, socialAccountId: route.socialAccountId, platform: route.socialAccount.platform,
       idempotencyKey: `clip-${clipId}-acct-${route.socialAccountId}`,
@@ -1412,7 +1419,7 @@ export async function clipMoment(prisma: PrismaClient, params: {
       const campaignPlatforms = await allowedPlatforms(tx, workspaceId, creator.id);
       const posts = routePostsFor({
         workspaceId, clipId, title: clip.title, transcript: clip.transcript, durationSec: clip.durationSec, tags,
-        routes: creator.routes, evaluate, campaignPlatforms, trends,
+        routes: creator.routes, evaluate, campaignPlatforms, trends, creatorName: creator.displayName,
         ...(params.accountIds?.length ? { accountIds: params.accountIds } : {}),
         ...(params.post ? { status: 'SCHEDULED' as const, scheduledFor: params.scheduledFor ?? now } : {}),
       });

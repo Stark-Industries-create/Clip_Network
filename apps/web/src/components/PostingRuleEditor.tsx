@@ -8,6 +8,7 @@ import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type RouteRule } from '@/lib/saas-types';
 import { Select } from '@/components/ui/select';
+import { parseHashtags } from '@/lib/hashtags';
 
 interface Option { id: string; label: string }
 
@@ -27,6 +28,8 @@ interface Props {
   onChanged: () => void | Promise<void>;
 }
 
+const hashtagText = (rule: RouteRule) => parseHashtags((rule.hashtags ?? []).join(' ')).join(' ');
+
 /** Chips for "which creators post to which account", with add, on/off, remove and the minimum score. */
 export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, empty, onChanged }: Props) {
   const { token, notify } = useAuth();
@@ -35,6 +38,7 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [openSettings, setOpenSettings] = useState<string | null>(null);
   const [score, setScore] = useState(75);
+  const [tags, setTags] = useState('');
 
   const error = (res: { json: { error?: unknown } }, fallback: string) =>
     notify(typeof res.json.error === 'string' ? res.json.error : fallback, 'error');
@@ -58,7 +62,7 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
     setBusy(false);
   }
 
-  async function patch(rule: RouteRule, body: { enabled?: boolean; minComplianceScore?: number }, done: string) {
+  async function patch(rule: RouteRule, body: { enabled?: boolean; minComplianceScore?: number; hashtags?: string[] }, done: string) {
     if (!token || busy) return;
     setBusy(true);
     const res = await apiRequest(`/api/v1/routes/${rule.id}`, { method: 'PATCH', token, body });
@@ -84,8 +88,11 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
     setBusy(false);
   }
 
+  const tagsChanged = (rule: RouteRule) => parseHashtags(tags).join(' ') !== hashtagText(rule);
+
   function toggleSettings(rule: RouteRule) {
     setScore(rule.minComplianceScore);
+    setTags(hashtagText(rule));
     setOpenSettings(openSettings === rule.id ? null : rule.id);
   }
 
@@ -117,16 +124,24 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
           </div>
           {openSettings === r.id && (
             <form className="mt-2 space-y-2 border-t border-border pt-2"
-              onSubmit={(e) => { e.preventDefault(); void patch(r, { minComplianceScore: score }, 'Minimum score saved.'); }}>
+              onSubmit={(e) => {
+                e.preventDefault();
+                // Hashtags go along only when changed, so a rule with older, looser ones can still save its score.
+                void patch(r, { minComplianceScore: score, ...(tagsChanged(r) ? { hashtags: parseHashtags(tags) } : {}) }, 'Rule settings saved.');
+              }}>
               <label className="flex items-center gap-2">
                 <span className="text-muted-foreground">Minimum brand-check score</span>
                 <Input type="number" min={0} max={100} value={score} className="h-7 w-16 px-2 text-xs"
                   onChange={(e) => setScore(Math.max(0, Math.min(100, Number(e.target.value))))} />
-                <Button type="submit" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy || score === r.minComplianceScore}>Save</Button>
               </label>
-              <p className="text-xs text-muted-foreground">
-                Hashtags: {r.hashtags?.length ? r.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ') : 'none'}
-              </p>
+              <label className="block space-y-1">
+                <span className="text-muted-foreground">Hashtags for this account</span>
+                <Input value={tags} maxLength={700} placeholder="#shorts #gaming" className="h-7 w-full px-2 text-xs"
+                  onChange={(e) => setTags(e.target.value)} />
+              </label>
+              <p className="max-w-64 text-xs text-muted-foreground">Added to every new post here. Posts already waiting keep theirs.</p>
+              <Button type="submit" size="sm" variant="outline" className="h-7 px-2 text-xs"
+                disabled={busy || (score === r.minComplianceScore && !tagsChanged(r))}>Save</Button>
             </form>
           )}
         </div>

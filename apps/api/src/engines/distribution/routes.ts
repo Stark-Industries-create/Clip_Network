@@ -8,6 +8,7 @@ import {
   PostClipRequestSchema,
   CreateSocialAccountRequestSchema,
   ToggleAutoPublishRequestSchema,
+  evaluateClipCompliance,
 } from '@clip-network/shared';
 import { encryptSecret } from '@clip-network/shared/crypto';
 import { requireAuth, requirePermission } from '../../auth.js';
@@ -22,6 +23,8 @@ import { REVOKE_HELP, revokeStoredToken } from '../../integrations/token-revoke.
 import { SOCIAL_PLATFORM_NAMES, validatePostForPlatform } from '../../integrations/publishing.js';
 import { getPipelineOutcomes, getPipelineStatus } from './pipeline.js';
 import { clipDestinations, pipelineSpeed } from './destinations.js';
+import { campaignHashtagsForClip } from '../campaign/service.js';
+import { clipTrends, creatorTrends, isHashtag, postCaption } from '../trends/index.js';
 import { SAFE_SOCIAL_ACCOUNT, scheduleProblem, type ExecutePublishPost, type LogAudit } from '../shared.js';
 
 /**
@@ -32,6 +35,9 @@ type Deps = {
   logAudit: LogAudit;
   executePublishPost: ExecutePublishPost;
 };
+
+/** Hashtags one posting rule may add to its account's posts. */
+const MAX_RULE_HASHTAGS = 10;
 
 export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaClient, deps: Deps) {
   const { logAudit, executePublishPost } = deps;
@@ -330,12 +336,21 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
     if (!existing) {
       return reply.status(404).send({ success: false, error: 'That posting rule no longer exists.' });
     }
-    const body = (request.body ?? {}) as { enabled?: boolean; minComplianceScore?: number };
+    const body = (request.body ?? {}) as { enabled?: boolean; minComplianceScore?: number; hashtags?: unknown };
+    let hashtags: string[] | undefined;
+    if (body.hashtags !== undefined) {
+      const given = Array.isArray(body.hashtags) ? body.hashtags : [null];
+      if (given.length > MAX_RULE_HASHTAGS || !given.every((tag): tag is string => typeof tag === 'string' && isHashtag(tag))) {
+        return reply.status(400).send({ success: false, error: `Use up to ${MAX_RULE_HASHTAGS} hashtags of letters, numbers or underscores.` });
+      }
+      hashtags = given.filter((tag, i) => given.findIndex((other) => other.toLowerCase() === tag.toLowerCase()) === i);
+    }
     const updated = await prisma.creatorRouteRule.update({
       where: { id: existing.id },
       data: {
         ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
         ...(typeof body.minComplianceScore === 'number' ? { minComplianceScore: body.minComplianceScore } : {}),
+        ...(hashtags ? { hashtagsJson: JSON.stringify(hashtags) } : {}),
       },
       include: { creator: true, socialAccount: SAFE_SOCIAL_ACCOUNT },
     });
@@ -471,9 +486,14 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
       where: { id: clipId, workspaceId: ctx.workspaceId },
       select: {
         id: true, title: true, creatorId: true, archivedAt: true, compliancePassed: true, approvalStatus: true,
-        executionStatus: true, durationSec: true,
-        creator: { select: { tagsJson: true } },
-        publishPosts: { select: { socialAccountId: true } },
+        executionStatus: true, durationSec: true, transcript: true, createdAt: true,
+        creator: {
+          select: {
+            tagsJson: true, displayName: true, handle: true, bannedKeywordsJson: true, requiredTopicsJson: true, disallowLogos: true,
+            routes: { select: { socialAccountId: true, captionTemplate: true, hashtagsJson: true } },
+          },
+        },
+        publishPosts: { select: { socialAccountId: true, captionText: true } },
       },
     });
     if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
@@ -500,10 +520,41 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
     const signedOut = accounts.find((a) => a.status !== 'CONNECTED');
     if (signedOut) return reply.status(409).send({ success: false, error: `Sign in to ${signedOut.accountHandle} again before posting to it.` });
 
-    const tags = (JSON.parse(clip.creator.tagsJson) as string[])
-      .map((tag) => (tag.startsWith('#') ? tag : `#${tag.replace(/\s+/g, '')}`));
-    const captionText = d.captionText ?? [clip.title, ...tags].join(' ').trim();
+    const already = new Set(clip.publishPosts.map((post) => post.socialAccountId));
+    const captions = new Map<string, string>();
+    if (d.captionText) {
+      for (const account of accounts) captions.set(account.id, d.captionText);
+    } else {
+      // No words given: each account gets its own title and hashtags, as automatic posts do (its posting rule's
+      // layout and hashtags when it has one). Cached trends only; a request never waits for a lookup.
+      const trends = clipTrends(await creatorTrends(prisma, clip.creator, { wait: false }),
+        { transcript: clip.transcript, title: clip.title }, clip.creator);
+      const campaignTags = await campaignHashtagsForClip(prisma, ctx.workspaceId, clip.creatorId, clip.createdAt);
+      // The creator's brand rules hold for words nobody typed.
+      const onBrand = (caption: string) => evaluateClipCompliance({
+        transcript: clip.transcript, caption, disallowLogos: clip.creator.disallowLogos, hasAddedLogos: false,
+        requiredTopics: JSON.parse(clip.creator.requiredTopicsJson) as string[], bannedKeywords: JSON.parse(clip.creator.bannedKeywordsJson) as string[],
+      }).passed;
+      const otherCaptions = clip.publishPosts.map((post) => post.captionText);
+      for (const account of accounts) {
+        if (already.has(account.id)) continue;
+        const rule = clip.creator.routes.find((route) => route.socialAccountId === account.id);
+        const tags = [...new Set([...JSON.parse(clip.creator.tagsJson) as string[], ...JSON.parse(rule?.hashtagsJson ?? '[]') as string[]]
+          .map((tag) => (tag.startsWith('#') ? tag : `#${tag.replace(/\s+/g, '')}`)).concat(campaignTags))];
+        const { captionText } = postCaption({
+          template: rule?.captionTemplate ?? '{hook} {tags}', title: clip.title, tags, platform: account.platform, clipId: clip.id, trends,
+          otherCaptions, creatorName: clip.creator.displayName,
+          accept: (caption) => onBrand(caption)
+            && validatePostForPlatform({ platform: account.platform, durationSec: clip.durationSec, captionText: caption }).valid,
+        });
+        captions.set(account.id, captionText);
+        otherCaptions.push(captionText);
+      }
+    }
     for (const account of accounts) {
+      const captionText = captions.get(account.id);
+      // Already posting there, so nothing new is made for it.
+      if (captionText === undefined) continue;
       const check = validatePostForPlatform({ platform: account.platform, durationSec: clip.durationSec, captionText });
       if (!check.valid) {
         const name = (SOCIAL_PLATFORM_NAMES as Record<string, string>)[account.platform] ?? account.platform;
@@ -512,11 +563,11 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
     }
 
     const approved = clip.approvalStatus === 'APPROVED' && clip.executionStatus === 'COMPLETED';
-    const already = new Set(clip.publishPosts.map((post) => post.socialAccountId));
     const created: string[] = [];
     let skipped = 0;
     for (const account of accounts) {
-      if (already.has(account.id)) { skipped += 1; continue; }
+      const captionText = captions.get(account.id);
+      if (already.has(account.id) || captionText === undefined) { skipped += 1; continue; }
       try {
         const post = await prisma.publishPost.create({
           data: {

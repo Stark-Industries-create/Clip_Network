@@ -150,7 +150,7 @@ describe('Trend captions end to end', () => {
     expect(data.trends).toMatchObject({ status: 'READY', source: 'GOOGLE_TRENDS' });
     expect(data.titles.length).toBeGreaterThan(1);
     expect(data.titles.map((t) => t.score)).toEqual([...data.titles.map((t) => t.score)].sort((a, b) => b - a));
-    expect(data.titles.at(-1)).toMatchObject({ text: 'Ni hao chat', trend: null });
+    expect(data.titles).toContainEqual(expect.objectContaining({ text: 'Ni hao chat', trend: null }));
     expect(data.defaults.title).toBe(data.titles[0]!.text);
     expect(data.defaults.hashtags).toEqual(data.hashtags.slice(0, 3).map((h) => h.tag));
     expect(data.hashtags.map((h) => h.tag)).not.toContain('#ishowspeedmarried');
@@ -168,6 +168,27 @@ describe('Trend captions end to end', () => {
     expect(applied.json().data).toEqual({ updated: 1, tooLong: [] });
     const [after] = await prisma.publishPost.findMany({ where: { clipJobId: clip.id } });
     expect(after!.captionText).toBe(`Ni hao chat #ishowspeed ${chosen}`);
+
+    // With a second account, each can have its own: all varied at once, or one changed alone.
+    const second = await prisma.socialAccount.create({ data: { workspaceId: workspace.id, platform: 'TIKTOK', accountName: 'Test T', accountHandle: 'test-t' } });
+    await prisma.publishPost.create({ data: { workspaceId: workspace.id, clipJobId: clip.id, socialAccountId: second.id, platform: 'TIKTOK',
+      idempotencyKey: `second-${clip.id}`, captionText: after!.captionText } });
+    type Posts = { posts: { id: string; accountHandle: string; title: string | null; hashtags: string[]; keptTags: string[] }[]; current: { title: string | null } };
+    const read = async () => (await app.inject({ method: 'GET', url: `/api/v1/clips/${clip.id}/caption-options`, headers: auth })).json().data as Posts;
+    const send = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: `/api/v1/clips/${clip.id}/caption-options`, headers: auth, payload });
+    expect((await read()).current.title).toBe('Ni hao chat');
+    expect((await send({ vary: true })).json().data).toEqual({ updated: 2, tooLong: [] });
+    const varied = await read();
+    expect(varied.current.title).toBeNull();
+    expect(varied.posts[0]!.title).toBe(data.titles[0]!.text);
+    expect(varied.posts[1]!.title).not.toBe(varied.posts[0]!.title);
+    expect(varied.posts.every((post) => post.keptTags.includes('#ishowspeed'))).toBe(true);
+    expect((await send({ title: 'Ni hao chat', hashtags: [], postIds: [varied.posts[1]!.id] })).json().data).toEqual({ updated: 1, tooLong: [] });
+    const single = await read();
+    expect(single.posts[0]).toEqual(varied.posts[0]);
+    expect(single.posts[1]).toMatchObject({ title: 'Ni hao chat', hashtags: [] });
+    expect((await send({ title: 'Ni hao chat', hashtags: [], postIds: ['nope'] })).statusCode).toBe(409);
+    expect((await send({ title: 'Ni hao chat', hashtags: [], postIds: [] })).statusCode).toBe(400);
 
     // Bad input and other workspaces' clips are refused.
     const bad = await app.inject({ method: 'POST', url: `/api/v1/clips/${clip.id}/caption-options`, headers: auth, payload: { title: 'x', hashtags: ['not a tag'] } });

@@ -37,7 +37,7 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
   const [accounts, setAccounts] = useState<SocialAccount[] | null>(null);
   const [already, setAlready] = useState<Set<string>>(new Set());
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [caption, setCaption] = useState(clip.title);
+  const [caption, setCaption] = useState('');
   const [later, setLater] = useState(false);
   const [when, setWhen] = useState('');
   const [future, setFuture] = useState(false);
@@ -49,7 +49,7 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
     let live = true;
     setAccounts(null);
     setError('');
-    setCaption(clip.title);
+    setCaption('');
     void Promise.all([
       apiRequest<SocialAccount[]>('/api/v1/social-accounts', { token }),
       apiRequest<{ publishPosts?: { socialAccountId: string }[] }>(`/api/v1/clips/${clip.id}`, { token }),
@@ -187,8 +187,12 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
           </fieldset>
 
           <div>
-            <label htmlFor={`caption-${clip.id}`} className="mb-1.5 block text-xs font-medium text-muted-foreground">Caption</label>
-            <Textarea id={`caption-${clip.id}`} value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={5000} rows={3} disabled={busy} />
+            <label htmlFor={`caption-${clip.id}`} className="mb-1.5 block text-xs font-medium text-muted-foreground">Caption (optional)</label>
+            <Textarea id={`caption-${clip.id}`} value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={5000} rows={3} disabled={busy}
+              placeholder={clip.title} aria-describedby={`caption-help-${clip.id}`} />
+            <p id={`caption-help-${clip.id}`} className="mt-1 text-xs text-muted-foreground">
+              {caption.trim() ? 'These words go on every account you picked.' : 'Left empty, each account gets its own title and hashtags.'}
+            </p>
           </div>
 
           <fieldset className="min-w-0 space-y-2">

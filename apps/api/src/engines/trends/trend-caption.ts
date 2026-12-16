@@ -15,7 +15,7 @@ const MAX_HASHTAGS: Record<string, number> = {
 const SECOND_LINE = new Set(['TIKTOK', 'INSTAGRAM_REELS', 'FACEBOOK_REELS']);
 
 /** YouTube uses the first 100 characters of the caption as the video title (see integrations/direct-video.ts). */
-const YOUTUBE_TITLE = 100;
+export const YOUTUBE_TITLE = 100;
 
 /**
  * A second line per moment category. Each is a complete sentence that reads right for any clip of that kind and
@@ -84,6 +84,23 @@ export function titleCovers(title: string, term: ScoredTrendTerm): boolean {
   return words(term.topic).every((word) => titleWords.has(word));
 }
 
+/**
+ * The trend hashtags of one of a clip's posts, so accounts do not all carry the same ones: the strongest stays on
+ * every post and the rest take turns. When all would fit, later posts leave one out, or they would carry the same set.
+ * With room for one only, that one takes turns. `variant` counts the clip's
+ * posts before this one; 0 is the plain best-first list.
+ */
+export function hashtagMix<T>(tags: readonly T[], variant: number, count: number): T[] {
+  if (count <= 0 || !tags.length) return [];
+  const turn = (list: readonly T[]) => list.map((_, i) => list[(i + variant) % list.length]!);
+  if (count === 1) return turn(tags).slice(0, 1);
+  const most = variant && tags.length > 2 ? Math.min(count, tags.length - 1) : count;
+  return [tags[0]!, ...turn(tags.slice(1))].slice(0, most);
+}
+
+/** Trend terms a clip's later posts pick hashtags from; the first post uses the top three. */
+const VARIANT_TERMS = 7;
+
 export type TrendCaption = {
   captionText: string;
   /** The trend queries the caption uses (in its first line or as hashtags); empty when none fit. */
@@ -110,32 +127,40 @@ export function assembleTrendCaption(params: {
   platform: string;
   /** Keys the choice of pattern and line (the clip ID), so a clip's caption does not change between runs. */
   seed: string;
+  /** A first line chosen already (one of titleOptions), with the trend query in it; built from the best term otherwise. */
+  headline?: { text: string; query: string | null };
+  /** How many of the clip's posts come before this one; changes the hashtags and second line (0 changes nothing). */
+  variant?: number;
 }): TrendCaption {
   const maxLength = PLATFORM_PUBLISHING_LIMITS[params.platform]?.maxCaptionLength ?? 280;
   const tags = [...new Set(params.tags)];
-  const plain = renderCaptionTemplate(params.template, { hook: params.title, tags: tags.join(' ') });
-  const terms = params.terms.slice(0, 3);
+  const plain = renderCaptionTemplate(params.template, { hook: params.headline?.text ?? params.title, tags: tags.join(' ') });
+  const variant = params.variant ?? 0;
+  const terms = params.terms.slice(0, variant ? VARIANT_TERMS : 3);
   const best = terms[0];
   if (!best) return { captionText: plain, trendTerms: [] };
 
   const maxTags = MAX_HASHTAGS[params.platform] ?? 3;
   const taken = new Set(tags.map((tag) => tag.toLowerCase()));
-  const trendTags = terms.map((term) => ({ query: term.query, tag: trendHashtag(term.query) }))
+  const allTrendTags = terms.map((term) => ({ query: term.query, tag: trendHashtag(term.query) }))
     .filter(({ tag }) => tag.length > 2 && !taken.has(tag.toLowerCase()) && taken.add(tag.toLowerCase()));
   // The creator's own tags come first; trend tags fill what is left, but at least one always goes on.
   const room = Math.max(1, maxTags - tags.length);
+  const trendTags = variant ? hashtagMix(allTrendTags, variant, room) : allTrendTags;
 
-  const label = titleCovers(params.title, best) ? null : trendLabel(best.query, params.creatorName);
+  const label = params.headline || titleCovers(params.title, best) ? null : trendLabel(best.query, params.creatorName);
   const pattern = HOOK_PATTERNS[stableIndex(`${params.seed}:hook`, HOOK_PATTERNS.length)]!;
   const lines = CATEGORY_LINES[params.category ?? ''] ?? CATEGORY_LINES['OTHER']!;
-  const secondLine = SECOND_LINE.has(params.platform) ? lines[stableIndex(`${params.seed}:line`, lines.length)]! : null;
+  const secondLine = SECOND_LINE.has(params.platform)
+    ? lines[(stableIndex(`${params.seed}:line`, lines.length) + variant) % lines.length]! : null;
+  const labelQuery = params.headline ? params.headline.query : label ? best.query : null;
 
   type Candidate = { firstLine: string; secondLine: string | null; tagCount: number; usesLabel: boolean };
-  const firstLine = label ? pattern(label, params.title) : params.title;
+  const firstLine = label ? pattern(label, params.title) : params.headline?.text ?? params.title;
   const candidates: Candidate[] = [];
   for (let count = Math.min(room, trendTags.length); count >= 1; count--) {
-    if (secondLine) candidates.push({ firstLine, secondLine, tagCount: count, usesLabel: !!label });
-    candidates.push({ firstLine, secondLine: null, tagCount: count, usesLabel: !!label });
+    if (secondLine) candidates.push({ firstLine, secondLine, tagCount: count, usesLabel: !!labelQuery });
+    candidates.push({ firstLine, secondLine: null, tagCount: count, usesLabel: !!labelQuery });
   }
   if (label) candidates.push({ firstLine: params.title, secondLine: null, tagCount: Math.min(1, trendTags.length), usesLabel: false });
 
@@ -146,10 +171,10 @@ export function assembleTrendCaption(params: {
     const captionText = renderCaptionTemplate(params.template, { hook, tags: [...tags, ...usedTags.map(({ tag }) => tag)].join(' ') });
     if (captionText.length > maxLength) continue;
     const used = new Set(TAGS_PLACEHOLDER.test(params.template) ? usedTags.map(({ query }) => query) : []);
-    if (candidate.usesLabel) used.add(best.query);
+    if (candidate.usesLabel && labelQuery) used.add(labelQuery);
     // A template without {tags} and a title that already says the topic leave nothing of the trend in the caption.
     if (!used.size || captionText === plain) continue;
     return { captionText, trendTerms: terms.map((term) => term.query).filter((query) => used.has(query)) };
   }
-  return { captionText: plain, trendTerms: [] };
+  return { captionText: plain, trendTerms: params.headline?.query ? [params.headline.query] : [] };
 }
