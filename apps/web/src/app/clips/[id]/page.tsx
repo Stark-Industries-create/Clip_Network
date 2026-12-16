@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { API_BASE, apiRequest, type ClipJob, type PublishPost } from '@/lib/saas-types';
+import { API_BASE, apiRequest, type ClipJob, type ClipListItem, type ClipSummary, type PublishPost } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
 import { playerStyle } from '@/lib/formats';
 import { humanize, friendlyError, looksTechnical } from '@/lib/humanize';
@@ -138,10 +138,18 @@ export default function ClipReviewStudioPage() {
   /** The next clip still waiting for a decision, so a review ends on a way forward instead of a dead end. */
   async function nextWaiting() {
     if (!token) return null;
-    const res = await apiRequest<ClipJob[]>('/api/v1/clips', { token });
-    const waiting = (res.ok ? res.json.data ?? [] : []).filter((c) => c.id !== id && c.executionStatus === 'COMPLETED'
-      && ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(c.approvalStatus));
-    return waiting.length ? { href: `/clips/${waiting[0]!.id}`, left: waiting.length } : null;
+    // The first two clips of the review queue (one may be this clip) and the queue's size, instead of every clip.
+    const [res, summaryRes] = await Promise.all([
+      apiRequest<ClipListItem[]>('/api/v1/clips?view=list&queue=review&limit=2', { token }),
+      apiRequest<ClipSummary>('/api/v1/clips/summary', { token }),
+    ]);
+    const head = res.ok ? res.json.data ?? [] : [];
+    const next = head.find((c) => c.id !== id);
+    if (!next) return null;
+    // The count leaves this clip out, as the full list did; it only counts while it is still waiting.
+    const includesThis = head.some((c) => c.id === id);
+    const total = summaryRes.ok && summaryRes.json.data ? summaryRes.json.data.awaitingReview : head.length;
+    return { href: `/clips/${next.id}`, left: Math.max(1, total - (includesThis ? 1 : 0)) };
   }
 
   async function afterDecision(decision: Decision) {

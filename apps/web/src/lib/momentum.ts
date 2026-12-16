@@ -87,6 +87,32 @@ export function postedCount(clips: MomentumClip[]): number {
   return clips.reduce((sum, clip) => sum + (clip.publishPosts ?? []).filter((post) => POSTED.includes(post.status)).length, 0);
 }
 
+/**
+ * What GET /api/v1/clips/summary sends for momentum: the two counts, and the raw times of approvals and posts over
+ * the last 90 days. The times stay raw (not counted per day on the server) so they are bucketed by the person's own
+ * local day here, exactly as the full clip list was.
+ */
+export type MomentumSummary = { approved: number; posted: number; approvedAt: string[]; publishedAt: string[] };
+
+/**
+ * Stand-ins shaped like clips, one per approval time and one per post time, so weekTally and streak give the same
+ * days from the summary as from the full clip list. Only the last 90 days come back, so a run longer than that
+ * is cut at 90; the week and the counts are the same.
+ */
+export function momentumClipsFromSummary(summary: Pick<MomentumSummary, 'approvedAt' | 'publishedAt'>): MomentumClip[] {
+  return [
+    ...summary.approvedAt.map((at) => ({ approvalStatus: 'APPROVED', approvedAt: at })),
+    ...summary.publishedAt.map((at) => ({ publishPosts: [{ status: 'PUBLISHED', publishedAt: at }] })),
+  ];
+}
+
+export type MilestoneCounts = Record<'approved' | 'posted', number>;
+
+/** The milestone counts from either the full clip list or the summary's own counts. */
+export function milestoneCounts(source: MomentumClip[] | MilestoneCounts): MilestoneCounts {
+  return Array.isArray(source) ? { approved: approvedCount(source), posted: postedCount(source) } : { approved: source.approved, posted: source.posted };
+}
+
 export type MilestoneKind = 'approved' | 'posted';
 
 /** The line a milestone toast shows. */

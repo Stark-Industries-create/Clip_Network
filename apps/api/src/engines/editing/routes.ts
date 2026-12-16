@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   BulkClipActionRequestSchema,
+  ClipListQuerySchema,
   ClipDecisionRequestSchema,
   ClientDecisionRequestSchema,
   CreateClipVersionRequestSchema,
@@ -91,6 +92,51 @@ const ARCHIVED_MESSAGE = 'This clip is archived. Bring it back from the archive 
  */
 export const REVIEW_ORDER: Prisma.ClipJobOrderByWithRelationInput[] = [{ priority: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }];
 
+/** Thumbnail links are signed per half hour, so repeated loads return the same URL (see signedThumbnail). */
+const THUMBNAIL_WINDOW_MS = 30 * 60_000;
+
+/** Review states that still wait for a person: the approval queue and the Home "waiting for you" count. */
+const AWAITING_REVIEW = ['AWAITING_APPROVAL', 'NEEDS_REVIEW'];
+
+/** Post states that reached the platform. Must match POSTED in apps/web/src/lib/momentum.ts. */
+const POSTED_STATUSES = ['PUBLISHED_LIVE', 'PUBLISHED_SANDBOX', 'SUBMITTED', 'PUBLISHED'];
+
+/**
+ * Recording states the Home page counts as work in progress (apps/web/src/app/dashboard/page.tsx `working`):
+ * being broadcast, finalized or analysed, or found and not yet failed.
+ */
+const RECORDING_WORKING_STATES = ['LIVE', 'FINALIZING', 'PROCESSING'];
+
+/** How far back the summary sends approval and post times, enough for the week tally and a long streak. */
+const SUMMARY_HISTORY_DAYS = 90;
+
+/**
+ * The light clip list (GET /api/v1/clips?view=list): only what the list pages read, with no large text columns
+ * (render scripts, logs, reports) and no social account on posts. Keep in step with the pages listed in the
+ * route's comment when they start reading a new field.
+ */
+const CLIP_LIST_SELECT = {
+  id: true, title: true, creatorId: true, sourceVideoId: true, durationSec: true, startSec: true, endSec: true,
+  executionStatus: true, approvalStatus: true, approvedAt: true, archivedAt: true, createdAt: true, updatedAt: true,
+  compliancePassed: true, complianceScore: true, outputFormat: true, rating: true, qualityIssue: true, errorMessage: true,
+  campaignStatus: true, currentVersion: true, transcript: true, thumbnailKey: true,
+  creator: { select: { id: true, displayName: true, avatarUrl: true } },
+  sourceVideo: { select: { id: true, title: true, videoUrl: true, thumbnailUrl: true } },
+  publishPosts: { select: { id: true, platform: true, status: true, publishedAt: true } },
+  highlight: { select: { totalScore: true, category: true, scoresJson: true, reason: true, reasonsJson: true, rankedBy: true } },
+} satisfies Prisma.ClipJobSelect;
+
+type StoredHighlight = { totalScore: number; category: string; scoresJson: string; reason: string | null; reasonsJson: string | null; rankedBy: string };
+
+/** A clip's pick score as the clip lists show it, with the stored JSON read. Same for the full and the light list. */
+function highlightView(highlight: StoredHighlight | null) {
+  return highlight ? {
+    totalScore: highlight.totalScore, category: highlight.category, rankedBy: highlight.rankedBy, reason: highlight.reason,
+    scores: JSON.parse(highlight.scoresJson) as Record<string, number>,
+    reasons: highlight.reasonsJson ? JSON.parse(highlight.reasonsJson) as Record<string, string> : {},
+  } : null;
+}
+
 /** Fetches the channel's profile photo, waiting at most a few seconds so saving stays responsive. */
 async function withChannelPhoto<T extends { id: string; platform: string; channelUrl: string; avatarUrl: string | null }>(prisma: PrismaClient, creator: T): Promise<T> {
   if (process.env['NODE_ENV'] === 'test') return creator;
@@ -104,10 +150,17 @@ async function withChannelPhoto<T extends { id: string; platform: string; channe
 export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient, deps: Deps) {
   const { logAudit, trackConversion, executePublishPost, kickCampaignEngine } = deps;
 
-  /** Short-lived link to a clip's still frame; null without object storage or a thumbnail. */
+  /**
+   * Short-lived link to a clip's still frame; null without object storage or a thumbnail. The link is signed as of
+   * the start of the current half hour, so every load in that half hour gets the same URL and the browser can keep
+   * the image instead of fetching it again on each poll. Signed for an hour from that start, a link always has
+   * 30 to 60 minutes left when it is handed out.
+   */
   function signedThumbnail(key: string | null) {
     const s3 = key ? getS3StorageConfig(true) : null;
-    return s3 && key ? createPresignedS3Url({ config: s3, method: 'GET', objectKey: key, expiresSec: 3600 }) : null;
+    if (!s3 || !key) return null;
+    const now = new Date(Math.floor(Date.now() / THUMBNAIL_WINDOW_MS) * THUMBNAIL_WINDOW_MS);
+    return createPresignedS3Url({ config: s3, method: 'GET', objectKey: key, expiresSec: 3600, now });
   }
 
   // ============================================================================
@@ -408,11 +461,48 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     return { success: true, data: await scoringProfileView(ctx.workspaceId) };
   });
 
+  /**
+   * The workspace's clips. Without `view` this answers exactly as it always has (public API keys call it): every
+   * clip, full rows, review order, whatever else the query holds. With `view`, the optional query (ClipListQuerySchema) narrows and lightens it for the app's
+   * pages: view=list sends only what the dashboard, clips, approvals and recording pages, the clip page's "next
+   * clip" and the clip cards and rows read (CLIP_LIST_SELECT); the filters, limit and order apply to either view.
+   */
   app.get('/api/v1/clips', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;
+    // The options take effect only together with `view`: API-key callers that never sent it keep getting exactly
+    // the old answer, even if they happened to send a key such as limit or status, which this route used to ignore.
+    const query = (request.query ?? {}) as Record<string, unknown>;
+    const parsed = ClipListQuerySchema.safeParse('view' in query ? query : {});
+    if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.flatten() });
+    const q = parsed.data;
+    const where: Prisma.ClipJobWhereInput = { workspaceId: ctx.workspaceId };
+    const and: Prisma.ClipJobWhereInput[] = [];
+    if (q.queue === 'review') and.push({ executionStatus: 'COMPLETED', approvalStatus: { in: AWAITING_REVIEW }, archivedAt: null });
+    if (q.status) and.push({ approvalStatus: { in: q.status } });
+    if (q.executionStatus) and.push({ executionStatus: { in: q.executionStatus } });
+    if (q.sourceVideoId) and.push({ sourceVideoId: q.sourceVideoId });
+    if (q.archived === 'exclude') and.push({ archivedAt: null });
+    if (q.archived === 'only') and.push({ archivedAt: { not: null } });
+    if (and.length) where.AND = and;
+    // With a limit, the cut must fall in the same place on every load, so the id breaks any remaining tie.
+    const orderBy: Prisma.ClipJobOrderByWithRelationInput[] = q.order === 'recent' ? [{ createdAt: 'desc' }, { id: 'desc' }]
+      : q.limit !== undefined ? [...REVIEW_ORDER, { id: 'desc' }] : REVIEW_ORDER;
+    const take: { take?: number } = q.limit !== undefined ? { take: q.limit } : {};
+
+    if (q.view === 'list') {
+      const rows = await prisma.clipJob.findMany({ where, select: CLIP_LIST_SELECT, orderBy, ...take });
+      return {
+        success: true,
+        data: rows.map(({ thumbnailKey, highlight, ...c }) => ({
+          ...c, highlight: highlightView(highlight), thumbnailUrl: signedThumbnail(thumbnailKey),
+        })),
+      };
+    }
+
     const clips = await prisma.clipJob.findMany({
-      where: { workspaceId: ctx.workspaceId },
+      where,
+      ...take,
       include: {
         creator: true,
         sourceVideo: { select: { id: true, title: true, videoUrl: true, thumbnailUrl: true } },
@@ -421,22 +511,64 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         // How the moment scored when it was picked, for ranking a recording's clips.
         highlight: { select: { totalScore: true, category: true, scoresJson: true, reason: true, reasonsJson: true, rankedBy: true } },
       },
-      orderBy: REVIEW_ORDER,
+      orderBy,
     });
     return {
       success: true,
       data: clips.map((c) => ({
         ...c,
-        highlight: c.highlight ? {
-          totalScore: c.highlight.totalScore, category: c.highlight.category, rankedBy: c.highlight.rankedBy, reason: c.highlight.reason,
-          scores: JSON.parse(c.highlight.scoresJson) as Record<string, number>,
-          reasons: c.highlight.reasonsJson ? JSON.parse(c.highlight.reasonsJson) as Record<string, string> : {},
-        } : null,
+        highlight: highlightView(c.highlight),
         thumbnailUrl: signedThumbnail(c.thumbnailKey),
         sfxCues: JSON.parse(c.sfxCuesJson),
         complianceReport: JSON.parse(c.complianceReportJson),
         executionLogs: JSON.parse(c.executionLogsJson) as string[],
       })),
+    };
+  });
+
+  /**
+   * Counts for the Home page and the milestone toasts, without loading every clip. Registered as a fixed path,
+   * which the router always prefers over /api/v1/clips/:id. Counts include archived clips, as the full clip list
+   * the pages counted from always did.
+   *
+   * approved and posted match approvedCount and postedCount in apps/web/src/lib/momentum.ts: approved is clips
+   * whose review state is APPROVED now; posted is posts (not clips) that reached the platform. approvedAt and
+   * publishedAt are the raw times of those same clips and posts over the last SUMMARY_HISTORY_DAYS days, so the
+   * browser buckets them by its own local day exactly as weekTally and streak do.
+   */
+  app.get('/api/v1/clips/summary', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const workspaceId = ctx.workspaceId;
+    const since = new Date(Date.now() - SUMMARY_HISTORY_DAYS * 86_400_000);
+    const [total, completed, inProgress, awaitingReview, approved, posted, recordingsWorking, approvedRows, postedRows] = await Promise.all([
+      prisma.clipJob.count({ where: { workspaceId } }),
+      prisma.clipJob.count({ where: { workspaceId, executionStatus: 'COMPLETED' } }),
+      prisma.clipJob.count({ where: { workspaceId, executionStatus: { in: ['QUEUED', 'RUNNING'] } } }),
+      prisma.clipJob.count({ where: { workspaceId, executionStatus: 'COMPLETED', approvalStatus: { in: AWAITING_REVIEW }, archivedAt: null } }),
+      prisma.clipJob.count({ where: { workspaceId, approvalStatus: 'APPROVED' } }),
+      prisma.publishPost.count({ where: { workspaceId, status: { in: POSTED_STATUSES } } }),
+      // Same rule as the Home page's "working": live, finishing or being analysed, or found and not failed.
+      prisma.channelVideo.count({ where: { workspaceId, OR: [
+        { detectionStatus: { in: RECORDING_WORKING_STATES } },
+        { detectionStatus: 'DETECTED', automationError: null },
+      ] } }),
+      prisma.clipJob.findMany({
+        where: { workspaceId, approvalStatus: 'APPROVED', approvedAt: { gte: since } },
+        select: { approvedAt: true }, orderBy: { approvedAt: 'asc' },
+      }),
+      prisma.publishPost.findMany({
+        where: { workspaceId, status: { in: POSTED_STATUSES }, publishedAt: { gte: since } },
+        select: { publishedAt: true }, orderBy: { publishedAt: 'asc' },
+      }),
+    ]);
+    return {
+      success: true,
+      data: {
+        total, completed, inProgress, recordingsWorking, awaitingReview, approved, posted,
+        approvedAt: approvedRows.flatMap((row) => (row.approvedAt ? [row.approvedAt.toISOString()] : [])),
+        publishedAt: postedRows.flatMap((row) => (row.publishedAt ? [row.publishedAt.toISOString()] : [])),
+      },
     };
   });
 

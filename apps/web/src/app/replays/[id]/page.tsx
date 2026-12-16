@@ -14,7 +14,7 @@ import { ClipPreviewActions, recordClipEvent } from '@/components/clips/ClipPrev
 import { MomentCard, type Embed } from '@/components/clips/MomentCard';
 import { clock } from '@/components/ReplayStart';
 import { upgradeHref } from '@/lib/upgrade';
-import { apiRequest, type ClipJob } from '@/lib/saas-types';
+import { apiRequest, type ClipListItem } from '@/lib/saas-types';
 import { RecordingClipGrid } from '@/components/clips/RecordingClipGrid';
 import { usePolling } from '@/lib/use-polling';
 import { timeLeftLabel, WAIT_STEPS, waitState } from '@/lib/wait-estimate';
@@ -137,13 +137,14 @@ function Replay() {
 
   // Every clip from this recording with its scores, grades and transcript, for the ranked rows below. The
   // status poll above is light; this list is only fetched again when a clip appears or changes state.
-  const [clipJobs, setClipJobs] = useState<ClipJob[] | null>(null);
+  const [clipJobs, setClipJobs] = useState<ClipListItem[] | null>(null);
   const videoId = status?.video.id;
   const clipStates = status?.clips.map((c) => `${c.id}:${c.executionStatus}:${c.approvalStatus}`).join(',') ?? '';
   const loadClipJobs = useCallback(async () => {
     if (!token || !videoId) return;
-    const res = await apiRequest<ClipJob[]>('/api/v1/clips', { token });
-    if (res.ok && res.json.data) setClipJobs(res.json.data.filter((clip) => clip.sourceVideo?.id === videoId));
+    // Only this recording's clips, in the light list shape (it used to load every clip in the workspace in full).
+    const res = await apiRequest<ClipListItem[]>(`/api/v1/clips?view=list&sourceVideoId=${encodeURIComponent(videoId)}`, { token });
+    if (res.ok && res.json.data) setClipJobs(res.json.data);
   }, [token, videoId]);
   useEffect(() => {
     if (clipStates) void loadClipJobs();

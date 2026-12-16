@@ -6,7 +6,7 @@ import { CalendarClock, Download, Loader2, Pencil, Play, Send, ThumbsDown, Thumb
 import { Button } from '@/components/ui/button';
 import { ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
 import { Tooltip } from '@/components/ui/tooltip';
-import { type ClipJob } from '@/lib/saas-types';
+import { type ClipListItem } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { aspectOf } from '@/lib/formats';
 import { clock, scoreTone } from '@/lib/clip-scores';
@@ -20,7 +20,7 @@ import { PostClipDialog } from './PostClipDialog';
  * mouse across a grid does not start them all), and full playback with sound when clicked.
  */
 export function ClipMedia({ clip, actions, className, showPlay = false, showDuration = true }: {
-  clip: ClipJob; actions: ClipActions; className?: string;
+  clip: ClipListItem; actions: ClipActions; className?: string;
   /** Keep the play button on screen instead of only while pointed at (for lists, where it is the main way in). */
   showPlay?: boolean;
   /** The length in the corner; off when the caller shows it elsewhere. */
@@ -93,7 +93,7 @@ export function ClipMedia({ clip, actions, className, showPlay = false, showDura
  * Thumbs up or down on a pick, over the top corner of the clip. Shown while the card is pointed at or focused, and
  * kept on screen once rated so the choice stays visible. Ratings are saved to tune what gets picked next.
  */
-function ClipRating({ clip, actions }: { clip: ClipJob; actions: ClipActions }) {
+function ClipRating({ clip, actions }: { clip: ClipListItem; actions: ClipActions }) {
   const rating = actions.ratingOf(clip);
   const thumb = (value: 'UP' | 'DOWN') => {
     const on = rating === value;
@@ -123,7 +123,7 @@ const iconAction = 'inline-flex h-8 w-8 items-center justify-center rounded-md t
  * The clip card used in every clip grid: the clip, its highlight score, quick actions (approve and post,
  * schedule, download), its title and, in the library, who it is from and where it stands.
  */
-export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipJob; actions: ClipActions; showCreator?: boolean }) {
+export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipListItem; actions: ClipActions; showCreator?: boolean }) {
   const score = clip.highlight ? Math.round(clip.highlight.totalScore) : null;
   const canApprove = actions.canReview && awaitingApproval(clip) && clip.compliancePassed;
   const status = clip.archivedAt ? 'Archived' : humanize(clip.approvalStatus);

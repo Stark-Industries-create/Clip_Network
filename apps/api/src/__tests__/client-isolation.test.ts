@@ -170,7 +170,7 @@ describe('Client isolation', () => {
 
   it('keeps every workspace route closed to a client', async () => {
     const reads = [
-      '/api/v1/clips', `/api/v1/clips/${clipB}`, `/api/v1/clips/${clipA}`, `/api/v1/clips/${clipB}/media-url`,
+      '/api/v1/clips', '/api/v1/clips?view=list', '/api/v1/clips/summary', `/api/v1/clips/${clipB}`, `/api/v1/clips/${clipA}`, `/api/v1/clips/${clipB}/media-url`,
       `/api/v1/clips/${clipB}/reviews`, `/api/v1/clips/${clipB}/versions`, `/api/v1/clips/${clipB}/captions.vtt`,
       `/api/v1/clips/${clipB}/compliance`, `/api/v1/clips/${clipB}/editor`, '/api/v1/campaigns', `/api/v1/campaigns/${campaignB}`,
       `/api/v1/campaigns/${campaignB}/report`, '/api/v1/creators', '/api/v1/social-accounts', '/api/v1/publish-queue',

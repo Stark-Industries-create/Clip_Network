@@ -17,8 +17,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  * one button that clears it. Problems first, then decisions, then good news. When nothing waits it says so
  * in one line, so people learn that an empty list means the work is done.
  */
-export function NeedsYou({ clips, posts, failingChannels, reviewWaiting = 0 }: {
-  clips: { approvalStatus?: string; executionStatus: string }[];
+export function NeedsYou({ posts, failingChannels, reviewWaiting = 0 }: {
   posts: { status: string; scheduledFor?: string | null }[];
   failingChannels: { id: string }[];
   /** Clips waiting for review, shown by Home above everything else; with only those, this panel stays away. */
@@ -29,7 +28,7 @@ export function NeedsYou({ clips, posts, failingChannels, reviewWaiting = 0 }: {
 
   useEffect(() => {
     if (!token) return;
-    void apiRequest<SocialAccount[]>('/api/v1/social-accounts', { token })
+    void apiRequest<SocialAccount[]>('/api/v1/social-accounts', { token, cache: true })
       .then((res) => setAccounts(res.ok ? res.json.data ?? [] : []))
       .catch(() => setAccounts([]));
   }, [token]);

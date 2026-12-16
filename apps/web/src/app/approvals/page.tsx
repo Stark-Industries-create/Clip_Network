@@ -10,7 +10,7 @@ import { AutopilotButton } from '@/components/AutopilotButton';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { approvalToast } from '@/lib/approval-toast';
-import { apiRequest, type ClipJob, type SocialAccount } from '@/lib/saas-types';
+import { apiRequest, type ClipListItem, type ClipSummary, type SocialAccount } from '@/lib/saas-types';
 import { PipelineList } from '@/components/PipelineStatus';
 import { ReviewCard, type ClipDestinations } from '@/components/clips/ReviewCard';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
@@ -26,6 +26,15 @@ interface Speed {
 
 /** The bulk endpoint takes at most this many clips per request. */
 const BULK_CHUNK = 100;
+/** The destinations check takes this many clips per request; the requests go out together. */
+const DESTINATIONS_CHUNK = 50;
+/** Cards rendered at first and added each time the reviewer reaches the end, so a long queue keeps a small page. */
+const PAGE = 20;
+/**
+ * After a single approve or reject, the list is read again this long after the last one, not after each: a
+ * reviewer working with A and R makes several decisions in that time, and each card already left the list.
+ */
+const RELOAD_AFTER_DECISIONS_MS = 2_000;
 
 /** Minutes as the largest unit that reads well: 40 min, 3.5 h, 2 days. */
 function duration(minutes: number) {
@@ -48,7 +57,11 @@ function ApprovalsQueue() {
   const recording = useSearchParams().get('recording');
   const [destinations, setDestinations] = useState<Record<string, ClipDestinations>>({});
   const [speed, setSpeed] = useState<Speed | null>(null);
-  const [clips, setClips] = useState<ClipJob[]>([]);
+  const [clips, setClips] = useState<ClipListItem[]>([]);
+  // How many cards are on the page; Select all, the counts and Approve all still use every waiting clip.
+  const [shown, setShown] = useState(PAGE);
+  // A card J or K moved to that was not on the page yet: focused once it has rendered.
+  const [focusNext, setFocusNext] = useState<string | null>(null);
   // Whether the workspace has made any clip yet: "All caught up" only means something once it has.
   const [anyClips, setAnyClips] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -65,13 +78,16 @@ function ApprovalsQueue() {
   // Clips whose decision is on its way to the server: each card leaves the list at once instead of after the
   // round trip, the other cards stay usable meanwhile, and load() does not bring one back too early.
   const inFlight = useRef<Set<string>>(new Set());
-  // Every clip in the workspace, for milestone toasts (first clip approved, 25 approved…).
-  const [allClips, setAllClips] = useState<ClipJob[] | null>(null);
+  // The workspace's approved and posted counts, for milestone toasts (first clip approved, 25 approved…).
+  const [milestones, setMilestones] = useState<{ approved: number; posted: number } | null>(null);
+  // Only the newest load may change the list: an older answer arriving late would bring back decided clips.
+  const loadSeq = useRef(0);
+  const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // This sitting: each decision in order, and when the first was made, for the session reel and the wrap slate.
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [sessionStart, setSessionStart] = useState<number | null>(null);
   const [sessionSeconds, setSessionSeconds] = useState(0);
-  useMilestones(allClips);
+  useMilestones(milestones);
   const record = (decision: Decision, count = 1) => {
     if (count <= 0) return;
     setSessionStart((start) => start ?? Date.now());
@@ -80,24 +96,36 @@ function ApprovalsQueue() {
 
   const load = useCallback(async () => {
     if (!token) return;
-    const res = await apiRequest<ClipJob[]>('/api/v1/clips', { token });
+    // A load now replaces any reload still waiting after a decision.
+    if (reloadTimer.current) { clearTimeout(reloadTimer.current); reloadTimer.current = null; }
+    const seq = ++loadSeq.current;
+    // Only the clips waiting for a person (finished, awaiting approval or flagged, not archived), in review order,
+    // in the light list shape; the counts for milestones and "No clips yet" come from the summary.
+    const queuePath = `/api/v1/clips?view=list&queue=review${recording ? `&sourceVideoId=${encodeURIComponent(recording)}` : ''}`;
+    const [res, summaryRes] = await Promise.all([
+      apiRequest<ClipListItem[]>(queuePath, { token }),
+      apiRequest<ClipSummary>('/api/v1/clips/summary', { token }),
+    ]);
+    if (seq !== loadSeq.current) return;
+    if (summaryRes.ok && summaryRes.json.data) {
+      setAnyClips(summaryRes.json.data.total > 0);
+      setMilestones({ approved: summaryRes.json.data.approved, posted: summaryRes.json.data.posted });
+    }
     if (res.ok && res.json.data) {
-      // Flagged clips (a quality issue such as a cut-off sentence) also wait for a person.
-      const waiting = res.json.data.filter((c) => c.executionStatus === 'COMPLETED' && ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(c.approvalStatus)
-        && (!recording || c.sourceVideo?.id === recording) && !inFlight.current.has(c.id));
+      const waiting = res.json.data.filter((c) => !inFlight.current.has(c.id));
       setClips(waiting);
-      setAnyClips(res.json.data.length > 0);
-      setAllClips(res.json.data);
-      // Where each clip can post, checked the way the publishing step will (50 at a time).
-      const found: Record<string, ClipDestinations> = {};
-      for (let i = 0; i < waiting.length; i += 50) {
-        const ids = waiting.slice(i, i + 50).map((c) => c.id).join(',');
-        const where = await apiRequest<ClipDestinations[]>(`/api/v1/clips/destinations?ids=${ids}`, { token });
-        for (const row of where.ok && where.json.data ? where.json.data : []) found[row.clipId] = row;
-      }
-      setDestinations(found);
       // Keep only selections that are still waiting.
       setSelected((prev) => new Set([...prev].filter((id) => waiting.some((c) => c.id === id))));
+      // Where each clip can post, checked the way the publishing step will, 50 clips a request, all at once.
+      const batches: string[] = [];
+      for (let i = 0; i < waiting.length; i += DESTINATIONS_CHUNK) {
+        batches.push(waiting.slice(i, i + DESTINATIONS_CHUNK).map((c) => c.id).join(','));
+      }
+      const answers = await Promise.all(batches.map((ids) => apiRequest<ClipDestinations[]>(`/api/v1/clips/destinations?ids=${ids}`, { token })));
+      if (seq !== loadSeq.current) return;
+      const found: Record<string, ClipDestinations> = {};
+      for (const where of answers) for (const row of where.ok && where.json.data ? where.json.data : []) found[row.clipId] = row;
+      setDestinations(found);
     }
     setLoadState(res.ok && res.json.data ? 'ready' : 'error');
   }, [token, recording]);
@@ -106,6 +134,21 @@ function ApprovalsQueue() {
     void load();
   }, [load]);
 
+  // A different recording filter starts again from the first cards.
+  useEffect(() => { setShown(PAGE); }, [recording]);
+
+  // No reload may fire after the page is left.
+  useEffect(() => () => { if (reloadTimer.current) clearTimeout(reloadTimer.current); }, []);
+
+  /** Reads the list again once decisions stop for a moment; each decided card already left the list. */
+  const reloadSoon = () => {
+    // A load already on its way may have read the queue before this decision was saved, so its answer could put
+    // the decided card back: it is dropped, and the reload below reads the queue afresh.
+    loadSeq.current += 1;
+    if (reloadTimer.current) clearTimeout(reloadTimer.current);
+    reloadTimer.current = setTimeout(() => { reloadTimer.current = null; void load(); }, RELOAD_AFTER_DECISIONS_MS);
+  };
+
   useEffect(() => {
     if (!token) return;
     void apiRequest<Speed>('/api/v1/pipeline/speed', { token }).then((res) => setSpeed(res.ok ? res.json.data ?? null : null));
@@ -113,7 +156,7 @@ function ApprovalsQueue() {
 
   useEffect(() => {
     if (!token) return;
-    void apiRequest<SocialAccount[]>('/api/v1/social-accounts', { token })
+    void apiRequest<SocialAccount[]>('/api/v1/social-accounts', { token, cache: true })
       .then((res) => setAccountCount(res.ok ? res.json.data?.length ?? 0 : null))
       .catch(() => setAccountCount(null));
   }, [token]);
@@ -148,7 +191,9 @@ function ApprovalsQueue() {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save your decision. Try again.', 'error');
     }
     inFlight.current.delete(id);
-    await load();
+    // A refused decision reloads at once so the card comes back; a saved one waits for the reviewer to pause.
+    if (res.ok) reloadSoon();
+    else await load();
   }
 
   /** Approve or reject clips in requests of up to 100, the most the endpoint takes at once. */
@@ -228,10 +273,15 @@ function ApprovalsQueue() {
       const current = clips[at]!;
       event.preventDefault();
       if (key === 'j' || key === 'k') {
-        const to = clips[Math.min(clips.length - 1, Math.max(0, at + (key === 'j' ? (focusedId ? 1 : 0) : -1)))]!;
-        const el = document.getElementById(`review-${to.id}`);
-        el?.focus({ preventScroll: true });
-        el?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        const toIndex = Math.min(clips.length - 1, Math.max(0, at + (key === 'j' ? (focusedId ? 1 : 0) : -1)));
+        const to = clips[toIndex]!;
+        // Past the last card on the page: add the next cards, then focus once they have rendered.
+        if (toIndex >= shown) {
+          setShown((n) => Math.max(n, toIndex + PAGE));
+          setFocusNext(to.id);
+          return;
+        }
+        focusCard(to.id);
       } else if (key === 'a') {
         if (current.compliancePassed && !bulkBusy) void decide(current.id, 'APPROVED');
       } else if (!bulkBusy) {
@@ -241,6 +291,26 @@ function ApprovalsQueue() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+
+  // Focuses a card J or K reached beyond the old end of the page, once it is on the page.
+  useEffect(() => {
+    if (!focusNext) return;
+    if (document.getElementById(`review-${focusNext}`)) focusCard(focusNext);
+    setFocusNext(null);
+  }, [focusNext, shown]);
+
+  // Adds the next cards when the end of the list scrolls into view (the "Show more" button does the same). The
+  // observer is made again after each step, because a new one reports at once: if the end is still in view after
+  // twenty short cards, the next twenty follow without waiting for a scroll.
+  const [moreSentinel, setMoreSentinel] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!moreSentinel || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) setShown((n) => n + PAGE);
+    }, { rootMargin: '600px 0px' });
+    observer.observe(moreSentinel);
+    return () => observer.disconnect();
+  }, [moreSentinel, shown]);
 
   const waiting = loadState === 'ready' ? clips.length : null;
   // The wrap slate's timecode is fixed when the queue empties, so it does not keep counting.
@@ -395,7 +465,7 @@ function ApprovalsQueue() {
                   )}
                 </div>
               )}
-              {clips.map((c, index) => (
+              {clips.slice(0, shown).map((c, index) => (
                 // Focus target for "Review next".
                 <div key={c.id} id={`review-${c.id}`} tabIndex={-1} className="scroll-mt-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                   <ReviewCard clip={c} token={token} where={destinations[c.id]} noAccounts={accountCount === 0} noRuleBanner={noRule.count > 0} primary={index === 0} canReview={canReview} canEdit={canEdit}
@@ -404,6 +474,13 @@ function ApprovalsQueue() {
                 </div>
               ))}
             </div>
+            {clips.length > shown && (
+              <div ref={setMoreSentinel} className="flex justify-center">
+                <Button size="sm" variant="outline" onClick={() => setShown((n) => n + PAGE)}>
+                  Show more ({clips.length - shown} more waiting)
+                </Button>
+              </div>
+            )}
           </>)}
         </Section>
         {/* Clips still being made: below the queue so the work to review comes first. */}
@@ -420,6 +497,13 @@ function ApprovalsQueue() {
       </PageStack>
     </AppShell>
   );
+}
+
+/** Moves keyboard focus to a review card and brings it into view. */
+function focusCard(id: string) {
+  const el = document.getElementById(`review-${id}`);
+  el?.focus({ preventScroll: true });
+  el?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 function Kbd({ children }: { children: React.ReactNode }) {

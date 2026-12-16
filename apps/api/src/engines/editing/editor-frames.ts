@@ -21,6 +21,12 @@ export const FRAME_EXPIRY_MS = 60_000;
 /** A frame being made for longer than this was left by a stopped worker and may be taken again. */
 export const FRAME_LEASE_MS = 90_000;
 export const MAX_FRAME_ATTEMPTS = 2;
+/**
+ * A frame still RUNNING this long after its last try was claimed counts as abandoned. Much longer than the lease,
+ * because the worker does not renew the row while it works and a slow first frame (one that needs its part of the
+ * recording fetched) can take a few minutes; the editor has given up on it long before this.
+ */
+export const FRAME_STUCK_MS = 10 * 60_000;
 const CUT_MESSAGE = new FrameCutError().message;
 
 /**
@@ -40,16 +46,33 @@ export function frameNumber(atSec: number, durationSec: number) {
 
 /**
  * The editor's exact frame at clip time `atSec`: the stored one when it was made, otherwise queued for the
- * worker. A failed frame is tried again once; a moment the export cuts out is not.
+ * worker. A failed frame is tried again until it has been tried MAX_FRAME_ATTEMPTS times, then the failure
+ * stands until it is older than FRAME_EXPIRY_MS; a moment the export cuts out is never tried again.
  */
 export async function requestEditorFrame(prisma: PrismaClient, clip: ClipJob, atSec: number, draft: EditorDraft | null = null): Promise<EditorFrame> {
   const frame = frameNumber(atSec, draft?.trim ? draft.trim.endSec - draft.trim.startSec : clip.endSec - clip.startSec);
   const draftJson = draft && Object.values(draft).some((value) => value !== undefined) ? JSON.stringify(draft) : null;
   const frameKey = editorFrameKey(clip, frame, draftJson);
   const existing = await prisma.editorFrame.findUnique({ where: { frameKey } });
-  if (existing?.status === 'FAILED' && existing.errorMessage !== CUT_MESSAGE &&
-    (existing.attempts < MAX_FRAME_ATTEMPTS || existing.updatedAt.getTime() < Date.now() - FRAME_EXPIRY_MS)) {
-    return prisma.editorFrame.update({ where: { id: existing.id }, data: { status: 'QUEUED', errorMessage: null, attempts: 0, createdAt: new Date() } });
+  // A moment the export cuts out never has a frame, so that failure is final and is never queued again.
+  if (existing?.status === 'FAILED' && existing.errorMessage !== CUT_MESSAGE) {
+    // A failure old enough that the person has surely moved on and come back starts over with a full set of tries.
+    if (existing.updatedAt.getTime() < Date.now() - FRAME_EXPIRY_MS) {
+      return prisma.editorFrame.update({ where: { id: existing.id }, data: { status: 'QUEUED', errorMessage: null, attempts: 0, createdAt: new Date() } });
+    }
+    // A recent failure is tried again while tries are left. The count is kept as it is: resetting it here would
+    // let every poll from the editor queue the frame again, so the cap would never be reached, the worker would
+    // keep running ffmpeg for a frame that cannot be made, and the editor would never get the final answer.
+    if (existing.attempts < MAX_FRAME_ATTEMPTS) {
+      return prisma.editorFrame.update({ where: { id: existing.id }, data: { status: 'QUEUED', errorMessage: null, createdAt: new Date() } });
+    }
+  }
+  // A frame whose last try was cut short (its worker stopped mid-render) and has no tries left would otherwise stay
+  // RUNNING for good: the worker only takes stopped frames back while tries are left. Once it is clearly abandoned
+  // it counts as failed, so the editor gets the final answer and the expiry above gives it a fresh set of tries.
+  if (existing?.status === 'RUNNING' && existing.attempts >= MAX_FRAME_ATTEMPTS &&
+    existing.updatedAt.getTime() < Date.now() - FRAME_STUCK_MS) {
+    return prisma.editorFrame.update({ where: { id: existing.id }, data: { status: 'FAILED', errorMessage: 'The frame could not be made.' } });
   }
   if (existing) return existing;
   try {

@@ -1,4 +1,4 @@
-import { type ClipJob } from '@/lib/saas-types';
+import { type ClipListItem } from '@/lib/saas-types';
 
 export type ClipSort = 'score' | 'timeline';
 
@@ -8,14 +8,14 @@ export function searchWords(query: string) {
 }
 
 /** Everything a search looks through for one clip: its title, what is said and why it was picked. */
-function searchableText(clip: ClipJob) {
+function searchableText(clip: ClipListItem) {
   const reasons = Object.values(clip.highlight?.reasons ?? {});
   return [clip.title, clip.transcript, clip.highlight?.reason, clip.highlight?.category, ...reasons]
     .filter(Boolean).join(' ').toLowerCase();
 }
 
 /** Clips that mention every word of the search somewhere (any order, any case). An empty search keeps all. */
-export function findMoments(clips: ClipJob[], query: string) {
+export function findMoments(clips: ClipListItem[], query: string) {
   const words = searchWords(query);
   if (!words.length) return clips;
   return clips.filter((clip) => {
@@ -25,9 +25,9 @@ export function findMoments(clips: ClipJob[], query: string) {
 }
 
 /** Strongest first (clips without a score last), or in the order they happen in the recording. */
-export function sortClips(clips: ClipJob[], sort: ClipSort) {
-  const score = (clip: ClipJob) => clip.highlight?.totalScore ?? -1;
-  const start = (clip: ClipJob) => (Number.isFinite(clip.startSec) ? clip.startSec! : Number.POSITIVE_INFINITY);
+export function sortClips(clips: ClipListItem[], sort: ClipSort) {
+  const score = (clip: ClipListItem) => clip.highlight?.totalScore ?? -1;
+  const start = (clip: ClipListItem) => (Number.isFinite(clip.startSec) ? clip.startSec! : Number.POSITIVE_INFINITY);
   return [...clips].sort((a, b) => (sort === 'score'
     ? score(b) - score(a) || start(a) - start(b)
     : start(a) - start(b) || score(b) - score(a)));
@@ -37,7 +37,7 @@ export function sortClips(clips: ClipJob[], sort: ClipSort) {
  * Each scored clip's place among all the recording's clips, strongest first (1 is the best). The place stays
  * the same while the list is searched or put in timeline order, so "#3" always means the same clip.
  */
-export function rankByScore(clips: ClipJob[]) {
+export function rankByScore(clips: ClipListItem[]) {
   const ranks = new Map<string, number>();
   sortClips(clips.filter((clip) => clip.highlight), 'score').forEach((clip, index) => ranks.set(clip.id, index + 1));
   return ranks;

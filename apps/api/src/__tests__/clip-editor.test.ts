@@ -12,7 +12,7 @@ import { DEFAULT_EDITING_STYLE_SPEC } from '@clip-network/shared';
 import { readPeaks } from '../engines/editing/editor-assets.js';
 import { alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, STICKER_CODES } from '@clip-network/clip-engine';
 import { clipCaptionAss, placeStickers, spreadSentences } from '../engines/editing/render-clip.js';
-import { claimEditorFrame, FRAME_EXPIRY_MS, requestEditorFrame } from '../engines/editing/editor-frames.js';
+import { claimEditorFrame, FRAME_EXPIRY_MS, FRAME_LEASE_MS, FRAME_STUCK_MS, requestEditorFrame } from '../engines/editing/editor-frames.js';
 
 describe('Clip editor data and drafts', () => {
   const DB_PATH = join(process.cwd(), 'data', 'test-clip-editor.db');
@@ -294,6 +294,59 @@ describe('Clip editor data and drafts', () => {
     expect((await prisma.editorFrame.findUniqueOrThrow({ where: { id: late.id } })).status).toBe('FAILED');
     await prisma.editorFrame.update({ where: { id: late.id }, data: { updatedAt: new Date(Date.now() - FRAME_EXPIRY_MS - 1000) } });
     expect((await requestEditorFrame(prisma, clip, 5)).status).toBe('QUEUED');
+  });
+
+  it('stops trying a frame that keeps failing, tells the editor so, and starts over once the failure is old', async () => {
+    await prisma.editorFrame.deleteMany({ where: { clipId } });
+    const clip = await prisma.clipJob.findUniqueOrThrow({ where: { id: clipId } });
+    // The route only needs storage to be set up; a failed frame is answered without reading from it.
+    const storageEnv = ['S3_ENDPOINT', 'S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'] as const;
+    const before = storageEnv.map((name) => process.env[name]);
+    Object.assign(process.env, { S3_ENDPOINT: 'http://storage.test', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's' });
+    const poll = () => app.inject({ method: 'POST', url: `/api/v1/clips/${clipId}/editor/frame`, headers: owner, payload: { t: 8 } });
+    // What the worker does when ffmpeg fails on a frame.
+    const workerFails = async () => {
+      const claimed = await claimEditorFrame(prisma);
+      expect(claimed).not.toBeNull();
+      await prisma.editorFrame.update({ where: { id: claimed!.id }, data: { status: 'FAILED', errorMessage: 'The frame could not be made.' } });
+      return claimed!;
+    };
+    try {
+      expect((await poll()).statusCode).toBe(202);
+      expect((await workerFails()).attempts).toBe(1);
+      // One try left: the next poll queues it again and keeps the count.
+      expect((await poll()).statusCode).toBe(202);
+      const row = await prisma.editorFrame.findFirstOrThrow({ where: { clipId } });
+      expect(row).toMatchObject({ status: 'QUEUED', attempts: 1 });
+      expect((await workerFails()).attempts).toBe(2);
+      // Out of tries: every poll now gets the final answer and the worker is not handed the frame again.
+      for (let i = 0; i < 3; i += 1) {
+        const res = await poll();
+        expect(res.statusCode).toBe(422);
+        expect(res.json()).toMatchObject({ success: false, error: 'The frame could not be made.' });
+      }
+      expect(await claimEditorFrame(prisma)).toBeNull();
+      expect(await prisma.editorFrame.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ status: 'FAILED', attempts: 2 });
+
+      // Once the failure is older than the expiry, asking again starts over with a full set of tries.
+      await prisma.editorFrame.update({ where: { id: row.id }, data: { updatedAt: new Date(Date.now() - FRAME_EXPIRY_MS - 1000) } });
+      expect(await requestEditorFrame(prisma, clip, 8)).toMatchObject({ id: row.id, status: 'QUEUED', attempts: 0, errorMessage: null });
+
+      // A last try cut short by a stopped worker does not stay RUNNING for good: it reads as failed.
+      await prisma.editorFrame.update({ where: { id: row.id }, data: { status: 'RUNNING', attempts: 2 } });
+      expect(await requestEditorFrame(prisma, clip, 8)).toMatchObject({ id: row.id, status: 'RUNNING' });
+      // Past the lease a live worker may still be rendering it, so it is left alone.
+      await prisma.editorFrame.update({ where: { id: row.id }, data: { updatedAt: new Date(Date.now() - FRAME_LEASE_MS - 1000) } });
+      expect(await requestEditorFrame(prisma, clip, 8)).toMatchObject({ id: row.id, status: 'RUNNING' });
+      await prisma.editorFrame.update({ where: { id: row.id }, data: { updatedAt: new Date(Date.now() - FRAME_STUCK_MS - 1000) } });
+      expect(await requestEditorFrame(prisma, clip, 8)).toMatchObject({ id: row.id, status: 'FAILED', errorMessage: 'The frame could not be made.' });
+    } finally {
+      storageEnv.forEach((name, index) => {
+        if (before[index] === undefined) delete process.env[name];
+        else process.env[name] = before[index];
+      });
+      await prisma.editorFrame.deleteMany({ where: { clipId } });
+    }
   });
 
   it('fixes the flagged edit checks in a new version, and says what it leaves to a person', async () => {

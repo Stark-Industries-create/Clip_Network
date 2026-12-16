@@ -1,5 +1,6 @@
 import { looksTechnical } from '@/lib/humanize';
 import { activeWorkspaceId } from '@/lib/active-workspace';
+import { cachedGet, cacheKey, clearApiCache, invalidatesCache, isCacheablePath } from '@/lib/api-cache';
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4100';
 
@@ -170,6 +171,49 @@ export interface ClipJob {
   } | null;
 }
 
+/**
+ * One clip as GET /api/v1/clips?view=list sends it: only what the clip lists, cards and rows show. Pages that load
+ * the light list type their state with this, so reading a field the list does not send (render logs, the brand
+ * report, the source link) fails to compile instead of quietly reading undefined. A full ClipJob fits this type too,
+ * so the same cards still render clips from routes that send whole rows.
+ */
+export type ClipListItem = Pick<ClipJob,
+  | 'id' | 'title' | 'durationSec' | 'startSec' | 'endSec'
+  | 'executionStatus' | 'approvalStatus' | 'approvedAt' | 'archivedAt' | 'createdAt'
+  | 'compliancePassed' | 'complianceScore' | 'outputFormat' | 'rating' | 'qualityIssue' | 'campaignStatus'
+  | 'currentVersion' | 'transcript' | 'thumbnailUrl' | 'sourceVideo' | 'publishPosts' | 'highlight'
+> & {
+  creatorId?: string;
+  sourceVideoId?: string | null;
+  updatedAt?: string;
+  /** Set when a render failed, or when media retention removed the video ("Media removed ..."). */
+  errorMessage?: string | null;
+  /** The list sends only these three creator fields. */
+  creator?: { id: string; displayName: string; avatarUrl?: string | null };
+};
+
+/** GET /api/v1/clips/summary: the workspace's clip counts, without loading the clips. */
+export interface ClipSummary {
+  /** Every clip, archived included. */
+  total: number;
+  /** Clips whose render finished. */
+  completed: number;
+  /** Clips queued or rendering now. */
+  inProgress: number;
+  /** Recordings live, finishing, being analysed, or found and not failed. */
+  recordingsWorking: number;
+  /** Finished clips waiting for a decision, not archived (the Approval queue). */
+  awaitingReview: number;
+  /** Clips approved now. */
+  approved: number;
+  /** Posts (not clips) that reached a platform. */
+  posted: number;
+  /** When each approved clip was approved, last 90 days, oldest first. */
+  approvedAt: string[];
+  /** When each post went out, last 90 days, oldest first. */
+  publishedAt: string[];
+}
+
 export interface PublishPost {
   id: string;
   platform: string;
@@ -236,6 +280,8 @@ export function describeChannelScan(scan: ChannelScanResult) {
  */
 export const COOKIE_SESSION = 'cookie-session';
 
+export type ApiResult<T> = { ok: boolean; status: number; json: { success?: boolean; data?: T; meta?: Record<string, unknown>; error?: unknown; errorCode?: string } };
+
 export async function apiRequest<T = unknown>(
   path: string,
   options: {
@@ -243,8 +289,32 @@ export async function apiRequest<T = unknown>(
     token?: string | null;
     body?: unknown;
     extraHeaders?: Record<string, string>;
+    /**
+     * Opt in to the short shared cache (lib/api-cache.ts) for this GET. Only creators, social accounts and the
+     * workspace automation settings are ever cached; on any other path this is ignored.
+     */
+    cache?: boolean;
   } = {},
-): Promise<{ ok: boolean; status: number; json: { success?: boolean; data?: T; meta?: Record<string, unknown>; error?: unknown; errorCode?: string } }> {
+): Promise<ApiResult<T>> {
+  const method = (options.method ?? 'GET').toUpperCase();
+  if (options.cache && method === 'GET' && options.extraHeaders === undefined && isCacheablePath(path)) {
+    const key = cacheKey(options.token, activeWorkspaceId(), path);
+    const shared = await cachedGet(key, () => sendApiRequest<T>(path, options), (result) => result.ok);
+    // Each caller gets its own outer objects, so one page changing the answer cannot change another's.
+    return { ...shared, json: { ...shared.json } };
+  }
+  const changes = invalidatesCache(method, path);
+  // Cleared before the change goes out and again once it is done, so no answer from around the change is kept.
+  if (changes) clearApiCache();
+  const result = await sendApiRequest<T>(path, options);
+  if (changes) clearApiCache();
+  return result;
+}
+
+async function sendApiRequest<T>(
+  path: string,
+  options: { method?: string; token?: string | null; body?: unknown; extraHeaders?: Record<string, string> },
+): Promise<ApiResult<T>> {
   const headers: Record<string, string> = {
     ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     // The browser session is an httpOnly cookie; a real bearer token is only sent when one is passed.

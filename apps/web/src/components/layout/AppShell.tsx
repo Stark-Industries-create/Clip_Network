@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Menu, X } from 'lucide-react';
@@ -12,6 +12,21 @@ import { navTrail, SidebarDrawer, SidebarRail } from '@/components/layout/AppSid
 import { useAuth } from '@/components/providers/AuthProvider';
 
 export type BreadcrumbStep = { label: string; href?: string };
+
+/**
+ * Tailwind's `sm` breakpoint (40rem). The page's actions sit in the header row from here up and in a row of their
+ * own below it on phones. They used to be rendered in both places with one hidden by CSS, which mounted every
+ * action twice: the Approval queue's Autopilot button loaded the automation settings twice on each visit.
+ */
+const SM_UP = '(min-width: 40rem)';
+function subscribeSmUp(onChange: () => void) {
+  const query = window.matchMedia(SM_UP);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+const smUpNow = () => window.matchMedia(SM_UP).matches;
+// Unknown on the server; the shell only renders once the session has loaded in the browser, so this is not seen.
+const smUpOnServer = (): boolean | null => null;
 
 interface AppShellProps {
   title: string;
@@ -39,6 +54,8 @@ export function AppShell({
   const router = useRouter();
   const { booting, user, workspace, workspaceRole, workspaces, switchWorkspace } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Which of the two action slots is in use, so the actions mount once (see SM_UP).
+  const smUp = useSyncExternalStore<boolean | null>(subscribeSmUp, smUpNow, smUpOnServer);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   // The big poster title sits at the top of the page; once it has scrolled under the header, a small copy shows there.
   const [masthead, setMasthead] = useState<HTMLDivElement | null>(null);
@@ -169,7 +186,7 @@ export function AppShell({
               <HeaderQuota />
               <PipelineIndicator />
               <NotificationBell />
-              {actions && (
+              {actions && smUp === true && (
                 <div className="hidden items-center gap-2 sm:flex">
                   <span aria-hidden className="mx-1 h-5 w-px bg-border" />
                   {actions}
@@ -177,7 +194,7 @@ export function AppShell({
               )}
             </div>
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-2 px-4 pb-2.5 sm:hidden">{actions}</div>}
+          {actions && smUp === false && <div className="flex flex-wrap items-center gap-2 px-4 pb-2.5 sm:hidden">{actions}</div>}
         </header>
 
         {workspace?.deletionScheduledAt && (

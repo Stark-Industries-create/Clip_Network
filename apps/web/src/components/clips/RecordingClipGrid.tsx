@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LayoutGrid, List, Search, X } from 'lucide-react';
-import { type ClipJob } from '@/lib/saas-types';
+import { type ClipListItem } from '@/lib/saas-types';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
@@ -16,7 +16,7 @@ import { awaitingApproval, useClipActions } from './useClipActions';
 type Show = 'all' | 'waiting' | 'approved' | 'making';
 
 /** Which clips the "Show" control keeps. */
-const keeps: Record<Show, (clip: ClipJob) => boolean> = {
+const keeps: Record<Show, (clip: ClipListItem) => boolean> = {
   all: () => true,
   waiting: awaitingApproval,
   approved: (clip) => clip.approvalStatus === 'APPROVED',
@@ -31,7 +31,7 @@ const keeps: Record<Show, (clip: ClipJob) => boolean> = {
  * clips arrive. `summary` names what the list is (the recording), shown above it with the count.
  */
 export function RecordingClipGrid({ clips, onChanged, loading = false, expected = 3, summary }: {
-  clips: ClipJob[];
+  clips: ClipListItem[];
   onChanged?: () => Promise<void> | void;
   loading?: boolean;
   /** How many placeholders to show while loading. */

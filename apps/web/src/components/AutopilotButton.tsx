@@ -38,7 +38,8 @@ export function AutopilotButton({ onChange }: { onChange?: (automation: Automati
 
   const load = useCallback(async () => {
     if (!token) return;
-    const res = await apiRequest<Automation>('/api/v1/workspace/automation', { token });
+    // Shared with the header's quota, which asks for the same settings on the same page.
+    const res = await apiRequest<Automation>('/api/v1/workspace/automation', { token, cache: true });
     if (res.ok && res.json.data) setAutomation(res.json.data);
   }, [token]);
 

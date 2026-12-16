@@ -9,6 +9,7 @@ import {
   type SaasUser,
   type SaasWorkspace,
 } from '@/lib/saas-types';
+import { clearApiCache } from '@/lib/api-cache';
 import { onPublicSiteHost } from '@/lib/hosts';
 import { capturePendingLinkFromUrl } from '@/lib/pending-link';
 import {
@@ -166,6 +167,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return hydrateMe();
       }
       writeStorage(SIGNED_IN_HINT_KEY, null);
+      // Signed out by the server: the next person to sign in on this tab must not see this person's cached answers.
+      clearApiCache();
       setToken(null);
       setUser(null);
       setWorkspace(null);
@@ -195,6 +198,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const switchWorkspace = useCallback((id: string) => {
     const choice = workspaces.find((w) => w.id === id);
     if (!choice) return;
+    // Kept answers belong to the old workspace; the page reloads anyway, this keeps it true if that ever changes.
+    clearApiCache();
     setActiveWorkspaceId(id);
     window.location.assign(homeFor(choice.role));
   }, [workspaces]);
@@ -264,6 +269,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       accountDeletionCancelled?: boolean;
       newWorkspaceCreated?: boolean;
     }) => {
+      // A new sign-in starts with an empty cache, whoever was signed in on this tab before.
+      clearApiCache();
       // The API already set the session cookie on the sign-in response.
       writeStorage(SIGNED_IN_HINT_KEY, '1');
       setToken(COOKIE_SESSION);
@@ -288,6 +295,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await apiRequest('/api/v1/auth/logout', { method: 'POST' });
     writeStorage(SIGNED_IN_HINT_KEY, null);
     writeStorage(LEGACY_TOKEN_STORAGE_KEY, null);
+    // The cookie session's marker is the same for everyone, so kept answers must not outlive the person.
+    clearApiCache();
     setActiveWorkspaceId(null);
     setToken(null);
     setUser(null);

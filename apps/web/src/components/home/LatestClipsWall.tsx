@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Thumbnail } from '@/components/ui/profile-photo';
-import { type ClipJob } from '@/lib/saas-types';
+import { type ClipListItem } from '@/lib/saas-types';
 import { clock } from '@/lib/clip-scores';
 import { cn } from '@/lib/utils';
 
@@ -14,7 +14,7 @@ const AWAITING_REVIEW = ['AWAITING_APPROVAL', 'NEEDS_REVIEW'];
  * what the last paste turned into. Clips waiting for a decision carry a small amber "Review" tag.
  * Renders nothing until there is a finished clip.
  */
-export function LatestClipsWall({ clips, className }: { clips: ClipJob[]; className?: string }) {
+export function LatestClipsWall({ clips, className }: { clips: ClipListItem[]; className?: string }) {
   const latest = clips.filter((c) => c.executionStatus === 'COMPLETED' && !c.archivedAt).slice(0, 4);
   if (!latest.length) return null;
   return (

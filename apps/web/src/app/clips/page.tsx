@@ -10,7 +10,7 @@ import { Select } from '@/components/ui/select';
 import { EmptyState } from '@/components/ui/empty-state';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { apiRequest, type ClipJob } from '@/lib/saas-types';
+import { apiRequest, type ClipListItem } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { RecordingClipGrid } from '@/components/clips/RecordingClipGrid';
 import { ClipCard } from '@/components/clips/ClipCard';
@@ -38,7 +38,7 @@ export default function ClipLibraryPage() {
 
 function ClipLibrary() {
   const { token } = useAuth();
-  const [clips, setClips] = useState<ClipJob[]>([]);
+  const [clips, setClips] = useState<ClipListItem[]>([]);
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -75,7 +75,8 @@ function ClipLibrary() {
   const load = useCallback(async () => {
     if (!token) return;
     try {
-      const res = await apiRequest<ClipJob[]>('/api/v1/clips', { token });
+      // The light list shape: every clip still comes back, so search, the chips and the groups work as before.
+      const res = await apiRequest<ClipListItem[]>('/api/v1/clips?view=list', { token });
       if (res.ok && res.json.data) {
         setClips(res.json.data);
         setLoadState('ready');
@@ -98,7 +99,7 @@ function ClipLibrary() {
     if (recording && c.sourceVideo?.id !== recording) return false;
     return !q || c.title.toLowerCase().includes(q) || (c.creator?.displayName ?? '').toLowerCase().includes(q);
   });
-  const matchesStatus = (c: ClipJob, st: string) => {
+  const matchesStatus = (c: ClipListItem, st: string) => {
     // Archived clips only show under their own filter.
     if (st === 'ARCHIVED') return Boolean(c.archivedAt);
     if (c.archivedAt) return false;

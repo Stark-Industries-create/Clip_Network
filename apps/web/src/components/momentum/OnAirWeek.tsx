@@ -14,8 +14,13 @@ const BAR = 56;
  * either, and a ruler to the next round number of approved clips. It answers "am I moving?" at a glance and
  * always ends in one next step, so a good day invites one more clip instead of a wall of numbers.
  */
-export function OnAirWeek({ clips, waiting, compact = false }: {
+export function OnAirWeek({ clips, waiting, approved, compact = false }: {
   clips: MomentumClip[]; waiting: number;
+  /**
+   * Clips approved in all, when `clips` does not hold every clip (the summary's stand-ins cover only 90 days).
+   * Counted from `clips` when left out.
+   */
+  approved?: number;
   /** Stacked for a side column: the run of days moves from the header into the body. */
   compact?: boolean;
 }) {
@@ -25,7 +30,7 @@ export function OnAirWeek({ clips, waiting, compact = false }: {
   const busiest = Math.max(1, ...days.map((d) => d.approved + d.posted));
   const weekApproved = days.reduce((sum, d) => sum + d.approved, 0);
   const weekPosted = days.reduce((sum, d) => sum + d.posted, 0);
-  const total = approvedCount(clips);
+  const total = approved ?? approvedCount(clips);
   const goal = nextMilestone(total);
   const goalShare = goal ? (total - goal.from) / (goal.to - goal.from) : 1;
 

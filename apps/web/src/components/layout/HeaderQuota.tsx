@@ -23,7 +23,7 @@ export function HeaderQuota() {
   useEffect(() => {
     if (!token) return;
     let live = true;
-    void apiRequest<Usage>('/api/v1/workspace/automation', { token }).then((res) => {
+    void apiRequest<Usage>('/api/v1/workspace/automation', { token, cache: true }).then((res) => {
       if (live && res.ok && res.json.data) setUsage(res.json.data);
     }).catch(() => { /* the clip count still shows */ });
     return () => { live = false; };

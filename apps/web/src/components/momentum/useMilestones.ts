@@ -2,17 +2,19 @@
 
 import { useEffect } from 'react';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { approvedCount, checkMilestones, milestoneMessage, postedCount, type MomentumClip } from '@/lib/momentum';
+import { checkMilestones, milestoneCounts, milestoneMessage, type MilestoneCounts, type MomentumClip } from '@/lib/momentum';
 
 /**
  * Shows a milestone toast when the workspace's approved clips or live posts pass a round number (1, 5, 10, 25…).
- * Pages that already load the clip list call it with that list; `null` while it is still loading.
+ * Pages pass the clip list, or the counts from GET /api/v1/clips/summary (`{ approved, posted }`, which count the
+ * same things); `null` while it is still loading.
  */
-export function useMilestones(clips: MomentumClip[] | null) {
+export function useMilestones(source: MomentumClip[] | MilestoneCounts | null) {
   const { workspace, notify } = useAuth();
   const workspaceId = workspace?.id;
-  const approved = clips ? approvedCount(clips) : null;
-  const posted = clips ? postedCount(clips) : null;
+  const counts = source ? milestoneCounts(source) : null;
+  const approved = counts ? counts.approved : null;
+  const posted = counts ? counts.posted : null;
 
   useEffect(() => {
     if (!workspaceId || approved === null || posted === null) return;

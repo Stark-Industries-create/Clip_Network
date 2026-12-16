@@ -44,7 +44,8 @@ export function Thumbnail({ src: original, className }: { src?: string | null; c
   // The sharpest size the platform has (useSharpImage steps down when it is missing).
   const { src, failed, onError, onLoad } = useSharpImage(original);
   if (!src || failed) return <span aria-hidden="true" className={cn('block shrink-0 rounded-md bg-muted', className)} />;
+  // Lazy and decoded off the main thread: the clip lists show many of these at once and most start off screen.
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={onError} onLoad={onLoad}
+  return <img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={onError} onLoad={onLoad}
     className={cn('block shrink-0 rounded-md bg-muted object-cover', className)} />;
 }

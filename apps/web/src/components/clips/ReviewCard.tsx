@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Thumbnail } from '@/components/ui/profile-photo';
 import { ComplianceBadge } from '@/components/campaigns/ComplianceBits';
 import { warmEditor } from '@/components/clips/ClipPreviewActions';
-import { apiRequest, type ClipJob } from '@/lib/saas-types';
+import { apiRequest, type ClipListItem } from '@/lib/saas-types';
 import { aspectOf, isLandscapeFormat, ratioLabel } from '@/lib/formats';
 import { clock, grade, headlines, scoreTone } from '@/lib/clip-scores';
 import { cn } from '@/lib/utils';
@@ -33,7 +33,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefin
  * The clip itself, in its shape: a still frame that plays in place when pressed (the signed video link is
  * fetched only then), so a reviewer can watch without leaving the queue.
  */
-export function ClipPreview({ clip, token, className }: { clip: ClipJob; token: string | null; className?: string }) {
+export function ClipPreview({ clip, token, className }: { clip: ClipListItem; token: string | null; className?: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | 'missing'>('idle');
   const playable = clip.executionStatus === 'COMPLETED';
@@ -64,14 +64,14 @@ export function ClipPreview({ clip, token, className }: { clip: ClipJob; token: 
       )}
       {state === 'missing' && <p className="absolute inset-x-0 top-1 text-center text-[11px] text-white/80">
         {/* Media retention clears the video and says so in errorMessage. */}
-        {(clip as { errorMessage?: string | null }).errorMessage?.startsWith('Media removed') ? 'Media removed' : 'No video yet'}
+        {clip.errorMessage?.startsWith('Media removed') ? 'Media removed' : 'No video yet'}
       </p>}
     </div>
   );
 }
 
 /** What stops a clip from going out: still being made, or accounts it cannot post to. Silent when all is well. */
-function States({ clip, where, noAccounts, noRuleBanner }: { clip: ClipJob; where: ClipDestinations | undefined; noAccounts?: boolean; noRuleBanner?: boolean }) {
+function States({ clip, where, noAccounts, noRuleBanner }: { clip: ClipListItem; where: ClipDestinations | undefined; noAccounts?: boolean; noRuleBanner?: boolean }) {
   const ready = clip.executionStatus === 'COMPLETED';
   const blocked = where?.destinations.filter((d) => d.state === 'BLOCKED' || d.state === 'FAILED') ?? [];
   const warnings = where?.destinations.filter((d) => d.warning) ?? [];
@@ -111,7 +111,7 @@ function States({ clip, where, noAccounts, noRuleBanner }: { clip: ClipJob; wher
  * step happened open on demand.
  */
 export function ReviewCard({ clip, token, where, noAccounts, noRuleBanner, primary = true, canReview, canEdit, selected, onSelect, busy, onDecide }: {
-  clip: ClipJob; token: string | null; where: ClipDestinations | undefined; noAccounts?: boolean;
+  clip: ClipListItem; token: string | null; where: ClipDestinations | undefined; noAccounts?: boolean;
   /** The queue says once at the top which clips have no posting rule, so the row stays quiet about it. */
   noRuleBanner?: boolean;
   /** Only the clip to decide next gets the lime button; the rest are outlined (one lime action per screen). */

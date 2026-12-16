@@ -5,12 +5,10 @@ import { Loader2 } from 'lucide-react';
 import { API_BASE } from '@/lib/saas-types';
 import { friendlyError } from '@/lib/humanize';
 import { workspaceHeader } from '@/lib/active-workspace';
+import { GIVE_UP_MS, pollDelay } from './exact-frame-poll';
 
 /** Wait this long after a pause or a seek before asking for a frame, so scrubbing does not queue every moment. */
 const SETTLE_MS = 350;
-const POLL_MS = 600;
-/** A new length may need its part of the recording fetched first, which can take a minute or more. */
-const GIVE_UP_MS = 120_000;
 
 type State = { kind: 'idle' } | { kind: 'making' } | { kind: 'shown'; url: string } | { kind: 'failed'; message: string };
 
@@ -31,45 +29,88 @@ export function ExactFrame({ clipId, token, time, playing, draft = null }: {
 
   useEffect(() => {
     if (playing || !token) return;
-    let cancelled = false;
+    // Aborted when the effect ends (playback resumes, the playhead moves, the edits change or the editor closes),
+    // which also cancels a request still on its way so its answer cannot land on the wrong frame.
+    const controller = new AbortController();
+    const { signal } = controller;
     let objectUrl: string | null = null;
-    const started = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let polls = 0;
+    // Set when an ask came due while the tab was hidden; the ask is made when the tab is shown again.
+    let waitingForView = false;
+    // Only time spent asking with the page in view counts towards giving up, so a tab left in the background
+    // does not come back to a give-up message for a frame it never asked about.
+    let askedMs = 0;
+    let inViewSince: number | null = document.hidden ? null : Date.now();
+    const elapsed = () => askedMs + (inViewSince === null ? 0 : Date.now() - inViewSince);
+
     const ask = async (): Promise<void> => {
-      if (cancelled) return;
+      if (signal.aborted) return;
       let res: Response;
       try {
         res = await fetch(`${API_BASE}/api/v1/clips/${clipId}/editor/frame`, {
           method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...workspaceHeader() },
           body: `{"t":${(frame / 30).toFixed(3)},"draft":${draftJson ?? 'null'}}`,
+          signal,
         });
       } catch {
-        if (!cancelled) setState({ kind: 'failed', message: 'The exact frame could not be loaded.' });
+        if (!signal.aborted) setState({ kind: 'failed', message: 'The exact frame could not be loaded.' });
         return;
       }
-      if (cancelled) return;
+      if (signal.aborted) return;
       if (res.status === 200) {
-        const blob = await res.blob();
-        if (cancelled) return;
+        let blob: Blob;
+        try {
+          blob = await res.blob();
+        } catch {
+          if (!signal.aborted) setState({ kind: 'failed', message: 'The exact frame could not be loaded.' });
+          return;
+        }
+        if (signal.aborted) return;
         objectUrl = URL.createObjectURL(blob);
         setState({ kind: 'shown', url: objectUrl });
         return;
       }
-      if (res.status === 202 && Date.now() - started < GIVE_UP_MS) {
+      if (res.status === 202 && elapsed() < GIVE_UP_MS) {
         setState({ kind: 'making' });
-        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-        return ask();
+        timer = setTimeout(askWhenInView, pollDelay(polls));
+        polls += 1;
+        return;
       }
       if (res.status === 202) {
-        if (!cancelled) setState({ kind: 'failed', message: 'The exact frame is taking longer than usual. Pause here again to see it.' });
+        setState({ kind: 'failed', message: 'The exact frame is taking longer than usual. Pause here again to see it.' });
         return;
       }
       const body = await res.json().catch(() => ({})) as { error?: unknown };
-      if (!cancelled) setState({ kind: 'failed', message: friendlyError(body.error, 'The exact frame could not be made.') });
+      if (!signal.aborted) setState({ kind: 'failed', message: friendlyError(body.error, 'The exact frame could not be made.') });
     };
-    const timer = setTimeout(() => void ask(), SETTLE_MS);
+    // Nobody sees a hidden tab, so asking then only costs the server; the ask waits until the tab is back.
+    const askWhenInView = () => {
+      if (signal.aborted) return;
+      if (document.hidden) {
+        waitingForView = true;
+        return;
+      }
+      void ask();
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (inViewSince !== null) askedMs += Date.now() - inViewSince;
+        inViewSince = null;
+        return;
+      }
+      if (inViewSince === null) inViewSince = Date.now();
+      if (waitingForView) {
+        waitingForView = false;
+        void ask();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    timer = setTimeout(askWhenInView, SETTLE_MS);
     return () => {
-      cancelled = true;
+      controller.abort();
       clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       setState({ kind: 'idle' });
     };

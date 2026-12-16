@@ -876,6 +876,41 @@ export const PostClipRequestSchema = z.object({
 }).strict();
 export type PostClipRequest = z.infer<typeof PostClipRequestSchema>;
 
+/** Review states a clip can be in (ClipJob.approvalStatus). */
+export const ClipApprovalStatusSchema = z.enum(['DRAFT', 'AWAITING_APPROVAL', 'NEEDS_REVIEW', 'APPROVED', 'REJECTED', 'DISQUALIFIED']);
+export type ClipApprovalStatus = z.infer<typeof ClipApprovalStatusSchema>;
+
+/**
+ * One value or a comma list ("APPROVED,REJECTED"). A repeated query key (status=A&status=B) arrives as an array,
+ * so it is joined first and means the same thing.
+ */
+function commaListOf<T extends z.ZodType<string, string>>(value: T) {
+  return z.preprocess(
+    (raw) => (Array.isArray(raw) ? raw.join(',') : raw),
+    z.string().transform((text) => text.split(',').map((part) => part.trim()).filter(Boolean)).pipe(z.array(value).min(1)),
+  );
+}
+
+/**
+ * Optional query of GET /api/v1/clips. With none of these the route answers exactly as it always has (public
+ * API keys call it), so every field is optional and unknown keys are ignored rather than refused.
+ */
+export const ClipListQuerySchema = z.object({
+  /** list: only the fields the clip lists show, much smaller than the full clip. */
+  view: z.enum(['full', 'list']).optional(),
+  /** review: finished clips still waiting for a person's decision, not archived. */
+  queue: z.enum(['review']).optional(),
+  status: commaListOf(ClipApprovalStatusSchema).optional(),
+  executionStatus: commaListOf(ExecutionStatusSchema).optional(),
+  sourceVideoId: z.string().trim().min(1).max(200).optional(),
+  /** include (the default) keeps archived clips in, as the list always has. */
+  archived: z.enum(['exclude', 'only', 'include']).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  /** review: highest value first, the order reviewers work in. recent: newest first. */
+  order: z.enum(['review', 'recent']).optional(),
+});
+export type ClipListQuery = z.infer<typeof ClipListQuerySchema>;
+
 export const CalendarQuerySchema = z.object({
   from: z.string().datetime({ offset: true }),
   to: z.string().datetime({ offset: true }),

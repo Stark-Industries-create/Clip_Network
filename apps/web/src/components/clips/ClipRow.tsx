@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip } from '@/components/ui/tooltip';
 import { ProfilePhoto } from '@/components/ui/profile-photo';
-import { type ClipJob } from '@/lib/saas-types';
+import { type ClipListItem } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { ratioLabel } from '@/lib/formats';
 import { grade, headlines, scoreTone } from '@/lib/clip-scores';
@@ -46,7 +46,7 @@ function Marked({ text, words }: { text: string; words: string[] }) {
  * matter: approve and post, open in the editor, schedule, download.
  */
 export function ClipRow({ clip, actions, rank, query = '', showCreator = false }: {
-  clip: ClipJob;
+  clip: ClipListItem;
   actions: ClipActions;
   /** Place among the recording's clips by score; left out where the list is not a ranking. */
   rank?: number | undefined;

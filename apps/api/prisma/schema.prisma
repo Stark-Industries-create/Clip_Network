@@ -432,6 +432,8 @@ model ClipJob {
   @@index([executionStatus, updatedAt]) // worker queue polling (20261216100000_worker_queue_indexes)
   @@index([executionStatus, renderLeaseAt]) // render lease polling (20261231000000_clip_render_lease)
   @@index([workspaceId, executionStatus]) // worker queue polling (20261216100000_worker_queue_indexes)
+  @@index([workspaceId, approvalStatus, executionStatus]) // review queue and clip list filters (20270114000000_clip_list_indexes)
+  @@index([workspaceId, createdAt]) // newest clips first (20270114000000_clip_list_indexes)
 }
 
 model PublishPost {

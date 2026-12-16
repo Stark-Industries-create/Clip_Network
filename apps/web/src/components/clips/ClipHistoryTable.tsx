@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Clapperboard, Plus, SearchX } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
-import { type ClipJob } from '@/lib/saas-types';
+import { type ClipListItem } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 
 /** Every clip we've made, with its status and brand-check score. Searches by clip ID or title. */
@@ -16,7 +16,7 @@ export function ClipHistoryTable({
   loadState,
   onRetry,
 }: {
-  clips: ClipJob[];
+  clips: ClipListItem[];
   loadState: 'loading' | 'ready' | 'error';
   onRetry: () => void;
 }) {

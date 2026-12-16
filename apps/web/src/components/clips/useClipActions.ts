@@ -3,10 +3,10 @@
 import { useCallback, useRef, useState } from 'react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { approvalToast } from '@/lib/approval-toast';
-import { apiRequest, type ClipJob } from '@/lib/saas-types';
+import { apiRequest, type ClipListItem } from '@/lib/saas-types';
 
 /** Waiting for someone to approve it (and not archived). */
-export const awaitingApproval = (clip: ClipJob) =>
+export const awaitingApproval = (clip: ClipListItem) =>
   clip.executionStatus === 'COMPLETED' && ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(clip.approvalStatus) && !clip.archivedAt;
 
 /**
@@ -20,7 +20,7 @@ export function useClipActions(onChanged?: () => Promise<void> | void) {
   const urls = useRef(new Map<string, { url: string; at: number }>());
   const canReview = permissions.includes('clip.review');
 
-  const mediaUrl = useCallback(async (clip: ClipJob) => {
+  const mediaUrl = useCallback(async (clip: ClipListItem) => {
     const cached = urls.current.get(clip.id);
     // Signed links last 15 minutes; refresh after 10.
     if (cached && Date.now() - cached.at < 10 * 60_000) return cached.url;
@@ -31,7 +31,7 @@ export function useClipActions(onChanged?: () => Promise<void> | void) {
     return url;
   }, [token]);
 
-  async function download(clip: ClipJob) {
+  async function download(clip: ClipListItem) {
     if (!token || busy) return;
     setBusy(`dl:${clip.id}`);
     const url = await mediaUrl(clip);
@@ -40,7 +40,7 @@ export function useClipActions(onChanged?: () => Promise<void> | void) {
     else notify('This clip has no video to download yet.', 'error');
   }
 
-  async function play(clip: ClipJob) {
+  async function play(clip: ClipListItem) {
     if (!token || busy) return;
     setBusy(`play:${clip.id}`);
     const url = await mediaUrl(clip);
@@ -49,7 +49,7 @@ export function useClipActions(onChanged?: () => Promise<void> | void) {
     else notify('This clip has no video to play yet.', 'error');
   }
 
-  async function approve(clip: ClipJob) {
+  async function approve(clip: ClipListItem) {
     if (!token || busy) return;
     setBusy(`ok:${clip.id}`);
     const res = await apiRequest<{ publishedPosts: unknown[]; tiktokInboxPosts?: unknown[]; heldPosts?: unknown[] }>(`/api/v1/clips/${clip.id}/decision`, {
@@ -68,10 +68,10 @@ export function useClipActions(onChanged?: () => Promise<void> | void) {
   // save for a clip may apply its result, so quick double clicks cannot leave the screen out of step.
   const [ratings, setRatings] = useState<Record<string, 'UP' | 'DOWN' | null>>({});
   const ratingSeq = useRef(new Map<string, number>());
-  const ratingOf = (clip: ClipJob) => (clip.id in ratings ? ratings[clip.id] : clip.rating ?? null);
+  const ratingOf = (clip: ClipListItem) => (clip.id in ratings ? ratings[clip.id] : clip.rating ?? null);
 
   /** Thumbs up or down on a pick; pressing the same thumb again clears it. */
-  async function rate(clip: ClipJob, value: 'UP' | 'DOWN') {
+  async function rate(clip: ClipListItem, value: 'UP' | 'DOWN') {
     if (!token) return;
     const before = ratingOf(clip);
     const next = before === value ? null : value;
