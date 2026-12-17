@@ -151,7 +151,7 @@ export async function scanWorkspaceChannels(params: {
 
     const existing = await prisma.channelVideo.findMany({
       where: { creatorId: creator.id, externalVideoId: { in: videos.map((video) => video.externalVideoId) } },
-      select: { id: true, externalVideoId: true, detectionStatus: true, durationSec: true, kind: true, analysisStartedAt: true },
+      select: { id: true, externalVideoId: true, detectionStatus: true, durationSec: true, kind: true, analysisStartedAt: true, thumbnailUrl: true, requestedAt: true },
     });
     const known = new Map(existing.map((video) => [video.externalVideoId, video]));
 
@@ -160,6 +160,10 @@ export async function scanWorkspaceChannels(params: {
       const detectionStatus = streamStatus === 'LIVE' || streamStatus === 'FINALIZING' ? streamStatus : 'DETECTED';
       const previous = known.get(video.externalVideoId);
       if (previous) {
+        // Found before the platform had made its picture (recording-sources.ts): it has one now.
+        if (video.thumbnailUrl && !previous.thumbnailUrl) {
+          await prisma.channelVideo.updateMany({ where: { id: previous.id, thumbnailUrl: null }, data: { thumbnailUrl: video.thumbnailUrl } });
+        }
         // A recording first seen while live gets its final length once the listing reports it.
         if (video.durationSec && previous.durationSec <= 0 && streamStatus !== 'LIVE') {
           await prisma.channelVideo.updateMany({ where: { id: previous.id, durationSec: { lte: 0 } }, data: { durationSec: video.durationSec } });
@@ -167,9 +171,9 @@ export async function scanWorkspaceChannels(params: {
         // First listed by the upload feed (no kind), now by its tab: store the kind it really is. A Short that was
         // waiting to be analysed is left for "Find moments" instead, like any Short found by watching.
         if (video.kind && video.kind !== previous.kind && video.kind !== 'LIVE') {
-          const heldShort = video.kind === 'SHORT' && !creator.clipShorts && previous.detectionStatus === 'DETECTED' && !previous.analysisStartedAt;
+          const heldShort = video.kind === 'SHORT' && !creator.clipShorts && previous.detectionStatus === 'DETECTED' && !previous.analysisStartedAt && !previous.requestedAt;
           await prisma.channelVideo.updateMany({
-            where: { id: previous.id, ...(heldShort ? { detectionStatus: 'DETECTED', analysisStartedAt: null, clipJobId: null } : {}) },
+            where: { id: previous.id, ...(heldShort ? { detectionStatus: 'DETECTED', analysisStartedAt: null, requestedAt: null, clipJobId: null } : {}) },
             data: { kind: video.kind, ...(heldShort ? { detectionStatus: 'SKIPPED', automationError: shortFormMessage(video.durationSec) } : {}) },
           });
         }

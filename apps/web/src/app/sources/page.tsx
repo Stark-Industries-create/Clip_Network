@@ -134,7 +134,7 @@ function Recordings() {
   /** The panel has queued it already: the card says so at once, then the server is asked again. */
   function started(row: Listed<LibraryRecording>) {
     setConfirming(null);
-    change(row, { detectionStatus: 'DETECTED', automationError: null, planHold: null, analysisStartedAt: null }, 'Added. It is under In progress now.');
+    change(row, { detectionStatus: 'DETECTED', automationError: null, planHold: null, analysisStartedAt: null, requestedAt: new Date().toISOString() },'Added. It is under In progress now.');
     void during(async () => undefined);
   }
 

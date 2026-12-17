@@ -16,6 +16,8 @@ export interface ReplayStatus {
     detectionStatus: string; analysisProgress: number | null; automationError: string | null; planHold: string | null;
     /** Seconds since the analysis started (server clock); null while not being analysed. */
     analysisElapsedSec?: number | null;
+    /** Nothing happens until someone asks: the creator's automatic clipping is off. */
+    waitsForRequest?: boolean;
     segment: { startSec: number; endSec: number } | null;
     /** Clipped while the broadcast is live, and how far into the stream that has looked (seconds). */
     liveClipping?: boolean; liveCoveredSec?: number;
@@ -100,6 +102,7 @@ export function waitFor(status: ReplayStatus): Wait {
     return skipped ? stuck('You skipped this recording.', 'find')
       : stuck(friendlyError(video.automationError, 'This recording is on hold.'), uploaded ? 'new-video' : 'find');
   }
+  if (!clips.length && video.waitsForRequest) return stuck('Automatic clipping is off for this creator, so this recording has not started.', 'find');
   // A broadcast still going out has no replay to clip yet: say so, instead of looking queued and stuck.
   // Clipped while live: clips arrive every 20 minutes or so of stream, and the rest once the stream ends.
   if (video.detectionStatus === 'LIVE') {
@@ -122,7 +125,7 @@ export function waitFor(status: ReplayStatus): Wait {
 /** New clips still come by themselves: asked for, the rest of a quick first pass, or a broadcast clipped live. */
 export function moreComing(status: ReplayStatus): string | null {
   const { video } = status;
-  if (limitHold(video.planHold)) return null;
+  if (limitHold(video.planHold) || video.waitsForRequest) return null;
   if (video.detectionStatus === 'LIVE' && video.liveClipping) {
     return video.liveCoveredSec ? `Clipping live. Watched up to ${streamTime(video.liveCoveredSec)}.` : 'Clipping live. More clips arrive as the stream goes on.';
   }

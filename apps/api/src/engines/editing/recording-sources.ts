@@ -28,11 +28,16 @@ export function recordingUrls(platform: 'TWITCH' | 'KICK', slug: string) {
     : { list: `https://kick.com/${slug}/videos`, live: `https://kick.com/${slug}` };
 }
 
-/** An https thumbnail URL from a listing, with Twitch's size placeholders filled in. */
+/** What Twitch reports while it has not made a recording's picture yet: a question mark, the same for every channel. */
+export const TWITCH_PLACEHOLDER_PATH = '/404_processing';
+
+/** An https thumbnail URL from a listing, with Twitch's size placeholders filled in. Null while there is no real one. */
 function listingThumbnail(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
+  if (typeof raw !== 'string' || raw.includes(TWITCH_PLACEHOLDER_PATH)) return null;
   // 1280x720: the cards show these large enough that smaller sizes look soft.
-  const filled = raw.replace('%{width}', '1280').replace('%{height}', '720').replace('{width}', '1280').replace('{height}', '720');
+  const filled = raw.replace('%{width}', '1280').replace('%{height}', '720').replace('{width}', '1280').replace('{height}', '720')
+    // Looked up on its own, a Twitch recording names the full-size picture, several times as heavy.
+    .replace(/(\/thumb\d+)-0x0\./, '$1-1280x720.');
   try {
     const url = new URL(filled);
     return url.protocol === 'https:' && !url.username && !url.password && filled.length < 2000 ? url.href : null;

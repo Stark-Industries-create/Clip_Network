@@ -55,7 +55,7 @@ export function ProjectCard({ recording, lead, creatorPaused, canClip, canReview
   const line = recordingLine(recording, { creatorPaused });
   const review = canReview ? waitingForReview(recording) : 0;
   const pick = canClip && Boolean(recording.momentsCount);
-  const find = canClip && canFindMoments(recording);
+  const find = canClip && canFindMoments(recording, { creatorPaused });
   const skip = canClip && canSkip(recording);
   const held = canClip && !pick && heldByPlan(recording);
   // A length of 0 means the platform has not told us yet; a live broadcast has no length at all.
@@ -133,7 +133,7 @@ export function ProjectCard({ recording, lead, creatorPaused, canClip, canReview
                 <Button asChild variant="outline" className="relative z-10 h-10 flex-1"><Link href={upgradeTo}>Upgrade</Link></Button>
               )}
               {skip && (
-                <Button variant={held ? 'ghost' : 'outline'} className={cn('relative z-10 h-10', !held && 'flex-1')} disabled={saving} onClick={() => { skipped.current = true; onSkip(); }}
+                <Button variant={held || find ? 'ghost' : 'outline'} className={cn('relative z-10 h-10', !held && !find && 'flex-1')} disabled={saving} onClick={() => { skipped.current = true; onSkip(); }}
                   aria-label={`Skip ${recording.title}`}>Skip</Button>
               )}
               {review > 0 && (

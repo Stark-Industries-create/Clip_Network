@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { downloadPublicVideo, downloadUrlFor, LinkImportError } from '../../integrations/link-import.js';
 import { buildSourceBundlePrefix, createPresignedS3Url, getS3StorageConfig, type S3StorageConfig } from '../../integrations/storage.js';
 import { MAX_UPLOAD_BYTES } from './render-clip.js';
-import { MORE_MOMENTS_HOLD, MORE_REQUESTED_HOLD, UPLOAD_PLATFORM } from './source-automation.js';
+import { MORE_MOMENTS_HOLD, MORE_REQUESTED_HOLD, UPLOAD_PLATFORM, waitsForRequest } from './source-automation.js';
 
 /** Longest uploaded file accepted, in seconds (the size limit usually comes first). */
 const MAX_UPLOAD_SEC = 12 * 3600;
@@ -292,13 +292,15 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     let videoId: string;
     if (existing && (existing.clipJobId || existing._count.clips > 0 || existing.detectionStatus === 'PROCESSING' ||
       (existing.detectionStatus === 'DETECTED' && existing.segmentStartSec === (segment?.startSec ?? null)))) {
-      // Already clipped or on its way: show it instead of clipping it twice.
+      // Already clipped or on its way: show it instead of clipping it twice. One that only waited, because the
+      // creator's automatic clipping is off, is asked for now.
+      await prisma.channelVideo.updateMany({ where: { id: existing.id, detectionStatus: 'DETECTED', requestedAt: null }, data: { requestedAt: new Date() } });
       videoId = existing.id;
     } else if (existing) {
       await prisma.channelVideo.update({
         where: { id: existing.id },
         data: {
-          detectionStatus: 'DETECTED', nextAutomationAttemptAt: null, automationError: null, planHold: null,
+          detectionStatus: 'DETECTED', nextAutomationAttemptAt: null, requestedAt: new Date(), automationError: null, planHold: null,
           segmentStartSec: segment?.startSec ?? null, segmentEndSec: segment?.endSec ?? null, runStyleJson,
           ...(info.durationSec ? { durationSec: info.durationSec } : {}),
         },
@@ -309,7 +311,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
         data: {
           workspaceId: ctx.workspaceId, creatorId: creator.id, externalVideoId: info.externalVideoId, videoUrl: info.videoUrl,
           title: info.title, thumbnailUrl: info.thumbnailUrl, durationSec: info.durationSec,
-          publishedAt: info.publishedAt ?? new Date(), detectionSource: 'PASTED_REPLAY', detectionStatus: 'DETECTED',
+          publishedAt: info.publishedAt ?? new Date(), detectionSource: 'PASTED_REPLAY', detectionStatus: 'DETECTED', requestedAt: new Date(),
           segmentStartSec: segment?.startSec ?? null, segmentEndSec: segment?.endSec ?? null, runStyleJson,
         },
       })).id;
@@ -427,7 +429,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (!head?.ok) return reply.status(409).send({ success: false, error: 'The upload did not finish. Choose the file again.' });
     await prisma.channelVideo.updateMany({
       where: { id: video.id, detectionStatus: 'SKIPPED', clipJobId: null },
-      data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null },
+      data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null, requestedAt: new Date() },
     });
     const earlier = await prisma.conversionEvent.count({ where: { workspaceId: ctx.workspaceId, eventName: 'REPLAY_SUBMITTED' } });
     await trackConversion('REPLAY_SUBMITTED', ctx.workspaceId, { videoId: video.id, platform: UPLOAD_PLATFORM, firstRun: earlier === 0 });
@@ -480,7 +482,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
       if (!stored.ok) throw new Error(`Storage upload failed (HTTP ${stored.status})`);
       const queued = await prisma.channelVideo.updateMany({
         where: { id: videoId, detectionStatus: 'SKIPPED', clipJobId: null },
-        data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null, ...(fileName ? { title: uploadTitle(fileName) } : {}) },
+        data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null, requestedAt: new Date(), ...(fileName ? { title: uploadTitle(fileName) } : {}) },
       });
       if (queued.count) {
         const earlier = await prisma.conversionEvent.count({ where: { workspaceId, eventName: 'REPLAY_SUBMITTED' } });
@@ -513,7 +515,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const queued = await prisma.channelVideo.updateMany({
       where: { id: videoId, workspaceId: ctx.workspaceId, planHold: MORE_MOMENTS_HOLD },
       data: { planHold: MORE_REQUESTED_HOLD, clipJobId: null, detectionStatus: 'DETECTED', automationError: null,
-        nextAutomationAttemptAt: null, analysisStartedAt: null, automationFailures: 0 },
+        nextAutomationAttemptAt: null, requestedAt: new Date(), analysisStartedAt: null, automationFailures: 0 },
     });
     if (!queued.count) {
       const video = await prisma.channelVideo.findFirst({ where: { id: videoId, workspaceId: ctx.workspaceId }, select: { id: true } });
@@ -532,7 +534,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const video = await prisma.channelVideo.findFirst({
       where: { id: videoId, workspaceId: ctx.workspaceId },
       include: {
-        creator: { select: { id: true, displayName: true, platform: true, channelUrl: true, avatarUrl: true, watchNewRecordings: true } },
+        creator: { select: { id: true, displayName: true, platform: true, channelUrl: true, avatarUrl: true, watchNewRecordings: true, autoMonitorEnabled: true } },
         clips: {
           where: { executionStatus: { not: 'CANCELLED' } },
           select: { ...VIDEO_CLIP_SELECT, errorMessage: true, transcript: true },
@@ -562,6 +564,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
           // time-left estimate; null while it is not being analysed.
           analysisElapsedSec: video.analysisStartedAt && video.detectionStatus === 'DETECTED'
             ? Math.max(0, Math.round((Date.now() - video.analysisStartedAt.getTime()) / 1000)) : null,
+          waitsForRequest: waitsForRequest(video),
           planHold: video.planHold, detectedAt: video.detectedAt, firstClipReadyAt: video.firstClipReadyAt,
           // Clipped while live: how far into the stream the live windows have looked, in seconds.
           liveClipping: video.liveClipping, liveCoveredSec: video.liveCoveredSec,

@@ -64,6 +64,21 @@ describe('what can be done with a recording', () => {
     expect(canFindMoments(rec({}))).toBe(false);
   });
 
+  it('finds moments in a finished one while automatic clipping is off, once', () => {
+    const off = { creatorPaused: true, now: NOW };
+    expect(canFindMoments(rec({}), off)).toBe(true);
+    expect(recordingLine(rec({}), off).text).toBe('Not started. Automatic clipping is off for this creator.');
+    // A broadcast has to end first, and one being checked or already clipped needs nothing.
+    expect(canFindMoments(rec({ detectionStatus: 'LIVE' }), off)).toBe(false);
+    expect(canFindMoments(rec({ detectionStatus: 'FINALIZING' }), off)).toBe(false);
+    expect(canFindMoments(rec(checking), off)).toBe(false);
+    expect(canFindMoments(rec({ clips: [{}] }), off)).toBe(false);
+    // Asked for: it waits its turn like any other.
+    const asked = rec({ requestedAt: '2026-12-17T09:59:00Z' });
+    expect(canFindMoments(asked, off)).toBe(false);
+    expect(recordingLine(asked, off).text).toBe('Waiting its turn');
+  });
+
   it('counts only finished clips that nobody decided on', () => {
     expect(waitingForReview(rec({ clips: [
       { executionStatus: 'COMPLETED', approvalStatus: 'AWAITING_APPROVAL' }, { executionStatus: 'COMPLETED', approvalStatus: 'NEEDS_REVIEW' },

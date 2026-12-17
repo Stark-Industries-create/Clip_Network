@@ -244,7 +244,7 @@ export async function runJobAction(
           { detectionStatus: 'SKIPPED' },
           { detectionStatus: 'DETECTED', analysisStartedAt: null },
         ] },
-        data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null, analysisStartedAt: null },
+        data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null, requestedAt: now, analysisStartedAt: null },
       });
       return done.count ? { ok: true, workspaceId: video.workspaceId, detail: 'Queued again' } : conflict(moved);
     }
@@ -255,7 +255,7 @@ export async function runJobAction(
         { nextAutomationAttemptAt: { lte: now } },
         { nextAutomationAttemptAt: null },
       ] },
-      data: { detectionStatus: 'SKIPPED', automationError: 'Stopped by support.', nextAutomationAttemptAt: null, analysisStartedAt: null },
+      data: { detectionStatus: 'SKIPPED', automationError: 'Stopped by support.', nextAutomationAttemptAt: null, requestedAt: null, analysisStartedAt: null },
     });
     return done.count ? { ok: true, workspaceId: video.workspaceId, detail: 'Stopped' } : conflict('It is running now and cannot be stopped.');
   }

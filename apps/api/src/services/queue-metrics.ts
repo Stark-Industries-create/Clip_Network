@@ -1,6 +1,7 @@
 import { hostname } from 'node:os';
 import type { PrismaClient } from '@prisma/client';
 import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS } from '../engines/editing/render-clip.js';
+import { MAY_ANALYZE } from '../engines/editing/source-automation.js';
 import { percentile, stageSummary } from './stage-stats.js';
 
 export { percentile, recordDuration, recordStages, resetStageSamples, stageSummary } from './stage-stats.js';
@@ -17,7 +18,7 @@ const ageSec = (date: Date | null | undefined, now: Date) => (date ? Math.max(0,
 /** A database snapshot of the work queues (every replica shares it). */
 export async function queueMetrics(prisma: PrismaClient, now = new Date()) {
   const stale = new Date(now.getTime() - RENDER_LEASE_MS);
-  const analysisWaiting = { clipJobId: null, detectionStatus: 'DETECTED', creator: { autoMonitorEnabled: true },
+  const analysisWaiting = { clipJobId: null, detectionStatus: 'DETECTED', AND: [MAY_ANALYZE],
     OR: [{ nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: now } }] };
   const renderWaiting = { automationSourceKey: { not: null }, creator: { autoMonitorEnabled: true },
     OR: [{ executionStatus: 'QUEUED' }, { executionStatus: 'RUNNING', renderLeaseAt: { lt: stale }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } }] };

@@ -9,12 +9,15 @@ import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import type { AnalysisOutcome } from '../engines/editing/recording-analysis.js';
-import { analyzeSource, cancelClip, clipMoment, readyPosts, readySources, reclaimMoment, REQUESTED_ATTEMPT_AT } from '../engines/editing/source-automation.js';
+import { analyzeSource, cancelClip, clipMoment, readyPosts, readySources, reclaimMoment, REQUESTED_ATTEMPT_AT, waitsForRequest } from '../engines/editing/source-automation.js';
 import { evaluateClipCampaigns } from '../engines/campaign/service.js';
 import { dueScheduledPosts } from '../engines/distribution/publish-clip.js';
 import { renderStoredClip } from '../engines/editing/render-clip.js';
 import { nextDiscoveryCursor, videoKind } from '../engines/editing/channel-monitor.js';
+import { refreshMissingPictures } from '../engines/editing/recording-pictures.js';
+import type { RecordingInfo, RecordingLink } from '../engines/editing/recording-sources.js';
 import { formatTabCursors, parseTabCursors, youTubeVideoKind } from '../engines/editing/youtube-source.js';
+import { workspacesWithWork } from '../services/worker-pool.js';
 
 describe('moments first: video kinds and discovery cursors', () => {
   it('tells uploads, broadcasts, Shorts and live broadcasts apart', () => {
@@ -326,5 +329,75 @@ describe('moments first: analysis keeps moments, a click renders one', () => {
     const asked = await video(4, { nextAutomationAttemptAt: REQUESTED_ATTEMPT_AT });
     expect((await readySources(prisma, workspace.id)).map((row) => row.id)).toEqual([asked.id, oldest.id, due.id]);
     expect((await readySources(prisma, workspace.id, 1)).map((row) => row.id)).toEqual([asked.id]);
+  });
+
+  it('analyses only what a person asked for while the creator\'s automatic clipping is off, through every retry', async () => {
+    counter += 1;
+    const stamp = `${Date.now()}${counter}`;
+    const workspace = await prisma.workspace.create({ data: { name: 'o', slug: `o-${stamp}`, clipMode: 'MOMENTS' } });
+    const creator = await prisma.creatorAccount.create({
+      data: { workspaceId: workspace.id, handle: `o${stamp}`, displayName: 'Streamer', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/o', autoMonitorEnabled: false },
+    });
+    const video = (n: number, extra: object = {}) => prisma.channelVideo.create({
+      data: { workspaceId: workspace.id, creatorId: creator.id, externalVideoId: `v${stamp}${n}`, title: `Stream ${n}`,
+        videoUrl: `https://www.twitch.tv/videos/${2_700_000_000 + n}`, detectionStatus: 'DETECTED', ...extra },
+    });
+    const left = await video(1);
+    const analyzer = vi.fn(async (): Promise<AnalysisOutcome> => ({ status: 'NOT_READY', reason: 'Not yet.' }));
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 404 }));
+    const withWork = async () => (await workspacesWithWork(prisma, new Set(['analysis']))).map((row) => row.id);
+
+    expect(waitsForRequest({ ...left, creator })).toBe(true);
+    expect(await readySources(prisma, workspace.id)).toEqual([]);
+    expect(await withWork()).not.toContain(workspace.id);
+    expect(await analyzeSource(prisma, left.id, storage, analyzer)).toBe(false);
+    expect(analyzer).not.toHaveBeenCalled();
+
+    const asked = await video(2, { nextAutomationAttemptAt: REQUESTED_ATTEMPT_AT, requestedAt: new Date() });
+    expect(waitsForRequest({ ...asked, creator })).toBe(false);
+    expect(await withWork()).toContain(workspace.id);
+    expect((await readySources(prisma, workspace.id)).map((row) => row.id)).toEqual([asked.id]);
+    expect(await analyzeSource(prisma, asked.id, storage, analyzer)).toBe(true);
+    expect(analyzer).toHaveBeenCalledOnce();
+
+    // Not ready on the first try: its next turn comes although automatic clipping is still off.
+    expect(await readySources(prisma, workspace.id)).toEqual([]);
+    await prisma.channelVideo.update({ where: { id: asked.id }, data: { nextAutomationAttemptAt: new Date(Date.now() - 1000) } });
+    expect((await readySources(prisma, workspace.id)).map((row) => row.id)).toEqual([asked.id]);
+    expect(await analyzeSource(prisma, asked.id, storage, analyzer)).toBe(true);
+  });
+
+  it('looks up a recording\'s picture until the platform has made it', async () => {
+    counter += 1;
+    const stamp = `${Date.now()}${counter}`;
+    const workspace = await prisma.workspace.create({ data: { name: 'p', slug: `p-${stamp}` } });
+    const creator = await prisma.creatorAccount.create({
+      data: { workspaceId: workspace.id, handle: `p${stamp}`, displayName: 'Streamer', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/p' },
+    });
+    // The recordings of the tests above have no picture either.
+    await prisma.channelVideo.updateMany({ data: { thumbnailUrl: 'https://example.com/a.jpg' } });
+    const video = (id: number, extra: object = {}) => prisma.channelVideo.create({
+      data: { workspaceId: workspace.id, creatorId: creator.id, externalVideoId: `v${id}`, title: 'Stream', videoUrl: `https://www.twitch.tv/videos/${id}`, detectionStatus: 'SKIPPED', ...extra },
+    });
+    const missing = await video(2_600_000_001);
+    const placeholder = await video(2_600_000_002, { thumbnailUrl: 'https://vod-secure.twitch.tv/_404/404_processing_320x180.png' });
+    await video(2_600_000_003, { detectionStatus: 'LIVE' });
+    await video(2_600_000_004, { publishedAt: new Date(Date.now() - 90 * 86_400_000) });
+    const picture = async (id: string) => (await prisma.channelVideo.findUniqueOrThrow({ where: { id } })).thumbnailUrl;
+    const now = Date.now();
+
+    const notYet = vi.fn(async (link: RecordingLink) => {
+      if (link.videoUrl.endsWith('1')) throw new Error('gone');
+      return { thumbnailUrl: null } as RecordingInfo;
+    });
+    expect(await refreshMissingPictures(prisma, notYet, now)).toBe(0);
+    expect(notYet).toHaveBeenCalledTimes(2);
+    // Not asked again at once, but a few hours later.
+    expect(await refreshMissingPictures(prisma, notYet, now + 60_000)).toBe(0);
+    expect(notYet).toHaveBeenCalledTimes(2);
+    const made = vi.fn(async () => ({ thumbnailUrl: 'https://static-cdn.jtvnw.net/real.jpg' }) as RecordingInfo);
+    expect(await refreshMissingPictures(prisma, made, now + 4 * 3_600_000)).toBe(2);
+    expect(await picture(missing.id)).toBe('https://static-cdn.jtvnw.net/real.jpg');
+    expect(await picture(placeholder.id)).toBe('https://static-cdn.jtvnw.net/real.jpg');
   });
 });

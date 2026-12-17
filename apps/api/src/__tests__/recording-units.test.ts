@@ -25,6 +25,12 @@ describe('Twitch and Kick recording discovery', () => {
       'https://static-cdn.jtvnw.net/cf_vods/d2nvs31859zcd8/893a544b7665ec396b5e_lacy_317959676791_1795550348//thumb/thumb0-320x180.jpg', 25064]));
     expect(vod!.publishedAt.getTime()).toBe(1795550348000);
     expect(vod!.durationSec).toBe(25064);
+    expect(vod!.thumbnailUrl).toContain('thumb0-320x180.jpg');
+    expect(parseListingLine('TWITCH', 'lacy', JSON.stringify(['v2939638122', 'GTA', null,
+      'https://static-cdn.jtvnw.net/cf_vods/d2/a_lacy_1_1795550348//thumb/thumb0-0x0.jpg', 60]))!.thumbnailUrl).toContain('thumb0-1280x720.jpg');
+    // Twitch's question mark for a recording still being processed is not its picture.
+    expect(parseListingLine('TWITCH', 'lacy', JSON.stringify(['v2939638121', 'GTA', null,
+      'https://vod-secure.twitch.tv/_404/404_processing_%{width}x%{height}.png', 60]))!.thumbnailUrl).toBeNull();
     expect(parseListingLine('TWITCH', 'nasa', '["../../etc","x",null]')).toBeNull();
     expect(parseListingLine('KICK', 'xqc', '[download] something')).toBeNull();
   });

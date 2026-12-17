@@ -675,10 +675,27 @@ export async function releaseRunningAnalyses() {
  */
 export const REQUESTED_ATTEMPT_AT = new Date(0);
 
+/**
+ * Recordings the worker may analyse: those of creators whose automatic clipping is on, and any a person asked for
+ * (requestedAt). Switching automatic clipping off stops only the automatic part. Use it inside AND: it is an OR.
+ */
+export const MAY_ANALYZE = {
+  OR: [{ creator: { autoMonitorEnabled: true } }, { requestedAt: { not: null } }],
+} satisfies Prisma.ChannelVideoWhereInput;
+
+/** Found, but nothing will happen until a person asks: automatic clipping is off and nobody asked for this one. */
+export function waitsForRequest(video: {
+  detectionStatus: string; clipJobId: string | null; planHold: string | null; requestedAt: Date | null;
+  analysisStartedAt: Date | null; nextAutomationAttemptAt: Date | null; creator: { autoMonitorEnabled: boolean };
+}, now = new Date()) {
+  const running = Boolean(video.analysisStartedAt && video.nextAutomationAttemptAt && video.nextAutomationAttemptAt > now);
+  return video.detectionStatus === 'DETECTED' && !video.clipJobId && !video.planHold && !video.requestedAt && !video.creator.autoMonitorEnabled && !running;
+}
+
 /** Recordings waiting for analysis in one workspace: the ones asked for by hand first, then oldest first. */
 export async function readySources(prisma: PrismaClient, workspaceId: string, take = 8) {
   const now = new Date();
-  const base = { workspaceId, clipJobId: null, detectionStatus: 'DETECTED', creator: { autoMonitorEnabled: true } } satisfies Prisma.ChannelVideoWhereInput;
+  const base = { workspaceId, clipJobId: null, detectionStatus: 'DETECTED', AND: [MAY_ANALYZE] } satisfies Prisma.ChannelVideoWhereInput;
   const requested = await prisma.channelVideo.findMany({
     where: { ...base, nextAutomationAttemptAt: { lte: REQUESTED_ATTEMPT_AT } },
     orderBy: { detectedAt: 'asc' }, take, select: { id: true },
@@ -711,7 +728,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     where: { id: sourceId },
     include: { creator: { include: { routes: { where: { enabled: true }, include: { socialAccount: true } } } } },
   });
-  if (!source || source.clipJobId || source.detectionStatus !== 'DETECTED' || !source.creator.autoMonitorEnabled) return false;
+  if (!source || source.clipJobId || source.detectionStatus !== 'DETECTED' || !(source.creator.autoMonitorEnabled || source.requestedAt)) return false;
   const workspaceId = source.workspaceId;
   // Asked for by hand: the rest of a first pass keeps its place at the front of the queue.
   const requeueAt = source.nextAutomationAttemptAt && source.nextAutomationAttemptAt <= REQUESTED_ATTEMPT_AT ? REQUESTED_ATTEMPT_AT : null;

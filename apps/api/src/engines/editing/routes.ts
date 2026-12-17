@@ -75,7 +75,7 @@ import { isCreatorPlatformUrl, resolveSourceConnectorWorkspace } from '../../int
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { campaignHashtagsForClip, evaluateClipCampaigns, syncCreatorDefaultCampaign } from '../campaign/service.js';
 import { scanWorkspaceChannels } from './channel-monitor.js';
-import { BEING_MADE, cancelClip, clipMoment, readTranscript, reclaimMoment, REQUESTED_ATTEMPT_AT } from './source-automation.js';
+import { BEING_MADE, cancelClip, clipMoment, readTranscript, reclaimMoment, REQUESTED_ATTEMPT_AT, waitsForRequest } from './source-automation.js';
 import { refreshCreatorProfile } from './channel-profile.js';
 import { embedFor, fetchSourceVideoStats } from './video-details.js';
 import { PICKABLE_MOMENT, signedThumbnail, VIDEO_CLIP_POST_SELECT, VIDEO_CLIP_SELECT, videoClipView } from './video-clip-view.js';
@@ -366,7 +366,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         workspaceId: ctx.workspaceId, creatorId: updated.id, detectionStatus: 'SKIPPED', planHold: null, clipJobId: null,
         clips: { none: {} }, analysisCostJson: { not: '{}' }, detectedAt: { gte: new Date(Date.now() - 30 * 86_400_000) },
       },
-      data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null, analysisStartedAt: null, automationFailures: 0 },
+      data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null, requestedAt: null, analysisStartedAt: null, automationFailures: 0 },
     })).count : 0;
     if (rulesChanged || updated.disallowLogos !== existing.disallowLogos || updated.displayName !== existing.displayName) {
       await syncCreatorDefaultCampaign(prisma, updated);
@@ -815,7 +815,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       const queued = await prisma.$transaction(async (tx) => {
         const updated = await tx.clipJob.updateMany({
           where: {
-            id: clip.id, workspaceId: ctx.workspaceId, creator: { autoMonitorEnabled: true },
+            // Also while the creator's automatic clipping is off: rendering does not depend on it (readyClips).
+            id: clip.id, workspaceId: ctx.workspaceId,
             OR: [
               { executionStatus: { in: ['PENDING', 'QUEUED', 'FAILED', 'TIMED_OUT', 'CANCELLED'] } },
               { executionStatus: 'COMPLETED', outputMp4Path: null },
@@ -1671,7 +1672,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const video = await prisma.channelVideo.findFirst({
       where: { id: videoId, workspaceId: ctx.workspaceId },
       include: {
-        creator: { select: { id: true, displayName: true, handle: true, platform: true, avatarUrl: true, channelUrl: true } },
+        creator: { select: { id: true, displayName: true, handle: true, platform: true, avatarUrl: true, channelUrl: true, autoMonitorEnabled: true } },
         clips: {
           // A clip stopped before it was made is a moment again (cancelClip).
           where: { NOT: { executionStatus: 'CANCELLED', archivedAt: { not: null } } },
@@ -1710,6 +1711,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
           externalVideoId: video.externalVideoId, detectionStatus: video.detectionStatus, automationError: video.automationError,
           publishedAt: video.publishedAt, detectedAt: video.detectedAt, durationSec: video.durationSec, kind: video.kind,
           analysisProgress: video.analysisProgress, draftMomentsJson: video.draftMomentsJson,
+          waitsForRequest: waitsForRequest(video),
         },
         moments,
         creator: video.creator,
@@ -1765,15 +1767,28 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     return { success: true, data: estimate };
   });
 
+  /** Not one a worker holds right now: making it due again would start a second analysis beside the first. */
+  const startable = (now: Date) => [{ detectionStatus: 'SKIPPED' }, {
+    detectionStatus: 'DETECTED', OR: [{ analysisStartedAt: null }, { nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: now } }],
+  }];
+
   /** Asks the worker to analyze a recording it skipped (only the newest is clipped automatically). */
   app.post('/api/v1/monitor/videos/:videoId/clip', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
     if (!ctx) return;
     const { videoId } = request.params as { videoId: string };
+    const now = new Date();
     const queued = await prisma.channelVideo.updateMany({
-      where: { id: videoId, workspaceId: ctx.workspaceId, clipJobId: null, clips: { none: {} }, detectionStatus: { in: ['SKIPPED', 'DETECTED'] } },
-      // Asked for by hand: analysed ahead of the recordings the channel check queued on its own.
-      data: { detectionStatus: 'DETECTED', nextAutomationAttemptAt: REQUESTED_ATTEMPT_AT, automationError: null, planHold: null, automationFailures: 0 },
+      where: {
+        id: videoId, workspaceId: ctx.workspaceId, clipJobId: null, clips: { none: {} },
+        OR: startable(now),
+      },
+      // Asked for by hand: analysed ahead of the recordings the channel check queued on its own, and also while the
+      // creator's automatic clipping is off.
+      data: {
+        detectionStatus: 'DETECTED', nextAutomationAttemptAt: REQUESTED_ATTEMPT_AT, requestedAt: now,
+        automationError: null, planHold: null, automationFailures: 0,
+      },
     });
     if (!queued.count) return reply.status(409).send({ success: false, error: 'This video is already clipped or being processed.' });
     await logAudit('VIDEO_QUEUED_FOR_CLIPPING', 'ChannelVideo', videoId, {}, ctx.workspaceId, ctx.userId);
@@ -1811,11 +1826,12 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     // The part ends at the recording's end when the plan's stretch would run past it.
     const startSec = Math.floor(Math.min(startInput, durationSec - 60));
     const endSec = Math.min(durationSec, startSec + maxSec);
+    const now = new Date();
     const queued = await prisma.channelVideo.updateMany({
-      where: { id: videoId, workspaceId: ctx.workspaceId, clipJobId: null, detectionStatus: { in: ['SKIPPED', 'DETECTED'] } },
+      where: { id: videoId, workspaceId: ctx.workspaceId, clipJobId: null, OR: startable(now) },
       data: {
         detectionStatus: 'DETECTED', segmentStartSec: startSec, segmentEndSec: endSec, nextAutomationAttemptAt: REQUESTED_ATTEMPT_AT,
-        automationError: null, planHold: null, automationFailures: 0, analysisStartedAt: null,
+        requestedAt: now, automationError: null, planHold: null, automationFailures: 0, analysisStartedAt: null,
       },
     });
     if (!queued.count) return reply.status(409).send({ success: false, error: 'This video is already clipped or being processed.' });
@@ -1847,7 +1863,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const { videoId } = request.params as { videoId: string };
     const skipped = await prisma.channelVideo.updateMany({
       where: { id: videoId, workspaceId: ctx.workspaceId, ...skippable(new Date()) },
-      data: { detectionStatus: 'SKIPPED', automationError: SKIPPED_BY_USER, nextAutomationAttemptAt: null, analysisStartedAt: null, planHold: null },
+      data: { detectionStatus: 'SKIPPED', automationError: SKIPPED_BY_USER, nextAutomationAttemptAt: null, requestedAt: null, analysisStartedAt: null, planHold: null },
     });
     if (!skipped.count) {
       const video = await prisma.channelVideo.findFirst({ where: { id: videoId, workspaceId: ctx.workspaceId }, select: { detectionStatus: true, clipJobId: true } });
@@ -1870,7 +1886,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const now = new Date();
     const skipped = await prisma.channelVideo.updateMany({
       where: { creatorId: id, workspaceId: ctx.workspaceId, ...skippable(now) },
-      data: { detectionStatus: 'SKIPPED', automationError: SKIPPED_BY_USER, nextAutomationAttemptAt: null, analysisStartedAt: null, planHold: null },
+      data: { detectionStatus: 'SKIPPED', automationError: SKIPPED_BY_USER, nextAutomationAttemptAt: null, requestedAt: null, analysisStartedAt: null, planHold: null },
     });
     const running = await prisma.channelVideo.count({
       where: { creatorId: id, workspaceId: ctx.workspaceId, detectionStatus: 'DETECTED', clipJobId: null, analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } },
@@ -1886,7 +1902,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const now = new Date();
     const skipped = await prisma.channelVideo.updateMany({
       where: { workspaceId: ctx.workspaceId, ...skippable(now) },
-      data: { detectionStatus: 'SKIPPED', automationError: SKIPPED_BY_USER, nextAutomationAttemptAt: null, analysisStartedAt: null, planHold: null },
+      data: { detectionStatus: 'SKIPPED', automationError: SKIPPED_BY_USER, nextAutomationAttemptAt: null, requestedAt: null, analysisStartedAt: null, planHold: null },
     });
     const running = await prisma.channelVideo.count({
       where: { workspaceId: ctx.workspaceId, detectionStatus: 'DETECTED', clipJobId: null, analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } },

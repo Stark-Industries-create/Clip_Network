@@ -22,7 +22,7 @@ type VideoKind = 'VIDEO' | 'STREAM' | 'SHORT' | 'LIVE';
 type DetectedVideo = {
   id: string; title: string; thumbnailUrl: string | null; detectionStatus: string; publishedAt: string; kind: VideoKind;
   durationSec: number; analysisProgress: number | null; analysisStartedAt: string | null; momentsCount: number;
-  automationError: string | null; planHold: string | null; clips: { id: string; executionStatus: string }[];
+  automationError: string | null; planHold: string | null; requestedAt?: string | null; clips: { id: string; executionStatus: string }[];
 };
 
 const ACTIVE = ['DETECTED', 'PROCESSING', 'LIVE', 'FINALIZING'];
@@ -44,7 +44,7 @@ function clock(totalSec: number) {
 type Tone = 'live' | 'working' | 'ready' | 'idle' | 'held';
 
 /** Where a video is between "found on the channel" and "clips made", in a few words. */
-function videoState(video: DetectedVideo): { label: string; tone: Tone } {
+function videoState(video: DetectedVideo, creatorPaused: boolean): { label: string; tone: Tone } {
   const rendered = video.clips.filter((clip) => clip.executionStatus === 'COMPLETED').length;
   if (video.detectionStatus === 'LIVE' || video.detectionStatus === 'FINALIZING') return { label: 'On air', tone: 'live' };
   if (video.detectionStatus === 'DETECTED') {
@@ -55,6 +55,8 @@ function videoState(video: DetectedVideo): { label: string; tone: Tone } {
     if (isPlannedWait({ stage: 'RETRYING', detail: video.automationError })) {
       return { label: /caption/i.test(video.automationError ?? '') ? 'Waiting for captions' : 'Waiting on YouTube', tone: 'working' };
     }
+    // Nothing runs until someone asks for it: its page has "Find moments".
+    if (creatorPaused && !video.requestedAt && !video.analysisStartedAt) return { label: 'Not started', tone: 'idle' };
     const progress = video.analysisProgress ?? 0;
     return video.analysisStartedAt
       ? { label: progress > 0.01 ? `Finding moments ${Math.round(progress * 100)}%` : 'Finding moments', tone: 'working' }
@@ -202,7 +204,7 @@ export default function CreatorVideosPage() {
         <ul role="tabpanel" aria-label={current.label}
           className={cn('grid gap-4', shownTab === 'SHORT' ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5' : 'sm:grid-cols-2 xl:grid-cols-3')}>
           {shown.map((v) => {
-            const state = videoState(v);
+            const state = videoState(v, creator?.autoMonitorEnabled === false);
             return (
               <li key={v.id}>
                 <Link href={recordingHref(v)}

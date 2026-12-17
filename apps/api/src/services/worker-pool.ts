@@ -10,7 +10,7 @@ import type { S3StorageConfig } from '../integrations/storage.js';
 import { claimDueMetricPost, dueMetricPosts, dueMetricsWhere, refreshPostMetrics } from '../engines/distribution/post-metrics.js';
 import { autoPublishAllowed, dueScheduledPosts, publishClipPost, scheduledDueWhere } from '../engines/distribution/publish-clip.js';
 import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS, renderStoredClip } from '../engines/editing/render-clip.js';
-import { analyzeSource, readyClips, readyPosts, readySources, type RecordingAnalyzer } from '../engines/editing/source-automation.js';
+import { analyzeSource, MAY_ANALYZE, readyClips, readyPosts, readySources, type RecordingAnalyzer } from '../engines/editing/source-automation.js';
 import { readyVersions, renderClipVersion } from '../engines/editing/clip-versions.js';
 import { analyzeLiveWindow, liveReadyWhere, readyLiveSources } from '../engines/editing/live-automation.js';
 import { liveClippingConfig } from '../engines/editing/live-windows.js';
@@ -91,7 +91,7 @@ function readyWorkFilters(queues: ReadonlySet<WorkerQueue>, now: Date): Prisma.W
   const stale = new Date(now.getTime() - RENDER_LEASE_MS);
   const filters: Prisma.WorkspaceWhereInput[] = [];
   if (queues.has('analysis')) {
-    filters.push({ channelVideos: { some: { clipJobId: null, detectionStatus: 'DETECTED', creator: { autoMonitorEnabled: true },
+    filters.push({ channelVideos: { some: { clipJobId: null, detectionStatus: 'DETECTED', AND: [MAY_ANALYZE],
       OR: [{ nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: now } }] } } });
     // Broadcasts clipped while live with a window due (LIVE_CLIPPING=youtube only).
     if (liveClippingConfig().enabled) filters.push({ channelVideos: { some: liveReadyWhere(now) } });

@@ -27,6 +27,7 @@ describe('waiting for the first clip', () => {
   });
 
   it('never calls a recording nobody asked for "in line"', () => {
+    expect(waitFor(status({ waitsForRequest: true }))).toMatchObject({ stuck: true, way: 'find' });
     expect(waitFor(status({ detectionStatus: 'SKIPPED' }))).toMatchObject({ stuck: true, way: 'find' });
     expect(waitFor(status({ detectionStatus: 'SKIPPED', automationError: 'Skipped. Use "Find moments" to clip it.' }, UPLOAD))).toMatchObject({ stuck: true, way: 'find' });
   });

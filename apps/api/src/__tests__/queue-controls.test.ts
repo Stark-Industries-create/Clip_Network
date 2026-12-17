@@ -83,6 +83,30 @@ describe('Queue controls and plan limits', () => {
     const back = await app.inject({ method: 'POST', url: `/api/v1/monitor/videos/${waiting.id}/clip`, headers: owner });
     expect(back.statusCode).toBe(202);
     expect(await status(waiting.id)).toBe('DETECTED');
+    const requestedAt = async (id: string) => (await prisma.channelVideo.findUniqueOrThrow({ where: { id } })).requestedAt;
+    expect(await requestedAt(waiting.id)).not.toBeNull();
+    // Not one a worker is checking: that would start a second check beside it.
+    const again = await app.inject({ method: 'POST', url: `/api/v1/monitor/videos/${running.id}/clip`, headers: owner });
+    expect(again.statusCode).toBe(409);
+    expect(await requestedAt(running.id)).toBeNull();
+    // Skipping it takes the request back.
+    expect((await skip(waiting.id)).statusCode).toBe(200);
+    expect(await requestedAt(waiting.id)).toBeNull();
+  });
+
+  it('says a recording waits for a person while automatic clipping is off, until somebody asks for it', async () => {
+    const waiting = await video();
+    await prisma.creatorAccount.update({ where: { id: creatorId }, data: { autoMonitorEnabled: false } });
+    const read = async () => {
+      const [details, replay, pipeline] = await Promise.all([`/api/v1/monitor/videos/${waiting.id}/details`, `/api/v1/replays/${waiting.id}`, '/api/v1/pipeline/status']
+        .map((url) => app.inject({ method: 'GET', url, headers: owner })));
+      return [details!.json().data.video.waitsForRequest, replay!.json().data.video.waitsForRequest,
+        (pipeline!.json().data.items as { videoId: string; stage: string }[]).find((item) => item.videoId === waiting.id)!.stage];
+    };
+    expect(await read()).toEqual([true, true, 'PAUSED']);
+    expect((await app.inject({ method: 'POST', url: `/api/v1/monitor/videos/${waiting.id}/clip`, headers: owner })).statusCode).toBe(202);
+    expect(await read()).toEqual([false, false, 'QUEUED']);
+    await prisma.creatorAccount.update({ where: { id: creatorId }, data: { autoMonitorEnabled: true } });
   });
 
   it('skips a recording held by the plan, so an upgrade does not clip it', async () => {

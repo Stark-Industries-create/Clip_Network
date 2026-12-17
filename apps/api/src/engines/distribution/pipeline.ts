@@ -112,7 +112,7 @@ export async function getPipelineStatus(prisma: PrismaClient, workspaceId: strin
       take: 40,
       select: {
         id: true, title: true, thumbnailUrl: true, detectionSource: true, detectionStatus: true, automationError: true, planHold: true,
-        analysisStartedAt: true, nextAutomationAttemptAt: true, detectedAt: true, liveClipping: true, liveCoveredSec: true,
+        analysisStartedAt: true, nextAutomationAttemptAt: true, requestedAt: true, detectedAt: true, liveClipping: true, liveCoveredSec: true,
         creator: { select: { id: true, displayName: true, avatarUrl: true, autoMonitorEnabled: true } },
         clips: { select: { executionStatus: true, approvalStatus: true } },
       },
@@ -128,7 +128,8 @@ export async function getPipelineStatus(prisma: PrismaClient, workspaceId: strin
     let stage: PipelineStage;
     // MORE_MOMENTS / MORE_REQUESTED (Free's per-recording cap) are not limits waiting on an upgrade: the clips made render as usual.
     if (video.planHold && !video.planHold.startsWith('MORE_')) stage = 'HELD_BY_PLAN';
-    else if (!video.creator.autoMonitorEnabled) stage = 'PAUSED';
+    // One a person asked for goes on while the creator's automatic clipping is off (MAY_ANALYZE, source-automation.ts).
+    else if (!video.creator.autoMonitorEnabled && !video.requestedAt) stage = 'PAUSED';
     // Clipped while live (docs/LIVE_CLIPPING_PLAN.md): clips arrive window by window until the stream ends.
     else if (video.detectionStatus === 'LIVE' && video.liveClipping) stage = 'CLIPPING_LIVE';
     else if (video.detectionStatus === 'LIVE' || video.detectionStatus === 'FINALIZING') stage = 'WAITING_FOR_STREAM';

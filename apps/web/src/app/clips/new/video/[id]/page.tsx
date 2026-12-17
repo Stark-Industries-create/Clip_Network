@@ -32,6 +32,8 @@ type Details = {
     id: string; title: string; videoUrl: string; thumbnailUrl: string | null; externalVideoId: string;
     detectionStatus: string; automationError: string | null; publishedAt: string; detectedAt: string; durationSec: number;
     kind: string; analysisProgress: number | null; draftMomentsJson: string | null;
+    /** Nothing happens until someone asks: the creator's automatic clipping is off. */
+    waitsForRequest?: boolean;
   };
   moments: Moment[];
   creator: { id: string; displayName: string; handle: string; platform: string; avatarUrl: string | null; channelUrl: string };
@@ -176,11 +178,13 @@ export default function VideoDetailPage() {
 
   const stats = data?.stats;
   const duration = stats?.durationSec ?? (data?.video.durationSec || null);
-  const analysing = Boolean(data && data.video.detectionStatus === 'DETECTED');
+  // Found, but its creator's automatic clipping is off: nothing runs until someone asks.
+  const idle = Boolean(data?.video.waitsForRequest);
+  const analysing = Boolean(data && data.video.detectionStatus === 'DETECTED' && !idle);
   const scanned = Math.round((data?.video.analysisProgress ?? 0) * 100);
   let drafts: { startSec: number; endSec: number; transcript: string }[] = [];
   try { drafts = data?.video.draftMomentsJson ? JSON.parse(data.video.draftMomentsJson) as typeof drafts : []; } catch { drafts = []; }
-  const canFind = Boolean(data && data.video.detectionStatus === 'SKIPPED' && data.clips.length === 0 && data.moments.length === 0);
+  const canFind = Boolean(data && (data.video.detectionStatus === 'SKIPPED' || idle) && data.clips.length === 0 && data.moments.length === 0);
 
   const start = moment ? Math.max(0, Math.floor(moment.startSec)) : 0;
   const auto = Boolean(moment && playing);
@@ -297,6 +301,7 @@ export default function VideoDetailPage() {
                 ) : !analysing && (
                   <p className="text-sm text-muted-foreground">
                     {total > 0 ? 'No moments left to pick: they are clips now.'
+                      : canFind && idle ? 'Automatic clipping is off for this creator. Use “Find moments in this video” to check this one.'
                       : canFind ? 'Only the newest video is checked automatically. Use “Find moments in this video” to check this one.'
                         : ACTIVE.includes(data.video.detectionStatus) ? 'We are finding the best moments in this video.'
                           : 'No moments were found in this video.'}

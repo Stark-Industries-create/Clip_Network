@@ -503,6 +503,7 @@ model ChannelVideo {
   runStyleJson            String? // style picked for this run on the home page ({ layout, captionStyle, enableSfx }); the creator's defaults otherwise
   automationFailures      Int       @default(0) // analyses in a row that failed; at ANALYSIS_MAX_FAILURES it stops retrying
   nextAutomationAttemptAt DateTime?
+  requestedAt             DateTime? // when a person asked for this recording; it is analysed even while its creator's automatic clipping is off
   publishedAt             DateTime  @default(now())
   detectedAt              DateTime  @default(now())
   // Live clipping (docs/LIVE_CLIPPING_PLAN.md): clips made while the broadcast is still live, in rolling windows.

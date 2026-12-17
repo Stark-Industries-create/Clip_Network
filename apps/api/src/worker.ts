@@ -16,6 +16,7 @@ import { createScanHelper } from './engines/editing/shared-scan.js';
 import { failExhaustedRenders } from './engines/editing/render-clip.js';
 import { failExhaustedVersionRenders } from './engines/editing/clip-versions.js';
 import { startEditorFrameLoop } from './engines/editing/editor-frames.js';
+import { refreshMissingPictures } from './engines/editing/recording-pictures.js';
 import { discoverRecordings } from './engines/editing/recording-sources.js';
 import { parseWorkerQueues, SHUTDOWN_DEADLINE_MS, startWorkerPool, sweepStaleTempDirs } from './services/worker-pool.js';
 import { autoApproveClips, logSafeError, recordWorkerHeartbeat, resumePlanHolds } from './engines/distribution/pipeline.js';
@@ -230,6 +231,12 @@ const stopDiscovery = !upkeep ? async () => { if (aliveTimer) clearInterval(aliv
 async ({ failedWorkspaces }) => {
   if (failedWorkspaces) log({ event: 'DISCOVERY_TICK_PARTIAL', failedWorkspaces });
   await heartbeat();
+  // Not awaited: a slow platform must not hold up the next check or a shutdown.
+  if (analyzer) {
+    void refreshMissingPictures(prisma)
+      .then((found) => { if (found) log({ event: 'RECORDING_PICTURES_FOUND', count: found }); })
+      .catch((error) => console.error('Recording pictures could not be refreshed', logSafeError(error)));
+  }
 });
 
 let shuttingDown = false;

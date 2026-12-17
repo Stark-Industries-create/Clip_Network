@@ -7,6 +7,8 @@ export interface ProgressRecording extends LinkedRecording {
   /** Set while the recording is being checked, together with the time that check may run until. */
   analysisStartedAt?: string | null;
   nextAutomationAttemptAt?: string | null;
+  /** When a person asked for it: it goes on even while the creator's automatic clipping is off. */
+  requestedAt?: string | null;
   /** How much of the recording the running check has been through, 0-1, as measured by the worker. */
   analysisProgress?: number | null;
   automationError?: string | null;
@@ -62,9 +64,17 @@ export function canSkip(r: ProgressRecording, now = Date.now()) {
   return WAITING.includes(r.detectionStatus) && !beingChecked(r, now);
 }
 
-/** Left out and never clipped: "Find moments" starts it. One held by the plan needs the plan changed instead. */
-export function canFindMoments(r: ProgressRecording) {
-  return r.detectionStatus === 'SKIPPED' && !r.clips?.length && !r.momentsCount && !r.clipJobId && !heldByPlan(r);
+/** Its creator's automatic clipping is off and nobody asked for this one, so it waits until somebody does. */
+const leftWaiting = (r: ProgressRecording, creatorPaused: boolean, now: number) =>
+  creatorPaused && !r.requestedAt && WAITING.includes(r.detectionStatus) && !beingChecked(r, now);
+
+/**
+ * Nothing happens to it by itself: "Find moments" starts it. That is one left out, or a finished one of a creator
+ * whose automatic clipping is off; a broadcast has to end first. One held by the plan needs the plan changed instead.
+ */
+export function canFindMoments(r: ProgressRecording, { now = Date.now(), creatorPaused = false } = {}) {
+  const idle = r.detectionStatus === 'SKIPPED' || (r.detectionStatus === 'DETECTED' && leftWaiting(r, creatorPaused, now));
+  return idle && !r.clips?.length && !r.momentsCount && !r.clipJobId && !heldByPlan(r);
 }
 
 /** Clips that are ready and wait for someone to approve them. */
@@ -104,7 +114,9 @@ export function recordingLine(r: ProgressRecording, { now = Date.now(), creatorP
     return line(isLive(r) ? `${moments}, still live` : making ? `${moments}, ${made} of ${clips.length} clips ready` : moments, 'ready');
   }
   if (heldByPlan(r)) return line(friendlyError(r.automationError, 'Over your plan’s limit. Upgrade to continue.'), 'held');
-  if (creatorPaused && WAITING.includes(r.detectionStatus) && !beingChecked(r, now)) return line('Waiting. Automatic clipping is off for this creator.');
+  if (leftWaiting(r, creatorPaused, now)) {
+    return line(r.detectionStatus === 'DETECTED' ? 'Not started. Automatic clipping is off for this creator.' : 'Waiting. Automatic clipping is off for this creator.');
+  }
 
   switch (r.detectionStatus) {
     case 'LIVE':
