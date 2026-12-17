@@ -80,7 +80,7 @@ export const KEY_ROWS: KeyRow[] = [
   { keys: 'Space', action: 'Play or pause', review: false },
   { keys: 'M', action: 'Sound on or off', review: false },
   { keys: 'Left or Right', action: 'Back or forward 3 s', review: false },
-  { keys: 'A', action: 'Approve and post', review: true },
+  { keys: 'A', action: 'Approve & post', review: true },
   { keys: 'R', action: 'Reject', review: true },
   { keys: 'E', action: 'Edit, or fix in editor', review: true },
   { keys: 'F', action: 'Fix automatically', review: true },

@@ -361,7 +361,7 @@ export function ClipLibraryV2() {
         <LibraryEmpty title="No clips yet" description="Paste a stream or upload a recording and your best moments show up here."
           actions={<>
             <Button variant="outline" asChild><Link href="/clips/new"><Plus aria-hidden className="h-4 w-4" /> New clip</Link></Button>
-            <Button variant="ghost" asChild><Link href="/livestreams">See broadcasts</Link></Button>
+            <Button variant="ghost" asChild><Link href="/sources">See recordings</Link></Button>
           </>} />
       );
     }

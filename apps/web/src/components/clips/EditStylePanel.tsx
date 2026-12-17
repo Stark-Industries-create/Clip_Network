@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Check, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Panel } from '@/components/ui/section';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { usePrefersReducedMotion } from '@/components/home/HeroClip';
 import { CaptionPreview } from '@/components/styles/CaptionPreview';
@@ -84,11 +83,11 @@ export function EditStylePanel({ clip, backdropUrl, busyElsewhere, onQueued }: {
   }
 
   return (
-    <Panel id="edit-style" title="Edit style" description="How the clip is cut, framed, captioned and scored." bodyClassName="p-4">
+    <div className="p-4">
       {loadFailed ? (
         <div role="alert" className="flex items-center gap-3 text-sm">
           <span>Could not load the styles.</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+          <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
         </div>
       ) : !styles ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
@@ -114,9 +113,9 @@ export function EditStylePanel({ clip, backdropUrl, busyElsewhere, onQueued }: {
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="font-display text-sm font-semibold">{choice.name}</span>
                       {choice.id === VIRAL_PACE_STYLE_ID && (
-                        <span className="rounded-[6px] border border-foreground/40 px-1.5 font-mono text-[11px] leading-5">Suggested</span>
+                        <span className="rounded-[6px] border border-foreground/40 px-1.5 font-mono text-xs leading-5">Suggested</span>
                       )}
-                      {choice.id === current && <span className="font-mono text-[11px] leading-5 text-muted-foreground">Current</span>}
+                      {choice.id === current && <span className="font-mono text-xs leading-5 text-muted-foreground">Current</span>}
                     </span>
                   </span>
                 </button>
@@ -145,7 +144,7 @@ export function EditStylePanel({ clip, backdropUrl, busyElsewhere, onQueued }: {
                 {style.description && <p className="text-xs text-muted-foreground">{style.description}</p>}
                 <ul className="flex flex-wrap gap-1">
                   {editHighlights(style.spec).map((item) => (
-                    <li key={item} className="rounded-[6px] bg-muted px-1.5 font-mono text-[11px] leading-5 text-muted-foreground">{item}</li>
+                    <li key={item} className="rounded-[6px] bg-muted px-1.5 font-mono text-xs leading-5 text-muted-foreground">{item}</li>
                   ))}
                 </ul>
               </figcaption>
@@ -160,7 +159,7 @@ export function EditStylePanel({ clip, backdropUrl, busyElsewhere, onQueued }: {
               </p>
             ) : (
               // Solid but not lime: on the clip page the lime stays on approving and posting.
-              <Button className="h-11 w-full bg-foreground text-background hover:bg-foreground/90" disabled={!style || isCurrent || busy || busyElsewhere} onClick={() => void make()}>
+              <Button variant="selected" className="h-11 w-full" disabled={!style || isCurrent || busy || busyElsewhere} onClick={() => void make()}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
                 {isCurrent ? 'This is the current style' : `Make a ${style?.name ?? ''} version`}
               </Button>
@@ -170,6 +169,6 @@ export function EditStylePanel({ clip, backdropUrl, busyElsewhere, onQueued }: {
           </div>
         </div>
       )}
-    </Panel>
+    </div>
   );
 }

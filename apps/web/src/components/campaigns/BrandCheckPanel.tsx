@@ -2,11 +2,9 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Panel } from '@/components/ui/section';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
@@ -55,27 +53,12 @@ export function BrandCheckPanel({ clipId, clipReady, onChanged }: {
   const status = data?.status ?? null;
 
   return (
-    <Panel
-      title={
-        <span className="inline-flex items-center gap-2">
-          {status === 'PASSED' ? <ShieldCheck className="h-4 w-4 text-success" /> : <ShieldAlert className={`h-4 w-4 ${status === 'FAILED' ? 'text-destructive' : 'text-warning'}`} />}
-          Brand check
-        </span>
-      }
-      action={status ? (
-        <div className="flex items-center gap-2">
-          <ComplianceBadge status={status} />
-          <span className="font-mono text-xs text-muted-foreground">{data?.score}/100</span>
-        </div>
-      ) : undefined}
-      bodyClassName="space-y-4"
-    >
-
+    <div className="space-y-4 p-5">
       {loadState === 'loading' && <p role="status" className="text-xs text-muted-foreground">Loading the brand check…</p>}
       {loadState === 'error' && (
         <div role="alert" className="flex items-center gap-3 text-sm">
           <span>{loadError}</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+          <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
         </div>
       )}
       {loadState === 'ready' && data && (
@@ -86,7 +69,7 @@ export function BrandCheckPanel({ clipId, clipReady, onChanged }: {
         ) : data.campaigns.length === 0 ? (
           <p className="text-xs text-muted-foreground">
             No active campaign covers this clip, so there are no rules to break.{' '}
-            <Link className="text-primary underline" href="/campaigns">See campaigns</Link>
+            <Link className="underline underline-offset-4 hover:no-underline" href="/campaigns">See campaigns</Link>
           </p>
         ) : (
           // One ruled row per campaign inside the panel, not a box inside a box.
@@ -95,7 +78,7 @@ export function BrandCheckPanel({ clipId, clipReady, onChanged }: {
               <section key={campaign.campaignId} className="space-y-2 py-3 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-medium">
-                    <Link href={`/campaigns/${campaign.campaignId}`} className="hover:text-primary">
+                    <Link href={`/campaigns/${campaign.campaignId}`} className="hover:underline">
                       {campaign.isCreatorDefault ? `${campaign.name} (creator rules)` : campaign.name}
                     </Link>
                   </h3>
@@ -113,7 +96,7 @@ export function BrandCheckPanel({ clipId, clipReady, onChanged }: {
                         key={check.ruleId}
                         check={check}
                         action={canManage && (check.outcome === 'FAIL' || check.outcome === 'REVIEW') ? (
-                          <Button size="sm" variant="outline" className="h-7 shrink-0 px-2 text-xs"
+                          <Button size="sm" variant="outline" className="h-10 shrink-0"
                             onClick={() => setAllow({ campaignId: campaign.campaignId, campaignName: campaign.name, check })}>
                             Allow anyway
                           </Button>
@@ -140,7 +123,7 @@ export function BrandCheckPanel({ clipId, clipReady, onChanged }: {
           }}
         />
       )}
-    </Panel>
+    </div>
   );
 }
 

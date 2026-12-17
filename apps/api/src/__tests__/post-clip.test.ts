@@ -154,6 +154,29 @@ describe('Post a clip to picked accounts', () => {
     expect((await preview([reels], { authorization: `Bearer ${other.json().data.token}` })).statusCode).toBe(404);
   });
 
+  it('lists only the posts still on their way or failed when asked for the open ones', async () => {
+    const id = await clip('Going out');
+    await post(id, { socialAccountIds: [shorts, reels] });
+    const rows = await prisma.publishPost.findMany({ where: { clipJobId: id } });
+    const at = new Date(Date.now() + 3_600_000);
+    await prisma.publishPost.update({ where: { id: rows[0]!.id }, data: { status: 'SCHEDULED', scheduledFor: at } });
+    await prisma.publishPost.update({ where: { id: rows[1]!.id }, data: { status: 'CANCELLED' } });
+    const open = async () => {
+      const res = await app.inject({ method: 'GET', url: '/api/v1/publish-queue?open=1', headers: owner });
+      expect(res.statusCode).toBe(200);
+      return (res.json().data as { id: string; status: string; scheduledFor: string; accountHandle: string; clip: { id: string; title: string } }[])
+        .filter((p) => p.clip.id === id);
+    };
+    const listed = await open();
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({ id: rows[0]!.id, status: 'SCHEDULED', scheduledFor: at.toISOString(), clip: { id, title: 'Going out' } });
+    expect(listed[0]!.accountHandle).toBeTruthy();
+    // Nothing secret comes along with it.
+    expect(JSON.stringify(listed)).not.toContain('encryptedToken');
+    await prisma.publishPost.update({ where: { id: rows[0]!.id }, data: { status: 'PUBLISHED' } });
+    expect(await open()).toEqual([]);
+  });
+
   it('posts again to an account whose post was cancelled, unless that post may be live', async () => {
     const cancel = (postId: string) => app.inject({ method: 'POST', url: `/api/v1/publish-queue/${postId}/cancel`, headers: owner });
     const id = await clip('Called off');

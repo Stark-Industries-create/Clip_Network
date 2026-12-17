@@ -1,7 +1,5 @@
 'use client';
 
-import Link from 'next/link';
-import { ChevronRight } from 'lucide-react';
 import { Panel } from '@/components/ui/section';
 import { approvedCount, nextMilestone, streak, weekTally, type MomentumClip } from '@/lib/momentum';
 import { cn } from '@/lib/utils';
@@ -12,10 +10,10 @@ const BAR = 56;
 /**
  * Home's "This week": a tally of the last seven days (clips approved, posts out), the run of days in a row with
  * either, and a ruler to the next round number of approved clips. It answers "am I moving?" at a glance and
- * always ends in one next step, so a good day invites one more clip instead of a wall of numbers.
+ * carries no button of its own: the next step is the first thing on the page.
  */
-export function OnAirWeek({ clips, waiting, approved, compact = false }: {
-  clips: MomentumClip[]; waiting: number;
+export function OnAirWeek({ clips, approved, compact = false }: {
+  clips: MomentumClip[];
   /**
    * Clips approved in all, when `clips` does not hold every clip (the summary's stand-ins cover only 90 days).
    * Counted from `clips` when left out.
@@ -119,18 +117,6 @@ export function OnAirWeek({ clips, waiting, approved, compact = false }: {
           </p>
         </>) : (
           <p className="text-sm">{total.toLocaleString()} clips approved. Every milestone reached.</p>
-        )}
-        {waiting > 0 ? (
-          <Link href="/approvals" className="group inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
-            Review {waiting} waiting {waiting === 1 ? 'clip' : 'clips'}
-            <ChevronRight aria-hidden className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none" />
-          </Link>
-        ) : (
-          <button type="button" onClick={() => document.getElementById('quick-start-link')?.focus()}
-            className="group inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
-            Paste another stream
-            <ChevronRight aria-hidden className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none" />
-          </button>
         )}
       </div>
     </Panel>

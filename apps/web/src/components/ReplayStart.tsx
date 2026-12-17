@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Link2, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,8 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon } from '@/components/ui/profile-photo';
 import { humanize } from '@/lib/humanize';
 import { apiRequest } from '@/lib/saas-types';
+import { parseChannelLink } from '@/lib/channel-link';
+import type { RunStyle } from '@/lib/run-style';
 import { upgradeHref } from '@/lib/upgrade';
 import { importFromLink, isFileLink } from '@/lib/upload-recording';
 import { Slider } from '@/components/ui/slider';
@@ -55,18 +57,21 @@ export function looksLikeReplay(raw: string) {
  * plan allows asks which part to clip (the first allowed stretch is chosen to start with). "Also clip this
  * channel's future streams" watches the channel too (the same switch as "Auto-clip my next stream").
  */
-export function ReplayStart({ initialUrl = '', onSubmitted, onImported, submitLabel = 'Clip this replay', defaultWatch = false }: {
+export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, onChannel, submitLabel = 'Clip this replay' }: {
+  /** The look picked where the link was pasted; without one the channel's own is used. */
+  style?: RunStyle | null;
+  /** A link the person already gave somewhere else: it is checked at once, without pressing Continue again. */
   initialUrl?: string;
+  /** Given: a pasted channel link is handed over here instead of being refused as "not a replay". */
+  onChannel?: (link: string) => void;
   /** Given: a Google Drive, Dropbox or video file link is imported as an upload, and this gets the recording's id. */
   onImported?: (videoId: string) => void;
   onSubmitted: (result: { videoId: string; creatorId: string; platform: 'TWITCH' | 'YOUTUBE' | 'KICK' }) => void | Promise<void>;
   submitLabel?: string;
-  /** Whether "Also clip this channel's future streams" starts ticked. */
-  defaultWatch?: boolean;
 }) {
   const { token, workspace, notify } = useAuth();
   const [link, setLink] = useState(initialUrl);
-  const [watch, setWatch] = useState(defaultWatch);
+  const [watch, setWatch] = useState(false);
   // A plan limit refused the clip: the error gets an upgrade link.
   const [overLimit, setOverLimit] = useState(false);
   const upgrade = upgradeHref(workspace?.planTier);
@@ -75,25 +80,34 @@ export function ReplayStart({ initialUrl = '', onSubmitted, onImported, submitLa
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<'checking' | 'clipping' | null>(null);
 
-  useEffect(() => { if (initialUrl) setLink(initialUrl); }, [initialUrl]);
-  useEffect(() => { setWatch(defaultWatch); }, [defaultWatch]);
+  const checkedOnArrival = useRef('');
+  useEffect(() => {
+    if (!initialUrl) return;
+    setLink(initialUrl);
+    if (!token || checkedOnArrival.current === initialUrl) return;
+    checkedOnArrival.current = initialUrl;
+    void check(undefined, initialUrl);
+    // Only a new link (or the session arriving) starts a check, not every render's new `check`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialUrl, token]);
 
-  async function check(event?: React.FormEvent) {
+  async function check(event?: React.FormEvent, url = link) {
     event?.preventDefault();
-    if (!token || busy || !link.trim()) return;
+    if (!token || busy || !url.trim()) return;
+    if (onChannel && parseChannelLink(url).kind === 'channel') { onChannel(url.trim()); return; }
     setBusy('checking');
     setError('');
     setOverLimit(false);
-    if (onImported && isFileLink(link)) {
+    if (onImported && isFileLink(url)) {
       try {
-        onImported(await importFromLink(link, token));
+        onImported(await importFromLink(url, token));
       } catch (problem) {
         setError(problem instanceof Error ? problem.message : 'That link could not be imported. Try again.');
       }
       setBusy(null);
       return;
     }
-    const res = await apiRequest<ReplayPreview>('/api/v1/replays/preview', { method: 'POST', token, body: { url: link.trim() } });
+    const res = await apiRequest<ReplayPreview>('/api/v1/replays/preview', { method: 'POST', token, body: { url: url.trim() } });
     setBusy(null);
     if (!res.ok || !res.json.data) {
       setPreview(null);
@@ -110,7 +124,7 @@ export function ReplayStart({ initialUrl = '', onSubmitted, onImported, submitLa
     setError('');
     setOverLimit(false);
     const res = await apiRequest<{ videoId: string; creatorId: string; platform: 'TWITCH' | 'YOUTUBE' | 'KICK' }>('/api/v1/replays', {
-      method: 'POST', token, body: { url: link.trim(), ...(segment ? { segment } : {}) },
+      method: 'POST', token, body: { url: link.trim(), ...(style ? { style } : {}), ...(segment ? { segment } : {}) },
     });
     if (res.ok && res.json.data) {
       if (watch) {

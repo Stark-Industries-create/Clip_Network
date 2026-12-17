@@ -24,7 +24,10 @@ export interface DecisionRailProps {
   clip: ClipListItem; dest: ClipDestinations | undefined; destState: 'loading' | 'ready' | 'error';
   canReview: boolean; canEdit: boolean; primaryLime: boolean; busy: boolean; fixing: boolean;
   variant: 'rail' | 'stacked'; showReasons: boolean; onToggleReasons(): void;
-  editHref: string; onApprove(): void; onReject(): void; onFix(): void; onBeforeNavigate(): void;
+  editHref: string; onApprove(): void; onReject(): void;
+  /** Set when the clip has nowhere to post: approves it without picking accounts, the quiet way past the picker. */
+  onApproveOnly?: (() => void) | undefined;
+  onFix(): void; onBeforeNavigate(): void;
   /**
    * Called once a thumbs rating is saved (null when cleared). The rail sends PUT /clips/{id}/rating itself, with an
    * optimistic change and a rollback plus toast on failure, so the page only needs to update its copy of the clip.
@@ -115,7 +118,7 @@ export function UndoStrip({ pending, statusLine, onUndo, floating = false }: {
  */
 export function DecisionRail({
   clip, dest, destState, canReview, canEdit, primaryLime, busy, fixing, variant, showReasons, onToggleReasons,
-  editHref, onApprove, onReject, onFix, onBeforeNavigate, onRate, flashProblems, pending, statusLine, onUndo, noAccounts,
+  editHref, onApprove, onApproveOnly, onReject, onFix, onBeforeNavigate, onRate, flashProblems, pending, statusLine, onUndo, noAccounts,
 }: DecisionRailProps) {
   const { token, notify } = useAuth();
   const stacked = variant === 'stacked';
@@ -240,7 +243,15 @@ export function DecisionRail({
       </p>
 
       {/* 6. Where it posts. */}
-      <PostsTo dest={dest} destState={destState} creatorName={clip.creator?.displayName} noAccounts={noAccounts} />
+      <div>
+        <PostsTo dest={dest} destState={destState} creatorName={clip.creator?.displayName} noAccounts={noAccounts} />
+        {canReview && onApproveOnly && primary === 'approve' && (
+          <button type="button" disabled={busy} onClick={onApproveOnly}
+            className="min-h-10 rounded-sm text-[13px] text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+            Approve without posting
+          </button>
+        )}
+      </div>
 
       {/* 7. What needs a look before deciding. */}
       {problems.length > 0 && (
@@ -263,7 +274,7 @@ export function DecisionRail({
           {primary === 'approve' && (
             <Button className="h-14 w-full justify-between text-base" variant={primaryLime ? 'default' : 'outline'} disabled={busy}
               aria-keyshortcuts="A" onClick={onApprove}>
-              Approve and post <Kbd>A</Kbd>
+              Approve &amp; post <Kbd>A</Kbd>
             </Button>
           )}
           {primary === 'fix' && (

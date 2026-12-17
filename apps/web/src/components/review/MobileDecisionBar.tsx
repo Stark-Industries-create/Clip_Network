@@ -53,7 +53,7 @@ export function MobileDecisionBar({
         )}
         {primary === 'approve' && (
           <Button className="h-12 flex-1" variant={primaryLime ? 'default' : 'outline'} disabled={busy} aria-keyshortcuts="A" onClick={onApprove}>
-            Approve and post
+            Approve &amp; post
           </Button>
         )}
         {primary === 'fix' && (

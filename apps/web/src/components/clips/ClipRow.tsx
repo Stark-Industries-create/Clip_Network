@@ -175,11 +175,11 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
           {canApprove && !pickAccounts ? (
             <Button size="sm" variant="outline" className="w-full" onClick={() => void actions.approve(clip)} disabled={actions.busy !== null}
               title={`Posts to the ${destinations === 1 ? 'account' : `${destinations} accounts`} set for this creator`}>
-              {actions.busy === `ok:${clip.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Approve and post
+              {actions.busy === `ok:${clip.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Approve &amp; post
             </Button>
           ) : (canApprove || (clip.approvalStatus === 'APPROVED' && ready)) && pickAccounts ? (
             <Button size="sm" variant="outline" className="w-full" onClick={() => setPosting(true)} disabled={actions.busy !== null}>
-              <Send className="h-3.5 w-3.5" /> {canApprove ? 'Approve and post' : 'Post to accounts'}
+              <Send className="h-3.5 w-3.5" /> {canApprove ? 'Approve & post' :'Post to accounts'}
             </Button>
           ) : awaitingApproval(clip) && !clip.compliancePassed && ready ? (
             // A clip that failed its checks cannot be approved, so fixing it is the one step forward.

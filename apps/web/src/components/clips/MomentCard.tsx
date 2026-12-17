@@ -42,7 +42,7 @@ export function MomentCard({ startSec, endSec, words, status, embed, videoUrl, s
     <article className="space-y-2 rounded-lg border border-border bg-card p-3 text-xs">
       <div className="flex items-center justify-between gap-2">
         <span className="font-mono tabular-nums text-muted-foreground">
-          {strongest && <span className="mr-1.5 font-sans font-medium text-primary">Strongest</span>}
+          {strongest && <span className="mr-1.5 font-sans font-medium text-foreground">Strongest</span>}
           {clock(startSec)} – {clock(endSec)}
         </span>
         <span className="text-muted-foreground">{status}</span>

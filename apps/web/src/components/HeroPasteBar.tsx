@@ -3,52 +3,46 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Link2, Loader2, Lock, PlayCircle, Rows2, ShieldCheck, Sparkles, Type, Upload, Volume2, type LucideIcon } from 'lucide-react';
+import { ChevronDown, Link2, Loader2, PlayCircle, Rows2, Type, Upload, Volume2, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { upgradeHref } from '@/lib/upgrade';
+import { isFileLink } from '@/lib/upload-recording';
 import { DEFAULT_PILLS, RECIPES, creatorDefaultsFromPills, recipeFor, runStyleFromPills, type StylePills } from '@/lib/run-style';
 import { cn } from '@/lib/utils';
-import { parseChannelLink, type ParsedLink } from '@/components/QuickStart';
+import { parseChannelLink, type ParsedLink } from '@/lib/channel-link';
 import { CreatorSetupPanel, type SetupCreator } from '@/components/CreatorSetupPanel';
-import { BrandLogo } from '@/components/home/BrandLogo';
 import { CLIP_LINK_MESSAGE, isShortClipLink } from '@/components/home/stream-links';
 import { capturePendingLinkFromUrl, PENDING_LINK_KEY } from '@/lib/pending-link';
 
-type Segment = { startSec: number; endSec: number };
 type ReplayStarted = { videoId: string; creatorId: string };
 
 type Pill = { key: keyof StylePills; label: string; hint: string; icon: LucideIcon };
 
-// Two short rows: how the clip looks, then what is added on top of it.
-const LOOK_PILLS: Pill[] = [
-  { key: 'wordPop', label: 'Word-Pop Captions', hint: 'Big captions that pop in word by word. Off: clean, minimal captions.', icon: Type },
-  { key: 'facecamSplit', label: 'Facecam Split', hint: 'Facecam on top, gameplay below. Off: one centred 9:16 crop.', icon: Rows2 },
-];
-const EXTRA_PILLS: Pill[] = [
-  { key: 'autoSfx', label: 'Auto SFX', hint: 'Adds sound effects on the big moments.', icon: Volume2 },
+const STYLE_PILLS: Pill[] = [
+  { key: 'wordPop', label: 'Word-pop captions', hint: 'Big captions that pop in word by word. Off: clean, minimal captions.', icon: Type },
+  { key: 'facecamSplit', label: 'Facecam split', hint: 'Facecam on top, gameplay below. Off: one centred 9:16 crop.', icon: Rows2 },
+  { key: 'autoSfx', label: 'Sound effects', hint: 'Adds sound effects on the big moments.', icon: Volume2 },
 ];
 
 // Shared chip shape, so toggles, the locked chip and the quick triggers line up at the same height.
 // The small text links under the input: underline on hover, a visible ring on keyboard focus.
 const TEXT_TRIGGER = 'inline-flex items-center gap-1 rounded-md px-1.5 py-1 font-medium text-foreground/90 underline-offset-4 transition-colors duration-150 ease-out hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none';
-const CHIP = 'inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none';
+const CHIP = 'inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none';
 
 /**
  * The home page's one-click start: paste a replay or a channel and clips start right away in the style the
- * pills pick. A replay longer than the plan clips in one go starts from its first part; a channel is
+ * pills pick. A replay longer than the plan clips in one go asks which part first (/replays/new); a channel is
  * watched with that style as its defaults.
  *
  * `onTrySample` is optional: when the page has sample projects to show, it adds a "Try a sample project"
  * trigger that hands control back to the page (the dashboard scrolls to its demo row).
  */
-export function HeroPasteBar({ onAdded, onTrySample, aside, quiet = false }: {
+export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
   onAdded?: () => void; onTrySample?: () => void;
   /** Outline the submit button: the page has a more urgent lime action (Home with clips waiting for review). */
   quiet?: boolean;
-  /** Shown beside the paste box on wide screens and under it on narrow ones (Home's latest clips). */
-  aside?: React.ReactNode;
 }) {
   const { token, notify, workspace, user } = useAuth();
   const router = useRouter();
@@ -79,18 +73,12 @@ export function HeroPasteBar({ onAdded, onTrySample, aside, quiet = false }: {
 
   async function clipReplay(url: string) {
     const style = runStyleFromPills(pills);
-    const send = (segment?: Segment) => apiRequest<ReplayStarted>('/api/v1/replays', {
-      method: 'POST', token, body: { url, style, ...(segment ? { segment } : {}) },
-    });
-    let res = await send();
-    // Longer than the plan clips at once: start with the part the API suggests so it stays one click.
-    const suggested = (res.json.data as { suggestedSegment?: Segment } | undefined)?.suggestedSegment;
-    if (res.json.errorCode === 'NEEDS_SEGMENT' && suggested) {
-      res = await send(suggested);
-      if (res.ok) {
-        notify('This replay is longer than your plan clips at once, so its first part is being clipped.', 'info',
-          { label: 'Upgrade', href: upgradeHref(workspace?.planTier) });
-      }
+    const res = await apiRequest<ReplayStarted>('/api/v1/replays', { method: 'POST', token, body: { url, style } });
+    // Longer than the plan clips at once: which part gets the plan's hours is the person's choice. The first part is
+    // already chosen there, so it is one press.
+    if (res.json.errorCode === 'NEEDS_SEGMENT') {
+      router.push(`/replays/new?${new URLSearchParams({ url, style: JSON.stringify(style) }).toString()}`);
+      return;
     }
     if (res.ok && res.json.data) {
       router.push(`/replays/${res.json.data.videoId}`);
@@ -141,6 +129,11 @@ export function HeroPasteBar({ onAdded, onTrySample, aside, quiet = false }: {
       return;
     }
     const parsed = parseChannelLink(url);
+    // A video file on Google Drive, Dropbox or the web is fetched there.
+    if (parsed.kind === 'unknown' && isFileLink(url)) {
+      router.push(`/replays/new?url=${encodeURIComponent(url)}`);
+      return;
+    }
     if (parsed.kind === 'unknown') {
       fail('Paste a Twitch, Kick or YouTube link: a channel (twitch.tv/name, kick.com/name) or a full replay (twitch.tv/videos/…, kick.com/name/videos/…).');
       return;
@@ -181,27 +174,15 @@ export function HeroPasteBar({ onAdded, onTrySample, aside, quiet = false }: {
   }
 
   return (
-    // The first thing on Home, under the page title: one link in, clips out. A section of the page rather than a
-    // second poster headline, so the page keeps one title (docs/FRONTEND_REFERENCE.md section 13).
-    <section aria-labelledby="hero-paste-title" className="relative isolate rounded-lg border border-border surface px-4 py-5 sm:px-6 sm:py-6">
-      <div className={cn(aside && 'xl:flex xl:items-start xl:justify-between xl:gap-10')}>
-      <div className="min-w-0 max-w-3xl flex-1">
-        <p className="flex flex-wrap items-center gap-4 font-mono text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5"><BrandLogo brand="twitch" className="h-3.5 w-3.5 text-[#9146FF]" />Twitch</span>
-          <span className="inline-flex items-center gap-1.5"><BrandLogo brand="youtube" className="h-3.5 w-3.5 text-[#FF0000]" />YouTube</span>
-          <span className="inline-flex items-center gap-1.5"><BrandLogo brand="kick" className="h-3.5 w-3.5 text-[#53FC18] [:root:not(.dark)_&]:text-foreground" />Kick</span>
-        </p>
-        <h2 id="hero-paste-title" className="mt-3 font-display text-xl font-semibold leading-tight text-balance sm:text-2xl">
+    <section aria-labelledby="hero-paste-title" className="rounded-lg border border-border surface px-4 py-5 sm:px-6">
+        <h2 id="hero-paste-title" className="font-display text-lg font-semibold leading-tight">
           Turn a stream into clips
         </h2>
-        <p className="mt-1.5 max-w-xl text-sm text-muted-foreground text-pretty">
-          Paste a Twitch, Kick or YouTube replay to clip it now, or a channel to clip its newest stream and every new one.
-        </p>
 
         {/* The link drop: a single pill on wider screens, stacked on phones so the button never squeezes the input. */}
         <form
           onSubmit={(e) => void start(e)}
-          className="mt-5 flex flex-col gap-2 rounded-lg border border-border bg-card p-2 transition-colors duration-150 ease-out focus-within:border-accent/60 motion-reduce:transition-none sm:flex-row sm:items-center sm:p-1.5"
+          className="mt-3 flex flex-col gap-2 rounded-lg border border-border bg-card p-2 transition-colors duration-150 ease-out focus-within:border-accent/60 motion-reduce:transition-none sm:flex-row sm:items-center sm:p-1.5"
         >
           <label htmlFor="hero-paste-link" className="sr-only">Replay or channel link</label>
           <div className="relative min-w-0 flex-1">
@@ -221,7 +202,7 @@ export function HeroPasteBar({ onAdded, onTrySample, aside, quiet = false }: {
           >
             {busy
               ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> Starting…</>
-              : <><Sparkles className="h-4 w-4" aria-hidden /> Get clips in 1 click</>}
+              : 'Get clips'}
           </Button>
         </form>
         {error && (
@@ -245,47 +226,33 @@ export function HeroPasteBar({ onAdded, onTrySample, aside, quiet = false }: {
           </>)}
         </p>
 
-        {/* Style for this run: a recipe sets the chips below in one tap; the chips are sent with the link as before. */}
-        <div className="mt-5 space-y-2.5 border-t border-border pt-4">
-          <div role="group" aria-label="Recipe" className="flex flex-wrap items-center gap-2">
-            <span className="w-full font-mono text-xs text-muted-foreground sm:w-14">Recipe</span>
-            {RECIPES.map((recipe) => {
-              const on = recipeFor(pills) === recipe.key;
-              return (
-                <button key={recipe.key} type="button" aria-pressed={on} title={recipe.hint}
-                  onClick={() => setPills({ ...recipe.pills })}
-                  className={cn(CHIP, on
-                    ? 'border-foreground/45 bg-foreground/[0.08] text-foreground'
-                    : 'border-border surface text-muted-foreground hover:border-foreground/25 hover:text-foreground')}>
-                  {recipe.label}
-                </button>
-              );
-            })}
+        {/* The look has a good default, so it stays out of the way until someone wants another one. */}
+        <details className="group mt-3 border-t border-border pt-1">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <ChevronDown aria-hidden className="h-4 w-4 -rotate-90 transition-transform group-open:rotate-0 motion-reduce:transition-none" />
+            Style: <span className="text-foreground">{RECIPES.find((recipe) => recipe.key === recipeFor(pills))?.label ?? 'Your own mix'}</span>
+          </summary>
+          <div className="space-y-3 pb-1 pt-2">
+            <div role="group" aria-label="What kind of video is it?" className="flex flex-wrap items-center gap-2">
+              {RECIPES.map((recipe) => {
+                const on = recipeFor(pills) === recipe.key;
+                return (
+                  <button key={recipe.key} type="button" aria-pressed={on} title={recipe.hint}
+                    onClick={() => setPills({ ...recipe.pills })}
+                    className={cn(CHIP, on
+                      ? 'border-foreground/45 bg-foreground/[0.08] text-foreground'
+                      : 'border-border surface text-muted-foreground hover:border-foreground/25 hover:text-foreground')}>
+                    {recipe.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div role="group" aria-label="Or change one thing" className="flex flex-wrap items-center gap-2">
+              {STYLE_PILLS.map(renderPill)}
+            </div>
           </div>
-          <div role="group" aria-label="Clip look" className="flex flex-wrap items-center gap-2">
-            <span className="w-full font-mono text-xs text-muted-foreground sm:w-14">Look</span>
-            {LOOK_PILLS.map(renderPill)}
-          </div>
-          <div role="group" aria-label="Extras" className="flex flex-wrap items-center gap-2">
-            <span className="w-full font-mono text-xs text-muted-foreground sm:w-14">Extras</span>
-            {EXTRA_PILLS.map(renderPill)}
-            {/* Brand Check cannot be turned off, so it is a status chip rather than a toggle. */}
-            <span
-              className={cn(CHIP, 'border-foreground/45 bg-foreground/[0.08] text-foreground')}
-              title="Every clip is checked against your brand rules before it can post. Always on."
-            >
-              <ShieldCheck className="h-3.5 w-3.5 text-foreground" aria-hidden /> Brand Check
-              <Lock className="h-3 w-3 text-muted-foreground" aria-hidden />
-              <span className="sr-only">(always on)</span>
-            </span>
-          </div>
-        </div>
-      </div>
-      {aside && (
-        <div className="mt-6 border-t border-border pt-5 xl:mt-0 xl:shrink-0 xl:border-l xl:border-t-0 xl:pl-8 xl:pt-0">{aside}</div>
-      )}
-      </div>
-      {added && <CreatorSetupPanel key={added.id} creator={added} onDone={() => { setAdded(null); router.push('/livestreams'); }} />}
+        </details>
+      {added && <CreatorSetupPanel key={added.id} creator={added} onDone={() => { setAdded(null); onAdded?.(); }} />}
     </section>
   );
 }

@@ -10,11 +10,10 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon, ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
 import { clock } from '@/components/ReplayStart';
 import { humanize, friendlyError } from '@/lib/humanize';
-import { dropMediaUrl, getMediaUrl } from '@/lib/media-url-cache';
 import { usePolling } from '@/lib/use-polling';
 import { upgradeHref } from '@/lib/upgrade';
 import { apiRequest, type SocialAccount } from '@/lib/saas-types';
-import { accountsWord, doneOf, flowState, nextMoment, openPosts, queueOf, unsettled, type Moment, type VideoClip } from '@/lib/video-flow';
+import { accountsWord, doneOf, flowState, nextMoment, queueOf, unsettled, type Moment, type VideoClip } from '@/lib/video-flow';
 import { ClipRecordingConfirm } from '@/components/clips/ClipRecordingConfirm';
 import { sourceLinkAt } from '@/components/clips/MomentCard';
 import { PostClipDialog } from '@/components/clips/PostClipDialog';
@@ -24,6 +23,7 @@ import { DoneList } from '@/components/clips/video/DoneList';
 import { MomentRows } from '@/components/clips/video/MomentRows';
 import { ClipActions, MomentActions } from '@/components/clips/video/NowPlaying';
 import { QueueList, type Starting } from '@/components/clips/video/QueueList';
+import { bringIntoView, useClipUrl, useQueueActions } from '@/components/clips/video/useVideoPlayer';
 import { Section, StatStrip } from '@/components/ui/section';
 import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
 
@@ -65,16 +65,12 @@ export default function VideoDetailPage() {
   // The moment or clip in the player. A clip made from a moment has the moment's id, so it stays selected.
   const [picked, setPicked] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [clipUrl, setClipUrl] = useState<{ id: string; url: string | null } | null>(null);
   const [accounts, setAccounts] = useState<SocialAccount[] | null>(null);
   // Moments picked a moment ago: they leave the list and join the queue before the server answers.
   const [starting, setStarting] = useState<Starting[]>([]);
   const [asking, setAsking] = useState<Moment | null>(null);
   const [posting, setPosting] = useState<VideoClip | null>(null);
-  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [accountsFailed, setAccountsFailed] = useState(false);
-  // The clip whose link was already fetched again after it failed, so a broken video is not asked for forever.
-  const retried = useRef<string | null>(null);
   const playerRef = useRef<HTMLDivElement>(null);
   // Only the newest answer counts: an older poll must not bring back what a later one already changed.
   const asked = useRef(0);
@@ -96,6 +92,8 @@ export default function VideoDetailPage() {
   }, [id, token]);
 
   const { approve, busyIds } = useClipActions(load);
+  // A stopped clip becomes a moment again, which must not start playing by itself.
+  const { busy, stopClip, cancelPosts } = useQueueActions({ token, load, onStopping: (target) => { if (target.id === picked) setPlaying(false); } });
 
   useEffect(() => { setHost(window.location.hostname); void load(); }, [load]);
 
@@ -135,42 +133,16 @@ export default function VideoDetailPage() {
   const nextClip = done.find((c) => c.id !== clip?.id && flowState(c) === 'review') ?? null;
   const nextUp = moments[0] ?? nextClip;
 
-  const playableId = clip?.hasVideo ? clip.id : null;
-
-  useEffect(() => {
-    if (!playableId) return;
-    let live = true;
-    void getMediaUrl(token, playableId).then((url) => { if (live) setClipUrl({ id: playableId, url }); });
-    return () => { live = false; };
-  }, [playableId, token]);
-
-  /** A link can expire while a clip sits paused in the player: fetch a new one, once. */
-  function refreshClipUrl(clipId: string) {
-    if (retried.current === clipId) return;
-    retried.current = clipId;
-    dropMediaUrl(clipId);
-    void getMediaUrl(token, clipId).then((url) => setClipUrl({ id: clipId, url }));
-  }
+  const { clipUrl, refresh: refreshClipUrl, picked: pickedUrl } = useClipUrl(token, clip?.hasVideo ? clip.id : null);
 
   function show(targetId: string, play: boolean) {
-    retried.current = null;
-    // Pressing a clip that would not load tries it again.
-    if (clipUrl?.id === targetId && !clipUrl.url) refreshClipUrl(targetId);
+    pickedUrl(targetId);
     setPicked(targetId);
     setPlaying(play);
-    // On a phone the lists are below the player, so bring it back into view; on a wide screen it rarely left.
-    const box = playerRef.current?.getBoundingClientRect();
-    if (box && (box.top < 0 || box.top > window.innerHeight / 2)) {
-      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      playerRef.current?.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
-    }
+    // A clip already in the player does not load again: start it, as its row says it does.
+    if (play && targetId === clip?.id) void playerRef.current?.querySelector('video')?.play().catch(() => undefined);
+    bringIntoView(playerRef.current);
   }
-
-  const setWorking = (ids: string[], on: boolean) => setBusy((now) => {
-    const next = new Set(now);
-    for (const value of ids) { if (on) next.add(value); else next.delete(value); }
-    return next;
-  });
 
   /** Makes a clip of this moment, and posts it when accounts are given. The next best moment is up at once. */
   async function clipMoment(target: Moment, accountIds: string[] | null, scheduledFor: string | null) {
@@ -200,36 +172,6 @@ export default function VideoDetailPage() {
     }
     if (made) await load().catch(() => undefined);
     setStarting((now) => now.filter((m) => m.id !== target.id));
-  }
-
-  async function stopClip(target: VideoClip) {
-    if (!token || busy.has(target.id)) return;
-    setWorking([target.id], true);
-    // It becomes a moment again, which must not start playing by itself.
-    if (target.id === picked) setPlaying(false);
-    const res = await apiRequest<{ backToMoments: boolean }>(`/api/v1/clips/${target.id}/cancel`, { method: 'POST', token, body: { onlyIfMaking: true } }).catch(() => null);
-    if (res?.ok) {
-      notify(res.json.data?.backToMoments ? 'Stopped. The moment is back on the list and does not count against your plan.' : 'Stopped. Nothing will be posted.', 'success');
-    } else notify(errorText(res?.json.error, 'Could not stop this clip. Try again.'), 'error');
-    await load().catch(() => undefined);
-    setWorking([target.id], false);
-  }
-
-  async function cancelPosts(target: VideoClip, asked: string[]) {
-    // One of them may be on its way out already: the rest are still cancelled.
-    const postIds = asked.filter((postId) => !busy.has(postId));
-    if (!token || busy.has(target.id) || !postIds.length) return;
-    // The row's own button too, when nothing is left after this.
-    const keys = openPosts(target).every((post) => postIds.includes(post.id) || busy.has(post.id)) ? [target.id, ...postIds] : postIds;
-    setWorking(keys, true);
-    const results = await Promise.all(postIds.map((postId) =>
-      apiRequest(`/api/v1/publish-queue/${postId}/cancel`, { method: 'POST', token, body: {} }).catch(() => null)));
-    const failed = results.filter((res) => !res?.ok);
-    if (failed.length) {
-      notify(`${failed.length < postIds.length ? `${postIds.length - failed.length} of ${postIds.length} posts cancelled. ` : ''}${errorText(failed[0]?.json.error, 'Could not cancel. Try again.')}`, 'error');
-    } else notify(`${postIds.length === 1 ? 'Post' : `${postIds.length} posts`} cancelled. The clip is kept, so you can post it later.`, 'success');
-    await load().catch(() => undefined);
-    setWorking(keys, false);
   }
 
   const stats = data?.stats;

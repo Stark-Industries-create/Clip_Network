@@ -9,6 +9,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon, ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
 import { friendlyError } from '@/lib/humanize';
+import { recordingHref } from '@/lib/recording-link';
 import { isPlannedWait } from '@/components/PipelineStatus';
 import { usePolling } from '@/lib/use-polling';
 import { cn } from '@/lib/utils';
@@ -67,8 +68,8 @@ function videoState(video: DetectedVideo): { label: string; tone: Tone } {
 }
 
 const TONE: Record<Tone, string> = {
-  live: 'bg-primary text-primary-foreground',
-  ready: 'bg-primary text-primary-foreground',
+  live: 'bg-destructive text-destructive-foreground',
+  ready: 'bg-white text-black',
   working: 'bg-black/75 text-white',
   idle: 'bg-black/60 text-white/80',
   held: 'bg-black/75 text-amber-300',
@@ -112,7 +113,9 @@ export default function CreatorVideosPage() {
   // Open on the first tab that has videos (long videos first); the person's own choice sticks.
   const shownTab = tab ?? TABS.find((t) => (counts[t.kind] ?? 0) > 0)?.kind ?? 'VIDEO';
   const visibleTabs = TABS.filter((t) => t.kind !== 'LIVE' || (counts.LIVE ?? 0) > 0 || shownTab === 'LIVE');
-  const shown = useMemo(() => (videos ?? []).filter((v) => (v.kind ?? 'VIDEO') === shownTab), [videos, shownTab]);
+  // Videos with moments to pick come first: they are what the page is opened for. The rest keep their order.
+  const shown = useMemo(() => (videos ?? []).filter((v) => (v.kind ?? 'VIDEO') === shownTab)
+    .sort((a, b) => Number(b.momentsCount > 0) - Number(a.momentsCount > 0)), [videos, shownTab]);
   const current = TABS.find((t) => t.kind === shownTab)!;
 
   async function scan() {
@@ -128,7 +131,7 @@ export default function CreatorVideosPage() {
   return (
     <AppShell
       title={creator?.displayName ?? 'Channel'}
-      subtitle="Pick a video to see its best moments. Only the moments you choose become clips."
+      subtitle="Pick a video to see its best moments."
       actions={
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" asChild><Link href="/clips/new"><ArrowLeft className="mr-1.5 h-3.5 w-3.5" /> All channels</Link></Button>
@@ -154,7 +157,6 @@ export default function CreatorVideosPage() {
       <Section
         title="Videos"
         count={videos ? videos.length : undefined}
-        description="Long videos, finished streams and Shorts, split the way the channel splits them."
       >
       {/* The tabs filter the grid below them, so they sit in its section, directly above it. */}
       <div role="tablist" aria-label="Kinds of video" className="flex gap-1 overflow-x-auto">
@@ -175,7 +177,7 @@ export default function CreatorVideosPage() {
       {loadFailed && (
         <div role="alert" className="flex items-center gap-3 text-sm">
           <span>Could not load this channel&apos;s videos.</span>
-          <Button size="sm" variant="outline" onClick={() => void loadVideos()}>Retry</Button>
+          <Button size="sm" variant="outline" onClick={() => void loadVideos()}>Try again</Button>
         </div>
       )}
       {videos === null ? loadFailed ? null : (
@@ -203,8 +205,8 @@ export default function CreatorVideosPage() {
             const state = videoState(v);
             return (
               <li key={v.id}>
-                <Link href={`/clips/new/video/${v.id}`}
-                  className="group block overflow-hidden rounded-md border border-border bg-card transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <Link href={recordingHref(v)}
+                  className="group block overflow-hidden rounded-md border border-border bg-card transition-colors hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <div className={cn('relative bg-muted', shownTab === 'SHORT' ? 'aspect-[9/16]' : 'aspect-video')}>
                     <Thumbnail src={v.thumbnailUrl} className="h-full w-full rounded-none" />
                     <span className={cn('absolute left-2 top-2 rounded-sm px-1.5 py-0.5 font-mono text-xs', TONE[state.tone])}>{state.label}</span>
@@ -213,12 +215,12 @@ export default function CreatorVideosPage() {
                     )}
                     {state.tone === 'working' && v.analysisStartedAt && (
                       <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-black/40">
-                        <span className="block h-full bg-primary transition-[width] duration-700" style={{ width: `${Math.max(4, Math.round((v.analysisProgress ?? 0) * 100))}%` }} />
+                        <span className="block h-full bg-white transition-[width] duration-700" style={{ width: `${Math.max(4, Math.round((v.analysisProgress ?? 0) * 100))}%` }} />
                       </span>
                     )}
                   </div>
                   <div className="space-y-1 p-3">
-                    <h3 className="line-clamp-2 text-sm font-medium group-hover:text-primary">{v.title}</h3>
+                    <h3 className="line-clamp-2 text-sm font-medium">{v.title}</h3>
                     <div className="text-xs text-muted-foreground">{new Date(v.publishedAt).toLocaleDateString()}</div>
                     {v.automationError && v.detectionStatus !== 'SKIPPED' && (
                       <div className="truncate text-xs text-destructive">{friendlyError(v.automationError, 'Could not read this video. Try again.')}</div>

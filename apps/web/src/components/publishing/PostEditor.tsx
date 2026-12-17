@@ -124,7 +124,8 @@ export function PostEditor({ post, canSchedule, onSaved }: {
       </div>
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={busy || !changed || !caption.trim()} onClick={() => void save({
+        {/* White, not lime: the page around this already has its one main button. */}
+        <Button size="sm" variant="selected" disabled={busy || !changed || !caption.trim()} onClick={() => void save({
           ...(caption.trim() !== post.captionText ? { captionText: caption.trim() } : {}),
           ...(timeChanged ? { scheduledFor: fromLocalInput(when) } : {}),
         }, timeChanged && when ? `Set to post ${new Date(when).toLocaleString()}.` : 'Saved.')}>

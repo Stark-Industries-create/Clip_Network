@@ -11,7 +11,7 @@ import { roleCan } from '../permissions.js';
  * hour go out together as one summary).
  */
 
-export const NOTIFICATION_KINDS = ['CLIP_NEEDS_REVIEW', 'CLIP_FAILED', 'POST_FAILED', 'PLAN_NEARLY_USED', 'SECURITY'] as const;
+export const NOTIFICATION_KINDS = ['CLIP_NEEDS_REVIEW', 'MOMENTS_READY', 'CLIP_FAILED', 'POST_FAILED', 'PLAN_NEARLY_USED', 'SECURITY'] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 /** How far back each pass looks for changed clips and posts. Older events were handled by earlier passes. */
@@ -31,6 +31,7 @@ export const PLAN_WARNING_SHARE = 0.8;
 
 const PREFERENCE: Record<NotificationKind, keyof NotificationPreferences> = {
   CLIP_NEEDS_REVIEW: 'approvals',
+  MOMENTS_READY: 'approvals',
   CLIP_FAILED: 'failures',
   POST_FAILED: 'failures',
   PLAN_NEARLY_USED: 'billing',
@@ -41,12 +42,18 @@ const PREFERENCE: Record<NotificationKind, keyof NotificationPreferences> = {
 function audience(kind: NotificationKind, role: WorkspaceRole) {
   switch (kind) {
     case 'CLIP_NEEDS_REVIEW': return roleCan(role, 'clip.review');
+    // Picking a moment makes a clip, which takes both rights (the video page shows its buttons to the same people).
+    case 'MOMENTS_READY': return roleCan(role, 'clip.review') && roleCan(role, 'clip.edit');
     case 'CLIP_FAILED': return roleCan(role, 'clip.edit');
     case 'POST_FAILED': return roleCan(role, 'post.schedule');
     case 'PLAN_NEARLY_USED': return role === 'OWNER' || role === 'ADMIN';
     case 'SECURITY': return role === 'OWNER' || role === 'ADMIN';
   }
 }
+
+/** A moment someone can still turn into a clip, as the video's page lists them. */
+const PICKABLE = { clipId: null, clipDataJson: { not: null } };
+const moments = (count: number) => `${count} ${count === 1 ? 'moment is' : 'moments are'}`;
 
 export interface NotificationEvent {
   workspaceId: string;
@@ -150,11 +157,19 @@ const PLATFORM_NAMES: Record<string, string> = {
   YOUTUBE_SHORTS: 'YouTube Shorts', TIKTOK: 'TikTok', INSTAGRAM_REELS: 'Instagram Reels', FACEBOOK_REELS: 'Facebook Reels', X: 'X',
 };
 
+/**
+ * The page a recording opens on: a pasted link or an upload has its own progress page; a recording found on a
+ * channel, or any with moments to pick, opens where those are picked (the same rule as recordingHref in the web app).
+ */
+function recordingPath(video: { id: string; detectionSource: string; _count: { clips?: number; highlights?: number } }) {
+  return ['UPLOAD', 'PASTED_REPLAY'].includes(video.detectionSource) && !video._count.highlights ? `/replays/${video.id}` : `/clips/new/video/${video.id}`;
+}
+
 /** Events that happened in the look-back window, plus plans that are nearly used up this period. */
 export async function collectEvents(
   prisma: PrismaClient, now = new Date(), since = new Date(now.getTime() - NOTIFICATION_LOOKBACK_MS),
 ): Promise<NotificationEvent[]> {
-  const [review, failedClips, failedVersions, failedPosts, workspaces, recordings, finishedStreams] = await Promise.all([
+  const [review, failedClips, failedVersions, failedPosts, workspaces, recordings, finishedStreams, withMoments] = await Promise.all([
     prisma.clipJob.findMany({
       // A clip with a new version on the way is not asked about until that version is ready.
       where: {
@@ -187,13 +202,19 @@ export async function collectEvents(
     // Recordings whose first clip just finished: one alert for the whole recording, not one per clip.
     prisma.channelVideo.findMany({
       where: { firstClipReadyAt: { gte: since } },
-      select: { id: true, workspaceId: true, title: true, detectionStatus: true, liveClipping: true, _count: { select: { clips: true } } }, take: 500,
+      select: { id: true, workspaceId: true, title: true, detectionSource: true, detectionStatus: true, liveClipping: true, _count: { select: { clips: true } } }, take: 500,
     }),
     // Broadcasts clipped while live that are now finished (the final pass on the replay is done): one summary each.
     // Only recent ones, so the query stays small; the dedupe key keeps it to one alert.
     prisma.channelVideo.findMany({
       where: { liveClipping: true, detectionStatus: { in: ['CLIPPED', 'NEEDS_REVIEW', 'MOMENTS_READY'] }, liveStartedAt: { gte: new Date(Date.now() - 3 * 86_400_000) } },
-      select: { id: true, workspaceId: true, title: true, durationSec: true, _count: { select: { clips: true } } }, take: 500,
+      select: { id: true, workspaceId: true, title: true, detectionSource: true, durationSec: true, _count: { select: { clips: true, highlights: { where: PICKABLE } } } }, take: 500,
+    }),
+    // Recordings whose moments were just found and wait for someone to pick from. Without this nobody is told, since
+    // no clip exists yet. Streams clipped live are left out: their summary above says it.
+    prisma.channelVideo.findMany({
+      where: { detectionStatus: 'MOMENTS_READY', analysisFinishedAt: { gte: since }, liveClipping: false, highlights: { some: PICKABLE } },
+      select: { id: true, workspaceId: true, title: true, detectionSource: true, _count: { select: { highlights: { where: PICKABLE } } } }, take: 500,
     }),
   ]);
 
@@ -209,7 +230,7 @@ export async function collectEvents(
         : count === 1 ? 'A clip from your recording is ready' : `${count} clips from your recording are ready`,
       body: short(live
         ? `${video.title}. More clips follow while you stream, and the rest once the stream ends.`
-        : `${video.title}. The strongest one is first; the rest follow as they finish.`), link: `/replays/${video.id}`,
+        : `${video.title}. The strongest one is first; the rest follow as they finish.`), link: recordingPath(video),
     });
   }
   for (const video of finishedStreams) {
@@ -220,8 +241,16 @@ export async function collectEvents(
     events.push({
       workspaceId: video.workspaceId, kind: 'CLIP_NEEDS_REVIEW', dedupeKey: `stream-summary:${video.id}`,
       title: count ? `Your stream is wrapped up: ${count} ${count === 1 ? 'clip' : 'clips'} in all` : 'Your stream is wrapped up',
-      body: short(`${video.title}${length}. Clips made live and from the replay are together on the recording's page.`),
-      link: `/replays/${video.id}`,
+      body: short(`${video.title}${length}. ${video._count.highlights
+        ? `${moments(video._count.highlights)} ready to pick.` : 'Clips made live and from the replay are together on the recording\'s page.'}`),
+      link: recordingPath(video),
+    });
+  }
+  for (const video of withMoments) {
+    events.push({
+      workspaceId: video.workspaceId, kind: 'MOMENTS_READY', dedupeKey: `moments-ready:${video.id}`,
+      title: `${moments(video._count.highlights)} ready to pick`,
+      body: short(`${video.title}. Watch them best first and choose which become clips.`), link: recordingPath(video),
     });
   }
   // A recording's first versions are covered by its recording alert (now or earlier); edited versions still get their own.
@@ -337,6 +366,7 @@ export async function recordEvents(prisma: PrismaClient, events: readonly Notifi
 
 const SUMMARY: Record<NotificationKind, (count: number) => string> = {
   CLIP_NEEDS_REVIEW: (count) => `${count} clips are waiting for your approval`,
+  MOMENTS_READY: (count) => `${count} recordings have moments ready to pick`,
   CLIP_FAILED: (count) => `${count} clips could not be made`,
   POST_FAILED: (count) => `${count} posts did not go out`,
   PLAN_NEARLY_USED: () => 'Your plan is nearly used up',
@@ -344,6 +374,7 @@ const SUMMARY: Record<NotificationKind, (count: number) => string> = {
 };
 const ACTION: Record<NotificationKind, { label: string; path: string }> = {
   CLIP_NEEDS_REVIEW: { label: 'Open the approval queue', path: '/approvals' },
+  MOMENTS_READY: { label: 'Pick moments', path: '/sources' },
   // The Needs a fix filter on the clips library, so a summary of failed clips lands on exactly those clips.
   // The classic library ignores the unknown status and shows every clip, so the link never breaks.
   CLIP_FAILED: { label: 'Open clips', path: '/clips?status=fix' },

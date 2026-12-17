@@ -5,7 +5,6 @@ import { Check, Copy, Link2Off } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import { Panel } from '@/components/ui/section';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { appHref } from '@/lib/hosts';
@@ -64,21 +63,19 @@ export function ShareLinkPanel({ clipId, shareToken, canShare, onChanged }: {
   }
 
   return (
-    <Panel
-      id="share-link"
-      title="Share link"
-      description="Anyone with the link can watch this clip, without signing in. Only the video, its title and the creator's name are shown."
-      action={canShare ? (
-        <Switch checked={Boolean(current)} disabled={busy} aria-label="Share link" onCheckedChange={(on) => void setSharing(on)} />
-      ) : undefined}
-      bodyClassName="space-y-3 text-sm"
-    >
+    <div className="space-y-3 p-5 text-sm">
+      <div className="flex items-start justify-between gap-4">
+        <p className="text-[13px] leading-relaxed text-muted-foreground">
+          Anyone with the link can watch this clip, without signing in. Only the video, its title and the creator&apos;s name are shown.
+        </p>
+        {canShare && <Switch checked={Boolean(current)} disabled={busy} aria-label="Share link" onCheckedChange={(on) => void setSharing(on)} />}
+      </div>
       {current ? (
         <>
           <div className="flex gap-2">
             <Input readOnly value={current.url} aria-label="Share link address" className="font-mono text-xs"
               onFocus={(event) => event.currentTarget.select()} />
-            <Button size="sm" variant="outline" className="h-9 shrink-0" onClick={() => void copy()}>
+            <Button variant="outline" className="shrink-0" onClick={() => void copy()}>
               {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
               {copied ? 'Copied' : 'Copy'}
             </Button>
@@ -95,6 +92,6 @@ export function ShareLinkPanel({ clipId, shareToken, canShare, onChanged }: {
           {canShare ? 'Off. Turn it on to get a link you can send to anyone.' : 'Off. Ask someone who can review or edit clips to turn it on.'}
         </p>
       )}
-    </Panel>
+    </div>
   );
 }

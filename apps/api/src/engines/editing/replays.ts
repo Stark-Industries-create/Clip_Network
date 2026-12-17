@@ -10,6 +10,7 @@ import type { LogAudit, TrackConversion } from '../shared.js';
 import { estimateClipping, type ClipEstimate } from './clip-estimate.js';
 import { lookupRecording, parseRecordingLink, type RecordingInfo, type RecordingLink } from './recording-sources.js';
 import { embedFor } from './video-details.js';
+import { PICKABLE_MOMENT, signedThumbnail, VIDEO_CLIP_SELECT, videoClipView } from './video-clip-view.js';
 import { randomUUID } from 'node:crypto';
 import { openAsBlob } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -534,12 +535,11 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
         creator: { select: { id: true, displayName: true, platform: true, channelUrl: true, avatarUrl: true, watchNewRecordings: true } },
         clips: {
           where: { executionStatus: { not: 'CANCELLED' } },
-          select: {
-            id: true, title: true, durationSec: true, executionStatus: true, approvalStatus: true, createdAt: true, errorMessage: true,
-            startSec: true, endSec: true, transcript: true, thumbnailKey: true,
-          },
+          select: { ...VIDEO_CLIP_SELECT, errorMessage: true, transcript: true },
         },
-        highlights: { select: { clipId: true, totalScore: true } },
+        highlights: { where: { clipId: { not: null } }, select: { clipId: true, totalScore: true } },
+        // Moments nobody has picked yet, and clips somebody stopped: where to send a person who finds no clip here.
+        _count: { select: { highlights: { where: PICKABLE_MOMENT }, clips: { where: { executionStatus: 'CANCELLED', archivedAt: null } } } },
       },
     });
     if (!video) return reply.status(404).send({ success: false, error: 'That replay no longer exists.' });
@@ -548,12 +548,9 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const clips = video.clips
       .map((clip) => ({ ...clip, score: score.get(clip.id) ?? null }))
       .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.createdAt.getTime() - b.createdAt.getTime())
-      .map(({ createdAt: _createdAt, transcript, thumbnailKey: _thumbnailKey, ...clip }) => ({ ...clip, excerpt: transcript.slice(0, 280) }));
+      .map(({ transcript, ...clip }) => ({ ...videoClipView(clip), excerpt: transcript.slice(0, 280) }));
     // An uploaded file has no platform thumbnail: its first rendered clip's frame stands in once there is one.
-    const thumbKey = video.thumbnailUrl ? null : video.clips.find((clip) => clip.thumbnailKey)?.thumbnailKey ?? null;
-    const storage = thumbKey ? getS3StorageConfig(true) : null;
-    const thumbnailUrl = video.thumbnailUrl
-      ?? (storage && thumbKey ? createPresignedS3Url({ config: storage, method: 'GET', objectKey: thumbKey, expiresSec: 3600 }) : null);
+    const thumbnailUrl = video.thumbnailUrl ?? signedThumbnail(video.clips.find((clip) => clip.thumbnailKey)?.thumbnailKey ?? null);
     const ready = clips.find((clip) => clip.executionStatus === 'COMPLETED') ?? null;
     return {
       success: true,
@@ -573,6 +570,8 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
         creator: video.creator,
         clips,
         firstReadyClipId: ready?.id ?? null,
+        momentsCount: video._count.highlights,
+        stoppedClips: video._count.clips,
         // Where the original can be played in the page (YouTube and Twitch embeds), for "play the original moment".
         embed: embedFor(video.creator.platform, video.externalVideoId),
         // Moments picked from captions before the full analysis, until the clips themselves exist.

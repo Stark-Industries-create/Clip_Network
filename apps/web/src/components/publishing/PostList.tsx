@@ -10,7 +10,11 @@ import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type PublishPost } from '@/lib/saas-types';
 import { humanize, friendlyError } from '@/lib/humanize';
+import { useConfirm } from '@/components/ui/dialog';
+import { refreshEvery, SLOW_MS } from '@/lib/calendar-refresh';
+import { maybeLive } from '@/lib/clip-page';
 import { usePolling } from '@/lib/use-polling';
+import { publishNow } from './publish-now';
 
 interface ExtendedPublishPost extends PublishPost {
   idempotencyKey?: string;
@@ -43,15 +47,21 @@ function matchesFilter(p: PublishPost, f: PostFilter) {
   return true;
 }
 
-/** Every post to the workspace's connected accounts, with its status. Failed posts can be retried. */
-export function PostList() {
-  const { token, notify } = useAuth();
+/**
+ * Every post to the workspace's connected accounts, with its status. Failed posts can be retried. `onOwnAction` says
+ * when the list shows a main button of its own (it is empty), so the page around it can step back.
+ */
+export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => void } = {}) {
+  const { token, notify, permissions } = useAuth();
+  // Sending a post now is for members and up, the only roles that can both schedule and edit.
+  const canPublish = permissions.includes('post.schedule') && permissions.includes('clip.edit');
   const [posts, setPosts] = useState<ExtendedPublishPost[]>([]);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [autopilotHours, setAutopilotHours] = useState<number | null>(null);
   const [autoPublish, setAutoPublish] = useState(false);
   const [publishingId, setPublishingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<PostFilter>('all');
+  const { confirm, dialog } = useConfirm();
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -71,8 +81,9 @@ export function PostList() {
     void load();
   }, [load]);
 
-  // Keep the list current while clips render or wait to post.
-  usePolling(load, 15_000, posts.some((p) => ['AWAITING_APPROVAL', 'PUBLISHING', 'SUBMITTED'].includes(p.status)));
+  // Keep the list current while clips render or wait to post, closely around the time one goes out.
+  const every = refreshEvery(posts.map((p) => ({ status: p.status, scheduledFor: p.scheduledFor ?? null })));
+  usePolling(load, Math.min(every ?? SLOW_MS, 15_000), every !== null);
 
   /** What will happen next to a post that is not out yet, in plain words. */
   function nextStep(p: ExtendedPublishPost) {
@@ -90,24 +101,28 @@ export function PostList() {
     return `Autopilot posts it at ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} unless you publish or reject it first.`;
   }
 
-  async function publishNow(id: string, sendTikTokDraft = false) {
+  async function send(p: ExtendedPublishPost) {
     if (!token || publishingId) return;
-    setPublishingId(id);
-    const res = await apiRequest<PublishPost>(`/api/v1/publish-queue/${id}/publish`, { method: 'POST', token, body: { sendTikTokDraft } });
+    if (maybeLive(p) && !await confirm({
+      title: 'Is it already there?',
+      description: `${p.socialAccount?.accountHandle ?? humanize(p.platform)} did not confirm the post, so it may be live. Look at the account first, or it can end up there twice.`,
+      confirmLabel: 'Post again', cancelLabel: 'Not now',
+    })) return;
+    setPublishingId(p.id);
+    const result = await publishNow(token, p);
+    notify(result.message, result.ok ? 'success' : 'error');
+    await load();
     setPublishingId(null);
-    if (res.ok) {
-      await load();
-      notify(res.json.data?.status === 'SUBMITTED' ? (sendTikTokDraft ? 'Draft submitted. Finish the post in your TikTok inbox.' : 'Sent. Waiting for the platform to confirm the post.') : 'Posted.', 'success');
-    } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not post this clip. Try again.', 'error');
-    }
   }
 
   const shown = posts.filter((p) => matchesFilter(p, filter));
+  const ownAction = loadState !== 'loading' && shown.length === 0 && (posts.length > 0 || loadState === 'ready');
+  useEffect(() => { onOwnAction?.(ownAction); }, [onOwnAction, ownAction]);
   const showAll = { label: 'Show all posts', onClick: () => setFilter('all') };
 
   return (
     <>
+      {dialog}
       {loadState === 'error' && (
         <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
           <span>Could not load your posts.</span>
@@ -166,7 +181,7 @@ export function PostList() {
                 <tr key={p.id}>
                   <td className="p-3.5">
                     <div className="font-medium">{p.clipJob?.title ?? 'Clip'}</div>
-                    {p.errorMessage && (
+                    {p.errorMessage && publishingId !== p.id && (
                       <div className="text-xs text-destructive mt-0.5">{friendlyError(p.errorMessage, 'This post did not go out. Try again in a minute, or reconnect the account on Social accounts.')}</div>
                     )}
                   </td>
@@ -181,12 +196,12 @@ export function PostList() {
                       variant={
                         p.status.startsWith('PUBLISHED')
                           ? 'default'
-                          : p.status === 'FAILED' || p.status === 'BLOCKED'
+                          : isFailed(p) && publishingId !== p.id
                             ? 'destructive'
                             : 'outline'
                       }
                     >
-                      {p.status === 'AWAITING_APPROVAL' && p.clipJob?.executionStatus && p.clipJob.executionStatus !== 'COMPLETED'
+                      {publishingId === p.id ? 'Posting' : p.status === 'AWAITING_APPROVAL' && p.clipJob?.executionStatus && p.clipJob.executionStatus !== 'COMPLETED'
                         ? 'Making clip' : humanize(p.status)}
                     </Badge>
                     {nextStep(p) && <div className="mt-1 max-w-[16rem] text-xs text-muted-foreground">{nextStep(p)}</div>}
@@ -196,21 +211,22 @@ export function PostList() {
                       <a href={postUrl(p)!} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
                         View post <ExternalLink className="h-3 w-3" aria-hidden="true" />
                       </a>
-                    ) : p.status === 'SUBMITTED' ? 'The platform is still finishing it' : '—'}
+                    ) : p.status === 'SUBMITTED' ? 'The platform is still finishing it' : null}
                   </td>
                   <td className="p-3.5 text-right">
                     {p.status === 'AWAITING_APPROVAL' && p.clipJob?.approvalStatus !== undefined && p.clipJob.approvalStatus !== 'APPROVED' && (
                       <Button size="sm" variant="outline" asChild><Link href="/approvals">Approve first</Link></Button>
                     )}
-                    {p.status === 'AWAITING_APPROVAL' && (p.clipJob?.approvalStatus === undefined || p.clipJob.approvalStatus === 'APPROVED')
+                    {/* Outlined: with a lime button on every row, none of them would stand out. */}
+                    {canPublish && p.status === 'AWAITING_APPROVAL' && (p.clipJob?.approvalStatus === undefined || p.clipJob.approvalStatus === 'APPROVED')
                       && (!p.clipJob?.executionStatus || p.clipJob.executionStatus === 'COMPLETED') && (
-                      <Button size="sm" disabled={publishingId !== null} onClick={() => publishNow(p.id, p.platform === 'TIKTOK' && p.executionMode === 'LIVE_OAUTH')}>
-                        <Send className="mr-1.5 h-3 w-3" /> {p.platform === 'TIKTOK' && p.executionMode === 'LIVE_OAUTH' ? 'Send to TikTok inbox' : 'Publish'}
+                      <Button variant="outline" disabled={publishingId !== null} onClick={() => void send(p)}>
+                        <Send className="h-3.5 w-3.5" aria-hidden="true" /> {publishingId === p.id ? 'Posting…' : p.platform === 'TIKTOK' && p.executionMode === 'LIVE_OAUTH' ? 'Send to TikTok inbox' : 'Publish'}
                       </Button>
                     )}
-                    {p.status === 'FAILED' && (
-                      <Button size="sm" disabled={publishingId !== null} onClick={() => publishNow(p.id, p.platform === 'TIKTOK' && p.executionMode === 'LIVE_OAUTH')}>
-                        <RotateCcw className="mr-1.5 h-3 w-3" /> Try again
+                    {canPublish && p.status === 'FAILED' && (
+                      <Button variant="outline" disabled={publishingId !== null} onClick={() => void send(p)}>
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> {publishingId === p.id ? 'Posting…' : 'Try again'}
                       </Button>
                     )}
                   </td>

@@ -1,9 +1,9 @@
 'use client';
 
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Send, X } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Loader2, RotateCcw, Send, X } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { AppShell } from '@/components/layout/AppShell';
 import { PublishTabs } from '@/components/layout/PublishTabs';
@@ -11,8 +11,13 @@ import { AutopilotButton } from '@/components/AutopilotButton';
 import { Button } from '@/components/ui/button';
 import { StatusBadge, statusTone, TONE_CLASSES, type StatusTone } from '@/components/ui/status-badge';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { PostEditor, timeZoneName } from '@/components/publishing/PostEditor';
+import { EDITABLE_POST_STATUSES, PostEditor, timeZoneName } from '@/components/publishing/PostEditor';
 import { PostList } from '@/components/publishing/PostList';
+import { publishNow } from '@/components/publishing/publish-now';
+import { useConfirm } from '@/components/ui/dialog';
+import { refreshEvery, SLOW_MS } from '@/lib/calendar-refresh';
+import { maybeLive } from '@/lib/clip-page';
+import { usePolling } from '@/lib/use-polling';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize, friendlyError } from '@/lib/humanize';
 import { aspectOf, isLandscapeFormat } from '@/lib/formats';
@@ -89,6 +94,8 @@ export default function PublishingCalendarPage() {
 function PublishingCalendar() {
   const { token, notify, permissions } = useAuth();
   const canSchedule = permissions.includes('post.schedule');
+  // Sending a post now is for members and up, the only roles that can both schedule and edit.
+  const canPublish = canSchedule && permissions.includes('clip.edit');
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -106,7 +113,23 @@ function PublishingCalendar() {
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
   const [anchor, setAnchor] = useState(() => new Date());
-  const [items, setItems] = useState<CalendarItem[]>([]);
+  const [loaded, setItems] = useState<CalendarItem[]>([]);
+  // Changes shown before the server answers, by post: its new fields, or null for a post that was cancelled.
+  const [changes, setChanges] = useState<Record<string, Partial<CalendarItem> | null>>({});
+  const items = useMemo(() => loaded.flatMap((item) => {
+    const change = changes[item.id];
+    return change === null ? [] : [change ? { ...item, ...change } : item];
+  }), [loaded, changes]);
+  // Posts with a request on its way, so a second press does nothing.
+  const working = useRef(new Set<string>());
+  // Only the newest answer counts: an older one must not bring back what a later one already changed.
+  const asked = useRef(0);
+  // The caption and time of a failed post are folded away; open, its Save is the main button instead of Try again.
+  const [editing, setEditing] = useState(false);
+  const { confirm, dialog } = useConfirm();
+  // The list view shows a main button of its own while it is empty.
+  const [listActs, setListActs] = useState(false);
+  const panel = useRef<HTMLElement>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [accounts, setAccounts] = useState<{ id: string; accountName: string; platform: string }[]>([]);
   const [campaigns, setCampaigns] = useState<{ id: string; name: string }[]>([]);
@@ -127,22 +150,33 @@ function PublishingCalendar() {
     return Array.from({ length: count }, (_, i) => addDays(start, i));
   }, [view, anchor]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
     if (!token || !days.length) return;
+    const turn = ++asked.current;
     const from = days[0]!.toISOString();
     const to = addDays(days[days.length - 1]!, 1).toISOString();
     const query = new URLSearchParams({ from, to, ...(accountId ? { accountId } : {}), ...(campaignId ? { campaignId } : {}) });
     const res = await apiRequest<CalendarItem[]>(`/api/v1/calendar?${query.toString()}`, { token });
+    if (turn !== asked.current) return;
     if (res.ok && res.json.data) {
       setItems(res.json.data);
       setState('ready');
-    } else {
+    } else if (!quiet) {
+      // A refresh nobody asked for stays silent when it fails: the posts on screen are still right, and it asks again.
       setState('error');
     }
   }, [token, days, accountId, campaignId]);
 
+  // A change can take a while to save; what is read after it is the month on screen by then, not the one it began in.
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
+
   // The list view loads its own posts.
   useEffect(() => { if (view !== 'list') void load(); }, [load, view]);
+  // A post going out (or failing) changes here when it happens. Not while a change is on its way: the answer could
+  // be from before it.
+  const every = refreshEvery(items);
+  usePolling(() => (working.current.size ? undefined : load(true)), every ?? SLOW_MS, view !== 'list' && every !== null);
   useEffect(() => {
     if (!token) return;
     void apiRequest<{ id: string; accountName: string; platform: string }[]>('/api/v1/social-accounts', { token })
@@ -162,8 +196,14 @@ function PublishingCalendar() {
   }, [items]);
   const selected = items.find((i) => i.id === selectedId) ?? null;
 
+  const show = (id: string, change: Partial<CalendarItem> | null) => setChanges((now) => ({ ...now, [id]: change }));
+  const settle = (id: string) => setChanges(({ [id]: _settled, ...rest }) => rest);
+  // Written into the loaded posts once the server agreed, so a failed refresh never shows the old state again (and
+  // never offers "Try again" for a post that went out).
+  const keep = (id: string, change: Partial<CalendarItem>) => setItems((now) => now.map((i) => (i.id === id ? { ...i, ...change } : i)));
+
   async function moveTo(item: CalendarItem, day: Date) {
-    if (!token) return;
+    if (!token || working.current.has(item.id)) return;
     const current = new Date(item.at);
     const target = new Date(day.getFullYear(), day.getMonth(), day.getDate(), current.getHours(), current.getMinutes());
     if (sameDay(current, target)) return;
@@ -171,13 +211,63 @@ function PublishingCalendar() {
       notify('That time has passed. Pick a later day.', 'error');
       return;
     }
+    working.current.add(item.id);
+    show(item.id, { at: target.toISOString(), scheduledFor: target.toISOString() });
     const res = await apiRequest(`/api/v1/publish-queue/${item.id}`, { method: 'PATCH', token, body: { scheduledFor: target.toISOString() } });
-    if (!res.ok) {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not move this post.', 'error');
-      return;
+    if (res.ok) {
+      keep(item.id, { at: target.toISOString(), scheduledFor: target.toISOString() });
+      notify(`Moved to ${target.toLocaleString()}.`, 'success');
+    } else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not move this post.', 'error');
+    await latestLoad.current(true);
+    settle(item.id);
+    working.current.delete(item.id);
+  }
+
+  /** Sends a failed post again. It shows as posting from the press, and ends as posted or with the reason it failed. */
+  async function tryAgain(item: CalendarItem) {
+    if (!token || working.current.has(item.id)) return;
+    if (maybeLive(item) && !await confirm({
+      title: 'Is it already there?',
+      description: `${item.account.accountName} did not confirm the post, so it may be live. Look at the account first, or it can end up there twice.`,
+      confirmLabel: 'Post again', cancelLabel: 'Not now',
+    })) return;
+    if (working.current.has(item.id)) return;
+    working.current.add(item.id);
+    setEditing(false);
+    show(item.id, { status: 'PUBLISHING', errorMessage: null, editable: false });
+    const result = await publishNow(token, item);
+    if (result.ok) keep(item.id, { status: 'PUBLISHING', errorMessage: null, editable: false });
+    notify(result.message, result.ok ? 'success' : 'error');
+    await latestLoad.current(true);
+    settle(item.id);
+    working.current.delete(item.id);
+  }
+
+  /** Takes a post off the calendar at once. The clip is not touched, so nothing is asked first. */
+  async function cancelPost(item: CalendarItem) {
+    if (!token || working.current.has(item.id)) return;
+    working.current.add(item.id);
+    show(item.id, null);
+    const res = await apiRequest(`/api/v1/publish-queue/${item.id}/cancel`, { method: 'POST', token, body: {} });
+    if (res.ok) notify('Post cancelled. The clip is kept, so you can post it later.', 'success');
+    else {
+      settle(item.id);
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not cancel this post. Try again.', 'error');
     }
-    notify(`Moved to ${target.toLocaleString()}.`, 'success');
-    await load();
+    await latestLoad.current(true);
+    working.current.delete(item.id);
+  }
+
+  function select(id: string) {
+    setSelectedId(id);
+    setEditing(false);
+    // On a phone the details are below the whole month: bring them up, or the press seems to do nothing.
+    requestAnimationFrame(() => {
+      const box = panel.current?.getBoundingClientRect();
+      if (!box || (box.top < window.innerHeight - 120 && box.bottom > 120)) return;
+      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      panel.current?.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+    });
   }
 
   const title = view === 'month'
@@ -189,20 +279,30 @@ function PublishingCalendar() {
   // What the side panel offers when no post is selected: posts that need fixing, then the next ones out.
   const needsFix = items.filter((i) => i.status === 'FAILED' || i.status === 'BLOCKED');
   const upNext = items
-    .filter((i) => !i.publishedAt && !needsFix.includes(i) && new Date(i.at).getTime() >= Date.now())
+    .filter((i) => !i.publishedAt && !needsFix.includes(i) && (i.status === 'PUBLISHING' || new Date(i.at).getTime() >= Date.now()))
     .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())
     .slice(0, 5);
   const shortWhen = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const postButton = (item: CalendarItem) => (
-    <li key={item.id}>
-      <button type="button" onClick={() => setSelectedId(item.id)}
-        className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors duration-150 ease-out hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none">
+  // A failed post of an approved clip can go out again as it is; one whose clip changed has to be approved first.
+  const canRetry = canPublish && selected?.status === 'FAILED' && selected.clip.approvalStatus === 'APPROVED';
+  // One lime button at a time: the open post's own action, or the step an empty view offers, before "Post a clip".
+  const actsElsewhere = view === 'list' ? listActs
+    : selected ? canRetry || (canSchedule && EDITABLE_POST_STATUSES.includes(selected.status))
+      : state === 'ready' && items.length === 0;
+  const postButton = (item: CalendarItem, cancellable = false) => (
+    <li key={item.id} className="flex items-center gap-1">
+      <button type="button" onClick={() => select(item.id)}
+        className="flex min-h-10 min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors duration-150 ease-out hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none">
         <span aria-hidden="true" className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${TONE_CLASSES[postTone(item)].dot}`} />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{item.clip.title}</span>
-          <span className="block truncate text-muted-foreground">{shortWhen(item.at)} · {humanize(item.platform)}</span>
+          <span className="block truncate text-muted-foreground">{item.status === 'PUBLISHING' ? 'Posting now' : shortWhen(item.at)} · {humanize(item.platform)}</span>
         </span>
       </button>
+      {cancellable && canSchedule && item.editable && (
+        <Button variant="outline" className="h-10 shrink-0 px-3 text-xs" onClick={() => void cancelPost(item)}
+          aria-label={`Cancel the ${humanize(item.platform)} post of ${item.clip.title}`}>Cancel post</Button>
+      )}
     </li>
   );
 
@@ -213,7 +313,7 @@ function PublishingCalendar() {
       actions={
         <>
           <AutopilotButton />
-          <Button size="sm" asChild>
+          <Button size="sm" variant={actsElsewhere ? 'outline' : 'default'} asChild>
             <Link href="/clips?status=ready"><Send className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Post a clip</Link>
           </Button>
         </>
@@ -253,7 +353,7 @@ function PublishingCalendar() {
             </div>
           )}
 
-          {view === 'list' ? <PostList /> : (
+          {view === 'list' ? <PostList onOwnAction={setListActs} /> : (
           <>
 
           {state === 'error' && (
@@ -299,7 +399,7 @@ function PublishingCalendar() {
                               {/* Styled as a status badge in the post's colour (see the legend); clicking opens its details. */}
                               <button type="button" draggable={draggable}
                                 onDragStart={() => setDragId(item.id)} onDragEnd={() => setDragId(null)}
-                                onClick={() => setSelectedId(item.id)}
+                                onClick={() => select(item.id)}
                                 aria-pressed={selectedId === item.id}
                                 title={draggable ? `${postLabel(item)}. Drag to another day to move it.` : postLabel(item)}
                                 className={`w-full rounded border px-1.5 py-1 text-left text-xs leading-tight transition-colors hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${TONE_CLASSES[tone].badge} ${selectedId === item.id ? 'ring-2 ring-ring' : ''} ${draggable ? 'cursor-grab' : ''}`}>
@@ -337,7 +437,7 @@ function PublishingCalendar() {
               </div>
             </div>
 
-            <aside className="rounded-xl border border-border surface p-4" aria-live="polite">
+            <aside ref={panel} className="scroll-mt-20 rounded-xl border border-border surface p-4" aria-live="polite">
               {!selected ? (
                 state === 'ready' && items.length === 0 ? (
                   <EmptyState
@@ -354,7 +454,7 @@ function PublishingCalendar() {
                     {needsFix.length > 0 && (
                       <section aria-labelledby="calendar-needs-fixing">
                         <SectionTitle id="calendar-needs-fixing" as="h3" title="Needs fixing" count={needsFix.length} className="mb-1.5 text-sm" />
-                        <ul className="-mx-2 space-y-0.5">{needsFix.slice(0, 5).map(postButton)}</ul>
+                        <ul className="-mx-2 space-y-0.5">{needsFix.slice(0, 5).map((item) => postButton(item))}</ul>
                         {needsFix.length > 5 && (
                           <Button size="sm" variant="ghost" className="mt-1 h-7 px-2 text-xs" onClick={() => setView('list')}>See all in the list</Button>
                         )}
@@ -363,10 +463,10 @@ function PublishingCalendar() {
                     {upNext.length > 0 && (
                       <section aria-labelledby="calendar-up-next">
                         <SectionTitle id="calendar-up-next" as="h3" title="Up next" className="mb-1.5 text-sm" />
-                        <ul className="-mx-2 space-y-0.5">{upNext.map(postButton)}</ul>
+                        <ul className="-mx-2 space-y-0.5">{upNext.map((item) => postButton(item, true))}</ul>
                       </section>
                     )}
-                    <p className="text-xs text-muted-foreground">Select a post to see its details, change it or cancel it.</p>
+                    <p className="text-xs text-muted-foreground">Select a post to see its details or change it.</p>
                   </div>
                 )
               ) : (
@@ -393,10 +493,26 @@ function PublishingCalendar() {
                     {selected.publishedAt ? `Posted ${new Date(selected.publishedAt).toLocaleString()}` : `Set for ${new Date(selected.at).toLocaleString()}`}
                   </p>
                   {selected.errorMessage && <p className={`text-xs ${TONE_CLASSES[postTone(selected)].text}`}>{friendlyError(selected.errorMessage, 'This post did not go out. Try again in a minute, or reconnect the account on Social accounts.')}</p>}
+                  {/* Gone while the form is open: it would send the old caption and lose the new one. */}
+                  {canRetry && !editing && (
+                    <Button className="h-10 w-full" onClick={() => void tryAgain(selected)}>
+                      <RotateCcw className="h-4 w-4" aria-hidden="true" /> Try again
+                    </Button>
+                  )}
+                  {selected.status === 'PUBLISHING' && (
+                    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Posting now. You can leave this page.
+                    </p>
+                  )}
                   <Button asChild size="sm" variant="outline" className="w-full">
                     <Link href={`/clips/${selected.clip.id}`}>Open clip <ArrowUpRight className="ml-1 h-3.5 w-3.5" aria-hidden="true" /></Link>
                   </Button>
-                  <PostEditor post={selected} canSchedule={canSchedule} onSaved={load} />
+                  {canRetry ? (
+                    <details key={selected.id} open={editing} onToggle={(event) => setEditing(event.currentTarget.open)}>
+                      <summary className="flex min-h-10 cursor-pointer items-center rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Change caption or time</summary>
+                      <div className="pt-2"><PostEditor post={selected} canSchedule={canSchedule} onSaved={() => { setEditing(false); return latestLoad.current(); }} /></div>
+                    </details>
+                  ) : <PostEditor post={selected} canSchedule={canSchedule} onSaved={() => latestLoad.current()} />}
                 </div>
               )}
             </aside>
@@ -405,6 +521,7 @@ function PublishingCalendar() {
           )}
         </Section>
       </PageStack>
+      {dialog}
     </AppShell>
   );
 }

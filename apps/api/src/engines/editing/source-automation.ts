@@ -735,7 +735,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     // itself at the limit), so the last tries crashed or were killed. Stop instead of taking the worker down again.
     await prisma.channelVideo.updateMany({ where: current, data: {
       analysisStartedAt: null, detectionStatus: 'SKIPPED', nextAutomationAttemptAt: null, automationFailures: priorFailures,
-      automationError: `Analysis stopped responding. Stopped after ${priorFailures} tries. Use "Find clips" to try again.`,
+      automationError: `Analysis stopped responding. Stopped after ${priorFailures} tries. Use "Find moments" to try again.`,
     } });
     console.error('Source automation abandoned after repeated unfinished attempts', source.id);
     return true;
@@ -843,7 +843,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           const misses = priorFailures + 1;
           if (misses >= UNREACHABLE_MAX_TRIES) {
             await release({ detectionStatus: 'SKIPPED', nextAutomationAttemptAt: null, automationFailures: misses,
-              automationError: 'The platform did not return this recording to our server (removed, private, or access refused). Use "Find clips" to try again.' });
+              automationError: 'The platform did not return this recording to our server (removed, private, or access refused). Use "Find moments" to try again.' });
             return true;
           }
           await release({ nextAutomationAttemptAt: new Date(Date.now() + 10 * 60_000), automationFailures: misses, automationError: outcome.reason });
@@ -1141,7 +1141,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     const failures = priorFailures + 1;
     if (failures >= analysisMaxFailures()) {
       await release({ detectionStatus: 'SKIPPED', automationFailures: failures, nextAutomationAttemptAt: null,
-        automationError: `${message} Stopped after ${failures} tries. Use "Find clips" to try again.` });
+        automationError: `${message} Stopped after ${failures} tries. Use "Find moments" to try again.` });
     } else {
       await release({ automationFailures: failures, nextAutomationAttemptAt: new Date(Date.now() + analysisRetryDelayMs(failures)),
         automationError: message });

@@ -111,7 +111,7 @@ export async function getPipelineStatus(prisma: PrismaClient, workspaceId: strin
       orderBy: { detectedAt: 'desc' },
       take: 40,
       select: {
-        id: true, title: true, thumbnailUrl: true, detectionStatus: true, automationError: true, planHold: true,
+        id: true, title: true, thumbnailUrl: true, detectionSource: true, detectionStatus: true, automationError: true, planHold: true,
         analysisStartedAt: true, nextAutomationAttemptAt: true, detectedAt: true, liveClipping: true, liveCoveredSec: true,
         creator: { select: { id: true, displayName: true, avatarUrl: true, autoMonitorEnabled: true } },
         clips: { select: { executionStatus: true, approvalStatus: true } },
@@ -140,7 +140,7 @@ export async function getPipelineStatus(prisma: PrismaClient, workspaceId: strin
     else if (video.automationError) stage = 'RETRYING';
     else stage = 'QUEUED';
     return [{
-      videoId: video.id, title: video.title, thumbnailUrl: video.thumbnailUrl,
+      videoId: video.id, title: video.title, thumbnailUrl: video.thumbnailUrl, detectionSource: video.detectionSource,
       creator: { id: video.creator.id, displayName: video.creator.displayName, avatarUrl: video.creator.avatarUrl },
       stage, detail: video.automationError, hold: video.planHold && !video.planHold.startsWith('MORE_') ? video.planHold : null, since: (video.analysisStartedAt ?? video.detectedAt).toISOString(),
       nextAttemptAt: stage === 'RETRYING' ? video.nextAutomationAttemptAt?.toISOString() ?? null : null,

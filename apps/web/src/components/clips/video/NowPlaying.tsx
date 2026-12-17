@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils';
 const bar = 'flex flex-col gap-4 rounded-lg border border-border p-4 surface sm:flex-row sm:items-start sm:justify-between';
 // The buttons keep one place and one size, whatever is selected; on a phone they fill the width, under the thumb.
 // A moment leaves the player the instant it is picked, so the second half of a double click would clip the next one.
-const once = (act: () => void) => (event: React.MouseEvent) => { if (event.detail < 2) act(); };
+export const once = (act: () => void) => (event: React.MouseEvent) => { if (event.detail < 2) act(); };
 const actions = 'grid shrink-0 grid-cols-1 gap-2 sm:w-44';
 
 /** What can be done with the moment in the player: one main action, and a careful one beside it. */
@@ -59,8 +59,25 @@ function Steps({ clip }: { clip: VideoClip }) {
   );
 }
 
+/**
+ * What the clip's own page puts in the bar. There the clip's title is the page's title, the buttons have the width of
+ * their column, and nothing may link to the page it is on.
+ */
+export type ClipBarPage = {
+  heading: string;
+  /** Replaces the usual status line. */
+  words?: string | undefined;
+  /** Progress through the real steps; off when the clip is not on its way. */
+  steps: boolean;
+  main: React.ReactNode;
+  /** Quieter buttons under the main one. */
+  beside: React.ReactNode;
+  more?: React.ReactNode;
+};
+
 /** What can be done with the clip in the player: the one next thing, or how it ended and where to go next. */
-export function ClipActions({ clip, busy, canReview, canSchedule, nextLabel, onApprove, onPost, onNext }: {
+export function ClipActions({ clip, busy, canReview, canSchedule, nextLabel, page, onApprove, onPost, onNext }: {
+  page?: ClipBarPage;
   clip: VideoClip; busy: boolean; canReview: boolean; canSchedule: boolean; nextLabel: string | null;
   onApprove: () => void; onPost: () => void; onNext: () => void;
 }) {
@@ -69,7 +86,8 @@ export function ClipActions({ clip, busy, canReview, canSchedule, nextLabel, onA
   const waiting = waitingPosts(clip);
   const reached = postedCount(clip);
   const open = <Button size="lg" variant="outline" asChild><Link href={`/clips/${clip.id}`}>Open clip</Link></Button>;
-  const next = nextLabel ? <Button size="lg" onClick={onNext}>{nextLabel}</Button> : null;
+  // It takes the place of "Approve & post" at once, so the second half of a double click must not skip to another clip.
+  const next = nextLabel ? <Button size="lg" onClick={once(onNext)}>{nextLabel}</Button> : null;
   const held = heldPost(clip);
   const calendar = <Button size="lg" asChild><Link href="/calendar">Open Calendar</Link></Button>;
   const free = nextLabel ? 'You can leave this page or go on with the next one.' : 'You can leave this page.';
@@ -105,6 +123,28 @@ export function ClipActions({ clip, busy, canReview, canSchedule, nextLabel, onA
         : clip.qualityIssue ?? 'This clip needs a fix before it can go out.';
       break;
     default: words = clip.executionStatus === 'CANCELLED' ? 'Stopped, so it will not be posted.' : clip.approvalStatus === 'REJECTED' ? 'Rejected, so it will not be posted.' : 'Not posted.'; main = next;
+  }
+  if (page) {
+    return (
+      <section aria-label="What to do with this clip" className="space-y-4 rounded-lg border border-border p-4 surface">
+        {/* Only the status is announced: the fields under "More options" are not news. */}
+        <div aria-live="polite" className="space-y-1.5">
+          <h2 className="flex items-center gap-2 font-display text-lg font-semibold leading-snug">
+            {state === 'posted' && !clip.archivedAt && <Check aria-hidden className="h-5 w-5 shrink-0 text-success" />}
+            {page.heading}
+          </h2>
+          <p className={cn('max-w-prose text-sm [overflow-wrap:anywhere]', state === 'fix' ? 'text-destructive' : 'text-muted-foreground')}>
+            {busy && <Loader2 aria-hidden className="mr-1.5 inline h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />}{page.words ?? words}
+          </p>
+          {page.steps && <Steps clip={clip} />}
+        </div>
+        <div className="space-y-2">
+          {page.main}
+          {page.beside}
+        </div>
+        {page.more}
+      </section>
+    );
   }
   return (
     <div className={bar} aria-live="polite">

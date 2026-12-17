@@ -17,6 +17,7 @@ import { effectivePlan, planLimitError } from '../../billing-period.js';
 import { changePlatformSchedule, ensureRoutePosts, refreshAccount, schedulingPlatform, UNCONFIRMED_MESSAGE } from './publish-clip.js';
 import { fetchDirectProfile, readDirectCredential } from '../../integrations/direct-social.js';
 import { createPresignedS3Url, getS3StorageConfig } from '../../integrations/storage.js';
+import { signedThumbnail } from '../editing/video-clip-view.js';
 import { VISIBILITIES } from '../../integrations/direct-video.js';
 import { refreshStaleMetrics } from './post-metrics.js';
 import { analyticsCsv, buildAnalytics } from './analytics.js';
@@ -411,6 +412,35 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
   app.get('/api/v1/publish-queue', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;
+    // Home asks only for posts still on their way and ones that did not go out, with just what it shows.
+    if ((request.query as { open?: string }).open === '1') {
+      const now = new Date();
+      const rows = await prisma.publishPost.findMany({
+        where: {
+          workspaceId: ctx.workspaceId,
+          OR: [{ status: { in: ['SCHEDULED', 'PUBLISHING', 'FAILED'] } }, { status: 'SUBMITTED', scheduledFor: { gt: now } }],
+        },
+        select: {
+          id: true, platform: true, status: true, scheduledFor: true, errorMessage: true, directProvider: true, externalPostId: true,
+          socialAccount: { select: { accountHandle: true } },
+          clipJob: { select: { id: true, title: true, durationSec: true, thumbnailKey: true, executionStatus: true } },
+        },
+        orderBy: [{ scheduledFor: 'asc' }, { createdAt: 'asc' }], take: 500,
+      });
+      return {
+        success: true,
+        data: rows.flatMap(({ directProvider, externalPostId, socialAccount, clipJob: { thumbnailKey, ...clip }, ...post }) => {
+          const held = schedulingPlatform({ ...post, directProvider, externalPostId }, now);
+          // Sent to the platform with a time nobody holds it to: it is out of our hands, not waiting.
+          if (post.status === 'SUBMITTED' && !held) return [];
+          return [{
+            ...post, status: held ? 'SCHEDULED' : post.status, accountHandle: socialAccount.accountHandle,
+            // The same address for half an hour, so a page that keeps asking does not load the picture again.
+            clip: { ...clip, thumbnailUrl: signedThumbnail(thumbnailKey) },
+          }];
+        }),
+      };
+    }
     const posts = await prisma.publishPost.findMany({
       where: { workspaceId: ctx.workspaceId },
       include: { clipJob: { include: { creator: true } }, socialAccount: SAFE_SOCIAL_ACCOUNT },

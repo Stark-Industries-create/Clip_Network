@@ -11,6 +11,7 @@ import { Switch } from '@/components/ui/switch';
 import { PlatformIcon, ProfilePhoto } from '@/components/ui/profile-photo';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { parseChannelLink } from '@/lib/channel-link';
 import { upgradeHref } from '@/lib/upgrade';
 import { apiRequest, type Creator } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
@@ -20,7 +21,8 @@ import { PageStack, Panel, Section } from '@/components/ui/section';
 
 const PLATFORM_LABELS: Record<string, string> = { ALL: 'All', TWITCH: 'Twitch', YOUTUBE: 'YouTube', KICK: 'Kick' };
 const HANDLE_PATTERN = /^@?[A-Za-z0-9_.-]{2,60}$/;
-const HANDLE_HINT = 'Use the channel name from its link — letters, numbers, _ . - only.';
+const HANDLE_HINT = 'Paste the channel link, or type its name without spaces.';
+const RECORDING_HINT = 'This is a link to one recording. Paste the channel link here, or paste this one on Home.';
 
 export default function CreatorsPage() {
   const { token, notify, workspace } = useAuth();
@@ -36,7 +38,6 @@ export default function CreatorsPage() {
   const [handle, setHandle] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [platform, setPlatform] = useState<'TWITCH' | 'YOUTUBE' | 'KICK'>('TWITCH');
-  const [channelUrl, setChannelUrl] = useState('');
   const [requiredTopics, setRequiredTopics] = useState('');
   const [bannedKeywords, setBannedKeywords] = useState('');
   const [spokenLanguage, setSpokenLanguage] = useState('auto');
@@ -53,28 +54,33 @@ export default function CreatorsPage() {
     void load();
   }, [load]);
 
+  // A pasted link says which channel and platform it is, so nothing else has to be filled in.
+  const link = parseChannelLink(handle);
+  const pasted = link.kind === 'channel' ? link : null;
+
   async function onCreate(e: React.FormEvent) {
     e.preventDefault();
     if (!token || busy) return;
-    if (!HANDLE_PATTERN.test(handle.trim())) {
-      setHandleError(HANDLE_HINT);
+    if (!pasted && !HANDLE_PATTERN.test(handle.trim())) {
+      setHandleError(link.kind === 'recording' ? RECORDING_HINT : HANDLE_HINT);
       return;
     }
     setHandleError(null);
-    const cleanHandle = handle.trim().replace(/^@/, '');
+    const cleanHandle = pasted?.handle ?? handle.trim().replace(/^@/, '');
+    const onPlatform = pasted?.platform ?? platform;
     setBusy(true);
     const res = await apiRequest('/api/v1/creators', {
       method: 'POST',
       token,
       body: {
         handle: cleanHandle,
-        displayName: displayName.trim(),
-        platform,
-        channelUrl: channelUrl.trim() || {
+        displayName: displayName.trim() || cleanHandle,
+        platform: onPlatform,
+        channelUrl: pasted?.channelUrl ?? {
           TWITCH: `https://www.twitch.tv/${encodeURIComponent(cleanHandle)}`,
           YOUTUBE: `https://www.youtube.com/@${encodeURIComponent(cleanHandle)}/streams`,
           KICK: `https://kick.com/${encodeURIComponent(cleanHandle)}`,
-        }[platform],
+        }[onPlatform],
         tags: [cleanHandle],
         requiredTopics: requiredTopics.split(',').map((s) => s.trim()).filter(Boolean),
         bannedKeywords: bannedKeywords.split(',').map((s) => s.trim()).filter(Boolean),
@@ -87,7 +93,6 @@ export default function CreatorsPage() {
     if (res.ok) {
       setHandle('');
       setDisplayName('');
-      setChannelUrl('');
       setShowAdd(false);
       await load();
       notify('Creator added to workspace.', 'success');
@@ -144,9 +149,12 @@ export default function CreatorsPage() {
       title="Creators"
       subtitle="The Twitch, YouTube and Kick channels we make clips from."
       actions={
-        <Button onClick={() => setShowAdd((s) => !s)} aria-expanded={showAdd} aria-controls="add-creator-form">
-          <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Add creator
-        </Button>
+        // The form has its own button while it is open.
+        !showAdd && (
+          <Button onClick={() => setShowAdd(true)}>
+            <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Add creator
+          </Button>
+        )
       }
     >
       <PageStack>
@@ -157,14 +165,14 @@ export default function CreatorsPage() {
               onSubmit={onCreate}
               className="space-y-4"
             >
-              <div className="grid gap-4 md:grid-cols-3">
+              <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_12rem]">
                 <div className="space-y-1">
-                  <Label htmlFor="creator-handle">Channel name</Label>
+                  <Label htmlFor="creator-handle">Channel link or name</Label>
                   <Input
                     id="creator-handle"
                     required
                     autoFocus
-                    placeholder="lacy"
+                    placeholder="twitch.tv/lacy"
                     value={handle}
                     aria-invalid={handleError ? true : undefined}
                     aria-describedby={handleError ? 'creator-handle-error' : undefined}
@@ -173,15 +181,12 @@ export default function CreatorsPage() {
                   {handleError && <p id="creator-handle-error" className="text-xs text-destructive">{handleError}</p>}
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="creator-display-name">Display name</Label>
-                  <Input id="creator-display-name" required placeholder="Lacy" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-                </div>
-                <div className="space-y-1">
                   <Label htmlFor="creator-platform">Platform</Label>
                   <Select
                     id="creator-platform"
                     className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                    value={platform}
+                    value={pasted?.platform ?? platform}
+                    disabled={Boolean(pasted)}
                     onChange={(e) => setPlatform(e.target.value as 'TWITCH' | 'YOUTUBE' | 'KICK')}
                   >
                     <option value="TWITCH">Twitch</option>
@@ -194,13 +199,13 @@ export default function CreatorsPage() {
                 <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                   <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-90" aria-hidden="true" />
                   More options
-                  <span className="font-normal">· channel link, topics, banned words, language</span>
+                  <span className="font-normal">· display name, topics, banned words, language</span>
                 </summary>
                 <div className="grid gap-4 border-t border-border p-3 md:grid-cols-2">
                   <div className="space-y-1">
-                    <Label htmlFor="creator-channel-url">Channel link</Label>
-                    <Input id="creator-channel-url" placeholder="https://www.twitch.tv/lacy" value={channelUrl} onChange={(e) => setChannelUrl(e.target.value)} />
-                    <p className="text-xs text-muted-foreground">Leave blank and we build it from the channel name.</p>
+                    <Label htmlFor="creator-display-name">Display name</Label>
+                    <Input id="creator-display-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+                    <p className="text-xs text-muted-foreground">Leave blank to use the channel name.</p>
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="creator-spoken-language">Spoken language</Label>
@@ -272,7 +277,7 @@ export default function CreatorsPage() {
           {loadState === 'error' && (
             <div role="alert" className="flex items-center gap-3 text-sm">
               <span>Could not load your creators.</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
             </div>
           )}
 
@@ -356,7 +361,7 @@ export default function CreatorsPage() {
                               <span className="flex flex-wrap items-center gap-2">
                                 <span className="text-destructive" title={c.sourceAccessError}>Channel check failed</span>
                                 <Button size="sm" variant="outline" className="h-7" disabled={retrying !== null} onClick={() => void retryChannel(c.id)}>
-                                  {retrying === c.id ? 'Checking…' : 'Retry'}
+                                  {retrying === c.id ? 'Checking…' : 'Try again'}
                                 </Button>
                               </span>
                             ) : (

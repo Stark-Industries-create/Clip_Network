@@ -118,7 +118,9 @@ export function States({ clip, where, noAccounts, noRuleBanner }: { clip: ClipLi
  * how it scored, its brand checks and where it can post. The transcript, the score breakdown and when each
  * step happened open on demand.
  */
-export function ReviewCard({ clip, token, where, noAccounts, noRuleBanner, primary = true, canReview, canEdit, selected, onSelect, busy, onDecide, editHref }: {
+export function ReviewCard({ clip, token, where, noAccounts, noRuleBanner, primary = true, canReview, canEdit, selected, onSelect, busy, onDecide, onApproveOnly, editHref }: {
+  /** Given when approving asks for accounts first: the way to approve without posting anywhere. */
+  onApproveOnly?: (() => void) | undefined;
   clip: ClipListItem; token: string | null; where: ClipDestinations | undefined; noAccounts?: boolean;
   /** The queue says once at the top which clips have no posting rule, so the row stays quiet about it. */
   noRuleBanner?: boolean;
@@ -192,8 +194,14 @@ export function ReviewCard({ clip, token, where, noAccounts, noRuleBanner, prima
             {clip.compliancePassed && (
               <Button className="h-11 basis-full sm:h-9 sm:basis-auto" variant={primary ? 'default' : 'outline'} disabled={busy} onClick={() => onDecide('APPROVED')}
                 aria-keyshortcuts="A">
-                <CheckCircle2 className="mr-1.5 h-4 w-4" aria-hidden="true" /> Approve and post
+                <CheckCircle2 className="mr-1.5 h-4 w-4" aria-hidden="true" /> Approve &amp; post
               </Button>
+            )}
+            {clip.compliancePassed && onApproveOnly && (
+              <button type="button" disabled={busy} onClick={onApproveOnly}
+                className="min-h-10 basis-full rounded-sm text-[13px] text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 sm:basis-auto">
+                Approve without posting
+              </button>
             )}
             <Button className="h-11 flex-1 sm:h-9 sm:flex-none" variant="outline" disabled={busy} onClick={() => onDecide('REJECTED')}
               aria-keyshortcuts="R">

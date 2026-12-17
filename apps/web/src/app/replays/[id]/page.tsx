@@ -1,223 +1,150 @@
 'use client';
 
-import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useParams, useSearchParams } from 'next/navigation';
-import { Bell, Check, CheckCircle2, Loader2, Radio, Users } from 'lucide-react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { ChevronDown, Download, ExternalLink, Loader2, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { VerifyEmailNudge } from '@/components/VerifyEmailNudge';
-import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { PlatformIcon } from '@/components/ui/profile-photo';
-import { ClipPreviewActions, recordClipEvent } from '@/components/clips/ClipPreviewActions';
-import { MomentCard, type Embed } from '@/components/clips/MomentCard';
+import { Thumbnail } from '@/components/ui/profile-photo';
+import { recordClipEvent } from '@/components/clips/ClipPreviewActions';
+import { findMoments, searchWords } from '@/components/clips/clip-search';
+import { PostClipDialog } from '@/components/clips/PostClipDialog';
+import { useClipActions } from '@/components/clips/useClipActions';
+import { ClipRows } from '@/components/clips/video/ClipRows';
+import { DoneList } from '@/components/clips/video/DoneList';
+import { FirstClipWait } from '@/components/clips/video/FirstClipWait';
+import { ClipActions } from '@/components/clips/video/NowPlaying';
+import { QueueList } from '@/components/clips/video/QueueList';
+import { ReplayOffers } from '@/components/clips/video/ReplayOffers';
+import { bringIntoView, useClipUrl, useQueueActions } from '@/components/clips/video/useVideoPlayer';
 import { clock } from '@/components/ReplayStart';
-import { upgradeHref } from '@/lib/upgrade';
+import { approvalToast } from '@/lib/approval-toast';
+import { recordingHref } from '@/lib/recording-link';
 import { apiRequest, type ClipListItem } from '@/lib/saas-types';
-import { RecordingClipGrid } from '@/components/clips/RecordingClipGrid';
 import { usePolling } from '@/lib/use-polling';
-import { timeLeftLabel, WAIT_STEPS, waitState } from '@/lib/wait-estimate';
-import { humanize, friendlyError } from '@/lib/humanize';
+import { upgradeHref } from '@/lib/upgrade';
+import { humanize } from '@/lib/humanize';
+import {
+  approvedAhead, barHasMain, belongsOnVideoPage, clipArrived, forYou, moreComing, offersOf, originalSrc, over, stillUploading, waitFor, type Offer, type ReplayStatus,
+} from '@/lib/replay-page';
+import { beingMade, flowState, queueOf, unsettled, type VideoClip } from '@/lib/video-flow';
 import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
-import { PageStack, Panel, Section } from '@/components/ui/section';
+import { Section } from '@/components/ui/section';
 
-/** `GET /api/v1/replays/:id`: one recording, its clips strongest first, and whether its channel is watched. */
-interface ReplayStatus {
-  video: {
-    id: string; title: string; thumbnailUrl: string | null; videoUrl: string; durationSec: number;
-    detectionStatus: string; analysisProgress: number | null; automationError: string | null; planHold: string | null;
-    /** Seconds since the analysis started (server clock); null while not being analysed. */
-    analysisElapsedSec?: number | null;
-    detectedAt: string; firstClipReadyAt: string | null; segment: { startSec: number; endSec: number } | null;
-    /** Clipped while the broadcast is live, and how far into the stream that has looked (seconds). */
-    liveClipping?: boolean; liveCoveredSec?: number;
-  };
-  creator: { id: string; displayName: string; platform: string; channelUrl: string; watchNewRecordings: boolean };
-  clips: {
-    id: string; title: string; durationSec: number; executionStatus: string; approvalStatus: string; score: number | null; errorMessage: string | null;
-    startSec: number; endSec: number; excerpt: string;
-  }[];
-  firstReadyClipId: string | null;
-  /** Where the original plays in the page (YouTube, Twitch), for "Play the original moment". */
-  embed: Embed;
-  /** Moments picked from captions before the full analysis, until the clips exist. */
-  draftMoments: { startSec: number; endSec: number; transcript: string }[];
-}
+/** A post due this soon is watched closely, so the page shows it going out. */
+const SOON_MS = 120_000;
+/** More clips than this and the list gets a search. */
+const SEARCH_FROM = 8;
+const errorText = (error: unknown, fallback: string) => (typeof error === 'string' ? error : fallback);
 
 /**
- * A plan limit holding the recording back until an upgrade or the monthly reset. MORE_MOMENTS (Free's per-recording
- * cap, more moments ready on request) and MORE_REQUESTED (those being made) are not: the person can act on them.
+ * One pasted or uploaded recording. First the wait for its first clip; then the same page as a channel's recording:
+ * the player with one main action under it, the clips beside it best first, then the queue and what is done.
  */
-function limitHold(planHold: string | null) {
-  return Boolean(planHold && !planHold.startsWith('MORE_'));
-}
-
-/** Stream time as 1:40:00 (or 25:00 under an hour). */
-function streamTime(seconds: number) {
-  const total = Math.max(0, Math.floor(seconds));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
-}
-
-/** Where the recording is, in one line, while there is no clip to show yet. */
-function stage(status: ReplayStatus): { label: string; progress: number; stuck: boolean } {
-  const { video, clips } = status;
-  // A link import still downloading (POST /api/v1/uploads/from-link): keep checking.
-  if (video.detectionStatus === 'SKIPPED' && video.automationError === 'Importing from the link…') {
-    return { label: 'Downloading the video from the link', progress: 0.01, stuck: false };
-  }
-  if (limitHold(video.planHold) || (video.detectionStatus === 'SKIPPED' && video.automationError)) {
-    return { label: friendlyError(video.automationError, 'This recording is on hold.'), progress: 0, stuck: true };
-  }
-  // A broadcast still going out has no replay to clip yet: say so, instead of looking queued and stuck.
-  // Clipped while live: clips arrive every 20 minutes or so of stream, and the rest once the stream ends.
-  if (video.detectionStatus === 'LIVE' && video.liveClipping) {
-    const covered = video.liveCoveredSec ?? 0;
-    if (!covered) return { label: 'Clipping live. The first clips arrive about 25 minutes into the stream', progress: 0.02, stuck: false };
-    return {
-      label: `Clipping live: covered up to ${streamTime(covered)}, ${clips.length} ${clips.length === 1 ? 'clip' : 'clips'}`,
-      progress: 0.5, stuck: false,
-    };
-  }
-  if (video.detectionStatus === 'LIVE') {
-    return { label: 'Live now. Clipping starts on its own once the broadcast ends', progress: 0.02, stuck: false };
-  }
-  if (video.detectionStatus === 'FINALIZING') {
-    return { label: 'The broadcast ended. Waiting for the platform to finish the replay', progress: 0.02, stuck: false };
-  }
-  if (video.detectionStatus === 'MOMENTS_READY' && !clips.length) {
-    return { label: 'Its best moments are found. Open it under New clip to pick which become clips.', progress: 1, stuck: true };
-  }
-  if (clips.length) return { label: `Making your strongest clip first (${clips.length} ${clips.length === 1 ? 'moment' : 'moments'} found)`, progress: 0.95, stuck: false };
-  if (status.draftMoments.length) return { label: `${status.draftMoments.length} ${status.draftMoments.length === 1 ? 'moment' : 'moments'} found. Checking their exact edges, then making the clips`, progress: Math.max(0.2, (video.analysisProgress ?? 0) * 0.9), stuck: false };
-  if (video.analysisProgress != null) return { label: 'Finding the best moments', progress: Math.max(0.03, video.analysisProgress * 0.9), stuck: false };
-  if (video.automationError) return { label: friendlyError(video.automationError, 'Hit a problem. Trying again automatically.'), progress: 0.02, stuck: false };
-  return { label: 'Starting: the replay is in line', progress: 0.02, stuck: false };
-}
-
 function Replay() {
   const { id } = useParams<{ id: string }>();
   const first = useSearchParams().get('first') === '1';
-  const { token, notify, workspace } = useAuth();
+  const router = useRouter();
+  const { token, notify, workspace, permissions } = useAuth();
   const [status, setStatus] = useState<ReplayStatus | null>(null);
+  const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [mediaUrl, setMediaUrl] = useState<string | null>(null);
-  const [watching, setWatching] = useState(false);
+  const [host, setHost] = useState('');
+  // The clip in the player.
+  const [picked, setPicked] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [posting, setPosting] = useState<VideoClip | null>(null);
+  // Clips approved a moment ago: shown as going out before the server answers.
+  const [approving, setApproving] = useState<ReadonlySet<string>>(new Set());
+  const approvingNow = useRef(new Set<string>());
+  const [offerBusy, setOfferBusy] = useState<Offer | null>(null);
+  const [hadClip, setHadClip] = useState(false);
   const [alerts, setAlerts] = useState<NotificationPermission | 'unsupported'>('unsupported');
-  // The ready clip seen on the previous load: undefined before the first load, null while none is ready.
-  const seenReady = useRef<string | null | undefined>(undefined);
-  // When the status last arrived, so the estimate keeps counting between polls; and whether the first clip arrived
-  // while this page was open, for the moment it lands (peak-end).
-  const loadedAt = useRef(Date.now());
+  // Whether the first clip arrived while this page was open, for the moment it lands (peak-end). The ref holds the
+  // ready clip seen on the previous load: undefined before the first load, null while none is ready.
   const [justReady, setJustReady] = useState(false);
-  const [, setTick] = useState(0);
-  const shownLeft = useRef<number | null>(null);
+  const seenReady = useRef<string | null | undefined>(undefined);
+  const [query, setQuery] = useState('');
+  // Every clip with its whole transcript, only asked for when someone searches: the poll carries just an excerpt.
+  const [spoken, setSpoken] = useState<ClipListItem[]>([]);
+  const playerRef = useRef<HTMLDivElement>(null);
+  // Only the newest answer counts: an older poll must not bring back what a later one already changed. Whoever waits
+  // for an overtaken answer waits for the newer one instead.
+  const newest = useRef<{ turn: number; run: Promise<void> }>({ turn: 0, run: Promise.resolve() });
+
+  const canReview = permissions.includes('clip.review');
+  const canSchedule = permissions.includes('post.schedule');
+  // Making and stopping clips is for members and up, the only roles that can both review and edit.
+  const canMake = canReview && permissions.includes('clip.edit');
 
   useEffect(() => {
+    setHost(window.location.hostname);
     if (typeof Notification !== 'undefined') setAlerts(Notification.permission);
   }, []);
 
-  const load = useCallback(async () => {
-    if (!token || !id) return;
-    const res = await apiRequest<ReplayStatus>(`/api/v1/replays/${encodeURIComponent(id)}`, { token });
-    if (res.ok && res.json.data) {
-      setStatus(res.json.data);
-      loadedAt.current = Date.now();
-      setLoadError(null);
-    } else {
-      setLoadError(res.status === 404 ? 'This recording no longer exists.' : 'Could not load this recording. Check your connection and try again.');
-    }
+  const load = useCallback((): Promise<void> => {
+    if (!token || !id) return Promise.resolve();
+    const turn = newest.current.turn + 1;
+    const run = (async () => {
+      const res = await apiRequest<ReplayStatus>(`/api/v1/replays/${encodeURIComponent(id)}`, { token }).catch(() => null);
+      if (turn !== newest.current.turn) return newest.current.run;
+      if (res?.ok && res.json.data) {
+        setStatus(res.json.data);
+        setLoadedAt(Date.now());
+        setLoadError(null);
+      } else {
+        setLoadError(res?.status === 404 ? 'This recording no longer exists.' : 'Could not load this recording. Check your connection and try again.');
+      }
+    })();
+    newest.current = { turn, run };
+    return run;
   }, [token, id]);
-
   useEffect(() => { void load(); }, [load]);
 
-  // Every clip from this recording with its scores, grades and transcript, for the ranked rows below. The
-  // status poll above is light; this list is only fetched again when a clip appears or changes state.
-  const [clipJobs, setClipJobs] = useState<ClipListItem[] | null>(null);
-  const videoId = status?.video.id;
-  const clipStates = status?.clips.map((c) => `${c.id}:${c.executionStatus}:${c.approvalStatus}`).join(',') ?? '';
-  const loadClipJobs = useCallback(async () => {
-    if (!token || !videoId) return;
-    // Only this recording's clips, in the light list shape (it used to load every clip in the workspace in full).
-    const res = await apiRequest<ClipListItem[]>(`/api/v1/clips?view=list&sourceVideoId=${encodeURIComponent(videoId)}`, { token });
-    if (res.ok && res.json.data) setClipJobs(res.json.data);
-  }, [token, videoId]);
-  useEffect(() => {
-    if (clipStates) void loadClipJobs();
-  }, [clipStates, loadClipJobs]);
-  const refreshAll = useCallback(async () => { await Promise.all([load(), loadClipJobs()]); }, [load, loadClipJobs]);
+  // Moments to pick are picked on the video page, and stopped clips are listed there: this page has nothing to show.
+  const elsewhere = Boolean(status && belongsOnVideoPage(status));
+  useEffect(() => { if (elsewhere) router.replace(recordingHref({ id })); }, [elsewhere, router, id]);
+
+  const clips = useMemo(() => (status?.clips ?? []).map((clip) => (approving.has(clip.id) ? approvedAhead(clip) : clip)), [status, approving]);
+  // Once a clip has been here the page stays the player, also while that clip is made again.
+  const clipHere = clipArrived(clips);
+  useEffect(() => { if (clipHere) setHadClip(true); }, [clipHere]);
+  const arrived = clipHere || (hadClip && clips.length > 0);
+  const queue = useMemo(() => queueOf(clips), [clips]);
+  const best = useMemo(() => forYou(clips), [clips]);
+  const done = useMemo(() => over(clips), [clips]);
 
   const readyId = status?.firstReadyClipId ?? null;
-  const now = status ? stage(status) : null;
-  const allDone = Boolean(status && status.clips.length > 0 && status.clips.every((c) => !['QUEUED', 'RUNNING', 'PENDING'].includes(c.executionStatus)));
-  // Asked for more clips: the clips already made are done, but new ones are on their way.
-  // Asked for more clips, or a quick first pass made the first clips and the rest of the recording is being analysed.
-  const makingMore = status?.video.planHold === 'MORE_REQUESTED' || Boolean(status?.firstReadyClipId && status.video.detectionStatus === 'DETECTED');
-  const waiting = Boolean(status) && !readyId && !now?.stuck;
-  usePolling(load, 4000, Boolean(status) && (!allDone || makingMore) && !now?.stuck);
-  // Once a second while waiting, so the time left and the bar move between polls instead of jumping every few seconds.
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => setTick((n) => n + 1), 1000);
-    return () => clearInterval(timer);
-  }, [waiting]);
+  const wait = status ? waitFor(status) : null;
+  const waiting = Boolean(status && !arrived && !elsewhere);
+  const coming = status && arrived ? moreComing(status) : null;
+  const moving = Boolean(coming && status?.video.detectionStatus === 'DETECTED') || queue.some((clip) => clip.executionStatus !== 'COMPLETED' || clip.finalCheck
+    || clip.publishPosts.some((post) => post.status === 'PUBLISHING' || (post.status === 'SCHEDULED' && (!post.scheduledFor || new Date(post.scheduledFor).getTime() < Date.now() + SOON_MS))));
+  // A finished clip is watched too, slowly: its campaign check or Autopilot may still block, approve or post it.
+  const watched = waiting ? Boolean(status && (!wait?.stuck || stillUploading(status))) : arrived && (Boolean(coming) || queue.length > 0 || clips.some(unsettled));
+  usePolling(load, waiting || moving ? 4_000 : 15_000, watched);
   // usePolling rests while the tab is hidden; with browser alerts allowed, check slowly in the background too, so the
   // alert arrives when the clip does instead of when the person comes back.
+  const inBackground = waiting && !wait?.stuck && alerts === 'granted';
   useEffect(() => {
-    if (!waiting || alerts !== 'granted') return;
+    if (!inBackground) return;
     const timer = setInterval(() => { if (document.visibilityState === 'hidden') void load(); }, 15_000);
     return () => clearInterval(timer);
-  }, [waiting, alerts, load]);
-  const wait = status && !readyId ? waitState({
-    detectionStatus: status.video.detectionStatus,
-    analysisProgress: status.video.analysisProgress,
-    analysisElapsedSec: status.video.analysisElapsedSec == null ? null
-      : status.video.analysisElapsedSec + Math.max(0, (Date.now() - loadedAt.current) / 1000),
-    durationSec: status.video.segment ? status.video.segment.endSec - status.video.segment.startSec : status.video.durationSec,
-    clips: status.clips,
-  }) : null;
-  // The estimate eases towards each new reading instead of jumping, and counts down a second at a time.
-  if (wait?.remainingSec == null) shownLeft.current = null;
-  else shownLeft.current = shownLeft.current == null ? wait.remainingSec
-    : Math.max(0, shownLeft.current + (wait.remainingSec - shownLeft.current) * 0.2);
-  const leftLabel = wait?.slow ? 'Taking longer than usual' : shownLeft.current != null ? timeLeftLabel(shownLeft.current) : null;
-  // The line under the step under way: what it is doing now, when that says more than the step's own name.
-  const stepNote = (index: number) => {
-    if (index !== 1) return now?.label ?? null;
-    const found = status?.draftMoments.length ?? 0;
-    return found ? `${found} ${found === 1 ? 'moment' : 'moments'} found so far. Checking their exact edges` : null;
-  };
-  // A plain wait follows the three steps; holds, live broadcasts and retries keep their own sentence.
-  const special = Boolean(now && (now.stuck || ['LIVE', 'FINALIZING', 'SKIPPED'].includes(status?.video.detectionStatus ?? '')
-    || (status?.video.automationError && !status.clips.length && status.video.analysisProgress == null)));
-  const [askingMore, setAskingMore] = useState(false);
+  }, [inBackground, load]);
 
-  async function makeMore() {
-    if (!token || !status || askingMore) return;
-    setAskingMore(true);
-    const res = await apiRequest(`/api/v1/replays/${encodeURIComponent(status.video.id)}/more`, { method: 'POST', token });
-    setAskingMore(false);
-    if (res.ok) {
-      notify('Making more clips from this recording. They appear here as they are made.', 'success');
-      await load();
-    } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not start more clips. Try again.', 'error');
-    }
-  }
-
-  // The strongest finished clip plays here. When it appears while the page is open in a background tab,
-  // the browser says so too (if the person allowed it).
+  // When the first clip appears while the page is open in a background tab, the browser says so too (if allowed).
   useEffect(() => {
     if (!status) return;
-    if (seenReady.current === null && readyId && typeof Notification !== 'undefined' &&
-      Notification.permission === 'granted' && document.visibilityState === 'hidden') {
-      new Notification('Your clip is ready', { body: status.clips.find((c) => c.id === readyId)?.title ?? 'Open Clip Network to watch it.' });
+    if (seenReady.current === null && readyId) {
+      setJustReady(true);
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.visibilityState === 'hidden') {
+        new Notification('Your clip is ready', { body: status.clips.find((c) => c.id === readyId)?.title ?? 'Open Clip Network to watch it.' });
+      }
     }
-    if (seenReady.current === null && readyId) setJustReady(true);
     seenReady.current = readyId;
   }, [status, readyId]);
   // A clip that lands while the tab is in the background shows in its title until the person looks.
@@ -230,245 +157,210 @@ function Replay() {
     return () => { document.removeEventListener('visibilitychange', back); document.title = before; };
   }, [justReady]);
 
-  useEffect(() => {
-    if (!token || !readyId) return;
-    let cancelled = false;
-    void apiRequest<{ signedUrl: string | null }>(`/api/v1/clips/${encodeURIComponent(readyId)}/media-url`, { token }).then((res) => {
-      if (!cancelled) setMediaUrl(res.ok ? res.json.data?.signedUrl ?? null : null);
-    });
-    return () => { cancelled = true; };
-  }, [token, readyId]);
+  // What was picked, else the first finished clip, else the best one: the player never opens on nothing.
+  const clip = arrived ? clips.find((c) => c.id === picked) ?? best.find((c) => c.id === readyId) ?? best[0] ?? done[0] ?? queue[0] ?? null : null;
+  const shownId = clip?.id ?? null;
+  const shown = useRef(shownId);
+  shown.current = shownId;
+  // Whatever is in the player stays there until someone picks something else: a poll or an approval must never put
+  // another clip under the same button.
+  useEffect(() => { if (shownId && shownId !== picked) { setPicked(shownId); setPlaying(false); } }, [shownId, picked]);
+  const left = best.filter((c) => c.id !== shownId && flowState(c) === 'review');
+  const nextClip = left[0] ?? null;
 
-  async function askForAlerts() {
-    if (typeof Notification === 'undefined') return;
-    setAlerts(await Notification.requestPermission());
+  const { clipUrl, refresh, picked: pickedUrl } = useClipUrl(token, clip?.hasVideo ? clip.id : null);
+  const loaded = clip && clipUrl?.id === clip.id ? clipUrl : null;
+  // While a clip is made, its moment plays from the original recording.
+  const original = clip && beingMade(clip) ? originalSrc(status?.embed ?? null, { startSec: clip.startSec, endSec: clip.endSec, host, autoplay: playing }) : null;
+
+  function show(targetId: string) {
+    pickedUrl(targetId);
+    setPicked(targetId);
+    setPlaying(true);
+    // Already in the player, so nothing loads again: start it, as the row says it does.
+    if (targetId === shown.current) void playerRef.current?.querySelector('video')?.play().catch(() => undefined);
+    bringIntoView(playerRef.current);
   }
 
-  async function watchChannel() {
-    if (!token || !status || watching) return;
-    setWatching(true);
-    const res = await apiRequest(`/api/v1/creators/${encodeURIComponent(status.creator.id)}/watch`, { method: 'POST', token, body: { enabled: true } });
-    setWatching(false);
-    if (res.ok) {
-      notify(`Watching ${status.creator.displayName}. You get one alert when the next stream's clips are ready.`, 'success');
-      await load();
+  const { download, busyIds } = useClipActions(load);
+  const { busy, stopClip, cancelPosts } = useQueueActions({ token, load, onStopping: (target) => { if (target.id === shown.current) setPlaying(false); } });
+
+  /** Approves the clip and sends its posts. It counts as sent at once, so the next clip is offered right away. */
+  async function approve(target: VideoClip) {
+    if (!token || approvingNow.current.has(target.id)) return;
+    approvingNow.current.add(target.id);
+    setApproving(new Set(approvingNow.current));
+    const res = await apiRequest<{ publishedPosts?: unknown[]; tiktokInboxPosts?: unknown[]; heldPosts?: unknown[] }>(`/api/v1/clips/${target.id}/decision`, {
+      method: 'POST', token, body: { decision: 'APPROVED' },
+    }).catch(() => null);
+    if (res?.ok) {
+      const made = res.json.data;
+      notify(approvalToast(made?.publishedPosts?.length ?? 0, made?.tiktokInboxPosts?.length ?? 0, made?.heldPosts?.length ?? 0), 'success');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not turn this on. Try again.', 'error');
+      const why = errorText(res?.json.error, 'Could not approve this clip. Try again.');
+      // On another clip by now: say which one this is about, with the way back to it.
+      if (shown.current === target.id) notify(why, 'error');
+      else notify(`“${target.title}”: ${why}`, 'error', { label: 'Open that clip', href: `/clips/${target.id}` });
     }
+    await load();
+    approvingNow.current.delete(target.id);
+    setApproving(new Set(approvingNow.current));
   }
 
-  const ready = status?.clips.find((c) => c.id === readyId) ?? null;
+  async function take(offer: 'more' | 'watch') {
+    if (!token || !status || offerBusy) return;
+    setOfferBusy(offer);
+    const res = await (offer === 'more'
+      ? apiRequest(`/api/v1/replays/${encodeURIComponent(status.video.id)}/more`, { method: 'POST', token })
+      : apiRequest(`/api/v1/creators/${encodeURIComponent(status.creator.id)}/watch`, { method: 'POST', token, body: { enabled: true } })).catch(() => null);
+    if (res?.ok) {
+      notify(offer === 'more' ? 'Making more clips from this recording. They appear here as they are made.'
+        : `Watching ${status.creator.displayName}. You get one alert when the next stream's clips are ready.`, 'success');
+    } else {
+      notify(errorText(res?.json.error, offer === 'more' ? 'Could not start more clips. Try again.' : 'Could not turn this on. Try again.'), 'error',
+        res?.status === 402 ? { label: 'Upgrade', href: upgradeHref(workspace?.planTier) } : undefined);
+    }
+    await load();
+    setOfferBusy(null);
+  }
+
+  async function loadSpoken() {
+    if (!token || spoken.length >= clips.length) return;
+    const res = await apiRequest<ClipListItem[]>(`/api/v1/clips?view=list&sourceVideoId=${encodeURIComponent(id)}`, { token }).catch(() => null);
+    if (res?.ok && res.json.data) setSpoken(res.json.data);
+  }
+  const words = searchWords(query);
+  const searching = clips.length > SEARCH_FROM && words.length > 0;
+  const hits = searching ? new Set(findMoments(spoken, query).map((c) => c.id)) : null;
+  const matches = hits ? clips.filter((c) => hits.has(c.id) || words.every((word) => `${c.title} ${c.excerpt}`.toLowerCase().includes(word))) : [];
+
+  // One main action at a time: the bar's, and an offer's only when the bar has none.
+  const lead = Boolean(clip && !barHasMain(clip, { canReview, canSchedule, hasNext: Boolean(nextClip) }));
+  const uploaded = status?.creator.platform === 'UPLOAD';
+  const segment = status?.video.segment;
+  const landed = Boolean((first || justReady) && clip && clip.id === readyId && ['review', 'ready'].includes(flowState(clip)));
+  const saving = Boolean(clip && busyIds.has(`dl:${clip.id}`));
+
   return (
     <AppShell
       title={status?.video.title ?? 'Recording'}
-      subtitle={status ? `${status.creator.platform === 'UPLOAD' ? 'Uploaded video' : `${status.creator.displayName} · ${humanize(status.creator.platform)}`}${status.video.segment ? ` · ${clock(status.video.segment.startSec)} to ${clock(status.video.segment.endSec)}` : ''}` : undefined}
+      subtitle={status ? `${uploaded ? 'Uploaded video' : `${status.creator.displayName} · ${humanize(status.creator.platform)}`}${segment ? ` · ${clock(segment.startSec)} to ${clock(segment.endSec)}` : ''}` : undefined}
       breadcrumb={[{ label: 'Create' }, { label: 'Recordings', href: '/sources' }]}
+      actions={clip?.hasVideo && (
+        <Button variant="ghost" disabled={saving} onClick={() => void download(clip)} aria-label={`Download ${clip.title}`}>
+          {saving ? <Loader2 aria-hidden className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <Download aria-hidden className="h-4 w-4" />} Download
+        </Button>
+      )}
     >
       {loadError && (
         <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
           <span>{loadError}</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+          <Button variant="outline" onClick={() => void load()}>Try again</Button>
         </div>
       )}
-      {!status ? !loadError && (
-        <SkeletonRegion label="Loading the replay" className="grid gap-6 lg:grid-cols-12">
-          <div className="space-y-4 lg:col-span-7">
-            <Skeleton className="h-36 w-full rounded-lg" />
-            <Skeleton className="mx-auto aspect-[9/16] w-full max-w-xs rounded-xl" />
-          </div>
-          <div className="space-y-4 lg:col-span-5"><Skeleton className="h-28 w-full rounded-lg" /><SkeletonLines lines={5} /></div>
+      {(!status && !loadError) || elsewhere ? (
+        <SkeletonRegion label="Loading the recording" className="grid gap-6 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-8"><Skeleton className="aspect-video w-full rounded-lg" /><Skeleton className="h-24 w-full rounded-lg" /></div>
+          <div className="space-y-4 lg:col-span-4"><Skeleton className="h-5 w-1/2" /><SkeletonLines lines={6} /></div>
         </SkeletonRegion>
-      ) : (
-        <PageStack>
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="min-w-0 space-y-10 lg:col-span-7">
-            {!ready ? (
-              <Panel
-                live
-                title={now?.stuck ? 'This recording is waiting' : 'Making your first clip'}
-                action={!now?.stuck && !special && leftLabel
-                  ? <span className="font-mono text-xs tabular-nums text-muted-foreground">{leftLabel}</span> : undefined}
-                bodyClassName="space-y-4 p-6"
-              >
-                {!now?.stuck && (
-                  <div className="h-1.5 w-full overflow-hidden rounded bg-muted" role="progressbar" aria-label="Progress towards the first clip"
-                    aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(((special ? now?.progress : wait?.share) ?? 0) * 100)}>
-                    {/* Eases over the poll interval, so it creeps forward instead of jumping every few seconds. */}
-                    <div className="h-full bg-primary transition-[width] duration-[4000ms] ease-linear motion-reduce:transition-none"
-                      style={{ width: `${Math.round(((special ? now?.progress : wait?.share) ?? 0) * 1000) / 10}%` }} />
+      ) : status && wait && !clip ? (
+        <FirstClipWait status={status} wait={wait} loadedAt={loadedAt} canMake={canMake} planTier={workspace?.planTier} alerts={alerts}
+          onAskForAlerts={() => { void Notification.requestPermission().then(setAlerts); }} onStarted={load}
+          onMore={() => void take('more')} moreBusy={offerBusy !== null} />
+      ) : status && clip && (
+        <div className="grid grid-cols-1 gap-x-6 gap-y-8 lg:grid-cols-12 lg:grid-rows-[auto_1fr]">
+          <div className="min-w-0 space-y-3 lg:col-span-8">
+            {/* As wide as its column, but never so tall that the main action falls off a laptop screen. */}
+            <div ref={playerRef} className="mx-auto aspect-video w-full scroll-mt-32 overflow-hidden rounded-lg border border-border bg-black lg:max-w-[calc((100vh-18rem)*16/9)]">
+              {loaded?.url ? (
+                <video key={loaded.url} src={loaded.url} poster={clip.thumbnailUrl ?? undefined} aria-label={clip.title} controls playsInline autoPlay={playing}
+                  onPlay={() => recordClipEvent(token, clip.id, 'PLAYED')} onError={() => refresh(clip.id)} className="h-full w-full object-contain" />
+              ) : original ? (
+                <iframe key={original} title={`The original moment: ${clip.title}`} src={original} className="h-full w-full"
+                  allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />
+              ) : (
+                <div className="relative h-full w-full">
+                  <Thumbnail src={clip.thumbnailUrl ?? status.video.thumbnailUrl} className="h-full w-full rounded-none object-contain opacity-40" />
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center text-sm font-medium text-white">
+                    <p>{beingMade(clip) ? 'The clip plays here when it is made.' : !clip.hasVideo ? 'This clip has no video to play.' : loaded ? 'This clip cannot be played right now.' : 'Loading the clip…'}</p>
+                    {clip.hasVideo && loaded && <Button variant="outline" className="text-foreground" onClick={() => show(clip.id)}>Try again</Button>}
+                  </div>
+                </div>
+              )}
+            </div>
+            {original && <p className="text-xs text-muted-foreground">This is the original. The finished clip is vertical, with captions.</p>}
+            {landed && <p role="status" className="text-sm font-medium">Your first clip is ready.</p>}
+            <ClipActions clip={clip} busy={false} canReview={canReview} canSchedule={canSchedule} nextLabel={nextClip ? `Next clip (${left.length} left)` : null}
+              onApprove={() => void approve(clip)} onPost={() => setPosting(clip)} onNext={() => { if (nextClip) show(nextClip.id); }} />
+            {first && <VerifyEmailNudge when="ready" />}
+          </div>
+
+          {/* A playlist: it scrolls by itself, so the player and its buttons stay where they are. */}
+          <div className="min-w-0 lg:col-span-4 lg:row-span-2">
+            <div className="space-y-6 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pr-1">
+              <Section title={searching ? 'Found' : 'Clips'} count={(searching ? matches : best).length || undefined}
+                description={!searching && best.length > 1 ? 'Best first. Press one to watch it.' : undefined}>
+                {clips.length > SEARCH_FROM && (
+                  <div className="relative">
+                    <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input type="search" value={query} onFocus={() => void loadSpoken()} onChange={(event) => setQuery(event.target.value)} className="h-10 pl-9"
+                      placeholder="Find a clip" aria-label="Find a clip by its title or what is said" />
                   </div>
                 )}
-                {special || !wait ? (
-                  <p className={now?.stuck ? 'text-sm text-warning' : 'text-sm text-muted-foreground'}>{now?.label}</p>
+                {searching && matches.length === 0 ? (
+                  <p role="status" className="text-sm text-muted-foreground [overflow-wrap:anywhere]">No clip mentions “{query.trim()}”.</p>
+                ) : searching || best.length > 0 ? (
+                  <ClipRows clips={searching ? matches : best} selected={shownId} playing={playing} thumbnailUrl={status.video.thumbnailUrl} onPick={(target) => show(target.id)} />
                 ) : (
-                  <ol className="space-y-2.5" aria-label="Steps">
-                    {WAIT_STEPS.map((label, index) => {
-                      const done = index < wait.step;
-                      const current = index === wait.step;
-                      return (
-                        <li key={label} className="flex items-start gap-3 text-sm" aria-current={current ? 'step' : undefined}>
-                          <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-                            done ? 'border-success bg-success text-background' : current ? 'border-primary' : 'border-border'}`} aria-hidden="true">
-                            {done ? <Check className="h-3 w-3" strokeWidth={3} />
-                              : current ? <span className="h-1.5 w-1.5 rounded-full bg-primary motion-safe:animate-pulse" /> : null}
-                          </span>
-                          <span className="min-w-0">
-                            <span className={done ? 'text-muted-foreground' : current ? 'font-medium text-foreground' : 'text-muted-foreground/70'}>
-                              {label}{done && <span className="sr-only"> (done)</span>}
-                            </span>
-                            {current && stepNote(index) && <span className="block text-xs text-muted-foreground">{stepNote(index)}</span>}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ol>
+                  <p className="text-sm text-muted-foreground">{queue.some(beingMade) ? 'The next clips appear here when they are made.' : 'No clips are waiting for you.'}</p>
                 )}
-                {limitHold(status.video.planHold) && <Button size="sm" asChild><Link href={upgradeHref(workspace?.planTier)}>Upgrade</Link></Button>}
-                {!now?.stuck && <VerifyEmailNudge when="waiting" />}
-                {!now?.stuck && (
-                  <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4 text-xs text-muted-foreground">
-                    <span>{alerts === 'granted' ? 'You can leave this page. This browser tells you when the clip is ready.' : 'You can leave this page. Your alert links straight to the clip.'}</span>
-                    {alerts === 'default' && (
-                      <Button size="sm" variant="outline" onClick={() => void askForAlerts()}><Bell className="mr-1.5 h-3.5 w-3.5" /> Also tell me in this browser</Button>
-                    )}
-                  </div>
-                )}
-              </Panel>
-            ) : (
-              <Section
-                title={first || justReady ? 'Your first clip is ready' : 'The strongest clip'}
-                action={<Link href={`/clips/${ready.id}`} className="text-xs text-primary hover:underline">Open the clip page</Link>}
-              >
-                {mediaUrl ? (
-                  <video key={ready.id} className="mx-auto block w-full rounded-lg bg-black" style={{ aspectRatio: '9 / 16', maxHeight: '70vh', maxWidth: 'min(100%, 39vh)' }}
-                    controls playsInline src={mediaUrl} onPlay={() => recordClipEvent(token, ready.id, 'PLAYED')} />
-                ) : (
-                  <p className="rounded-lg border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
-                    The video file is being stored. It plays here in a moment.
+                {coming && (
+                  <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 aria-hidden className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" /> {coming}
                   </p>
-                )}
-                <p className="text-center text-sm font-medium">{ready.title}</p>
-                <ClipPreviewActions clipId={ready.id} className="justify-center" />
-                {first && <VerifyEmailNudge when="ready" />}
-                {limitHold(status.video.planHold) && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/5 p-3 text-xs">
-                    <span className="text-warning">{friendlyError(status.video.automationError, 'More moments from this recording wait for room in your plan.')}</span>
-                    <Button size="sm" asChild><Link href={upgradeHref(workspace?.planTier)}>Upgrade</Link></Button>
-                  </div>
                 )}
               </Section>
-            )}
-            {/* Free clips the best few moments on its own; the rest are one click away (and count as clips when made). */}
-            {status.video.planHold === 'MORE_MOMENTS' && (
-              <section aria-label="More moments" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-4">
-                <div className="min-w-0 space-y-0.5">
-                  <p className="text-sm font-medium">{status.video.automationError ?? 'More moments found in this recording.'}</p>
-                  <p className="text-xs text-muted-foreground">
-                    We made the strongest {status.clips.length === 1 ? 'one' : status.clips.length} first. Each extra clip counts toward your monthly clips{workspace ? ` (${Math.max(0, workspace.monthlyClipLimit - workspace.clipsUsedThisPeriod)} left)` : ''}.
-                  </p>
-                </div>
-                <Button size="sm" onClick={() => void makeMore()} disabled={askingMore}>
-                  {askingMore && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
-                  Make more clips
-                </Button>
-              </section>
-            )}
-            {makingMore && (
-              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" /> Making more clips from this recording…
-              </p>
-            )}
-            {/* The moments found so far, playable from the original right away, while their clips are made. */}
-            {(() => {
-              const waiting = status.clips.filter((clip) => clip.executionStatus !== 'COMPLETED' && clip.executionStatus !== 'FAILED');
-              const moments = status.clips.length
-                ? waiting.map((clip) => ({ key: clip.id, startSec: clip.startSec, endSec: clip.endSec, words: clip.excerpt || clip.title,
-                  status: clip.executionStatus === 'RUNNING' ? 'Making the clip…' : 'Clip next' }))
-                : status.draftMoments.map((moment, index) => ({ key: `draft-${index}`, startSec: moment.startSec, endSec: moment.endSec,
-                  words: moment.transcript, status: 'Found in the captions' }));
-              if (!moments.length) return null;
-              return (
-                <Section
-                  id="moments"
-                  title={ready ? 'Still being made' : 'Moments found so far'}
-                  count={moments.length}
-                  description={!status.clips.length ? 'Picked from what is said. Exact edges and the vertical clips come next.' : undefined}
-                >
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {moments.map((moment, index) => (
-                      <MomentCard key={moment.key} startSec={moment.startSec} endSec={moment.endSec} words={moment.words} status={moment.status}
-                        embed={status.embed} videoUrl={status.video.videoUrl} strongest={!ready && index === 0} />
-                    ))}
-                  </div>
-                </Section>
-              );
-            })()}
+              <ReplayOffers status={status} offers={offersOf(status, canMake)} lead={lead} busy={offerBusy} planTier={workspace?.planTier}
+                clipsLeft={workspace ? Math.max(0, workspace.monthlyClipLimit - workspace.clipsUsedThisPeriod) : null}
+                onMore={() => void take('more')} onWatch={() => void take('watch')} />
+            </div>
           </div>
 
-          <aside className="min-w-0 space-y-4 lg:col-span-5">
-            {ready && !status.creator.watchNewRecordings && status.creator.platform !== 'UPLOAD' && (
-              <Panel
-                title={<span className="inline-flex items-center gap-2"><Radio className="h-4 w-4 text-muted-foreground" aria-hidden="true" /> Clip the next stream too?</span>}
-                bodyClassName="space-y-3"
-              >
-                <p className="text-xs text-muted-foreground">
-                  When {status.creator.displayName} finishes the next broadcast, it is clipped the same way and you get one alert with its clips.
-                </p>
-                <p className="flex items-center gap-1.5 text-xs">
-                  <PlatformIcon platform={status.creator.platform} className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{status.creator.channelUrl.replace(/^https:\/\/(www\.)?/, '')}</span>
-                </p>
-                <Button size="sm" onClick={() => void watchChannel()} disabled={watching}>
-                  {watching ? 'Turning on…' : 'Auto-clip my next stream'}
-                </Button>
-              </Panel>
+          <div className="min-w-0 space-y-8 lg:col-span-8">
+            {!searching && queue.length > 0 && (
+              <Section id="queue" title="Queue" count={queue.length} description="This goes on by itself, so you can leave the page.">
+                <QueueList starting={[]} clips={queue} selected={shownId} busy={busy} canStop={canMake} canCancelPosts={canSchedule} thumbnailUrl={status.video.thumbnailUrl}
+                  onPick={(target) => show(target.id)} onStop={(target) => void stopClip(target)} onCancelPosts={(target, postIds) => void cancelPosts(target, postIds)} />
+              </Section>
             )}
-            {status.creator.watchNewRecordings && (
-              <p className="flex items-start gap-2 rounded-lg border border-border bg-card p-4 text-xs text-muted-foreground">
-                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
-                <span>{status.creator.displayName}&apos;s new broadcasts are clipped automatically, with one alert per recording.</span>
-              </p>
+            {!searching && done.length > 0 && (
+              <Section title="Done" count={done.length}>
+                <DoneList clips={done} selected={shownId} playing={playing} thumbnailUrl={status.video.thumbnailUrl} onPick={(target) => show(target.id)} />
+              </Section>
             )}
-
-            {status.clips.length > 0 && (
-              <Panel title="Clips from this recording" count={status.clips.length} bodyClassName="p-0">
-                <ul className="divide-y divide-border">
-                  {status.clips.map((clip, index) => (
-                    <li key={clip.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
-                      <Link href={`/clips/${clip.id}`} className="min-w-0 truncate hover:underline">
-                        {index === 0 && <span className="mr-1.5 text-primary">Strongest</span>}{clip.title}
-                      </Link>
-                      <Badge variant={clip.executionStatus === 'COMPLETED' ? 'success' : 'outline'}>
-                        {clip.executionStatus === 'COMPLETED' ? `${Math.round(clip.durationSec)}s` : clip.executionStatus === 'FAILED' ? 'Failed' : 'Making…'}
-                      </Badge>
-                    </li>
-                  ))}
-                </ul>
-              </Panel>
-            )}
-
-            {ready && (
-              <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Users className="h-3.5 w-3.5" aria-hidden="true" /> Someone else posts for you?
-                <Link href="/settings/team" className="text-primary hover:underline">Invite a teammate</Link>
-              </p>
-            )}
-          </aside>
+            <details className="group/about rounded-lg border border-border">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-lg px-4 py-2.5 text-sm outline-none hover:bg-secondary/40 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0 flex-1 truncate font-medium">About this recording</span>
+                <ChevronDown aria-hidden className="h-4 w-4 text-muted-foreground transition-transform group-open/about:rotate-180 motion-reduce:transition-none" />
+              </summary>
+              <div className="space-y-3 border-t border-border p-4 text-sm text-muted-foreground">
+                {status.video.durationSec > 0 && <p>Length <span className="font-mono tabular-nums text-foreground">{clock(status.video.durationSec)}</span></p>}
+                {status.creator.watchNewRecordings && !uploaded && <p>New broadcasts of {status.creator.displayName} are clipped automatically, with one alert per recording.</p>}
+                <div className="flex flex-wrap gap-2">
+                  {!uploaded && (
+                    <Button variant="outline" asChild>
+                      <a href={status.video.videoUrl} target="_blank" rel="noreferrer">Open on {humanize(status.creator.platform)} <ExternalLink aria-hidden className="h-3.5 w-3.5" /></a>
+                    </Button>
+                  )}
+                  <Button variant="outline" asChild><Link href={`/clips?recording=${encodeURIComponent(status.video.id)}`}>Open in Clips</Link></Button>
+                  <Button variant="outline" asChild><Link href="/settings/team">Invite a teammate</Link></Button>
+                </div>
+              </div>
+            </details>
+          </div>
         </div>
-
-          {status.clips.length > 0 && (
-            <Section
-              id="ranked"
-              title="Every clip, ranked"
-              count={status.clips.length}
-              description="Scored on the hook, how well it stands alone, what viewers get from it and how well it fits what is trending."
-            >
-              <RecordingClipGrid clips={clipJobs ?? []} onChanged={refreshAll} loading={clipJobs === null} expected={Math.min(status.clips.length, 3)}
-                summary={status.video.title} />
-            </Section>
-          )}
-        </PageStack>
       )}
+      {posting && <PostClipDialog clip={posting} open onClose={() => setPosting(null)} onDone={load} />}
     </AppShell>
   );
 }

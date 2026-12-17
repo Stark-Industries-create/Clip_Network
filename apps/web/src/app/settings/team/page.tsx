@@ -13,6 +13,7 @@ import { DisclosurePanel } from '@/components/settings/DisclosurePanel';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { useConfirm } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
 import { homeFor, setActiveWorkspaceId } from '@/lib/active-workspace';
 
@@ -48,6 +49,7 @@ export default function TeamSettingsPage() {
   const [lastDevToken, setLastDevToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [memberBusy, setMemberBusy] = useState<string | null>(null);
+  const { confirm, dialog } = useConfirm();
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
 
   const canManage = workspaceRole === 'OWNER' || workspaceRole === 'ADMIN';
@@ -146,8 +148,14 @@ export default function TeamSettingsPage() {
     setMemberBusy(null);
   }
 
-  async function removeMember(memberId: string) {
+  async function removeMember(memberId: string, name: string) {
     if (!token || memberBusy) return;
+    const sure = await confirm({
+      title: `Remove ${name}?`,
+      description: 'They can no longer open this workspace. Clips and posts they worked on stay. To bring them back, send a new invitation.',
+      confirmLabel: 'Remove', destructive: true,
+    });
+    if (!sure) return;
     setMemberBusy(memberId);
     const res = await apiRequest(`/api/v1/workspace/members/${memberId}`, {
       method: 'DELETE',
@@ -166,8 +174,9 @@ export default function TeamSettingsPage() {
     <AppShell
       title="Team"
       subtitle="Who is in this workspace and what each person can do."
+      // On a wide screen the form is in view already; the jump to it is for narrow ones, where it is below the members.
       actions={canManage && (
-        <Button size="sm" onClick={() => document.getElementById('invite-email')?.focus()}>
+        <Button size="sm" variant="outline" className="lg:hidden" onClick={() => document.getElementById('invite-email')?.focus()}>
           <UserPlus className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Invite a teammate
         </Button>
       )}
@@ -218,7 +227,7 @@ export default function TeamSettingsPage() {
                         className="h-8 w-8"
                         aria-label={`Remove ${m.user.name}`}
                         disabled={memberBusy !== null}
-                        onClick={() => removeMember(m.id)}
+                        onClick={() => void removeMember(m.id, m.user.name)}
                       >
                         <Trash2 className="h-3.5 w-3.5 text-destructive" />
                       </Button>
@@ -332,6 +341,7 @@ export default function TeamSettingsPage() {
           </Panel>
         </div>
       </div>
+      {dialog}
     </AppShell>
   );
 }

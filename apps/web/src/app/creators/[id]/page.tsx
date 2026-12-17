@@ -335,7 +335,7 @@ export default function CreatorDetailPage() {
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {clipShorts ? 'New Shorts from this channel are clipped like any other video. Each clip counts toward your plan.'
-                      : 'Videos under 3 minutes are skipped. Use "Find clips" on one to clip it.'}
+                      : 'Videos under 3 minutes are skipped. Use "Find moments" on one to clip it.'}
                   </p>
                 </div>}
                 <details className="group rounded-lg bg-background/40">
@@ -377,7 +377,7 @@ export default function CreatorDetailPage() {
                   <span className="flex items-center gap-2">
                     <Button type="submit" size="sm" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</Button>
                     <Button type="button" size="sm" variant="outline" disabled={clearing} onClick={() => void handleClearQueue()}
-                      title="Stop clipping this creator's waiting recordings. Find clips on a recording puts it back.">
+                      title="Stop clipping this creator's waiting recordings. Find moments on a recording puts it back.">
                       {clearing ? 'Clearing…' : 'Clear queue'}
                     </Button>
                   </span>

@@ -1,10 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { History } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Panel } from '@/components/ui/section';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize, friendlyError } from '@/lib/humanize';
@@ -52,12 +50,7 @@ export function VersionHistory({ clipId, currentVersion, versions }: {
   }
 
   return (
-    <Panel
-      title={<span className="inline-flex items-center gap-2"><History className="h-4 w-4 text-muted-foreground" aria-hidden />Versions</span>}
-      count={versions.length}
-      bodyClassName="space-y-3"
-    >
-      {/* Rows share the panel's border: ruled, not boxed. */}
+    <div className="space-y-3 p-5">
       <ol className="divide-y divide-border">
         {versions.map((v) => (
           <li key={v.id} className="py-3 text-xs first:pt-0 last:pb-0">
@@ -65,7 +58,7 @@ export function VersionHistory({ clipId, currentVersion, versions }: {
               <span className="font-medium">
                 Version {v.version}{v.version === currentVersion ? ' (current)' : ''} · {KIND_LABELS[v.kind]}
               </span>
-              <Badge variant={v.renderStatus === 'FAILED' ? 'destructive' : v.renderStatus === 'COMPLETED' ? 'outline' : 'default'}>
+              <Badge variant={v.renderStatus === 'FAILED' ? 'destructive' : v.renderStatus === 'COMPLETED' ? 'outline' : 'secondary'}>
                 {STATUS_LABELS[v.renderStatus]}
               </Badge>
             </div>
@@ -75,7 +68,7 @@ export function VersionHistory({ clipId, currentVersion, versions }: {
             </p>
             {v.errorMessage && v.renderStatus === 'FAILED' && <p className="mt-1 text-destructive">{friendlyError(v.errorMessage, 'This version could not be made. Try again.')}</p>}
             {v.hasVideo && v.version !== currentVersion && (
-              <Button size="sm" variant="ghost" className="mt-1 h-7 px-2" onClick={() => void watch(v.version)}>
+              <Button size="sm" variant="ghost" className="-ml-2 mt-1 h-10 px-2" onClick={() => void watch(v.version)}>
                 Watch next to the current version
               </Button>
             )}
@@ -87,7 +80,7 @@ export function VersionHistory({ clipId, currentVersion, versions }: {
         <div className="space-y-2 border-t border-border pt-3">
           <div className="flex items-center justify-between text-xs">
             <span className="font-medium">Version {compare.version}</span>
-            <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => setCompare(null)}>Close</Button>
+            <Button size="sm" variant="ghost" className="h-10 px-2" onClick={() => setCompare(null)}>Close</Button>
           </div>
           {compare.url
             ? <video className="mx-auto block w-full rounded bg-black" controls playsInline src={compare.url}
@@ -95,6 +88,6 @@ export function VersionHistory({ clipId, currentVersion, versions }: {
             : <p className="text-xs text-muted-foreground">This version's video is not available.</p>}
         </div>
       )}
-    </Panel>
+    </div>
   );
 }

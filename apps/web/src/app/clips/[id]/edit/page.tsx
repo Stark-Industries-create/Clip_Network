@@ -16,6 +16,12 @@ import { ToolRail, type StyleChoice, type StyleOption } from '@/components/edito
 import { CropPanel, TextPanel, withPoint, type Reframe } from '@/components/editor/EditorPanels';
 import { Timeline } from '@/components/editor/Timeline';
 import { CompareVersions } from '@/components/editor/CompareVersions';
+import { PostClipDialog, type PostableClip } from '@/components/clips/PostClipDialog';
+import { AWAITING } from '@/components/clips/post-label';
+import type { ClipDestinations } from '@/components/clips/ReviewCard';
+import { approvalToast } from '@/lib/approval-toast';
+import { needsAccountPick } from '@/lib/approve-path';
+import { exportBusy, exportLine, followVersion, pendingVersion, stageOf, type ExportState, type VersionProgress } from '@/lib/editor-export';
 import { clipTimeOf, snapToPause } from '@/lib/timeline';
 import { CLIP_EDIT_MIN_SEC, frameSizeOf, type OutputFormat, type TextBox } from '@clip-network/shared';
 
@@ -107,7 +113,18 @@ function manualShot(points: readonly { t: number; centerX: number }[], durationS
   return { start: 0, end: durationSec, center: sorted[0]!.centerX, ...(sorted.length >= 2 ? { path: sorted.map((p) => [p.t, p.centerX] as [number, number]) } : {}) };
 }
 interface History { past: Edits[]; present: Edits; future: Edits[] }
-type Export = { state: 'idle' } | { state: 'running'; version: number } | { state: 'failed'; message: string };
+/** The clip as the server has it once a new version is done: what "Approve & post" needs to know. */
+interface Finished {
+  version: number;
+  clip: (PostableClip & { compliancePassed: boolean; qualityIssue: string | null }) | null;
+  /** Nothing would be posted on approval, so accounts are picked first. */
+  pickAccounts: boolean;
+}
+/** Remembers in this tab which version came from this page, so the draft is only dropped for that one. */
+const exportKey = (clipId: string) => `clipnetwork.export.${clipId}`;
+function madeHere(clipId: string, version: number) {
+  try { return window.sessionStorage.getItem(exportKey(clipId)) === String(version); } catch { return false; }
+}
 
 /**
  * Full-screen clip editor: the clip's transcript, editable as text (cut words, fix or hide words; M9.2), a
@@ -125,7 +142,7 @@ function rhythmOriginY(zoom: number, focusY = 0.42) {
 
 export default function ClipEditorPage() {
   const { id } = useParams<{ id: string }>();
-  const { token, permissions } = useAuth();
+  const { token, notify, permissions } = useAuth();
   const [data, setData] = useState<EditorData | null>(null);
   // Below the large breakpoint the side panels open as a sheet from the bottom, one at a time.
   const [sheet, setSheet] = useState<'transcript' | 'tools' | null>(null);
@@ -139,15 +156,25 @@ export default function ClipEditorPage() {
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const [captions, setCaptions] = useState<EditorCaptions | null>(null);
   const [history, setHistory] = useState<History | null>(null);
-  const [exporting, setExporting] = useState<Export>({ state: 'idle' });
+  const [exporting, setExporting] = useState<ExportState>({ state: 'idle' });
+  // While an export runs the tools are locked. A ref as well, so an edit in the same moment as the press is refused.
+  const locked = exportBusy(exporting);
+  const lockedRef = useRef(false);
+  lockedRef.current = locked;
+  const [finished, setFinished] = useState<Finished | null>(null);
+  const [posting, setPosting] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const approvingRef = useRef(false);
   // Seconds since the export started, shown in the Export button so the wait is visible at every width.
   const [exportSec, setExportSec] = useState(0);
+  const exportStart = exporting.state === 'starting' || exporting.state === 'running' ? exporting.startedAt : null;
   useEffect(() => {
-    if (exporting.state !== 'running') { setExportSec(0); return; }
-    const started = Date.now();
-    const tick = setInterval(() => setExportSec(Math.round((Date.now() - started) / 1000)), 1000);
+    if (exportStart === null) { setExportSec(0); return; }
+    const count = () => setExportSec(Math.max(0, Math.round((Date.now() - exportStart) / 1000)));
+    count();
+    const tick = setInterval(count, 1000);
     return () => clearInterval(tick);
-  }, [exporting.state]);
+  }, [exportStart]);
   // Where the editor was opened from (the review queue passes ?return=/approvals), so back and "done" lead there
   // instead of dropping the reviewer out of the queue. Only same-site paths are followed.
   const [returnTo, setReturnTo] = useState<string | null>(null);
@@ -179,18 +206,21 @@ export default function ClipEditorPage() {
   const [frameHeight, setFrameHeight] = useState(640);
   const [frameBoxWidth, setFrameBoxWidth] = useState(360);
 
-  const load = useCallback(async function run(wait = false): Promise<void> {
+  const load = useCallback(async function run(wait = false, quiet = false): Promise<void> {
     if (!token) return;
-    setState('loading');
+    // After an export the editor stays on screen until the new version is in, instead of going back to a blank page.
+    if (!quiet) setState('loading');
     // Everything the editor needs, asked for at once: the clip, the recording's lines around it (for the
     // "Full source" tab and a draft with a new length), the music library and the styles to choose from.
     // `wait=0` opens at once on the current version while the recording's proxy is made in the background.
     const q = wait ? '' : '?wait=0';
-    const [res, sourceRes, tracks, styles] = await Promise.all([
+    const [res, sourceRes, tracks, styles, versions] = await Promise.all([
       apiRequest<EditorData>(`/api/v1/clips/${id}/editor${q}`, { token }),
       apiRequest<SourceInfo>(`/api/v1/clips/${id}/editor/source${q}`, { token }),
       apiRequest<{ assets: { id: string; name: string }[] }>('/api/v1/media-assets?kind=MUSIC', { token }),
       apiRequest<{ builtIn: StyleOption[]; custom: StyleOption[] }>('/api/v1/editing-styles', { token }),
+      // Opened (or reloaded) while a version is being made: follow it, as if the page had never been left.
+      quiet ? null : apiRequest<{ versions: VersionProgress[] }>(`/api/v1/clips/${id}/versions`, { token }),
     ]);
     if (!res.ok || !res.json.data) { setState('error'); return; }
     const sourceInfo = sourceRes.ok && sourceRes.json.data ? sourceRes.json.data : { lines: [], earliestSec: 0, latestSec: 0, previewFrom: 0, previewTo: 0, minSec: 3, maxSec: 180 };
@@ -202,7 +232,7 @@ export default function ClipEditorPage() {
     const trim = spec.trim ?? { startSec: loaded.clip.startSec, endSec: loaded.clip.endSec };
     const retrimmed = trim.startSec !== loaded.clip.startSec || trim.endSec !== loaded.clip.endSec;
     // A draft with a new length and no captions of its own needs the recording's lines: wait for them.
-    if (!wait && loaded.mediaPending && retrimmed && !spec.captions) { await run(true); return; }
+    if (!wait && loaded.mediaPending && retrimmed && !spec.captions) { await run(true, quiet); return; }
     setHistory({ past: [], future: [], present: {
       // Drafts saved before the timeline fix carried an extra `cut` field per cut; keep only start and end.
       trim, cuts: (spec.cuts ?? loaded.currentCuts).map((c) => ({ startSec: c.startSec, endSec: c.endSec })),
@@ -220,6 +250,8 @@ export default function ClipEditorPage() {
       const media = await apiRequest<{ signedUrl: string | null }>(`/api/v1/clips/${id}/media-url`, { token });
       setFallbackUrl(media.ok ? media.json.data?.signedUrl ?? null : null);
     }
+    const underway = versions ? pendingVersion(versions.json.data?.versions ?? []) : null;
+    if (underway) setExporting(followVersion(underway, madeHere(id, underway.version)));
     setState('ready');
   }, [id, token]);
   useEffect(() => { void load(); }, [load]);
@@ -303,7 +335,7 @@ export default function ClipEditorPage() {
   const edits = history?.present ?? null;
   const words = useMemo(() => flatWords(edits?.captions ?? []), [edits]);
   const activeWord = words.findIndex((w) => time >= w.startSec && time < w.endSec);
-  const canEdit = permissions.includes('clip.edit');
+  const canEdit = permissions.includes('clip.edit') && !locked;
   const editable = canEdit && words.length > 0;
   // With a new length the words are only timed when it is exported, so caption fixes wait until then.
   const fixable = editable && !retrimmed && !!data?.captions?.length;
@@ -364,6 +396,7 @@ export default function ClipEditorPage() {
   // Changes to the same setting within a moment (dragging a slider) count as one change for undo.
   const lastChange = useRef<{ key: string; at: number } | null>(null);
   const apply = useCallback((change: (present: Edits) => Edits, key?: string) => {
+    if (lockedRef.current) return;
     const now = Date.now();
     const merge = !!key && lastChange.current?.key === key && now - lastChange.current.at < 1000;
     lastChange.current = key ? { key, at: now } : null;
@@ -384,13 +417,15 @@ export default function ClipEditorPage() {
     apply((p) => ({ ...p, style: { id: saved.id, spec: p.style.spec } }));
     return null;
   };
-  const undo = useCallback(() => setHistory((h) => (h && h.past.length
-    ? { past: h.past.slice(0, -1), present: h.past.at(-1)!, future: [h.present, ...h.future] } : h)), []);
-  const redo = useCallback(() => setHistory((h) => (h && h.future.length
-    ? { past: [...h.past, h.present], present: h.future[0]!, future: h.future.slice(1) } : h)), []);
+  const undo = useCallback(() => { if (!lockedRef.current) setHistory((h) => (h && h.past.length
+    ? { past: h.past.slice(0, -1), present: h.past.at(-1)!, future: [h.present, ...h.future] } : h)); }, []);
+  const redo = useCallback(() => { if (!lockedRef.current) setHistory((h) => (h && h.future.length
+    ? { past: [...h.past, h.present], present: h.future[0]!, future: h.future.slice(1) } : h)); }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      // An open dialog answers its own keys.
+      if (target?.closest?.('dialog')) return;
       const typing = !!target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
       // Space plays or pauses; J, K and L step back, pause and play (anywhere but in a text field).
       if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -427,6 +462,8 @@ export default function ClipEditorPage() {
   useEffect(() => {
     if (!token || !data || !edits || !permissions.includes('clip.edit')) return;
     if (firstSave.current) { firstSave.current = false; return; }
+    // A change while locked is the new version arriving, not an edit.
+    if (lockedRef.current) return;
     const timer = setTimeout(() => {
       setSaved('saving');
       const request = changed
@@ -454,11 +491,17 @@ export default function ClipEditorPage() {
   const fixWord = (index: number, text: string) => apply((p) => ({ ...p, captions: withWordText(p.captions, words[index]!, text) }));
 
   const exportClip = async () => {
-    if (!token || !data || !edits || !draftBody) return;
+    if (!token || !data || !edits || !draftBody || lockedRef.current) return;
     if (captionsEdited && !draftBody.captions?.length) {
       setExporting({ state: 'failed', message: 'Keep at least one caption, or show a hidden word again.' });
       return;
     }
+    // Shown and locked from the press, so a second one does nothing and no edit slips in behind the export.
+    const startedAt = Date.now();
+    lockedRef.current = true;
+    drag.current = null;
+    setFinished(null);
+    setExporting({ state: 'starting', startedAt });
     const res = await apiRequest<{ version: { version: number } }>(`/api/v1/clips/${id}/versions`, {
       token, method: 'POST', body: {
         baseVersion: data.clip.currentVersion, notes: 'Edited in the clip editor.',
@@ -470,35 +513,94 @@ export default function ClipEditorPage() {
       },
     });
     if (!res.ok || !res.json.data) {
+      // Refused because a version is already on its way (from another tab, or an answer that got lost): follow that one.
+      const others = res.status === 409 ? await apiRequest<{ versions: VersionProgress[] }>(`/api/v1/clips/${id}/versions`, { token }) : null;
+      const underway = pendingVersion(others?.json.data?.versions ?? []);
+      if (underway) { setExporting(followVersion(underway, madeHere(id, underway.version))); return; }
       setExporting({ state: 'failed', message: typeof res.json.error === 'string' ? res.json.error : 'The clip could not be exported. Try again.' });
       return;
     }
-    setExporting({ state: 'running', version: res.json.data.version.version });
+    const { version } = res.json.data.version;
+    try { window.sessionStorage.setItem(exportKey(id), String(version)); } catch { /* storage blocked: the draft is kept */ }
+    setExporting({ state: 'running', version, stage: 'waiting', startedAt, mine: true });
   };
-  // While a version is being made: check on it until it is done, then open it (the draft is no longer needed).
+
+  /** The finished version as it stands for review: whether it waits for approval and has somewhere to go. */
+  const readFinished = useCallback(async (version: number): Promise<Finished> => {
+    const [clipRes, destRes] = await Promise.all([
+      apiRequest<PostableClip & { compliancePassed: boolean; qualityIssue?: string | null; publishPosts?: { status: string }[] }>(`/api/v1/clips/${id}`, { token }),
+      apiRequest<ClipDestinations[]>(`/api/v1/clips/destinations?ids=${id}`, { token }),
+    ]);
+    const full = clipRes.ok ? clipRes.json.data : null;
+    return {
+      version,
+      clip: full ? {
+        id: full.id, title: full.title, approvalStatus: full.approvalStatus, executionStatus: full.executionStatus,
+        compliancePassed: full.compliancePassed, qualityIssue: full.qualityIssue ?? null,
+      } : null,
+      pickAccounts: needsAccountPick(full?.publishPosts, destRes.ok ? destRes.json.data?.[0]?.total : null),
+    };
+  }, [id, token]);
+
+  /** Approves the version just made, and posts it where it is set to go. */
+  const approveFinished = async () => {
+    if (!token || !finished || approvingRef.current) return;
+    if (finished.pickAccounts) { setPosting(true); return; }
+    approvingRef.current = true;
+    setApproving(true);
+    const res = await apiRequest<{ publishedPosts?: unknown[]; tiktokInboxPosts?: unknown[]; heldPosts?: unknown[] }>(`/api/v1/clips/${id}/decision`, {
+      method: 'POST', token, body: { decision: 'APPROVED' },
+    });
+    if (res.ok) notify(approvalToast(res.json.data?.publishedPosts?.length ?? 0, res.json.data?.tiktokInboxPosts?.length ?? 0, res.json.data?.heldPosts?.length ?? 0), 'success');
+    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not approve this clip. Try again.', 'error');
+    // Read back either way: someone else, or Autopilot, may have decided it first.
+    const fresh = await readFinished(finished.version);
+    if (fresh.clip) setFinished(fresh);
+    approvingRef.current = false;
+    setApproving(false);
+  };
+  // While a version is being made: check on it until it is done, then open it in place.
+  const runningVersion = exporting.state === 'running' ? exporting.version : null;
+  const runningMine = exporting.state === 'running' && exporting.mine;
   useEffect(() => {
-    if (exporting.state !== 'running' || !token) return;
+    if (runningVersion === null || !token) return;
+    let stopped = false;
+    let asking = false;
     const timer = setInterval(() => {
-      void apiRequest<{ versions: { version: number; renderStatus: string; errorMessage?: string | null }[] }>(`/api/v1/clips/${id}/versions`, { token })
-        .then(async (res) => {
-          const row = res.json.data?.versions.find((v) => v.version === exporting.version);
-          if (row?.renderStatus === 'COMPLETED') {
-            clearInterval(timer);
+      // One question at a time: a slow answer must not finish the same export twice.
+      if (asking) return;
+      asking = true;
+      void (async () => {
+        const res = await apiRequest<{ versions: VersionProgress[] }>(`/api/v1/clips/${id}/versions`, { token });
+        asking = false;
+        if (stopped) return;
+        const row = res.json.data?.versions.find((v) => v.version === runningVersion);
+        if (!row) return;
+        if (row.renderStatus === 'COMPLETED') {
+          stopped = true;
+          clearInterval(timer);
+          // The draft became this version. One that did not come from here may hold other edits, so it is kept.
+          if (runningMine) {
             await apiRequest(`/api/v1/clips/${id}/draft`, { token, method: 'DELETE' });
-            setExporting({ state: 'idle' });
-            setComparing(exporting.version);
-            firstSave.current = true;
-            previewed.current = false;
-            setCaptions(null);
-            void load();
-          } else if (row?.renderStatus === 'FAILED') {
-            clearInterval(timer);
-            setExporting({ state: 'failed', message: friendlyError(row.errorMessage, 'The export failed. Your edits are kept; try again.') });
+            try { window.sessionStorage.removeItem(exportKey(id)); } catch { /* nothing kept */ }
           }
-        });
+          previewed.current = false;
+          const [done] = await Promise.all([readFinished(runningVersion), load(false, true)]);
+          setSaved(null);
+          setFinished(done);
+          setExporting({ state: 'idle' });
+        } else if (row.renderStatus === 'FAILED') {
+          stopped = true;
+          clearInterval(timer);
+          setExporting({ state: 'failed', message: friendlyError(row.errorMessage, 'The export failed. Your edits are kept; try again.') });
+        } else {
+          const stage = stageOf(row.renderStatus);
+          setExporting((now) => (now.state === 'running' && now.version === runningVersion && now.stage !== stage ? { ...now, stage } : now));
+        }
+      })();
     }, 2000);
-    return () => clearInterval(timer);
-  }, [exporting, id, token, load]);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [runningVersion, runningMine, id, token, load, readFinished]);
 
   // The export's shape; the window over the 16:9 source follows the speaker's close-up, else shows the whole scene.
   // 16:9 shows the recording as it is: no window.
@@ -534,6 +636,17 @@ export default function ClipEditorPage() {
   }
 
 
+  // The new version is up and nothing was changed since: its own next step takes the place of Export.
+  const ready = finished && !changed && !locked ? finished : null;
+  const canApprove = !!ready?.clip?.compliancePassed && AWAITING.includes(ready.clip.approvalStatus) && permissions.includes('clip.review')
+    && (!ready.pickAccounts || permissions.includes('post.schedule'));
+  const back = { href: returnTo ?? `/clips/${clip.id}`, label: returnTo ? 'Back to review' : 'Open clip' };
+  const status = ready
+    ? ready.clip?.approvalStatus === 'APPROVED' ? `Version ${ready.version} is approved.`
+      : ready.clip?.qualityIssue ? `Version ${ready.version} is ready. Check before approving: ${ready.clip.qualityIssue}`
+        : `Version ${ready.version} is ready.${canApprove ? ' Watch it here, then send it out.' : ''}`
+    : exportLine(exporting);
+
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
       <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
@@ -547,12 +660,10 @@ export default function ClipEditorPage() {
         {permissions.includes('clip.edit') ? (
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <span className="hidden text-xs text-muted-foreground md:inline" aria-live="polite">
-              {exporting.state === 'running' ? `Making version ${exporting.version}… about half a minute`
-                : exporting.state === 'failed' ? exporting.message
-                  : saved === 'saving' ? 'Saving…' : saved === 'failed' ? 'Your edits could not be saved' : changed ? 'Edits saved as a draft' : ''}
+              {locked || ready ? '' : saved === 'saving' ? 'Saving…' : saved === 'failed' ? 'Your edits could not be saved' : changed ? 'Edits saved as a draft' : ''}
             </span>
             {/* Discard sits away from Export (undo and redo between them), so a slip does not throw edits away. */}
-            <Button size="sm" variant="ghost" disabled={!changed || exporting.state === 'running'}
+            <Button size="sm" variant="ghost" className={ready ? 'hidden sm:inline-flex' : undefined} disabled={!changed || locked}
               onClick={() => apply(() => ({
                 trim: original, cuts: data.currentCuts, captions: data.captions ?? [], style: data.currentStyle,
                 reframe: data.currentReframe ?? null, texts: data.currentTexts ?? [], layout: data.clip.layout, splits: [],
@@ -563,27 +674,36 @@ export default function ClipEditorPage() {
             {clip.currentVersion > 1 && (
               <Button size="sm" variant="ghost" className="hidden sm:inline-flex" onClick={() => setComparing(clip.currentVersion)}>Compare versions</Button>
             )}
-            <Button size="icon" variant="ghost" onClick={undo} disabled={!history?.past.length} aria-label="Undo"><Undo2 className="h-4 w-4" /></Button>
-            <Button size="icon" variant="ghost" onClick={redo} disabled={!history?.future.length} aria-label="Redo"><Redo2 className="h-4 w-4" /></Button>
-            <Button size="sm" disabled={!changed || exporting.state === 'running'} onClick={() => void exportClip()}>
-              {exporting.state === 'running'
-                ? <><Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />Exporting <span className="ml-1 font-mono tabular-nums">{Math.floor(exportSec / 60)}:{String(exportSec % 60).padStart(2, '0')}</span></>
+            <Button size="icon" variant="ghost" className={ready ? 'hidden sm:inline-flex' : undefined} onClick={undo} disabled={locked || !history?.past.length} aria-label="Undo"><Undo2 className="h-4 w-4" /></Button>
+            <Button size="icon" variant="ghost" className={ready ? 'hidden sm:inline-flex' : undefined} onClick={redo} disabled={locked || !history?.future.length} aria-label="Redo"><Redo2 className="h-4 w-4" /></Button>
+            {ready && canApprove ? (
+              <Button className="h-10" disabled={approving} onClick={() => void approveFinished()}>{approving ? 'Posting…' : 'Approve & post'}</Button>
+            ) : ready ? (
+              <Button className="h-10" asChild><Link href={back.href}>{back.label}</Link></Button>
+            ) : <Button className="h-10" disabled={!changed || locked} onClick={() => void exportClip()}>
+              {locked
+                ? <><Loader2 className="mr-1 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />Exporting <span className="ml-1 font-mono tabular-nums">{Math.floor(exportSec / 60)}:{String(exportSec % 60).padStart(2, '0')}</span></>
                 : <>Export<span className="hidden sm:inline">&nbsp;clip</span></>}
-            </Button>
+            </Button>}
           </div>
         ) : (
           <p className="hidden text-xs text-muted-foreground md:block">You can watch this clip; editing needs the editor role.</p>
         )}
       </header>
-      {/* The same save and export status, on its own line where the header has no room for it. */}
-      {(exporting.state !== 'idle' || saved === 'saving' || saved === 'failed') && (
-        <p role="status" className={`flex items-center gap-2 border-b border-border px-4 py-1.5 text-xs md:hidden ${exporting.state === 'failed' || saved === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}>
-          {exporting.state === 'running' && <Loader2 className="h-3 w-3 animate-spin" />}
-          {exporting.state === 'running' ? `Making version ${exporting.version}… about half a minute`
-            : exporting.state === 'failed' ? exporting.message
-              : saved === 'saving' ? 'Saving…' : 'Your edits could not be saved'}
+      {/* Where the export is, on its own line at every width: while it runs the tools do not answer, and this says why. */}
+      {permissions.includes('clip.edit') && (status ? (
+        <div className="flex min-h-10 items-center gap-2 border-b border-border px-4 py-1 text-xs">
+          <p role="status" className={`flex items-center gap-2 ${exporting.state === 'failed' && !ready ? 'text-destructive' : 'text-muted-foreground'}`}>
+            {locked && <Loader2 className="h-3 w-3 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />}{status}
+          </p>
+          {/* On a wider screen Compare versions is in the header already. */}
+          {ready && <Button size="sm" variant="ghost" className="ml-auto shrink-0 sm:hidden" onClick={() => setComparing(ready.version)}>Compare versions</Button>}
+        </div>
+      ) : (saved === 'saving' || saved === 'failed') && (
+        <p role="status" className={`border-b border-border px-4 py-1.5 text-xs md:hidden ${saved === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}>
+          {saved === 'saving' ? 'Saving…' : 'Your edits could not be saved'}
         </p>
-      )}
+      ))}
 
       {sheet && <button type="button" aria-label="Close the panel" onClick={() => setSheet(null)} className="fixed inset-0 z-30 bg-black/50 lg:hidden" />}
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[18rem_minmax(0,1fr)_16rem]">
@@ -601,7 +721,7 @@ export default function ClipEditorPage() {
             <SourcePanel source={source} trim={trim} original={original} editable={canEdit && !!media} onTrim={setTrim}
               onSeek={(sec) => seek(sec - trim.startSec)} />
           )}
-          {data.draft?.stale && (
+          {data.draft?.stale && changed && (
             <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
               These edits were made on version {data.draft.baseVersion}; the clip has a newer version now. Check them, or discard them.
             </p>
@@ -737,7 +857,9 @@ export default function ClipEditorPage() {
           music={!!edits?.style.spec?.audio.musicTrackId} onTrim={trimBy} editable={canEdit && !!media} />
       </footer>
       {comparing !== null && <CompareVersions key={comparing} clipId={clip.id} token={token} current={comparing} onClose={() => setComparing(null)}
-        done={{ href: returnTo ?? `/clips/${clip.id}`, label: returnTo ? 'Back to review' : 'Review and post' }} />}
+        done={canApprove ? undefined : back} />}
+      {posting && finished?.clip && <PostClipDialog clip={finished.clip} open onClose={() => setPosting(false)}
+        onDone={async () => { const fresh = await readFinished(finished.version); if (fresh.clip) setFinished(fresh); }} />}
     </div>
   );
 }

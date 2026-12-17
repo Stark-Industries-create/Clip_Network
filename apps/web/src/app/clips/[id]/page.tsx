@@ -3,47 +3,56 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { Archive, ArchiveRestore, Loader2, RotateCcw } from 'lucide-react';
+import { Archive, ArchiveRestore, Download, Loader2 } from 'lucide-react';
+import { frameSizeOf } from '@clip-network/shared';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { useConfirm } from '@/components/ui/dialog';
+import { Thumbnail } from '@/components/ui/profile-photo';
+import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { API_BASE, apiRequest, type ClipJob, type ClipListItem, type ClipSummary, type PublishPost } from '@/lib/saas-types';
-import { usePolling } from '@/lib/use-polling';
-import { playerStyle } from '@/lib/formats';
-import { humanize, friendlyError, looksTechnical } from '@/lib/humanize';
 import { BrandCheckPanel } from '@/components/campaigns/BrandCheckPanel';
-import { ClipEditor } from '@/components/clips/ClipEditor';
-import { ReviewPanel, type Decision } from '@/components/clips/ReviewPanel';
-import { VersionHistory, type ClipVersionRow } from '@/components/clips/VersionHistory';
-import { PostEditor } from '@/components/publishing/PostEditor';
-import { PostClipDialog } from '@/components/clips/PostClipDialog';
 import { CaptionChoicesPanel } from '@/components/clips/CaptionChoicesPanel';
-import { EditStylePanel } from '@/components/clips/EditStylePanel';
+import { ClipEditor } from '@/components/clips/ClipEditor';
+import { recordClipEvent, warmEditor } from '@/components/clips/ClipPreviewActions';
+import { Fold, FoldGroup, revealFold } from '@/components/clips/detail/Fold';
+import { TimelineExport } from '@/components/clips/detail/TimelineExport';
+import { SignInAgain, WhereItPosts } from '@/components/clips/detail/WhereItPosts';
+import { WhyThisMoment, type MomentPick } from '@/components/clips/detail/WhyThisMoment';
+import { readCheckFixes, summarizeEditChecks, type EditCheck } from '@/components/clips/edit-check';
 import { EditCheckPanel } from '@/components/clips/EditCheckPanel';
-import { readStoryBeats } from '@/components/clips/story-beats';
-import { readViralScore } from '@/components/clips/viral-score';
+import { EditStylePanel } from '@/components/clips/EditStylePanel';
+import { PostClipDialog } from '@/components/clips/PostClipDialog';
 import { readRetentionRisk } from '@/components/clips/retention-risk';
-import { readCheckFixes, type EditCheck } from '@/components/clips/edit-check';
-import { ClipPreviewActions, recordClipEvent } from '@/components/clips/ClipPreviewActions';
-import { HIGHLIGHT_CATEGORY_LABELS, SCORE_DIMENSION_LABELS, SCORE_DIMENSIONS } from '@/lib/scoring';
-import { grade, headlines, scoreTone } from '@/lib/clip-scores';
-import { cn } from '@/lib/utils';
-import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
-import { workspaceHeader } from '@/lib/active-workspace';
-import { PageStack, Panel } from '@/components/ui/section';
+import { ReviewHistory, ReviewOptions } from '@/components/clips/ReviewPanel';
+import { readStoryBeats } from '@/components/clips/story-beats';
+import { useClipActions } from '@/components/clips/useClipActions';
+import { VersionHistory, type ClipVersionRow } from '@/components/clips/VersionHistory';
+import { ClipActions, once } from '@/components/clips/video/NowPlaying';
+import { readViralScore } from '@/components/clips/viral-score';
+import { publishNow } from '@/components/publishing/publish-now';
+import { fromLocalInput } from '@/components/publishing/PostEditor';
 import { ShareLinkPanel } from '@/components/share/ShareLinkPanel';
+import { workspaceHeader } from '@/lib/active-workspace';
+import {
+  approvalReach, inboxPost, mainAction, maybeLive, needsUpload, pageHeading, pageWords, postsToRetry, postsToSend, toVideoClip,
+  waitsForDecision, withChange, type Change, type DetailClip,
+} from '@/lib/clip-page';
+import { clock } from '@/lib/clip-scores';
+import { isLandscapeFormat } from '@/lib/formats';
+import { friendlyError, humanize } from '@/lib/humanize';
+import { API_BASE, apiRequest, type ClipJob, type ClipListItem, type ClipSummary } from '@/lib/saas-types';
+import { HIGHLIGHT_CATEGORY_LABELS } from '@/lib/scoring';
+import { upgradeHref } from '@/lib/upgrade';
+import { usePolling } from '@/lib/use-polling';
+import { beingMade, flowState, openPosts, unsettled } from '@/lib/video-flow';
+import { cn } from '@/lib/utils';
 
-interface ClipDetail extends ClipJob {
-  /** Why the clip could not be made, when it failed. */
-  errorMessage?: string | null;
+type ClipDetail = Omit<ClipJob, 'publishPosts' | 'highlight'> & DetailClip & {
   assScript: string;
   transcript: string;
-  automationSourceKey?: string | null;
   /** Set while the public share link (/c/<token>) is on. */
   shareToken?: string | null;
-  sfxCues: Array<{ presetId?: string; atSec?: number }>;
-  publishPosts: PublishPost[];
   /** Editorial checks from the last render's edit plan; null for clips rendered before they existed. */
   editReview?: EditCheck[] | null;
   retentionRisk?: unknown;
@@ -52,12 +61,8 @@ interface ClipDetail extends ClipJob {
   /** Advisory viral potential of the version shown now; null until rendered. */
   viralScore?: unknown;
   /** Why an automatic clip's moment was picked. */
-  highlight?: {
-    category: string; totalScore: number; rankedBy: string; reason: string | null; scores: Record<string, number>;
-    /** Why each headline grade is what it is (hook, flow, value, trend, flowCheck). */
-    reasons?: Record<string, string>;
-  } | null;
-}
+  highlight?: MomentPick | null;
+};
 
 interface MediaUrlInfo {
   storageMode: string;
@@ -65,31 +70,120 @@ interface MediaUrlInfo {
   signedUrl: string | null;
 }
 
-export default function ClipReviewStudioPage() {
+const CLIP_MISSING = 'This clip no longer exists. It may have been deleted.';
+const MAX_UPLOAD = 250 * 1024 * 1024;
+/** A post due this soon is watched closely, so the page shows it going out. */
+const SOON_MS = 120_000;
+/** How long a clip made by hand may take to show as started. */
+const STARTING_MS = 15_000;
+const errorText = (error: unknown, fallback: string) => (typeof error === 'string' ? error : fallback);
+const BRAND_WORD: Record<string, string> = { PASSED: 'Passed', NEEDS_REVIEW: 'Worth a look', FAILED: 'Breaks a rule' };
+/** The main button fills its column: the same place and size whatever it says. */
+const MAIN = 'h-11 w-full';
+const SIDE = 'h-10 min-w-0 flex-1 px-3';
+/** A link that takes the place of the button just pressed: the second half of a double click must not leave the page. */
+const notTwice = (event: React.MouseEvent) => { if (event.detail > 1) event.preventDefault(); };
+
+/** A fresh page per clip, so nothing of one clip (a note, a change on its way) can land on the next. */
+export default function ClipPage() {
   const { id } = useParams<{ id: string }>();
-  const { token, notify, permissions } = useAuth();
+  return <OneClip key={id} id={id} />;
+}
+
+/** One clip: watch it, do the one next thing, go on to the next clip. Everything else is a closed line. */
+function OneClip({ id }: { id: string }) {
+  const { token, notify, permissions, workspace } = useAuth();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [clip, setClip] = useState<ClipDetail | null>(null);
   const [versions, setVersions] = useState<ClipVersionRow[]>([]);
-  const [mediaInfo, setMediaInfo] = useState<MediaUrlInfo | null>(null);
-  const playerRef = useRef<HTMLVideoElement>(null);
-  // A time in the edit check jumps the player there and brings it into view.
-  const seekPlayer = useCallback((sec: number) => {
-    const player = playerRef.current;
-    if (!player) return;
-    player.currentTime = sec;
-    player.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    player.focus({ preventScroll: true });
-  }, []);
+  const [media, setMedia] = useState<MediaUrlInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [mediaError, setMediaError] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [captionTrack, setCaptionTrack] = useState<{ url: string; lang: string } | null>(null);
+  // A change on its way to the server is already shown (withChange); it is taken back if the server refuses.
+  const [change, setChange] = useState<Change | null>(null);
+  // What the page is busy with when the result cannot be shown ahead.
+  const [working, setWorking] = useState<'stop' | 'cancel-posts' | 'archive' | 'fix' | 'upload' | null>(null);
   const [posting, setPosting] = useState(false);
   const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [captionTrack, setCaptionTrack] = useState<{ url: string; lang: string } | null>(null);
+  const [note, setNote] = useState('');
+  const [postAt, setPostAt] = useState('');
+  const [next, setNext] = useState<{ href: string; left: number } | null>(null);
+  const playerRef = useRef<HTMLVideoElement>(null);
+  // Set at once, unlike state: the second half of a double click must not send the same thing again.
+  const locked = useRef(false);
+  // Answers never go backwards: one older than what is shown, or asked for before a change was made, is dropped. A slow
+  // answer still counts while nothing newer has arrived.
+  const asked = useRef(0);
+  const applied = useRef(0);
+  // The video link in use, and whether the next answer should replace it (it expired, or the video would not load).
+  const link = useRef<{ key: string | null; renew: boolean; renewed: boolean }>({ key: null, renew: false, renewed: false });
+  // A clip made by hand starts a moment after the server says yes; until then its row still asks for the video.
+  const startedAt = useRef(0);
+  // Someone can go on to the next clip before this one's answer is back.
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  // The clip waited for a decision when the page opened, so one made since then was made on this visit.
+  const cameToDecide = useRef(false);
+
+  const canReview = permissions.includes('clip.review');
+  const canEdit = permissions.includes('clip.edit');
+  const canSchedule = permissions.includes('post.schedule');
+  // Making, stopping and sending are for members and up, the only roles that can both review and edit.
+  const member = canReview && canEdit;
+
+  const load = useCallback(async () => {
+    if (!token || !id) return;
+    const turn = ++asked.current;
+    const [cRes, mRes, vRes] = await Promise.all([
+      apiRequest<ClipDetail>(`/api/v1/clips/${id}`, { token }).catch(() => null),
+      apiRequest<MediaUrlInfo>(`/api/v1/clips/${id}/media-url`, { token }).catch(() => null),
+      apiRequest<{ versions: ClipVersionRow[] }>(`/api/v1/clips/${id}/versions`, { token }).catch(() => null),
+    ]);
+    if (turn < applied.current) return;
+    applied.current = turn;
+    const data = cRes?.ok ? cRes.json.data : null;
+    if (data) {
+      if (Date.now() - startedAt.current < STARTING_MS && !['RUNNING', 'COMPLETED'].includes(data.executionStatus)) data.executionStatus = 'RUNNING';
+      if (waitsForDecision(data)) cameToDecide.current = true;
+      setClip(data);
+    }
+    if (vRes?.ok && vRes.json.data) setVersions(vRes.json.data.versions);
+    const info = mRes?.ok ? mRes.json.data : null;
+    const key = info?.signedUrl ? info.objectKey : null;
+    // Every answer signs a new link to the same file. Keep the one that is playing, or each refresh starts it over.
+    if (info && (!key || key !== link.current.key || link.current.renew)) {
+      link.current = { ...link.current, key, renew: false };
+      setMedia(info);
+      setMediaError(false);
+    } else if (!info && !link.current.key) setMediaError(true);
+    setLoadError(data ? null : cRes?.status === 404 ? CLIP_MISSING : 'Could not load this clip. Check your connection and try again.');
+  }, [token, id]);
+
+  useEffect(() => { void load(); }, [load]);
+  /** A link can expire while the clip sits paused: fetch a new one, once, unless someone asks again. */
+  const renewLink = useCallback((again: boolean) => {
+    if (link.current.renewed && !again) { setMediaError(true); return; }
+    link.current = { ...link.current, renew: true, renewed: true };
+    void load();
+  }, [load]);
+  const { download, busyIds } = useClipActions(load);
+
+  const shown = clip && change ? withChange(clip, change) : clip;
+  const video = shown ? toVideoClip(shown) : null;
+  const state = video ? flowState(video) : null;
+  const versionPending = versions.some((v) => v.version > 1 && (v.renderStatus === 'QUEUED' || v.renderStatus === 'RUNNING'));
+  const upload = Boolean(shown && needsUpload(shown, media?.storageMode));
+  const rendering = versionPending || Boolean(video && beingMade(video) && !upload);
+  const soon = Boolean(video && (video.finalCheck || video.publishPosts.some((post) => post.status === 'PUBLISHING'
+    || (post.status === 'SCHEDULED' && post.scheduledFor && new Date(post.scheduledFor).getTime() < Date.now() + SOON_MS))));
+  // A finished clip is watched too, slowly: its brand check or Autopilot may still block, approve or post it.
+  const watching = Boolean(video && !video.archivedAt && (unsettled(video) || openPosts(video).length > 0));
+  usePolling(load, rendering ? 3000 : soon ? 4000 : 15_000, rendering || soon || watching);
 
   // Load the captions as a text track. The request needs the user's token, so the file is fetched
   // here and handed to the player as a same-origin blob URL.
-  const signedUrl = mediaInfo?.signedUrl;
+  const signedUrl = media?.signedUrl;
   useEffect(() => {
     if (!token || !id || !signedUrl) return;
     let url: string | null = null;
@@ -98,8 +192,10 @@ export default function ClipReviewStudioPage() {
       .then(async (res) => {
         if (!active || !res.ok) return;
         const lang = res.headers.get('X-Caption-Language') ?? 'und';
-        url = URL.createObjectURL(new Blob([await res.text()], { type: 'text/vtt' }));
-        if (active) setCaptionTrack({ url, lang });
+        const text = await res.text();
+        if (!active) return;
+        url = URL.createObjectURL(new Blob([text], { type: 'text/vtt' }));
+        setCaptionTrack({ url, lang });
       })
       .catch(() => {});
     return () => {
@@ -109,414 +205,423 @@ export default function ClipReviewStudioPage() {
     };
   }, [token, id, signedUrl]);
 
-  const CLIP_MISSING = 'This clip no longer exists. It may have been deleted.';
-  const load = useCallback(async () => {
-    if (!token || !id) return;
-    const [cRes, mRes, vRes] = await Promise.all([
-      apiRequest<ClipDetail>(`/api/v1/clips/${id}`, { token }),
-      apiRequest<MediaUrlInfo>(`/api/v1/clips/${id}/media-url`, { token }),
-      apiRequest<{ versions: ClipVersionRow[] }>(`/api/v1/clips/${id}/versions`, { token }),
-    ]);
-    if (cRes.ok && cRes.json.data) setClip(cRes.json.data);
-    if (vRes.ok && vRes.json.data) setVersions(vRes.json.data.versions);
-    if (mRes.ok && mRes.json.data) setMediaInfo(mRes.json.data);
-    setLoadError(cRes.ok && cRes.json.data ? null : (
-      cRes.status === 404 ? CLIP_MISSING : 'Could not load this clip. Check your connection and try again.'
-    ));
-    setMediaError(!mRes.ok || !mRes.json.data);
-  }, [token, id]);
-
+  // The next clip that waits for a decision, known before this one is decided, so the way on is there at once.
+  const loaded = clip !== null;
+  const undecided = clip !== null && waitsForDecision(clip);
   useEffect(() => {
-    void load();
-  }, [load]);
-
-  const versionPending = versions.some((v) => v.version > 1 && (v.renderStatus === 'QUEUED' || v.renderStatus === 'RUNNING'));
-  const processing = clip?.executionStatus === 'QUEUED' || clip?.executionStatus === 'RUNNING' || versionPending;
-  usePolling(load, 3000, processing);
-  const notMadeYet = clip?.executionStatus === 'PENDING' || clip?.executionStatus === 'QUEUED' || clip?.executionStatus === 'RUNNING';
-
-  /** The next clip still waiting for a decision, so a review ends on a way forward instead of a dead end. */
-  async function nextWaiting() {
-    if (!token) return null;
+    if (!token || !canReview || !loaded) return;
+    let live = true;
     // The first two clips of the review queue (one may be this clip) and the queue's size, instead of every clip.
-    const [res, summaryRes] = await Promise.all([
+    void Promise.all([
       apiRequest<ClipListItem[]>('/api/v1/clips?view=list&queue=review&limit=2', { token }),
       apiRequest<ClipSummary>('/api/v1/clips/summary', { token }),
-    ]);
-    const head = res.ok ? res.json.data ?? [] : [];
-    const next = head.find((c) => c.id !== id);
-    if (!next) return null;
-    // The count leaves this clip out, as the full list did; it only counts while it is still waiting.
-    const includesThis = head.some((c) => c.id === id);
-    const total = summaryRes.ok && summaryRes.json.data ? summaryRes.json.data.awaitingReview : head.length;
-    return { href: `/clips/${next.id}`, left: Math.max(1, total - (includesThis ? 1 : 0)) };
+    ]).then(([res, summary]) => {
+      if (!live) return;
+      const head = res.ok ? res.json.data ?? [] : [];
+      const other = head.find((c) => c.id !== id);
+      const total = summary.ok && summary.json.data ? summary.json.data.awaitingReview : head.length;
+      setNext(other ? { href: `/clips/${other.id}`, left: Math.max(1, total - (undecided ? 1 : 0)) } : null);
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [token, canReview, loaded, undecided, id]);
+
+  // A link to one part (#where-it-posts, #share) lands before the clip is loaded, so go there once it is.
+  useEffect(() => {
+    if (!loaded) return;
+    const go = () => { if (window.location.hash.length > 1) revealFold(window.location.hash.slice(1)); };
+    go();
+    window.addEventListener('hashchange', go);
+    return () => window.removeEventListener('hashchange', go);
+  }, [loaded]);
+
+  // A time in the edit check jumps the player there and brings it into view.
+  const seekPlayer = useCallback((sec: number) => {
+    const player = playerRef.current;
+    if (!player) return;
+    player.currentTime = sec;
+    player.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    player.focus({ preventScroll: true });
+  }, []);
+
+  /** Shows a change at once, sends it, and reads the clip back. A refusal takes it back and says why. */
+  async function make(wanted: Change, send: () => Promise<{ ok: boolean; status: number; json: { error?: unknown } }>, fallback: string) {
+    if (!token || locked.current) return false;
+    locked.current = true;
+    setChange(wanted);
+    const res = await send().catch(() => null);
+    // Kept on the page's own copy as well, in case reading the clip back fails.
+    if (res?.ok) setClip((now) => now && withChange(now, wanted));
+    else {
+      const why = errorText(res?.json.error, fallback);
+      // On another clip by now: say which one this is about, with the way back to it.
+      if (!here.current) notify(`“${clip?.title ?? 'The last clip'}”: ${why}`, 'error', { label: 'Open that clip', href: `/clips/${id}` });
+      else notify(why, 'error', res?.status === 402 ? { label: 'Upgrade', href: upgradeHref(workspace?.planTier) } : undefined);
+    }
+    applied.current = asked.current + 1;
+    await load();
+    setChange(null);
+    locked.current = false;
+    return Boolean(res?.ok);
   }
 
-  async function afterDecision(decision: Decision) {
-    const [, next] = await Promise.all([load(), nextWaiting()]);
-    const action = next ? { label: `Next clip (${next.left} left)`, href: next.href } : { label: 'Back to review', href: '/approvals' };
-    if (decision === 'APPROVED' && clip && clip.publishPosts.length === 0) {
-      notify('Clip approved. It has nowhere to post yet: add a posting rule for this creator to publish it.', 'info', action);
-    } else {
-      notify(decision === 'APPROVED' ? 'Clip approved.' : decision === 'REJECTED' ? 'Clip rejected.'
-        : 'Sent back for changes. Editors see your note on this page.', 'success', action);
-    }
+  async function decide(decision: 'APPROVED' | 'REJECTED' | 'CHANGES_REQUESTED') {
+    const scheduledFor = decision === 'APPROVED' && clip && approvalReach(clip) ? fromLocalInput(postAt) : null;
+    const ok = await make(
+      decision === 'APPROVED' ? { kind: 'approve', scheduledFor } : { kind: decision === 'REJECTED' ? 'reject' : 'ask-changes' },
+      () => apiRequest(`/api/v1/clips/${id}/decision`, {
+        method: 'POST', token, body: { decision, ...(note.trim() ? { notes: note.trim() } : {}), ...(scheduledFor ? { scheduledFor } : {}) },
+      }),
+      'Could not save your decision. Try again.',
+    );
+    if (ok) { setNote(''); setPostAt(''); }
   }
+
+  async function reject() {
+    if (await confirm({ title: 'Reject this clip?', description: 'It will not be posted.', confirmLabel: 'Reject', cancelLabel: 'Keep it', destructive: true })) await decide('REJECTED');
+  }
+
+  /** Sends posts now: ones that wait for a person, or ones that failed. */
+  async function sendPosts(kind: 'send' | 'retry') {
+    if (!clip) return;
+    const posts = kind === 'send' ? postsToSend(clip) : postsToRetry(clip);
+    if (!posts.length) return;
+    const unsure = posts.filter(maybeLive).map((post) => post.socialAccount?.accountHandle ?? humanize(post.platform));
+    if (unsure.length && !await confirm({
+      title: 'Is it already there?', description: `${unsure.join(', ')} did not confirm the post, so it may be live. Look at the account first, or it can end up there twice.`,
+      confirmLabel: 'Post again', cancelLabel: 'Not now',
+    })) return;
+    await make({ kind: 'send', postIds: posts.map((post) => post.id) }, async () => {
+      // One after the other: the server answers each post when its upload is through.
+      const results = [];
+      for (const post of posts) {
+        const sent = await publishNow(token!, post).catch(() => null);
+        results.push({ ok: Boolean(sent?.ok), status: 0, json: { error: sent?.message } });
+      }
+      // What each account did is in the list; a refusal is said out loud as well.
+      return results.find((res) => !res.ok) ?? results[0]!;
+    }, 'Could not post this clip. Try again.');
+  }
+
+  const retryClip = () => make({ kind: 'retry-clip' }, async () => {
+    const res = await apiRequest(`/api/v1/clips/${id}/retry`, { method: 'POST', token });
+    if (res.ok && !clip?.automationSourceKey) startedAt.current = Date.now();
+    return res;
+  }, 'Could not make this clip. Try again.');
+
+  /** For work whose result cannot be shown ahead: the button says what it does until the page has the answer. */
+  async function work(kind: NonNullable<typeof working>, act: () => Promise<void>) {
+    if (!token || locked.current) return;
+    locked.current = true;
+    setWorking(kind);
+    try { await act(); } catch { notify('Something went wrong. Check your connection and try again.', 'error'); }
+    applied.current = asked.current + 1;
+    await load();
+    setWorking(null);
+    locked.current = false;
+  }
+
+  const stopClip = () => work('stop', async () => {
+    // Only while it is being made: a clip that finished since the last refresh is never thrown away.
+    const res = await apiRequest<{ backToMoments: boolean }>(`/api/v1/clips/${id}/cancel`, { method: 'POST', token, body: { onlyIfMaking: true } });
+    startedAt.current = 0;
+    if (res.ok) notify(res.json.data?.backToMoments ? 'Stopped. The moment is back on the list and does not count against your plan.' : 'Stopped. Nothing will be posted.', 'success');
+    else notify(errorText(res.json.error, 'Could not stop this clip. Try again.'), 'error');
+  });
+
+  const cancelPosts = () => work('cancel-posts', async () => {
+    const posts = video ? openPosts(video) : [];
+    const results = await Promise.all(posts.map((post) => apiRequest(`/api/v1/publish-queue/${post.id}/cancel`, { method: 'POST', token, body: {} }).catch(() => null)));
+    const failed = results.filter((res) => !res?.ok);
+    if (failed.length) {
+      notify(`${failed.length < posts.length ? `${posts.length - failed.length} of ${posts.length} posts cancelled. ` : ''}${errorText(failed[0]?.json.error, 'Could not cancel. Try again.')}`, 'error');
+    } else notify(`${posts.length === 1 ? 'Post' : `${posts.length} posts`} cancelled. The clip is kept, so you can post it later.`, 'success');
+  });
 
   /** "Fix these" in the edit check: a new version with only the edits for the flagged checks. */
-  async function fixChecks() {
-    if (!token || !id || !clip || busy) return;
-    setBusy(true);
-    const res = await apiRequest(`/api/v1/clips/${id}/fix-checks`, { method: 'POST', token, body: { baseVersion: clip.currentVersion ?? 1 } });
-    setBusy(false);
-    if (res.ok) {
-      await load();
-      notify('Making the fixed version. This page updates when it is ready.', 'info');
-    } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Something went wrong. Try again.', 'error');
-    }
-  }
+  const fixChecks = () => work('fix', async () => {
+    const res = await apiRequest(`/api/v1/clips/${id}/fix-checks`, { method: 'POST', token, body: { baseVersion: clip?.currentVersion ?? 1 } });
+    if (res.ok) notify('Making the fixed version. This page updates when it is ready.', 'info');
+    else notify(errorText(res.json.error, 'Could not make the fixed version. Try again.'), 'error');
+  });
 
-  async function lifecycleAction(action: 'cancel' | 'retry') {
-    if (!token || !id || busy) return;
-    setBusy(true);
-    const res = await apiRequest(`/api/v1/clips/${id}/${action}`, { method: 'POST', token });
-    setBusy(false);
-    if (res.ok) {
-      await load();
-      notify(res.status === 202 ? 'Making the clip. This page updates when it is ready.' : (action === 'cancel' ? 'Clip cancelled.' : 'Trying again.'), 'info');
-    } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Something went wrong. Try again.', 'error');
-    }
-  }
-
-  async function setArchived(archive: boolean) {
-    if (!token || !id || busy) return;
-    setBusy(true);
+  const setArchived = (archive: boolean) => work('archive', async () => {
     const res = await apiRequest<{ results: { ok: boolean; error?: string }[] }>('/api/v1/clips/bulk', {
       method: 'POST', token, body: { action: archive ? 'ARCHIVE' : 'UNARCHIVE', clipIds: [id] },
     });
-    setBusy(false);
     const result = res.json.data?.results[0];
-    if (res.ok && result?.ok) {
-      await load();
-      notify(archive ? 'Clip archived. Find it under Archived in the clip library.' : 'Clip brought back from the archive.', 'success');
-    } else {
-      notify(result?.error ?? (typeof res.json.error === 'string' ? res.json.error : 'Something went wrong. Try again.'), 'error');
-    }
-  }
+    if (!res.ok || !result?.ok) notify(result?.error ?? errorText(res.json.error, 'Could not change the archive. Try again.'), 'error');
+    else if (archive) notify('Clip archived. Find it under Archived in the clip library.', 'success');
+  });
 
-  async function uploadAndRender() {
-    if (!token || !sourceFile) return;
-    setBusy(true);
+  const uploadAndRender = () => work('upload', async () => {
+    if (!sourceFile) return;
     try {
       const signed = await apiRequest<{ uploadUrl: string | null }>(`/api/v1/clips/${id}/upload-url`, {
         method: 'POST', token, body: { ext: 'mp4', sizeBytes: sourceFile.size },
       });
-      if (!signed.ok || !signed.json.data?.uploadUrl) {
-        throw new Error(typeof signed.json.error === 'string' ? signed.json.error : 'Video uploads are not available right now. Try again later.');
-      }
-      const uploadFailed = 'Upload failed. Check your connection and try again.';
-      let upload: Response;
-      try {
-        upload = await fetch(signed.json.data.uploadUrl, {
-          method: 'PUT', body: sourceFile, headers: { 'Content-Type': 'video/mp4' },
-        });
-      } catch {
-        throw new Error(uploadFailed);
-      }
-      if (!upload.ok) throw new Error(uploadFailed);
+      if (!signed.ok || !signed.json.data?.uploadUrl) throw new Error(errorText(signed.json.error, 'Video uploads are not available right now. Try again later.'));
+      const sent = await fetch(signed.json.data.uploadUrl, { method: 'PUT', body: sourceFile, headers: { 'Content-Type': 'video/mp4' } }).catch(() => null);
+      if (!sent?.ok) throw new Error('Upload failed. Check your connection and try again.');
       const render = await apiRequest(`/api/v1/clips/${id}/retry`, { method: 'POST', token });
-      await load();
-      if (!render.ok) throw new Error(typeof render.json.error === 'string' ? render.json.error : 'Could not start making the clip. Try again.');
-      notify('Making the clip. This page updates when it is ready.', 'success');
+      if (!render.ok) throw new Error(errorText(render.json.error, 'Could not start making the clip. Try again.'));
+      startedAt.current = Date.now();
+      setSourceFile(null);
     } catch (error) {
       notify(friendlyError(error instanceof Error ? error.message : '', 'Upload failed. Check your connection and try again.'), 'error');
-    } finally {
-      setBusy(false);
+    }
+  });
+
+  const busy = change !== null || working !== null;
+  const rights = { canReview, canEdit, canSchedule };
+  const decided = Boolean(shown && cameToDecide.current && !waitsForDecision(shown) && !beingMade(toVideoClip(shown)));
+  const action = shown ? mainAction(shown, { ...rights, storageMode: media?.storageMode, hasNext: next !== null, decided }) : null;
+
+  const nextLabel = next ? `Next clip (${next.left} left)` : null;
+  const editLink = (main: boolean) => (
+    <Button key="edit" variant={main ? 'default' : 'outline'} className={main ? MAIN : SIDE} asChild>
+      <Link href={`/clips/${id}/edit`} onMouseEnter={() => warmEditor(token, id)} onFocus={() => warmEditor(token, id)} onTouchStart={() => warmEditor(token, id)}>
+        {main && state === 'fix' ? 'Fix it in the editor' : 'Edit'}
+      </Link>
+    </Button>
+  );
+  const nextLink = (main: boolean) => next && (
+    <Button key="next" variant={main ? 'default' : 'outline'} className={main ? MAIN : SIDE} asChild><Link href={next.href} onClick={notTwice}>{nextLabel}</Link></Button>
+  );
+
+  function mainButton(current: ClipDetail): React.ReactNode {
+    const reach = approvalReach(current);
+    const send = postsToSend(current);
+    switch (action) {
+      case 'approve': return <Button className={MAIN} disabled={busy} onClick={once(() => void decide('APPROVED'))}>Approve &amp; post to {reach}</Button>;
+      case 'approve-only': return <Button className={MAIN} disabled={busy} onClick={once(() => void decide('APPROVED'))}>Approve</Button>;
+      case 'pick-accounts': return <Button className={MAIN} disabled={busy} onClick={() => setPosting(true)}>{state === 'review' ? 'Approve & post' : 'Post now'}</Button>;
+      case 'send': return <Button className={MAIN} disabled={busy} onClick={once(() => void sendPosts('send'))}>{send.every(inboxPost) ? 'Send to TikTok inbox' : 'Post now'}</Button>;
+      case 'retry-posts': return <Button className={MAIN} disabled={busy} onClick={once(() => void sendPosts('retry'))}>Try again</Button>;
+      case 'retry-clip': return <Button className={MAIN} disabled={busy} onClick={once(() => void retryClip())}>Try again</Button>;
+      case 'bring-back': return <Button className={MAIN} disabled={busy} onClick={once(() => void setArchived(false))}><ArchiveRestore aria-hidden className="h-4 w-4" /> {working === 'archive' ? 'Bringing back…' : 'Bring back'}</Button>;
+      case 'edit': return editLink(true);
+      case 'next': return nextLink(true);
+      case 'all-clips': return <Button className={MAIN} asChild><Link href="/clips" onClick={notTwice}>All clips</Link></Button>;
+      case 'sign-in': return <SignInAgain clipId={id} className={MAIN} variant="default" />;
+      case 'upload': return (
+        <div className="space-y-3">
+          <label className="block text-sm" htmlFor="source-mp4">Original video (MP4, up to 250 MB)</label>
+          <input id="source-mp4" type="file" accept="video/mp4,.mp4" disabled={busy} className="block w-full text-sm"
+            onChange={(event) => setSourceFile(event.target.files?.[0] ?? null)} />
+          {sourceFile && sourceFile.size > MAX_UPLOAD && <p role="alert" className="text-xs text-destructive">This file is larger than 250 MB.</p>}
+          <Button className={MAIN} disabled={busy || !sourceFile || sourceFile.size > MAX_UPLOAD} onClick={once(() => void uploadAndRender())}>
+            {working === 'upload' && <Loader2 aria-hidden className="h-4 w-4 animate-spin motion-reduce:animate-none" />}
+            {working === 'upload' ? 'Uploading…' : 'Upload and make the clip'}
+          </Button>
+        </div>
+      );
+      default: return null;
     }
   }
+
+  const editable = Boolean(canEdit && shown && shown.executionStatus === 'COMPLETED' && shown.outputMp4Path && !shown.archivedAt);
+  const waits = Boolean(shown && waitsForDecision(shown));
+  // Being made, also when only its file is missing: both can still be called off.
+  const stoppable = Boolean(member && video && beingMade(video));
+  const open = video && !waits && !stoppable ? openPosts(video) : [];
+
+  function besideButtons(current: ClipDetail): React.ReactNode {
+    const buttons = [
+      stoppable && (
+        <Button key="stop" variant="outline" className={SIDE} disabled={busy} onClick={once(() => void stopClip())}>
+          {working === 'stop' ? 'Stopping…' : state === 'making' ? 'Stop' : 'Cancel'}
+        </Button>
+      ),
+      editable && action !== 'edit' && editLink(false),
+      waits && canReview && <Button key="reject" variant="outline" className={SIDE} disabled={busy} onClick={once(() => void reject())}>Reject</Button>,
+      open.length > 0 && canSchedule && (
+        <Button key="cancel-posts" variant="outline" className={SIDE} disabled={busy} onClick={once(() => void cancelPosts())}>
+          {working === 'cancel-posts' ? 'Cancelling…' : open.length === 1 ? 'Cancel post' : 'Cancel posts'}
+        </Button>
+      ),
+      current.executionStatus === 'CANCELLED' && member && action !== 'retry-clip' && (
+        <Button key="retry" variant="outline" className={SIDE} disabled={busy} onClick={once(() => void retryClip())}>Try again</Button>
+      ),
+      decided && action !== 'next' && nextLink(false),
+    ].filter(Boolean);
+    return buttons.length > 0 && <div className="flex flex-wrap gap-2">{buttons}</div>;
+  }
+
+  const askable = Boolean(shown && canReview && !shown.archivedAt && shown.executionStatus === 'COMPLETED' && (waits || shown.approvalStatus === 'DISQUALIFIED'));
+  const size = frameSizeOf(shown?.outputFormat);
+  const wide = isLandscapeFormat(shown?.outputFormat);
+  // As tall as the screen allows with the page's name above it, and never wider than its column.
+  const playerBox = { aspectRatio: `${size.width} / ${size.height}`, maxWidth: `min(100%, calc(var(--player-h) * ${size.width / size.height}))` };
+  const viral = readViralScore(shown?.viralScore);
+  const risk = readRetentionRisk(shown?.retentionRisk);
+  const checks = summarizeEditChecks(shown?.editReview ?? []);
+  const made = shown?.executionStatus === 'COMPLETED';
+  const brandWrong = made && (shown?.campaignStatus === 'FAILED' || shown?.campaignStatus === 'NEEDS_REVIEW' || shown?.compliancePassed === false);
+  const lastVersion = versions.reduce<ClipVersionRow | null>((last, v) => (!last || v.version > last.version ? v : last), null);
+  const canAddAccounts = Boolean(shown && canSchedule && made && shown.compliancePassed && !shown.archivedAt
+    && !['REJECTED', 'DISQUALIFIED'].includes(shown.approvalStatus) && action !== 'pick-accounts' && !busy);
 
   return (
     <AppShell
       title={clip?.title ?? 'Clip'}
-      subtitle={clip ? `${clip.creator?.displayName ?? 'Creator'} • ${clip.durationSec.toFixed(1)}s • ${humanize(clip.layout)}` : undefined}
+      subtitle={clip ? `${clip.creator?.displayName ?? 'Creator'} · ${clock(clip.durationSec)}` : undefined}
       breadcrumb={[{ label: 'Create' }, { label: 'Clips', href: '/clips' }]}
-      actions={
-        clip && (
-          <div className="flex items-center gap-2">
-            {clip.executionStatus === 'CANCELLED' || (clip.automationSourceKey &&
-              (clip.executionStatus === 'FAILED' || clip.executionStatus === 'TIMED_OUT')) ? (
-              <Button size="sm" variant="outline" onClick={() => lifecycleAction('retry')} disabled={busy}>
-                <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Retry
-              </Button>
-            ) : clip.executionStatus === 'PENDING' || clip.executionStatus === 'QUEUED' ? (
-              // Only waiting jobs can be cancelled; finished or running ones offer nothing to cancel.
-              <Button size="sm" variant="ghost" onClick={() => lifecycleAction('cancel')} disabled={busy}>
-                Cancel
-              </Button>
-            ) : null}
-            {permissions.includes('clip.review') && (clip.archivedAt ? (
-              <Button size="sm" variant="outline" onClick={() => void setArchived(false)} disabled={busy}>
-                <ArchiveRestore className="mr-1.5 h-3.5 w-3.5" /> Bring back
-              </Button>
-            ) : !['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(clip.approvalStatus)
-              && !['PENDING', 'QUEUED', 'RUNNING'].includes(clip.executionStatus) ? (
-              <Button size="sm" variant="ghost" onClick={() => void setArchived(true)} disabled={busy}>
-                <Archive className="mr-1.5 h-3.5 w-3.5" /> Archive
-              </Button>
-            ) : null)}
-          </div>
-        )
-      }
-    >
-      {loadError && (
-        <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
-          <span>{loadError}</span>
-          {loadError === CLIP_MISSING ? (
-            <a href="/clips" className="text-primary underline">Back to Clip Library</a>
-          ) : (
-            <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+      actions={shown && (made || canReview) && (
+        <div className="flex items-center gap-2">
+          {made && shown.outputMp4Path && (
+            <Button size="sm" variant="ghost" onClick={() => void download({ id })} disabled={busyIds.has(`dl:${id}`)}>
+              {busyIds.has(`dl:${id}`) ? <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : <Download aria-hidden className="h-3.5 w-3.5" />} Download
+            </Button>
+          )}
+          {canReview && !shown.archivedAt && !waits && !['PENDING', 'QUEUED', 'RUNNING'].includes(shown.executionStatus) && (
+            <Button size="sm" variant="ghost" onClick={() => void setArchived(true)} disabled={busy}>
+              <Archive aria-hidden className="h-3.5 w-3.5" /> {working === 'archive' ? 'Archiving…' : 'Archive'}
+            </Button>
           )}
         </div>
       )}
-      {clip?.archivedAt && (
-        <p role="status" className="mb-4 rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
-          This clip is archived. Bring it back to review or change it.
-        </p>
+    >
+      {loadError && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+          <span>{loadError}</span>
+          {loadError === CLIP_MISSING ? (
+            <Button variant="outline" asChild><Link href="/clips">All clips</Link></Button>
+          ) : (
+            <Button variant="outline" onClick={() => void load()}>Try again</Button>
+          )}
+        </div>
       )}
-      {clip && (clip.executionStatus === 'FAILED' || clip.executionStatus === 'TIMED_OUT') && (
-        <p role="alert" className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
-          This clip could not be made{clip.errorMessage && !looksTechnical(clip.errorMessage) ? `: ${clip.errorMessage}` : '.'}
-          {clip.automationSourceKey ? ' Use Retry to try again.' : ''}
-        </p>
-      )}
-      {/* Media retention deleted this clip's video (errorMessage starts with "Media removed"); its details stay. */}
-      {clip?.executionStatus === 'COMPLETED' && clip.errorMessage?.startsWith('Media removed') && (
-        <p role="status" className="mb-4 rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
-          {clip.errorMessage}. The clip&apos;s details are kept; its video is no longer stored.
-        </p>
-      )}
-      {!clip ? !loadError && (
-        <SkeletonRegion label="Loading the clip" className="space-y-10">
-          <div className="grid gap-6 lg:grid-cols-12">
-            <div className="space-y-4 lg:col-span-7">
-              <Skeleton className="mx-auto aspect-[9/16] w-full max-w-xs rounded-xl" />
-              <Skeleton className="h-9 w-2/3" />
-              <SkeletonLines lines={4} />
-            </div>
-            <div className="space-y-4 lg:col-span-5">
-              <Skeleton className="h-40 w-full rounded-lg" />
-              <Skeleton className="h-28 w-full rounded-lg" />
-            </div>
-          </div>
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Skeleton className="h-40 w-full rounded-lg" />
-            <Skeleton className="h-28 w-full rounded-lg" />
+      {(!shown || !video || !state) ? !loadError && (
+        <SkeletonRegion label="Loading the clip" className="grid gap-6 lg:grid-cols-12">
+          <Skeleton className="mx-auto aspect-[9/16] w-full max-w-xs rounded-lg lg:col-span-5 lg:max-w-sm" />
+          <div className="space-y-6 lg:col-span-7">
+            <Skeleton className="h-44 w-full rounded-lg" />
+            <SkeletonLines lines={5} />
           </div>
         </SkeletonRegion>
       ) : (
-        <PageStack>
         <div className="grid gap-6 lg:grid-cols-12">
-          {/* Left: the preview. It stays in view on wide screens while the right column scrolls, so every check,
-              style and caption choice is judged against the picture (and seeking from a check is visible). */}
-          <div className="lg:col-span-7 space-y-6 lg:sticky lg:top-16 lg:self-start">
-            {mediaError && (
-              <div role="alert" className="flex items-center gap-3 text-sm">
-                <span>Could not load clip media.</span>
-                <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
-              </div>
-            )}
-            {mediaInfo?.signedUrl && (
-              // The player takes the current version's shape (9:16, 4:5, 1:1 or 16:9).
-              <video ref={playerRef} className="mx-auto block w-full rounded-lg bg-black" style={playerStyle(clip.outputFormat, 70)} controls playsInline src={mediaInfo.signedUrl}
-                onPlay={() => recordClipEvent(token, clip.id, 'PLAYED')}>
+          {/* The video stays in view on wide screens while the rest scrolls, so every check, style and title is
+              judged against the picture. */}
+          <div className={cn('min-w-0 space-y-3 [--player-h:46svh] lg:sticky lg:top-20 lg:self-start lg:[--player-h:calc(100vh-13rem)]', wide ? 'lg:col-span-7' : 'lg:col-span-5')}>
+            {signedUrl ? (
+              <video ref={playerRef} className="mx-auto block w-full rounded-lg bg-black" style={playerBox} controls playsInline src={signedUrl} poster={shown.thumbnailUrl ?? undefined}
+                onPlay={() => recordClipEvent(token, id, 'PLAYED')}
+                onError={() => renewLink(false)} onPlaying={() => { link.current.renewed = false; }}>
                 {/* Off by default: captions are already burned into the video. The track gives screen
                     readers, transcript tools and viewers who prefer player-styled captions the same text. */}
-                {captionTrack && (
-                  <track kind="captions" src={captionTrack.url} srcLang={captionTrack.lang} label="Captions (text)" />
-                )}
+                {captionTrack && <track kind="captions" src={captionTrack.url} srcLang={captionTrack.lang} label="Captions (text)" />}
               </video>
-            )}
-            {/* Not made yet: say so where the video will be, instead of leaving the space empty. */}
-            {notMadeYet && !mediaInfo?.signedUrl && (clip.automationSourceKey || mediaInfo?.storageMode !== 'S3_LIVE') && (
-              <div role="status" className="flex items-center gap-3 rounded-lg border border-border bg-card p-5 text-sm">
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" aria-hidden />
-                <span>
-                  {clip.executionStatus === 'RUNNING'
-                    ? 'This clip is being made. The video appears here when it is ready.'
-                    : 'This clip is waiting its turn to be made. The video appears here when it is ready.'}
-                </span>
+            ) : (
+              <div className="relative mx-auto w-full overflow-hidden rounded-lg border border-border bg-black" style={playerBox}>
+                <Thumbnail src={shown.sourceVideo?.thumbnailUrl ?? null} className="h-full w-full rounded-none object-cover opacity-30" />
+                <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm font-medium text-white">
+                  {made ? (mediaError ? 'The video could not be loaded.' : media ? 'There is no video to play.' : 'Loading the clip…') : 'The clip plays here when it is made.'}
+                </p>
               </div>
             )}
-            {mediaInfo?.signedUrl && clip.executionStatus === 'COMPLETED' && <ClipPreviewActions clipId={clip.id} onClipPage className="justify-center" />}
-            {!clip.automationSourceKey && mediaInfo?.storageMode === 'S3_LIVE' && !mediaInfo.signedUrl && (
-              <div className="space-y-3 rounded-lg border border-border bg-card p-4">
-                <label className="block text-sm" htmlFor="source-mp4">Original video (MP4, up to 250 MB)</label>
-                <input id="source-mp4" type="file" accept="video/mp4,.mp4" disabled={busy}
-                  onChange={(event) => setSourceFile(event.target.files?.[0] ?? null)} />
-                <Button disabled={busy || !sourceFile || sourceFile.size > 250 * 1024 * 1024}
-                  onClick={() => void uploadAndRender()}>Upload and make clip</Button>
+            {mediaError && (
+              <div role="alert" className="flex items-center justify-center gap-3 text-sm">
+                <span>The video could not be loaded.</span>
+                <Button variant="outline" onClick={() => renewLink(true)}>Try again</Button>
               </div>
+            )}
+            {versionPending && (
+              <p role="status" className="flex items-center justify-center gap-2 text-center text-xs text-muted-foreground">
+                <Loader2 aria-hidden className="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none" /> A new version is being made. It replaces this one when it is ready.
+              </p>
             )}
           </div>
 
-          {/* Right: why it was picked (beside the player, so the reason is read while watching), review, brand check
-              and where it posts */}
-          <div className="lg:col-span-5 space-y-6">
-            {clip.highlight && <WhyThisMoment highlight={clip.highlight} />}
-            <ReviewPanel
-              clipId={id}
-              canDecide={permissions.includes('clip.review')}
-              canApprove={clip.executionStatus === 'COMPLETED' && clip.compliancePassed &&
-                ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(clip.approvalStatus) &&
-                (mediaInfo?.storageMode === 'LOCAL_SANDBOX' || Boolean(mediaInfo?.signedUrl))}
-              canRequestChanges={clip.executionStatus === 'COMPLETED' &&
-                ['AWAITING_APPROVAL', 'NEEDS_REVIEW', 'DISQUALIFIED'].includes(clip.approvalStatus)}
-              refreshKey={`${clip.approvalStatus}:${clip.currentVersion ?? 1}:${versions.length}`}
-              onDecided={afterDecision}
-              hasDestinations={clip.publishPosts.length > 0}
-            />
-            <BrandCheckPanel clipId={id} clipReady={clip.executionStatus === 'COMPLETED'} onChanged={load} />
-            {/* What the edit shows, right above the styles that change it. */}
-            {clip.executionStatus === 'COMPLETED' && (clip.editReview?.length || readViralScore(clip.viralScore) || readRetentionRisk(clip.retentionRisk)) ? (
-              <EditCheckPanel clipId={clip.id} checks={clip.editReview ?? []} canEdit={permissions.includes('clip.edit')}
-                viral={readViralScore(clip.viralScore)} risk={readRetentionRisk(clip.retentionRisk)} beats={readStoryBeats(clip.storyBeats)} {...(mediaInfo?.signedUrl ? { onSeek: seekPlayer } : {})}
-                fixes={versionPending ? null : readCheckFixes(clip.checkFixes)} onFix={() => void fixChecks()} fixing={busy}
-                styleTarget={permissions.includes('clip.edit') && mediaInfo?.signedUrl ? 'edit-style' : undefined} />
-            ) : null}
-            {/* Right above where it posts: the choice changes those posts' captions. */}
-            {permissions.includes('clip.edit') && clip.executionStatus === 'COMPLETED' && mediaInfo?.signedUrl && (
-              <EditStylePanel clip={clip} backdropUrl={clip.sourceVideo?.thumbnailUrl ?? null} busyElsewhere={versionPending} onQueued={load} />
-            )}
-            <CaptionChoicesPanel clipId={clip.id} canChange={permissions.includes('post.schedule')} onApplied={load} />
+          <div className={cn('min-w-0 space-y-4', wide ? 'lg:col-span-5' : 'lg:col-span-7')}>
+            <ClipActions clip={video} busy={busy} canReview={canReview} canSchedule={canSchedule} nextLabel={nextLabel}
+              onApprove={() => void decide('APPROVED')} onPost={() => setPosting(true)} onNext={() => undefined}
+              page={{
+                heading: pageHeading(shown, media?.storageMode),
+                words: pageWords(shown, { ...rights, storageMode: media?.storageMode, postAt: fromLocalInput(postAt) }),
+                steps: !['fix', 'closed'].includes(state) && !upload && !shown.archivedAt,
+                main: mainButton(shown),
+                beside: besideButtons(shown),
+                more: askable && (
+                  <ReviewOptions note={note} onNote={setNote} postAt={postAt} onPostAt={action === 'approve' ? setPostAt : undefined} busy={busy}
+                    onAskForChanges={() => void decide('CHANGES_REQUESTED')} onApproveOnly={action === 'pick-accounts' && waits ? () => void decide('APPROVED') : undefined} />
+                ),
+              }} />
 
-            <Panel
-              id="where-it-posts"
-              title="Where it posts"
-              count={clip.publishPosts.length}
-              action={permissions.includes('post.schedule') && clip.executionStatus === 'COMPLETED' && clip.compliancePassed &&
-                !clip.archivedAt && !['REJECTED', 'DISQUALIFIED'].includes(clip.approvalStatus) ? (
-                // Lime only when nothing else on the page is the main step: while the clip waits for review,
-                // the lime button is the approval above.
-                <Button size="sm" variant={clip.publishPosts.length || ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(clip.approvalStatus) ? 'outline' : 'default'}
-                  onClick={() => setPosting(true)}>
-                  {clip.publishPosts.length ? 'Add accounts' : 'Post to accounts'}
-                </Button>
-              ) : undefined}
-              bodyClassName={clip.publishPosts.length === 0 ? undefined : 'p-0'}
-            >
-              {posting && <PostClipDialog clip={clip} open={posting} onClose={() => setPosting(false)} onDone={load} />}
-              {clip.publishPosts.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  This clip has nowhere to post yet. Pick accounts to post it to, now or at a set time.
-                </p>
-              ) : (
-                // One ruled row per account, sharing the panel's border.
-                <div className="divide-y divide-border">
-                  {clip.publishPosts.map((p) => (
-                    <div key={p.id} className="space-y-1 px-5 py-3 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-medium">{p.socialAccount?.accountHandle}</span>
-                        <Badge variant={p.status.startsWith('PUBLISHED') ? 'success' : 'outline'}>
-                          {p.platform === 'TIKTOK' && p.status === 'AWAITING_APPROVAL' && clip.approvalStatus === 'APPROVED'
-                            ? 'Ready for TikTok inbox' : humanize(p.status)}
-                        </Badge>
-                      </div>
-                      <div className="font-mono text-[11px] text-muted-foreground">
-                        {humanize(p.platform)} • {p.executionMode === 'LIVE_OAUTH' ? 'Live' : 'Test account'}
-                      </div>
-                      {p.errorMessage && <p className="text-warning">{friendlyError(p.errorMessage, 'This post did not go out. Try again in a minute, or reconnect the account on Social accounts.')}</p>}
-                      <PostEditor post={p} canSchedule={permissions.includes('post.schedule')} onSaved={load} />
-                    </div>
-                  ))}
-                </div>
+            <WhereItPosts clip={shown} canConnect={member && action !== 'sign-in'} canSchedule={canSchedule && change === null} onAdd={canAddAccounts ? () => setPosting(true) : undefined} onSaved={load} />
+
+            <FoldGroup label="Title ideas and checks">
+              {/* A new list of accounts is a new list of captions to change. */}
+              <Fold id="title-and-hashtags" title="Title and hashtag ideas" summary="From what people search now">
+                <CaptionChoicesPanel key={clip?.publishPosts.map((post) => post.id).join()} clipId={id} canChange={canSchedule} onApplied={load} />
+              </Fold>
+              {shown.highlight && (
+                <Fold title="Why this moment" summary={<><span className="font-mono tabular-nums">{Math.round(shown.highlight.totalScore)} / 100</span> · {HIGHLIGHT_CATEGORY_LABELS[shown.highlight.category] ?? 'Other'}</>}>
+                  <WhyThisMoment highlight={shown.highlight} />
+                </Fold>
               )}
-            </Panel>
+              {made && (shown.editReview?.length || viral || risk) ? (
+                <Fold id="edit-check" title="Edit check" wrong={checks.open > 0 && waits}
+                  summary={checks.open ? `${checks.open} worth a look` : checks.ordered.length ? (checks.missing.length ? `${checks.ordered.length} checked` : 'All good') : 'Estimates only'}>
+                  <EditCheckPanel clipId={id} checks={shown.editReview ?? []} canEdit={editable} viral={viral} risk={risk} beats={readStoryBeats(shown.storyBeats)}
+                    {...(signedUrl ? { onSeek: seekPlayer } : {})}
+                    fixes={versionPending ? null : readCheckFixes(shown.checkFixes)} onFix={() => void fixChecks()} fixing={working === 'fix'}
+                    styleTarget={editable ? 'clip-style' : undefined} />
+                </Fold>
+              ) : null}
+              <Fold id="brand-check" title="Brand check" wrong={brandWrong && (waits || shown.approvalStatus === 'DISQUALIFIED' || state === 'fix')}
+                summary={!made ? 'Runs once the clip is made' : brandWrong && !BRAND_WORD[shown.campaignStatus ?? ''] ? 'Breaks a rule' : BRAND_WORD[shown.campaignStatus ?? ''] ?? 'Not checked yet'}>
+                <BrandCheckPanel clipId={id} clipReady={made} onChanged={load} />
+              </Fold>
+            </FoldGroup>
+
+            {(editable || versions.length > 1) && (
+              <FoldGroup label="Change the clip">
+                {editable && (
+                  <Fold id="clip-style" title="Edit style" summary={shown.editingStyle?.name ?? `${humanize(shown.captionStyle)} captions`}>
+                    <EditStylePanel key={shown.currentVersion ?? 1} clip={shown} backdropUrl={shown.sourceVideo?.thumbnailUrl ?? null} busyElsewhere={versionPending} onQueued={load} />
+                  </Fold>
+                )}
+                {editable && (
+                  // Changes that need no editor: describe a change in words, remake at a set length, or edit captions as a list.
+                  <Fold id="quick-edit" title="Quick changes" summary="In words, or at a set length">
+                    <ClipEditor clip={shown} busyElsewhere={versionPending} onQueued={load} />
+                  </Fold>
+                )}
+                {versions.length > 1 && (
+                  <Fold id="versions" title="Versions" wrong={lastVersion?.renderStatus === 'FAILED'}
+                    summary={lastVersion?.renderStatus === 'FAILED' ? 'The newest one could not be made' : versionPending ? 'A new one is being made' : `${versions.length}, showing ${shown.currentVersion ?? 1}`}>
+                    <VersionHistory clipId={id} currentVersion={shown.currentVersion ?? 1} versions={versions} />
+                  </Fold>
+                )}
+              </FoldGroup>
+            )}
+
+            <FoldGroup label="About the clip">
+              <Fold title="Review history" wrong={shown.approvalStatus === 'DRAFT' && made} summary={shown.approvalStatus === 'DRAFT' && made ? 'Someone asked for changes' : 'Decisions, notes and edits'}>
+                <ReviewHistory clipId={id} refreshKey={`${clip?.approvalStatus}:${shown.currentVersion ?? 1}:${versions.length}`} />
+              </Fold>
+              <Fold title="Transcript" summary={shown.transcript}>
+                <div className="space-y-3 p-5 text-sm">
+                  <p className="max-h-72 overflow-y-auto leading-relaxed">{shown.transcript || 'Nothing is said in this clip.'}</p>
+                  <p className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
+                    <a className="text-foreground underline underline-offset-4 hover:no-underline" href={shown.sourceUrl} target="_blank" rel="noreferrer">Open the source video</a>
+                    <span>{humanize(shown.layout)}</span>
+                  </p>
+                </div>
+              </Fold>
+              {made && (
+                <Fold id="share" title="Share link and project files" summary={shown.shareToken ? 'The link is on' : 'The link is off'}>
+                  <ShareLinkPanel clipId={id} shareToken={shown.shareToken} canShare={canReview || canEdit} onChanged={() => void load()} />
+                  {shown.outputMp4Path && <div className="border-t border-border p-5"><TimelineExport clipId={id} /></div>}
+                </Fold>
+              )}
+            </FoldGroup>
           </div>
         </div>
-
-          {/* Below both columns: the words, earlier versions and the quick changes made without the editor. */}
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Panel title="Transcript" bodyClassName="space-y-3 text-sm">
-              <p className="max-h-72 overflow-y-auto leading-relaxed">{clip.transcript}</p>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
-                <a className="truncate text-primary underline" href={clip.sourceUrl} target="_blank" rel="noreferrer">Source video</a>
-                <span>{clip.durationSec.toFixed(1)}s • {clip.editingStyle ? `${clip.editingStyle.name} style` : `${humanize(clip.captionStyle)} captions`}</span>
-                <span>Approval: {notMadeYet ? 'once the clip is made' : humanize(clip.approvalStatus)}</span>
-                <span>Version {clip.currentVersion ?? 1}</span>
-              </div>
-            </Panel>
-            <div className="space-y-6">
-              {versions.length > 1 && (
-                <VersionHistory clipId={id} currentVersion={clip.currentVersion ?? 1} versions={versions} />
-              )}
-              {permissions.includes('clip.edit') && clip.executionStatus === 'COMPLETED' && mediaInfo?.signedUrl && (
-                // Changes that need no editor: describe a change in words, remake at a set length, or edit captions as a list.
-                <details id="quick-edit" className="group scroll-mt-4 rounded-lg border border-border bg-card">
-                  <summary className="cursor-pointer list-none px-5 py-3 marker:hidden">
-                    <h2 className="inline font-display text-sm font-semibold">Quick changes</h2>{' '}
-                    <span className="text-sm font-normal text-muted-foreground">· describe a change, or remake at a set length</span>
-                  </summary>
-                  <div className="border-t border-border p-1">
-                    <ClipEditor clip={clip} busyElsewhere={versionPending} onQueued={load} />
-                  </div>
-                </details>
-              )}
-              {/* Rarely needed, so below the work rather than between the review and the edit check. */}
-              {clip.executionStatus === 'COMPLETED' && (
-                <ShareLinkPanel key={clip.id} clipId={clip.id} shareToken={clip.shareToken}
-                  canShare={permissions.includes('clip.review') || permissions.includes('clip.edit')} />
-              )}
-            </div>
-          </div>
-        </PageStack>
       )}
+      {posting && clip && <PostClipDialog clip={clip} note={note} open onClose={() => setPosting(false)} onDone={load} />}
+      {confirmDialog}
     </AppShell>
-  );
-}
-
-/**
- * Why an automatic clip's moment was picked: its kind, score and who ranked it, the one-line reason, then a
- * grade per headline quality with the reason behind it. The raw per-quality scores open on demand.
- */
-function WhyThisMoment({ highlight }: { highlight: NonNullable<ClipDetail['highlight']> }) {
-  const grades = headlines(highlight.scores, highlight.reasons);
-  const score = Math.round(highlight.totalScore);
-  return (
-    <Panel
-      title="Why this moment"
-      description={<>{HIGHLIGHT_CATEGORY_LABELS[highlight.category] ?? 'Other'} · {highlight.rankedBy === 'RULES' ? 'picked by our rules' : 'picked by AI'}</>}
-      action={<span className={cn('font-display text-3xl font-bold tabular-nums', scoreTone(score))} title="How strong the moment is (0-100)">{score}</span>}
-      bodyClassName="space-y-4 text-sm"
-    >
-      {highlight.reason && <p className="leading-relaxed">{highlight.reason}</p>}
-      {grades.length > 0 && (
-        <dl className="grid gap-2 sm:grid-cols-2">
-          {grades.map((g) => (
-            <div key={g.key} className="rounded-md bg-secondary/50 px-3 py-2">
-              <dt className="flex items-center justify-between text-xs font-medium">
-                <span>{g.label}</span><span className={cn('font-semibold', scoreTone(g.score))}>{grade(g.score)}</span>
-              </dt>
-              <dd className="mt-0.5 text-xs text-muted-foreground">{g.reason ?? g.help}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      <details className="text-xs">
-        <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Every score</summary>
-        <ul className="mt-2 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
-          {SCORE_DIMENSIONS.filter((d) => typeof highlight.scores[d] === 'number').map((d) => (
-            <li key={d} className="flex items-center gap-2">
-              <span className="w-32 shrink-0">{SCORE_DIMENSION_LABELS[d].label}</span>
-              <span className="h-1.5 flex-1 overflow-hidden rounded bg-muted" aria-hidden>
-                <span className="block h-full bg-primary" style={{ width: `${highlight.scores[d]}%` }} />
-              </span>
-              <span className="w-8 text-right font-mono">{highlight.scores[d]}</span>
-            </li>
-          ))}
-        </ul>
-      </details>
-    </Panel>
   );
 }

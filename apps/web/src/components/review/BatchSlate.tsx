@@ -14,7 +14,7 @@ export interface BatchSlateProps {
   rejected: number;
   /** "Next 20 clips": the page raises what is shown and starts the next batch. Enter does the same. */
   onNext(): void;
-  /** "Stop here": the page scrolls to the top and keeps the slate. */
+  /** "Stop here": leaves the queue. */
   onStop(): void;
   className?: string;
 }

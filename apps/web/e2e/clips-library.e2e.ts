@@ -177,7 +177,7 @@ test.describe('clips library', () => {
     });
     await approvable.hover();
     await page.getByRole('button', { name: 'More' }).first().click();
-    const approve = page.getByRole('menuitem', { name: 'Approve and post' });
+    const approve = page.getByRole('menuitem', { name: 'Approve & post' });
     test.skip((await approve.count()) === 0, 'The first waiting clip failed the brand check');
     await approve.click();
     await page.waitForLoadState('networkidle');
@@ -200,7 +200,7 @@ test.describe('clips library without clip review', () => {
     await expect(page.getByRole('menuitem', { name: 'Select' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Archive' })).toHaveCount(0);
     await expect(page.getByRole('menuitem', { name: 'Unarchive' })).toHaveCount(0);
-    await expect(page.getByRole('menuitem', { name: 'Approve and post' })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'Approve & post' })).toHaveCount(0);
   });
 });
 

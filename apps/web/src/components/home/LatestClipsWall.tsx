@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 const AWAITING_REVIEW = ['AWAITING_APPROVAL', 'NEEDS_REVIEW'];
 
 /**
- * Home's monitor wall: the four newest finished clips as frames, beside the paste box. It puts the person's own
+ * Home's monitor wall: the four newest finished clips as frames, under the work in progress. It puts the person's own
  * footage on the page (the landing is full of pictures; the app was all boxes and text) and shows at a glance
  * what the last paste turned into. Clips waiting for a decision carry a small amber "Review" tag.
  * Renders nothing until there is a finished clip.
@@ -23,7 +23,7 @@ export function LatestClipsWall({ clips, className }: { clips: ClipListItem[]; c
         <h3 id="latest-clips-title" className="font-display text-sm font-semibold">Latest clips</h3>
         <Link href="/clips" className="text-xs text-muted-foreground hover:text-foreground hover:underline">All clips</Link>
       </div>
-      <ul className="grid grid-cols-4 gap-2.5 xl:w-[27rem]">
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:max-w-2xl">
         {latest.map((clip) => {
           const waiting = AWAITING_REVIEW.includes(clip.approvalStatus);
           return (

@@ -239,7 +239,7 @@ export function ClassicClipLibrary() {
             title="No clips yet"
             description="Make a clip from a stream or a recording, then post it to your accounts."
             action={{ label: 'New clip', href: '/clips/new', icon: Plus }}
-            secondary={{ label: 'See broadcasts', href: '/livestreams', icon: Radio }}
+            secondary={{ label: 'See recordings', href: '/sources', icon: Radio }}
           />
         ) : statusFilter === 'AWAITING_APPROVAL' && !q ? (
           <EmptyState

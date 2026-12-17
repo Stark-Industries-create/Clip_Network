@@ -61,6 +61,15 @@ import { linkNewCreator } from '../distribution/default-routes.js';
 /** Kinds of channel video (ChannelVideo.kind): the tabs of a channel page. */
 export const VIDEO_KINDS = ['VIDEO', 'STREAM', 'SHORT', 'LIVE'] as const;
 export type VideoKind = typeof VIDEO_KINDS[number];
+
+const BEING_WORKED_ON = ['LIVE', 'FINALIZING', 'DETECTED', 'PROCESSING'];
+/** Every recording is in exactly one of these, so their counts add up to the whole library. */
+const RECORDING_STATES = {
+  pick: { highlights: { some: PICKABLE_MOMENT } },
+  working: { detectionStatus: { in: BEING_WORKED_ON }, highlights: { none: PICKABLE_MOMENT } },
+  done: { detectionStatus: { notIn: BEING_WORKED_ON }, highlights: { none: PICKABLE_MOMENT } },
+};
+type RecordingState = keyof typeof RECORDING_STATES;
 const PLATFORM_NAMES: Record<string, string> = { TWITCH: 'Twitch', YOUTUBE: 'YouTube', KICK: 'Kick' };
 import { isCreatorPlatformUrl, resolveSourceConnectorWorkspace } from '../../integrations/source-connector.js';
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
@@ -69,6 +78,7 @@ import { scanWorkspaceChannels } from './channel-monitor.js';
 import { BEING_MADE, cancelClip, clipMoment, readTranscript, reclaimMoment, REQUESTED_ATTEMPT_AT } from './source-automation.js';
 import { refreshCreatorProfile } from './channel-profile.js';
 import { embedFor, fetchSourceVideoStats } from './video-details.js';
+import { PICKABLE_MOMENT, signedThumbnail, VIDEO_CLIP_POST_SELECT, VIDEO_CLIP_SELECT, videoClipView } from './video-clip-view.js';
 import { SAFE_SOCIAL_ACCOUNT, scheduleProblem, type ExecutePublishPost, type LogAudit, type TrackConversion } from '../shared.js';
 
 /**
@@ -92,9 +102,6 @@ const ARCHIVED_MESSAGE = 'This clip is archived. Bring it back from the archive 
  * the clip), newest first among equals, and clips without a value (made by hand, or before Phase 3) last.
  */
 export const REVIEW_ORDER: Prisma.ClipJobOrderByWithRelationInput[] = [{ priority: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }];
-
-/** Thumbnail links are signed per half hour, so repeated loads return the same URL (see signedThumbnail). */
-const THUMBNAIL_WINDOW_MS = 30 * 60_000;
 
 /** Review states that still wait for a person: the approval queue and the Home "waiting for you" count. */
 const AWAITING_REVIEW = ['AWAITING_APPROVAL', 'NEEDS_REVIEW'];
@@ -152,19 +159,6 @@ async function withChannelPhoto<T extends { id: string; platform: string; channe
 
 export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient, deps: Deps) {
   const { logAudit, trackConversion, executePublishPost, kickCampaignEngine } = deps;
-
-  /**
-   * Short-lived link to a clip's still frame; null without object storage or a thumbnail. The link is signed as of
-   * the start of the current half hour, so every load in that half hour gets the same URL and the browser can keep
-   * the image instead of fetching it again on each poll. Signed for an hour from that start, a link always has
-   * 30 to 60 minutes left when it is handed out.
-   */
-  function signedThumbnail(key: string | null) {
-    const s3 = key ? getS3StorageConfig(true) : null;
-    if (!s3 || !key) return null;
-    const now = new Date(Math.floor(Date.now() / THUMBNAIL_WINDOW_MS) * THUMBNAIL_WINDOW_MS);
-    return createPresignedS3Url({ config: s3, method: 'GET', objectKey: key, expiresSec: 3600, now });
-  }
 
   // ============================================================================
   // Tenant-Scoped Creator Accounts
@@ -1537,6 +1531,25 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     }) : null;
     const fixPlan = await checkFixPlanForClip(prisma, clip);
     const storyBeats = await storyBeatsForClip(prisma, clip);
+    // Accounts approving this clip adds a post for (ensureRoutePosts, with the same conditions), so the page can say
+    // where an approval sends it before anyone presses the button.
+    const followsRules = clip.executionStatus === 'COMPLETED' && clip.compliancePassed && !clip.archivedAt &&
+      ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(clip.approvalStatus) && !clip.publishPosts.some((post) => post.scheduledFor);
+    const rules = followsRules ? await prisma.creatorRouteRule.findMany({
+      where: { workspaceId: ctx.workspaceId, creatorId: clip.creatorId, enabled: true, minComplianceScore: { lte: clip.complianceScore } },
+      select: { socialAccountId: true, socialAccount: { select: { platform: true, accountHandle: true, status: true } } },
+    }) : [];
+    const rulePlatforms = rules.length ? await allowedPlatforms(prisma, ctx.workspaceId, clip.creatorId) : null;
+    const ruleAccounts = rules
+      .filter((rule) => !clip.publishPosts.some((post) => post.socialAccountId === rule.socialAccountId) &&
+        (!rulePlatforms || rulePlatforms.has(rule.socialAccount.platform)))
+      .map(({ socialAccountId, socialAccount: { platform, accountHandle, status } }) => {
+        // Why a post there would not go out, with the same checks as GET /clips/destinations.
+        const signedOut = status === 'NEEDS_RECONNECT';
+        const problems = [...(signedOut ? ['This account needs a new sign-in.'] : []),
+          ...validatePostForPlatform({ platform, durationSec: clip.durationSec, captionText: '' }).errors];
+        return { id: socialAccountId, platform, accountHandle, signedOut, problem: problems.length ? problems.join(' ') : null };
+      });
     // The style's name now; a deleted custom style still shows that the clip had one.
     const styleName = !clip.editingStyleId || clip.editingStyleId === PLAIN_STYLE_ID ? null
       : (await resolveStyle(prisma, ctx.workspaceId, clip.editingStyleId))?.name ?? 'A deleted style';
@@ -1544,6 +1557,9 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       success: true,
       data: {
         ...clip,
+        // `heldBy`: uploaded early and held by YouTube or Facebook until its time, so it can still be cancelled.
+        publishPosts: clip.publishPosts.map((post) => ({ ...post, heldBy: schedulingPlatform(post) })),
+        ruleAccounts,
         editingStyle: styleName && clip.editingStyleId ? { id: clip.editingStyleId, name: styleName } : null,
         // Why the moment was picked (automatic clips only).
         highlight: clip.highlight ? {
@@ -1597,14 +1613,22 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
   app.get('/api/v1/monitor/videos', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;
-    const { creatorId, kind } = request.query as { creatorId?: string; kind?: string };
+    const { creatorId, kind, state, limit, offset } = request.query as { creatorId?: string; kind?: string; state?: string; limit?: string; offset?: string };
     const scope = { workspaceId: ctx.workspaceId, ...(typeof creatorId === 'string' && creatorId ? { creatorId } : {}) };
     const kindFilter = typeof kind === 'string' && VIDEO_KINDS.includes(kind as VideoKind) ? { kind } : {};
+    // The three places a recording can be for the person: it has moments to pick, it is being worked on, or it is
+    // done (clipped or left out). Asked for by the Recordings page, with how many recordings are in each.
+    const states = typeof state === 'string' && (state === 'all' || state in RECORDING_STATES);
+    const stateFilter = states && state !== 'all' ? RECORDING_STATES[state as RecordingState] : {};
+    const page = {
+      take: Math.min(100, Math.max(1, Math.trunc(Number(limit)) || (creatorId && !states ? 100 : 30))),
+      skip: Math.max(0, Math.trunc(Number(offset)) || 0),
+    };
     const videos = await prisma.channelVideo.findMany({
-      where: { ...scope, ...kindFilter },
+      where: { ...scope, ...kindFilter, ...stateFilter },
       include: {
-        // Moments found and not rendered yet (moments-first clipping): shown as a count on the video.
-        _count: { select: { highlights: { where: { clipId: null } } } },
+        // Moments found and not rendered yet (moments-first clipping): the same ones the video's page lists.
+        _count: { select: { highlights: { where: PICKABLE_MOMENT } } },
         creator: { select: { id: true, displayName: true, handle: true, platform: true, avatarUrl: true, sourceAccessError: true } },
         transcript: { select: { source: true, cueCount: true } },
         clips: {
@@ -1616,15 +1640,20 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
           },
         },
       },
-      orderBy: creatorId ? { publishedAt: 'desc' } : { detectedAt: 'desc' },
-      take: creatorId ? 100 : 30,
+      orderBy: creatorId && !states ? [{ publishedAt: 'desc' }, { id: 'asc' }] : [{ detectedAt: 'desc' }, { id: 'asc' }],
+      ...page,
     });
     // How many videos of each kind the channel has, for the tabs of the channel page.
     const kinds = await prisma.channelVideo.groupBy({ by: ['kind'], where: scope, _count: { _all: true } });
+    const stateCounts = states ? Object.fromEntries(await Promise.all((Object.keys(RECORDING_STATES) as RecordingState[]).map(async (key) =>
+      [key, await prisma.channelVideo.count({ where: { ...scope, ...kindFilter, ...RECORDING_STATES[key] } })] as const))) : null;
     // An uploaded file has no platform thumbnail: its first rendered clip's frame stands in once there is one.
     return {
       success: true,
-      meta: { kindCounts: Object.fromEntries(VIDEO_KINDS.map((k) => [k, kinds.find((row) => row.kind === k)?._count._all ?? 0])) },
+      meta: {
+        kindCounts: Object.fromEntries(VIDEO_KINDS.map((k) => [k, kinds.find((row) => row.kind === k)?._count._all ?? 0])),
+        ...(stateCounts ? { stateCounts } : {}),
+      },
       data: videos.map(({ _count, ...video }) => ({
         ...video,
         momentsCount: _count.highlights,
@@ -1648,16 +1677,13 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
           where: { NOT: { executionStatus: 'CANCELLED', archivedAt: { not: null } } },
           orderBy: { createdAt: 'desc' },
           select: {
-            id: true, title: true, startSec: true, endSec: true, durationSec: true, executionStatus: true, approvalStatus: true,
-            qualityIssue: true, complianceScore: true, compliancePassed: true, thumbnailKey: true, outputFormat: true, outputMp4Path: true,
-            archivedAt: true, approvedAt: true, campaignEvaluatedAt: true, createdAt: true,
-            publishPosts: { orderBy: { createdAt: 'asc' }, select: { id: true, platform: true, status: true, errorMessage: true, scheduledFor: true,
-              directProvider: true, externalPostId: true, socialAccount: { select: { accountHandle: true } }, metricSnapshots: { orderBy: { capturedAt: 'desc' }, take: 1 } } },
+            ...VIDEO_CLIP_SELECT,
+            publishPosts: { orderBy: { createdAt: 'asc' }, select: { ...VIDEO_CLIP_POST_SELECT, metricSnapshots: { orderBy: { capturedAt: 'desc' }, take: 1 } } },
           },
         },
         // Moments found and not rendered yet (moments-first clipping), strongest first.
         highlights: {
-          where: { clipId: null, clipDataJson: { not: null } }, orderBy: { totalScore: 'desc' }, take: 40,
+          where: PICKABLE_MOMENT, orderBy: { totalScore: 'desc' }, take: 40,
           select: { id: true, startSec: true, endSec: true, category: true, totalScore: true, reason: true, clipDataJson: true },
         },
       },
@@ -1690,16 +1716,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         embed: embedFor(video.creator.platform, video.externalVideoId),
         stats,
         analysis,
-        clips: video.clips.map(({ publishPosts, thumbnailKey, outputMp4Path, campaignEvaluatedAt, approvedAt, ...clip }) => ({
-          ...clip, thumbnailUrl: signedThumbnail(thumbnailKey), hasVideo: Boolean(outputMp4Path), posts: publishPosts.length,
-          // Clipped with "Clip & post" and waiting for its last check, which approves it (evaluateClipCampaigns).
-          finalCheck: clip.executionStatus === 'COMPLETED' && clip.approvalStatus === 'AWAITING_APPROVAL' && approvedAt !== null && campaignEvaluatedAt === null,
-          publishPosts: publishPosts.map((post) => ({
-            id: post.id, platform: post.platform, errorMessage: post.errorMessage, scheduledFor: post.scheduledFor, accountHandle: post.socialAccount.accountHandle,
-            // Uploaded early and held by YouTube or Facebook until its time: not live yet, and it can still be cancelled.
-            status: schedulingPlatform(post) ? 'SCHEDULED' : post.status,
-          })),
-        })),
+        clips: video.clips.map(videoClipView),
         clipPerformance: { ...clipPerformance, postsTracked: latest.length },
       },
     };
@@ -1785,7 +1802,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const maxSec = plan.maxRecordingHours * 3600;
     const durationSec = video.durationSec ?? 0;
     if (durationSec <= maxSec) {
-      return reply.status(400).send({ success: false, error: 'This recording fits the plan: use "Find clips" to clip all of it.' });
+      return reply.status(400).send({ success: false, error: 'This recording fits the plan: use "Find moments" to clip all of it.' });
     }
     const startInput = body.startSec === undefined ? 0 : Number(body.startSec);
     if (!Number.isFinite(startInput) || startInput < 0 || startInput >= durationSec) {
@@ -1809,7 +1826,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
   /**
    * Waiting recordings a person takes out of the queue: found, live or finalizing, not yet clipped, and not held by
    * a worker right now (a start time whose lease is still running); and recordings held by the plan, which would
-   * otherwise continue on their own after an upgrade. "Find clips" puts one back.
+   * otherwise continue on their own after an upgrade. "Find moments" puts one back.
    */
   const skippable = (now: Date) => ({
     clipJobId: null,
@@ -1821,7 +1838,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       { detectionStatus: 'SKIPPED', planHold: { not: null }, NOT: { planHold: { startsWith: 'MORE_' } } },
     ],
   });
-  const SKIPPED_BY_USER = 'Skipped. Use "Find clips" to clip it.';
+  const SKIPPED_BY_USER = 'Skipped. Use "Find moments" to clip it.';
 
   /** Takes one waiting recording out of the queue. */
   app.post('/api/v1/monitor/videos/:videoId/skip', async (request, reply) => {

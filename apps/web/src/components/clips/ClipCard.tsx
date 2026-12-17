@@ -165,7 +165,7 @@ export function ClipCard({ clip, actions, showCreator = false }: { clip: ClipLis
         <Button size="sm" variant="outline" className="w-full" disabled={actions.busy !== null}
           onClick={() => (pickAccounts ? setPosting(true) : void actions.approve(clip))}>
           {actions.busy === `ok:${clip.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-          Approve and post
+          Approve &amp; post
         </Button>
       ) : needsFix ? (
         <Button size="sm" variant="outline" className="w-full" asChild>

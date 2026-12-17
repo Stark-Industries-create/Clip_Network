@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, BarChart3, Download, Film, Link2, Radio, RefreshCw, Send, SlidersHorizontal, X } from 'lucide-react';
@@ -21,7 +21,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AppShell } from '@/components/layout/AppShell';
-import { EmptyState } from '@/components/ui/empty-state';
+import { EmptyState, type EmptyAction } from '@/components/ui/empty-state';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest, describeChannelScan, type ChannelScanResult } from '@/lib/saas-types';
 import { humanize, friendlyError } from '@/lib/humanize';
@@ -122,16 +122,25 @@ export default function AnalyticsPage() {
   const [applied, setApplied] = useState<Filters>(NO_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
+  // Only the newest answer counts, and a refresh uses the filters chosen last: the numbers read on opening must not
+  // put the unfiltered page back over a filter someone applied meanwhile.
+  const asked = useRef(0);
+  const wanted = useRef<Filters>(NO_FILTERS);
   const load = useCallback(async (filters: Filters) => {
     if (!token) return;
+    const turn = ++asked.current;
+    const before = wanted.current;
+    wanted.current = filters;
     setLoading(true);
     const res = await apiRequest<AnalyticsPayload>(`/api/v1/analytics${queryString(filters)}`, { token });
+    if (turn !== asked.current) return;
     setLoading(false);
     if (res.ok && res.json.data) {
       setData(res.json.data);
       setApplied(filters);
       setLoadError('');
     } else {
+      wanted.current = before;
       setLoadError(typeof res.json.error === 'string' ? res.json.error : 'Could not load analytics.');
     }
   }, [token]);
@@ -142,18 +151,18 @@ export default function AnalyticsPage() {
     if (!token) return;
     let active = true;
     void load(NO_FILTERS).then(() => apiRequest('/api/v1/analytics/sync-metrics', { method: 'POST', token }))
-      .then((res) => { if (active && res.ok) return load(NO_FILTERS); })
+      .then((res) => { if (active && res.ok) return load(wanted.current); })
       .catch(() => {});
     return () => { active = false; };
   }, [load, token]);
 
   async function syncMetrics() {
-    if (!token) return;
+    if (!token || busy) return;
     setBusy(true);
     const res = await apiRequest<{ syncedCount: number }>('/api/v1/analytics/sync-metrics', { method: 'POST', token });
     setBusy(false);
     if (res.ok && res.json.data) {
-      await load(applied);
+      await load(wanted.current);
       notify(`Checked the numbers for ${res.json.data.syncedCount} posted ${res.json.data.syncedCount === 1 ? 'clip' : 'clips'}.`, 'success');
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not update the numbers. Try again.', 'error');
@@ -166,7 +175,7 @@ export default function AnalyticsPage() {
     const res = await apiRequest<ChannelScanResult>('/api/v1/monitor/scan', { method: 'POST', token, body: {} });
     setBusy(false);
     if (res.ok && res.json.data) {
-      await load(applied);
+      await load(wanted.current);
       notify(describeChannelScan(res.json.data), res.json.data.creatorsScanned ? 'success' : 'error');
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not check the channels. Try again.', 'error');
@@ -226,6 +235,13 @@ export default function AnalyticsPage() {
     return null;
   }
 
+  // One lime button at a time: an empty part of the page asks for its own next step, an open filter form for Apply,
+  // and otherwise it is Update numbers in the header. Only the first empty part gets a button.
+  const emptyPart = !data || noPosts ? null
+    : data.timeSeries.length === 0 ? 'views' : data.platformBreakdown.length === 0 ? 'platforms' : data.topPosts.length === 0 ? 'clips' : null;
+  const formOpen = data !== null && !noPosts && filtersOpen;
+  const actionFor = (part: string, action: EmptyAction) => (emptyPart === part && !formOpen ? action : undefined);
+
   const panel = 'min-w-0 rounded-xl border border-border surface';
 
   return (
@@ -237,8 +253,9 @@ export default function AnalyticsPage() {
           <Button size="sm" variant="ghost" onClick={scanChannels} disabled={busy}>
             <Radio className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Check channels
           </Button>
-          {!noPosts && (
-            <Button size="sm" onClick={syncMetrics} disabled={busy}>
+          {/* With no views yet the same button sits in the empty chart, where the question comes up. */}
+          {!noPosts && !(emptyPart === 'views' && !filtered && !formOpen) && (
+            <Button size="sm" variant={emptyPart || formOpen ? 'outline' : 'default'} onClick={syncMetrics} disabled={busy}>
               <RefreshCw className={`mr-1.5 h-3.5 w-3.5 motion-reduce:animate-none ${busy ? 'animate-spin' : ''}`} aria-hidden /> Update numbers
             </Button>
           )}
@@ -367,11 +384,11 @@ export default function AnalyticsPage() {
                   {data.timeSeries.length === 0 ? (
                     filtered ? (
                       <EmptyState compact className="h-full border-0" icon={BarChart3} title="No posts match these filters"
-                        description="Try a wider date range or fewer filters." action={clearAction} />
+                        description="Try a wider date range or fewer filters." action={actionFor('views', clearAction)} />
                     ) : (
                       <EmptyState compact className="h-full border-0" icon={BarChart3} title="No views yet"
                         description="Views appear once posts on connected accounts have platform numbers, usually after about a day."
-                        action={{ label: 'Update numbers', onClick: () => void syncMetrics(), icon: RefreshCw }} />
+                        action={actionFor('views', { label: busy ? 'Updating…' : 'Update numbers', onClick: () => void syncMetrics(), icon: RefreshCw })} />
                     )
                   ) : (
                     <ResponsiveContainer width="100%" height="100%">
@@ -414,11 +431,11 @@ export default function AnalyticsPage() {
               <div className={`${panel} h-72 w-full p-4`}>
                 {data.platformBreakdown.length === 0 ? (
                   filtered ? (
-                    <EmptyState compact className="h-full border-0" icon={BarChart3} title="No posts match these filters" action={clearAction} />
+                    <EmptyState compact className="h-full border-0" icon={BarChart3} title="No posts match these filters" action={actionFor('platforms', clearAction)} />
                   ) : (
                     <EmptyState compact className="h-full border-0" icon={BarChart3} title="No platform numbers yet"
                       description="Post a clip to a connected account to compare platforms."
-                      action={{ label: 'Find a clip to post', href: '/clips?status=ready', icon: Film }} />
+                      action={actionFor('platforms', { label: 'Find a clip to post', href: '/clips?status=ready', icon: Film })} />
                   )
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
@@ -440,11 +457,11 @@ export default function AnalyticsPage() {
               {data.topPosts.length === 0 ? (
                 <div>
                   {filtered ? (
-                    <EmptyState compact icon={Film} title="No posted clips match these filters" action={clearAction} />
+                    <EmptyState compact icon={Film} title="No posted clips match these filters" action={actionFor('clips', clearAction)} />
                   ) : (
                     <EmptyState compact icon={Film} title="No posted clips yet"
                       description="Clips you post to connected accounts are listed here with their numbers."
-                      action={{ label: 'Find a clip to post', href: '/clips?status=ready', icon: Film }} />
+                      action={actionFor('clips', { label: 'Find a clip to post', href: '/clips?status=ready', icon: Film })} />
                   )}
                 </div>
               ) : (

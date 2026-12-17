@@ -118,6 +118,40 @@ describe('Notifications', () => {
     expect(await pass(new Date(Date.now() + 60 * 60_000))).toBe(0);
   });
 
+  it('tells the people who can clip when moments are ready to pick, and lists that recording first', async () => {
+    const make = (externalVideoId: string, data: Record<string, unknown> = {}) => prisma.channelVideo.create({ data: {
+      workspaceId, creatorId, externalVideoId, title: `Stream ${externalVideoId}`, videoUrl: `https://www.twitch.tv/videos/${externalVideoId}`,
+      detectionStatus: 'MOMENTS_READY', analysisFinishedAt: new Date(), ...data,
+    } });
+    const moment = (channelVideoId: string, clipDataJson: string | null = '{}') => prisma.highlight.create({ data: {
+      workspaceId, channelVideoId, startSec: 0, endSec: 30, clipDataJson,
+    } });
+    const ready = await make('7001');
+    await moment(ready.id);
+    await moment(ready.id);
+    // Kept for the record only (no clip can be made from it), so it is not counted.
+    await moment(ready.id, null);
+    const pasted = await make('7002', { detectionSource: 'PASTED_REPLAY', detectionStatus: 'CLIPPED' });
+    await make('7003', { detectionStatus: 'DETECTED', analysisFinishedAt: null });
+    await pass();
+    await pass();
+    const alerts = await prisma.notification.findMany({ where: { workspaceId, kind: 'MOMENTS_READY' } });
+    expect(new Set(alerts.map((row) => row.userId))).toEqual(new Set([ownerId, users.MEMBER!.id]));
+    expect(alerts).toHaveLength(2);
+    expect(alerts[0]).toMatchObject({ title: '2 moments are ready to pick', link: `/clips/new/video/${ready.id}` });
+
+    const list = async (query: string) => (await app.inject({ method: 'GET', url: `/api/v1/monitor/videos${query}`, headers: owner })).json();
+    const picks = await list('?state=pick');
+    expect(picks.data.map((row: { id: string; momentsCount: number }) => [row.id, row.momentsCount])).toEqual([[ready.id, 2]]);
+    expect(picks.meta.stateCounts).toEqual({ pick: 1, working: 1, done: 1 });
+    expect((await list('?state=done')).data.map((row: { id: string }) => row.id)).toEqual([pasted.id]);
+    expect((await list('?state=all&limit=2')).data).toHaveLength(2);
+    expect((await list('?state=all&limit=2&offset=2')).data).toHaveLength(1);
+    await prisma.channelVideo.deleteMany({ where: { id: { in: [ready.id, pasted.id] } } });
+    await prisma.channelVideo.deleteMany({ where: { externalVideoId: '7003' } });
+    await prisma.notification.deleteMany({ where: { workspaceId } });
+  });
+
   it('warns owners and admins once a period when the plan is nearly used', async () => {
     await prisma.workspace.update({ where: { id: workspaceId }, data: { monthlyClipLimit: 10, clipsUsedThisPeriod: 7 } });
     await pass();

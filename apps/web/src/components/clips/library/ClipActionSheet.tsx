@@ -46,7 +46,7 @@ export function ClipActionSheet({ clip, onClose, api, canReview, rating, recordi
           <button type="button" className={row} disabled={!ready} onClick={act(() => api.current.download(clip))}>Download</button>
           <Link href={`/clips/${clip.id}/edit`} className={row} onClick={onClose}>Edit</Link>
           {canApproveFromMenu(clip, canReview) && (
-            <button type="button" className={row} onClick={act(() => api.current.approve(clip))}>Approve and post</button>
+            <button type="button" className={row} onClick={act(() => api.current.approve(clip))}>Approve &amp; post</button>
           )}
           <button type="button" className={row} onClick={act(() => api.current.copyLink(clip))}>Copy share link</button>
           {canReview && (

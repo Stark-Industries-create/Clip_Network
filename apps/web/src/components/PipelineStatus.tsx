@@ -8,10 +8,14 @@ import { ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
 import { apiRequest } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
 import { friendlyError } from '@/lib/humanize';
+import { Button } from '@/components/ui/button';
+import { recordingHref } from '@/lib/recording-link';
 
 type Stage = 'WAITING_FOR_STREAM' | 'CLIPPING_LIVE' | 'QUEUED' | 'FINDING_MOMENTS' | 'RETRYING' | 'RENDERING' | 'HELD_BY_PLAN' | 'PAUSED';
 export type PipelineItem = {
   videoId: string; title: string; thumbnailUrl: string | null;
+  /** How the recording came in, which decides the page it opens (recordingHref). */
+  detectionSource?: string;
   creator: { id: string; displayName: string; avatarUrl: string | null };
   stage: Stage; detail: string | null; since: string; nextAttemptAt: string | null;
   clipsTotal: number; clipsFinished: number;
@@ -156,7 +160,7 @@ function Steps({ stage, moving = true }: { stage: Stage; moving?: boolean }) {
     <ol className="mt-2 flex items-center gap-1" aria-label="Progress">
       {STEPS.map((label, index) => (
         <li key={label} className="flex flex-1 flex-col gap-1" aria-current={index === current ? 'step' : undefined}>
-          <span className={cn('h-1 rounded-full', index < current ? 'bg-primary' : index === current ? cn('bg-primary', moving && 'animate-pulse motion-reduce:animate-none') : 'bg-muted')} />
+          <span className={cn('h-1 rounded-full', index < current ? 'bg-foreground' : index === current ? cn('bg-foreground/60', moving && 'animate-pulse motion-reduce:animate-none') : 'bg-muted')} />
           <span className={cn('text-xs', index === current ? 'text-foreground' : 'text-muted-foreground')}>{label}</span>
         </li>
       ))}
@@ -182,13 +186,13 @@ function ClipPartButton({ videoId }: { videoId: string }) {
   };
   return (
     <button type="button" onClick={() => void clipPart()} disabled={busy}
-      className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50">
-      {busy ? 'Starting' : 'Clip first part'}
+      className="min-h-9 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-secondary disabled:opacity-50">
+      {busy ? 'Starting…' : 'Clip first part'}
     </button>
   );
 }
 
-/** Takes one recording out of the queue ("Find clips" on its page puts it back). */
+/** Takes one recording out of the queue ("Find moments" on its page puts it back). */
 function SkipButton({ videoId }: { videoId: string }) {
   const { token } = useAuth();
   const [busy, setBusy] = useState(false);
@@ -204,8 +208,8 @@ function SkipButton({ videoId }: { videoId: string }) {
   return (
     <div className="shrink-0 self-center text-right">
       <button type="button" onClick={() => void skip()} disabled={busy} aria-label="Skip this recording"
-        className="rounded-md border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-50">
-        {busy ? 'Skipping' : 'Skip'}
+        className="min-h-9 rounded-md border border-border px-3 text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-50">
+        {busy ? 'Skipping…' : 'Skip'}
       </button>
       {error && <p role="alert" className="mt-1 max-w-40 text-xs text-destructive">{error}</p>}
     </div>
@@ -214,13 +218,14 @@ function SkipButton({ videoId }: { videoId: string }) {
 
 function ItemRow({ item, workerOnline, reviewLink }: { item: PipelineItem; workerOnline: boolean; reviewLink?: boolean }) {
   const ready = item.clipsReady ?? 0;
+  const href = recordingHref({ id: item.videoId, detectionSource: item.detectionSource });
   return (
     <li className="flex gap-3 p-3">
-      <Link href={`/clips/new/video/${item.videoId}`} className="shrink-0">
+      <Link href={href} className="shrink-0">
         <Thumbnail src={item.thumbnailUrl} className="h-12 w-20" />
       </Link>
       <div className="min-w-0 flex-1">
-        <Link href={`/clips/new/video/${item.videoId}`} className="line-clamp-1 text-xs font-medium hover:text-primary">{item.title}</Link>
+        <Link href={href} className="line-clamp-1 text-xs font-medium hover:text-primary">{item.title}</Link>
         <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           <ProfilePhoto src={item.creator.avatarUrl} name={item.creator.displayName} size={14} />
           <span className="truncate">{item.creator.displayName}</span>
@@ -234,7 +239,7 @@ function ItemRow({ item, workerOnline, reviewLink }: { item: PipelineItem; worke
       </div>
       {reviewLink && ready > 0 && (
         <Link href={`/approvals?recording=${encodeURIComponent(item.videoId)}`}
-          className="shrink-0 self-center rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground">
+          className="inline-flex min-h-9 shrink-0 items-center self-center rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-secondary">
           Review {ready}
         </Link>
       )}
@@ -280,7 +285,7 @@ function QueueControls({ paused, canClear }: { paused: boolean; canClear: boolea
         </button>
       ) : (
         <button type="button" disabled={busy} className={button} onClick={() => setConfirmClear(true)}
-          title="Take every waiting recording out of the queue. Find clips on a recording puts it back.">
+          title="Take every waiting recording out of the queue. Find moments on a recording puts it back.">
           Clear queue
         </button>
       ))}
@@ -294,7 +299,7 @@ function NotifyOptIn() {
   useEffect(() => { setPermission(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission); }, []);
   if (permission !== 'default') return null;
   return (
-    <button type="button" className="text-xs text-primary underline-offset-2 hover:underline"
+    <button type="button" className="text-xs text-foreground underline underline-offset-2"
       onClick={() => void Notification.requestPermission().then(setPermission)}>
       Notify me when clips are ready
     </button>
@@ -331,14 +336,18 @@ export function PipelineList({ className, reviewLinks, hideHint }: {
     <section className={cn('rounded-lg border border-border bg-card', className)} aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
         <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
-          {working.length > 0 && status.workerOnline && <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />}
-          {working.length ? `Making clips from ${working.length} ${working.length === 1 ? 'video' : 'videos'}` : 'Waiting on your plan'}
+          {working.length > 0 && status.workerOnline && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />}
+          {working.length ? `Working on ${working.length} ${working.length === 1 ? 'video' : 'videos'}` : status.paused ? 'Auto clipping is paused' : 'Waiting on your plan'}
         </h2>
-        <QueueControls paused={Boolean(status.paused)} canClear />
-        {!hideHint && (
+        {/* Nothing runs while the plan holds everything: the way on is an upgrade, not a pause. Resume always shows. */}
+        <div className="flex flex-wrap items-center gap-2">
+          {(working.length > 0 || status.paused) && <QueueControls paused={Boolean(status.paused)} canClear={working.length > 0 || pausedItems.length > 0} />}
+          {!working.length && <Button variant="outline" asChild><Link href="/settings/billing">Upgrade</Link></Button>}
+        </div>
+        {!hideHint && working.length > 0 && (
           <p className="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>Clips appear in the Approval queue as soon as they are ready.</span>
-            {working.length > 0 && <NotifyOptIn />}
+            <span>You can leave this page. Everything goes on by itself.</span>
+            <NotifyOptIn />
           </p>
         )}
       </div>
@@ -353,8 +362,8 @@ export function PipelineList({ className, reviewLinks, hideHint }: {
         </ul>
       )}
       {held.length > 0 && (
-        <details className="border-t border-border first:border-t-0" open={!working.length}>
-          <summary className="cursor-pointer px-4 py-2.5 text-xs text-muted-foreground">
+        <details className="border-t border-border first:border-t-0">
+          <summary className="cursor-pointer px-4 py-3 text-xs text-muted-foreground hover:text-foreground">
             <Lock className="mr-1.5 inline h-3 w-3" aria-hidden="true" />
             {held.length} {held.length === 1 ? 'video is' : 'videos are'} over this plan’s limits.
             {partable ? ' Clip a part of a long one now, or upgrade to clip all of it.' : ' They continue automatically after an upgrade.'}

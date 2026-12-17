@@ -16,6 +16,9 @@ import {
   batchSlots, editReturnUrl, keyAction, nextBatchIds, noticeFor, orderDestinationChunks, paceMinutes, rangeSelect,
   restoreAt, shouldIgnoreKey, type KeyAction, type KeyContext, type ReviewDecision, type SendRequest, type SessionDecision,
 } from '@/lib/review-queue';
+import { PostClipDialog } from '@/components/clips/PostClipDialog';
+import { needsAccountPick } from '@/lib/approve-path';
+import { homeFor } from '@/lib/active-workspace';
 import { PipelineList } from '@/components/PipelineStatus';
 import { ReviewCard, type ClipDestinations } from '@/components/clips/ReviewCard';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
@@ -91,10 +94,11 @@ export default function ApprovalsQueuePage() {
 }
 
 function ApprovalsQueue() {
-  const { token, notify, permissions, workspace } = useAuth();
+  const { token, notify, permissions, workspace, workspaceRole } = useAuth();
   const router = useRouter();
   const canReview = permissions.includes('clip.review');
   const canEdit = permissions.includes('clip.edit');
+  const canSchedule = permissions.includes('post.schedule');
   const params = useSearchParams();
   // `?recording=<id>` (from "Review" on a recording still being clipped) shows only that recording's clips.
   const recording = params.get('recording');
@@ -171,6 +175,10 @@ function ApprovalsQueue() {
   const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [liveText, setLiveText] = useState('');
   const [fixingId, setFixingId] = useState<string | null>(null);
+  // The clip whose accounts are being picked: approving it alone would post nothing.
+  const [posting, setPosting] = useState<ClipListItem | null>(null);
+  // Approved clips kept until the server answers, so "Pick accounts" can still open for one that went nowhere.
+  const sentClips = useRef<Map<string, ClipListItem>>(new Map());
   const [muted, setMuted] = useState(true);
   const lastToggled = useRef<string | null>(null);
   const [mediaFor, setMediaFor] = useState<{ id: string; url: string | null; state: 'loading' | 'ready' | 'none' } | null>(null);
@@ -354,6 +362,8 @@ function ApprovalsQueue() {
         { method: 'POST', token, body: { decision: request.decision }, keepalive: request.keepalive },
       );
       inFlight.current.delete(request.id);
+      const sentClip = sentClips.current.get(request.id);
+      sentClips.current.delete(request.id);
       if (res.ok) {
         if (request.decision === 'APPROVED') {
           afterApprove();
@@ -362,7 +372,10 @@ function ApprovalsQueue() {
           const held = res.json.data?.heldPosts?.length ?? 0;
           // A plain "posting to N accounts" is said in the rail's own line; anything needing more words is a toast.
           if (stage && isPlainApproval(published, inbox, held)) showStatus(`Approved. Posting to ${published} ${published === 1 ? 'account' : 'accounts'}.`, SENT_LINE_MS);
-          else notify(approvalToast(published, inbox, held), 'success');
+          else if (published + inbox + held === 0 && sentClip && canSchedule && mounted.current && needsAccountPick(sentClip.publishPosts, destinations[request.id]?.total ?? 0)) {
+            // Approved before its accounts were checked, or on purpose without any: the picker is one press away.
+            notify('Approved, but not set to post anywhere.', 'info', { label: 'Pick accounts', onClick: () => setPosting({ ...sentClip, approvalStatus: 'APPROVED' }) });
+          } else notify(approvalToast(published, inbox, held), 'success');
         } else if (stage) {
           showStatus('Clip rejected.', SENT_LINE_MS);
         } else {
@@ -392,6 +405,7 @@ function ApprovalsQueue() {
     send: sendDecision,
     onRestore: ({ clip, index, id }) => {
       inFlight.current.delete(id);
+      sentClips.current.delete(id);
       setClips((prev) => restoreAt(prev, clip, index));
       dropDecision(id);
       setSlate(false);
@@ -550,6 +564,39 @@ function ApprovalsQueue() {
     setSlate(true);
   }
 
+  /**
+   * "Approve & post", from the button or A. A clip with nowhere to go opens the account picker first, where one
+   * confirm approves and posts it; every other clip is decided at once.
+   */
+  function approve(id: string) {
+    const clip = clipsRef.current.find((c) => c.id === id);
+    if (!clip || !canReview || bulkBusy || inFlight.current.has(id)) return;
+    if (canSchedule && needsAccountPick(clip.publishPosts, destinations[id]?.total)) {
+      // The clip must not go on talking behind the picker.
+      stageRef.current?.querySelectorAll('video').forEach((video) => video.pause());
+      setPosting(clip);
+    }
+    else decide(id, 'APPROVED');
+  }
+
+  /** The picker made the posts and, for a clip in review, approved it: it leaves the queue like any decision. */
+  async function afterPosting(clip: ClipListItem) {
+    if (clip.approvalStatus === 'APPROVED') return;
+    if (currentRef.current === clip.id) moveOnFrom(clip.id);
+    setClips((prev) => prev.filter((c) => c.id !== clip.id));
+    setSelected((prev) => { if (!prev.has(clip.id)) return prev; const next = new Set(prev); next.delete(clip.id); return next; });
+    const now = Date.now();
+    setSessionStart((start) => start ?? now);
+    setDecisions((prev) => [...prev.filter((d) => d.id !== clip.id), { id: clip.id, decision: 'APPROVED', at: now, batch: stage ? batchIndex : -1 }]);
+    setGaps(stats.noteDecision());
+    const [, kept] = await Promise.all([load(), apiRequest<{ approvalStatus: string }>(`/api/v1/clips/${clip.id}`, { token })]);
+    // The approval itself was refused: the reload brings the clip back, so it does not count as decided.
+    if (kept.ok && ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(kept.json.data?.approvalStatus ?? '')) dropDecision(clip.id);
+  }
+  // The picker calls back after its requests, so it reads the page as it is by then.
+  const afterPostingRef = useRef(afterPosting);
+  afterPostingRef.current = afterPosting;
+
   /** Approve or reject one clip: it leaves at once, and is sent after the undo window (at once in the list layout). */
   function decide(id: string, decision: ReviewDecision) {
     if (!token || !canReview || inFlight.current.has(id) || bulkBusy) return;
@@ -558,6 +605,7 @@ function ApprovalsQueue() {
     if (!clip) return;
     moveOnFrom(id);
     inFlight.current.add(id);
+    if (decision === 'APPROVED') sentClips.current.set(id, clip);
     setClips((prev) => prev.filter((c) => c.id !== id));
     setSelected((prev) => { if (!prev.has(id)) return prev; const next = new Set(prev); next.delete(id); return next; });
     const now = Date.now();
@@ -693,17 +741,6 @@ function ApprovalsQueue() {
   }, [clips, destinations]);
   const notice = noticeFor({ accountCount, noRule, connectHint, hasClips: clips.length > 0 });
 
-  /** "Review next": the first waiting clip on the stage, scrolled into view and focused. */
-  const reviewNext = () => {
-    const first = visible[0];
-    if (!first) return;
-    if (slate) setSlate(false);
-    pick(first.id, { focus: true });
-    if (stage) {
-      stageRef.current?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
-    }
-  };
-
   const editHref = (id: string) => editReturnUrl(id, recording, layout === 'list' ? 'list' : null);
 
   /** Before leaving for the editor or a clip page, a decision in its undo window is sent. */
@@ -715,7 +752,7 @@ function ApprovalsQueue() {
       case 'grow': setShown((n) => Math.max(n, clips.findIndex((c) => c.id === action.id) + PAGE)); pick(action.id, { focus: true, keepBatch: true }); break;
       case 'slate': setSlateSeconds(sessionStart ? (Date.now() - sessionStart) / 1000 : 0); setCurrentId(null); setSlate(true); break;
       case 'nextBatch': startNextBatch(); break;
-      case 'approve': decide(action.id, 'APPROVED'); break;
+      case 'approve': approve(action.id); break;
       case 'reject': decide(action.id, 'REJECTED'); break;
       case 'edit': beforeNavigate(); router.push(editHref(action.id)); break;
       case 'fix': void fix(action.id); break;
@@ -759,7 +796,7 @@ function ApprovalsQueue() {
 
   // The key handler is bound once and reads the page through these refs, so it can never act on a stale list or a
   // clip that is no longer on the stage.
-  const keyState = useRef<{ ctx: Omit<KeyContext, 'focusInQueue' | 'focusInPlayer'>; run: (a: KeyAction) => void; hasClips: boolean } | null>(null);
+  const keyState = useRef<{ ctx: Omit<KeyContext, 'focusInQueue' | 'focusInPlayer'>; run: (a: KeyAction) => void; hasClips: boolean; blocked: boolean } | null>(null);
   keyState.current = {
     ctx: {
       clips: visible, currentId, shown, batchIds: stage ? batchIds : null, canReview, canEdit, bulkBusy,
@@ -767,11 +804,13 @@ function ApprovalsQueue() {
     },
     run,
     hasClips: clips.length > 0 || !!pending,
+    // With the picker open no key may decide the clip behind it, even when nothing in the picker has focus.
+    blocked: posting !== null,
   };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const state = keyState.current;
-      if (!state || shouldIgnoreKey(event)) return;
+      if (!state || state.blocked || shouldIgnoreKey(event)) return;
       const target = event.target as HTMLElement | null;
       const focusInQueue = !!target?.closest?.('#review-stage, #approval-queue');
       const focusInPlayer = !!target?.closest?.('[data-review-player]');
@@ -881,7 +920,7 @@ function ApprovalsQueue() {
       icon={Inbox}
       title="No clips yet"
       description="Clips land here as soon as the first ones from your creators' broadcasts are made."
-      action={{ label: 'See broadcasts', href: '/livestreams', icon: Radio }}
+      action={{ label: 'See recordings', href: '/sources', icon: Radio }}
       secondary={{ label: 'New clip', href: '/clips/new', icon: Plus }}
     />
   ));
@@ -910,8 +949,9 @@ function ApprovalsQueue() {
     </>
   );
 
-  const reviewNextButton = canReview && clips.length > 0 && (
-    <Button size="sm" variant="outline" className={stage ? 'hidden md:inline-flex' : undefined} onClick={reviewNext}>Review next</Button>
+  // One confirm here approves and posts; the same dialog serves both layouts.
+  const picker = posting && (
+    <PostClipDialog clip={posting} open onClose={() => setPosting(null)} onDone={() => afterPostingRef.current(posting)} />
   );
 
   // The live line for screen readers: the clip now up, an undo, or why a key did nothing.
@@ -919,7 +959,7 @@ function ApprovalsQueue() {
 
   if (!stage) {
     return (
-      <AppShell title="Approval queue" subtitle={subtitle} actions={<><AutopilotButton />{reviewNextButton}</>}>
+      <AppShell title="Approval queue" subtitle={subtitle} actions={<AutopilotButton />}>
         <PageStack>
           <Section id="approval-queue" title="Waiting for you" count={waiting ?? undefined}>
             {lines}
@@ -949,7 +989,8 @@ function ApprovalsQueue() {
                     <ReviewCard clip={c} token={token} where={destinations[c.id]} noAccounts={accountCount === 0} noRuleBanner={noRule.count > 0}
                       primary={c.id === currentId && !approveArmed} canReview={canReview} canEdit={canEdit}
                       selected={allScope ? c.compliancePassed : selected.has(c.id)} onSelect={() => toggle(c.id, false)} busy={bulkBusy}
-                      onDecide={(decision) => decide(c.id, decision)} editHref={editHref(c.id)} />
+                      onDecide={(decision) => (decision === 'APPROVED' ? approve(c.id) : decide(c.id, decision))} editHref={editHref(c.id)}
+                      onApproveOnly={canSchedule && needsAccountPick(c.publishPosts, destinations[c.id]?.total) ? () => decide(c.id, 'APPROVED') : undefined} />
                   </div>
                 ))}
               </div>
@@ -965,6 +1006,7 @@ function ApprovalsQueue() {
           {footer}
         </PageStack>
         {live}
+        {picker}
       </AppShell>
     );
   }
@@ -1016,7 +1058,8 @@ function ApprovalsQueue() {
             showReasons={showReasons}
             onToggleReasons={() => setShowReasons((v) => !v)}
             editHref={editHref(current.id)}
-            onApprove={() => decide(current.id, 'APPROVED')}
+            onApprove={() => approve(current.id)}
+            onApproveOnly={canSchedule && needsAccountPick(current.publishPosts, currentDest?.total) ? () => decide(current.id, 'APPROVED') : undefined}
             onReject={() => decide(current.id, 'REJECTED')}
             onFix={() => void fix(current.id)}
             onBeforeNavigate={beforeNavigate}
@@ -1071,7 +1114,7 @@ function ApprovalsQueue() {
   ) : undefined;
 
   return (
-    <AppShell title="Approval queue" subtitle={subtitle} actions={<><AutopilotButton />{reviewNextButton}</>}>
+    <AppShell title="Approval queue" subtitle={subtitle} actions={<AutopilotButton />}>
       <PageStack className={cn(mobileBar || (selectMode && !isMd) ? 'pb-24' : undefined)}>
         {lines}
         <Section id="approval-queue" title="Now reviewing" count={current && batchPos > 0 ? `${batchPos} of ${batchSize}` : undefined} action={sectionAction}>
@@ -1093,13 +1136,15 @@ function ApprovalsQueue() {
               approved={batchTally.filter((d) => d.decision === 'APPROVED').length}
               rejected={batchTally.filter((d) => d.decision === 'REJECTED').length}
               onNext={startNextBatch}
-              onStop={() => window.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' })}
+              // Leaves the queue; the rest is kept for the next visit, and a decision still in its undo window goes out.
+              onStop={() => { beforeNavigate(); router.push(homeFor(workspaceRole)); }}
             />
           ) : clips.length === 0 ? emptyStates : stageBody}
         </Section>
         {footer}
       </PageStack>
       {live}
+      {picker}
       {mobileBar && current && (
         <MobileDecisionBar
           clip={current}
@@ -1108,7 +1153,7 @@ function ApprovalsQueue() {
           busy={bulkBusy}
           fixing={fixingId === current.id}
           editHref={editHref(current.id)}
-          onApprove={() => decide(current.id, 'APPROVED')}
+          onApprove={() => approve(current.id)}
           onReject={() => decide(current.id, 'REJECTED')}
           onFix={() => void fix(current.id)}
           onBeforeNavigate={beforeNavigate}

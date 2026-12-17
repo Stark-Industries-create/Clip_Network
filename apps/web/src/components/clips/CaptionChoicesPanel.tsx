@@ -4,11 +4,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Loader2, RotateCcw, Shuffle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
-import { Panel } from '@/components/ui/section';
 import { PlatformIcon } from '@/components/ui/profile-photo';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
-import { grade, scoreTone } from '@/lib/clip-scores';
+import { scoreTone } from '@/lib/clip-scores';
 import { humanize } from '@/lib/humanize';
 import { cn } from '@/lib/utils';
 import { ALL_ACCOUNTS, previewCaption, sameChoice, startingScope, titlesDiffer, trendNote, type CaptionPost, type TrendSource } from './caption-choices';
@@ -125,25 +124,17 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
     await onApplied();
   }
 
-  // A score only means something when there are trend choices to rank.
-  const top = choices?.titles[0]?.trend ? choices.titles[0] : undefined;
   const ranked = (choices?.titles.length ?? 0) > 1;
   const sourceName = choices?.trends.source ? SOURCE_NAMES[choices.trends.source] ?? 'search trends' : null;
 
   return (
-    <Panel
-      id="title-and-hashtags"
-      title="Title and hashtags"
-      description={choices ? (
-        choices.trends.status === 'PENDING' ? 'Looking up this week’s searches for this creator.'
-          : choices.trends.status === 'OFF' ? 'Trending searches are switched off.'
-            : `Ranked by ${choices.trends.status === 'STALE' ? 'last week’s' : 'this week’s'} ${sourceName ?? 'searches'}`
-      ) : 'Ranked by this week’s searches'}
-      action={top ? (
-        <span className={cn('font-display text-3xl font-bold tabular-nums', scoreTone(top.score))} title="How well the top title fits what people search (0-100)">{top.score}</span>
-      ) : undefined}
-      bodyClassName="space-y-5 text-sm"
-    >
+    <div className="space-y-5 p-5 text-sm">
+      {choices && choices.trends.status !== 'PENDING' && (
+        <p className="text-xs text-muted-foreground">
+          {choices.trends.status === 'OFF' ? 'Trending searches are switched off.'
+            : `Ranked by ${choices.trends.status === 'STALE' ? 'last week’s' : 'this week’s'} ${sourceName ?? 'searches'}.`}
+        </p>
+      )}
       {!choices && !failed && (
         <SkeletonRegion label="Loading title choices">
           <div className="space-y-2">
@@ -204,7 +195,7 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
           <fieldset className="space-y-2">
             <legend className="mb-2 flex w-full items-baseline justify-between text-xs font-medium">
               <span>Title</span>
-              <span className="font-mono text-[11px] text-muted-foreground">{choices.titles.length} {choices.titles.length === 1 ? 'choice' : 'choices'}</span>
+              <span className="font-mono text-xs text-muted-foreground">{choices.titles.length} {choices.titles.length === 1 ? 'choice' : 'choices'}</span>
             </legend>
             <div role="radiogroup" aria-label="Title" className="space-y-2">
               {choices.titles.map((option, index) => {
@@ -219,21 +210,18 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
                       onChange={() => { setTitle(option.text); setDone(null); }} />
                     <span className="min-w-0 flex-1 space-y-0.5">
                       <span className="block break-words leading-snug">{option.text}</span>
-                      <span className="block font-mono text-[11px] text-muted-foreground">
+                      <span className="block font-mono text-xs text-muted-foreground">
                         {index === 0 && ranked && <span className="mr-2 font-semibold text-success">Top pick</span>}
                         {trendNote(option.trend)}
                         {option.text.length > YOUTUBE_TITLE && <span className="ml-2 text-warning">Cut at {YOUTUBE_TITLE} on YouTube</span>}
                       </span>
                       {usedBy.length > 0 && (
-                        <span className="block truncate text-[11px] text-muted-foreground">
+                        <span className="block truncate text-xs text-muted-foreground">
                           Used by {usedBy.length === choices.posts.length ? 'all accounts' : usedBy.map((item) => item.accountHandle).join(', ')}
                         </span>
                       )}
                     </span>
-                    <span className="shrink-0 text-right">
-                      <span className={cn('block font-mono text-sm font-semibold tabular-nums', scoreTone(option.score))}>{option.score}</span>
-                      <span className="block font-mono text-[11px] text-muted-foreground">{grade(option.score)}</span>
-                    </span>
+                    <span className={cn('shrink-0 font-mono text-xs tabular-nums', scoreTone(option.score))}>{option.score}</span>
                   </label>
                 );
               })}
@@ -244,7 +232,7 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
             <legend className="mb-2 flex w-full items-baseline justify-between text-xs font-medium">
               <span>Hashtags</span>
               {choices.hashtags.length > 0 && (
-                <span className="font-mono text-[11px] text-muted-foreground">{picked.length} of {choices.hashtags.length} picked</span>
+                <span className="font-mono text-xs text-muted-foreground">{picked.length} of {choices.hashtags.length} picked</span>
               )}
             </legend>
             {choices.hashtags.length === 0 ? (
@@ -271,14 +259,14 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
               </ul>
             )}
             {alwaysOn.length > 0 && (
-              <p className="font-mono text-[11px] text-muted-foreground">Always on: {alwaysOn.join(' ')}</p>
+              <p className="font-mono text-xs text-muted-foreground">Always on: {alwaysOn.join(' ')}</p>
             )}
           </fieldset>
 
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between text-xs font-medium">
               <span>Caption preview</span>
-              <span className="font-mono text-[11px] text-muted-foreground">{preview.length} characters</span>
+              <span className="font-mono text-xs text-muted-foreground">{preview.length} characters</span>
             </div>
             <p className="whitespace-pre-wrap break-words rounded-md border border-border bg-background px-3 py-2 font-mono text-xs leading-relaxed">{preview}</p>
           </div>
@@ -299,7 +287,7 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
                     {post && several ? `${post.accountHandle} uses` : choices.editablePosts === 1 ? 'The post uses' : `All ${choices.editablePosts} posts use`} {atTopPicks ? 'the top picks' : 'this choice'}.
                   </p>
                 )) : (
-                  <Button className="w-full sm:w-auto" disabled={busy || !title} onClick={() => void apply()}>
+                  <Button variant="selected" className="w-full sm:w-auto" disabled={busy || !title} onClick={() => void apply()}>
                     {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
                     {busy ? 'Updating…' : post && several ? `Use on ${post.accountHandle}` : `Use on ${choices.editablePosts === 1 ? '1 post' : `${choices.editablePosts} posts`}`}
                   </Button>
@@ -320,6 +308,6 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
           )}
         </>
       )}
-    </Panel>
+    </div>
   );
 }

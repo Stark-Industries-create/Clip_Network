@@ -62,7 +62,7 @@ const CLUSTERS: { label: string; items: NavItem[] }[] = [
  */
 const ALSO_UNDER: Record<string, string[]> = {
   '/clips': ['/approvals'],
-  '/sources': ['/livestreams', '/replays'],
+  '/sources': ['/replays'],
   '/calendar': ['/publishing', '/social-accounts', '/campaigns'],
 };
 

@@ -29,8 +29,10 @@ const accountsWord = (n: number) => `${n} ${n === 1 ? 'account' : 'accounts'}`;
  * or at a set time, and optionally every future clip of the creator too. No posting rule is needed first. Accounts the clip already posts to stay
  * ticked and locked; accounts that need a new sign-in cannot be picked.
  */
-export function PostClipDialog({ clip, open, onClose, onDone }: {
+export function PostClipDialog({ clip, open, onClose, onDone, note }: {
   clip: PostableClip;
+  /** A note for the team, saved with the approval when this window approves the clip. */
+  note?: string | undefined;
   open: boolean;
   onClose: () => void;
   onDone?: () => Promise<void> | void;
@@ -145,7 +147,7 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
       message = at ? `Scheduled for ${at}.` : `Posting to ${accountsWord(picked.size)}.`;
     } else if (AWAITING.includes(clip.approvalStatus) && canReview) {
       const decided = await apiRequest(`/api/v1/clips/${clip.id}/decision`, {
-        method: 'POST', token, body: { decision: 'APPROVED', ...(scheduledFor ? { scheduledFor } : {}) },
+        method: 'POST', token, body: { decision: 'APPROVED', ...(note?.trim() ? { notes: note.trim() } : {}), ...(scheduledFor ? { scheduledFor } : {}) },
       });
       message = !decided.ok
         ? 'Posts are ready. They go out once the clip is approved.'
@@ -201,7 +203,7 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
                 <button key={String(option.value)} type="button" role="radio" aria-checked={same === option.value}
                   onClick={() => setSame(option.value)} disabled={busy}
                   className={cn('rounded-full px-3 py-1 font-medium transition-colors duration-150 ease-out motion-reduce:transition-none',
-                    same === option.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
+                    same === option.value ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground')}>
                   {option.text}
                 </button>
               ))}
@@ -278,7 +280,7 @@ export function PostClipDialog({ clip, open, onClose, onDone }: {
                 <button key={String(option.value)} type="button" role="radio" aria-checked={later === option.value}
                   onClick={() => setLater(option.value)} disabled={busy}
                   className={cn('rounded-full px-3 py-1 font-medium transition-colors duration-150 ease-out motion-reduce:transition-none',
-                    later === option.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
+                    later === option.value ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground')}>
                   {option.text}
                 </button>
               ))}

@@ -74,7 +74,7 @@ function CropBoxEditor({ crop, onChange, thumbnail }: { crop: Crop; onChange: (c
         style={thumbnail ? { backgroundImage: `url(${thumbnail})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}>
         <div role="slider" aria-label="Crop position" aria-valuetext={`${Math.round(crop.x * 100)}% from left, ${Math.round(crop.y * 100)}% from top`}
           tabIndex={0}
-          className="absolute cursor-move border-2 border-primary bg-primary/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.55)] touch-none"
+          className="absolute cursor-move border-2 border-foreground bg-foreground/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.55)] touch-none"
           style={{ left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.width * 100}%`, height: `${crop.height * 100}%` }}
           onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, start: crop }; }}
           onPointerMove={move} onPointerUp={() => { drag.current = null; }}
@@ -233,7 +233,7 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
         <legend className="text-xs font-medium text-muted-foreground">Cut</legend>
         <div className="relative h-6" aria-hidden>
           <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded bg-muted" />
-          <div className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded bg-primary"
+          <div className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded bg-foreground"
             style={{ left: pct(start), width: `calc(${pct(end)} - ${pct(start)})` }} />
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -349,7 +349,8 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
           placeholder="What you changed and why" />
       </div>
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-      <Button disabled={disabled || Boolean(lengthProblem) || Object.keys(edits).length === 0}
+      {/* White, not lime: on the clip's page the lime button is the one that approves and posts. */}
+      <Button variant="selected" disabled={disabled || Boolean(lengthProblem) || Object.keys(edits).length === 0}
         onClick={() => void submit('versions', { edits }, 'Making the new version. It replaces the current one when it is ready.')}>
         {busy ? 'Saving…' : 'Make new version'}
       </Button>

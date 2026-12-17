@@ -55,8 +55,9 @@ export function ClipRecordingConfirm({ videoId, creatorId, onDone, onCancel, cla
     const res = await apiRequest(`/api/v1/monitor/videos/${encodeURIComponent(videoId)}/clip`, { method: 'POST', token });
     setQueueing(false);
     if (res.ok) {
-      notify(moments ? 'Added. Its best moments appear on the video page as soon as they are found.'
-        : 'Added. Its first clips appear in the Approval queue as soon as they are ready.', 'success');
+      notify(waits ? 'Added. It starts as soon as your plan has room.'
+        : moments ? 'Finding its best moments. They appear here as they are found.'
+          : 'Finding its best moments. They are made into clips and wait for your review.', 'success');
       await onDone();
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not start clipping this recording. Try again.', 'error');
@@ -72,7 +73,6 @@ export function ClipRecordingConfirm({ videoId, creatorId, onDone, onCancel, cla
       {failed && <p className="text-muted-foreground">Could not check your plan right now. You can still add it; plan limits apply when it is clipped.</p>}
       {estimate && (
         <>
-          <p className="font-medium">{estimate.title}</p>
           <p className="text-muted-foreground">
             {estimate.durationSec !== null ? `${length(estimate.durationSec)} · ` : ''}The whole recording is checked for moments.
           </p>
@@ -87,10 +87,10 @@ export function ClipRecordingConfirm({ videoId, creatorId, onDone, onCancel, cla
         </>
       )}
       <div className="flex gap-2 pt-1">
-        <Button size="sm" disabled={queueing || (!estimate && !failed)} onClick={() => void queue()}>
-          {queueing ? 'Adding…' : waits ? 'Add it and wait' : moments ? 'Find moments' : 'Clip it'}
+        <Button disabled={queueing || (!estimate && !failed)} onClick={() => void queue()}>
+          {queueing ? 'Starting…' : waits ? 'Add it and wait' : 'Find moments'}
         </Button>
-        <Button size="sm" variant="ghost" disabled={queueing} onClick={onCancel}>Cancel</Button>
+        <Button variant="ghost" disabled={queueing} onClick={onCancel}>Cancel</Button>
       </div>
     </div>
   );

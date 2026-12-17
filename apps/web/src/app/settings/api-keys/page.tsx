@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
 import { SettingsTabs } from '@/components/layout/SettingsTabs';
 import { Panel } from '@/components/ui/section';
+import { useConfirm } from '@/components/ui/dialog';
 import { DisclosurePanel } from '@/components/settings/DisclosurePanel';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest, type ApiKeyItem } from '@/lib/saas-types';
@@ -20,6 +21,7 @@ export default function ApiKeysPage() {
   const [createdKey, setCreatedKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
+  const { confirm, dialog } = useConfirm();
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
 
   const load = useCallback(async () => {
@@ -53,8 +55,14 @@ export default function ApiKeysPage() {
     setBusy(false);
   }
 
-  async function revoke(id: string) {
+  async function revoke(id: string, keyName: string) {
     if (!token || revoking) return;
+    const sure = await confirm({
+      title: `Turn off ${keyName}?`,
+      description: 'Any app using this key stops working straight away. A key cannot be turned on again; you would create a new one.',
+      confirmLabel: 'Turn off', destructive: true,
+    });
+    if (!sure) return;
     setRevoking(id);
     const res = await apiRequest(`/api/v1/api-keys/${id}/revoke`, { method: 'POST', token });
     if (res.ok) {
@@ -131,7 +139,6 @@ export default function ApiKeysPage() {
                   icon={KeyRound}
                   title="No API keys yet"
                   description="Give the key a name above, then create it. You see the full key only once."
-                  action={{ label: 'Name your first key', onClick: () => document.getElementById('api-key-name')?.focus(), icon: KeyRound }}
                 />
               </div>
             ) : (
@@ -149,7 +156,7 @@ export default function ApiKeysPage() {
                       variant="ghost"
                       aria-label={`Turn off ${k.name}`}
                       disabled={revoking !== null}
-                      onClick={() => revoke(k.id)}
+                      onClick={() => void revoke(k.id, k.name)}
                     >
                       <Trash2 className="h-3.5 w-3.5 text-destructive" />
                     </Button>
@@ -175,6 +182,7 @@ export default function ApiKeysPage() {
           </div>
         </DisclosurePanel>
       </div>
+      {dialog}
     </AppShell>
   );
 }

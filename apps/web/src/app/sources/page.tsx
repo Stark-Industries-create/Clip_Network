@@ -1,175 +1,245 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Loader2, Upload } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { Button } from '@/components/ui/button';
-import { apiRequest } from '@/lib/saas-types';
-import { usePolling } from '@/lib/use-polling';
 import { LibraryStatusBar, type LibraryCreator, type LibraryUsage } from '@/components/library/LibraryStatusBar';
 import { ProjectCard, ProjectCardSkeleton, type LibraryRecording } from '@/components/library/ProjectCard';
-import { UploadDropzone } from '@/components/library/UploadDropzone';
-import { FolderOpen, Loader2, Radio, Upload } from 'lucide-react';
-import { ProfilePhoto } from '@/components/ui/profile-photo';
-import { EmptyState } from '@/components/ui/empty-state';
-import { cn } from '@/lib/utils';
-import { PageStack, Section } from '@/components/ui/section';
+import { PageDrop, UploadDropzone } from '@/components/library/UploadDropzone';
+import { useRecordings } from '@/components/library/useRecordings';
+import { Button } from '@/components/ui/button';
+import { EmptyState, type EmptyAction } from '@/components/ui/empty-state';
+import { Select } from '@/components/ui/select';
+import { SkeletonRegion } from '@/components/ui/skeleton';
 import { friendlyError } from '@/lib/humanize';
+import { liveFirst, RECORDING_TABS, tabFrom, type Listed, type RecordingTab } from '@/lib/recording-progress';
+import { apiRequest } from '@/lib/saas-types';
+import { upgradeHref } from '@/lib/upgrade';
 import { UPLOAD_ACCEPT, uploadRecording } from '@/lib/upload-recording';
 
-/** A recording in the library, as `GET /api/v1/monitor/videos` returns it. */
-type SourceVideo = LibraryRecording;
+const TAB_NAME: Record<RecordingTab, string> = { pick: 'Ready to pick', working: 'In progress', done: 'Done' };
+const EMPTY: Record<RecordingTab, { title: string; description: string }> = {
+  pick: { title: 'No moments to pick', description: 'When a recording has been checked, its best moments wait for you here.' },
+  working: { title: 'Nothing in progress', description: 'Live broadcasts and recordings being checked or clipped show here.' },
+  done: { title: 'Nothing done yet', description: 'Recordings move here once they are clipped or left out.' },
+};
+const GRID = 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4';
 
+// useSearchParams needs a Suspense boundary for the static build.
 export default function SourcesPage() {
-  const { token, workspace } = useAuth();
+  return <Suspense fallback={null}><Recordings /></Suspense>;
+}
+
+/**
+ * Every recording, in the three places it can be for the person: it has moments to pick, it is being worked on, or
+ * it is done. Opens on the first of those with something in it.
+ */
+function Recordings() {
+  const { token, workspace, permissions, notify } = useAuth();
   const router = useRouter();
-  // Null until the list loads, so the status bar shows nothing rather than "0 channels".
-  const [creatorList, setCreatorList] = useState<LibraryCreator[] | null>(null);
+  const params = useSearchParams();
+  const tab = tabFrom(params.get('tab'));
+  const creatorId = params.get('creator') ?? '';
+  const [creators, setCreators] = useState<LibraryCreator[]>([]);
   const [usage, setUsage] = useState<LibraryUsage | null>(null);
-  const [videos, setVideos] = useState<SourceVideo[]>([]);
-  const [videosLoaded, setVideosLoaded] = useState(false);
-  const [notice, setNotice] = useState('');
   // Share of the video sent so far (0-100), or null when no upload is running.
   const [progress, setProgress] = useState<number | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
+  // What a screen reader hears after a card changed.
+  const [said, setSaid] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
   const uploading = progress !== null;
+  const canReview = permissions.includes('clip.review');
+  // Uploading, starting and skipping recordings is for members and up, the only roles that can both review and edit.
+  const canClip = canReview && permissions.includes('clip.edit');
+
+  /** Changes the address without asking the server for the page again, so the tab answers at once. */
+  const setParam = useCallback((name: string, value: string | null) => {
+    const next = new URLSearchParams(window.location.search);
+    if (value) next.set(name, value); else next.delete(name);
+    const query = next.toString();
+    window.history.replaceState(null, '', query ? `${window.location.pathname}?${query}` : window.location.pathname);
+  }, []);
+  const openTab = useCallback((next: RecordingTab) => setParam('tab', next), [setParam]);
+
+  const { rows, counts, more, loadingMore, showMore, change, during, nothing, state, retry } = useRecordings({
+    token, workspaceId: workspace?.id, creatorId, tab, onTab: openTab,
+  });
 
   useEffect(() => {
     if (!token) return;
     let active = true;
-    void apiRequest<SourceVideo[]>('/api/v1/monitor/videos', { token }).then((result) => {
-      if (active && result.ok && result.json.data) setVideos(result.json.data);
-    }).catch(() => {}).finally(() => { if (active) setVideosLoaded(true); });
-    void apiRequest<LibraryCreator[]>('/api/v1/creators', { token }).then((result) => {
-      // Channels only: the workspace's "Uploads" holder is not one.
-      if (active && result.ok && result.json.data) setCreatorList(result.json.data.filter((creator) => creator.platform !== 'UPLOAD'));
-    }).catch(() => {});
-    // This month's analysed hours for the status bar; when it fails the figure is simply left out.
-    void apiRequest<LibraryUsage>('/api/v1/workspace/automation', { token }).then((result) => {
-      if (active && result.ok && result.json.data) setUsage(result.json.data);
-    }).catch(() => {});
+    // Without these the select and the usage line are simply left out.
+    void apiRequest<LibraryCreator[]>('/api/v1/creators', { token }).then((res) => {
+      if (active && res.ok && Array.isArray(res.json.data)) setCreators(res.json.data);
+    }).catch(() => undefined);
+    void apiRequest<LibraryUsage>('/api/v1/workspace/automation', { token }).then((res) => {
+      if (active && res.ok && res.json.data) setUsage(res.json.data);
+    }).catch(() => undefined);
     return () => { active = false; };
   }, [token]);
 
-  // Home's "Upload a video" links here with ?upload=1: open the file picker straight away.
-  // (Read once from the address bar: useSearchParams would need a Suspense boundary on this static page.)
+  // A panel belongs to a card of the list it was opened in.
+  useEffect(() => { setConfirming(null); setSaid(''); }, [tab, creatorId]);
+
+  // Home's "Upload a video" links here with ?upload=1: open the file picker straight away, once.
+  const wantsUpload = params.get('upload') === '1';
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('upload') === '1') fileInputRef.current?.click();
-  }, []);
+    if (!wantsUpload || !canClip) return;
+    fileInput.current?.click();
+    setParam('upload', null);
+  }, [wantsUpload, canClip, setParam]);
 
-  // Refresh only while a replay is being processed, and never in a hidden tab.
-  const processing = videos.some((video) => ['DETECTED', 'PROCESSING', 'LIVE', 'FINALIZING'].includes(video.detectionStatus));
-  usePolling(() => token && apiRequest<SourceVideo[]>('/api/v1/monitor/videos', { token }).then((result) => {
-    if (result.ok && result.json.data) setVideos(result.json.data);
-  }), 5000, processing);
+  const onPage = useRef(false);
+  useEffect(() => { onPage.current = true; return () => { onPage.current = false; }; }, []);
+  const sending = useRef(false);
 
-  /** Uploads the file and opens its progress page, where the clips appear as they are made. */
+  /** Uploads the file and opens its own page, where the clips appear as they are made. */
   async function upload(file: File) {
-    if (!token || uploading) return;
-    setNotice('');
+    if (!token || sending.current) return;
+    sending.current = true;
     setProgress(0);
     try {
-      const videoId = await uploadRecording(file, token, setProgress);
-      router.push(`/replays/${videoId}`);
+      const href = `/replays/${await uploadRecording(file, token, setProgress)}`;
+      // Someone who went on to another page is told, not pulled away from it.
+      if (onPage.current) router.push(href);
+      else notify('Your video is uploaded.', 'success', { label: 'Open it', href });
     } catch (error) {
-      setNotice(friendlyError(error instanceof Error ? error.message : '', 'Could not upload this video. Try again.'));
+      notify(friendlyError(error instanceof Error ? error.message : '', 'Could not upload this video. Try again.'), 'error');
       setProgress(null);
     }
+    sending.current = false;
+  }
+  const chooseFile = () => { if (!uploading) fileInput.current?.click(); };
+
+  async function skip(row: Listed<LibraryRecording>) {
+    if (!token || saving.has(row.id)) return;
+    setSaving((now) => new Set(now).add(row.id));
+    const undo = change(row, { detectionStatus: 'SKIPPED', automationError: 'Skipped.', planHold: null, analysisStartedAt: null }, 'Skipped. It is under Done now.');
+    setSaid(`Skipped ${row.title}.`);
+    await during(async () => {
+      const res = await apiRequest(`/api/v1/monitor/videos/${encodeURIComponent(row.id)}/skip`, { method: 'POST', token }).catch(() => null);
+      if (res?.ok) return;
+      undo();
+      setSaid('');
+      notify(friendlyError(res?.json.error, 'Could not skip it. Try again.'), 'error');
+    });
+    setSaving((now) => { const next = new Set(now); next.delete(row.id); return next; });
   }
 
-  function chooseFile() {
-    if (!uploading) fileInputRef.current?.click();
+  /** The panel has queued it already: the card says so at once, then the server is asked again. */
+  function started(row: Listed<LibraryRecording>) {
+    setConfirming(null);
+    change(row, { detectionStatus: 'DETECTED', automationError: null, planHold: null, analysisStartedAt: null }, 'Added. It is under In progress now.');
+    void during(async () => undefined);
   }
 
-  const isEmpty = videosLoaded && videos.length === 0;
-  // Broadcasts on air right now, from watched channels: shown first, since they are where new clips come from.
-  const liveNow = videos.filter((video) => video.detectionStatus === 'LIVE');
+  async function loadMore() {
+    if (!await showMore()) notify('Could not load more recordings. Try again.', 'error');
+  }
+
+  const shown = tab === 'working' ? liveFirst(rows) : rows;
+  const paused = new Set(creators.filter((c) => c.autoMonitorEnabled === false).map((c) => c.id));
+  // One lime button at a time: the panel someone opened, else the first recording to pick from, else Upload.
+  const asking = shown.some((row) => row.id === confirming);
+  const lead = canClip && !asking ? shown.find((row) => row.momentsCount)?.id ?? null : null;
+  // Uploads have a holder of their own in this list: worth a choice, but not a second creator.
+  const severalCreators = creators.filter((c) => c.platform !== 'UPLOAD').length > 1 || Boolean(creatorId);
+  // Where an empty tab points: to the tab that does have something, else to everyone's recordings.
+  const other = counts && RECORDING_TABS.find((t) => t !== tab && counts[t] > 0);
+  const wayOut: EmptyAction | undefined = other ? { label: `See ${TAB_NAME[other].toLowerCase()}`, onClick: () => openTab(other) }
+    : creatorId ? { label: 'Show all creators', onClick: () => setParam('creator', null) } : undefined;
+
   return (
     <AppShell
       title="Recordings"
-      subtitle="Every recording you've brought in, and the clips made from it."
-      actions={
-        <>
-        <Button variant="outline" asChild>
-          <Link href="/livestreams"><Radio className="mr-1.5 h-4 w-4" aria-hidden="true" /> Broadcasts</Link>
-        </Button>
-        <Button onClick={chooseFile} disabled={uploading}>
+      subtitle="Pick the best moments, and see what is being clipped."
+      actions={canClip && !nothing ? (
+        <Button className="h-10" variant={state === 'loading' || lead || asking ? 'outline' : 'default'} onClick={chooseFile} disabled={uploading}>
           {uploading
-            ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Uploading… {progress}%</>
-            : <><Upload className="mr-1.5 h-4 w-4" aria-hidden="true" /> Upload a video</>}
+            ? <><Loader2 aria-hidden className="h-4 w-4 animate-spin motion-reduce:animate-none" /> <span>Uploading <span className="font-mono tabular-nums">{progress}%</span></span></>
+            : <><Upload aria-hidden className="h-4 w-4" /> Upload a video</>}
         </Button>
-        </>
-      }
+      ) : undefined}
     >
       <input
-        ref={fileInputRef} type="file" accept={UPLOAD_ACCEPT} className="sr-only" tabIndex={-1} aria-hidden="true"
+        ref={fileInput} type="file" accept={UPLOAD_ACCEPT} className="sr-only" tabIndex={-1} aria-hidden="true"
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = '';
           if (file) void upload(file);
         }}
       />
-      <PageStack>
-        {liveNow.length > 0 && (
-          <Section title="Live now" count={liveNow.length}>
-            <ul aria-label="Live now" className="flex gap-3 overflow-x-auto pb-1">
-              {liveNow.map((video) => (
-                <li key={video.id} className="shrink-0">
-                  <Link href="/livestreams"
-                    className="flex max-w-[320px] items-center gap-3 rounded-md border border-border bg-card px-3 py-2 transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    <ProfilePhoto src={video.creator?.avatarUrl} name={video.creator?.displayName ?? 'Channel'} size={28} />
-                    <span className="min-w-0">
-                      <span className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wide text-muted-foreground">
-                        {/* The on-air marker: one of the two places lime is used. */}
-                        <span aria-hidden className="h-2 w-2 rounded-full bg-primary" />
-                        On air{video.creator?.displayName ? `, ${video.creator.displayName}` : ''}
-                      </span>
-                      <span className="block truncate text-sm font-medium">{video.title}</span>
-                    </span>
-                  </Link>
-                </li>
+      {canClip && <PageDrop onFile={(file) => void upload(file)} disabled={uploading} />}
+      <p role="status" className="sr-only">{uploading ? 'Uploading your video. Keep this tab open.' : said}</p>
+
+      {nothing ? (
+        canClip ? (
+          <div className="space-y-4">
+            <UploadDropzone onOpen={chooseFile} progress={progress} />
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button asChild variant="ghost" className="h-10"><Link href="/creators">Add a creator</Link></Button>
+              <Button asChild variant="ghost" className="h-10"><Link href="/dashboard">Paste a link</Link></Button>
+            </div>
+          </div>
+        ) : <EmptyState title="No recordings yet" description="Recordings your team brings in show here." />
+      ) : (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div role="group" aria-label="Which recordings to show" className="flex flex-wrap gap-1">
+              {RECORDING_TABS.map((t) => (
+                <Button key={t} variant={tab === t ? 'selected' : 'ghost'} aria-pressed={tab === t} onClick={() => openTab(t)} className="h-10 gap-1.5 px-3">
+                  {TAB_NAME[t]}
+                  {counts && <span className="font-mono text-xs tabular-nums opacity-70">{counts[t]}</span>}
+                </Button>
+              ))}
+            </div>
+            {severalCreators && (
+              <div className="w-full sm:w-56">
+                <Select aria-label="Show recordings from" className="h-10" value={creatorId} onChange={(event) => setParam('creator', event.target.value)}>
+                  <option value="">All creators</option>
+                  {creators.map((c) => <option key={c.id} value={c.id}>{c.displayName}</option>)}
+                </Select>
+              </div>
+            )}
+          </div>
+
+          {state === 'loading' && (
+            <SkeletonRegion label="Loading recordings">
+              <ul className={GRID}>{[0, 1, 2, 3, 4, 5].map((i) => <ProjectCardSkeleton key={i} />)}</ul>
+            </SkeletonRegion>
+          )}
+          {state === 'error' && (
+            <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+              <span>Could not load your recordings.</span>
+              <Button variant="outline" className="h-10" onClick={() => void retry()}>Try again</Button>
+            </div>
+          )}
+          {state === 'ready' && tab && shown.length === 0 && <EmptyState {...EMPTY[tab]} secondary={wayOut} />}
+          {state === 'ready' && tab && shown.length > 0 && (
+            <ul aria-label={TAB_NAME[tab]} className={GRID}>
+              {shown.map((row) => (
+                <ProjectCard key={row.id} recording={row} lead={row.id === lead} creatorPaused={paused.has(row.creator?.id ?? '')}
+                  canClip={canClip} canReview={canReview} confirming={confirming === row.id} saving={saving.has(row.id)}
+                  upgradeTo={upgradeHref(workspace?.planTier)}
+                  onFind={() => setConfirming(row.id)} onSkip={() => void skip(row)} onCancel={() => setConfirming(null)} onStarted={() => started(row)} />
               ))}
             </ul>
-          </Section>
-        )}
-        <Section
-          title="Library"
-          count={videosLoaded ? `${videos.length} ${videos.length === 1 ? 'recording' : 'recordings'}` : undefined}
-          action={
-            <LibraryStatusBar
-              usage={usage}
-              clips={workspace ? { used: workspace.clipsUsedThisPeriod, limit: workspace.monthlyClipLimit } : null}
-              creators={creatorList}
-            />
-          }
-        >
-          <p role="status" aria-live="polite" className={cn('text-sm', notice ? 'text-destructive' : 'sr-only')}>
-            {notice || (uploading ? `Uploading, ${progress}% sent` : '')}
-          </p>
-
-          <p role="status" className="sr-only">{videosLoaded ? '' : 'Loading your recordings…'}</p>
-          <ul aria-label="Your recordings" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-            <UploadDropzone onOpen={chooseFile} onFile={(file) => void upload(file)} progress={progress} />
-            {!videosLoaded
-              ? [0, 1, 2, 3, 4].map((i) => <ProjectCardSkeleton key={i} />)
-              : videos.map((video) => <ProjectCard key={video.id} recording={video} />)}
-            {isEmpty && (
-              <li className={cn('min-w-0', 'sm:col-span-1 lg:col-span-2 2xl:col-span-3')}>
-                <EmptyState
-                  icon={FolderOpen}
-                  className="h-full"
-                  title="No recordings yet"
-                  description="Upload a video, or paste a replay link on Home. Recordings from watched channels show up here on their own."
-                  action={{ label: 'Upload a video', icon: Upload, onClick: chooseFile }}
-                  secondary={{ label: 'Paste a replay link', href: '/dashboard' }}
-                />
-              </li>
-            )}
-          </ul>
-        </Section>
-      </PageStack>
+          )}
+          {more && (
+            <div className="flex justify-center">
+              <Button variant="outline" className="h-10 min-w-40" disabled={loadingMore} onClick={() => void loadMore()}>
+                {loadingMore ? 'Loading…' : 'Show more'}
+              </Button>
+            </div>
+          )}
+          <LibraryStatusBar usage={usage} clips={workspace ? { used: workspace.clipsUsedThisPeriod, limit: workspace.monthlyClipLimit } : null} />
+        </div>
+      )}
     </AppShell>
   );
 }

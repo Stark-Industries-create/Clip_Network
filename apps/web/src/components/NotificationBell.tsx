@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, Bell, CheckSquare, CreditCard, Loader2, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Bell, CheckSquare, CreditCard, Loader2, Scissors, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
@@ -16,6 +16,7 @@ type NotificationList = { items: NotificationItem[]; unread: number };
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   CLIP_NEEDS_REVIEW: CheckSquare,
+  MOMENTS_READY: Scissors,
   CLIP_FAILED: AlertTriangle,
   POST_FAILED: AlertTriangle,
   PLAN_NEARLY_USED: CreditCard,

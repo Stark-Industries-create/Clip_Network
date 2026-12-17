@@ -1,10 +1,10 @@
 import React from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Check } from 'lucide-react';
-import { Panel } from '@/components/ui/section';
+import { AlertTriangle, Check, ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { clock, scoreTone } from '@/lib/clip-scores';
 import { Button } from '@/components/ui/button';
+import { revealFold } from './detail/Fold';
 import { summarizeEditChecks, type CheckFixes, type EditCheck } from './edit-check';
 import { FACTOR_LABELS, SOURCE_LABELS, TIER_LABELS, viralSummary, type ViralScore } from './viral-score';
 import { momentReasons, riskBand, type RetentionRisk } from './retention-risk';
@@ -21,7 +21,7 @@ function StoryBeatRow({ beats, totalSec, onSeek }: { beats: StoryBeat[]; totalSe
         const { left, width } = beatSpan(beat, totalSec);
         const name = `${BEAT_LABELS[beat.kind]}, ${clock(beat.startSec)} to ${clock(beat.endSec)}: ${beat.text}`;
         const tone = beat.kind === 'PEAK' ? 'border-foreground/40 bg-foreground/10 text-foreground' : 'border-border bg-muted/40 text-muted-foreground';
-        const className = cn('absolute inset-y-0 flex min-w-0 items-center overflow-hidden rounded-[3px] border px-1.5 text-[11px]', tone);
+        const className = cn('absolute inset-y-0 flex min-w-0 items-center overflow-hidden rounded-[3px] border px-1.5 text-xs', tone);
         return (
           <li key={beat.kind} className="contents">
             {onSeek ? (
@@ -66,7 +66,7 @@ function RetentionRiskMap({ risk, beats, onSeek }: { risk: RetentionRisk; beats:
         ))}
       </div>
       {beats && <StoryBeatRow beats={beats} totalSec={risk.bins.length * risk.binSec} onSeek={onSeek} />}
-      <div className="flex justify-between font-mono text-[11px] text-muted-foreground" aria-hidden="true">
+      <div className="flex justify-between font-mono text-xs text-muted-foreground" aria-hidden="true">
         <span>0:00</span><span>{clock(risk.bins.length * risk.binSec)}</span>
       </div>
       {risk.moments.length > 0 && (
@@ -94,7 +94,7 @@ function RetentionRiskMap({ risk, beats, onSeek }: { risk: RetentionRisk; beats:
 }
 
 /**
- * Viral potential at the top: the advisory number, what share of it was measured, then where the clip is weak
+ * Viral potential: the advisory number, what share of it was measured, then where the clip is weak
  * (with the time to look at) and every factor behind it, missing ones said plainly rather than filled in.
  */
 function ViralPotential({ score }: { score: ViralScore }) {
@@ -108,7 +108,7 @@ function ViralPotential({ score }: { score: ViralScore }) {
         {score.total !== null ? (
           <p className="shrink-0 text-right">
             {/* A low-confidence number stays quiet: it rests on too little to read as a verdict. */}
-            <span className={cn('font-display text-3xl font-bold tabular-nums', score.confidence === 'LOW' ? 'text-muted-foreground' : scoreTone(score.total))}>{score.total}</span>
+            <span className={cn('font-mono text-sm font-semibold tabular-nums', score.confidence === 'LOW' ? 'text-muted-foreground' : scoreTone(score.total))}>{score.total}</span>
             {score.tier && score.confidence !== 'LOW' && <span className="block text-xs text-muted-foreground">{TIER_LABELS[score.tier]}</span>}
           </p>
         ) : null}
@@ -171,16 +171,14 @@ export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = n
   /** What one click fixes; the button shows only with an `onFix` and something to fix. */
   fixes?: CheckFixes | null; onFix?: () => void; fixing?: boolean;
 }) {
-  const { ordered, missing, open, summary } = summarizeEditChecks(checks);
+  const { ordered, missing, open } = summarizeEditChecks(checks);
   // What a fix would change shows to editors; the button only when there is something to fix.
   const plan = canEdit ? fixes : null;
   const fixable = plan?.fixes.length && onFix ? plan : null;
   const fixOf = (id: EditCheck['id']) => fixable?.fixes.find((fix) => fix.id === id)?.change;
   const skipOf = (id: EditCheck['id']) => plan?.skipped.find((skip) => skip.id === id)?.reason;
   return (
-    <Panel title="Edit check" count={summary} bodyClassName="p-0">
-      {viral && <ViralPotential score={viral} />}
-      {risk && <RetentionRiskMap risk={risk} beats={beats} onSeek={onSeek} />}
+    <div>
       {ordered.length > 0 && <ul className="divide-y divide-border">
         {ordered.map((check) => (
           <li key={check.id} className={cn('flex gap-3 px-5 py-3', !check.ok && 'border-l-2 border-l-warning bg-warning/5')}>
@@ -200,7 +198,7 @@ export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = n
               )}
               {!check.ok && !fixOf(check.id) && styleTarget && canEdit && skipOf(check.id)?.endsWith('Pick an editing style.') && (
                 // The chooser is a few panels down: one click takes the reader to the fix instead of hunting for it.
-                <Button size="sm" variant="outline" className="mt-1.5" onClick={() => jumpTo(styleTarget)}>Pick an edit style</Button>
+                <Button size="sm" variant="outline" className="mt-1.5" onClick={() => revealFold(styleTarget, true)}>Pick an edit style</Button>
               )}
             </div>
           </li>
@@ -229,15 +227,19 @@ export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = n
           </Link>
         )}
       </div>
-    </Panel>
+      {/* Estimates to read, not things to fix: they stay one press away from the checks. */}
+      {(viral || risk) && (
+        <details className="group/estimates border-t border-border">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-5 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <ChevronDown aria-hidden className="h-4 w-4 -rotate-90 transition-transform group-open/estimates:rotate-0 motion-reduce:transition-none" />
+            {viral && risk ? 'Viral potential and swipe risk' : viral ? 'Viral potential' : 'Swipe risk'}
+          </summary>
+          <div className="border-t border-border [&>*:last-child]:border-b-0">
+            {viral && <ViralPotential score={viral} />}
+            {risk && <RetentionRiskMap risk={risk} beats={beats} onSeek={onSeek} />}
+          </div>
+        </details>
+      )}
+    </div>
   );
-}
-
-/** Scrolls to a panel on the page and moves keyboard focus to its first choice. */
-function jumpTo(id: string) {
-  const target = document.getElementById(id);
-  if (!target) return;
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
-  target.querySelector<HTMLElement>('input:checked, input, button')?.focus({ preventScroll: true });
 }

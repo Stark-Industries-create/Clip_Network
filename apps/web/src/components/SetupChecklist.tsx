@@ -10,11 +10,18 @@ import { apiRequest } from '@/lib/saas-types';
 
 /**
  * The path from an empty workspace to clips posting: paste a channel (the box just above), then approve the
- * first clip. Connecting where clips post is asked for at approve time, in the Approval queue. Posting rules are made automatically when there is one creator;
+ * first clip. Every step but the posting rules is done at the top of the page, so only that one carries a button.
+ * Connecting where clips post is asked for at approve time, in the Approval queue. Posting rules are made automatically when there is one creator;
  * the step to choose them only shows when the server could not (several creators and accounts). Shown on the
  * dashboard until every step is done; the next step links to where it is done.
  */
-export function SetupChecklist({ clipsReady, approved }: { clipsReady: number; approved: number }) {
+export function SetupChecklist({ clipsReady, approved, toPick = false, making = false }: {
+  clipsReady: number; approved: number;
+  /** A clip is being made right now. */
+  making?: boolean;
+  /** A recording has moments waiting to be picked: the next clips start with the person, not with us. */
+  toPick?: boolean;
+}) {
   const { token } = useAuth();
   const [counts, setCounts] = useState<{ creators: number; accounts: number; routes: number } | null>(null);
 
@@ -39,16 +46,17 @@ export function SetupChecklist({ clipsReady, approved }: { clipsReady: number; a
   // (goal-gradient), and it is true. A step without an action is one the app is doing for the person.
   const steps: { done: boolean; label: string; detail: string; href?: string; action?: string }[] = [
     { done: true, label: 'Create your workspace', detail: '' },
-    { done: counts.creators > 0, label: 'Paste a channel to clip', detail: 'Use the box above: a Twitch, YouTube or Kick channel link.', href: '#quick-start-link', action: 'Paste a channel' },
+    { done: counts.creators > 0, label: 'Paste a channel to clip', detail: 'Use the box above: a Twitch, YouTube or Kick channel link.' },
     ...(needsRules ? [{ done: false, label: 'Choose which creator posts where', detail: 'You have several creators or accounts, so pick which clips go to which account.', href: '/social-accounts', action: 'Set posting rules' }] : []),
     {
       done: clipsReady > 0 || approved > 0, label: 'Get your first clips',
-      detail: 'Clip Network is finding the best moments in the latest broadcast. They show up here in a few minutes.',
+      detail: toPick ? 'The best moments are found. Pick the ones you want at the top of this page.'
+        : making ? 'Your first clip is being made. It shows at the top of this page when it is ready.'
+        : 'Clip Network is finding the best moments in the latest broadcast. You can leave this page; it goes on by itself.',
     },
     {
       done: approved > 0, label: 'Approve your first clip',
-      detail: clipsReady > 0 ? 'Approved clips post to every account the creator posts to.' : 'Clips appear in the Approval queue as soon as the first ones are made.',
-      href: '/approvals', action: 'Open Approval queue',
+      detail: clipsReady > 0 ? 'Press Review at the top of this page, watch the clip, then approve it.' : 'It shows at the top of this page as soon as it is made.',
     },
   ];
   const remaining = steps.filter((step) => !step.done).length;
@@ -67,7 +75,7 @@ export function SetupChecklist({ clipsReady, approved }: { clipsReady: number; a
         {steps.map((step, index) => (
           <li key={step.label} className="flex items-start gap-3">
             <span aria-hidden className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-xs ${
-              step.done ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground'}`}>
+              step.done ? 'border-foreground/70 bg-foreground/80 text-background' : 'border-border text-muted-foreground'}`}>
               {step.done ? <Check className="h-3 w-3" /> : index + 1}
             </span>
             <div className="min-w-0 flex-1">
@@ -76,12 +84,9 @@ export function SetupChecklist({ clipsReady, approved }: { clipsReady: number; a
               </p>
               {step === next && step.detail && <p className="text-xs text-muted-foreground">{step.detail}</p>}
             </div>
-            {step === next && step.href && step.action && (step.href.startsWith('#') ? (
-              <Button size="sm" variant="secondary" className="shrink-0"
-                onClick={() => document.getElementById(step.href!.slice(1))?.focus()}>{step.action}</Button>
-            ) : (
+            {step === next && step.href && step.action && (
               <Button size="sm" variant="secondary" className="shrink-0" asChild><Link href={step.href}>{step.action}</Link></Button>
-            ))}
+            )}
           </li>
         ))}
       </ol>

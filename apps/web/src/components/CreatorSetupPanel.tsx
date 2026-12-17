@@ -131,29 +131,29 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
     ? <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> Saving</span>
     : saved === key ? <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Check className="h-3 w-3" /> Saved</span> : null);
   const chip = (active: boolean) => `rounded-full border px-3 py-1.5 text-xs transition-colors disabled:opacity-60 ${active
-    ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground'}`;
+    ? 'border-foreground/45 bg-foreground/[0.08] text-foreground' : 'border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground'}`;
 
   return (
     <section aria-labelledby="setup-title" className="mt-4 rounded-xl border border-border bg-background/40 p-4">
       <div aria-live="polite" className="rounded-lg border border-border bg-card p-3">
         <p className="flex items-center gap-2 text-sm">
-          {now.busy ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
-            : recording?.detectionStatus === 'LIVE' ? <Radio className="h-4 w-4 shrink-0 text-primary" />
-              : <Check className="h-4 w-4 shrink-0 text-primary" />}
+          {now.busy ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
+            : recording?.detectionStatus === 'LIVE' ? <Radio className="h-4 w-4 shrink-0 text-foreground" />
+              : <Check className="h-4 w-4 shrink-0 text-foreground" />}
           <span className="min-w-0 truncate">{now.text}</span>
           {now.share !== null && now.busy && <span className="ml-auto shrink-0 tabular-nums text-xs text-muted-foreground">{Math.round(now.share * 100)}%</span>}
         </p>
         {now.busy && (
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Progress"
             aria-valuemin={0} aria-valuemax={100} aria-valuenow={now.share === null ? undefined : Math.round(now.share * 100)}>
-            <div className={`h-full rounded-full bg-primary transition-[width] duration-700 ${now.share === null ? 'w-1/3 animate-pulse' : ''}`}
+            <div className={`h-full rounded-full bg-foreground/75 transition-[width] duration-700 ${now.share === null ? 'w-1/3 animate-pulse' : ''}`}
               style={now.share === null ? undefined : { width: `${Math.max(4, now.share * 100)}%` }} />
           </div>
         )}
         {finished && (
           recording.detectionStatus === 'MOMENTS_READY'
-            ? <Link href={`/clips/new/video/${recording.id}`} className="mt-2 inline-block text-xs font-medium text-primary underline-offset-4 hover:underline">Pick moments to clip</Link>
-            : <Link href="/livestreams" className="mt-2 inline-block text-xs font-medium text-primary underline-offset-4 hover:underline">Review the clips</Link>
+            ? <Link href={`/clips/new/video/${recording.id}`} className="mt-2 inline-block text-sm font-medium text-foreground underline underline-offset-4">Pick moments</Link>
+            : <Link href="/approvals" className="mt-2 inline-block text-sm font-medium text-foreground underline underline-offset-4">Review the clips</Link>
         )}
       </div>
 
@@ -174,14 +174,14 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
           <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6" role="radiogroup" aria-label="Style">
             <button type="button" role="radio" aria-checked={settings.editingStyleId === null} disabled={!!saving}
               onClick={() => void save('editingStyleId', null)}
-              className={`flex aspect-[9/16] flex-col items-center justify-center rounded-lg border p-2 text-center text-xs transition-colors disabled:opacity-60 ${settings.editingStyleId === null ? 'border-primary ring-2 ring-primary/40' : 'border-border hover:border-foreground/30'}`}>
+              className={`flex aspect-[9/16] flex-col items-center justify-center rounded-lg border p-2 text-center text-xs transition-colors disabled:opacity-60 ${settings.editingStyleId === null ? 'border-foreground/70 ring-2 ring-foreground/25' : 'border-border hover:border-foreground/30'}`}>
               <span className="font-medium">Workspace default</span>
               <span className="mt-1 text-muted-foreground">{workspaceStyle ?? 'Plain captions'}</span>
             </button>
             {styleOptions.map((style) => (
               <button key={style.id} type="button" role="radio" aria-checked={settings.editingStyleId === style.id} disabled={!!saving}
                 onClick={() => void save('editingStyleId', style.id)} className="group text-left disabled:opacity-60">
-                <div className={`overflow-hidden rounded-lg border transition-colors ${settings.editingStyleId === style.id ? 'border-primary ring-2 ring-primary/40' : 'border-border group-hover:border-foreground/30'}`}>
+                <div className={`overflow-hidden rounded-lg border transition-colors ${settings.editingStyleId === style.id ? 'border-foreground/70 ring-2 ring-foreground/25' : 'border-border group-hover:border-foreground/30'}`}>
                   <StylePreview spec={style.spec} className="aspect-[9/16] w-full" />
                 </div>
                 <span className="mt-1 block truncate text-xs text-muted-foreground group-hover:text-foreground">{style.name}</span>
@@ -198,7 +198,7 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
             {LAYOUTS.map((layout) => (
               <button key={layout.id} type="button" role="radio" aria-checked={settings.defaultLayout === layout.id} disabled={!!saving}
                 onClick={() => void save('defaultLayout', layout.id)}
-                className={`rounded-lg border p-2.5 text-left transition-colors disabled:opacity-60 ${settings.defaultLayout === layout.id ? 'border-primary bg-primary/10' : 'border-border hover:border-foreground/30'}`}>
+                className={`rounded-lg border p-2.5 text-left transition-colors disabled:opacity-60 ${settings.defaultLayout === layout.id ? 'border-foreground/45 bg-foreground/[0.08]' : 'border-border hover:border-foreground/30'}`}>
                 <span className="block text-xs font-medium">{layout.label}</span>
                 <span className="block text-xs text-muted-foreground">{layout.hint}</span>
               </button>

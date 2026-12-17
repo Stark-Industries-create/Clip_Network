@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon } from '@/components/ui/profile-photo';
-import { parseChannelLink } from '@/components/QuickStart';
+import { parseChannelLink } from '@/lib/channel-link';
 import { ReplayStart, looksLikeReplay } from '@/components/ReplayStart';
 import { humanize } from '@/lib/humanize';
 import { apiRequest } from '@/lib/saas-types';
@@ -59,8 +59,6 @@ export default function OnboardingPage() {
   const [providerReady, setProviderReady] = useState<Record<string, boolean> | null>(null);
   // Replay-first; "channel" only after "Add a whole channel instead".
   const [variant, setVariant] = useState<'replay' | 'channel'>('replay');
-  // The channel pasted on the home page, when it was a channel rather than a replay.
-  const [pendingChannel, setPendingChannel] = useState<string | null>(null);
 
   useEffect(() => {
     if (!booting && !user) router.replace('/login');
@@ -76,8 +74,8 @@ export default function OnboardingPage() {
       const pending = window.sessionStorage.getItem(PENDING_LINK_KEY);
       if (pending) {
         setLink(pending);
-        const parsed = looksLikeReplay(pending) ? null : parseChannelLink(pending);
-        if (parsed?.kind === 'channel') setPendingChannel(parsed.handle);
+        // A channel goes straight to the channel steps, with its link filled in.
+        if (!looksLikeReplay(pending) && parseChannelLink(pending).kind === 'channel') setVariant('channel');
       }
     } catch { /* storage blocked: the box stays empty */ }
   }, []);
@@ -111,10 +109,12 @@ export default function OnboardingPage() {
     if (!user?.emailVerified && devVerificationToken) {
       await apiRequest('/api/v1/auth/verify-email', { method: 'POST', body: { token: devVerificationToken } });
     }
-    await apiRequest('/api/v1/onboarding/complete', {
+    // The clip is already being made, so a failed save does not stop the person: setup is asked again next time.
+    const saved = await apiRequest('/api/v1/onboarding/complete', {
       method: 'POST', token,
       body: { workspaceName: workspace?.name || 'My Studio', primaryPlatform: result.platform, selectedPlan: 'FREE' },
     });
+    if (!saved.ok) notify('Your clip is being made, but setup could not be saved. You may be asked again next time.', 'error');
     try { window.sessionStorage.removeItem(PENDING_LINK_KEY); } catch { /* optional */ }
     await refreshSession();
     router.push(`/replays/${result.videoId}?first=1`);
@@ -122,9 +122,14 @@ export default function OnboardingPage() {
 
   async function skipEverything() {
     setBusy(true);
-    await apiRequest('/api/v1/onboarding/complete', {
+    const saved = await apiRequest('/api/v1/onboarding/complete', {
       method: 'POST', token, body: { workspaceName: workspace?.name || 'My Studio', primaryPlatform: 'TWITCH', selectedPlan: 'FREE' },
     });
+    if (!saved.ok) {
+      setBusy(false);
+      notify('Could not save this. Check your connection and try again.', 'error');
+      return;
+    }
     await refreshSession();
     router.push('/dashboard');
   }
@@ -143,13 +148,8 @@ export default function OnboardingPage() {
               A finished broadcast from Twitch, YouTube or Kick. We find its strongest moment and make that clip first.
             </p>
           </div>
-          {pendingChannel && (
-            <p className="rounded-md border border-border bg-background p-3 text-xs text-muted-foreground">
-              You pasted {pendingChannel}&apos;s channel. Paste one of its finished broadcasts to get a clip in minutes;
-              its future streams are clipped too while the box below stays ticked.
-            </p>
-          )}
-          <ReplayStart initialUrl={looksLikeReplay(link) ? link : ''} onSubmitted={startFromReplay} defaultWatch={Boolean(pendingChannel)} />
+          <ReplayStart initialUrl={looksLikeReplay(link) ? link : ''} onSubmitted={startFromReplay}
+            onChannel={(channel) => { setLink(channel); setVariant('channel'); }} />
           <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-4 text-xs">
             <button type="button" className="text-muted-foreground underline-offset-2 hover:underline" onClick={() => setVariant('channel')}>
               Add a whole channel instead
@@ -292,7 +292,7 @@ export default function OnboardingPage() {
             </div>
             {noneReady ? (
               <p className="rounded-md border border-border bg-background p-3 text-sm text-muted-foreground">
-                Posting to social accounts isn&apos;t set up on this server yet. Clips can still be made, reviewed and downloaded.
+                Posting is not available yet. You can still make, review and download clips.
               </p>
             ) : (
               <div role="radiogroup" aria-label="Where clips post" className="grid gap-2 sm:grid-cols-3">
