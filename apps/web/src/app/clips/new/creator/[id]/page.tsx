@@ -161,7 +161,7 @@ export default function CreatorVideosPage() {
         count={videos ? videos.length : undefined}
       >
       {/* The tabs filter the grid below them, so they sit in its section, directly above it. */}
-      <div role="tablist" aria-label="Kinds of video" className="flex gap-1 overflow-x-auto">
+      <div role="tablist" aria-label="Kinds of video" className="flex gap-1 overflow-x-auto overflow-y-hidden">
         {visibleTabs.map((t) => {
           const selected = t.kind === shownTab;
           return (
@@ -184,7 +184,7 @@ export default function CreatorVideosPage() {
       )}
       {videos === null ? loadFailed ? null : (
         <SkeletonRegion label="Loading videos…">
-          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {[0, 1, 2, 3, 4, 5].map((i) => (
               <li key={i} className="overflow-hidden rounded-md border border-border bg-card">
                 <Skeleton className="aspect-video w-full rounded-none" />
@@ -202,7 +202,7 @@ export default function CreatorVideosPage() {
         <p className="rounded-lg border border-dashed border-border p-10 text-center text-xs text-muted-foreground">{current.empty}</p>
       ) : (
         <ul role="tabpanel" aria-label={current.label}
-          className={cn('grid gap-4', shownTab === 'SHORT' ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5' : 'sm:grid-cols-2 xl:grid-cols-3')}>
+          className={cn('grid gap-4', shownTab === 'SHORT' ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-7' : 'sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4')}>
           {shown.map((v) => {
             const state = videoState(v, creator?.autoMonitorEnabled === false);
             return (

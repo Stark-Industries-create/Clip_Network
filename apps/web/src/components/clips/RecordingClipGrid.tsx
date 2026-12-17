@@ -150,7 +150,7 @@ export function RecordingClipGrid({ clips, onChanged, actions: shared, loading =
               <Button size="sm" variant="outline" onClick={clear}>{show !== 'all' ? 'Show all clips' : 'Clear the search'}</Button>
             </div>
           ) : view === 'grid' ? (
-            <ul id="recording-clips" className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            <ul id="recording-clips" className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-7">
               {shown.map((clip) => <ClipCard key={clip.id} clip={clip} actions={actions} />)}
             </ul>
           ) : (

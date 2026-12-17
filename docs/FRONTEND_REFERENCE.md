@@ -138,7 +138,7 @@ logged-in browser at 1920 px wide. Nothing was clicked or changed. These numbers
 | Shadows | None | Depth is surface colour only | No shadows on dark; one soft shadow allowed for popovers |
 | Motion | colour/background/border 150 ms `cubic-bezier(0.4, 0, 0.2, 1)`; layout 300 ms | Fast for state, slower for space | `duration-150 ease-out` for state, `duration-300` for the rail and drawers; always `motion-reduce:transition-none` |
 | Sidebar | 224 px open, collapsible to icons; top bar 60 px | Short rail, quiet header | 56 px rail opening to 232 px, 56 px header |
-| Content width | 1100 px max | Reading width on very wide screens | `max-w-6xl` (1152 px) for hub pages; tables may go wider |
+| Content width | 1100 px max | Reading width on very wide screens | Signed-in pages fill the space beside the sidebar up to 1760 px (changed 2026-12-17), with the same 32 px left and right edges as the header; card grids add columns instead of growing cards, forms and text keep their own reading width |
 | Navigation | Groups "Create" (home, projects, brand template, assets) then "Post" (calendar, analytics, social accounts); labs, API, learning, help at the bottom | Posting is the second half of their product | See section 8: distribution is our first half, not our second |
 
 ## 8. Distribution first: how Clip Network differs

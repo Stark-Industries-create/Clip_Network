@@ -26,7 +26,7 @@ const EMPTY: Record<RecordingTab, { title: string; description: string }> = {
   working: { title: 'Nothing in progress', description: 'Live broadcasts and recordings being checked or clipped show here.' },
   done: { title: 'Nothing done yet', description: 'Recordings move here once they are clipped or left out.' },
 };
-const GRID = 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4';
+const GRID = 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 min-[112.5rem]:grid-cols-5';
 
 // useSearchParams needs a Suspense boundary for the static build.
 export default function SourcesPage() {

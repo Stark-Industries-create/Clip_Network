@@ -35,7 +35,7 @@ export function SkeletonTiles({ count = 4, className }: { count?: number; classN
 /** Placeholder for a grid of clip cards (ClipCard): a vertical frame, the score row and the title. */
 export function SkeletonClipGrid({ count = 10, className }: { count?: number; className?: string }) {
   return (
-    <div className={cn('grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5', className)}>
+    <div className={cn('grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-7', className)}>
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="space-y-2">
           <Skeleton className="aspect-[9/16] w-full rounded-xl" />

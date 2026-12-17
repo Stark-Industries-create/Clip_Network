@@ -14,19 +14,19 @@ import { useAuth } from '@/components/providers/AuthProvider';
 export type BreadcrumbStep = { label: string; href?: string };
 
 /**
- * Tailwind's `sm` breakpoint (40rem). The page's actions sit in the header row from here up and in a row of their
- * own below it on phones. They used to be rendered in both places with one hidden by CSS, which mounted every
+ * Tailwind's `xl` breakpoint (80rem). The page's actions sit in the header row from here up and in a row of their
+ * own below it on smaller screens, where the sidebar, the quota and long labels would push them past the right edge. They used to be rendered in both places with one hidden by CSS, which mounted every
  * action twice: the Approval queue's Autopilot button loaded the automation settings twice on each visit.
  */
-const SM_UP = '(min-width: 40rem)';
-function subscribeSmUp(onChange: () => void) {
-  const query = window.matchMedia(SM_UP);
+const XL_UP = '(min-width: 80rem)';
+function subscribeXlUp(onChange: () => void) {
+  const query = window.matchMedia(XL_UP);
   query.addEventListener('change', onChange);
   return () => query.removeEventListener('change', onChange);
 }
-const smUpNow = () => window.matchMedia(SM_UP).matches;
+const xlUpNow = () => window.matchMedia(XL_UP).matches;
 // Unknown on the server; the shell only renders once the session has loaded in the browser, so this is not seen.
-const smUpOnServer = (): boolean | null => null;
+const xlUpOnServer = (): boolean | null => null;
 
 interface AppShellProps {
   title: string;
@@ -54,8 +54,8 @@ export function AppShell({
   const router = useRouter();
   const { booting, user, workspace, workspaceRole, workspaces, switchWorkspace } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  // Which of the two action slots is in use, so the actions mount once (see SM_UP).
-  const smUp = useSyncExternalStore<boolean | null>(subscribeSmUp, smUpNow, smUpOnServer);
+  // Which of the two action slots is in use, so the actions mount once (see XL_UP).
+  const xlUp = useSyncExternalStore<boolean | null>(subscribeXlUp, xlUpNow, xlUpOnServer);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   // The big poster title sits at the top of the page; once it has scrolled under the header, a small copy shows there.
   const [masthead, setMasthead] = useState<HTMLDivElement | null>(null);
@@ -129,8 +129,9 @@ export function AppShell({
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur-md">
-          {/* One row on every screen: menu, title, quota and alerts. On phones the page's own actions sit in a row below. */}
-          <div className="flex h-14 items-center justify-between gap-2 px-4 sm:gap-4 sm:px-8">
+          {/* The header row and the page below share one width, so their left and right edges line up on every screen.
+              One row on every screen: menu, title, quota and alerts. On smaller screens the page's own actions sit in a row below. */}
+          <div className="mx-auto flex h-14 w-full max-w-[1760px] items-center justify-between gap-2 px-4 sm:gap-4 sm:px-8">
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
               <Button
                 variant="ghost"
@@ -186,15 +187,15 @@ export function AppShell({
               <HeaderQuota />
               <PipelineIndicator />
               <NotificationBell />
-              {actions && smUp === true && (
-                <div className="hidden items-center gap-2 sm:flex">
+              {actions && xlUp === true && (
+                <div className="flex items-center gap-2">
                   <span aria-hidden className="mx-1 h-5 w-px bg-border" />
                   {actions}
                 </div>
               )}
             </div>
           </div>
-          {actions && smUp === false && <div className="flex flex-wrap items-center gap-2 px-4 pb-2.5 sm:hidden">{actions}</div>}
+          {actions && xlUp === false && <div className="flex flex-wrap items-center gap-2 px-4 pb-2.5 sm:px-8">{actions}</div>}
         </header>
 
         {workspace?.deletionScheduledAt && (
@@ -218,7 +219,7 @@ export function AppShell({
           </div>
         )}
 
-        <main className="flex-1 px-4 sm:px-8 py-6 max-w-[1360px] w-full mx-auto">
+        <main className="flex-1 px-4 sm:px-8 py-6 max-w-[1760px] w-full mx-auto">
           <div className="mb-8 space-y-1.5">
             <div ref={setMasthead}>
               {detail ? (

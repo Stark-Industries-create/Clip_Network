@@ -87,7 +87,7 @@ export default function IngestCreatorsPage() {
             </div>
           ) : creators === null ? (
             <SkeletonRegion label="Loading channels…">
-              <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                 {[0, 1, 2].map((i) => (
                   <li key={i} className="flex items-center gap-4 rounded-lg border border-border bg-card p-4">
                     <Skeleton className="h-14 w-14 shrink-0 rounded-full" />
@@ -103,7 +103,7 @@ export default function IngestCreatorsPage() {
               description="Paste a YouTube, Twitch or Kick channel above and its recordings show here."
             />
           ) : (
-            <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               {creators.map((c) => (
                 <li key={c.id}>
                   <Link href={`/clips/new/creator/${c.id}`}
