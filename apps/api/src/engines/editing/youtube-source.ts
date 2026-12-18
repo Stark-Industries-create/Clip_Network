@@ -120,6 +120,33 @@ export async function discoverYouTubeReplays(channelUrl: string, cursor?: string
     .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
 }
 
+/** Where a broadcast stands now: live, ended but still being processed, or over. */
+export type LiveState = 'LIVE' | 'FINALIZING' | 'ENDED';
+
+/** yt-dlp's live_status of one video as a LiveState; null when it says nothing usable. */
+export function liveStateOf(status: string | null | undefined): LiveState | null {
+  if (status === 'is_live') return 'LIVE';
+  if (status === 'post_live') return 'FINALIZING';
+  if (status === 'was_live' || status === 'not_live') return 'ENDED';
+  return null;
+}
+
+/**
+ * Asks YouTube whether one broadcast is still live (one yt-dlp metadata read, nothing downloaded). Null when the
+ * answer is unknown (YouTube unreachable, a bot check, a removed video): the caller then changes nothing.
+ */
+export async function youTubeLiveState(videoUrl: string): Promise<LiveState | null> {
+  try {
+    const { stdout } = await run(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
+      '-m', 'yt_dlp', '--ignore-config', '--js-runtimes', 'node', ...youTubeAccessArgs(), '--no-playlist', '--skip-download',
+      '--socket-timeout', '10', '--retries', '0', '--no-warnings', '--print', '%(live_status)s', videoUrl,
+    ], { timeout: 60_000, maxBuffer: 64 * 1024 });
+    return liveStateOf(stdout.trim().split(/\r?\n/).pop());
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Read scene changes, pause ends and loud audio moments from one FFmpeg analysis pass.
  * Times are converted from chunk-relative to recording seconds.

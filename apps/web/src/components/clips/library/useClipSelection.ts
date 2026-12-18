@@ -40,6 +40,13 @@ export function selectAll(selected: ReadonlySet<string>, orderedIds: readonly st
   return next;
 }
 
+/** Adds every id given, or takes every one away (a section's "Select all" in the library). */
+export function setMany(selected: ReadonlySet<string>, ids: readonly string[], on: boolean): Set<string> {
+  const next = new Set(selected);
+  for (const id of ids) { if (on) next.add(id); else next.delete(id); }
+  return next;
+}
+
 /** True when every id in the filtered list is picked (and there is at least one). */
 export function allSelected(selected: ReadonlySet<string>, orderedIds: readonly string[]): boolean {
   return orderedIds.length > 0 && orderedIds.every((id) => selected.has(id));
@@ -62,6 +69,7 @@ export function useClipSelection(orderedIds: readonly string[]) {
     setSelected((current) => selectRange(current, order.current, from, id));
   }, []);
   const selectAllMatching = useCallback(() => setSelected((current) => selectAll(current, order.current)), []);
+  const setGroup = useCallback((ids: readonly string[], on: boolean) => setSelected((current) => setMany(current, ids, on)), []);
   const clear = useCallback(() => { anchor.current = null; setSelected(new Set()); }, []);
   /** Drops ids that are gone from the list (archived out of view, for example). */
   const keepOnly = useCallback((ids: ReadonlySet<string>) => {
@@ -74,5 +82,5 @@ export function useClipSelection(orderedIds: readonly string[]) {
   }, []);
 
   const everyMatching = useMemo(() => allSelected(selected, orderedIds), [selected, orderedIds]);
-  return { selected, toggle, range, selectAllMatching, clear, keepOnly, everyMatching };
+  return { selected, toggle, range, selectAllMatching, setGroup, clear, keepOnly, everyMatching };
 }

@@ -88,3 +88,18 @@ describe('clip groups', () => {
     expect(groupClips([], 'none', NOW)).toEqual([]);
   });
 });
+
+describe('group by creator', () => {
+  it('makes one section per creator, newest first', () => {
+    const clips = [
+      { id: '1', creatorId: 'a', creator: { displayName: 'Ann' }, createdAt: '2026-12-01T00:00:00Z' },
+      { id: '2', creatorId: 'b', creator: { displayName: 'Ben' }, createdAt: '2026-12-10T00:00:00Z' },
+      { id: '3', creatorId: 'a', creator: { displayName: 'Ann' }, createdAt: '2026-12-02T00:00:00Z' },
+      { id: '4' },
+    ];
+    const groups = groupClips(clips, 'creator');
+    expect(groups.map((g) => g.label)).toEqual(['Ben', 'Ann', 'Other clips']);
+    expect(groups[1]!.clips.map((c) => c.id).sort()).toEqual(['1', '3']);
+    expect(groupingFromParam('creator')).toBe('creator');
+  });
+});

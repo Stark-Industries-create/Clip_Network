@@ -5,6 +5,7 @@
 import { renderCaptionTemplate } from '@clip-network/shared';
 import { titleOptions, titlesForPost } from './caption-options.js';
 import { assembleTrendCaption } from './trend-caption.js';
+import { youtubeCaption } from './youtube-caption.js';
 import { scoreTrendTerms, type ClipForTrends, type ScoredTrendTerm, type TrendTerm } from './trend-scoring.js';
 
 export { isHashtag } from './caption-options.js';
@@ -36,11 +37,29 @@ export function clipTrends(trends: { terms: readonly TrendTerm[] } | null | unde
  * and its own mix of trend hashtags, so one clip does not read the same on every account. Titles repeat only once
  * every choice is taken.
  */
-export function postCaption(params: {
+type PostCaptionParams = {
   template: string; title: string; tags: readonly string[]; platform: string; clipId: string;
   trends: ClipTrends | null | undefined; accept?: (captionText: string) => boolean;
   otherCaptions?: readonly string[]; creatorName?: string;
-}): { captionText: string; trendTerms: string[] } {
+  /** The kind of moment (Highlight.category), for the YouTube emoji and hashtags; the trends' category otherwise. */
+  category?: string | null | undefined;
+};
+
+/**
+ * On YouTube the caption then takes the YouTube layout (youtube-caption.ts): an emoji title with about 3 hashtags,
+ * and a description with about 10. When `accept` refuses that, the caption stays as the rules gave it.
+ */
+export function postCaption(params: PostCaptionParams): { captionText: string; trendTerms: string[] } {
+  const base = ruleCaption(params);
+  if (params.platform !== 'YOUTUBE_SHORTS') return base;
+  const captionText = youtubeCaption({
+    caption: base.captionText, title: params.title, creatorName: params.trends?.creatorName ?? params.creatorName ?? '',
+    category: params.category ?? params.trends?.category ?? null, seed: params.clipId,
+  });
+  return !params.accept || params.accept(captionText) ? { ...base, captionText } : base;
+}
+
+function ruleCaption(params: PostCaptionParams): { captionText: string; trendTerms: string[] } {
   const plain = renderCaptionTemplate(params.template, { hook: params.title, tags: params.tags.join(' ') });
   const others = params.otherCaptions ?? [];
   if (others.length) {

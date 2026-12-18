@@ -15,7 +15,7 @@ export const PLATFORM_PUBLISHING_LIMITS: Record<string, PlatformLimits> = {
   FACEBOOK_REELS: { maxDurationSec: 90, maxCaptionLength: 2200, requiresVertical: true },
   INSTAGRAM_REELS: { maxDurationSec: 180, maxCaptionLength: 2200, requiresVertical: true },
   TIKTOK: { maxDurationSec: 600, maxCaptionLength: 2200, requiresVertical: true },
-  YOUTUBE_SHORTS: { maxDurationSec: 180, maxCaptionLength: 500, requiresVertical: true },
+  YOUTUBE_SHORTS: { maxDurationSec: 180, maxCaptionLength: 5000, requiresVertical: true },
   X: { maxDurationSec: 140, maxCaptionLength: 280, requiresVertical: false },
 };
 

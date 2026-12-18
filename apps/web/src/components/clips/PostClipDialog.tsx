@@ -12,14 +12,15 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { fromLocalInput, timeZoneName, toLocalInput } from '@/components/publishing/PostEditor';
 import { humanize } from '@/lib/humanize';
 import { apiRequest, type SocialAccount } from '@/lib/saas-types';
+import { futureDefault, rememberAccounts, rememberedAccounts, rememberFuture, startingAccounts } from '@/lib/post-memory';
 import { cn } from '@/lib/utils';
 import { AWAITING, postButtonLabel, repeatedTitles } from './post-label';
 
-export type PostableClip = { id: string; title: string; approvalStatus: string; executionStatus: string };
+export type PostableClip = { id: string; title: string; approvalStatus: string; executionStatus: string; creatorId?: string | null };
 
 type Posted = { created: number; skipped: number; published: number; routed: number; waitingForApproval: boolean; scheduledFor: string | null };
 
-/** YouTube uses the first 100 characters of the caption as the video title. */
+/** YouTube takes the caption's first line as the video title (at most 100 characters) and the rest as the description. */
 const YOUTUBE_TITLE = 100;
 
 const accountsWord = (n: number) => `${n} ${n === 1 ? 'account' : 'accounts'}`;
@@ -50,7 +51,7 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
   const [suggesting, setSuggesting] = useState(false);
   const [later, setLater] = useState(false);
   const [when, setWhen] = useState('');
-  const [future, setFuture] = useState(false);
+  const [future, setFuture] = useState(futureDefault);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // Accounts or this clip's posts could not be read. Shown as its own state, never as "no accounts", so nobody is
@@ -79,11 +80,13 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
       const posting = new Set((detail.json.data?.publishPosts ?? []).filter((post) => post.status !== 'CANCELLED' || post.externalPostId || post.errorMessage).map((post) => post.socialAccountId));
       setAccounts(connected);
       setAlready(posting);
-      // Start with every account that can take it, except ones already set: most people post everywhere.
-      setPicked(new Set(connected.filter((a) => (a.status ?? 'CONNECTED') === 'CONNECTED' && !posting.has(a.id)).map((a) => a.id)));
+      // Start with the accounts last used for this creator's clips; with none, every account that can take it
+      // (except ones already set): most people post everywhere.
+      const open = connected.filter((a) => (a.status ?? 'CONNECTED') === 'CONNECTED' && !posting.has(a.id)).map((a) => a.id);
+      setPicked(new Set(startingAccounts(open, rememberedAccounts(clip.creatorId))));
     }).catch(() => { if (live) setLoadFailed(true); });
     return () => { live = false; };
-  }, [open, token, clip.id, clip.title, attempt]);
+  }, [open, token, clip.id, clip.title, clip.creatorId, attempt]);
 
   // Picked accounts in the order shown, so the first one keeps the strongest title.
   const pickedIds = (accounts ?? []).filter((account) => picked.has(account.id)).map((account) => account.id);
@@ -147,6 +150,8 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
       return;
     }
     const result = res.json.data;
+    rememberAccounts(clip.creatorId, pickedIds);
+    rememberFuture(future);
     const at = scheduledFor ? new Date(scheduledFor).toLocaleString() : '';
     let message: string;
     if (!result.waitingForApproval) {
@@ -254,14 +259,14 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
                     </label>
                     {!same && picked.has(account.id) && (
                       <div className="mt-1.5 mb-3 px-1">
-                        <Textarea value={text} rows={2} maxLength={5000} disabled={busy} className="min-h-[56px]"
+                        <Textarea value={text} rows={onYouTube ? 6 : 2} maxLength={5000} disabled={busy} className="min-h-[56px]"
                           aria-label={`Title and hashtags for ${account.accountHandle}`} aria-describedby={`words-${account.id}`}
                           placeholder={suggesting ? 'Writing a title…' : 'A title and hashtags are added when it posts'}
                           onChange={(e) => { const value = e.target.value; setWritten((now) => ({ ...now, [account.id]: value })); setError(''); }} />
                         <p id={`words-${account.id}`} className="mt-1 flex flex-wrap justify-between gap-x-3 text-xs text-muted-foreground">
                           <span className={cn(repeated.has(account.id) && 'text-warning')}>
                             {repeated.has(account.id) ? 'Same title as another account'
-                              : onYouTube && text.trim().length > YOUTUBE_TITLE ? `YouTube’s title is the first ${YOUTUBE_TITLE} characters, hashtags included` : ''}
+                              : onYouTube && (text.trim().split('\n')[0] ?? '').length > YOUTUBE_TITLE ? `YouTube’s title is the first line, up to ${YOUTUBE_TITLE} characters with hashtags` : onYouTube && text.trim() ? 'First line is the YouTube title, the rest the description' : ''}
                           </span>
                           {written[account.id] !== undefined && suggested[account.id] !== undefined && written[account.id] !== suggested[account.id] && (
                             <button type="button" disabled={busy} className="font-medium text-primary hover:underline"

@@ -20,7 +20,7 @@ import { refreshMissingPictures } from './engines/editing/recording-pictures.js'
 import { discoverRecordings } from './engines/editing/recording-sources.js';
 import { parseWorkerQueues, SHUTDOWN_DEADLINE_MS, startWorkerPool, sweepStaleTempDirs } from './services/worker-pool.js';
 import { autoApproveClips, logSafeError, recordWorkerHeartbeat, resumePlanHolds } from './engines/distribution/pipeline.js';
-import { checkYouTubeSourceTools } from './engines/editing/youtube-source.js';
+import { checkYouTubeSourceTools, youTubeLiveState } from './engines/editing/youtube-source.js';
 import { ensureDefaultCampaigns, runCampaignEngine } from './engines/campaign/service.js';
 import { pruneEngineEvents } from './engines/events.js';
 import { runRankingFit } from './services/ranking-weights.js';
@@ -212,7 +212,7 @@ const stopDiscovery = !upkeep ? async () => { if (aliveTimer) clearInterval(aliv
     prisma,
     workspaceId,
     connectorManaged: connector?.workspaceId === workspaceId,
-    ...(analyzer ? { discoverReplays: discoverRecordings } : {}),
+    ...(analyzer ? { discoverReplays: discoverRecordings, checkLive: youTubeLiveState } : {}),
   });
   await reconcileSubmittedPosts(prisma, workspaceId);
   // Automatic posts the posting pause held: sent once posting is on again (does nothing while paused).

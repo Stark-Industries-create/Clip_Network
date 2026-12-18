@@ -133,7 +133,7 @@ export async function submitDirectVideo(
         throw unread(!source.ok);
       }
       const started = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?part=snippet,status&uploadType=resumable', {
-        ...json(accessToken, { snippet: { title: caption.slice(0, 100).trim() || 'Clip Network short', description: caption },
+        ...json(accessToken, { snippet: youtubeSnippet(caption),
           status: youtubeStatus(options.publishAt ? 'private' : visibility, options.publishAt ?? null) }),
         headers: { ...bearer(accessToken), 'Content-Type': 'application/json', 'X-Upload-Content-Type': 'video/mp4', 'X-Upload-Content-Length': String(length) },
         redirect: 'error', signal: AbortSignal.timeout(30_000),
@@ -213,6 +213,18 @@ export async function finishInstagramVideo(credential: DirectCredential, contain
     creation_id: requiredId(containerId),
   }, credential.accessToken));
   return requiredId(data.id);
+}
+
+/**
+ * The caption as a YouTube title and description: the first line is the title (YouTube takes at most 100
+ * characters), the lines after it the description. A one-line caption is both, as before.
+ */
+export function youtubeSnippet(caption: string): { title: string; description: string } {
+  const text = caption.trim();
+  const end = text.indexOf('\n');
+  const firstLine = (end === -1 ? text : text.slice(0, end)).trim();
+  const rest = end === -1 ? '' : text.slice(end + 1).trim();
+  return { title: firstLine.slice(0, 100).trim() || 'Clip Network short', description: (rest || text).slice(0, 5000) };
 }
 
 /** The status YouTube needs on every upload or change: audience, privacy and (optionally) a publish time. */

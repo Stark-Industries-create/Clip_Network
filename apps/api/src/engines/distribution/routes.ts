@@ -51,7 +51,7 @@ const calledOff = (post: { status: string; externalPostId: string | null; attemp
 /** What posting a clip to picked accounts needs to know about it. */
 const CLIP_TO_POST = {
   id: true, title: true, creatorId: true, archivedAt: true, compliancePassed: true, approvalStatus: true,
-  executionStatus: true, durationSec: true, transcript: true, createdAt: true,
+  executionStatus: true, durationSec: true, transcript: true, createdAt: true, highlight: { select: { category: true } },
   creator: {
     select: {
       tagsJson: true, displayName: true, handle: true, bannedKeywordsJson: true, requiredTopicsJson: true, disallowLogos: true,
@@ -572,7 +572,7 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
         .map((tag) => (tag.startsWith('#') ? tag : `#${tag.replace(/\s+/g, '')}`)).concat(campaignTags))];
       const { captionText } = postCaption({
         template: rule?.captionTemplate ?? '{hook} {tags}', title: clip.title, tags, platform: account.platform, clipId: clip.id, trends,
-        otherCaptions, creatorName: clip.creator.displayName,
+        otherCaptions, creatorName: clip.creator.displayName, category: clip.highlight?.category,
         accept: (caption) => onBrand(caption)
           && validatePostForPlatform({ platform: account.platform, durationSec: clip.durationSec, captionText: caption }).valid,
       });

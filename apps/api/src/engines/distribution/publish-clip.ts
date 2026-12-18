@@ -59,6 +59,7 @@ export async function ensureRoutePosts(
     },
     include: {
       publishPosts: { select: { socialAccountId: true, captionText: true, scheduledFor: true } },
+      highlight: { select: { category: true } },
       creator: {
         select: {
           tagsJson: true, displayName: true, handle: true, bannedKeywordsJson: true,
@@ -94,7 +95,7 @@ export async function ensureRoutePosts(
             idempotencyKey: `clip-${clip.id}-acct-${route.socialAccountId}`,
             captionText: postCaption({
               template: route.captionTemplate, title: clip.title, tags: hashtags, platform: route.socialAccount.platform, clipId: clip.id, trends,
-              otherCaptions: captions, creatorName: clip.creator.displayName,
+              otherCaptions: captions, creatorName: clip.creator.displayName, category: clip.highlight?.category,
               accept: (captionText) => validatePostForPlatform({ platform: route.socialAccount.platform, durationSec: clip.durationSec, captionText }).valid,
             }).captionText,
             status: 'AWAITING_APPROVAL', executionMode: route.socialAccount.integrationMode,

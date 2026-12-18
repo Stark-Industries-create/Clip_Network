@@ -70,6 +70,48 @@ export function publishedBeforeWatching(watchStartedAt: Date | null | undefined,
   return Number.isFinite(published) && published < watchStartedAt.getTime();
 }
 
+/** Broadcasts checked per channel and scan, so one scan never waits on many lookups. */
+const LIVE_CHECKS_PER_SCAN = 3;
+/** A broadcast first seen this recently is not checked again yet. */
+const LIVE_CHECK_AFTER_MS = 10 * 60_000;
+
+/**
+ * Ends broadcasts that still read live but have finished. The scan moves a broadcast on only when the listing shows
+ * it again, so one that drops out of the listing (a newer video took the cursor, the Live tab failed, it was made
+ * private) stayed "live" for good. After a scan that read the channel:
+ * - Twitch and Kick: the listing always says whether the channel is live now (recording-sources.ts), so a stored
+ *   broadcast it does not list as live has ended.
+ * - YouTube: a missing entry proves nothing (a tab can fail quietly), so each one is asked about directly.
+ * An ended broadcast becomes a finished stream, exactly as when the listing reports it.
+ */
+export async function endFinishedBroadcasts(prisma: PrismaClient, creator: { id: string; platform: string },
+  listed: readonly ParsedFeedVideo[], checkLive?: (videoUrl: string) => Promise<'LIVE' | 'FINALIZING' | 'ENDED' | null>) {
+  const listedLive = listed.filter((video) => video.streamStatus === 'LIVE' || video.streamStatus === 'FINALIZING')
+    .map((video) => video.externalVideoId);
+  const youtube = creator.platform === 'YOUTUBE';
+  if (youtube && !checkLive) return 0;
+  const stale = await prisma.channelVideo.findMany({
+    where: {
+      creatorId: creator.id, detectionStatus: { in: ['LIVE', 'FINALIZING'] },
+      externalVideoId: { notIn: listedLive }, detectedAt: { lt: new Date(Date.now() - LIVE_CHECK_AFTER_MS) },
+    },
+    select: { id: true, videoUrl: true, detectionStatus: true },
+    orderBy: { detectedAt: 'asc' },
+    take: LIVE_CHECKS_PER_SCAN,
+  });
+  let ended = 0;
+  for (const video of stale) {
+    const state = youtube ? await checkLive!(video.videoUrl) : 'ENDED';
+    if (state !== 'ENDED') continue;
+    const { count } = await prisma.channelVideo.updateMany({
+      where: { id: video.id, detectionStatus: video.detectionStatus },
+      data: { detectionStatus: 'DETECTED', kind: 'STREAM', nextAutomationAttemptAt: null, clipJobId: null, planHold: null, liveClipping: false },
+    });
+    ended += count;
+  }
+  return ended;
+}
+
 export async function scanWorkspaceChannels(params: {
   prisma: PrismaClient;
   workspaceId: string;
@@ -77,6 +119,11 @@ export async function scanWorkspaceChannels(params: {
   creatorId?: string;
   /** Lists a channel's recordings on YouTube, Twitch or Kick (see recording-sources.ts). */
   discoverReplays?: (platform: string, channelUrl: string, cursor?: string | null) => Promise<ParsedFeedVideo[]>;
+  /**
+   * Whether one YouTube broadcast is still live (youtube-source.ts youTubeLiveState); null when unknown. Without it,
+   * a YouTube broadcast the listing stops showing as live stays live until the listing says otherwise.
+   */
+  checkLive?: (videoUrl: string) => Promise<'LIVE' | 'FINALIZING' | 'ENDED' | null>;
   /** True when an external recording connector delivers this workspace's Twitch and Kick recordings. */
   connectorManaged?: boolean;
   trackConversion?: (eventName: string, workspaceId?: string, metadata?: unknown) => Promise<void>;
@@ -231,6 +278,10 @@ export async function scanWorkspaceChannels(params: {
         platform: creator.platform,
         source: created.detectionSource,
       });
+    }
+
+    if (replayDiscoverySucceeded) {
+      await endFinishedBroadcasts(prisma, creator, videos, params.checkLive);
     }
 
     await prisma.creatorAccount.update({

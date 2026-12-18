@@ -8,6 +8,7 @@ import {
   suggestionsToTerms, trendSeed, trendsConfig,
 } from '../engines/trends/trend-source.js';
 import { clipTrends, postCaption } from '../engines/trends/index.js';
+import { splitCaption } from '../engines/trends/youtube-caption.js';
 import {
   exploreRequest, fetchGoogleRelatedQueries, GoogleTrendsRateLimited, parseGoogleRelatedSearches, relatedQueriesWidget,
   stripXssiPrefix, trendsTimeForDays,
@@ -210,7 +211,8 @@ describe('trend captions', () => {
   });
 
   describe('for several accounts', () => {
-    const firstLine = (caption: string) => caption.split('\n')[0]!.split(' #')[0]!;
+    // The headline alone: YouTube captions add an emoji and hashtags around it (youtube-caption.ts).
+    const firstLine = (caption: string) => splitCaption(caption).headline;
     const platforms = ['TIKTOK', 'TIKTOK', 'INSTAGRAM_REELS', 'YOUTUBE_SHORTS', 'X'];
     const captionsFor = (trends: ReturnType<typeof clipTrends>, accept?: (caption: string) => boolean) => {
       const captions: string[] = [];

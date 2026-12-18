@@ -1,20 +1,21 @@
 /**
- * Sections for the Clips library: by the day a clip was made, by its highlight score, or by the recording it was cut
- * from. Pure, so it is tested on its own (clip-groups.test.ts).
+ * Sections for the Clips library: by the day a clip was made, by its highlight score, by the recording it was cut
+ * from, or by creator. Pure, so it is tested on its own (clip-groups.test.ts).
  */
 
-export type ClipGrouping = 'date' | 'score' | 'source' | 'none';
+export type ClipGrouping = 'date' | 'score' | 'source' | 'creator' | 'none';
 
 // Score comes first and is the default: a results list reads best moment first, as other clip tools do.
 export const CLIP_GROUPINGS: { value: ClipGrouping; label: string }[] = [
   { value: 'score', label: 'Score' },
   { value: 'date', label: 'Date made' },
   { value: 'source', label: 'Source video' },
+  { value: 'creator', label: 'Creator' },
   { value: 'none', label: 'No groups' },
 ];
 
 export const groupingFromParam = (value: string | null): ClipGrouping =>
-  value === 'date' || value === 'source' || value === 'none' ? value : 'score';
+  value === 'date' || value === 'source' || value === 'creator' || value === 'none' ? value : 'score';
 
 /** The fields grouping reads; ClipJob has all of them. */
 export interface GroupableClip {
@@ -22,7 +23,8 @@ export interface GroupableClip {
   createdAt?: string;
   highlight?: { totalScore: number } | null;
   sourceVideo?: { id: string; title: string; thumbnailUrl: string | null } | null;
-  creator?: { displayName?: string } | null;
+  creatorId?: string;
+  creator?: { displayName?: string; avatarUrl?: string | null } | null;
 }
 
 export interface ClipGroup<T> {
@@ -90,7 +92,13 @@ export function groupClips<T extends GroupableClip>(clips: T[], by: ClipGrouping
     let extra: Partial<ClipGroup<T>> = {};
     if (by === 'date') ({ key, label, order } = dateBucket(clip.createdAt, now));
     else if (by === 'score') ({ key, label, order } = scoreBucket(clip.highlight?.totalScore));
-    else if (clip.sourceVideo) {
+    else if (by === 'creator') {
+      // One section per creator, so a creator's clips can be picked and posted together; newest creator first.
+      key = clip.creatorId ? `creator-${clip.creatorId}` : 'no-creator';
+      label = clip.creator?.displayName || 'Other clips';
+      order = madeAt(clip);
+      extra = { thumbnailUrl: clip.creator?.avatarUrl ?? null };
+    } else if (clip.sourceVideo) {
       key = clip.sourceVideo.id; label = clip.sourceVideo.title; order = madeAt(clip);
       extra = { thumbnailUrl: clip.sourceVideo.thumbnailUrl, sourceId: clip.sourceVideo.id, detail: clip.creator?.displayName };
     } else {
@@ -100,7 +108,7 @@ export function groupClips<T extends GroupableClip>(clips: T[], by: ClipGrouping
     if (group) {
       group.clips.push(clip);
       // A source group sorts by its newest clip.
-      if (by === 'source' && order > group.order) group.order = order;
+      if ((by === 'source' || by === 'creator') && order > group.order) group.order = order;
     } else {
       groups.set(key, { key, label, order, clips: [clip], ...extra });
     }

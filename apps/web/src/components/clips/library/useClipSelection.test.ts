@@ -37,3 +37,11 @@ describe('clip selection', () => {
     expect(allSelected(new Set(), [])).toBe(false);
   });
 });
+
+describe('setMany', () => {
+  it('adds or removes a whole section', async () => {
+    const { setMany } = await import('./useClipSelection');
+    expect([...setMany(new Set(['a']), ['b', 'c'], true)]).toEqual(['a', 'b', 'c']);
+    expect([...setMany(new Set(['a', 'b', 'c']), ['b', 'c'], false)]).toEqual(['a']);
+  });
+});

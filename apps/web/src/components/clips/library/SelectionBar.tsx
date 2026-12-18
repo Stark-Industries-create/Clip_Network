@@ -2,21 +2,23 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Archive, ArchiveRestore, CheckCircle2, Download, X } from 'lucide-react';
+import { Archive, ArchiveRestore, CheckCircle2, Download, Send, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 /**
- * The bar that appears once clips are selected: how many, "Select all N that match", Download, Review selected
+ * The bar that appears once clips are selected: how many, "Select all N that match", Post (when the person can post), Download, Review selected
  * (only when every pick is waiting for review), Archive or Unarchive (reviewers only) and Clear. Every button is
  * outline or ghost: lime stays on New clip. It sticks to the bottom of the grid on wide screens and spans the
  * bottom of the screen on phones, above the home bar.
  */
-export function SelectionBar({ count, matching, everyMatching, onSelectAll, onDownload, reviewHref, canReview, unarchive, onArchive, onClear }: {
+export function SelectionBar({ count, matching, everyMatching, onSelectAll, onPost, onDownload, reviewHref, canReview, unarchive, onArchive, onClear }: {
   count: number;
   /** How many clips match the filters now. */
   matching: number;
   everyMatching: boolean;
   onSelectAll: () => void;
+  /** Posts the selected clips (BulkPostDialog); absent for people who cannot post. */
+  onPost?: () => void;
   onDownload: () => void;
   /** Set when every selected clip waits for review: the review stage at the first of them. */
   reviewHref: string | null;
@@ -39,6 +41,7 @@ export function SelectionBar({ count, matching, everyMatching, onSelectAll, onDo
           </button>
         )}
       </p>
+      {onPost && !unarchive && <Button variant="outline" className={button} onClick={onPost}><Send aria-hidden className="h-4 w-4" /> Post</Button>}
       <Button variant="outline" className={button} onClick={onDownload}><Download aria-hidden className="h-4 w-4" /> Download</Button>
       {reviewHref && (
         <Button variant="outline" className={button} asChild>

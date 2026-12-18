@@ -16,9 +16,11 @@ import { apiRequest, type ClipListItem } from '@/lib/saas-types';
 import { groupClips, type ClipGroup, type ClipGrouping } from '@/lib/clip-groups';
 import { STATUS_PARAMS, awaitingApproval, inFilter, stageCounts, type StatusParam } from '@/lib/clip-stages';
 import { cn } from '@/lib/utils';
+import { ProfilePhoto } from '@/components/ui/profile-photo';
 import { ClipRow, ClipRowSkeletons } from '../ClipRow';
 import { ClipHistoryTable } from '../ClipHistoryTable';
 import { PostClipDialog } from '../PostClipDialog';
+import { BulkPostDialog } from '../BulkPostDialog';
 import { RecordingClipGrid } from '../RecordingClipGrid';
 import { searchWords, stamp } from '../clip-search';
 import { useClipActions } from '../useClipActions';
@@ -111,7 +113,8 @@ const PAGE_LIST = 24;
  * (GET /api/v1/clips/:id); archive changes the screen at once and the server in the background.
  */
 export function ClipLibraryV2() {
-  const { token, notify, booting, user, workspace } = useAuth();
+  const { token, notify, booting, user, workspace, permissions } = useAuth();
+  const canPost = permissions.includes('post.schedule');
   const url = useLibraryUrlState();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -203,6 +206,7 @@ export function ClipLibraryV2() {
   const grouping: ClipGrouping = recordingMode ? 'none' : url.group;
   const groups = useMemo(() => orderedGroups(filtered, grouping, url.sort), [filtered, grouping, url.sort]);
   const orderedIds = useMemo(() => groups.flatMap((g) => g.clips.map((c) => c.id)), [groups]);
+  const groupIds = useMemo(() => new Map(groups.map((g) => [g.key, g.clips.map((c) => c.id)])), [groups]);
   // The header's Review count is the review queue's own (same rule as /approvals and Home), for this recording when narrowed.
   const toReview = useMemo(() => scoped.filter(awaitingApproval).length, [scoped]);
 
@@ -252,6 +256,7 @@ export function ClipLibraryV2() {
   const selection = useClipSelection(orderedIds);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [postingId, setPostingId] = useState<string | null>(null);
+  const [bulkPosting, setBulkPosting] = useState(false);
   const [sheetId, setSheetId] = useState<string | null>(null);
   // The clip open in the preview dialog (a tile press opens it, like other clippers' project grids).
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -506,11 +511,24 @@ export function ClipLibraryV2() {
             <section key={group.key} aria-labelledby={headingId} className="mb-8">
               <div className="mb-3 flex items-center gap-3">
                 {grouping === 'source' && group.sourceId && <Thumbnail src={group.thumbnailUrl} className="h-8 w-8 rounded-md border border-border" />}
+                {grouping === 'creator' && <ProfilePhoto src={group.thumbnailUrl ?? null} name={group.label} size={28} />}
                 <h3 id={headingId} className="min-w-0 truncate font-display text-[15px] font-semibold">{group.label}</h3>
                 <span className="font-mono text-[12px] tabular-nums text-muted-foreground">{group.total}</span>
                 {grouping === 'source' && group.detail && <span className="truncate text-sm text-muted-foreground">{group.detail}</span>}
+                {(() => {
+                  // Every clip of the section, also those not shown yet, so a creator's clips can be posted together.
+                  const ids = groupIds.get(group.key) ?? [];
+                  const all = ids.length > 0 && ids.every((id) => selection.selected.has(id));
+                  return (
+                    <button type="button" onClick={() => selection.setGroup(ids, !all)} aria-pressed={all}
+                      className={cn('ml-auto shrink-0 rounded-md border border-border px-2.5 py-1 text-sm transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
+                        all ? 'bg-foreground text-background hover:bg-foreground/90 hover:text-background' : 'text-muted-foreground')}>
+                      {all ? `All ${ids.length} selected` : `Select all ${ids.length}`}
+                    </button>
+                  );
+                })()}
                 {group.sourceId && (
-                  <Link href={`/clips?recording=${encodeURIComponent(group.sourceId)}`} className="ml-auto shrink-0 text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+                  <Link href={`/clips?recording=${encodeURIComponent(group.sourceId)}`} className="shrink-0 text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
                     Open recording
                   </Link>
                 )}
@@ -610,6 +628,7 @@ export function ClipLibraryV2() {
                 matching={filtered.length}
                 everyMatching={selection.everyMatching}
                 onSelectAll={selection.selectAllMatching}
+                {...(canPost ? { onPost: () => setBulkPosting(true) } : {})}
                 onDownload={() => void bulk.downloadMany(selectedClips)}
                 reviewHref={allSelectedAwait ? reviewHref(selectedClips[0]!.id, recording) : null}
                 canReview={actions.canReview}
@@ -627,6 +646,10 @@ export function ClipLibraryV2() {
         canReview={actions.canReview} onMove={movePreview} onClose={closePreview} />
       <ClipActionSheet clip={sheetClip} onClose={() => setSheetId(null)} api={api} canReview={actions.canReview}
         rating={sheetClip ? actions.ratingOf(sheetClip) : null} recording={recording} />
+      {bulkPosting && selectedClips.length > 0 && (
+        <BulkPostDialog clips={selectedClips} open onClose={() => setBulkPosting(false)}
+          onDone={async () => { selection.clear(); await load(); }} />
+      )}
       {postingClip && (
         <PostClipDialog clip={postingClip} open onClose={() => setPostingId(null)} onDone={() => actions.refreshOne(postingClip.id)} />
       )}
