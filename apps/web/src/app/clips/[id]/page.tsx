@@ -33,6 +33,7 @@ import { readViralScore } from '@/components/clips/viral-score';
 import { publishNow } from '@/components/publishing/publish-now';
 import { fromLocalInput } from '@/components/publishing/PostEditor';
 import { ShareLinkPanel } from '@/components/share/ShareLinkPanel';
+import { ApprovalLinkPanel } from '@/components/share/ApprovalLinkPanel';
 import { workspaceHeader } from '@/lib/active-workspace';
 import {
   approvalReach, inboxPost, mainAction, maybeLive, needsUpload, pageHeading, pageWords, postsToRetry, postsToSend, toVideoClip,
@@ -610,6 +611,11 @@ function OneClip({ id }: { id: string }) {
                   </p>
                 </div>
               </Fold>
+              {made && waits && canReview && !shown.archivedAt && (
+                <Fold id="approval-link" title="Client approval link" summary="Let a client approve without an account">
+                  <ApprovalLinkPanel clipId={id} />
+                </Fold>
+              )}
               {made && (
                 <Fold id="share" title="Share link and project files" summary={shown.shareToken ? 'The link is on' : 'The link is off'}>
                   <ShareLinkPanel clipId={id} shareToken={shown.shareToken} canShare={canReview || canEdit} onChanged={() => void load()} />

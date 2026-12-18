@@ -155,10 +155,13 @@ const FOOTER_USE_CASES: [string, string][] = [
 
 /** Comparison pages for people searching for other clipping tools by name. */
 const FOOTER_COMPARE: [string, string][] = [
-  ['/vs-opusclip', 'Opus Clip alternative'],
+  ['/opus-clip-alternative', 'OpusClip alternatives'],
+  ['/vs-opusclip', 'Clip Network vs OpusClip'],
   ['/vizard-alternative', 'Vizard alternative'],
   ['/klap-alternative', 'Klap alternative'],
   ['/submagic-alternative', 'Submagic alternative'],
+  ['/eklipse-alternative', 'Eklipse alternative'],
+  ['/reap-alternative', 'Reap alternative'],
 ];
 
 export function PublicFooter() {
@@ -200,6 +203,7 @@ export function PublicFooter() {
               <li><Link href={hrefFor('/docs')} className="hover:text-foreground">Documentation</Link></li>
               <li><Link href={hrefFor('/guides')} className="hover:text-foreground">Guides</Link></li>
               <li><Link href={hrefFor('/clipping-pay-calculator')} className="hover:text-foreground">Clipping pay calculator</Link></li>
+              <li><Link href={hrefFor('/moment-finder')} className="hover:text-foreground">Stream moment finder</Link></li>
               <li><Link href={hrefFor('/docs#api-reference')} className="hover:text-foreground">Connect other apps</Link></li>
               <li><Link href={hrefFor('/support')} className="hover:text-foreground">Support</Link></li>
               <li><Link href={hrefFor('/about')} className="hover:text-foreground">About</Link></li>

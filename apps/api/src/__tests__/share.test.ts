@@ -112,9 +112,10 @@ describe('Public clip share links', () => {
     const page = await view(shareToken);
     expect(page.statusCode).toBe(200);
     const data = page.json().data as Record<string, unknown>;
-    expect(Object.keys(data).sort()).toEqual(['creatorName', 'durationSec', 'expiresSec', 'mediaUrl', 'title', 'workspaceName']);
+    expect(Object.keys(data).sort()).toEqual(['creatorName', 'durationSec', 'expiresSec', 'inviteCode', 'mediaUrl', 'title', 'workspaceName']);
     expect(data).toMatchObject({ title: 'The comeback round', durationSec: 30, creatorName: 'Night Owl', workspaceName: 'Night Owl Studio', expiresSec: 900 });
     expect(String(data['mediaUrl'])).toContain('X-Amz-Expires=900');
+    expect(data['inviteCode']).toMatch(/^[A-Z2-9]{8}$/);
     // The signed storage URL carries the object key, which is the storage path; every other field must not.
     const { mediaUrl: _signed, ...rest } = data;
     const body = JSON.stringify(rest);

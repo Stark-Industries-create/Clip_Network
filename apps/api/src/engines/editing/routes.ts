@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { createCreatorWithinPlan } from './creator-limit.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
@@ -35,6 +36,8 @@ import {
   type EditCheck, scoreViralPotential,
 } from '@clip-network/clip-engine';
 import { assertPublicUrl, requireAuth, requirePermission, type AuthContext } from '../../auth.js';
+import { roleCan } from '../../permissions.js';
+import { SharedRateLimiter } from '../../services/rate-limit.js';
 import { MAX_SOURCE_BYTES, renderStoredClip } from './render-clip.js';
 import { checkFixPlanForClip, storyBeatsForClip } from './check-fixes.js';
 import { bulkTotals, type BulkDecisionOutcome } from './bulk-totals.js';
@@ -1176,6 +1179,127 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const result = await decideClip(scope.ctx, clipId, parsed.data.decision, parsed.data.notes);
     if (!result.ok) return reply.status(result.status).send({ success: false, error: result.error });
     return { success: true, data: { id: result.clip.id, approvalStatus: result.clip.approvalStatus } };
+  });
+
+  // ============================================================================
+  // Approval links: a client without an account approves one clip, or asks for changes, from a link. The link is
+  // made by a team member who may review clips, and the decision is made as that member, so it posts exactly as
+  // their own approval would. Only the token's hash is stored; a link works once, for seven days, and stops working
+  // if its maker can no longer review clips in this workspace.
+  // ============================================================================
+
+  const REVIEW_LINK_DAYS = 7;
+  const REVIEW_LINK_GONE = 'This approval link has expired or was already used. Ask for a new one.';
+  const reviewLinkLimiter = new SharedRateLimiter(prisma, 'review-link', 30, 15 * 60_000);
+  const reviewTokenHash = (token: string) => createHash('sha256').update(token, 'utf8').digest('hex');
+
+  /** The live link for a token with its clip and workspace name, or null when it is unknown, used or expired. */
+  async function liveReviewLink(token: string) {
+    if (!/^[\w-]{20,64}$/.test(token)) return null;
+    const link = await prisma.clipReviewLink.findUnique({
+      where: { tokenHash: reviewTokenHash(token) },
+      include: {
+        workspace: { select: { name: true } },
+        clip: { select: { id: true, title: true, durationSec: true, approvalStatus: true, archivedAt: true, thumbnailKey: true, outputMp4Path: true } },
+      },
+    });
+    if (!link || link.expiresAt.getTime() <= Date.now()) return null;
+    return link;
+  }
+
+  /** The maker of a link as a signed-in context, or null when they can no longer review clips here. */
+  async function reviewLinkActor(workspaceId: string, userId: string): Promise<AuthContext | null> {
+    const member = await prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      select: { role: true, user: { select: { id: true, email: true, name: true, systemRole: true, status: true, emailVerifiedAt: true, onboardingCompleted: true } } },
+    });
+    if (!member || member.user.status !== 'ACTIVE' || !roleCan(member.role as AuthContext['workspaceRole'], 'clip.review')) return null;
+    return {
+      userId: member.user.id, email: member.user.email, name: member.user.name,
+      systemRole: member.user.systemRole as AuthContext['systemRole'], userStatus: member.user.status,
+      emailVerified: Boolean(member.user.emailVerifiedAt), onboardingCompleted: member.user.onboardingCompleted,
+      workspaceId, workspaceRole: member.role as AuthContext['workspaceRole'], authMethod: 'SESSION',
+    };
+  }
+
+  app.post('/api/v1/clips/:clipId/review-link', async (request, reply) => {
+    const ctx = await requirePermission(prisma, request, reply, 'clip.review');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const clip = await prisma.clipJob.findFirst({
+      where: { id: clipId, workspaceId: ctx.workspaceId },
+      select: { id: true, archivedAt: true, executionStatus: true, approvalStatus: true },
+    });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    if (clip.archivedAt || clip.executionStatus !== 'COMPLETED' || !['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(clip.approvalStatus)) {
+      return reply.status(409).send({ success: false, error: 'Only finished clips waiting for a decision can be sent for approval.' });
+    }
+    const token = randomBytes(24).toString('base64url');
+    const expiresAt = new Date(Date.now() + REVIEW_LINK_DAYS * 86_400_000);
+    const link = await prisma.clipReviewLink.create({
+      data: { workspaceId: ctx.workspaceId, clipId: clip.id, tokenHash: reviewTokenHash(token), createdById: ctx.userId, expiresAt },
+      select: { id: true },
+    });
+    await logAudit('CLIP_REVIEW_LINK_CREATED', 'ClipJob', clip.id, { linkId: link.id }, ctx.workspaceId, ctx.userId);
+    // On the app host (PUBLIC_APP_URL), or a bare path when that is not set, like share links.
+    const url = `${(process.env['PUBLIC_APP_URL']?.trim() || '').replace(/\/$/, '')}/review/${token}`;
+    return { success: true, data: { token, url, expiresAt } };
+  });
+
+  /** Public: what the link's clip is, with a short-lived video link. Says only whether it can still be decided. */
+  app.get('/api/v1/review/:token', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const rate = await reviewLinkLimiter.check(request.ip);
+    if (!rate.allowed) return reply.status(429).send({ success: false, errorCode: 'RATE_LIMITED', error: `Too many requests. Retry in ${rate.retryAfterSec}s.` });
+    const link = await liveReviewLink((request.params as { token: string }).token);
+    if (!link || link.clip.archivedAt) return reply.status(404).send({ success: false, error: REVIEW_LINK_GONE });
+    const s3 = getS3StorageConfig(true);
+    const videoUrl = s3 && link.clip.outputMp4Path
+      ? createPresignedS3Url({ config: s3, method: 'GET', objectKey: link.clip.outputMp4Path, expiresSec: 900 })
+      : null;
+    const open = !link.usedAt && ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(link.clip.approvalStatus);
+    return {
+      success: true,
+      data: {
+        workspaceName: link.workspace.name,
+        title: link.clip.title,
+        durationSec: link.clip.durationSec,
+        thumbnailUrl: signedThumbnail(link.clip.thumbnailKey),
+        videoUrl,
+        open,
+        decision: link.decision,
+        expiresAt: link.expiresAt,
+      },
+    };
+  });
+
+  /** Public: approve or ask for changes. Uses the link up first, so two clicks cannot decide twice. */
+  app.post('/api/v1/review/:token/decision', async (request, reply) => {
+    const rate = await reviewLinkLimiter.check(request.ip);
+    if (!rate.allowed) return reply.status(429).send({ success: false, errorCode: 'RATE_LIMITED', error: `Too many requests. Retry in ${rate.retryAfterSec}s.` });
+    const body = request.body as { decision?: unknown; notes?: unknown; name?: unknown } | undefined;
+    const decision = body?.decision === 'APPROVED' || body?.decision === 'CHANGES_REQUESTED' ? body.decision : null;
+    if (!decision) return reply.status(400).send({ success: false, error: 'Choose approve or ask for changes.' });
+    const notes = typeof body?.notes === 'string' ? body.notes.trim().slice(0, 500) : '';
+    const name = typeof body?.name === 'string' ? body.name.trim().slice(0, 80) : '';
+    if (decision === 'CHANGES_REQUESTED' && !notes) return reply.status(400).send({ success: false, error: 'Say what should change.' });
+
+    const link = await liveReviewLink((request.params as { token: string }).token);
+    if (!link || link.usedAt || link.clip.archivedAt) return reply.status(404).send({ success: false, error: REVIEW_LINK_GONE });
+    const actor = await reviewLinkActor(link.workspaceId, link.createdById);
+    if (!actor) return reply.status(404).send({ success: false, error: REVIEW_LINK_GONE });
+    const claimed = await prisma.clipReviewLink.updateMany({ where: { id: link.id, usedAt: null }, data: { usedAt: new Date(), decision } });
+    if (!claimed.count) return reply.status(404).send({ success: false, error: REVIEW_LINK_GONE });
+
+    const by = name ? `Approval link (${name})` : 'Approval link';
+    const result = await decideClip(actor, link.clipId, decision, notes ? `${by}: ${notes}` : by, undefined, 'queue');
+    if (!result.ok) {
+      // The decision did not happen, so the link stays usable.
+      await prisma.clipReviewLink.updateMany({ where: { id: link.id }, data: { usedAt: null, decision: null } });
+      return reply.status(result.status).send({ success: false, error: result.error });
+    }
+    await logAudit('CLIP_REVIEW_LINK_USED', 'ClipJob', link.clipId, { linkId: link.id, decision }, link.workspaceId, actor.userId);
+    return { success: true, data: { decision } };
   });
 
   app.post('/api/v1/clips/bulk', async (request, reply) => {

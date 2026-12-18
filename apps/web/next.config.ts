@@ -29,7 +29,8 @@ const nextConfig: NextConfig = {
   output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
   outputFileTracingRoot: path.join(__dirname, '../..'),
   async redirects() {
-    return [{ source: '/opus-clip-alternative', destination: '/vs-opusclip', permanent: true }];
+    // /opus-clip-alternative was a redirect to /vs-opusclip; it is now its own alternatives page.
+    return [];
   },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];

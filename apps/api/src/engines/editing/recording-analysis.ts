@@ -381,7 +381,7 @@ export const CAPTIONS_PENDING_REASON = 'Waiting for YouTube captions (up to 45 m
 export const CAPTIONS_RATE_LIMITED_REASON =
   'YouTube is limiting caption downloads right now. Trying again shortly; after 45 minutes the recording is transcribed instead.';
 
-function ytDlpArgs(platform: string) {
+export function ytDlpArgs(platform: string) {
   return ['-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--retries', '2',
     '--no-warnings', '--output-na-placeholder', 'null', ...(platform === 'YOUTUBE' ? ['--js-runtimes', 'node', ...youTubeAccessArgs()] : [])];
 }

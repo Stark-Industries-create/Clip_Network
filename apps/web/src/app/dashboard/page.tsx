@@ -9,6 +9,7 @@ import { HeroPasteBar } from '@/components/HeroPasteBar';
 import { GoingOutList } from '@/components/home/GoingOutList';
 import { LatestClipsWall } from '@/components/home/LatestClipsWall';
 import { YourTurn } from '@/components/home/YourTurn';
+import { InviteNudge } from '@/components/home/InviteNudge';
 import { OnAirWeek } from '@/components/momentum/OnAirWeek';
 import { useMilestones } from '@/components/momentum/useMilestones';
 import { PipelineList, usePipelineStatus } from '@/components/PipelineStatus';
@@ -167,6 +168,7 @@ export default function DashboardPage() {
         {!loaded ? (
           <SkeletonRegion label="Loading what needs you"><Skeleton className="h-[88px] w-full rounded-lg" /></SkeletonRegion>
         ) : <YourTurn rows={rows} />}
+        {loaded && <InviteNudge posted={summary?.posted ?? 0} />}
         {canMake && (
           <HeroPasteBar quiet={!loaded || rows.length > 0} onAdded={() => void load()}
             onTrySample={untouchedWorkspace && demoCount > 0 ? showSamples : undefined} />

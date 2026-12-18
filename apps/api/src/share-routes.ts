@@ -6,6 +6,7 @@ import { roleCan } from './permissions.js';
 import { createPresignedS3Url, getS3StorageConfig } from './integrations/storage.js';
 import { SharedRateLimiter } from './services/rate-limit.js';
 import type { LogAudit } from './engines/shared.js';
+import { ensureReferralCode } from './services/referrals.js';
 
 /** How long the video link on a share page works. The page asks for a new one each time it opens. */
 export const SHARE_MEDIA_EXPIRES_SEC = 900;
@@ -71,6 +72,9 @@ export function registerShareRoutes(app: FastifyInstance, prisma: PrismaClient, 
     if (clip.shareToken) return { success: true, data: { shareToken: clip.shareToken, url: shareUrl(clip.shareToken) } };
 
     const shareToken = newShareToken();
+    // The share page links home with the workspace's invite code, so people who sign up from a shared clip
+    // are credited to the workspace that shared it. Made here, never on the public read.
+    await ensureReferralCode(prisma, ctx.workspaceId).catch(() => undefined);
     await prisma.clipJob.update({ where: { id: clip.id }, data: { shareToken } });
     await deps.logAudit('CLIP_SHARE_ENABLED', 'ClipJob', clip.id, {}, ctx.workspaceId, ctx.userId);
     return { success: true, data: { shareToken, url: shareUrl(shareToken) } };
@@ -90,7 +94,7 @@ export function registerShareRoutes(app: FastifyInstance, prisma: PrismaClient, 
         select: {
           title: true, durationSec: true, executionStatus: true, outputMp4Path: true,
           creator: { select: { displayName: true } },
-          workspace: { select: { name: true } },
+          workspace: { select: { name: true, referralCode: true } },
         },
       })
       : null;
@@ -110,6 +114,8 @@ export function registerShareRoutes(app: FastifyInstance, prisma: PrismaClient, 
         durationSec: clip.durationSec,
         creatorName: clip.creator.displayName,
         workspaceName: clip.workspace.name,
+        // The public invite code (the same one the workspace hands out as clipnetwork.io/?ref=CODE), or null.
+        inviteCode: clip.workspace.referralCode ?? null,
         mediaUrl,
         ...(mediaUrl ? { expiresSec: SHARE_MEDIA_EXPIRES_SEC } : {}),
       },

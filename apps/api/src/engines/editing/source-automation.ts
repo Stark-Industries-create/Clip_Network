@@ -871,6 +871,18 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       }
       if (outcome.status === 'TOO_LONG') {
         const hours = (outcome.durationSec / 3600).toFixed(1);
+        // A followed recording longer than the plan allows is not refused: its busiest stretch that fits is clipped
+        // now (by chat bursts when they were captured, else from the start), and the rest waits for an upgrade.
+        const window = !sourceSegment(source) && outcome.durationSec > plan.maxRecordingHours * 3600
+          ? clipWindow(outcome.durationSec, maxRecordingSec, chatPeaks) : null;
+        if (window) {
+          await release({
+            durationSec: outcome.durationSec, segmentStartSec: window.startSec, segmentEndSec: window.endSec,
+            nextAutomationAttemptAt: new Date(), planHold: null,
+            automationError: `This ${hours}-hour recording is longer than the plan allows (${plan.maxRecordingHours} hours), so its busiest ${((window.endSec - window.startSec) / 3600).toFixed(1)} hours are clipped. Upgrade to clip longer recordings.`,
+          });
+          return true;
+        }
         await release({
           detectionStatus: 'SKIPPED', durationSec: outcome.durationSec,
           planHold: outcome.durationSec > plan.maxRecordingHours * 3600 ? 'RECORDING_LENGTH' : 'ANALYSIS_HOURS',
@@ -1569,6 +1581,30 @@ export function sharedRecordingPrefix(platform: string, externalVideoId: string,
 }
 
 /** The part of a recording chosen when it was pasted, or null for the whole recording. */
+/**
+ * The stretch of a too-long recording to clip: windowSec long, placed where the most chat bursts (recording seconds)
+ * fall, earliest on a tie; from the start when there are none. Null when the window is under 10 minutes. Pure.
+ */
+export function clipWindow(durationSec: number, windowSec: number, peaks: readonly number[] = []): { startSec: number; endSec: number } | null {
+  const length = Math.floor(Math.min(windowSec, durationSec));
+  if (length < 600 || durationSec <= 0) return null;
+  const latest = Math.max(0, Math.floor(durationSec - length));
+  const sorted = peaks.filter((p) => Number.isFinite(p) && p >= 0 && p <= durationSec).sort((a, b) => a - b);
+  let bestStart = 0;
+  let bestCount = -1;
+  // Candidate starts: 0, and each window ending just after a peak or starting just before one.
+  const candidates = new Set<number>([0]);
+  for (const p of sorted) {
+    candidates.add(Math.min(latest, Math.max(0, Math.floor(p - 60))));
+    candidates.add(Math.min(latest, Math.max(0, Math.ceil(p - length + 60))));
+  }
+  for (const start of [...candidates].sort((a, b) => a - b)) {
+    const count = sorted.filter((p) => p >= start && p < start + length).length;
+    if (count > bestCount) { bestCount = count; bestStart = start; }
+  }
+  return { startSec: bestStart, endSec: bestStart + length };
+}
+
 export function sourceSegment(source: { segmentStartSec?: number | null; segmentEndSec?: number | null }) {
   const { segmentStartSec: startSec, segmentEndSec: endSec } = source;
   return typeof startSec === 'number' && typeof endSec === 'number' && endSec > startSec ? { startSec, endSec } : null;

@@ -338,14 +338,15 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     expect((await prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } })).clipsUsedThisPeriod).toBe(11);
   });
 
-  it('skips recordings longer than the plan allows and stops when monthly analysis hours run out', async () => {
+  it('clips the part of a too-long recording the plan allows and stops when monthly analysis hours run out', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
     const long = await youtubeSource('FREE');
     const tooLong = vi.fn(async (): Promise<AnalysisOutcome> => ({ status: 'TOO_LONG', durationSec: 3 * 3600 }));
     await analyzeSource(prisma, long.source.id, storage, tooLong);
+    // No chat was captured, so the first 2 hours (the Free plan's limit) are clipped on the next pass.
     expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: long.source.id } })).toMatchObject({
-      detectionStatus: 'SKIPPED', planHold: 'RECORDING_LENGTH',
-      automationError: 'This 3.0-hour recording is longer than the plan allows (2 hours). Upgrade to clip it.',
+      planHold: null, segmentStartSec: 0, segmentEndSec: 2 * 3600,
+      automationError: 'This 3.0-hour recording is longer than the plan allows (2 hours), so its busiest 2.0 hours are clipped. Upgrade to clip longer recordings.',
     });
 
     const spent = await youtubeSource('FREE');

@@ -162,6 +162,9 @@ const VYRO_CHECKED_LABEL = 'December 11, 2026';
 const HUB_UPDATED = '2026-12-11';
 /** Landing pages and guides refreshed from the December 2026 search and answer-engine review. */
 const SEO_REFRESH = '2026-12-14';
+/** When the OpusClip alternatives roundup was checked against each product’s own pages. */
+const ROUNDUP_CHECKED = '2026-12-17';
+const ROUNDUP_CHECKED_LABEL = 'December 17, 2026';
 const OPUS = { name: 'OpusClip', url: 'https://www.opus.pro/' };
 const KLAP = { name: 'Klap', url: 'https://klap.app/' };
 const SUBMAGIC = { name: 'Submagic', url: 'https://www.submagic.co/' };
@@ -535,10 +538,10 @@ export const LANDING_PAGES: LandingPage[] = [
   },
   {
     path: '/free-clipping-tool',
-    title: 'Free AI clipping tool, no watermark',
+    title: 'Free AI video clipper, no watermark',
     description: `Free AI clipping tool for Twitch, YouTube and Kick streams: ${FREE.monthlyClipLimit} clips a month with captions, sound effects and posting. No watermark, no card needed.`,
     label: 'Free',
-    h1: 'Free clipping tool, no watermark',
+    h1: 'Free AI video clipper, no watermark',
     answer: `Clip Network is free clipping software with a free plan: ${FREE.monthlyClipLimit} AI-picked clips a month from Twitch, YouTube and Kick streams, with word-by-word captions, sound effects, brand checks and posting to ${POSTS_TO}. No plan adds a watermark or logo to your clips, the free one included, and no card is needed to start.`,
     steps: [SHARED_STEPS.add, SHARED_STEPS.pick, SHARED_STEPS.make, SHARED_STEPS.approve],
     blocks: [
@@ -590,7 +593,7 @@ export const LANDING_PAGES: LandingPage[] = [
   },
   {
     path: '/auto-clipper',
-    title: 'Auto clipper: stream clipping software for Twitch and Kick',
+    title: 'Auto clipper for Twitch, Kick and YouTube streams',
     description: 'Automatic clip maker and auto clipping software for Twitch, YouTube and Kick: turn on auto-clip and every new stream recording is clipped, captioned, checked and queued or posted. Nothing to upload.',
     label: 'Stream clipping hub',
     h1: 'Auto clipper and clipping software for streams',
@@ -639,15 +642,15 @@ export const LANDING_PAGES: LandingPage[] = [
       { label: 'Clip by platform', paths: ['/twitch-clip-maker', '/kick-vod-clipper', '/kick-clips-to-tiktok', '/youtube-clip-maker', '/youtube-live-clips', '/live-clipping'] },
       { label: 'Learn the workflow', paths: ['/guides/what-is-stream-clipping', '/guides/twitch-vod-to-tiktok', '/guides/how-to-clip-a-youtube-video', '/guides/how-to-clip-kick-streams-for-tiktok', '/guides/twitch-clip-to-mp4', '/guides/youtube-shorts-size'] },
       { label: 'Review and post', paths: ['/guides/clip-approval-workflow', '/auto-post-clips', '/clipping-campaigns', '/clipping-agency-software'] },
-      { label: 'Compare tools', paths: ['/vs-opusclip', '/klap-alternative', '/submagic-alternative', '/vizard-alternative', '/free-clipping-tool'] },
+      { label: 'Compare tools', paths: ['/opus-clip-alternative', '/vs-opusclip', '/eklipse-alternative', '/reap-alternative', '/klap-alternative', '/submagic-alternative', '/vizard-alternative', '/free-clipping-tool'] },
       { label: 'Clip for money', paths: ['/guides/clipping-websites-that-pay', '/guides/how-to-make-money-clipping', '/guides/clipping-pay-rates', '/clipping-pay-calculator'] },
     ],
   },
   {
     path: '/vs-opusclip',
     comparison: true,
-    title: 'Free Opus Clip alternative: Clip Network vs OpusClip',
-    description: 'A free Opus Clip alternative for streams: Clip Network and OpusClip compared on Twitch imports, free limits, watermarks, editing and publishing, plus Klap and Submagic.',
+    title: 'Clip Network vs OpusClip for Twitch, Kick and YouTube streams',
+    description: 'Clip Network and OpusClip compared head to head for streams: on Twitch imports, free limits, watermarks, editing and publishing, plus Klap and Submagic.',
     disclosure: `Clip Network publishes this page and makes one of the tools compared. It is based on each product’s public pricing and help documentation: OpusClip checked ${COMPARISON_CHECKED_LABEL}, Klap and Submagic ${ALTERNATIVES_CHECKED_LABEL}. OpusClip, Klap and Submagic are trademarks of their owners; Clip Network is not affiliated with them. We have not run a side-by-side test of output quality or speed, so the page makes no claims about either.`,
     label: 'Comparison',
     h1: 'Clip Network vs OpusClip',
@@ -860,6 +863,187 @@ export const LANDING_PAGES: LandingPage[] = [
     ],
     related: ['/auto-clipper', '/youtube-live-clips', '/ai-clipping-tool', '/guides/what-is-stream-clipping'],
     updated: RATES_CHECKED,
+  },
+  {
+    path: '/opus-clip-alternative',
+    comparison: true,
+    title: 'OpusClip alternatives for Twitch and Kick streams',
+    description: `OpusClip alternatives for streams compared: Clip Network, Klap, StreamLadder and EasyClippers on Twitch and Kick, free plans, watermarks and price per stream hour, checked ${ROUNDUP_CHECKED_LABEL}.`,
+    disclosure: `Clip Network publishes this page and is one of the tools listed. It is based on each product’s public pricing and help pages, checked ${ROUNDUP_CHECKED_LABEL}. We have not run a side-by-side test of output quality or speed, so the page makes no claims about either. OpusClip, Klap, StreamLadder and EasyClippers are trademarks of their owners; Clip Network is not affiliated with them.`,
+    label: 'Alternatives',
+    h1: 'An OpusClip alternative built for streams',
+    answer: `If you clip the same Twitch, Kick or YouTube channels every week, Clip Network follows them for you, finds the moments, checks every clip against your rules and posts the ones you approve. Its Free plan includes ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month with no watermark, and paid plans are priced by hours of stream rather than credits per minute. OpusClip remains the stronger choice for prompting one exact moment or editing in a timeline.`,
+    steps: TRY_BOTH_STEPS,
+    blocks: [
+      {
+        heading: 'Why people look for an OpusClip alternative',
+        paragraphs: [
+          'OpusClip is built around one video at a time: you bring a link or a file, and it suggests clips you can edit in depth. Streams are different. A streamer who goes live four times a week produces four long recordings, and OpusClip’s automatic import works only from your own YouTube channel, with Twitch links on its Pro plan.',
+          `Long recordings also cost more in credits. OpusClip counts about one credit per minute of video, so a 3-hour stream uses about 180 credits, more than its Starter month. On Clip Network the same stream uses 3 of Starter’s ${STARTER.monthlyAnalysisHours} hours.`,
+        ],
+      },
+      {
+        heading: 'OpusClip alternatives for streams at a glance',
+        paragraphs: [`US dollar prices on monthly billing, checked ${ROUNDUP_CHECKED_LABEL} against each product’s own pages.`],
+        table: {
+          caption: 'OpusClip and four alternatives compared for stream clipping',
+          columns: ['Tool', 'Follows channels', 'Twitch and Kick', 'Free plan', 'Entry paid plan', 'Rule checks and approval'],
+          rows: [
+            ['Clip Network', 'Twitch, Kick and YouTube channels', 'Follow or paste a link, any plan', `${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours a month, no watermark`, `${STARTER.priceMonthlyUsd}: ${STARTER.monthlyAnalysisHours} hours, ${STARTER.monthlyClipLimit} clips`, 'Every clip scored against your rules; approval by default; client sign-off'],
+            ['OpusClip', 'Your own YouTube channel, Starter and up', 'Twitch links on Pro; Kick links accepted', '60 credits a month, watermark, exports kept 3 days', '$15: 150 credits (about 2.5 hours)', 'Not described on its pricing page'],
+            ['Klap', 'Not described', 'Through its API only', 'One-video trial; download needs a paid plan', '$29: 100 clips', 'Virality score; no approval step described'],
+            ['StreamLadder', 'Not described; you pick each stream', 'Paste a VOD link', 'Editor with basic edits free', '$15', 'Not described'],
+            ['EasyClippers', 'Yes', 'Yes, including live clipping', '30 minutes a week, small mark on clips', '$9.99: 10 hours', 'Not described'],
+          ],
+          note: `Checked ${ROUNDUP_CHECKED_LABEL}. Prices are in US dollars on monthly billing; taxes may be added at checkout, and several tools list cheaper yearly billing. "Not described" means the pages we read did not describe it, not that the tool lacks it. Plans change, so check each pricing page before you buy.`,
+          sources: [
+            { href: '/pricing', label: 'Clip Network pricing' },
+            { href: 'https://www.opus.pro/pricing', label: 'OpusClip pricing' },
+            { href: 'https://help.opus.pro/docs/article/auto-import', label: 'OpusClip auto-import' },
+            { href: 'https://klap.app/pricing', label: 'Klap pricing' },
+            { href: 'https://streamladder.com/pricing', label: 'StreamLadder pricing' },
+            { href: 'https://easyclippers.com/pricing', label: 'EasyClippers pricing' },
+          ],
+        },
+        cta: 'Try one recording free',
+      },
+      {
+        heading: 'Why streamers and clippers switch to Clip Network',
+        paragraphs: [
+          'You clip streams, not single videos. Add a Twitch, Kick or YouTube channel once, and every new recording is picked up, with no pasting links after every stream. See the [auto clipper](/auto-clipper).',
+          'Nothing posts that breaks the rules. Each clip is scored against your required topics, banned words, clickbait and logo rules, and flagged clips always wait for a person. For [clipping campaigns](/clipping-campaigns) that pay only for clips that follow the brief, that is the difference between paid and rejected.',
+          'Your client can say yes. Invite a client to approve or send back the clips of their campaign, without seeing the rest of your workspace. See [clipping agency software](/clipping-agency-software).',
+          'Free clips are yours to keep: no watermark and no three-day export window.',
+        ],
+      },
+      {
+        heading: 'When OpusClip is the better choice',
+        paragraphs: [
+          'Choose OpusClip if you want to prompt for one exact moment, edit in a timeline with B-roll and motion graphics, import from sources such as Zoom, Vimeo or Riverside, or try live clipping, which OpusClip lists as a private beta. Clip Network clips each stream once its recording is available. For the full head-to-head, see [Clip Network vs OpusClip](/vs-opusclip).',
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'What is the best free OpusClip alternative for streams?', a: `For Twitch, Kick or YouTube streams, Clip Network’s Free plan gives ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month, with no watermark and no card. OpusClip’s Free plan gives 60 credits a month, with a watermark, and clips can be exported for three days.` },
+      { q: 'Does Clip Network work with Twitch and Kick?', a: 'Yes, on every plan. Follow a Twitch, Kick or YouTube channel and each new recording is picked up, or paste a single past broadcast link.' },
+      { q: 'How is pricing different from OpusClip credits?', a: `OpusClip counts about one credit per minute of video, so a 3-hour stream uses about 180 credits. Clip Network counts hours of stream: the same stream uses 3 of Starter’s ${STARTER.monthlyAnalysisHours} hours a month.` },
+      { q: 'Can Clip Network clip a stream while it is live?', a: 'Not yet. It clips each stream as soon as its recording is available.' },
+      { q: 'Can my client approve clips before they post?', a: 'Yes. Invite a client to a campaign, and they can approve, reject or send back its clips without seeing the rest of your workspace. Nothing posts without approval unless you turn on Autopilot.' },
+      { q: 'When is OpusClip the better choice?', a: 'When you want to prompt for one exact moment, edit in a timeline with B-roll, or import from sources such as Zoom or Riverside. OpusClip is built around editing single videos; Clip Network around clipping the same channels every week.' },
+    ],
+    related: ['/vs-opusclip', '/klap-alternative', '/vizard-alternative', '/free-clipping-tool'],
+    updated: ROUNDUP_CHECKED,
+    competitors: [OPUS, KLAP, { name: 'StreamLadder', url: 'https://streamladder.com/' }, { name: 'EasyClippers', url: 'https://easyclippers.com/' }],
+  },
+  {
+    path: '/eklipse-alternative',
+    comparison: true,
+    title: 'Eklipse alternative with a free plan for Twitch and Kick',
+    description: `Eklipse ended its free clipping plan in June 2026. Compare Clip Network and Eklipse on free use, Twitch and Kick channels, approvals, teams and posting, checked ${ROUNDUP_CHECKED_LABEL}.`,
+    disclosure: `Clip Network publishes this page and makes one of the two tools compared. It is based on each product’s public pricing, help and feature pages, checked ${ROUNDUP_CHECKED_LABEL}. We have not run a side-by-side test of output quality or speed, so the page makes no claims about either. Eklipse is a trademark of its owner; Clip Network is not affiliated with it.`,
+    label: 'Comparison',
+    h1: 'An Eklipse alternative that is still free',
+    answer: `Eklipse and Clip Network both follow Twitch, Kick and YouTube channels and clip each new stream. Eklipse ended its free clipping plan in June 2026, so clipping there now starts at $24.99 a month. Clip Network’s Free plan still includes ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month with no watermark, and adds rule checks, client approval and team roles. Choose Eklipse if you want live clipping of Call of Duty on Twitch.`,
+    steps: TRY_BOTH_STEPS,
+    blocks: [
+      {
+        heading: 'Quick verdict',
+        paragraphs: [
+          'Eklipse is the closest tool to Clip Network: connect a channel, and recordings are scanned after each stream. Its Content Agent prepares three clips after a stream and queues them for approval. The differences are the free plan, checks against a brief, and working with a team or a client.',
+          'For a streamer who wants a few clips after every stream and plays Call of Duty on Twitch, Eklipse’s live clipping is a real advantage. For clippers and agencies working to someone else’s rules, Clip Network fits better.',
+        ],
+      },
+      {
+        heading: 'Pricing and features at a glance',
+        paragraphs: [`US dollar prices on monthly billing, checked ${ROUNDUP_CHECKED_LABEL}. Eklipse also sells 6-month and yearly plans.`],
+        table: {
+          caption: 'Clip Network and Eklipse plans and workflow compared',
+          columns: ['What to compare', 'Clip Network', 'Eklipse'],
+          rows: [
+            ['Channels', 'Follow Twitch, Kick and YouTube channels, or paste a single past broadcast link.', 'Connect Twitch, Kick, Facebook or your own YouTube channel; recordings are scanned after each stream.'],
+            ['Free use', `Free plan: ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month, no watermark.`, 'Free clipping plan ended in June 2026. Free sign-up shows a preview of a couple of clips.'],
+            ['Entry paid plan', `Starter, ${STARTER.priceMonthlyUsd}/month: ${STARTER.monthlyAnalysisHours} hours, ${STARTER.monthlyClipLimit} clips, ${STARTER.maxCreators} creators.`, 'Premium, $24.99/month. Premium Pro, $39.99/month.'],
+            ['Live clipping', 'Not yet: each stream is clipped once its recording is available.', 'Premium Pro only, on Twitch, for four Call of Duty titles.'],
+            ['Checks and approval', 'Every clip scored against the creator’s rules (required topics, banned words, clickbait, logos). Approval by default; flagged clips always wait for a person.', 'Content Agent queues clips and never posts without approval. Rule checks are not described.'],
+            ['Teams and clients', 'Owner, admin, member and viewer roles, and a client role that approves only its campaign’s clips.', 'Not described on the pages we read.'],
+            ['Posting', CN_POSTING, 'TikTok, Shorts, Reels and Facebook; X from live clipping.'],
+          ],
+          note: `Checked ${ROUNDUP_CHECKED_LABEL}. Prices are in US dollars; taxes may be added at checkout. Eklipse’s monthly hour or clip limits were not listed on the pages we read. Plans change, so check both pricing pages before you buy.`,
+          sources: [
+            { href: '/pricing', label: 'Clip Network pricing' },
+            { href: 'https://eklipse.gg/help/how-much-does-eklipse-premium-cost/', label: 'Eklipse Premium cost' },
+            { href: 'https://blog.eklipse.gg/eklipse-news-and-guide/is-eklipse-free-pricing-and-features-explained.html', label: 'Eklipse: is Eklipse free?' },
+            { href: 'https://eklipse.gg/features/content-agent/', label: 'Eklipse Content Agent' },
+            { href: 'https://eklipse.gg/features/live-clipping/', label: 'Eklipse live clipping' },
+          ],
+        },
+        cta: 'Try one recording free',
+      },
+      {
+        heading: 'Clipping for someone else',
+        paragraphs: [
+          'A [clipping campaign](/clipping-campaigns) or a client pays only for clips that follow the brief. Clip Network checks each clip against those rules before it can post and keeps a record of who approved what. A client can be invited to approve or send back their campaign’s clips without seeing the rest of the workspace; see [clipping agency software](/clipping-agency-software).',
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'Is Eklipse still free?', a: 'Eklipse ended its free clipping plan in June 2026. A free account shows a preview of a couple of clips; clipping needs Premium, from $24.99 a month.' },
+      { q: 'What is a free Eklipse alternative for Twitch and Kick?', a: `Clip Network’s Free plan follows Twitch, Kick and YouTube channels and includes ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month, with no watermark and no card.` },
+      { q: 'Does Clip Network clip live like Eklipse?', a: 'Not yet. Clip Network clips each stream once its recording is available. Eklipse’s live clipping covers four Call of Duty titles on Twitch, on Premium Pro.' },
+    ],
+    related: ['/opus-clip-alternative', '/auto-clipper', '/free-clipping-tool', '/twitch-clip-maker'],
+    updated: ROUNDUP_CHECKED,
+    competitors: [{ name: 'Eklipse', url: 'https://eklipse.gg/' }],
+  },
+  {
+    path: '/reap-alternative',
+    comparison: true,
+    title: 'Reap alternative for Twitch and Kick streams',
+    description: `Compare Clip Network and Reap on stream hours, free plan watermarks, Twitch and Kick, channel following, approvals and posting, checked ${ROUNDUP_CHECKED_LABEL}.`,
+    disclosure: `Clip Network publishes this page and makes one of the two tools compared. It is based on each product’s public pricing and feature pages, checked ${ROUNDUP_CHECKED_LABEL}. We have not run a side-by-side test of output quality or speed, so the page makes no claims about either. Reap is a trademark of its owner; Clip Network is not affiliated with it.`,
+    label: 'Comparison',
+    h1: 'A Reap alternative for streams',
+    answer: `Choose Clip Network if you clip the same Twitch, Kick or YouTube channels every week and want each new recording picked up, checked against your rules and approved before it posts, with ${STARTER.monthlyAnalysisHours} stream hours on Starter at ${STARTER.priceMonthlyUsd}. Choose Reap if you want its API and MCP tools, LinkedIn posting, or a lower entry price for about 10 hours a month. Clip Network’s Free plan has no watermark; Reap’s free plan adds one.`,
+    steps: TRY_BOTH_STEPS,
+    blocks: [
+      {
+        heading: 'Pricing and features at a glance',
+        paragraphs: [`US dollar prices on monthly billing, checked ${ROUNDUP_CHECKED_LABEL}. Reap also lists lower prices billed yearly.`],
+        table: {
+          caption: 'Clip Network and Reap plans and workflow compared',
+          columns: ['What to compare', 'Clip Network', 'Reap'],
+          rows: [
+            ['Free plan', `${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month, no watermark.`, '1 hour a month, 720p, watermark, one social account, one post a day.'],
+            ['Entry paid plan', `Starter, ${STARTER.priceMonthlyUsd}/month: ${STARTER.monthlyAnalysisHours} hours, ${STARTER.monthlyClipLimit} clips.`, 'Creator, $16.99/month: 10 hours.'],
+            ['Next plan up', `Pro, ${PRO.priceMonthlyUsd}/month: ${PRO.monthlyAnalysisHours} hours, ${PRO.monthlyClipLimit} clips, ${PRO.maxCreators} creators.`, 'Studio, $45/month: 20 hours, you and 3 teammates.'],
+            ['Twitch and Kick', 'Follow the channel or paste a past broadcast link, any plan.', 'Twitch links on every plan. Kick: its pricing lists Kick links, while its gamers page says to upload Kick VODs as files.'],
+            ['New streams', 'Each new recording on a followed channel is picked up once it is available.', 'Following a channel is not described in its docs.'],
+            ['Checks and approval', 'Every clip scored against the creator’s rules; approval by default; client sign-off.', 'Client approval is not described.'],
+            ['Posting', CN_POSTING, 'TikTok, Reels, Shorts, Facebook and LinkedIn on Creator; X on Studio.'],
+          ],
+          note: `Checked ${ROUNDUP_CHECKED_LABEL}. Prices are in US dollars; taxes may be added at checkout. Plans change, so check both pricing pages before you buy.`,
+          sources: [
+            { href: '/pricing', label: 'Clip Network pricing' },
+            { href: 'https://reap.video/pricing', label: 'Reap pricing' },
+            { href: 'https://reap.video/use-cases/gamers', label: 'Reap for gamers' },
+          ],
+        },
+        cta: 'Try one recording free',
+      },
+      {
+        heading: 'Hours for long streams',
+        paragraphs: [
+          `Streams are long. Four 3-hour streams a week is about 48 hours a month: more than Reap’s Studio plan includes, and within Clip Network’s Pro plan (${PRO.monthlyAnalysisHours} hours). For one or two short videos a week, Reap’s Creator plan costs less.`,
+        ],
+      },
+    ],
+    faqs: [
+      { q: 'What is a good Reap alternative for Twitch streams?', a: 'Clip Network follows Twitch, Kick and YouTube channels and clips each new recording automatically, so you do not paste or upload each stream.' },
+      { q: 'Is there a Reap alternative without a watermark on the free plan?', a: `Yes. Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month with no watermark. Reap’s free plan adds a watermark.` },
+    ],
+    related: ['/opus-clip-alternative', '/kick-vod-clipper', '/twitch-clip-maker', '/free-clipping-tool'],
+    updated: ROUNDUP_CHECKED,
+    competitors: [{ name: 'Reap', url: 'https://reap.video/' }],
   },
   {
     path: '/klap-alternative',

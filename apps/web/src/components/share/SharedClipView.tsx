@@ -13,13 +13,19 @@ export interface SharedClip {
   durationSec: number;
   creatorName: string;
   workspaceName: string;
+  /** The sharing workspace's public invite code; sign-ups from this page are credited to it. */
+  inviteCode?: string | null;
   /** Signed for a few minutes; null when the install keeps media locally or the video was removed. */
   mediaUrl: string | null;
 }
 
 type State = { kind: 'loading' } | { kind: 'missing' } | { kind: 'error' } | { kind: 'ready'; clip: SharedClip };
 
-const HOME = siteHref('/?utm_source=shared-clip');
+/** Home, tagged as coming from a shared clip and, when known, carrying the sharer's invite code. */
+function homeHref(inviteCode?: string | null) {
+  const ref = inviteCode && /^[A-Z2-9]{4,16}$/.test(inviteCode) ? `&ref=${inviteCode}` : '';
+  return siteHref(`/?utm_source=shared-clip${ref}`);
+}
 
 function formatDuration(sec: number) {
   const total = Math.max(0, Math.round(sec));
@@ -45,6 +51,7 @@ export function SharedClipView({ token }: { token: string }) {
 
   useEffect(() => { void load(); }, [load]);
 
+  const home = homeHref(state.kind === 'ready' ? state.clip.inviteCode : null);
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-4 pb-10 pt-8">
@@ -114,11 +121,11 @@ export function SharedClipView({ token }: { token: string }) {
 
       <footer className="border-t border-border surface">
         <div className="mx-auto flex w-full max-w-md flex-wrap items-center justify-between gap-3 px-4 py-4">
-          <a href={HOME} className="text-xs text-muted-foreground hover:text-foreground">
+          <a href={home} className="text-xs text-muted-foreground hover:text-foreground">
             Made with <span className="font-medium text-foreground">Clip Network</span>
           </a>
           <Button asChild size="sm">
-            <a href={HOME}>Make clips from your streams</a>
+            <a href={home}>Make clips from your streams</a>
           </Button>
         </div>
       </footer>

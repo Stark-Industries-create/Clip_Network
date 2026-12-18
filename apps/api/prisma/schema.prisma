@@ -126,6 +126,7 @@ model Workspace {
   events               EngineEvent[]
   clipVersions         ClipVersion[]
   reviewEvents         ReviewEvent[]
+  reviewLinks          ClipReviewLink[]
   rankDecisions        RankDecision[]
   rankingWeights       RankingWeights[]
   publishAttempts      PublishAttempt[]
@@ -421,6 +422,7 @@ model ClipJob {
   complianceResults ComplianceResult[]
   versions          ClipVersion[]
   reviewEvents      ReviewEvent[]
+  reviewLinks       ClipReviewLink[]
   rankDecisions     RankDecision[]
   highlight         Highlight?
 
@@ -864,6 +866,27 @@ model ClipVersion {
 }
 
 // Every review decision and edit, with who made it and why.
+// A link that lets someone without an account approve one clip or ask for changes, made by a team member who may
+// review clips. Only the token's hash is kept; the link works once, for seven days, and the decision is made as the
+// member who made it.
+model ClipReviewLink {
+  id          String    @id @default(uuid())
+  workspaceId String
+  clipId      String
+  tokenHash   String    @unique
+  createdById String
+  expiresAt   DateTime
+  usedAt      DateTime?
+  decision    String? // APPROVED, CHANGES_REQUESTED
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clip      ClipJob   @relation(fields: [clipId], references: [id], onDelete: Cascade)
+
+  @@index([clipId])
+  @@index([workspaceId])
+}
+
 model ReviewEvent {
   id          String   @id @default(uuid())
   workspaceId String
