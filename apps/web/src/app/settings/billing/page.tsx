@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowRight, Gauge } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AppShell } from '@/components/layout/AppShell';
-import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import { SettingsFrame } from '@/components/layout/SettingsTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { BillingView } from '@/components/SaasAccountViews';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
@@ -31,7 +31,7 @@ export default function SettingsBillingPage() {
         </Button>
       }
     >
-      <SettingsTabs />
+      <SettingsFrame>
       {firstVisit && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
           <span>
@@ -77,6 +77,7 @@ export default function SettingsBillingPage() {
           onPaid={onPaid}
         />
       )}
+      </SettingsFrame>
     </AppShell>
   );
 }

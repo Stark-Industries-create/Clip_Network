@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { PipelineIndicator } from '@/components/PipelineStatus';
 import { NotificationBell } from '@/components/NotificationBell';
 import { HeaderQuota } from '@/components/layout/HeaderQuota';
+import { QuickJump } from '@/components/layout/QuickJump';
 import { navTrail, SidebarDrawer, SidebarRail } from '@/components/layout/AppSidebar';
 import { useAuth } from '@/components/providers/AuthProvider';
 
@@ -192,6 +193,7 @@ export function AppShell({
                   {workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                 </select>
               )}
+              <QuickJump />
               <HeaderQuota />
               <PipelineIndicator />
               <NotificationBell />

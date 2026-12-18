@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { AppShell } from '@/components/layout/AppShell';
-import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import { SettingsFrame } from '@/components/layout/SettingsTabs';
 import { PageStack, Section, StatStrip, type Stat } from '@/components/ui/section';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
@@ -85,7 +85,7 @@ export default function SettingsUsagePage() {
         </Button>
       }
     >
-      <SettingsTabs />
+      <SettingsFrame>
       <PageStack>
         <Section
           title="This month"
@@ -102,6 +102,7 @@ export default function SettingsUsagePage() {
           <StatStrip stats={meters.filter((m) => m.group === 'workspace').map(toStat)} />
         </Section>
       </PageStack>
+      </SettingsFrame>
     </AppShell>
   );
 }

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Clapperboard, Music, Palette, Trash2, Upload } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { AppShell } from '@/components/layout/AppShell';
-import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import { SettingsFrame } from '@/components/layout/SettingsTabs';
 import { PageStack, Panel } from '@/components/ui/section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -130,7 +130,7 @@ export default function MediaLibraryPage() {
         </div>
       }
     >
-      <SettingsTabs />
+      <SettingsFrame>
       <PageStack>
         {/* The type picker filters the list right under it; the upload form for that type follows. */}
         <div className="space-y-4">
@@ -235,6 +235,7 @@ export default function MediaLibraryPage() {
         )}
       </PageStack>
       {confirmDialog}
+      </SettingsFrame>
     </AppShell>
   );
 }

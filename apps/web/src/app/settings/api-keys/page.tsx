@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
-import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import { SettingsFrame } from '@/components/layout/SettingsTabs';
 import { Panel } from '@/components/ui/section';
 import { useConfirm } from '@/components/ui/dialog';
 import { DisclosurePanel } from '@/components/settings/DisclosurePanel';
@@ -79,7 +79,7 @@ export default function ApiKeysPage() {
       title="API keys"
       subtitle="Let another app or tool add clips and read results in your workspace."
     >
-      <SettingsTabs />
+      <SettingsFrame>
       <div className="grid items-start gap-6 lg:grid-cols-12">
         <Panel
           title="Your keys"
@@ -183,6 +183,7 @@ export default function ApiKeysPage() {
         </DisclosurePanel>
       </div>
       {dialog}
+      </SettingsFrame>
     </AppShell>
   );
 }

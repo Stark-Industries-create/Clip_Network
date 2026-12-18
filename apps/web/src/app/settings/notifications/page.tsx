@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { PageStack, Panel } from '@/components/ui/section';
 import { AppShell } from '@/components/layout/AppShell';
-import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import { SettingsFrame } from '@/components/layout/SettingsTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 
@@ -58,7 +58,7 @@ export default function NotificationsSettingsPage() {
       title="Notifications"
       subtitle="Which emails you get from us."
     >
-      <SettingsTabs />
+      <SettingsFrame>
       <PageStack className="max-w-2xl">
         <Panel
           title="Email notifications"
@@ -105,6 +105,7 @@ export default function NotificationsSettingsPage() {
           </div>
         </Panel>
       </PageStack>
+      </SettingsFrame>
     </AppShell>
   );
 }

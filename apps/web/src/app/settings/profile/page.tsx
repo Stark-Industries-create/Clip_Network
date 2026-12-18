@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageStack, Panel } from '@/components/ui/section';
 import { AppShell } from '@/components/layout/AppShell';
-import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import { SettingsFrame } from '@/components/layout/SettingsTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest } from '@/lib/saas-types';
 import { AccountDeletion } from '@/components/settings/DangerZone';
@@ -99,7 +99,7 @@ export default function ProfileSettingsPage() {
       title="Profile"
       subtitle="Your name, password and sign-in security."
     >
-      <SettingsTabs />
+      <SettingsFrame>
       <PageStack className="max-w-4xl">
         <div className="grid gap-6 lg:grid-cols-2">
           <Panel title="Your details">
@@ -154,6 +154,7 @@ export default function ProfileSettingsPage() {
         {/* Rare and destructive: last on the page; the form stays closed until someone asks for it. */}
         <AccountDeletion />
       </PageStack>
+      </SettingsFrame>
     </AppShell>
   );
 }

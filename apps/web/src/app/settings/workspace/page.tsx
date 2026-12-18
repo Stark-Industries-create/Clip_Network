@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { PageStack, Panel } from '@/components/ui/section';
 import { AppShell } from '@/components/layout/AppShell';
-import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import { SettingsFrame } from '@/components/layout/SettingsTabs';
 import { AutopilotButton } from '@/components/AutopilotButton';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
@@ -86,7 +86,7 @@ export default function WorkspaceSettingsPage() {
         </Button>
       )}
     >
-      <SettingsTabs />
+      <SettingsFrame>
       <PageStack className="max-w-2xl">
         <Panel title="Workspace" description="The name everyone in this workspace sees.">
           <form onSubmit={save} className="space-y-4">
@@ -161,6 +161,7 @@ export default function WorkspaceSettingsPage() {
         {/* Rare and destructive: last on the page; the form stays closed until someone asks for it. */}
         <WorkspaceDeletion />
       </PageStack>
+      </SettingsFrame>
     </AppShell>
   );
 }

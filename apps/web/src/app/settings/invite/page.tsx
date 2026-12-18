@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AppShell } from '@/components/layout/AppShell';
-import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import { SettingsFrame } from '@/components/layout/SettingsTabs';
 import { PageStack, Section, StatStrip } from '@/components/ui/section';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -49,7 +49,7 @@ export default function SettingsInvitePage() {
 
   return (
     <AppShell title="Invite creators" subtitle={`You both get ${bonus} extra clips when someone you invite makes their first clip.`}>
-      <SettingsTabs />
+      <SettingsFrame>
       <PageStack>
         <Section
           title="Your invite link"
@@ -85,6 +85,7 @@ export default function SettingsInvitePage() {
           </p>
         </Section>
       </PageStack>
+      </SettingsFrame>
     </AppShell>
   );
 }

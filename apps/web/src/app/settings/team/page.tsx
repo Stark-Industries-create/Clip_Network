@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { AppShell } from '@/components/layout/AppShell';
-import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import { SettingsFrame } from '@/components/layout/SettingsTabs';
 import { Panel } from '@/components/ui/section';
 import { DisclosurePanel } from '@/components/settings/DisclosurePanel';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -181,7 +181,7 @@ export default function TeamSettingsPage() {
         </Button>
       )}
     >
-      <SettingsTabs />
+      <SettingsFrame>
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7 space-y-6">
           {loadState === 'error' && (
@@ -342,6 +342,7 @@ export default function TeamSettingsPage() {
         </div>
       </div>
       {dialog}
+      </SettingsFrame>
     </AppShell>
   );
 }

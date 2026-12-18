@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
-import { SettingsTabs } from '@/components/layout/SettingsTabs';
+import { SettingsFrame } from '@/components/layout/SettingsTabs';
 import { PageStack, Panel } from '@/components/ui/section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -87,7 +87,7 @@ export default function ClipChoiceSettingsPage() {
 
   return (
     <AppShell title="Clip choice" subtitle="How long automatic clips are, and which moments win.">
-      <SettingsTabs />
+      <SettingsFrame>
       {state === 'loading' && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
       {state === 'error' && (
         <div role="alert" className="flex items-center gap-3 text-sm">
@@ -180,6 +180,7 @@ export default function ClipChoiceSettingsPage() {
           )}
         </PageStack>
       )}
+      </SettingsFrame>
     </AppShell>
   );
 }
