@@ -19,12 +19,12 @@ function NewReplay() {
   const initialUrl = params.get('url') ?? '';
   const style = readStyle(params.get('style'));
   return (
-    <AppShell title="Clip a replay" subtitle="One finished broadcast. Its strongest moment is made first.">
+    <AppShell title="Clip a video" subtitle="Check the part and the cost, then get clips. The strongest moment is made first.">
       <PageStack>
         {/* No box around the form: the replay preview ReplayStart shows is its own box, and a box in a box is banned. */}
-        <Section title="Replay link" className="max-w-2xl">
+        <Section title="Video link" className="max-w-2xl">
           <ReplayStart initialUrl={initialUrl} style={style} onSubmitted={({ videoId }) => router.push(`/replays/${videoId}`)}
-            onImported={(videoId) => router.push(`/replays/${videoId}`)} />
+            onImported={(videoId) => router.push(`/replays/${videoId}`)} submitLabel="Get clips" />
         </Section>
       </PageStack>
     </AppShell>

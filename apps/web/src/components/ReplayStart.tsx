@@ -79,6 +79,8 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
   const [segment, setSegment] = useState<Segment | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<'checking' | 'clipping' | null>(null);
+  // The person chose to clip only part of a video that fits the plan anyway, to keep hours for later.
+  const [partOnly, setPartOnly] = useState(false);
 
   const checkedOnArrival = useRef('');
   useEffect(() => {
@@ -116,6 +118,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
     }
     setPreview(res.json.data);
     setSegment(res.json.data.suggestedSegment);
+    setPartOnly(false);
   }
 
   async function clip() {
@@ -145,6 +148,15 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
   }
 
   const blocked = preview && ['NO_CLIPS_LEFT', 'NOT_ENOUGH_HOURS'].includes(preview.verdict) && !segment;
+  // The plan picked a part because the whole video does not fit; otherwise a part is the person's own choice.
+  const planLimited = Boolean(preview?.suggestedSegment);
+  // Worth offering a part only when the video is long enough to leave something out (two minimum parts).
+  const canTrim = Boolean(preview && !planLimited && preview.verdict === 'OK' && preview.durationSec >= 2 * MIN_PART_SEC);
+  function choosePartOnly(on: boolean) {
+    setPartOnly(on);
+    if (!preview) return;
+    setSegment(on ? { startSec: 0, endSec: Math.min(preview.durationSec, preview.maxSegmentSec) } : null);
+  }
   const partLength = segment ? segment.endSec - segment.startSec : 0;
   const maxPart = preview ? Math.min(preview.maxSegmentSec, preview.durationSec) : 0;
   return (
@@ -196,13 +208,27 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
             </div>
           </div>
 
+          {canTrim && (
+            <label className="flex cursor-pointer items-start gap-2 text-xs">
+              <input type="checkbox" className="mt-0.5 accent-primary" checked={partOnly} onChange={(e) => choosePartOnly(e.target.checked)} />
+              <span>
+                <span className="font-medium">Clip only part of it</span>
+                <span className="block text-muted-foreground">Skip the intro or the end and use fewer hours.</span>
+              </span>
+            </label>
+          )}
+
           {segment && preview.durationSec > 0 && (
             <fieldset className="space-y-3">
               <legend className="text-sm font-medium">Which part should we clip?</legend>
-              <p className="text-xs text-muted-foreground">
-                This replay is {length(preview.durationSec)}; your plan clips up to {length(preview.maxSegmentSec)} at a time.{' '}
-                <Link href={upgrade} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade to clip all of it</Link>
-              </p>
+              {planLimited ? (
+                <p className="text-xs text-muted-foreground">
+                  This replay is {length(preview.durationSec)}; your plan clips up to {length(preview.maxSegmentSec)} at a time.{' '}
+                  <Link href={upgrade} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade to clip all of it</Link>
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">Only this part is searched for moments, so the rest of your hours stay for later.</p>
+              )}
               <div className="space-y-1">
                 <label htmlFor="part-start" className="flex justify-between text-xs">
                   <span>Starts at</span><span className="font-mono tabular-nums">{clock(segment.startSec)}</span>
@@ -228,7 +254,10 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
           )}
 
           <p className={blocked ? 'text-xs text-warning' : 'text-xs text-muted-foreground'}>
-            {segment ? `Uses about ${length(partLength)} of your monthly hours.` : preview.message} {preview.clipsLeft} clips left this month.
+            {segment
+              ? `Uses about ${length(partLength)} of your monthly hours.`
+              : preview.verdict === 'OK' && preview.durationSec > 0 ? `Uses about ${length(preview.durationSec)} of your monthly hours.` : preview.message}{' '}
+            {preview.clipsLeft} clips left this month.
             {blocked && <> <Link href={upgrade} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade</Link></>}
           </p>
           <label className="flex cursor-pointer items-start gap-2 text-xs">

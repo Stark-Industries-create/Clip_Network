@@ -16,7 +16,6 @@ import { CreatorSetupPanel, type SetupCreator } from '@/components/CreatorSetupP
 import { CLIP_LINK_MESSAGE, isShortClipLink } from '@/components/home/stream-links';
 import { capturePendingLinkFromUrl, PENDING_LINK_KEY } from '@/lib/pending-link';
 
-type ReplayStarted = { videoId: string; creatorId: string };
 
 type Pill = { key: keyof StylePills; label: string; hint: string; icon: LucideIcon };
 
@@ -71,20 +70,14 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
     setOverLimit(limit);
   }
 
-  async function clipReplay(url: string) {
+  /**
+   * A pasted video opens its setup step first, the way the person expects from other clippers: the title and
+   * length, the part to clip, what it costs from the month's hours, and the look, then one "Get clips" press.
+   * Nothing is spent before that press.
+   */
+  function clipReplay(url: string) {
     const style = runStyleFromPills(pills);
-    const res = await apiRequest<ReplayStarted>('/api/v1/replays', { method: 'POST', token, body: { url, style } });
-    // Longer than the plan clips at once: which part gets the plan's hours is the person's choice. The first part is
-    // already chosen there, so it is one press.
-    if (res.json.errorCode === 'NEEDS_SEGMENT') {
-      router.push(`/replays/new?${new URLSearchParams({ url, style: JSON.stringify(style) }).toString()}`);
-      return;
-    }
-    if (res.ok && res.json.data) {
-      router.push(`/replays/${res.json.data.videoId}`);
-      return;
-    }
-    fail(typeof res.json.error === 'string' ? res.json.error : 'Could not start clipping. Try again.', res.status === 402);
+    router.push(`/replays/new?${new URLSearchParams({ url, style: JSON.stringify(style) }).toString()}`);
   }
 
   async function watchChannel(parsed: Extract<ParsedLink, { kind: 'channel' }>) {
@@ -141,7 +134,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
     fail('');
     setBusy(true);
     try {
-      if (parsed.kind === 'recording') await clipReplay(url);
+      if (parsed.kind === 'recording') clipReplay(url);
       else await watchChannel(parsed);
     } finally {
       setBusy(false);

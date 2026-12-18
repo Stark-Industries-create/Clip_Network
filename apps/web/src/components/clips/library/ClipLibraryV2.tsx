@@ -23,6 +23,7 @@ import { RecordingClipGrid } from '../RecordingClipGrid';
 import { searchWords, stamp } from '../clip-search';
 import { useClipActions } from '../useClipActions';
 import { ClipActionSheet } from './ClipActionSheet';
+import { ClipPreviewDialog } from './ClipPreviewDialog';
 import { ClipTile, type TileApi } from './ClipTile';
 import { reviewHref } from './ClipTileActions';
 import { FilterRail } from './FilterRail';
@@ -252,6 +253,8 @@ export function ClipLibraryV2() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [postingId, setPostingId] = useState<string | null>(null);
   const [sheetId, setSheetId] = useState<string | null>(null);
+  // The clip open in the preview dialog (a tile press opens it, like other clippers' project grids).
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const railSearch = useRef<HTMLInputElement>(null);
@@ -276,14 +279,15 @@ export function ClipLibraryV2() {
   api.current = {
     activate: (id) => setActiveId(id),
     deactivate: (id) => setActiveId((current) => (current === id ? null : current)),
-    play: (clip) => { void actions.play(clip); },
+    play: (clip) => setPreviewId(clip.id),
     toggleSelect: (id, range) => (range ? selection.range(id) : selection.toggle(id)),
     openSheet: (clip) => setSheetId(clip.id),
     mediaUrl: (clip) => actions.mediaUrl(clip),
     download: (clip) => { void actions.download(clip); },
-    post: (clip) => setPostingId(clip.id),
+    // The post dialog takes over from the preview: one dialog at a time.
+    post: (clip) => { setPreviewId(null); setPostingId(clip.id); },
     // With nowhere set to post, approving alone would send it nowhere: the post dialog picks accounts first.
-    approve: (clip) => { if ((clip.publishPosts?.length ?? 0) === 0) setPostingId(clip.id); else void actions.approve(clip); },
+    approve: (clip) => { if ((clip.publishPosts?.length ?? 0) === 0) { setPreviewId(null); setPostingId(clip.id); } else void actions.approve(clip); },
     archive: (clip) => { void actions.archive([clip.id], clip.archivedAt ? 'UNARCHIVE' : 'ARCHIVE'); },
     copyLink: (clip) => { void copyLink(clip); },
     rate: (clip, value) => { void actions.rate(clip, value); },
@@ -353,6 +357,27 @@ export function ClipLibraryV2() {
   const clipById = useMemo(() => new Map(clips.map((clip) => [clip.id, clip])), [clips]);
   const postingClip = postingId ? clipById.get(postingId) ?? null : null;
   const sheetClip = sheetId ? clipById.get(sheetId) ?? null : null;
+  // The preview walks the clips in the order the page shows them (loaded ones only).
+  const shownIds = useMemo(() => visibleGroups.flatMap((g) => g.clips.map((c) => c.id)), [visibleGroups]);
+  const previewClip = previewId ? clipById.get(previewId) ?? null : null;
+  const previewIndex = previewId ? shownIds.indexOf(previewId) : -1;
+  const movePreview = useCallback((step: -1 | 1) => {
+    setPreviewId((current) => {
+      const at = current ? shownIds.indexOf(current) : -1;
+      const next = shownIds[at + step];
+      return at >= 0 && next ? next : current;
+    });
+  }, [shownIds]);
+  const closePreview = useCallback(() => {
+    const id = previewId;
+    setPreviewId(null);
+    // Back to the clip the person ended on, so the grid keeps their place.
+    if (id) window.requestAnimationFrame(() => {
+      const tile = document.querySelector<HTMLElement>(`[data-clip-id="${CSS.escape(id)}"] [data-tile]`);
+      tile?.scrollIntoView({ block: 'nearest' });
+      tile?.focus({ preventScroll: true });
+    });
+  }, [previewId]);
   const selectedClips = useMemo(
     () => orderedIds.filter((id) => selection.selected.has(id)).map((id) => clipById.get(id)!).filter(Boolean),
     [orderedIds, selection.selected, clipById],
@@ -598,6 +623,8 @@ export function ClipLibraryV2() {
       </PageStack>
 
       <FilterSheet open={filtersOpen} onClose={() => setFiltersOpen(false)} recordingMode={recordingMode} {...railProps} />
+      <ClipPreviewDialog clip={previewClip} position={previewIndex + 1} total={shownIds.length} api={api}
+        canReview={actions.canReview} onMove={movePreview} onClose={closePreview} />
       <ClipActionSheet clip={sheetClip} onClose={() => setSheetId(null)} api={api} canReview={actions.canReview}
         rating={sheetClip ? actions.ratingOf(sheetClip) : null} recording={recording} />
       {postingClip && (
