@@ -381,7 +381,7 @@ export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'page' |
       {(variant === 'hero' || variant === 'page') && (
         <>
           {/* Page colour in the middle behind the text, clips showing at the sides; fade into the nav and ticker */}
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_48%_58%_at_50%_52%,hsl(var(--background)/0.88)_0%,hsl(var(--background)/0.6)_55%,transparent_100%)] dark:bg-[radial-gradient(ellipse_55%_60%_at_50%_50%,hsl(var(--background)/0.75)_0%,hsl(var(--background)/0.45)_55%,transparent_100%)]" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_54%_62%_at_50%_52%,hsl(var(--background)/0.94)_0%,hsl(var(--background)/0.8)_55%,transparent_100%)] dark:bg-[radial-gradient(ellipse_55%_60%_at_50%_50%,hsl(var(--background)/0.75)_0%,hsl(var(--background)/0.45)_55%,transparent_100%)]" />
           <div className="absolute inset-0 bg-[linear-gradient(to_bottom,hsl(var(--background))_0%,transparent_16%,transparent_80%,hsl(var(--background))_100%)]" />
           {variant === 'hero' && (
             <div className="absolute bottom-[14%] right-[4%] hidden xl:block">

@@ -203,7 +203,7 @@ export default function LandingPage() {
                   <HeroSignup />
                 </div>
 
-                <p className="font-mono text-xs text-foreground/75 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] dark:text-muted-foreground dark:[text-shadow:none]">
+                <p className="font-mono text-xs text-foreground/90 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] dark:text-muted-foreground dark:[text-shadow:none]">
                   10 clips a month free <span aria-hidden className="px-1.5 text-border">/</span> no card
                   <span aria-hidden className="px-1.5 text-border">/</span> nothing posts without your OK
                 </p>
@@ -215,7 +215,7 @@ export default function LandingPage() {
 
                 {/* Where each source is explained, so search engines and people reach the platform pages from home. */}
                 <nav aria-label="Clip by platform"
-                  className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 font-mono text-xs text-foreground/75 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] dark:text-muted-foreground dark:[text-shadow:none]">
+                  className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 font-mono text-xs text-foreground/90 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] dark:text-muted-foreground dark:[text-shadow:none]">
                   {HERO_LINKS.map(([path, label]) => (
                     <Link key={path} href={hrefFor(path)} className="underline decoration-border underline-offset-4 hover:text-foreground hover:decoration-primary">{label}</Link>
                   ))}

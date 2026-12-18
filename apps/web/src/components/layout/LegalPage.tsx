@@ -17,7 +17,7 @@ export function LegalPage({ title, updated = LEGAL_UPDATED, children }: { title:
         <MotionToggle className="absolute bottom-3 left-3 z-10 sm:bottom-4 sm:left-4" />
         <div className="relative mx-auto flex max-w-4xl flex-col items-center space-y-3 px-4 py-16 text-center sm:px-6 lg:py-20">
           <PosterTitle text={title} className="text-[40px] text-balance sm:text-6xl" />
-          <p className="font-mono text-xs text-foreground/75">Last updated {updated}</p>
+          <p className="font-mono text-xs text-foreground/90 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] dark:text-muted-foreground dark:[text-shadow:none]">Last updated {updated}</p>
         </div>
       </section>
       <main className="mx-auto max-w-[760px] px-4 py-12 sm:px-6">

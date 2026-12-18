@@ -119,7 +119,7 @@ export function SiteWaitlist({
       {error ? (
         <p role="alert" className={cn('text-xs', lime ? 'font-medium text-black' : 'text-destructive')}>{error}</p>
       ) : (
-        <p id={`${id}-note`} className={cn('font-mono text-[11px]', lime ? 'text-black/70' : 'text-foreground/75 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))]')}>
+        <p id={`${id}-note`} className={cn('font-mono text-[11px]', lime ? 'text-black/70' : 'text-foreground/90 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))]')}>
           Private beta. We email your place in line and an invite link that moves you up.
         </p>
       )}

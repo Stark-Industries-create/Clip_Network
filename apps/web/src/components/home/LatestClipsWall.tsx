@@ -33,7 +33,7 @@ export function LatestClipsWall({ clips, className }: { clips: ClipListItem[]; c
                   <Thumbnail src={clip.thumbnailUrl ?? clip.sourceVideo?.thumbnailUrl}
                     className="h-full w-full rounded-none object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100" />
                   {waiting && (
-                    <span className="absolute left-1.5 top-1.5 rounded-[4px] bg-black/75 px-1.5 py-0.5 text-xs font-medium text-warning">Review</span>
+                    <span className="absolute left-1.5 top-1.5 rounded-[4px] bg-black/80 px-1.5 py-0.5 text-xs font-medium text-amber-300">Review</span>
                   )}
                   <span className="absolute bottom-1.5 right-1.5 rounded-[4px] bg-black/75 px-1.5 py-0.5 font-mono text-xs tabular-nums text-white">
                     {clock(clip.durationSec)}
