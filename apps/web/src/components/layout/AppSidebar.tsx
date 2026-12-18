@@ -496,22 +496,48 @@ export function SidebarRail() {
   );
 }
 
-/** Phones and tablets (below lg): the same navigation with every label, in a drawer from the left. */
+/**
+ * Phones and tablets (below lg): the same navigation with every label, in a drawer from the left. It behaves as
+ * a modal dialog: focus moves into it, Tab stays inside, Escape or the backdrop closes it, and focus goes back to
+ * the button that opened it.
+ */
 export function SidebarDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const panel = useRef<HTMLElement>(null);
+  // Read through a ref, so a new onClose from a parent render does not re-run the effect and move focus again.
+  const close = useRef(onClose);
+  close.current = onClose;
+
   useEffect(() => {
     if (!open) return;
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', escape);
-    return () => document.removeEventListener('keydown', escape);
-  }, [open, onClose]);
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusable = () => Array.from(panel.current?.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ) ?? []).filter((element) => element.offsetParent !== null);
+    focusable()[0]?.focus();
+    const keys = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { close.current(); return; }
+      if (event.key !== 'Tab') return;
+      const items = focusable();
+      if (items.length === 0) return;
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', keys);
+    return () => {
+      document.removeEventListener('keydown', keys);
+      opener?.focus();
+    };
+  }, [open]);
 
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex lg:hidden">
-      <aside aria-label="Sidebar" className="h-full w-[264px] max-w-[85vw] border-r border-border bg-card shadow-xl">
+      <aside ref={panel} role="dialog" aria-modal="true" aria-label="Navigation" className="h-full w-[264px] max-w-[85vw] border-r border-border bg-card shadow-xl">
         <SidebarBody expanded onNavigate={onClose} />
       </aside>
-      <button type="button" className="flex-1 bg-background/70 backdrop-blur-sm" onClick={onClose} aria-label="Close navigation" />
+      <button type="button" tabIndex={-1} className="flex-1 bg-background/70 backdrop-blur-sm" onClick={onClose} aria-label="Close navigation" />
     </div>
   );
 }

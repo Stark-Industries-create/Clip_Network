@@ -6,7 +6,8 @@
     "dev": "node scripts/copy-caption-renderer.mjs && next dev -p 3100",
     "build": "node scripts/copy-caption-renderer.mjs && next build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "check": "tsc --noEmit && vitest run --passWithNoTests"
   },
   "dependencies": {
     "@clip-network/shared": "workspace:*",

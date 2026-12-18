@@ -243,9 +243,18 @@ function PublishingCalendar() {
     working.current.delete(item.id);
   }
 
-  /** Takes a post off the calendar at once. The clip is not touched, so nothing is asked first. */
+  /**
+   * Takes a post off the calendar. The clip itself is kept, but the post is gone, so it is asked first (the post
+   * editor already makes this two steps; a single tap in the list sat right next to the row button).
+   */
   async function cancelPost(item: CalendarItem) {
     if (!token || working.current.has(item.id)) return;
+    const sure = await confirm({
+      title: 'Cancel this post?',
+      description: `The ${humanize(item.platform)} post of “${item.clip.title}” comes off the calendar. The clip is kept, so you can post it again later.`,
+      confirmLabel: 'Cancel post', cancelLabel: 'Keep it', destructive: true,
+    });
+    if (!sure) return;
     working.current.add(item.id);
     show(item.id, null);
     const res = await apiRequest(`/api/v1/publish-queue/${item.id}/cancel`, { method: 'POST', token, body: {} });
@@ -324,6 +333,8 @@ function PublishingCalendar() {
         <Section
           id="calendar"
           title={view === 'list' ? 'All posts' : title}
+          // The time zone next to the month, where the eye is when reading times, not only in the note below.
+          count={view === 'list' ? undefined : <><span className="sr-only">, times in </span>{timeZoneName()}</>}
           action={
             <div className="flex rounded-md border border-border" role="group" aria-label="View">
               {(['month', 'week', 'list'] as const).map((v) => (
@@ -365,7 +376,33 @@ function PublishingCalendar() {
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
             <div className="min-w-0 overflow-x-auto">
               {state === 'loading' && <p role="status" className="sr-only">Loading posts…</p>}
-              <div className="grid min-w-[44rem] grid-cols-7 overflow-hidden rounded-lg border border-border">
+              {/* Phones: the seven-column grid would scroll sideways, so the same posts show as a list by day. */}
+              <div className="sm:hidden">
+                {state === 'loading' ? (
+                  <div className="space-y-2">{[0, 1, 2].map((n) => <Skeleton key={n} className="h-12 w-full rounded-md" />)}</div>
+                ) : (() => {
+                  const listed = days.filter((day) => (byDay.get(`${day.getFullYear()}-${day.getMonth()}-${day.getDate()}`) ?? []).length > 0
+                    && (view !== 'month' || day.getMonth() === anchor.getMonth()));
+                  if (listed.length === 0) {
+                    return <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">No posts {view === 'month' ? 'this month' : 'this week'}.</p>;
+                  }
+                  return (
+                    <div className="space-y-4">
+                      {listed.map((day) => (
+                        <section key={day.toISOString()} aria-label={day.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}>
+                          <h3 className={`mb-1 text-xs font-medium ${sameDay(day, today) ? 'text-foreground' : 'text-muted-foreground'}`}>
+                            {day.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}{sameDay(day, today) ? ' · Today' : ''}
+                          </h3>
+                          <ul className="space-y-1 rounded-lg border border-border p-1">
+                            {(byDay.get(`${day.getFullYear()}-${day.getMonth()}-${day.getDate()}`) ?? []).map((item) => postButton(item, true))}
+                          </ul>
+                        </section>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+              <div className="hidden min-w-[44rem] grid-cols-7 overflow-hidden rounded-lg border border-border sm:grid">
                 {WEEKDAYS.map((d) => (
                   <div key={d} className="border-b border-border bg-muted/40 px-2 py-1.5 text-xs font-medium text-muted-foreground">{d}</div>
                 ))}

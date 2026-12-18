@@ -6,6 +6,7 @@ import { approvalToast } from '@/lib/approval-toast';
 import { getMediaUrl } from '@/lib/media-url-cache';
 import { apiRequest, type ClipListItem } from '@/lib/saas-types';
 import { recordClipEvent } from './ClipPreviewActions';
+import { UNDO_WINDOW_MS, useUndoWindow } from './undo-window';
 import { archiveInChunks, archiveMessage, mergePending, toListItem, withArchived, type ArchiveAction } from './library/useBulkActions';
 
 // The review queue's definition now lives with the other clip stages; it is re-exported here so the pages that
@@ -130,20 +131,38 @@ export function useClipActions(onChanged?: () => Promise<void> | void, list?: Cl
     else await onChanged?.();
   }, [setClips, refreshOne, onChanged]);
 
+  // "Approve & post" waits a few seconds with Undo before it is sent, the same as in the review queue.
+  const { hold: holdApproval, undo: undoApproval } = useUndoWindow();
+
   const approve = useCallback(async (clip: Pick<ClipListItem, 'id'>) => {
     const key = `ok:${clip.id}`;
     if (!token || !startBusy(key)) return;
-    const res = await apiRequest<{ publishedPosts: unknown[]; tiktokInboxPosts?: unknown[]; heldPosts?: unknown[] }>(`/api/v1/clips/${clip.id}/decision`, {
-      method: 'POST', token, body: { decision: 'APPROVED' },
+    const send = async (leaving: boolean) => {
+      const res = await apiRequest<{ publishedPosts: unknown[]; tiktokInboxPosts?: unknown[]; heldPosts?: unknown[] }>(`/api/v1/clips/${clip.id}/decision`, {
+        method: 'POST', token, body: { decision: 'APPROVED' }, keepalive: leaving,
+      }).catch(() => null);
+      endBusy(key);
+      if (leaving) return;
+      if (res?.ok) {
+        notify(approvalToast(res.json.data?.publishedPosts?.length ?? 0, res.json.data?.tiktokInboxPosts?.length ?? 0, res.json.data?.heldPosts?.length ?? 0), 'success');
+        await afterChange(clip.id);
+      } else {
+        notify(typeof res?.json.error === 'string' ? res.json.error : 'Could not approve this clip. Try again.', 'error');
+      }
+    };
+    holdApproval(key, send);
+    notify(`Approved. It posts in ${UNDO_WINDOW_MS / 1000} seconds.`, 'info', {
+      label: 'Undo',
+      onClick: () => {
+        if (undoApproval(key)) {
+          endBusy(key);
+          notify('Undone. The clip still waits for review.', 'info');
+        } else {
+          notify('Too late to undo: it is already posting.', 'info');
+        }
+      },
     });
-    endBusy(key);
-    if (res.ok) {
-      notify(approvalToast(res.json.data?.publishedPosts?.length ?? 0, res.json.data?.tiktokInboxPosts?.length ?? 0, res.json.data?.heldPosts?.length ?? 0), 'success');
-      await afterChange(clip.id);
-    } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not approve this clip. Try again.', 'error');
-    }
-  }, [token, notify, startBusy, endBusy, afterChange]);
+  }, [token, notify, startBusy, endBusy, afterChange, holdApproval, undoApproval]);
 
   // Ratings show at once and stay until the list is reloaded (which then carries the saved value). Only the newest
   // save for a clip may apply its result, so quick double clicks cannot leave the screen out of step.

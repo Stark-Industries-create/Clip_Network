@@ -48,7 +48,7 @@ export default function PricingPage() {
         extra={
           <ul className="flex flex-wrap justify-center gap-x-5 gap-y-2 pt-1 text-xs text-muted-foreground">
             {['No card for Free', 'Cancel any time'].map((t) => (
-              <li key={t} className="inline-flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-primary" />{t}</li>
+              <li key={t} className="inline-flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-foreground" aria-hidden />{t}</li>
             ))}
           </ul>
         }
@@ -64,7 +64,7 @@ export default function PricingPage() {
               <div
                 key={p.id}
                 className={`flex flex-col justify-between space-y-6 rounded-2xl border p-6 shadow-xl shadow-black/10 ${
-                  p.highlighted ? 'border-primary bg-card ring-1 ring-primary lg:-translate-y-4' : 'border-border bg-card'
+                  p.highlighted ? 'border-foreground bg-card ring-1 ring-foreground lg:-translate-y-4' : 'border-border bg-card'
                 }`}
               >
                 <div className="space-y-4">
@@ -73,7 +73,7 @@ export default function PricingPage() {
                     {isCurrent ? (
                       <Badge variant="secondary">Current plan</Badge>
                     ) : p.highlighted ? (
-                      <Badge variant="lime">Recommended</Badge>
+                      <Badge className="border-transparent bg-foreground text-background">Recommended</Badge>
                     ) : null}
                   </div>
                   <div className="tabular-nums">
@@ -109,7 +109,7 @@ export default function PricingPage() {
                     {/* The hours line is the headline above, so it is not repeated in the list. */}
                     {p.features.filter((f) => !/hours of recordings checked a month/i.test(f)).map((f) => (
                       <li key={f} className="flex items-start gap-2">
-                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground" aria-hidden />
                         <span>{f}</span>
                       </li>
                     ))}
@@ -171,7 +171,7 @@ export default function PricingPage() {
                 </tr>
                 <tr>
                   <td className="p-3.5 font-medium">Approval before posting &amp; brand rules</td>
-                  {plans.map((p) => <td key={p.id} className="p-3.5"><Check className="h-4 w-4 text-primary" aria-label="Included" /></td>)}
+                  {plans.map((p) => <td key={p.id} className="p-3.5"><Check className="h-4 w-4 text-foreground" aria-label="Included" /></td>)}
                 </tr>
               </tbody>
             </table>

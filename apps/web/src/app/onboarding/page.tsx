@@ -53,6 +53,7 @@ export default function OnboardingPage() {
   // Defaults that keep clips coming without more setup (docs/FUNNEL_PLAN.md): a short Autopilot wait, so
   // someone can still review first, and new streams of the channel clipped as they are found.
   const [approval, setApproval] = useState<ApprovalId>('wait');
+  const [showApproval, setShowApproval] = useState(false);
   const [autoClip, setAutoClip] = useState(true);
   const [busy, setBusy] = useState(false);
   // Which posting platforms the site owner has switched on; null while loading.
@@ -315,6 +316,17 @@ export default function OnboardingPage() {
                 })}
               </div>
             )}
+            {/* One decision at a time: the approval choice starts folded to its safe default ("you approve each
+                clip") and opens only for people who want to change it. */}
+            {!showApproval ? (
+              <div className="flex items-start justify-between gap-3 rounded-md border border-border bg-background p-3 text-sm">
+                <span className="min-w-0">
+                  <span className="font-medium">Who approves clips: </span>{APPROVAL.find((a) => a.id === approval)!.label}
+                  <span className="block text-xs text-muted-foreground">{APPROVAL.find((a) => a.id === approval)!.detail}</span>
+                </span>
+                <Button size="sm" variant="ghost" className="shrink-0" aria-expanded={false} onClick={() => setShowApproval(true)}>Change</Button>
+              </div>
+            ) : (
             <fieldset className="space-y-2">
               <legend className="mb-1 text-sm font-medium">Who approves clips?</legend>
               {APPROVAL.map((option) => (
@@ -329,6 +341,7 @@ export default function OnboardingPage() {
               ))}
               <p className="text-xs text-muted-foreground">Clips flagged for a problem always wait for a person. Change this any time from the Approval queue.</p>
             </fieldset>
+            )}
             {creator && (
               <label className="flex cursor-pointer gap-3 rounded-md border border-border bg-background p-3 text-sm">
                 <input type="checkbox" className="mt-1" checked={autoClip} onChange={(e) => setAutoClip(e.target.checked)} />

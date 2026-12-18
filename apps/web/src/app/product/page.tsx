@@ -117,7 +117,7 @@ const FEATURES: { code: string; label: string; title: string; body: string; src:
     overlay: (
       <div className="grid gap-1.5">
         {['Mentions the show', 'No banned words', 'No added logos'].map((t) => (
-          <span key={t} className={`${chip} w-full`}><Check className="h-3.5 w-3.5 text-primary" />{t}</span>
+          <span key={t} className={`${chip} w-full`}><Check className="h-3.5 w-3.5 text-foreground" aria-hidden />{t}</span>
         ))}
       </div>
     ),
@@ -129,7 +129,7 @@ const FEATURES: { code: string; label: string; title: string; body: string; src:
     overlay: (
       <div className="grid grid-cols-2 gap-2">
         <span className="inline-flex items-center justify-center gap-1 rounded-md border border-border bg-card py-2 text-xs font-semibold"><X className="h-3.5 w-3.5" /> Reject</span>
-        <span className="inline-flex items-center justify-center gap-1 rounded-md bg-[hsl(75_95%_52%)] py-2 text-xs font-semibold text-black"><Check className="h-3.5 w-3.5" /> Approve</span>
+        <span className="inline-flex items-center justify-center gap-1 rounded-md bg-foreground py-2 text-xs font-semibold text-background"><Check className="h-3.5 w-3.5" aria-hidden /> Approve</span>
       </div>
     ),
   },
@@ -179,7 +179,7 @@ export default function ProductPage() {
             <ol className="grid gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-2">
               {steps.map((stage) => (
                 <li key={stage.step} className="space-y-2 bg-background p-6">
-                  <div className="font-mono text-xs text-primary">STEP {stage.step}</div>
+                  <div className="font-mono text-xs text-muted-foreground">Step {stage.step}</div>
                   <h3 className="font-display text-xl font-semibold">{stage.name}</h3>
                   <p className="text-sm leading-relaxed text-muted-foreground">{stage.detail}</p>
                 </li>

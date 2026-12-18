@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
 import { hrefFor } from '@/lib/hosts';
+import { useWaitlistMode } from '@/components/auth/WaitlistForm';
 
 const NAV_LINKS = [
   { href: hrefFor('/product'), label: 'How It Works' },
@@ -21,6 +22,9 @@ export function PublicNavbar() {
   const pathname = usePathname();
   const { user, theme, toggleTheme } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  // During the private beta sign-up is the waitlist, so the header says the same thing as the page's own button.
+  const beta = useWaitlistMode() !== false;
+  const startLabel = beta ? 'Join the beta' : 'Start Free';
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/80 bg-background/90 backdrop-blur-md">
@@ -39,6 +43,7 @@ export function PublicNavbar() {
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? 'page' : undefined}
                 className={`transition-colors ${
                   active ? 'text-foreground font-medium' : 'text-muted-foreground hover:text-foreground'
                 }`}
@@ -54,7 +59,7 @@ export function PublicNavbar() {
             variant="ghost"
             size="icon"
             onClick={toggleTheme}
-            aria-label="Toggle theme"
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
           >
             {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </Button>
@@ -69,9 +74,10 @@ export function PublicNavbar() {
               <Button variant="ghost" size="sm" asChild>
                 <Link href={hrefFor('/login')}>Log in</Link>
               </Button>
-              <Button size="sm" asChild>
+              {/* Outline, not lime: every public page has its own lime button, and two lime buttons compete. */}
+              <Button variant="outline" size="sm" asChild>
                 <Link href={hrefFor('/register')}>
-                  Start Free <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                  {startLabel} <ArrowRight className="ml-1.5 h-3.5 w-3.5" aria-hidden />
                 </Link>
               </Button>
             </>
@@ -79,7 +85,7 @@ export function PublicNavbar() {
         </div>
 
         <div className="flex md:hidden items-center gap-1.5">
-          <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label="Toggle theme">
+          <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
             {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </Button>
           <Button
@@ -120,7 +126,7 @@ export function PublicNavbar() {
                   <Link href={hrefFor('/login')}>Log in</Link>
                 </Button>
                 <Button className="h-11 flex-1" asChild>
-                  <Link href={hrefFor('/register')}>Start Free</Link>
+                  <Link href={hrefFor('/register')}>{startLabel}</Link>
                 </Button>
               </>
             )}

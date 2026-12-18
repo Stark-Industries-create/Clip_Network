@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useRouter } from 'next/navigation';
-import { HeroClipWall } from '@/components/home/HeroClip';
+import { HeroClipWall, MotionToggle } from '@/components/home/HeroClip';
 import { RotatingHeadline } from '@/components/home/RotatingHeadline';
 import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
 import { SignalFlow } from '@/components/home/SignalFlow';
@@ -191,6 +191,8 @@ export default function LandingPage() {
         {/* HERO: the pitch and paste box, centred, over a full-width wall of clips playing behind it */}
         <section className="relative overflow-hidden border-b border-border">
           <HeroClipWall />
+          {/* Pauses the clip wall, the ticker below and the rotating headline. */}
+          <MotionToggle className="absolute bottom-3 left-3 z-10 sm:bottom-4 sm:left-4" />
           <div className="relative mx-auto max-w-[1280px] px-4 py-20 sm:px-6 lg:py-32">
             <div>
               <div className="mx-auto flex max-w-6xl flex-col items-center space-y-7 text-center">
@@ -326,9 +328,9 @@ export default function LandingPage() {
                     <span>2. Approval queue</span>
                     <Badge variant="secondary">Waiting for approval (default)</Badge>
                   </div>
-                  <div className="flex flex-col items-start gap-2 rounded border border-primary/60 bg-primary/5 p-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col items-start gap-2 rounded border border-foreground/50 p-3 sm:flex-row sm:items-center sm:justify-between">
                     <span>3. You approve (or Autopilot does)</span>
-                    <Badge variant="lime">Approved → Ready to post</Badge>
+                    <Badge variant="default">Approved, ready to post</Badge>
                   </div>
                 </div>
               </div>
@@ -354,11 +356,11 @@ export default function LandingPage() {
                 <div
                   key={p.id}
                   className={`relative flex flex-col gap-5 rounded-lg border p-6 transition-[transform,border-color] duration-300 hover:-translate-y-1 motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${
-                    p.highlighted ? 'border-primary bg-background' : 'border-border bg-card hover:border-foreground/30'
+                    p.highlighted ? 'border-foreground bg-background' : 'border-border bg-card hover:border-foreground/30'
                   }`}
                 >
                   {p.highlighted && (
-                    <span className="absolute -top-2.5 left-6 rounded-sm bg-primary px-2 py-0.5 font-mono text-[11px] font-bold text-primary-foreground">Recommended</span>
+                    <span className="absolute -top-2.5 left-6 rounded-sm bg-foreground px-2 py-0.5 font-mono text-[11px] font-bold text-background">Recommended</span>
                   )}
                   <div className="space-y-1">
                     <div className="font-display text-base font-semibold">{p.name}</div>
@@ -382,7 +384,7 @@ export default function LandingPage() {
             {/* Hours against per-minute credits, then what every plan shares, each said once instead of on each card. */}
             <p className="max-w-3xl text-sm text-foreground/85">{creditComparisonLine()}</p>
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-              <Check className="h-4 w-4 text-primary" aria-hidden />
+              <Check className="h-4 w-4 text-foreground" aria-hidden />
               Every plan: all editing styles, brand checks, approvals and posting to 5 apps. Free needs no card.
             </p>
           </div>

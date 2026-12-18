@@ -27,6 +27,7 @@ import { readRetentionRisk } from '@/components/clips/retention-risk';
 import { ReviewHistory, ReviewOptions } from '@/components/clips/ReviewPanel';
 import { readStoryBeats } from '@/components/clips/story-beats';
 import { useClipActions } from '@/components/clips/useClipActions';
+import { UNDO_WINDOW_MS, useUndoWindow } from '@/components/clips/undo-window';
 import { VersionHistory, type ClipVersionRow } from '@/components/clips/VersionHistory';
 import { ClipActions, once } from '@/components/clips/video/NowPlaying';
 import { readViralScore } from '@/components/clips/viral-score';
@@ -105,6 +106,9 @@ function OneClip({ id }: { id: string }) {
   const [change, setChange] = useState<Change | null>(null);
   // What the page is busy with when the result cannot be shown ahead.
   const [working, setWorking] = useState<'stop' | 'cancel-posts' | 'archive' | 'fix' | 'upload' | null>(null);
+  // An approval held for its undo seconds (approveWithUndo).
+  const [holding, setHolding] = useState(false);
+  const { hold: holdApproval, undo: undoApproval } = useUndoWindow();
   const [posting, setPosting] = useState(false);
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [note, setNote] = useState('');
@@ -265,16 +269,49 @@ function OneClip({ id }: { id: string }) {
     return Boolean(res?.ok);
   }
 
-  async function decide(decision: 'APPROVED' | 'REJECTED' | 'CHANGES_REQUESTED') {
+  function decisionBody(decision: 'APPROVED' | 'REJECTED' | 'CHANGES_REQUESTED') {
     const scheduledFor = decision === 'APPROVED' && clip && approvalReach(clip) ? fromLocalInput(postAt) : null;
+    return { scheduledFor, body: { decision, ...(note.trim() ? { notes: note.trim() } : {}), ...(scheduledFor ? { scheduledFor } : {}) } };
+  }
+
+  async function decide(decision: 'APPROVED' | 'REJECTED' | 'CHANGES_REQUESTED') {
+    const { scheduledFor, body } = decisionBody(decision);
     const ok = await make(
       decision === 'APPROVED' ? { kind: 'approve', scheduledFor } : { kind: decision === 'REJECTED' ? 'reject' : 'ask-changes' },
-      () => apiRequest(`/api/v1/clips/${id}/decision`, {
-        method: 'POST', token, body: { decision, ...(note.trim() ? { notes: note.trim() } : {}), ...(scheduledFor ? { scheduledFor } : {}) },
-      }),
+      () => apiRequest(`/api/v1/clips/${id}/decision`, { method: 'POST', token, body }),
       'Could not save your decision. Try again.',
     );
     if (ok) { setNote(''); setPostAt(''); }
+  }
+
+  /**
+   * Approve with the same few seconds to undo as the review queue. Leaving the page sends it straight away;
+   * the edits made here (note, posting time) are read when the button is pressed.
+   */
+  function approveWithUndo() {
+    if (holding || locked.current || !token) return;
+    const key = `approve:${id}`;
+    const { body } = decisionBody('APPROVED');
+    setHolding(true);
+    holdApproval(key, async (leaving) => {
+      if (leaving) {
+        await apiRequest(`/api/v1/clips/${id}/decision`, { method: 'POST', token, body, keepalive: true }).catch(() => null);
+        return;
+      }
+      setHolding(false);
+      await decide('APPROVED');
+    });
+    notify(`Approved. It posts in ${UNDO_WINDOW_MS / 1000} seconds.`, 'info', {
+      label: 'Undo',
+      onClick: () => {
+        if (undoApproval(key)) {
+          setHolding(false);
+          notify('Undone. The clip still waits for review.', 'info');
+        } else {
+          notify('Too late to undo: it is already posting.', 'info');
+        }
+      },
+    });
   }
 
   async function reject() {
@@ -372,7 +409,7 @@ function OneClip({ id }: { id: string }) {
     }
   });
 
-  const busy = change !== null || working !== null;
+  const busy = change !== null || working !== null || holding;
   const rights = { canReview, canEdit, canSchedule };
   const decided = Boolean(shown && cameToDecide.current && !waitsForDecision(shown) && !beingMade(toVideoClip(shown)));
   const action = shown ? mainAction(shown, { ...rights, storageMode: media?.storageMode, hasNext: next !== null, decided }) : null;
@@ -393,8 +430,8 @@ function OneClip({ id }: { id: string }) {
     const reach = approvalReach(current);
     const send = postsToSend(current);
     switch (action) {
-      case 'approve': return <Button className={MAIN} disabled={busy} onClick={once(() => void decide('APPROVED'))}>Approve &amp; post to {reach}</Button>;
-      case 'approve-only': return <Button className={MAIN} disabled={busy} onClick={once(() => void decide('APPROVED'))}>Approve</Button>;
+      case 'approve': return <Button className={MAIN} disabled={busy} onClick={once(approveWithUndo)}>{holding ? `Posting in ${UNDO_WINDOW_MS / 1000} s…` : <>Approve &amp; post to {reach}</>}</Button>;
+      case 'approve-only': return <Button className={MAIN} disabled={busy} onClick={once(approveWithUndo)}>{holding ? 'Approving…' : 'Approve'}</Button>;
       case 'pick-accounts': return <Button className={MAIN} disabled={busy} onClick={() => setPosting(true)}>{state === 'review' ? 'Approve & post' : 'Post now'}</Button>;
       case 'send': return <Button className={MAIN} disabled={busy} onClick={once(() => void sendPosts('send'))}>{send.every(inboxPost) ? 'Send to TikTok inbox' : 'Post now'}</Button>;
       case 'retry-posts': return <Button className={MAIN} disabled={busy} onClick={once(() => void sendPosts('retry'))}>Try again</Button>;
@@ -536,7 +573,7 @@ function OneClip({ id }: { id: string }) {
 
           <div className={cn('min-w-0 space-y-4', wide ? 'lg:col-span-5' : 'lg:col-span-7')}>
             <ClipActions clip={video} busy={busy} canReview={canReview} canSchedule={canSchedule} nextLabel={nextLabel}
-              onApprove={() => void decide('APPROVED')} onPost={() => setPosting(true)} onNext={() => undefined}
+              onApprove={approveWithUndo} onPost={() => setPosting(true)} onNext={() => undefined}
               page={{
                 heading: pageHeading(shown, media?.storageMode),
                 words: pageWords(shown, { ...rights, storageMode: media?.storageMode, postAt: fromLocalInput(postAt) }),
@@ -545,7 +582,7 @@ function OneClip({ id }: { id: string }) {
                 beside: besideButtons(shown),
                 more: askable && (
                   <ReviewOptions note={note} onNote={setNote} postAt={postAt} onPostAt={action === 'approve' ? setPostAt : undefined} busy={busy}
-                    onAskForChanges={() => void decide('CHANGES_REQUESTED')} onApproveOnly={action === 'pick-accounts' && waits ? () => void decide('APPROVED') : undefined} />
+                    onAskForChanges={() => void decide('CHANGES_REQUESTED')} onApproveOnly={action === 'pick-accounts' && waits ? approveWithUndo : undefined} />
                 ),
               }} />
 

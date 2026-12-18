@@ -540,3 +540,12 @@ html.app-calm .font-poster:not(.keep-poster) {
     animation: none;
   }
 }
+
+/* "Pause motion" on the public pages (MotionToggle): the same stillness as reduced motion, chosen on the page. */
+html[data-motion-paused] .animate-ticker,
+html[data-motion-paused] .animate-wall-up,
+html[data-motion-paused] .animate-wall-down,
+html[data-motion-paused] .animate-flow,
+html[data-motion-paused] .animate-flow-down {
+  animation-play-state: paused !important;
+}

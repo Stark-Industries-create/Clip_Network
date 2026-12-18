@@ -1,7 +1,7 @@
 import React from 'react';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 import { PosterTitle } from '@/components/brand/Poster';
-import { HeroClipWall } from '@/components/home/HeroClip';
+import { HeroClipWall, MotionToggle } from '@/components/home/HeroClip';
 
 /** Contact for legal and privacy requests. Set NEXT_PUBLIC_LEGAL_EMAIL before launch. */
 export const LEGAL_EMAIL = process.env.NEXT_PUBLIC_LEGAL_EMAIL || 'support@clipnetwork.io';
@@ -14,6 +14,7 @@ export function LegalPage({ title, updated = LEGAL_UPDATED, children }: { title:
       {/* The same clip-wall hero as every other public page; the text below stays plain for reading. */}
       <section className="relative overflow-hidden border-b border-border">
         <HeroClipWall variant="page" />
+        <MotionToggle className="absolute bottom-3 left-3 z-10 sm:bottom-4 sm:left-4" />
         <div className="relative mx-auto flex max-w-4xl flex-col items-center space-y-3 px-4 py-16 text-center sm:px-6 lg:py-20">
           <PosterTitle text={title} className="text-[40px] text-balance sm:text-6xl" />
           <p className="font-mono text-xs text-foreground/75">Last updated {updated}</p>

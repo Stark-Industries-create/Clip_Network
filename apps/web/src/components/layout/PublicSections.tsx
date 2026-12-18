@@ -1,7 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { ArrowRight, ChevronDown } from 'lucide-react';
-import { HeroClipWall } from '@/components/home/HeroClip';
+import { HeroClipWall, MotionToggle } from '@/components/home/HeroClip';
 import { PosterTitle, Timecode } from '@/components/brand/Poster';
 import { SiteWaitlist } from '@/components/site/SiteWaitlist';
 import { appHref } from '@/lib/hosts';
@@ -29,6 +29,7 @@ export function PageHero({
   return (
     <section className="relative overflow-hidden border-b border-border">
       <HeroClipWall variant="page" />
+      <MotionToggle className="absolute bottom-3 left-3 z-10 sm:bottom-4 sm:left-4" />
       <div className="relative mx-auto flex max-w-4xl flex-col items-center space-y-5 px-4 py-20 text-center sm:px-6 lg:py-28">
         <Timecode code={code} label={label} />
         <PosterTitle text={title} className="text-[44px] text-balance sm:text-[68px] lg:text-[84px]" />

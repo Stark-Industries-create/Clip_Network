@@ -1,19 +1,79 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Play, Volume2, VolumeX } from 'lucide-react';
+import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
 
-/** True when the visitor asked their system for less motion; then nothing plays by itself. */
+const MOTION_KEY = 'clipnetwork.motion';
+const MOTION_EVENT = 'clipnetwork:motion';
+
+function motionPausedByVisitor() {
+  try { return window.localStorage.getItem(MOTION_KEY) === 'paused'; } catch { return false; }
+}
+
+/**
+ * Pause or resume everything that moves by itself on the public pages (clip wall, ticker, rotating headline,
+ * autoplay videos). Remembered in this browser and marked on <html> so CSS animations stop too.
+ */
+export function setMotionPaused(paused: boolean) {
+  try { window.localStorage.setItem(MOTION_KEY, paused ? 'paused' : 'playing'); } catch { /* optional */ }
+  document.documentElement.toggleAttribute('data-motion-paused', paused);
+  window.dispatchEvent(new Event(MOTION_EVENT));
+}
+
+/**
+ * True when nothing should play by itself: the visitor asked their system for less motion, or pressed
+ * "Pause motion" on the page.
+ */
 export function usePrefersReducedMotion() {
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
     const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReduced(query.matches);
-    const change = () => setReduced(query.matches);
-    query.addEventListener('change', change);
-    return () => query.removeEventListener('change', change);
+    const update = () => {
+      const paused = motionPausedByVisitor();
+      document.documentElement.toggleAttribute('data-motion-paused', paused);
+      setReduced(query.matches || paused);
+    };
+    update();
+    query.addEventListener('change', update);
+    window.addEventListener(MOTION_EVENT, update);
+    return () => {
+      query.removeEventListener('change', update);
+      window.removeEventListener(MOTION_EVENT, update);
+    };
   }, []);
   return reduced;
+}
+
+/**
+ * The control WCAG 2.2.2 asks for: moving content that runs longer than five seconds can be paused. Hidden for
+ * visitors whose system already asks for less motion, since nothing moves for them.
+ */
+export function MotionToggle({ className = '' }: { className?: string }) {
+  const [state, setState] = useState<'hidden' | 'playing' | 'paused'>('hidden');
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setState(query.matches ? 'hidden' : motionPausedByVisitor() ? 'paused' : 'playing');
+    update();
+    query.addEventListener('change', update);
+    window.addEventListener(MOTION_EVENT, update);
+    return () => {
+      query.removeEventListener('change', update);
+      window.removeEventListener(MOTION_EVENT, update);
+    };
+  }, []);
+  if (state === 'hidden') return null;
+  const paused = state === 'paused';
+  return (
+    <button
+      type="button"
+      onClick={() => setMotionPaused(!paused)}
+      aria-pressed={paused}
+      className={`inline-flex min-h-8 items-center gap-1.5 rounded-md border border-border bg-background/85 px-2.5 font-mono text-xs text-foreground backdrop-blur-sm transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background pointer-coarse:min-h-11 ${className}`}
+    >
+      {paused ? <Play className="h-3.5 w-3.5" aria-hidden /> : <Pause className="h-3.5 w-3.5" aria-hidden />}
+      {paused ? 'Play motion' : 'Pause motion'}
+    </button>
+  );
 }
 
 /**
