@@ -22,8 +22,10 @@ export function SetupChecklist({ clipsReady, approved, toPick = false, making = 
   /** A recording has moments waiting to be picked: the next clips start with the person, not with us. */
   toPick?: boolean;
 }) {
-  const { token } = useAuth();
+  const { token, workspace } = useAuth();
   const [counts, setCounts] = useState<{ creators: number; accounts: number; routes: number } | null>(null);
+  const [finaleDismissed, setFinaleDismissed] = useState(false);
+  const seenKey = `clipnetwork.setupSeen.${workspace?.id ?? ''}`;
 
   useEffect(() => {
     if (!token) return;
@@ -60,7 +62,28 @@ export function SetupChecklist({ clipsReady, approved, toPick = false, making = 
     },
   ];
   const remaining = steps.filter((step) => !step.done).length;
-  if (remaining === 0) return null;
+  if (remaining === 0) {
+    // Peak-end: the checklist does not just vanish. The person who watched it fill up (this browser saw it
+    // unfinished) gets one closing line saying what happens from here; everyone else sees nothing.
+    if (finaleDismissed || readSeen(seenKey) !== 'open') return null;
+    return (
+      <div role="status" className="flex items-start gap-3 rounded-lg border border-border bg-card px-5 py-4">
+        <span aria-hidden className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-foreground/80 text-background">
+          <Check className="h-3 w-3" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">You are set up. Your first clip is approved.</p>
+          <p className="text-xs text-muted-foreground">
+            New broadcasts are clipped as they come in, and each clip waits at the top of this page for your OK.
+          </p>
+        </div>
+        <Button size="sm" variant="ghost" className="shrink-0" onClick={() => { writeSeen(seenKey, 'closed'); setFinaleDismissed(true); }}>
+          Got it
+        </Button>
+      </div>
+    );
+  }
+  if (readSeen(seenKey) === null) writeSeen(seenKey, 'open');
   const next = steps.find((step) => !step.done)!;
   const done = steps.length - remaining;
 
@@ -92,4 +115,12 @@ export function SetupChecklist({ clipsReady, approved, toPick = false, making = 
       </ol>
     </Panel>
   );
+}
+
+/** Whether this browser saw the checklist unfinished ('open') or already closed its finished line ('closed'). */
+function readSeen(key: string): string | null {
+  try { return window.localStorage.getItem(key); } catch { return null; }
+}
+function writeSeen(key: string, value: 'open' | 'closed') {
+  try { window.localStorage.setItem(key, value); } catch { /* optional */ }
 }

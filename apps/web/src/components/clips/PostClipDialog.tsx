@@ -9,7 +9,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Input, Textarea } from '@/components/ui/input';
 import { PlatformIcon, ProfilePhoto } from '@/components/ui/profile-photo';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { fromLocalInput, timeZoneName } from '@/components/publishing/PostEditor';
+import { fromLocalInput, timeZoneName, toLocalInput } from '@/components/publishing/PostEditor';
 import { humanize } from '@/lib/humanize';
 import { apiRequest, type SocialAccount } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
@@ -53,11 +53,16 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
   const [future, setFuture] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Accounts or this clip's posts could not be read. Shown as its own state, never as "no accounts", so nobody is
+  // sent to reconnect working accounts or offered an account that is already posting this clip.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!open || !token) return;
     let live = true;
     setAccounts(null);
+    setLoadFailed(false);
     setError('');
     setSame(false);
     setCaption('');
@@ -68,16 +73,17 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
       apiRequest<{ publishPosts?: { socialAccountId: string; status: string; externalPostId?: string | null; errorMessage?: string | null }[] }>(`/api/v1/clips/${clip.id}`, { token }),
     ]).then(([list, detail]) => {
       if (!live) return;
-      const connected = list.ok ? list.json.data ?? [] : [];
+      if (!list.ok || !detail.ok) { setLoadFailed(true); return; }
+      const connected = list.json.data ?? [];
       // A post cancelled before it went out can be made again.
       const posting = new Set((detail.json.data?.publishPosts ?? []).filter((post) => post.status !== 'CANCELLED' || post.externalPostId || post.errorMessage).map((post) => post.socialAccountId));
       setAccounts(connected);
       setAlready(posting);
       // Start with every account that can take it, except ones already set: most people post everywhere.
       setPicked(new Set(connected.filter((a) => (a.status ?? 'CONNECTED') === 'CONNECTED' && !posting.has(a.id)).map((a) => a.id)));
-    });
+    }).catch(() => { if (live) setLoadFailed(true); });
     return () => { live = false; };
-  }, [open, token, clip.id, clip.title]);
+  }, [open, token, clip.id, clip.title, attempt]);
 
   // Picked accounts in the order shown, so the first one keeps the strongest title.
   const pickedIds = (accounts ?? []).filter((account) => picked.has(account.id)).map((account) => account.id);
@@ -157,12 +163,13 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
     }
     if (result.routed) message += " This creator's next clips will go there too.";
     setBusy(false);
-    notify(message, 'success');
+    // The ending points at where the post can be followed, not only a passing message.
+    notify(message, 'success', { label: 'See it in the calendar', href: '/calendar' });
     onClose();
     await onDone?.();
   }
 
-  const none = accounts !== null && accounts.length === 0;
+  const none = !loadFailed && accounts !== null && accounts.length === 0;
 
   return (
     <Dialog
@@ -171,7 +178,12 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
       title="Post to accounts"
       description={<span className="line-clamp-2">{clip.title}</span>}
       className="max-w-lg"
-      footer={none ? (
+      footer={loadFailed ? (
+        <>
+          <Button variant="ghost" onClick={onClose}>Close</Button>
+          <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+        </>
+      ) : none ? (
         <>
           <Button variant="ghost" onClick={onClose}>Close</Button>
           <Button asChild><Link href="/social-accounts" onClick={rememberReturn}>Connect an account</Link></Button>
@@ -179,14 +191,19 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
       ) : (
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button onClick={() => void submit()} disabled={busy || accounts === null || picked.size === 0 || (suggesting && !same)}>
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : later ? <CalendarClock className="h-4 w-4" /> : <Send className="h-4 w-4" />}
+          <Button onClick={() => void submit()} disabled={busy || accounts === null || picked.size === 0 || (suggesting && !same)}
+            title={suggesting && !same ? 'Writing titles for each account…' : undefined}>
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : later ? <CalendarClock className="h-4 w-4" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
             {label}
           </Button>
         </>
       )}
     >
-      {accounts === null ? (
+      {loadFailed ? (
+        <p role="alert" className="text-sm text-muted-foreground">
+          Your accounts could not be loaded, so nothing was posted. Check your connection and try again.
+        </p>
+      ) : accounts === null ? (
         <div className="space-y-2" aria-busy="true" aria-label="Loading accounts">
           {[0, 1].map((i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-secondary/60" />)}
         </div>
@@ -202,7 +219,7 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
               {[{ value: false, text: 'Title per account' }, { value: true, text: 'Same for all' }].map((option) => (
                 <button key={String(option.value)} type="button" role="radio" aria-checked={same === option.value}
                   onClick={() => setSame(option.value)} disabled={busy}
-                  className={cn('rounded-full px-3 py-1 font-medium transition-colors duration-150 ease-out motion-reduce:transition-none',
+                  className={cn('min-h-8 rounded-full px-3 py-1 font-medium transition-colors duration-150 ease-out motion-reduce:transition-none pointer-coarse:min-h-11 pointer-coarse:px-4',
                     same === option.value ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground')}>
                   {option.text}
                 </button>
@@ -259,7 +276,7 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
                 );
               })}
             </ul>
-            <Link href="/social-accounts" onClick={rememberReturn} className="mt-2 inline-block text-xs font-medium text-primary hover:underline">
+            <Link href="/social-accounts" onClick={rememberReturn} className="mt-2 inline-flex min-h-6 items-center text-xs font-medium text-primary hover:underline pointer-coarse:min-h-11">
               + Connect another account
             </Link>
           </fieldset>
@@ -279,7 +296,7 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
               {[{ value: false, text: clip.approvalStatus === 'APPROVED' ? 'Now' : 'When approved' }, { value: true, text: 'At a set time' }].map((option) => (
                 <button key={String(option.value)} type="button" role="radio" aria-checked={later === option.value}
                   onClick={() => setLater(option.value)} disabled={busy}
-                  className={cn('rounded-full px-3 py-1 font-medium transition-colors duration-150 ease-out motion-reduce:transition-none',
+                  className={cn('min-h-8 rounded-full px-3 py-1 font-medium transition-colors duration-150 ease-out motion-reduce:transition-none pointer-coarse:min-h-11 pointer-coarse:px-4',
                     later === option.value ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground')}>
                   {option.text}
                 </button>
@@ -287,7 +304,8 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
             </div>
             {later && (
               <div>
-                <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} disabled={busy} aria-label="Posting time" />
+                <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} disabled={busy} aria-label="Posting time"
+                  min={toLocalInput(new Date().toISOString())} />
                 <p className="mt-1 text-xs text-muted-foreground">Your time zone: {timeZoneName()}</p>
               </div>
             )}

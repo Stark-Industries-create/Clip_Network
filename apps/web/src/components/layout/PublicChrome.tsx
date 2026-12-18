@@ -86,22 +86,24 @@ export function PublicNavbar() {
             variant="ghost"
             size="icon"
             onClick={() => setMobileOpen((o) => !o)}
-            aria-label="Menu"
+            aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={mobileOpen}
+            aria-controls="public-mobile-menu"
           >
-            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            {mobileOpen ? <X className="h-5 w-5" aria-hidden /> : <Menu className="h-5 w-5" aria-hidden />}
           </Button>
         </div>
       </div>
 
       {mobileOpen && (
-        <div className="border-t border-border bg-background px-4 py-4 md:hidden space-y-3">
+        <div id="public-mobile-menu" className="border-t border-border bg-background px-4 py-4 md:hidden space-y-3">
           <div className="flex flex-col space-y-2 text-sm">
             {NAV_LINKS.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
                 onClick={() => setMobileOpen(false)}
-                className="py-1.5 text-muted-foreground hover:text-foreground"
+                className="flex min-h-11 items-center text-muted-foreground hover:text-foreground"
               >
                 {item.label}
               </Link>
@@ -109,15 +111,15 @@ export function PublicNavbar() {
           </div>
           <div className="flex gap-2 pt-2 border-t border-border">
             {user ? (
-              <Button className="w-full" size="sm" asChild>
+              <Button className="h-11 w-full" asChild>
                 <Link href={hrefFor('/dashboard')}>Open workspace</Link>
               </Button>
             ) : (
               <>
-                <Button variant="outline" className="flex-1" size="sm" asChild>
+                <Button variant="outline" className="h-11 flex-1" asChild>
                   <Link href={hrefFor('/login')}>Log in</Link>
                 </Button>
-                <Button className="flex-1" size="sm" asChild>
+                <Button className="h-11 flex-1" asChild>
                   <Link href={hrefFor('/register')}>Start Free</Link>
                 </Button>
               </>

@@ -151,11 +151,11 @@ export default function OnboardingPage() {
           <ReplayStart initialUrl={looksLikeReplay(link) ? link : ''} onSubmitted={startFromReplay}
             onChannel={(channel) => { setLink(channel); setVariant('channel'); }} />
           <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-4 text-xs">
-            <button type="button" className="text-muted-foreground underline-offset-2 hover:underline" onClick={() => setVariant('channel')}>
+            <button type="button" className="inline-flex min-h-6 items-center text-muted-foreground underline-offset-2 hover:underline pointer-coarse:min-h-11" onClick={() => setVariant('channel')}>
               Add a whole channel instead
             </button>
-            <button type="button" className="text-muted-foreground underline-offset-2 hover:underline" disabled={busy} onClick={() => void skipEverything()}>
-              Skip for now
+            <button type="button" className="inline-flex min-h-6 items-center text-muted-foreground underline-offset-2 hover:underline pointer-coarse:min-h-11 disabled:opacity-60" disabled={busy} onClick={() => void skipEverything()}>
+              {busy ? 'Saving...' : 'Skip for now'}
             </button>
           </div>
         </div>
@@ -170,6 +170,8 @@ export default function OnboardingPage() {
   const noneReady = providerReady !== null && !Object.values(providerReady).some(Boolean);
 
   async function addChannel() {
+    // Enter can fire again while the channel is being added; one request is enough.
+    if (busy) return;
     if (creator) { setStep(2); return; }
     if (!parsed || parsed.kind !== 'channel') return;
     setBusy(true);
@@ -247,7 +249,8 @@ export default function OnboardingPage() {
           <span className="text-xs text-muted-foreground">Step {step} of 2</span>
         </div>
         {/* Two segments: the first fills as soon as the person is here, so the finish line is one step away. */}
-        <div className="grid grid-cols-2 gap-1.5" aria-hidden="true">
+        <div className="grid grid-cols-2 gap-1.5" role="progressbar" aria-valuemin={1} aria-valuemax={2} aria-valuenow={step}
+          aria-valuetext={`Step ${step} of 2`} aria-label="Setup progress">
           {[1, 2].map((n) => (
             <span key={n} className={`h-1 rounded-full transition-colors duration-300 motion-reduce:transition-none ${n <= step ? 'bg-foreground/75' : 'bg-secondary'}`} />
           ))}
@@ -275,8 +278,8 @@ export default function OnboardingPage() {
             </div>
             <div className="flex justify-between pt-2">
               <Button variant="ghost" onClick={() => setStep(2)}>Skip for now</Button>
-              <Button onClick={() => void addChannel()} disabled={busy || (!creator && parsed?.kind !== 'channel')}>
-                {busy ? 'Adding…' : 'Continue'} <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+              <Button onClick={() => void addChannel()} pending={busy} disabled={!creator && parsed?.kind !== 'channel'}>
+                {busy ? 'Adding…' : 'Continue'} {!busy && <ArrowRight className="ml-1.5 h-3.5 w-3.5" aria-hidden />}
               </Button>
             </div>
           </div>
@@ -304,7 +307,7 @@ export default function OnboardingPage() {
                       onClick={() => setConnectProvider(connectProvider === id ? null : id)}
                       className={cn('flex flex-col items-center justify-center gap-0.5 rounded-md border px-3 py-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed',
                         unavailable && 'opacity-60',
-                        connectProvider === id ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-background hover:border-primary/50')}>
+                        connectProvider === id ? 'border-foreground bg-foreground/[0.06] text-foreground ring-1 ring-foreground' : 'border-border bg-background hover:border-foreground/40')}>
                       <span className="flex items-center gap-2"><PlatformIcon platform={platform} className="h-4 w-4" /> {label}</span>
                       {unavailable && <span className="text-xs font-normal text-muted-foreground">Not set up yet</span>}
                     </button>
@@ -316,7 +319,7 @@ export default function OnboardingPage() {
               <legend className="mb-1 text-sm font-medium">Who approves clips?</legend>
               {APPROVAL.map((option) => (
                 <label key={option.id} className={cn('flex cursor-pointer gap-3 rounded-md border p-3 text-sm',
-                  approval === option.id ? 'border-primary bg-primary/5' : 'border-border bg-background')}>
+                  approval === option.id ? 'border-foreground bg-foreground/[0.04] ring-1 ring-foreground' : 'border-border bg-background hover:border-foreground/40')}>
                   <input type="radio" name="approval" className="mt-1" checked={approval === option.id} onChange={() => setApproval(option.id)} />
                   <span>
                     <span className="font-medium">{option.label}</span>
@@ -337,7 +340,7 @@ export default function OnboardingPage() {
             )}
             <div className="flex justify-between pt-2">
               <Button variant="ghost" onClick={() => setStep(1)}>Back</Button>
-              <Button onClick={() => void finish()} disabled={busy}>
+              <Button onClick={() => void finish()} pending={busy}>
                 {busy ? 'Finishing…' : connectProvider ? 'Finish and connect account' : 'Finish'}
               </Button>
             </div>

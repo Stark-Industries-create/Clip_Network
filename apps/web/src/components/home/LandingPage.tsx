@@ -4,7 +4,7 @@ import { HOME_FAQS as FAQS } from '@/lib/site-content';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Check, CheckCircle2, ChevronDown } from 'lucide-react';
-import { SAAS_PLANS } from '@clip-network/shared/client';
+import { FALLBACK_PLANS } from '@/components/home/fallback-plans';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
@@ -24,23 +24,6 @@ import { useWaitlistMode } from '@/components/auth/WaitlistForm';
 import { PENDING_LINK_KEY, withPendingLink } from '@/lib/pending-link';
 import { streamLinkProblem } from '@/components/home/stream-links';
 import { creditComparisonLine, streamHoursLabel } from '@/components/home/plan-hours';
-
-/**
- * The plans as the code defines them, shown while the live list loads or if it cannot be fetched, so the
- * pricing section is never empty. Same source the server serves the live list from.
- */
-const FALLBACK_PLANS: PlanDef[] = Object.values(SAAS_PLANS).map((p) => ({
-  id: p.id,
-  name: p.name,
-  tagline: p.tagline,
-  priceMonthlyUsd: p.priceMonthlyUsd,
-  monthlyClipLimit: p.monthlyClipLimit,
-  maxCreators: p.maxCreators,
-  maxSocialAccounts: p.maxSocialAccounts,
-  apiKeysAllowed: p.apiKeysAllowed,
-  features: [...p.features],
-  highlighted: p.highlighted,
-}));
 
 type TickerItem = string | { from: [Brand, string]; to: [Brand, string] };
 

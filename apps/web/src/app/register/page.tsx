@@ -71,13 +71,15 @@ export default function RegisterPage() {
         termsAccepted,
       },
     });
-    setBusy(false);
+    // On success the button stays busy until the next page opens, so the sign-up cannot be sent twice.
     if (res.json.errorCode === 'WAITLIST_ONLY') {
+      setBusy(false);
       setShowAccountForm(false);
       notify('That email is not approved yet. Join the waitlist and we will email you.', 'info');
       return;
     }
     if (!res.ok || !res.json.data) {
+      setBusy(false);
       setError(
         typeof res.json.error === 'string'
           ? res.json.error
@@ -85,7 +87,13 @@ export default function RegisterPage() {
       );
       return;
     }
-    await setSession(res.json.data);
+    try {
+      await setSession(res.json.data);
+    } catch {
+      setBusy(false);
+      setError('Your account was created, but your workspace did not open. Log in to continue.');
+      return;
+    }
     notify('Your workspace is ready.', 'success');
     const chosen = takePendingPlan() ?? plan;
     router.push(chosen ? checkoutHref(chosen) : '/onboarding');
@@ -121,7 +129,7 @@ export default function RegisterPage() {
           </div>
 
           {error && (
-            <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <div id="register-error" role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
               {error}
             </div>
           )}
@@ -136,17 +144,18 @@ export default function RegisterPage() {
 
               <div className="space-y-1">
                 <Label htmlFor="email">Email</Label>
-                <Input id="email" type="email" required autoComplete="email" placeholder="alex@agency.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+                <Input id="email" type="email" required autoComplete="email" placeholder="alex@agency.com" aria-invalid={error ? true : undefined} aria-describedby={error ? 'register-error' : undefined} value={email} onChange={(e) => setEmail(e.target.value)} />
               </div>
 
               <div className="space-y-1">
                 <Label htmlFor="pw">Password</Label>
                 <PasswordInput id="pw" required autoComplete="new-password" aria-describedby="pw-hints" value={password} onChange={(e) => setPassword(e.target.value)} />
-                <div id="pw-hints" className="flex flex-wrap gap-3 pt-1 text-[11px] font-mono">
-                  <span className={hasMinLen ? 'text-primary' : 'text-muted-foreground'}>8+ characters</span>
-                  <span className={hasLetter ? 'text-primary' : 'text-muted-foreground'}>1 letter</span>
-                  <span className={hasNumber ? 'text-primary' : 'text-muted-foreground'}>1 number</span>
-                </div>
+                {/* Each rule shows a tick when met, not only a colour change, and says so to screen readers. */}
+                <ul id="pw-hints" className="flex flex-wrap gap-x-4 gap-y-1 pt-1 font-mono text-xs">
+                  <PasswordRule met={hasMinLen} label="8+ characters" />
+                  <PasswordRule met={hasLetter} label="1 letter" />
+                  <PasswordRule met={hasNumber} label="1 number" />
+                </ul>
               </div>
 
               <label htmlFor="terms" className="flex items-start gap-2 text-xs text-muted-foreground pt-1">
@@ -162,7 +171,7 @@ export default function RegisterPage() {
                 </span>
               </label>
 
-              <Button type="submit" className="w-full" disabled={busy || !termsAccepted}>
+              <Button type="submit" className="w-full" pending={busy} disabled={!termsAccepted}>
                 {busy ? 'Creating account…' : 'Create account'}
               </Button>
               {!termsAccepted && (
@@ -182,5 +191,17 @@ export default function RegisterPage() {
           </p>
         </div>
     </AuthFrame>
+  );
+}
+
+function PasswordRule({ met, label }: { met: boolean; label: string }) {
+  return (
+    <li className={met ? 'inline-flex items-center gap-1 text-foreground' : 'inline-flex items-center gap-1 text-muted-foreground'}>
+      {met
+        ? <Check className="h-3.5 w-3.5" aria-hidden />
+        : <span className="inline-block h-1.5 w-1.5 rounded-full bg-current opacity-60 mx-1" aria-hidden />}
+      {label}
+      <span className="sr-only">{met ? ', done' : ', not yet'}</span>
+    </li>
   );
 }

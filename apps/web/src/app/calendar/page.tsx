@@ -476,7 +476,7 @@ function PublishingCalendar() {
                       <Link href={`/clips/${selected.clip.id}`} className="line-clamp-2 text-sm font-medium hover:text-primary">{selected.clip.title}</Link>
                       <p className="text-xs text-muted-foreground">{selected.clip.creatorName} · {selected.account.accountName} ({humanize(selected.platform)})</p>
                     </div>
-                    <Button size="sm" variant="ghost" className="h-7 w-7 p-0" aria-label="Close" onClick={() => setSelectedId(null)}><X className="h-4 w-4" /></Button>
+                    <Button size="sm" variant="ghost" className="h-7 w-7 p-0 pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Close" onClick={() => setSelectedId(null)}><X className="h-4 w-4" aria-hidden /></Button>
                   </div>
                   {selected.clip.thumbnailUrl && (
                     // eslint-disable-next-line @next/next/no-img-element

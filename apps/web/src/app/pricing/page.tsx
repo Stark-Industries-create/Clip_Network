@@ -13,13 +13,17 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type PlanDef } from '@/lib/saas-types';
 import { ClosingBand, FaqList, PageHero, SectionHead } from '@/components/layout/PublicSections';
 import { appHref } from '@/lib/hosts';
+import { FALLBACK_PLANS } from '@/components/home/fallback-plans';
 import { creditComparisonLine, streamHoursFor, streamHoursLabel } from '@/components/home/plan-hours';
 
 
 
 export default function PricingPage() {
   const router = useRouter();
-  const { plans, user, workspace, token, notify } = useAuth();
+  const { plans: livePlans, user, workspace, token, notify } = useAuth();
+  // The plans the code defines show from the first paint (and if the live list cannot load), so the grid never
+  // starts empty and jumps in.
+  const plans = livePlans.length ? livePlans : FALLBACK_PLANS;
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
 
   async function handleSelectPlan(plan: PlanDef) {

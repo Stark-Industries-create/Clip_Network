@@ -8,7 +8,8 @@
 @layer base {
   input::placeholder,
   textarea::placeholder {
-    color: #9ca3af;
+    /* The muted text token: readable in both themes (the old fixed grey was about 2.4:1 on the light background). */
+    color: hsl(var(--muted-foreground) / 0.85);
   }
 
   button:not(:disabled),
@@ -111,8 +112,10 @@
     display: none;
   }
 
-  html {
-    scroll-behavior: smooth;
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
   }
 
   body {
@@ -525,4 +528,15 @@ html.app-calm .font-poster:not(.keep-poster) {
  */
 @media (min-width: 1280px) {
   [data-toast-side='left'] .toast-stack { left: 1.25rem; right: auto; }
+}
+
+/*
+ * Reduced motion: loading spinners and skeleton pulses stand still. The busy state is still said in text
+ * (button labels such as "Saving...") and to screen readers (aria-busy, role="status").
+ */
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin,
+  .animate-pulse {
+    animation: none;
+  }
 }

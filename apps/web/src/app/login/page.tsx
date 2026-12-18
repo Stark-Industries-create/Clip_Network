@@ -44,8 +44,9 @@ export default function LoginPage() {
       method: 'POST',
       body: { email, password, rememberMe },
     });
-    setBusy(false);
+    // The button stays busy through a successful sign-in until the next page opens, so it cannot be sent twice.
     if (!res.ok || !res.json.data) {
+      setBusy(false);
       setError(
         typeof res.json.error === 'string'
           ? res.json.error
@@ -54,11 +55,17 @@ export default function LoginPage() {
       return;
     }
     if (res.json.data.twoFactorRequired && res.json.data.challengeToken) {
+      setBusy(false);
       setPassword('');
       setChallengeToken(res.json.data.challengeToken);
       return;
     }
-    await finishSignIn(res.json.data);
+    try {
+      await finishSignIn(res.json.data);
+    } catch {
+      setBusy(false);
+      setError('Your workspace did not open. Reload the page and try again.');
+    }
   }
 
   return (
@@ -73,7 +80,7 @@ export default function LoginPage() {
           </div>
 
           {error && (
-            <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <div id="login-error" role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
               {error}
             </div>
           )}
@@ -95,6 +102,8 @@ export default function LoginPage() {
                 autoComplete="email"
                 required
                 placeholder="you@agency.com"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? 'login-error' : undefined}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
@@ -106,6 +115,8 @@ export default function LoginPage() {
                 id="password"
                 autoComplete="current-password"
                 required
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? 'login-error' : undefined}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
@@ -125,7 +136,7 @@ export default function LoginPage() {
               <span>Keep me signed in for 30 days</span>
             </label>
 
-            <Button type="submit" className="w-full" disabled={busy}>
+            <Button type="submit" className="w-full" pending={busy}>
               {busy ? 'Signing in...' : 'Log in'}
             </Button>
           </form>

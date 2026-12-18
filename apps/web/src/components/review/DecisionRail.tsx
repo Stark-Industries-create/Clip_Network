@@ -87,14 +87,14 @@ export function UndoStrip({ pending, statusLine, onUndo, floating = false }: {
       {/* Always mounted, so the text that appears in it is announced. */}
       <p className="sr-only" aria-live="polite">{spoken}</p>
       {pending && (
-        <div className="flex h-10 flex-col justify-center overflow-hidden rounded-md border border-border bg-background">
+        <div className="flex h-10 flex-col justify-center overflow-hidden rounded-md border border-border bg-background pointer-coarse:h-auto pointer-coarse:min-h-12">
           <div className="flex min-w-0 flex-1 items-center gap-3 px-3 font-mono text-xs">
             <span className="min-w-0 flex-1 truncate" aria-hidden="true">
               {pending.decision === 'APPROVED'
                 ? <>Approved: <span className="text-foreground">{pending.title}</span>. Posting in {seconds} s</>
                 : <>Rejected: <span className="text-foreground">{pending.title}</span></>}
             </span>
-            <Button variant="ghost" size="sm" className="h-7 shrink-0" aria-keyshortcuts="Z" onClick={onUndo}>Undo (Z)</Button>
+            <Button variant="ghost" size="sm" className="h-7 shrink-0 pointer-coarse:h-11 pointer-coarse:px-4" aria-keyshortcuts="Z" onClick={onUndo}>Undo (Z)</Button>
           </div>
           <span key={pending.sendAt} aria-hidden="true" className="animate-toast-drain block h-0.5 bg-muted-foreground/50"
             style={{ animationDuration: `${drainMs}ms` }} />

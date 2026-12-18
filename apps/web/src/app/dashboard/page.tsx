@@ -57,6 +57,7 @@ export default function DashboardPage() {
   const [creators, setCreators] = useState<CreatorState[]>([]);
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [cancelling, setCancelling] = useState<ReadonlySet<string>>(new Set());
   // Only the newest answer counts: an older refresh must not bring back posts that were just cancelled.
@@ -183,18 +184,20 @@ export default function DashboardPage() {
         {loadFailed && (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3 text-sm">
             <span>Part of this page could not load.</span>
-            <Button variant="outline" onClick={() => void load()}>Try again</Button>
+            <Button variant="outline" pending={retrying} onClick={() => { setRetrying(true); void load().finally(() => setRetrying(false)); }}>Try again</Button>
           </div>
         )}
         {!loaded ? (
           <SkeletonRegion label="Loading what needs you"><Skeleton className="h-[88px] w-full rounded-lg" /></SkeletonRegion>
         ) : <YourTurn rows={rows} />}
-        {loaded && <InviteNudge posted={summary?.posted ?? 0} />}
         {canMake && (
           <HeroPasteBar quiet={!loaded || rows.length > 0} onAdded={() => void load()}
             onTrySample={untouchedWorkspace && demoCount > 0 ? showSamples : undefined} />
         )}
         {untouchedWorkspace && <DemoProjects onLoaded={setDemoCount} />}
+        {/* Below the paste box: the card appears only once its own request answers, and arriving above the
+            main action would push the paste box down after the page looked ready. */}
+        {loaded && <InviteNudge posted={summary?.posted ?? 0} />}
 
         <div className={cn('grid gap-8 xl:items-start', withNumbers && 'xl:grid-cols-[minmax(0,1fr)_21rem]')}>
           <div className="min-w-0 space-y-8 empty:hidden">

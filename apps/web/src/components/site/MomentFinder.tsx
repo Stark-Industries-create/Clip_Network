@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { SiteWaitlist } from '@/components/site/SiteWaitlist';
 import { apiRequest } from '@/lib/saas-types';
+import { watchAt } from './watch-at';
 
 // POST /api/v1/public/moments (apps/api/src/public-moments-routes.ts).
 interface Moment { startSec: number; endSec: number; transcript: string }
@@ -35,14 +36,24 @@ export function MomentFinder() {
   const id = useId().replace(/:/g, '');
   const [url, setUrl] = useState('');
   const [state, setState] = useState<State>({ kind: 'idle' });
+  const resultRef = useRef<HTMLDivElement>(null);
+
+  // When an answer arrives, move focus to it so keyboard and screen-reader users land on the result.
+  useEffect(() => {
+    if (state.kind === 'done') resultRef.current?.focus({ preventScroll: false });
+  }, [state.kind]);
 
   async function find(event: React.FormEvent) {
     event.preventDefault();
     if (!url.trim() || state.kind === 'busy') return;
     setState({ kind: 'busy' });
-    const res = await apiRequest<Answer>('/api/v1/public/moments', { method: 'POST', body: { url: url.trim() } });
-    if (res.ok && res.json.data) setState({ kind: 'done', answer: res.json.data });
-    else setState({ kind: 'error', message: typeof res.json.error === 'string' ? res.json.error : 'That did not work. Try again in a minute.' });
+    try {
+      const res = await apiRequest<Answer>('/api/v1/public/moments', { method: 'POST', body: { url: url.trim() } });
+      if (res.ok && res.json.data) setState({ kind: 'done', answer: res.json.data });
+      else setState({ kind: 'error', message: typeof res.json.error === 'string' ? res.json.error : 'That did not work. Try again in a minute.' });
+    } catch {
+      setState({ kind: 'error', message: 'That did not work. Check your connection and try again.' });
+    }
   }
 
   const answer = state.kind === 'done' ? state.answer : null;
@@ -60,17 +71,26 @@ export function MomentFinder() {
             maxLength={500}
             placeholder="https://www.youtube.com/watch?v=..."
             value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            className="h-11 w-full rounded-md border border-border bg-card px-3 font-mono text-[13px]"
+            onChange={(e) => {
+              setUrl(e.target.value);
+              // An old error no longer applies once the link changes.
+              if (state.kind === 'error') setState({ kind: 'idle' });
+            }}
+            aria-invalid={state.kind === 'error' ? true : undefined}
+            aria-describedby={state.kind === 'error' ? `${id}-error` : `${id}-wait`}
+            className="h-11 w-full rounded-md border border-border bg-card px-3 font-mono text-[13px] pointer-coarse:text-base focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
-        <Button type="submit" className="h-11" disabled={state.kind === 'busy'}>
+        <Button type="submit" className="h-11" pending={state.kind === 'busy'}>
           {state.kind === 'busy' ? 'Reading the stream…' : 'Find moments'}
         </Button>
+        <p id={`${id}-wait`} className="basis-full text-xs text-muted-foreground">
+          {state.kind === 'busy' ? 'Reading the captions. A long stream can take up to a minute.' : 'Works with YouTube videos that have captions.'}
+        </p>
       </form>
 
-      <div aria-live="polite" className="space-y-4">
-        {state.kind === 'error' && <p role="alert" className="text-sm text-destructive">{state.message}</p>}
+      <div ref={resultRef} tabIndex={-1} aria-live="polite" className="space-y-4 outline-none">
+        {state.kind === 'error' && <p id={`${id}-error`} role="alert" className="text-sm text-destructive">{state.message}</p>}
 
         {answer && !answer.supported && (
           <div className="rounded-lg border border-border bg-card p-5">
@@ -96,14 +116,14 @@ export function MomentFinder() {
             {answer.moments.map((moment, index) => (
               <li key={`${moment.startSec}-${index}`} className="rounded-lg border border-border bg-card p-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="font-mono text-xs uppercase tracking-wide text-muted-foreground">
+                  <span className="font-mono text-xs text-muted-foreground">
                     Moment {index + 1} · {clock(moment.startSec)} to {clock(moment.endSec)}
                   </span>
                   <a
-                    href={`${answer.videoUrl}&t=${Math.floor(moment.startSec)}s`}
+                    href={watchAt(answer.videoUrl, moment.startSec)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-sm underline underline-offset-4"
+                    className="inline-flex min-h-6 items-center text-sm underline underline-offset-4 pointer-coarse:min-h-11"
                   >
                     Watch on YouTube
                   </a>

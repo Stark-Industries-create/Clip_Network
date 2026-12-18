@@ -76,8 +76,9 @@ export function useConfirm() {
       description={pending?.description}
       footer={(
         <>
-          <Button variant="ghost" size="sm" onClick={() => settle(false)}>{pending?.cancelLabel ?? 'Cancel'}</Button>
-          <Button variant={pending?.destructive ? 'destructive' : 'default'} size="sm" onClick={() => settle(true)} autoFocus>
+          {/* A destructive confirm starts on Cancel, so a reflex Enter does not delete. */}
+          <Button variant="ghost" size="sm" onClick={() => settle(false)} autoFocus={Boolean(pending?.destructive)}>{pending?.cancelLabel ?? 'Cancel'}</Button>
+          <Button variant={pending?.destructive ? 'destructive' : 'default'} size="sm" onClick={() => settle(true)} autoFocus={!pending?.destructive}>
             {pending?.confirmLabel ?? 'Confirm'}
           </Button>
         </>
