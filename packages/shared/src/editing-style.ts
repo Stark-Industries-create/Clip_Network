@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { OUTPUT_FORMATS } from './frames.js';
 
 /**
  * Editing styles: one bundle of caption look, sound, colour and motion that a workspace applies to its
@@ -167,9 +168,6 @@ export type TemplateLook = z.infer<typeof TemplateLookSchema>;
 export const NO_TEMPLATES: TemplateLook = { hookTitle: false, lowerThird: false, endCard: null };
 export type MotionLook = z.infer<typeof MotionLookSchema>;
 
-/** Shapes a clip can be made in (frames: OUTPUT_FRAME_SIZES in index.ts). */
-export const OUTPUT_FORMATS = ['VERTICAL_9_16', 'PORTRAIT_4_5', 'SQUARE_1_1', 'LANDSCAPE_16_9'] as const;
-export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 export const OutputFormatSchema = z.enum(OUTPUT_FORMATS);
 
 export const EditingStyleSpecSchema = z.object({

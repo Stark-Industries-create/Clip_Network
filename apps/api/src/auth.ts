@@ -175,8 +175,12 @@ type LoadedSession = Awaited<ReturnType<typeof loadSession>>;
  * clears the cache in this process at once (sign-out, password reset, suspension, role change, 2FA); another API
  * replica sees such a change within AUTH_CACHE_MS at most. A generation number keeps a lookup that started before
  * a write from being stored after it.
+ *
+ * A write that names one user (authWriteUser) clears only that user's lookups and the ones still in flight, so one
+ * person signing in or changing a setting does not make every other signed-in request look its session up again.
+ * A new session or user clears nothing: no cached lookup can refer to it.
  */
-const sessionCache = new Map<string, { expires: number; generation: number; value: Promise<LoadedSession> }>();
+const sessionCache = new Map<string, { expires: number; generation: number; value: Promise<LoadedSession>; userId?: string | null }>();
 let cacheGeneration = 0;
 const AUTH_MODELS = new Set(['Session', 'User', 'WorkspaceMember']);
 const READ_ACTIONS = new Set(['findUnique', 'findUniqueOrThrow', 'findFirst', 'findFirstOrThrow', 'findMany', 'count', 'aggregate', 'groupBy']);
@@ -184,6 +188,33 @@ const READ_ACTIONS = new Set(['findUnique', 'findUniqueOrThrow', 'findFirst', 'f
 export function clearAuthCache() {
   cacheGeneration++;
   sessionCache.clear();
+}
+
+/** Drops one user's cached lookups and every lookup not finished yet (its user is not known). */
+function clearAuthCacheForUser(userId: string) {
+  for (const [tokenHash, entry] of sessionCache) {
+    if (entry.userId === undefined || entry.userId === userId) sessionCache.delete(tokenHash);
+  }
+}
+
+const isId = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+
+/**
+ * Who a write to an auth table affects: 'none' for a new session, a user id when the write names exactly one user,
+ * 'all' otherwise (and for anything not recognised). Pure.
+ */
+export function authWriteUser(model: string, operation: string, args: unknown): 'none' | 'all' | { userId: string } {
+  const { where, data } = (args ?? {}) as { where?: Record<string, unknown>; data?: Record<string, unknown> };
+  // A new session or a new user: nothing cached can refer to it yet.
+  const creates = operation === 'create' || operation === 'createMany' || operation === 'createManyAndReturn';
+  if ((model === 'Session' || model === 'User') && creates) return 'none';
+  if (model === 'User' && isId(where?.['id'])) return { userId: where['id'] };
+  if (model === 'Session' || model === 'WorkspaceMember') {
+    const compound = where?.['workspaceId_userId'] as { userId?: unknown } | undefined;
+    const userId = where?.['userId'] ?? compound?.userId ?? (operation === 'create' ? data?.['userId'] : undefined);
+    if (isId(userId)) return { userId };
+  }
+  return 'all';
 }
 
 /**
@@ -197,9 +228,12 @@ export function withAuthCacheInvalidation(prisma: PrismaClient): PrismaClient {
         // Deleting a workspace removes its memberships by cascade, which Prisma does not report as membership writes.
         const write = !!model && ((AUTH_MODELS.has(model) && !READ_ACTIONS.has(operation))
           || (model === 'Workspace' && operation.startsWith('delete')));
-        if (write) clearAuthCache();
+        if (!write) return query(args);
+        const scope = model === 'Workspace' ? 'all' : authWriteUser(model, operation, args);
+        const clear = () => { if (scope === 'all') clearAuthCache(); else if (scope !== 'none') clearAuthCacheForUser(scope.userId); };
+        clear();
         const result = await query(args);
-        if (write) clearAuthCache();
+        clear();
         return result;
       },
     },
@@ -215,7 +249,9 @@ function cachedSession(prisma: PrismaClient, tokenHash: string): Promise<LoadedS
   if (sessionCache.size > 50_000) sessionCache.clear();
   const generation = cacheGeneration;
   const value = loadSession(prisma, tokenHash);
-  sessionCache.set(tokenHash, { expires: now + ttl, generation, value });
+  const entry: { expires: number; generation: number; value: Promise<LoadedSession>; userId?: string | null } = { expires: now + ttl, generation, value };
+  sessionCache.set(tokenHash, entry);
+  value.then((session) => { entry.userId = session?.userId ?? null; }, () => undefined);
   // A failed lookup is not kept.
   value.catch(() => { if (sessionCache.get(tokenHash)?.value === value) sessionCache.delete(tokenHash); });
   return value;

@@ -473,6 +473,7 @@ model PublishPost {
   @@index([status, scheduledFor])
   @@index([workspaceId, status]) // worker queue polling (20261216100000_worker_queue_indexes)
   @@index([status, publishedAt]) // worker queue polling (20261216100000_worker_queue_indexes)
+  @@index([workspaceId, createdAt]) // the calendar's post list, newest first (20270117000000_hot_path_indexes)
 }
 
 model ChannelVideo {
@@ -526,6 +527,7 @@ model ChannelVideo {
   @@index([creatorId])
   @@index([detectionStatus, nextAutomationAttemptAt]) // worker queue polling (20261216100000_worker_queue_indexes)
   @@index([workspaceId, detectionStatus]) // worker queue polling (20261216100000_worker_queue_indexes)
+  @@index([workspaceId, detectedAt]) // pipeline status and recordings lists, newest first (20270117000000_hot_path_indexes)
 }
 
 model PostMetricSnapshot {
@@ -980,6 +982,7 @@ model Highlight {
   clip         ClipJob?     @relation(fields: [clipId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, channelVideoId])
+  @@index([channelVideoId]) // recordings views: "has a moment to pick" looks up highlights by recording (20270117000000_hot_path_indexes)
 }
 
 // A workspace's own editing style: caption look, sound, colour and motion. Built-in styles live in code.
@@ -1022,6 +1025,7 @@ model Notification {
 
   @@unique([userId, dedupeKey])
   @@index([userId, workspaceId, readAt, createdAt])
+  @@index([userId, workspaceId, createdAt]) // the bell's newest-first list (20270117000000_hot_path_indexes)
   @@index([emailStatus, createdAt])
 }
 

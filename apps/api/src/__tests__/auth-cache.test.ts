@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
-import { authCacheMs } from '../auth.js';
+import { authCacheMs, authWriteUser } from '../auth.js';
 
 /**
  * The session cache (auth.ts) must never let a revoked session, a suspended user or a removed membership through
@@ -94,6 +94,29 @@ describe('Session cache', () => {
     expect((await me(owner.headers)).statusCode).toBe(200);
     await prisma.workspace.delete({ where: { id: owner.workspaceId } });
     expect((await me(owner.headers)).statusCode).toBe(401);
+  });
+
+  it('keeps other people\'s lookups when someone else signs in or changes their account', async () => {
+    const first = await signUp('stays@cache.test');
+    expect((await me(first.headers)).statusCode).toBe(200);
+    const second = await signUp('other@cache.test');
+    await prisma.user.update({ where: { id: second.userId }, data: { name: 'Renamed' } });
+    sessionLookups = 0;
+    expect((await me(first.headers)).statusCode).toBe(200);
+    expect(sessionLookups).toBe(0);
+  });
+
+  it('knows which user a write to an auth table affects', () => {
+    expect(authWriteUser('Session', 'create', { data: { userId: 'u1' } })).toBe('none');
+    expect(authWriteUser('User', 'create', { data: { email: 'a@b.c' } })).toBe('none');
+    expect(authWriteUser('User', 'update', { where: { id: 'u1' }, data: {} })).toEqual({ userId: 'u1' });
+    expect(authWriteUser('Session', 'deleteMany', { where: { userId: 'u1' } })).toEqual({ userId: 'u1' });
+    expect(authWriteUser('WorkspaceMember', 'update', { where: { workspaceId_userId: { workspaceId: 'w', userId: 'u1' } } })).toEqual({ userId: 'u1' });
+    expect(authWriteUser('WorkspaceMember', 'create', { data: { userId: 'u1', workspaceId: 'w' } })).toEqual({ userId: 'u1' });
+    // Anything that does not name exactly one user clears every lookup.
+    expect(authWriteUser('Session', 'delete', { where: { tokenHash: 'h' } })).toBe('all');
+    expect(authWriteUser('User', 'updateMany', { where: { status: 'ACTIVE' } })).toBe('all');
+    expect(authWriteUser('WorkspaceMember', 'deleteMany', { where: { userId: { in: ['a', 'b'] } } })).toBe('all');
   });
 
   it('sees a role change at once', async () => {

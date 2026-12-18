@@ -39,7 +39,7 @@ import { assertPublicUrl, requireAuth, requirePermission, type AuthContext } fro
 import { roleCan } from '../../permissions.js';
 import { SharedRateLimiter } from '../../services/rate-limit.js';
 import { MAX_SOURCE_BYTES, renderStoredClip } from './render-clip.js';
-import { checkFixPlanForClip, storyBeatsForClip } from './check-fixes.js';
+import { checkFixPlanForClip, loadCurrentVersion, storyBeatsForClip } from './check-fixes.js';
 import { bulkTotals, type BulkDecisionOutcome } from './bulk-totals.js';
 import { getHighlightLlmConfig } from '../../integrations/llm-highlights.js';
 import {
@@ -141,6 +141,32 @@ const CLIP_LIST_SELECT = {
 
 type StoredHighlight = { totalScore: number; category: string; scoresJson: string; reason: string | null; reasonsJson: string | null; rankedBy: string };
 
+/** The words of a clip search, lower-cased; at most 8, so one search stays a bounded query. */
+export function clipSearchWords(query: string) {
+  return query.toLowerCase().split(/\s+/).map((word) => word.trim()).filter(Boolean).slice(0, 8);
+}
+
+/** Clips with this word in the title, what is said, the creator's name or why the moment was picked. */
+function clipWordFilter(word: string, insensitive: boolean): Prisma.ClipJobWhereInput {
+  const has = insensitive ? { contains: word, mode: 'insensitive' as const } : { contains: word };
+  return { OR: [
+    { title: has }, { transcript: has }, { id: has }, { creator: { displayName: has } },
+    { highlight: { OR: [{ reason: has }, { category: has }, { reasonsJson: has }] } },
+  ] };
+}
+
+/**
+ * Seconds into the clip where the first searched word is said, placed by where it falls in the transcript (close
+ * for speech); null when every word is in the title or none is in the transcript. Pure.
+ */
+export function saidAtSec(title: string, transcript: string, durationSec: number, words: string[]): number | null {
+  const lowerTitle = title.toLowerCase();
+  if (!words.length || !transcript || words.every((word) => lowerTitle.includes(word))) return null;
+  const said = transcript.toLowerCase();
+  const at = words.map((word) => said.indexOf(word)).filter((i) => i >= 0).sort((a, b) => a - b)[0];
+  return at === undefined ? null : (at / said.length) * durationSec;
+}
+
 /** A clip's pick score as the clip lists show it, with the stored JSON read. Same for the full and the light list. */
 function highlightView(highlight: StoredHighlight | null) {
   return highlight ? {
@@ -170,15 +196,24 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
   app.get('/api/v1/creators', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;
-    const creators = await prisma.creatorAccount.findMany({
-      where: { workspaceId: ctx.workspaceId },
-      include: { routes: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT } }, _count: { select: { clips: true, channelVideos: true } } },
-      orderBy: { createdAt: 'desc' },
-    });
+    // Clip and recording counts come from two grouped counts over this workspace's rows: Prisma's _count joins a
+    // count over every workspace's clips. Same _count shape as before; Home asks for this on every poll.
+    const [creators, clipCounts, videoCounts] = await Promise.all([
+      prisma.creatorAccount.findMany({
+        where: { workspaceId: ctx.workspaceId },
+        include: { routes: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT } } },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.clipJob.groupBy({ by: ['creatorId'], where: { workspaceId: ctx.workspaceId }, _count: { _all: true } }),
+      prisma.channelVideo.groupBy({ by: ['creatorId'], where: { workspaceId: ctx.workspaceId }, _count: { _all: true } }),
+    ]);
+    const clipsOf = new Map(clipCounts.map((row) => [row.creatorId, row._count._all]));
+    const videosOf = new Map(videoCounts.map((row) => [row.creatorId, row._count._all]));
     return {
       success: true,
       data: creators.map((c) => ({
         ...c,
+        _count: { clips: clipsOf.get(c.id) ?? 0, channelVideos: videosOf.get(c.id) ?? 0 },
         tags: JSON.parse(c.tagsJson) as string[],
         requiredTopics: JSON.parse(c.requiredTopicsJson) as string[],
         bannedKeywords: JSON.parse(c.bannedKeywordsJson) as string[],
@@ -491,12 +526,34 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const take: { take?: number } = q.limit !== undefined ? { take: q.limit } : {};
 
     if (q.view === 'list') {
-      const rows = await prisma.clipJob.findMany({ where, select: CLIP_LIST_SELECT, orderBy, ...take });
+      const words = q.q ? clipSearchWords(q.q) : [];
+      const withoutTranscript = q.transcript === 'none';
+      // The transcript is the largest column here: read it only to send it or to place a searched word.
+      const select = { ...CLIP_LIST_SELECT, transcript: !withoutTranscript || words.length > 0 };
+      // Each word must appear in one of the fields the library searches. Postgres matches any case with
+      // mode: 'insensitive'; SQLite (tests) has no such option and its LIKE already ignores case for ASCII.
+      const read = (insensitive: boolean) => {
+        const listWhere: Prisma.ClipJobWhereInput = words.length
+          ? { ...where, AND: [...and, ...words.map((word) => clipWordFilter(word, insensitive))] } : where;
+        return Promise.all([
+          prisma.clipJob.findMany({ where: listWhere, select, orderBy, ...take }),
+          q.count === '1' ? prisma.clipJob.count({ where: listWhere }) : Promise.resolve(null),
+        ]);
+      };
+      const [rows, total] = words.length ? await read(true).catch((error: unknown) => {
+        if (error instanceof Error && /mode|insensitive|Unknown argument/i.test(error.message)) return read(false);
+        throw error;
+      }) : await read(false);
       return {
         success: true,
-        data: rows.map(({ thumbnailKey, highlight, ...c }) => ({
-          ...c, highlight: highlightView(highlight), thumbnailUrl: signedThumbnail(thumbnailKey),
+        data: rows.map(({ thumbnailKey, highlight, transcript, ...c }) => ({
+          ...c,
+          ...(withoutTranscript ? {} : { transcript }),
+          // Where in the clip a searched word is said, when the title alone does not explain the match.
+          ...(words.length ? { saidAtSec: saidAtSec(c.title, transcript ?? '', c.durationSec, words) } : {}),
+          highlight: highlightView(highlight), thumbnailUrl: signedThumbnail(thumbnailKey),
         })),
+        ...(total !== null ? { meta: { total } } : {}),
       };
     }
 
@@ -541,12 +598,11 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (!ctx) return;
     const workspaceId = ctx.workspaceId;
     const since = new Date(Date.now() - SUMMARY_HISTORY_DAYS * 86_400_000);
-    const [total, completed, inProgress, awaitingReview, approved, posted, recordingsWorking, approvedRows, postedRows] = await Promise.all([
-      prisma.clipJob.count({ where: { workspaceId } }),
-      prisma.clipJob.count({ where: { workspaceId, executionStatus: 'COMPLETED' } }),
-      prisma.clipJob.count({ where: { workspaceId, executionStatus: { in: ['QUEUED', 'RUNNING'] } } }),
+    // One grouped count gives total, completed, in progress and approved (Home polls this every 10-30 s); awaiting
+    // review also needs archivedAt, so it keeps its own count.
+    const [byState, awaitingReview, posted, recordingsWorking, approvedRows, postedRows] = await Promise.all([
+      prisma.clipJob.groupBy({ by: ['executionStatus', 'approvalStatus'], where: { workspaceId }, _count: { _all: true } }),
       prisma.clipJob.count({ where: { workspaceId, executionStatus: 'COMPLETED', approvalStatus: { in: AWAITING_REVIEW }, archivedAt: null } }),
-      prisma.clipJob.count({ where: { workspaceId, approvalStatus: 'APPROVED' } }),
       prisma.publishPost.count({ where: { workspaceId, status: { in: POSTED_STATUSES } } }),
       // Same rule as the Home page's "working": live, finishing or being analysed, or found and not failed.
       prisma.channelVideo.count({ where: { workspaceId, OR: [
@@ -562,6 +618,12 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         select: { publishedAt: true }, orderBy: { publishedAt: 'asc' },
       }),
     ]);
+    const tally = (keep: (row: (typeof byState)[number]) => boolean) =>
+      byState.reduce((sum, row) => sum + (keep(row) ? row._count._all : 0), 0);
+    const total = tally(() => true);
+    const completed = tally((row) => row.executionStatus === 'COMPLETED');
+    const inProgress = tally((row) => row.executionStatus === 'QUEUED' || row.executionStatus === 'RUNNING');
+    const approved = tally((row) => row.approvalStatus === 'APPROVED');
     return {
       success: true,
       data: {
@@ -570,6 +632,30 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         publishedAt: postedRows.flatMap((row) => (row.publishedAt ? [row.publishedAt.toISOString()] : [])),
       },
     };
+  });
+
+  /**
+   * A short fingerprint of what Home shows: clip, post, creator and account counts with their latest change, and
+   * recordings per state. Home asks for this on its timer and reads its six lists again only when the fingerprint
+   * moves (or a few minutes have passed), so an idle open tab costs five indexed aggregates instead of ~17 queries.
+   */
+  app.get('/api/v1/home/changes', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const where = { workspaceId: ctx.workspaceId };
+    const latest = { _count: { _all: true }, _max: { updatedAt: true } } as const;
+    const [clips, posts, creators, accounts, recordings] = await Promise.all([
+      prisma.clipJob.aggregate({ where, ...latest }),
+      prisma.publishPost.aggregate({ where, ...latest }),
+      prisma.creatorAccount.aggregate({ where, ...latest }),
+      prisma.socialAccount.aggregate({ where, ...latest }),
+      prisma.channelVideo.groupBy({ by: ['detectionStatus'], where, _count: { _all: true }, orderBy: { detectionStatus: 'asc' } }),
+    ]);
+    const parts = [clips, posts, creators, accounts].map((row) => [row._count._all, row._max.updatedAt?.getTime() ?? 0]);
+    const stamp = createHash('sha256')
+      .update(JSON.stringify([parts, recordings.map((row) => [row.detectionStatus, row._count._all])]))
+      .digest('base64url').slice(0, 22);
+    return { success: true, data: { stamp } };
   });
 
   app.post('/api/v1/clips/ingest', async (request, reply) => {
@@ -1631,7 +1717,9 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         creator: true,
         sourceVideo: { select: { id: true, title: true, videoUrl: true, thumbnailUrl: true } },
         publishPosts: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT }, orderBy: { createdAt: 'desc' } },
-        highlight: true,
+        // Only what the answer shows: the moment's own JSON (clip data, creative signals) can be large, and this
+        // page asks every few seconds while a clip renders.
+        highlight: { select: { category: true, totalScore: true, rankedBy: true, reason: true, scoresJson: true, reasonsJson: true } },
       },
     });
     if (!clip) {
@@ -1640,10 +1728,16 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const editReview = clip.editReviewJson ? JSON.parse(clip.editReviewJson) as EditCheck[] : null;
     const momentScores = clip.highlight ? JSON.parse(clip.highlight.scoresJson) as Record<string, number> : null;
     // Viewing data counts only from posts of the version shown now, latest snapshot per post.
-    const viewing = await prisma.postMetricSnapshot.findMany({
-      where: { workspaceId: ctx.workspaceId, publishPost: { clipJobId: clip.id, clipVersion: clip.currentVersion } },
-      orderBy: { capturedAt: 'desc' }, select: { publishPostId: true, avgViewPct: true, hookHoldPct: true },
-    });
+    // The queries below do not depend on each other; the current version is read once for the fix plan and beats.
+    const version = clip.executionStatus === 'COMPLETED' ? loadCurrentVersion(prisma, clip) : Promise.resolve(null);
+    const [viewing, fixPlan, storyBeats] = await Promise.all([
+      prisma.postMetricSnapshot.findMany({
+        where: { workspaceId: ctx.workspaceId, publishPost: { clipJobId: clip.id, clipVersion: clip.currentVersion } },
+        orderBy: { capturedAt: 'desc' }, select: { publishPostId: true, avgViewPct: true, hookHoldPct: true },
+      }),
+      version.then((loaded) => checkFixPlanForClip(prisma, clip, loaded)),
+      version.then((loaded) => storyBeatsForClip(prisma, clip, loaded)),
+    ]);
     const latest = [...new Map(viewing.map((row) => [row.publishPostId, row])).values()];
     const mean = (values: (number | null)[]) => {
       const known = values.filter((value): value is number => value !== null);
@@ -1654,8 +1748,6 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       wordCount: clip.transcript.trim() ? clip.transcript.trim().split(/\s+/).length : null,
       published: latest.length ? { avgViewPct: mean(latest.map((row) => row.avgViewPct)), hookHoldPct: mean(latest.map((row) => row.hookHoldPct)) } : null,
     }) : null;
-    const fixPlan = await checkFixPlanForClip(prisma, clip);
-    const storyBeats = await storyBeatsForClip(prisma, clip);
     // Accounts approving this clip adds a post for (ensureRoutePosts, with the same conditions), so the page can say
     // where an approval sends it before anyone presses the button.
     const followsRules = clip.executionStatus === 'COMPLETED' && clip.compliancePassed && !clip.archivedAt &&

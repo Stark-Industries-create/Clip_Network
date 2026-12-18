@@ -6,7 +6,7 @@
  * Rule for every line here: only what the product does today (see public/llms.txt, /product and /docs). No
  * invented numbers, rankings or customer claims. Plan figures come from SAAS_PLANS.
  */
-import { SAAS_PLANS } from '@clip-network/shared';
+import { SAAS_PLANS } from '@clip-network/shared/client';
 import type { LANDING_PATHS } from './hosts';
 import { SITE_NAME, siteUrl, type Faq } from './site-content';
 

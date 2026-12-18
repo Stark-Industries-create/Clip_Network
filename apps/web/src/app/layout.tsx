@@ -21,10 +21,11 @@ const plexSans = localFont({
   ],
   variable: '--font-sans',
 });
+// Upright only: italics appear in a few poster headline words, where the browser's slant of the condensed upright
+// looks the same as the true italic (compared side by side), and the italic file alone was 101 KB per visit.
 const archivo = localFont({
   src: [
     { path: '../../node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2', weight: '100 900', style: 'normal' },
-    { path: '../../node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-italic.woff2', weight: '100 900', style: 'italic' },
   ],
   // The width axis (62-125%) backs the font-stretch values in globals.css and the price/stat figures.
   declarations: [{ prop: 'font-stretch', value: '62% 125%' }],

@@ -23,7 +23,8 @@ import { approvalToast } from '@/lib/approval-toast';
 import { needsAccountPick } from '@/lib/approve-path';
 import { exportBusy, exportLine, followVersion, pendingVersion, stageOf, type ExportState, type VersionProgress } from '@/lib/editor-export';
 import { clipTimeOf, snapToPause } from '@/lib/timeline';
-import { CLIP_EDIT_MIN_SEC, frameSizeOf, type OutputFormat, type TextBox } from '@clip-network/shared';
+import { CLIP_EDIT_MIN_SEC, frameSizeOf, type OutputFormat } from '@clip-network/shared/client';
+import type { TextBox } from '@clip-network/shared';
 
 /** Framing points moved onto a new start (`deltaSec` later when the clip starts earlier), kept inside the new length. */
 function shiftPoints(reframe: { points: { t: number; centerX: number }[] }, deltaSec: number, durationSec: number): Reframe {

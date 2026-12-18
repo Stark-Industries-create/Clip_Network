@@ -115,9 +115,11 @@ const tileListeners = new Map<Element, (onScreen: boolean) => void>();
 let tileObserver: IntersectionObserver | null = null;
 function watchTile(element: Element, listener: (onScreen: boolean) => void) {
   if (typeof IntersectionObserver === 'undefined') { listener(true); return () => undefined; }
+  // A tile counts as on screen once a fifth of it shows: tiles peeking in at the edge of a column stay posters,
+  // so they do not download a video nobody sees.
   tileObserver ??= new IntersectionObserver((entries) => {
-    for (const entry of entries) tileListeners.get(entry.target)?.(entry.isIntersecting);
-  });
+    for (const entry of entries) tileListeners.get(entry.target)?.(entry.isIntersecting && entry.intersectionRatio >= 0.2);
+  }, { threshold: [0, 0.2] });
   tileListeners.set(element, listener);
   tileObserver.observe(element);
   return () => { tileListeners.delete(element); tileObserver?.unobserve(element); };
@@ -155,6 +157,33 @@ function WallVideo({ src, play, order, still }: { src: string; play: boolean; or
       tabIndex={-1}
     />
   );
+}
+
+/**
+ * Whether the wall may load videos at all: not before the page has loaded and the browser is idle, so the wall
+ * never competes with the page's own scripts, fonts and pictures, and never on a connection that asked to save
+ * data or is 2G (the posters show instead). Read once per page view.
+ */
+function useWallVideosAllowed() {
+  const [allowed, setAllowed] = useState(false);
+  useEffect(() => {
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType ?? '')) return;
+    let idle = 0;
+    let timer = 0;
+    const whenIdle = () => {
+      if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(() => setAllowed(true), { timeout: 2000 });
+      else timer = window.setTimeout(() => setAllowed(true), 500);
+    };
+    if (document.readyState === 'complete') whenIdle();
+    else window.addEventListener('load', whenIdle, { once: true });
+    return () => {
+      window.removeEventListener('load', whenIdle);
+      if (idle) window.cancelIdleCallback(idle);
+      window.clearTimeout(timer);
+    };
+  }, []);
+  return allowed;
 }
 
 /** True on wide screens, where the two middle columns sit behind the headline and barely show. */
@@ -260,8 +289,9 @@ export function HeroClipWall({ variant = 'hero' }: { variant?: 'hero' | 'page' |
     return () => window.clearTimeout(id);
   }, [visible]);
 
+  const videosAllowed = useWallVideosAllowed();
   const play = visible && !reduced;
-  const playVideos = play && settled;
+  const playVideos = play && settled && videosAllowed;
   // Behind the headline the page colour covers the middle columns, so on wide screens they show stills.
   const stillColumn = (i: number) => wide && (variant === 'hero' || variant === 'page') && (i === 2 || i === 3);
   const seconds = [38, 46, 42, 50, 40, 44];

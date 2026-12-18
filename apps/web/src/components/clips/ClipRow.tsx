@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip } from '@/components/ui/tooltip';
 import { ProfilePhoto } from '@/components/ui/profile-photo';
-import { type ClipListItem } from '@/lib/saas-types';
+import { apiRequest, type ClipListItem } from '@/lib/saas-types';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { humanize } from '@/lib/humanize';
 import { ratioLabel } from '@/lib/formats';
 import { headlines, scoreTone } from '@/lib/clip-scores';
@@ -61,10 +62,22 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
   const ready = clip.executionStatus === 'COMPLETED';
   const hasRange = Number.isFinite(clip.startSec) && Number.isFinite(clip.endSec) && clip.endSec! > clip.startSec!;
   const destinations = clip.publishPosts?.length ?? 0;
-  const said = clip.transcript?.trim();
+  const { token } = useAuth();
+  // The Clips library list leaves transcripts out (it searches on the server); one is read when asked for.
+  const [fetchedSaid, setFetchedSaid] = React.useState<string | null>(null);
+  const [fetchingSaid, setFetchingSaid] = React.useState(false);
+  const said = (clip.transcript ?? fetchedSaid ?? undefined)?.trim();
+  const canFetchSaid = clip.transcript === undefined && fetchedSaid === null;
   const titleId = `clip-row-${clip.id}`;
   const [posting, setPosting] = React.useState(false);
   const [openSaid, setOpenSaid] = React.useState(false);
+  async function fetchSaid() {
+    if (!token || fetchingSaid) return;
+    setFetchingSaid(true);
+    const res = await apiRequest<{ transcript?: string }>(`/api/v1/clips/${encodeURIComponent(clip.id)}`, { token }).catch(() => null);
+    setFetchingSaid(false);
+    if (res?.ok && typeof res.json.data?.transcript === 'string') { setFetchedSaid(res.json.data.transcript); setOpenSaid(true); }
+  }
   const hitInSaid = Boolean(said) && words.length > 0 && words.some((w) => said!.toLowerCase().includes(w));
   const showSaid = openSaid || hitInSaid;
   // With nowhere set to post, approving alone would send it nowhere: pick the accounts first.
@@ -165,6 +178,14 @@ export function ClipRow({ clip, actions, rank, query = '', showCreator = false }
               <button type="button" onClick={() => setOpenSaid(true)} aria-expanded={false}
                 className="self-start text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">Show transcript</button>
             )
+          ) : canFetchSaid && ready ? (
+            <>
+            {clip.highlight?.reason && <p className="line-clamp-3 text-sm text-muted-foreground"><Marked text={clip.highlight.reason} words={words} /></p>}
+            <button type="button" onClick={() => void fetchSaid()} aria-expanded={false} disabled={fetchingSaid}
+              className="self-start text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+              {fetchingSaid ? 'Loading transcript' : 'Show transcript'}
+            </button>
+            </>
           ) : clip.highlight?.reason ? (
             <p className="line-clamp-3 text-sm text-muted-foreground"><Marked text={clip.highlight.reason} words={words} /></p>
           ) : null}

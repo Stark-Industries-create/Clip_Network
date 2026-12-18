@@ -4,7 +4,7 @@ import { HOME_FAQS as FAQS } from '@/lib/site-content';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Check, CheckCircle2, ChevronDown } from 'lucide-react';
-import { SAAS_PLANS } from '@clip-network/shared';
+import { SAAS_PLANS } from '@clip-network/shared/client';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';

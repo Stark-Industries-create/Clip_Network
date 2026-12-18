@@ -409,6 +409,9 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
   // Tenant-Scoped Publish Queue
   // ============================================================================
 
+  /** Newest posts the calendar's list view shows. */
+  const PUBLISH_LIST_LIMIT = 300;
+
   app.get('/api/v1/publish-queue', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;
@@ -440,6 +443,21 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
           }];
         }),
       };
+    }
+    // The calendar's list view polls this every few seconds: it gets the newest posts with only the clip fields it
+    // reads, not every post ever made with each clip's transcript, render script and logs. Without view=list the
+    // answer keeps its older, fuller shape for API-key callers.
+    if ((request.query as { view?: string }).view === 'list') {
+      const rows = await prisma.publishPost.findMany({
+        where: { workspaceId: ctx.workspaceId },
+        include: {
+          clipJob: { select: { id: true, title: true, executionStatus: true, approvalStatus: true, updatedAt: true } },
+          socialAccount: SAFE_SOCIAL_ACCOUNT,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: PUBLISH_LIST_LIMIT,
+      });
+      return { success: true, data: rows };
     }
     const posts = await prisma.publishPost.findMany({
       where: { workspaceId: ctx.workspaceId },

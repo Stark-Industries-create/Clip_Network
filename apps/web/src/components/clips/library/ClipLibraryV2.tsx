@@ -48,27 +48,29 @@ function useMediaQuery(query: string) {
   return matches;
 }
 
-/** Everything a search looks through for one clip, lower-cased once: title, creator, what is said, why it was picked. */
+/**
+ * What a search looks through in the browser while the server's answer is on its way: title, creator, why it was
+ * picked and the id (so a pasted clip id still finds the clip). The list carries no transcripts; the server searches
+ * what is said, across every clip, including ones not loaded yet.
+ */
 function searchText(clip: ClipListItem): string {
   const reasons = Object.values(clip.highlight?.reasons ?? {});
-  // The id is in there too, so a pasted clip id still finds the clip, without the page ever mentioning ids.
   return [clip.title, clip.creator?.displayName, clip.transcript, clip.highlight?.reason, clip.highlight?.category, ...reasons, clip.id]
     .filter(Boolean).join(' ').toLowerCase();
 }
 
-/**
- * "Said at 01:12" when the search found a word in what is said but not in the title. The list has the words but
- * not their timings, so the time is placed by where the word falls in the transcript, which is close for speech.
- */
-function saidAtFor(clip: ClipListItem, words: string[]): string | null {
-  if (!words.length || !clip.transcript) return null;
-  const title = clip.title.toLowerCase();
-  if (words.every((w) => title.includes(w))) return null;
-  const said = clip.transcript.toLowerCase();
-  const at = words.map((w) => said.indexOf(w)).filter((i) => i >= 0).sort((a, b) => a - b)[0];
-  if (at === undefined || !said.length) return null;
-  return `Said at ${stamp((at / said.length) * clip.durationSec)}`;
+/** "Said at 01:12" when the server found a searched word in what is said but not in the title. */
+function saidAtFor(saidAtSec: number | null | undefined): string | null {
+  return typeof saidAtSec === 'number' ? `Said at ${stamp(saidAtSec)}` : null;
 }
+
+/**
+ * Clips the library reads at a time (best first), and the most it reads in all; a search reaches every clip on the
+ * server. Workspaces with fewer clips than a page see no difference.
+ */
+const FETCH_PAGE = 400;
+const FETCH_MAX = 2000;
+const SEARCH_LIMIT = 500;
 
 const madeAt = (clip: ClipListItem) => (clip.createdAt ? new Date(clip.createdAt).getTime() || 0 : 0);
 const byScore = (a: ClipListItem, b: ClipListItem) => (b.highlight?.totalScore ?? -1) - (a.highlight?.totalScore ?? -1) || madeAt(b) - madeAt(a);
@@ -120,6 +122,10 @@ export function ClipLibraryV2() {
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const mergeRef = useRef<(fresh: ClipListItem[], current: ClipListItem[]) => ClipListItem[]>((fresh) => fresh);
+  // How many clips to read, and how many there are in all (null in recording mode, where every clip is read).
+  const [fetchLimit, setFetchLimit] = useState(FETCH_PAGE);
+  const [total, setTotal] = useState<number | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -128,9 +134,15 @@ export function ClipLibraryV2() {
       setLoadState((state) => (state === 'ready' ? 'ready' : 'error'));
     };
     try {
-      const res = await apiRequest<ClipListItem[]>('/api/v1/clips?view=list', { token });
+      // One recording's clips come whole, with what is said, for its own search; the library reads a page of the
+      // best clips without transcripts and asks the server to search.
+      const path = recording
+        ? `/api/v1/clips?view=list&sourceVideoId=${encodeURIComponent(recording)}`
+        : `/api/v1/clips?view=list&transcript=none&count=1&limit=${fetchLimit}`;
+      const res = await apiRequest<ClipListItem[]>(path, { token });
       if (res.ok && res.json.data) {
         const fresh = res.json.data;
+        setTotal(recording ? null : (res.json as { meta?: { total?: number } }).meta?.total ?? null);
         setClips((current) => mergeRef.current(fresh, current));
         setLoadState('ready');
         setLoadedAt(new Date());
@@ -139,8 +151,13 @@ export function ClipLibraryV2() {
     } catch {
       fail();
     }
-  }, [token]);
+  }, [token, recording, fetchLimit]);
   useEffect(() => { void load(); }, [load]);
+  const loadMore = useCallback(() => {
+    setLoadingMore(true);
+    setFetchLimit((n) => Math.min(n + FETCH_PAGE, FETCH_MAX));
+  }, []);
+  useEffect(() => { if (loadState !== 'loading') setLoadingMore(false); }, [clips, loadState]);
 
   const actions = useClipActions(load, { clips, setClips });
   mergeRef.current = actions.mergeFresh;
@@ -158,10 +175,27 @@ export function ClipLibraryV2() {
     () => (recording ? clips.filter((clip) => (clip.sourceVideo?.id ?? clip.sourceVideoId) === recording) : clips),
     [clips, recording],
   );
-  const searched = useMemo(
-    () => (words.length ? scoped.filter((clip) => { const text = texts.get(clip.id) ?? ''; return words.every((w) => text.includes(w)); }) : scoped),
-    [scoped, words, texts],
-  );
+  // The server's search over every clip, with where each word is said; until it answers, the loaded clips are
+  // searched by their titles and reasons. Clips the search found that are not loaded yet are shown too.
+  const [hits, setHits] = useState<{ q: string; clips: ClipListItem[] } | null>(null);
+  useEffect(() => {
+    if (!token || recordingMode || !words.length) { setHits(null); return; }
+    const q = words.join(' ');
+    let live = true;
+    void apiRequest<ClipListItem[]>(`/api/v1/clips?view=list&transcript=none&limit=${SEARCH_LIMIT}&q=${encodeURIComponent(q)}`, { token })
+      .then((res) => { if (live && res.ok && res.json.data) setHits({ q, clips: res.json.data }); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [token, recordingMode, words]);
+  const serverHits = hits && hits.q === words.join(' ') ? hits.clips : null;
+  const saidAt = useMemo(() => new Map((serverHits ?? []).map((clip) => [clip.id, clip.saidAtSec ?? null])), [serverHits]);
+  const searched = useMemo(() => {
+    if (!words.length) return scoped;
+    if (!serverHits) return scoped.filter((clip) => { const text = texts.get(clip.id) ?? ''; return words.every((w) => text.includes(w)); });
+    // The loaded copy wins: it carries changes made on this page since.
+    const loaded = new Map(scoped.map((clip) => [clip.id, clip]));
+    return serverHits.map((clip) => loaded.get(clip.id) ?? clip);
+  }, [scoped, words, texts, serverHits]);
   // Counts follow the search and the recording, so each Status row says what choosing it would show.
   const counts = useMemo(() => stageCounts(searched), [searched]);
   const filtered = useMemo(() => searched.filter((clip) => inFilter(clip, url.status)), [searched, url.status]);
@@ -188,6 +222,8 @@ export function ClipLibraryV2() {
     setLimit(pageSize);
   }, [filterKey, pageSize]);
   const left = Math.max(0, filtered.length - limit);
+  // Clips in the workspace the library has not read yet (none while searching: the search covers every clip).
+  const notLoaded = !recordingMode && !words.length && total !== null ? Math.max(0, total - clips.length) : 0;
   const step = Math.min(pageSize, left);
   const sentinel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -396,7 +432,7 @@ export function ClipLibraryV2() {
       rating={actions.ratingOf(clip)}
       canReview={actions.canReview}
       showCreator={grouping !== 'source'}
-      saidAt={saidAtFor(clip, words)}
+      saidAt={saidAtFor(saidAt.get(clip.id))}
       hoverNone={hoverNone}
       reducedMotion={reducedMotion}
       recording={recording} />
@@ -462,6 +498,19 @@ export function ClipLibraryV2() {
           <div className="flex justify-center pt-2">
             <div ref={sentinel} aria-hidden className="h-px w-px" />
             <Button variant="outline" onClick={() => setLimit((n) => n + pageSize)}>Show {step} more ({left} left)</Button>
+          </div>
+        )}
+        {left === 0 && notLoaded > 0 && (
+          <div className="flex flex-col items-center gap-2 pt-4 text-center">
+            <p className="text-sm text-muted-foreground">
+              Showing your best {clips.length.toLocaleString('en-US')} of {total!.toLocaleString('en-US')} clips.
+              {clips.length >= FETCH_MAX ? ' Search to find the others.' : ''}
+            </p>
+            {clips.length < FETCH_MAX && (
+              <Button variant="outline" disabled={loadingMore} onClick={loadMore}>
+                {loadingMore ? 'Loading' : `Load ${Math.min(FETCH_PAGE, notLoaded).toLocaleString('en-US')} more clips`}
+              </Button>
+            )}
           </div>
         )}
       </>

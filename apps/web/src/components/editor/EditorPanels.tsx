@@ -1,7 +1,8 @@
 'use client';
 
 import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
-import { OUTPUT_FORMATS, TEXT_BOX_PRESETS, type OutputFormat, type TextBox } from '@clip-network/shared';
+import { OUTPUT_FORMATS, TEXT_BOX_PRESETS, type OutputFormat } from '@clip-network/shared/client';
+import type { TextBox } from '@clip-network/shared';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';

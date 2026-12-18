@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { Archive, ArchiveRestore, Download, Loader2 } from 'lucide-react';
-import { frameSizeOf } from '@clip-network/shared';
+import { frameSizeOf } from '@clip-network/shared/client';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/dialog';
 import { Thumbnail } from '@/components/ui/profile-photo';

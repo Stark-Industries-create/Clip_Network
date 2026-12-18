@@ -356,6 +356,7 @@ export async function sendTransactionalEmail(params: {
   }
 
   const maxAttempts = 3;
+  const RESEND_TIMEOUT_MS = 15_000;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       const res = await fetch('https://api.resend.com/emails', {
@@ -371,6 +372,8 @@ export async function sendTransactionalEmail(params: {
           html: rendered.html,
           text: rendered.text,
         }),
+        // A stalled connection must not hold the caller (the billing webhook waits for its receipt email).
+        signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
       });
       if (res.ok) {
         const body = (await res.json().catch(() => ({}))) as { id?: string };

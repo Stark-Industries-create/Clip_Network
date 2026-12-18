@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pause, Play, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { apiRequest } from '@/lib/saas-types';
-import { frameSizeOf } from '@clip-network/shared';
+import { frameSizeOf } from '@clip-network/shared/client';
 import { Select } from '@/components/ui/select';
 
 /** What a version changed, in words (its spec lists the edit fields). */

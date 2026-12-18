@@ -191,6 +191,8 @@ export type ClipListItem = Pick<ClipJob,
 > & {
   creatorId?: string;
   sourceVideoId?: string | null;
+  /** With a search (q): seconds into the clip where a searched word is said, null when the title explains the match. */
+  saidAtSec?: number | null;
   updatedAt?: string;
   /** Set when a render failed, or when media retention removed the video ("Media removed ..."). */
   errorMessage?: string | null;

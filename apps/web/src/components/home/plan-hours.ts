@@ -1,4 +1,4 @@
-import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
+import { SAAS_PLANS, type PlanTier } from '@clip-network/shared/client';
 
 /**
  * Hours of streams a plan covers each month, read from the plan's own analysis limit (SAAS_PLANS), so the

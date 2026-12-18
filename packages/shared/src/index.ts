@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { GENERIC_CLICKBAIT_PATTERNS } from './campaigns.js';
-import { ColorLookSchema, EditingStyleSpecSchema, OutputFormatSchema, type OutputFormat } from './editing-style.js';
+import { ColorLookSchema, EditingStyleSpecSchema, OutputFormatSchema } from './editing-style.js';
+import { CLIP_EDIT_MAX_SEC, CLIP_EDIT_MIN_SEC, TEXT_BOX_PRESETS } from './frames.js';
+import { PLAN_TIERS, SAAS_PLANS, type PlanTier, type SaasPlanDefinition } from './plans.js';
 import { captionTemplateError } from './caption-template.js';
 
 export * from './campaigns.js';
@@ -10,6 +12,8 @@ export * from './editing-style.js';
 export * from './creative-signals.js';
 export * from './total-value.js';
 export * from './edit-plan.js';
+export * from './plans.js';
+export * from './frames.js';
 
 // Validation messages reach end users (the web app shows the first one per field), so the
 // defaults ("Too small: expected string to have >=2 characters") are replaced with plain English.
@@ -184,8 +188,7 @@ export type ClipDecisionRequest = z.infer<typeof ClipDecisionRequestSchema>;
 // SaaS Commercial Plans, Auth, Onboarding, Multi-Tenancy, Billing & Admin
 // ============================================================================
 
-export const PlanTierSchema = z.enum(['FREE', 'STARTER', 'PRO', 'ENTERPRISE']);
-export type PlanTier = z.infer<typeof PlanTierSchema>;
+export const PlanTierSchema = z.enum(PLAN_TIERS);
 
 // CLIENT is an agency's customer: it sees and approves only the clips of the campaigns assigned to it.
 export const WorkspaceRoleSchema = z.enum(['OWNER', 'ADMIN', 'MEMBER', 'OPERATOR', 'EDITOR', 'VIEWER', 'CLIENT']);
@@ -205,115 +208,7 @@ export const ExecutionStatusSchema = z.enum([
 ]);
 export type ExecutionStatus = z.infer<typeof ExecutionStatusSchema>;
 
-export interface SaasPlanDefinition {
-  id: PlanTier;
-  name: string;
-  tagline: string;
-  priceMonthlyUsd: number;
-  /** Price when billed yearly: ten months for twelve (two months free). */
-  priceYearlyUsd: number;
-  monthlyClipLimit: number;
-  /** Hours of recordings the worker analyzes per billing period. */
-  monthlyAnalysisHours: number;
-  /** Longest single recording analyzed, in hours. */
-  maxRecordingHours: number;
-  /** Jobs (analysis, render, publish) one workspace may run at the same time. */
-  workerConcurrency: number;
-  maxCreators: number;
-  maxSocialAccounts: number;
-  apiKeysAllowed: number;
-  features: readonly string[];
-  /**
-   * Clips made while a YouTube broadcast is still live (docs/LIVE_CLIPPING_PLAN.md), when the server also has
-   * LIVE_CLIPPING=youtube. Every live window is transcribed (live streams have no captions), so paid plans only.
-   */
-  liveClipping: boolean;
-  highlighted?: boolean;
-}
 
-export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
-  FREE: {
-    id: 'FREE',
-    name: 'Free',
-    tagline: 'Try Clip Network on your first channel.',
-    priceMonthlyUsd: 0,
-    priceYearlyUsd: 0,
-    monthlyClipLimit: 10,
-    monthlyAnalysisHours: 5,
-    maxRecordingHours: 2,
-    workerConcurrency: 1,
-    maxCreators: 2,
-    maxSocialAccounts: 2,
-    apiKeysAllowed: 1,
-    liveClipping: false,
-    features: [
-      '5 hours of recordings checked a month',
-      'Recordings up to 2 hours long',
-      'Every editing style, brand checks and Autopilot',
-    ],
-  },
-  STARTER: {
-    id: 'STARTER',
-    name: 'Starter',
-    tagline: 'For one person clipping a few channels.',
-    priceMonthlyUsd: 29,
-    priceYearlyUsd: 290,
-    monthlyClipLimit: 100,
-    monthlyAnalysisHours: 40,
-    maxRecordingHours: 6,
-    workerConcurrency: 1,
-    maxCreators: 10,
-    maxSocialAccounts: 10,
-    apiKeysAllowed: 3,
-    liveClipping: true,
-    features: [
-      '40 hours of recordings checked a month',
-      'Recordings up to 6 hours long',
-      'Every editing style, brand checks and Autopilot',
-    ],
-  },
-  PRO: {
-    id: 'PRO',
-    name: 'Pro',
-    tagline: 'For agencies clipping many creators.',
-    priceMonthlyUsd: 99,
-    priceYearlyUsd: 990,
-    monthlyClipLimit: 500,
-    monthlyAnalysisHours: 200,
-    maxRecordingHours: 12,
-    workerConcurrency: 2,
-    maxCreators: 50,
-    maxSocialAccounts: 50,
-    apiKeysAllowed: 10,
-    highlighted: true,
-    liveClipping: true,
-    features: [
-      '200 hours of recordings checked a month',
-      'Recordings up to 12 hours long',
-      'Makes 2 clips at a time (Free and Starter: 1)',
-    ],
-  },
-  ENTERPRISE: {
-    id: 'ENTERPRISE',
-    name: 'Enterprise',
-    tagline: 'For networks that need up to 5,000 clips a month.',
-    priceMonthlyUsd: 299,
-    priceYearlyUsd: 2990,
-    monthlyClipLimit: 5000,
-    monthlyAnalysisHours: 2000,
-    maxRecordingHours: 24,
-    workerConcurrency: 4,
-    maxCreators: 500,
-    maxSocialAccounts: 500,
-    apiKeysAllowed: 50,
-    liveClipping: true,
-    features: [
-      '2,000 hours of recordings checked a month',
-      'Recordings up to 24 hours long',
-      'Makes 4 clips at a time',
-    ],
-  },
-};
 
 /**
  * Added to a clip's Total Value to give its render and post queue priority (`ClipJob.priority`), and used to
@@ -600,9 +495,6 @@ export function evaluateClipCompliance(params: {
 // Clip review and editing (versions, review history, bulk decisions)
 // ============================================================================
 
-/** Shortest and longest clip a person can cut, in seconds. */
-export const CLIP_EDIT_MIN_SEC = 3;
-export const CLIP_EDIT_MAX_SEC = 180;
 
 export const ClipCaptionWordSchema = z.object({
   startSec: z.number().min(0),
@@ -631,21 +523,6 @@ export const CropBoxSchema = z.object({
 }).strict().refine((c) => c.x + c.width <= 1.0001 && c.y + c.height <= 1.0001, 'The crop must stay inside the picture.');
 export type CropBox = z.infer<typeof CropBoxSchema>;
 
-/**
- * Each format's frame in pixels (OUTPUT_FORMATS lives in editing-style.ts, so a style can name its format). 9:16 is
- * the default first shape; a style's `format` or the clip editor makes the others. Every frame's shorter side is
- * 1080, so text and graphics keep their size.
- */
-export const OUTPUT_FRAME_SIZES: Readonly<Record<OutputFormat, { width: number; height: number }>> = {
-  VERTICAL_9_16: { width: 1080, height: 1920 },
-  PORTRAIT_4_5: { width: 1080, height: 1350 },
-  SQUARE_1_1: { width: 1080, height: 1080 },
-  LANDSCAPE_16_9: { width: 1920, height: 1080 },
-};
-/** The frame for a format; anything unknown or absent is the 9:16 frame. */
-export function frameSizeOf(format: string | null | undefined): { width: number; height: number } {
-  return OUTPUT_FRAME_SIZES[format as OutputFormat] ?? OUTPUT_FRAME_SIZES.VERTICAL_9_16;
-}
 
 // ============================================================================
 // Media library (music, sound effects, cutaway footage the workspace owns)
@@ -679,8 +556,6 @@ export const CreateMediaAssetRequestSchema = z.object({
   rightsConfirmed: z.literal(true),
 }).strict();
 
-/** How a text box looks: plain words with an outline, on a dark card, or on a light label. */
-export const TEXT_BOX_PRESETS = ['PLAIN', 'CARD', 'LABEL'] as const;
 /** A free text box on the clip (clip seconds, pixels of the clip's frame; `x`, `y` is its centre). */
 export const TextBoxSchema = z.object({
   id: z.string().min(1).max(40),
@@ -910,9 +785,15 @@ export const ClipListQuerySchema = z.object({
   sourceVideoId: z.string().trim().min(1).max(200).optional(),
   /** include (the default) keeps archived clips in, as the list always has. */
   archived: z.enum(['exclude', 'only', 'include']).optional(),
-  limit: z.coerce.number().int().min(1).max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(2000).optional(),
   /** review: highest value first, the order reviewers work in. recent: newest first. */
   order: z.enum(['review', 'recent']).optional(),
+  /** Words that must each appear in the title, what is said, the creator's name or why it was picked (any case). */
+  q: z.string().trim().min(1).max(200).optional(),
+  /** none: leave out the full transcript (the Clips library searches on the server instead). */
+  transcript: z.enum(['none']).optional(),
+  /** 1: also send meta.total, how many clips match before the limit. */
+  count: z.enum(['1']).optional(),
 });
 export type ClipListQuery = z.infer<typeof ClipListQuerySchema>;
 

@@ -1,4 +1,4 @@
-import { frameSizeOf } from '@clip-network/shared';
+import { frameSizeOf } from '@clip-network/shared/client';
 
 /** CSS aspect-ratio of a clip's video shape; an unknown or absent format is 9:16. */
 export function aspectOf(format: string | null | undefined) {

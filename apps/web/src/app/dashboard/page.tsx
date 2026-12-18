@@ -37,6 +37,10 @@ const LATEST_PATH = '/api/v1/clips?view=list&executionStatus=COMPLETED&archived=
 /** Posts still on their way, and the ones that did not go out. */
 const POSTS_PATH = '/api/v1/publish-queue?open=1';
 const AWAITING_REVIEW = ['AWAITING_APPROVAL', 'NEEDS_REVIEW'];
+/** A fingerprint of what Home shows; the lists are read again only when it changes. */
+const CHANGES_PATH = '/api/v1/home/changes';
+/** Read everything again at least this often, for what the fingerprint does not cover (an error on a recording). */
+const FULL_READ_EVERY_MS = 120_000;
 
 /**
  * Home answers three things, in this order: what waits on me (with the one button that does it), start something new
@@ -79,6 +83,7 @@ export default function DashboardPage() {
       apiRequest<SocialAccount[]>('/api/v1/social-accounts', { token, cache: true }),
     ]);
     if (turn !== asked.current) return;
+    lastFullRead.current = Date.now();
     if (videosRes.ok && videosRes.json.data) {
       setRecordings(videosRes.json.data);
       setCounts((videosRes.json as { meta?: { stateCounts?: StateCounts } }).meta?.stateCounts ?? null);
@@ -91,7 +96,22 @@ export default function DashboardPage() {
     setLoadFailed([videosRes, summaryRes, latestRes, postsRes, creatorsRes, accountsRes].some((res) => !res.ok));
     setLoaded(true);
   }, [token]);
-  useEffect(() => { void load(); }, [load]);
+
+  // The timer asks for the fingerprint first and reads the six lists only when it moved, when posts are on their way
+  // (their state changes with the clock), or when the last full read is a while ago.
+  const stamp = useRef<string | null>(null);
+  const lastFullRead = useRef(0);
+  const postsOut = useRef(false);
+  const refresh = useCallback(async () => {
+    if (!token) return;
+    const res = await apiRequest<{ stamp: string }>(CHANGES_PATH, { token });
+    const next = res.ok ? res.json.data?.stamp ?? null : null;
+    const due = Date.now() - lastFullRead.current >= FULL_READ_EVERY_MS;
+    if (next !== null && next === stamp.current && !due && !postsOut.current) return;
+    stamp.current = next;
+    await load();
+  }, [token, load]);
+  useEffect(() => { void refresh(); }, [refresh]);
 
   // The progress list below keeps its own watch: when a recording joins it, moves on or leaves it, the rest of the
   // page is read again, so what was just found or made is at the top at once.
@@ -107,7 +127,8 @@ export default function DashboardPage() {
   const queue = useMemo(() => goingOut(posts), [posts]);
   // Refreshed while something moves: work on a recording or a clip, or a post on its way.
   const working = (counts?.working ?? 0) > 0 || (summary?.inProgress ?? 0) > 0;
-  usePolling(load, working ? 10_000 : 30_000, working || queue.length > 0);
+  postsOut.current = queue.length > 0;
+  usePolling(refresh, working ? 10_000 : 30_000, working || queue.length > 0);
 
   async function cancelPosts(row: GoingOut) {
     const open = row.posts.filter((post) => post.status === 'SCHEDULED');

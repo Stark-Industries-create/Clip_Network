@@ -66,7 +66,7 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
   const load = useCallback(async () => {
     if (!token) return;
     const [res, automation] = await Promise.all([
-      apiRequest<ExtendedPublishPost[]>('/api/v1/publish-queue', { token }),
+      apiRequest<ExtendedPublishPost[]>('/api/v1/publish-queue?view=list', { token }),
       apiRequest<{ autoPublishEnabled: boolean; autoApproveAfterHours: number | null }>('/api/v1/workspace/automation', { token }),
     ]);
     if (res.ok && res.json.data) setPosts(res.json.data);

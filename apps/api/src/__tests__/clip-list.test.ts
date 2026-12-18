@@ -245,9 +245,32 @@ describe('Clip list views, filters and summary', () => {
     expect((await list('?view=full&limit=1')).data.map((c) => c.title)).toEqual(['archivedWaiting']);
   });
 
+  it('searches every clip on the server, sends no transcript when asked, and counts before the limit', async () => {
+    // Words of the title, the transcript, the creator and the pick reason; every word must match, in any case.
+    expect(titles((await list('?view=list&q=WAITING')).data)).toEqual(['archivedWaiting', 'waiting']);
+    expect(titles((await list('?view=list&q=of%20rendering')).data)).toEqual(['rendering']);
+    expect(titles((await list('?view=list&q=listy%20needsreview')).data)).toEqual(['needsReview']);
+    expect(titles((await list('?view=list&q=big%20laugh')).data)).toEqual(['waiting']);
+    expect((await list('?view=list&q=nothing-like-this')).data).toEqual([]);
+    // Filters and the search combine.
+    expect(titles((await list('?view=list&q=waiting&archived=exclude')).data)).toEqual(['waiting']);
+
+    const lean = await list('?view=list&transcript=none&limit=3&count=1');
+    expect(lean.data).toHaveLength(3);
+    expect(lean.data.every((row) => !('transcript' in row))).toBe(true);
+    expect(JSON.parse(lean.body).meta).toEqual({ total: 8 });
+    expect((await list('?view=list')).data.every((row) => typeof row.transcript === 'string')).toBe(true);
+
+    // Where a searched word is said, when the title does not explain the match.
+    const said = (await list('?view=list&q=words&transcript=none')).data;
+    expect(said).toHaveLength(8);
+    expect(said.every((row) => row.saidAtSec === 0 && !('transcript' in row))).toBe(true);
+    expect((await list('?view=list&q=waiting')).data.every((row) => row.saidAtSec === null)).toBe(true);
+  });
+
   it('refuses a present but invalid parameter and ignores unknown ones', async () => {
     for (const query of ['view=tiny', 'queue=all', 'status=MAYBE', 'status=APPROVED,MAYBE', 'executionStatus=DONE', 'archived=yes',
-      'limit=0', 'limit=201', 'limit=abc', 'limit=1.5', 'order=oldest', 'sourceVideoId=']) {
+      'limit=0', 'limit=2001', 'limit=abc', 'limit=1.5', 'order=oldest', 'sourceVideoId=', 'q=', 'transcript=full', 'count=yes']) {
       const url = query.startsWith('view=') ? `/api/v1/clips?${query}` : `/api/v1/clips?view=list&${query}`;
       const res = await app.inject({ method: 'GET', url, headers: owner });
       expect(res.statusCode, query).toBe(400);
