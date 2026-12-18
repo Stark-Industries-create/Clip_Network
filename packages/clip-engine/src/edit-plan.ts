@@ -1,6 +1,7 @@
 import type { TemplateLook, Transition } from '@clip-network/shared';
 import type { TimedSpeechCue } from './caption-engine.js';
 import { atHeight, VERTICAL_FRAME, type FrameSize } from './frame.js';
+import { isStopWord, starIndex } from './styled-edit.js';
 
 /**
  * Edit plans that change the clip's timeline: jump cuts (pauses removed), the transitions between the
@@ -286,11 +287,40 @@ export interface OverlayText {
   sizePx?: number | undefined;
 }
 
+/**
+ * A clip title as a story headline: emoji, hashtags and trailing punctuation removed, at most eight words, split into
+ * two balanced lines, upper case, with its key word marked; it never ends on a small common word. Null when nothing is left.
+ */
+export function storyHeadline(title: string): { lines: string[][]; star: { line: number; word: number } | null } | null {
+  const words = assText(title)
+    .replace(/#[\p{L}\p{N}_]+/gu, '')
+    .replace(/[^\p{L}\p{N}'?!$%&\- ]/gu, '')
+    .split(' ').map((w) => w.trim()).filter(Boolean).slice(0, 8);
+  // A cut-off headline must not end on a small common word ("... company from").
+  while (words.length > 1 && isStopWord(words.at(-1)!)) words.pop();
+  words.forEach((w, i) => { words[i] = w.toUpperCase(); });
+  if (!words.length) return null;
+  const split = words.length <= 3 ? words.length : Math.ceil(words.length / 2);
+  const lines = [words.slice(0, split), words.slice(split)].filter((line) => line.length);
+  const at = starIndex(words);
+  return { lines, star: at < 0 ? null : at < split ? { line: 0, word: at } : { line: 1, word: at - split } };
+}
+
+/** '#RRGGBB' as an ASS override colour. */
+function overrideColour(hex: string) {
+  const v = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.slice(1) : 'FFE600';
+  return `&H${v.slice(4, 6)}${v.slice(2, 4)}${v.slice(0, 2)}&`.toUpperCase();
+}
+
 const TEXT_STYLE: Record<OverlayText['preset'], string> = { PLAIN: 'TextPlain', CARD: 'TextCard', LABEL: 'TextLabel' };
 
 export function buildTemplateAss(
   templates: TemplateLook | undefined,
-  input: { title: string; creatorName: string; durationSec: number; texts?: readonly OverlayText[] | undefined },
+  input: {
+    title: string; creatorName: string; durationSec: number; texts?: readonly OverlayText[] | undefined;
+    /** The captions' highlight colour, used for the story headline's key word. */
+    highlightColor?: string | undefined;
+  },
   frame: FrameSize = VERTICAL_FRAME,
 ): string | null {
   const midX = Math.round(frame.width / 2);
@@ -304,7 +334,20 @@ export function buildTemplateAss(
     events.push(`Dialogue: 3,${assTime(box.startSec)},${assTime(Math.min(duration, box.endSec))},${TEXT_STYLE[box.preset]},,0,0,0,,` +
       `{\\an5\\pos(${Math.round(box.x)},${Math.round(box.y)})\\fad(120,120)${size}}${assText(box.text).slice(0, 120)}`);
   }
-  if (templates?.hookTitle && assText(input.title)) {
+  const story = templates?.hookTitle && templates.headline === 'STORY' ? storyHeadline(input.title) : null;
+  if (story) {
+    // Two big lines pop in one after the other; the key word is in the highlight colour and a little larger.
+    const end = Math.min(3.6, duration * 0.45);
+    const lit = overrideColour(input.highlightColor ?? '#FFE600');
+    const lineHeight = 104;
+    const top = atHeight(230, frame);
+    story.lines.forEach((line, row) => {
+      const delay = row * 160;
+      const body = line.map((word, index) => story.star?.line === row && story.star.word === index
+        ? `{\\c${lit}\\fscx112\\fscy112}${word}{\\c&HFFFFFF&\\fscx100\\fscy100}` : word).join(' ');
+      events.push(`Dialogue: 2,${assTime(0.1)},${assTime(end)},TemplateHeadline,,0,0,0,,{\\an8\\pos(${midX},${top + row * lineHeight})\\fad(0,250)\\alpha&HFF&\\fscx70\\fscy70\\t(${delay},${delay + 1},\\alpha&H00&)\\t(${delay},${delay + 200},\\fscx100\\fscy100)}${body}`);
+    });
+  } else if (templates?.hookTitle && assText(input.title)) {
     const end = Math.min(3, duration * 0.4);
     // Pops in from 80 % to full size, fades out.
     events.push(`Dialogue: 2,${assTime(0.15)},${assTime(end)},TemplateCard,,0,0,0,,{\\an8\\pos(${midX},${atHeight(260, frame)})\\fad(150,250)\\fscx80\\fscy80\\t(0,220,\\fscx100\\fscy100)}${assText(input.title).slice(0, 70)}`);
@@ -322,6 +365,7 @@ export function buildTemplateAss(
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     'Style: TemplateCard,DejaVu Sans,64,&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,-1,0,0,0,100,100,0,0,3,18,0,8,80,80,0,1',
+    'Style: TemplateHeadline,DejaVu Sans,92,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,-1,0,1,7,4,8,60,60,0,1',
     'Style: TemplateLower,DejaVu Sans,44,&H00111111,&H00111111,&H00FFFFFF,&H0000D4FF,-1,0,0,0,100,100,0,0,3,14,0,1,60,60,0,1',
     'Style: TemplateEnd,DejaVu Sans,78,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,3,24,0,5,80,80,0,1',
     'Style: TextPlain,DejaVu Sans,64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,5,40,40,0,1',

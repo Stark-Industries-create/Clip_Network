@@ -46,8 +46,31 @@ const SYMBOLS: readonly [RegExp, string][] = [
   [/^(warning|careful|danger|dangerous)$/, '⚠'], [/^(flight|plane|fly|travel)$/, '✈'],
 ];
 
+/** True for small common words ("the", "from", "and") that should not end a headline. */
+export function isStopWord(word: string) {
+  return STOP_WORDS.has(bare(word));
+}
+
 function bare(word: string) {
   return word.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
+}
+
+/**
+ * The one word of a caption page (or a headline) that carries it: a number first, then a named topic, then the
+ * longest word that is not filler. -1 when every word is filler.
+ */
+export function starIndex(words: readonly string[], keywords: readonly string[] = []) {
+  let best = -1;
+  let bestScore = 0;
+  words.forEach((word, index) => {
+    const plain = bare(word);
+    if (!plain || STOP_WORDS.has(plain)) return;
+    const named = keywords.some((keyword) => keyword.toLowerCase().split(/\s+/).includes(plain));
+    const score = (/\d/.test(plain) ? 100 : 0) + (named ? 50 : 0) + Math.min(plain.length, 12);
+    if (plain.length < 3 && !/\d/.test(plain)) return;
+    if (score > bestScore) { best = index; bestScore = score; }
+  });
+  return best;
 }
 
 /** Words worth highlighting: numbers, named topics, and long words that are not filler. */
@@ -156,8 +179,14 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
       symbol: look.emoji && !options.stickers ? symbolFor(word.text) : null,
       text: (look.uppercase && !devanagari ? word.text.toUpperCase() : word.text).replace(/[{}\\]/g, ''),
     }));
+    // With a star word, only the strongest word of each page is a key word, and it is drawn a little larger.
+    const starred = <T extends { text: string; key: boolean }>(page: T[]): (T & { star: boolean })[] => {
+      if (!look.starWord) return page.map((word) => ({ ...word, star: false }));
+      const at = starIndex(page.map((word) => word.text), options.keywords);
+      return page.map((word, index) => ({ ...word, key: index === at, star: index === at }));
+    };
     if (look.animation === 'HIGHLIGHT') {
-      for (const page of phrasePages(words, look.wordsPerLine * look.lines)) {
+      for (const page of phrasePages(words, look.wordsPerLine * look.lines).map(starred)) {
         const accent = accents[phrase % accents.length]!;
         // Every other phrase without a key word is drawn wholly in its accent; the rest are white with the key words in it.
         const whole = phrase % 2 === 1 && !page.some((word) => word.key);
@@ -183,7 +212,7 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
     }
     const pageSize = look.wordsPerLine * look.lines;
     for (let offset = 0; offset < words.length; offset += pageSize) {
-      const page = words.slice(offset, offset + pageSize);
+      const page = starred(words.slice(offset, offset + pageSize));
       const pageStart = page[0]!.startSec;
       const pageEnd = Math.max(pageStart + 0.1, page.at(-1)!.endSec);
       const separator = (index: number) => (index === 0 ? '' : index % look.wordsPerLine === 0 ? '\\N' : ' ');
@@ -210,7 +239,7 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
         const entrance = look.animation === 'SCALE'
           ? '{\\fscx70\\fscy70\\t(0,140,\\fscx100\\fscy100)}'
           : look.animation === 'BOUNCE' ? '{\\fscx80\\fscy80\\t(0,90,\\fscx112\\fscy112)\\t(90,200,\\fscx100\\fscy100)}' : '';
-        const body = page.map((word, index) => `${separator(index)}{\\c${word.key ? highlight : text}}${label(word)}`).join('');
+        const body = page.map((word, index) => `${separator(index)}{\\c${word.key ? highlight : text}${word.star ? '\\fscx118\\fscy118' : ''}}${label(word)}${word.star ? '{\\fscx100\\fscy100}' : ''}`).join('');
         dialogue(pageStart, pageEnd, entrance + body);
         continue;
       }

@@ -1296,7 +1296,7 @@ export async function produceClipMedia(
   let templateFile: string | null = null;
   // Template graphics and the editor's text boxes share one ASS layer above the captions.
   const overlay = buildTemplateAss(look?.templates, {
-    title: clip.title, creatorName: creator?.displayName ?? '', durationSec: finalDuration,
+    title: clip.title, creatorName: creator?.displayName ?? '', durationSec: finalDuration, highlightColor: look?.captions.highlightColor,
     texts: textsOnTimeline(overrides.texts ?? [], cut ? parts : null, blendSec, frame),
   }, frame);
   if (overlay) {

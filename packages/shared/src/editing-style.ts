@@ -102,6 +102,11 @@ export const CaptionLookSchema = z.object({
   keywordHighlight: z.boolean(),
   /** A symbol after words like "fire", "money" or "love". */
   emoji: z.boolean(),
+  /**
+   * One word per caption page, the one that carries the line (a number, a name, the longest strong word), in the
+   * highlight colour and a little larger; the other words stay plain. Absent: off.
+   */
+  starWord: z.boolean().optional(),
 }).strict();
 export type CaptionLook = z.infer<typeof CaptionLookSchema>;
 
@@ -157,6 +162,11 @@ export const MotionLookSchema = z.object({
 export const TemplateLookSchema = z.object({
   /** The clip's title as an animated card over the first seconds. */
   hookTitle: z.boolean(),
+  /**
+   * How the hook title looks. CARD (default): one line on a dark box. STORY: a big two-line headline with its key
+   * word in the highlight colour, held a little longer, the way story-led talking-head edits open.
+   */
+  headline: z.enum(['CARD', 'STORY']).optional(),
   /** The creator's name in a lower third near the start. */
   lowerThird: z.boolean(),
   /** A closing card with this text (for example "Follow for more"); null for none. */
@@ -202,10 +212,10 @@ const baseCaptions: CaptionLook = {
 const baseAudio: AudioLook = { denoise: false, voiceEq: true, compress: true, sfx: 'SUBTLE' };
 const style = (
   id: string, name: string, description: string,
-  captions: Partial<CaptionLook>, audio: Partial<AudioLook>, color: ColorLook, motion: MotionLook,
+  captions: Partial<CaptionLook>, audio: Partial<AudioLook>, color: ColorLook, motion: MotionLook, templates?: TemplateLook,
 ): BuiltInEditingStyle => ({
   id: `${BUILT_IN_STYLE_PREFIX}${id}`, name, description,
-  spec: { captions: { ...baseCaptions, ...captions }, audio: { ...baseAudio, ...audio }, color, motion },
+  spec: { captions: { ...baseCaptions, ...captions }, audio: { ...baseAudio, ...audio }, color, motion, ...(templates ? { templates } : {}) },
 });
 
 export const BUILT_IN_EDITING_STYLES: readonly BuiltInEditingStyle[] = [
@@ -244,6 +254,11 @@ export const BUILT_IN_EDITING_STYLES: readonly BuiltInEditingStyle[] = [
     { sizePx: 66, outlinePx: 7, shadowPx: 3, position: 'MIDDLE', wordsPerLine: 3, lines: 2, animation: 'HIGHLIGHT', keywordHighlight: true, emoji: true },
     { sfx: 'PUNCHY' }, { profile: 'FILM', intensity: 40 },
     { punchIns: 3, punchInZoomPct: 125, removePauses: true, removeFillers: true, zoomRhythm: 'FAST' }),
+  style('story-headline', 'Story headline', 'Opens on a big two-line headline, one word lit per caption, steady reframes, cutaways and a progress bar.',
+    { sizePx: 62, outlinePx: 6, shadowPx: 3, position: 'MIDDLE', wordsPerLine: 3, lines: 2, animation: 'SCALE', starWord: true },
+    { denoise: true, sfx: 'SUBTLE' }, { profile: 'NATURAL', intensity: 50 },
+    { punchIns: 2, punchInZoomPct: 115, removePauses: true, removeFillers: true, zoomRhythm: 'STEADY', broll: 1 },
+    { hookTitle: true, headline: 'STORY', lowerThird: false, endCard: null, progressBar: 'BOTTOM' }),
 ];
 
 /** The built-in style the clip page suggests first. */

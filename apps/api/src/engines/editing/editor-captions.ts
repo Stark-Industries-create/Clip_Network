@@ -293,7 +293,7 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     stickers: stickersForScene(placed.filter((sticker): sticker is PlacedSticker => sticker !== null), captionScene),
     wideScale: captionScene.wideScale ?? 1,
     overlayAss: buildTemplateAss(look?.templates, {
-      title: clip.title, creatorName: creator?.displayName ?? '', durationSec, texts: textsOnTimeline(texts, parts, blendSec, frame),
+      title: clip.title, creatorName: creator?.displayName ?? '', durationSec, highlightColor: look?.captions.highlightColor, texts: textsOnTimeline(texts, parts, blendSec, frame),
     }, frame),
     progressBar: look?.templates?.progressBar
       ? { position: look.templates.progressBar, color: look.captions.highlightColor, durationSec } : null,
