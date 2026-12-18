@@ -41,6 +41,14 @@ describe('YouTube captions', () => {
     expect(youtubeTitle('😂', 'w'.repeat(120), []).length).toBeLessThanOrEqual(100);
   });
 
+  it('writes every hashtag in small letters', () => {
+    const tags = youtubeHashtags({ given: ['#IShowSpeed', '#ishowspeed', '#GTA6'], creatorName: 'Kai Cenat', category: 'FUNNY', title: 'Insane Fortnite' });
+    expect(tags.slice(0, 2)).toEqual(['#ishowspeed', '#gta6']);
+    expect(tags.every((t) => t === t.toLowerCase())).toBe(true);
+    const base = { template: '{hook} {tags}', title: 'Win', tags: ['#BigWin'], clipId: 'c', trends: null };
+    expect(postCaption({ ...base, platform: 'TIKTOK' }).captionText).toBe('Win #bigwin');
+  });
+
   it('takes title words but no filler words as hashtags', () => {
     const tags = youtubeHashtags({ given: [], creatorName: 'Kai Cenat', category: 'OTHER', title: 'That was the craziest fortnite ending' });
     expect(tags).toContain('#kaicenat');

@@ -48,7 +48,7 @@ export function splitCaption(caption: string): { headline: string; tags: string[
   return { headline: lines[0] ?? '', tags, rest: lines.slice(1) };
 }
 
-/** About ten hashtags for a clip, most specific first, no repeats (case ignored), none empty. */
+/** About ten hashtags for a clip in small letters, most specific first, no repeats, none empty. */
 export function youtubeHashtags(params: { given: readonly string[]; creatorName: string; category: string; title: string }): string[] {
   const titleWords = params.title.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').split(/\s+/)
     .filter((word) => word.length >= 4 && !STOP_WORDS.has(word) && !/^\d+$/.test(word)).slice(0, 3);
@@ -63,9 +63,9 @@ export function youtubeHashtags(params: { given: readonly string[]; creatorName:
   const out: string[] = [];
   for (const candidate of candidates) {
     const key = candidate.toLowerCase();
-    if (candidate.length < 3 || seen.has(key)) continue;
+    if (key.length < 3 || seen.has(key)) continue;
     seen.add(key);
-    out.push(candidate);
+    out.push(key);
   }
   return out.slice(0, DESCRIPTION_HASHTAGS);
 }

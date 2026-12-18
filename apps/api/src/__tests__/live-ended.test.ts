@@ -5,8 +5,8 @@ import { liveStateOf } from '../engines/editing/youtube-source.js';
 import type { ParsedFeedVideo } from '../integrations/scheduler.js';
 
 function fakePrisma(stored: { id: string; videoUrl: string; detectionStatus: string }[]) {
-  const findMany = vi.fn(async () => stored);
-  const updateMany = vi.fn(async () => ({ count: 1 }));
+  const findMany = vi.fn(async (_args: unknown) => stored);
+  const updateMany = vi.fn(async (_args: unknown) => ({ count: 1 }));
   return { prisma: { channelVideo: { findMany, updateMany } } as unknown as PrismaClient, findMany, updateMany };
 }
 

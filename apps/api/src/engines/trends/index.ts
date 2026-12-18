@@ -45,12 +45,18 @@ type PostCaptionParams = {
   category?: string | null | undefined;
 };
 
+/** Every hashtag in small letters ("#IShowSpeed" -> "#ishowspeed"), as people type and search them. */
+export function lowercaseHashtags(text: string): string {
+  return text.replace(/#[\p{L}\p{N}_]+/gu, (tag) => tag.toLowerCase());
+}
+
 /**
- * On YouTube the caption then takes the YouTube layout (youtube-caption.ts): an emoji title with about 3 hashtags,
+ * Hashtags are always in small letters. On YouTube the caption then takes the YouTube layout (youtube-caption.ts): an emoji title with about 3 hashtags,
  * and a description with about 10. When `accept` refuses that, the caption stays as the rules gave it.
  */
 export function postCaption(params: PostCaptionParams): { captionText: string; trendTerms: string[] } {
-  const base = ruleCaption(params);
+  const ruled = ruleCaption(params);
+  const base = { ...ruled, captionText: lowercaseHashtags(ruled.captionText) };
   if (params.platform !== 'YOUTUBE_SHORTS') return base;
   const captionText = youtubeCaption({
     caption: base.captionText, title: params.title, creatorName: params.trends?.creatorName ?? params.creatorName ?? '',

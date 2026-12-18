@@ -178,7 +178,7 @@ describe('Campaign engine API', () => {
     const clip = await ingest('Rooftop escape two', 'another GTA rooftop escape with the crew');
     const data = clip.json().data;
     expect(data.clip).toMatchObject({ campaignStatus: 'NEEDS_REVIEW', approvalStatus: 'NEEDS_REVIEW', campaignAutoPublish: false });
-    expect(data.routedPosts[0].captionText).toContain('#AcmePartner');
+    expect(data.routedPosts[0].captionText).toContain('#acmepartner');
 
     // A person allows the logo rule for this clip: it passes, but MANUAL still keeps it from autopilot.
     const ruleId = (await app.inject({ method: 'GET', url: `/api/v1/campaigns/${campaignId}`, headers: owner }))
