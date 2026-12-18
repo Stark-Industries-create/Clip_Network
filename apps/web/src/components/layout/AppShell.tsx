@@ -77,8 +77,16 @@ export function AppShell({
   // A new page closes the phone drawer.
   useEffect(() => setDrawerOpen(false), [pathname]);
 
+  // Next puts its site-wide default title back when only the query string changes (the clip library writes its
+  // search and filters there with router.replace), so the page's own title is restored whenever it is overwritten.
   useEffect(() => {
-    document.title = `${title} · Clip Network`;
+    const wanted = `${title} · Clip Network`;
+    document.title = wanted;
+    const observer = new MutationObserver(() => {
+      if (document.title !== wanted) document.title = wanted;
+    });
+    observer.observe(document.head, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
   }, [title]);
 
   useEffect(() => {
