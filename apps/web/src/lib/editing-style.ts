@@ -26,7 +26,11 @@ export type Transition = (typeof TRANSITIONS)[number];
 export const TRANSITION_LABELS: Record<Transition, string> = {
   CUT: 'Straight cut', FADE: 'Cross-fade', FADE_BLACK: 'Dip to black', FLASH: 'Flash', SLIDE: 'Slide', ZOOM: 'Zoom',
 };
-export interface TemplateLook { hookTitle: boolean; lowerThird: boolean; endCard: string | null; progressBar?: 'TOP' | 'BOTTOM' | null }
+export interface TemplateLook {
+  hookTitle: boolean; lowerThird: boolean; endCard: string | null; progressBar?: 'TOP' | 'BOTTOM' | null;
+  /** How the hook title is drawn: a one-line card (default) or a big two-line story headline with its key word lit. */
+  headline?: 'CARD' | 'STORY';
+}
 export const NO_TEMPLATES: TemplateLook = { hookTitle: false, lowerThird: false, endCard: null };
 export const LUT_LABELS: Record<LutId, string> = {
   TEAL_ORANGE: 'Teal and orange',
@@ -84,6 +88,8 @@ export interface CaptionLook {
   animation: (typeof CAPTION_ANIMATIONS)[number];
   keywordHighlight: boolean;
   emoji: boolean;
+  /** Light only the strongest word of each caption page (a number, a topic or the longest strong word). */
+  starWord?: boolean;
 }
 
 export interface EditingStyleSpec {
