@@ -24,7 +24,8 @@ describe('YouTube captions', () => {
     expect(body).toMatch(/\p{Extended_Pictographic}/u);
     expect(body).toContain('Jynxzi');
     const tags = tagsOf(body);
-    expect(tags).toHaveLength(DESCRIPTION_HASHTAGS);
+    expect(tags.length).toBeGreaterThanOrEqual(10);
+    expect(tags.length).toBeLessThanOrEqual(12);
     expect(tags.slice(0, 2)).toEqual(['#jynxzi', '#r6']);
     expect(tags).toContain('#funny');
     expect(new Set(tags.map((t) => t.toLowerCase())).size).toBe(tags.length);

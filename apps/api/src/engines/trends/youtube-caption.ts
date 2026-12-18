@@ -3,7 +3,7 @@
  * in one text: the first line is the video title, the rest the description (see integrations/direct-video.ts).
  *
  * Title: an emoji for the kind of moment, the headline, and about 3 hashtags, within YouTube's 100 characters.
- * Description: an emoji line about the moment, a line naming the creator, then about 10 hashtags.
+ * Description: an emoji line about the moment, a line naming the creator, then 10 to 12 hashtags.
  * Hashtags come from what the clip is about, most specific first: the creator's, posting rule's, campaign's and
  * trend tags already in the caption, the creator's name, the kind of moment, words of the title, then common ones.
  * Deterministic, like the rest of the caption: the same clip gets the same text.
@@ -12,7 +12,7 @@ import { CATEGORY_LINES, stableIndex, YOUTUBE_TITLE } from './trend-caption.js';
 
 /** Hashtags in the title and in the description. YouTube ignores every hashtag on a video when it has more than 60. */
 export const TITLE_HASHTAGS = 3;
-export const DESCRIPTION_HASHTAGS = 10;
+export const DESCRIPTION_HASHTAGS = 12;
 
 const EMOJI: Record<string, readonly string[]> = {
   FUNNY: ['😂', '🤣'], REACTION: ['😳', '😱'], GAMEPLAY: ['🎮', '🔥'], EMOTIONAL: ['🥹', '❤️'], STORY: ['📖', '👀'],
@@ -26,7 +26,7 @@ const CATEGORY_TAGS: Record<string, readonly string[]> = {
 };
 
 /** Common tags that fit any clip from a stream or video; they fill the list last. */
-const COMMON_TAGS = ['#shorts', '#clips', '#streamer', '#highlights', '#viralclips'];
+const COMMON_TAGS = ['#shorts', '#clips', '#streamer', '#highlights', '#viralclips', '#streamclips', '#livestream', '#trending', '#shortsfeed', '#viral', '#youtubeshorts'];
 
 const STOP_WORDS = new Set(('about above after again also always another because been before being cause could didnt does doing '
   + 'dont down even every from gonna gotta have here himself just know like look made make many more most much never only '
@@ -48,17 +48,17 @@ export function splitCaption(caption: string): { headline: string; tags: string[
   return { headline: lines[0] ?? '', tags, rest: lines.slice(1) };
 }
 
-/** About ten hashtags for a clip in small letters, most specific first, no repeats, none empty. */
+/** 10 to 12 hashtags for a clip in small letters, most specific first, no repeats, none empty. */
 export function youtubeHashtags(params: { given: readonly string[]; creatorName: string; category: string; title: string }): string[] {
   const titleWords = params.title.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').split(/\s+/)
-    .filter((word) => word.length >= 4 && !STOP_WORDS.has(word) && !/^\d+$/.test(word)).slice(0, 3);
+    .filter((word) => word.length >= 4 && !STOP_WORDS.has(word) && !/^\d+$/.test(word)).slice(0, 4);
   const candidates = [
     ...params.given,
     params.creatorName ? tag(params.creatorName) : '',
     ...(CATEGORY_TAGS[params.category] ?? []),
     ...titleWords.map(tag),
-    ...COMMON_TAGS,
   ];
+  // Clip-specific tags first; common ones fill what is left, so there are always 12.
   const seen = new Set<string>();
   const out: string[] = [];
   for (const candidate of candidates) {
@@ -66,6 +66,12 @@ export function youtubeHashtags(params: { given: readonly string[]; creatorName:
     if (key.length < 3 || seen.has(key)) continue;
     seen.add(key);
     out.push(key);
+  }
+  for (const candidate of COMMON_TAGS) {
+    if (out.length >= DESCRIPTION_HASHTAGS) break;
+    if (seen.has(candidate)) continue;
+    seen.add(candidate);
+    out.push(candidate);
   }
   return out.slice(0, DESCRIPTION_HASHTAGS);
 }

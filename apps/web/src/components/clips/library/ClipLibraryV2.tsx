@@ -17,10 +17,11 @@ import { groupClips, type ClipGroup, type ClipGrouping } from '@/lib/clip-groups
 import { STATUS_PARAMS, awaitingApproval, inFilter, stageCounts, type StatusParam } from '@/lib/clip-stages';
 import { cn } from '@/lib/utils';
 import { ProfilePhoto } from '@/components/ui/profile-photo';
-import { ClipRow, ClipRowSkeletons } from '../ClipRow';
+import { ClipRowSkeletons } from '../ClipRow';
 import { ClipHistoryTable } from '../ClipHistoryTable';
 import { PostClipDialog } from '../PostClipDialog';
 import { BulkPostDialog } from '../BulkPostDialog';
+import { ClipTable } from './ClipTable';
 import { RecordingClipGrid } from '../RecordingClipGrid';
 import { searchWords, stamp } from '../clip-search';
 import { useClipActions } from '../useClipActions';
@@ -499,9 +500,8 @@ export function ClipLibraryV2() {
       <>
         {visibleGroups.map((group) => {
           const items = view === 'list' ? (
-            <ul className="space-y-4" aria-label={group.label || 'Clips'}>
-              {group.clips.map((clip) => <ClipRow key={clip.id} clip={clip} actions={actions} query={deferredQ} showCreator />)}
-            </ul>
+            <ClipTable clips={group.clips} api={api} selected={selection.selected} label={group.label || 'Clips'}
+              onToggleAll={(on) => selection.setGroup(groupIds.get(group.key) ?? group.clips.map((c) => c.id), on)} />
           ) : (
             <ul className={gridClass} aria-label={group.label || 'Clips'}>{group.clips.map(tile)}</ul>
           );
