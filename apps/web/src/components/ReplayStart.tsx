@@ -13,6 +13,7 @@ import type { RunStyle } from '@/lib/run-style';
 import { upgradeHref } from '@/lib/upgrade';
 import { importFromLink, isFileLink } from '@/lib/upload-recording';
 import { Slider } from '@/components/ui/slider';
+import { length } from './replay-length';
 
 type Segment = { startSec: number; endSec: number };
 
@@ -41,11 +42,6 @@ export function clock(sec: number) {
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`;
 }
 
-const length = (sec: number) => {
-  const h = Math.floor(sec / 3600);
-  const m = Math.round((sec % 3600) / 60);
-  return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
-};
 
 /** True when the text looks like a single replay link rather than a channel. */
 export function looksLikeReplay(raw: string) {
