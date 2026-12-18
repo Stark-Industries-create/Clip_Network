@@ -9,6 +9,7 @@ import { HeroPasteBar } from '@/components/HeroPasteBar';
 import { GoingOutList } from '@/components/home/GoingOutList';
 import { LatestClipsWall } from '@/components/home/LatestClipsWall';
 import { YourTurn } from '@/components/home/YourTurn';
+import { HomeNumbers } from '@/components/home/HomeNumbers';
 import { InviteNudge } from '@/components/home/InviteNudge';
 import { OnAirWeek } from '@/components/momentum/OnAirWeek';
 import { useMilestones } from '@/components/momentum/useMilestones';
@@ -200,6 +201,7 @@ export default function DashboardPage() {
             needs the person (Your turn is empty): one fewer block while there is work to do, and the ask lands
             at a good moment, when they are caught up. */}
         {loaded && rows.length === 0 && <InviteNudge posted={summary?.posted ?? 0} />}
+        {withNumbers && summary && <HomeNumbers summary={summary} />}
 
         <div className={cn('grid gap-8 xl:items-start', withNumbers && 'xl:grid-cols-[minmax(0,1fr)_21rem]')}>
           <div className="min-w-0 space-y-8 empty:hidden">

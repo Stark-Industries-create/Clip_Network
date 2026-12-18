@@ -1,5 +1,8 @@
 'use client';
 
+import { LookPicture } from '@/components/styles/LookPicture';
+import { SplitBar } from '@/components/ui/viz';
+import { pillsFromRunStyle, type RunStyle } from '@/lib/run-style';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight, Plus, Scissors, Search, Users } from 'lucide-react';
@@ -274,6 +277,15 @@ export default function CreatorsPage() {
             )}
           </div>
 
+          {loadState === 'ready' && creators.length > 0 && (
+            <SplitBar label="Automatic clipping across your channels" parts={[
+              { key: 'on', label: 'Watching', value: creators.filter((c) => c.autoMonitorEnabled && c.watchNewRecordings !== false && !c.sourceAccessError).length, tone: 'success' },
+              { key: 'failing', label: 'Check failed', value: failingCount, tone: 'danger' },
+              { key: 'replays', label: 'Pasted replays only', value: creators.filter((c) => c.autoMonitorEnabled && c.watchNewRecordings === false).length, tone: 'soft' },
+              { key: 'paused', label: 'Paused', value: creators.filter((c) => !c.autoMonitorEnabled).length, tone: 'faint' },
+            ]} />
+          )}
+
           {loadState === 'error' && (
             <div role="alert" className="flex items-center gap-3 text-sm">
               <span>Could not load your creators.</span>
@@ -344,7 +356,10 @@ export default function CreatorsPage() {
                           <div className="truncate" title={c.bannedKeywords.join(', ') || undefined}>Banned: {c.bannedKeywords.join(', ') || 'None'}</div>
                         </td>
                         <td className="hidden p-3.5 text-xs text-muted-foreground xl:table-cell">
-                          {humanize(c.defaultCaptionStyle)} · {c.enableSfx ? 'Sound effects on' : 'Sound effects off'}
+                          <span className="flex items-center gap-2.5">
+                            <LookPicture className="w-7 shrink-0" pills={pillsFromRunStyle({ captionStyle: c.defaultCaptionStyle, layout: c.defaultLayout, enableSfx: c.enableSfx } as RunStyle)} />
+                            <span>{humanize(c.defaultCaptionStyle)} · {c.enableSfx ? 'Sound effects on' : 'Sound effects off'}</span>
+                          </span>
                         </td>
                         <td className="p-3.5">
                           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">

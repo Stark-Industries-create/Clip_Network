@@ -9,6 +9,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { upgradeHref } from '@/lib/upgrade';
 import { isFileLink } from '@/lib/upload-recording';
+import { LookCard } from '@/components/styles/LookPicture';
 import { DEFAULT_PILLS, RECIPES, creatorDefaultsFromPills, recipeFor, runStyleFromPills, type StylePills } from '@/lib/run-style';
 import { cn } from '@/lib/utils';
 import { parseChannelLink, type ParsedLink } from '@/lib/channel-link';
@@ -219,32 +220,28 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
           </>)}
         </p>
 
-        {/* The look has a good default, so it stays out of the way until someone wants another one. */}
-        <details className="group mt-3 border-t border-border pt-1">
-          <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-            <ChevronDown aria-hidden className="h-4 w-4 -rotate-90 transition-transform group-open:rotate-0 motion-reduce:transition-none" />
+        {/* The look as pictures: each recipe shows its phone frame, so the choice is seen, not read. One-off
+            changes stay folded under it. */}
+        <div className="mt-4 border-t border-border pt-3">
+          <p className="mb-2 text-sm text-muted-foreground">
             Style: <span className="text-foreground">{RECIPES.find((recipe) => recipe.key === recipeFor(pills))?.label ?? 'Your own mix'}</span>
-          </summary>
-          <div className="space-y-3 pb-1 pt-2">
-            <div role="group" aria-label="What kind of video is it?" className="flex flex-wrap items-center gap-2">
-              {RECIPES.map((recipe) => {
-                const on = recipeFor(pills) === recipe.key;
-                return (
-                  <button key={recipe.key} type="button" aria-pressed={on} title={recipe.hint}
-                    onClick={() => setPills({ ...recipe.pills })}
-                    className={cn(CHIP, on
-                      ? 'border-foreground/45 bg-foreground/[0.08] text-foreground'
-                      : 'border-border surface text-muted-foreground hover:border-foreground/25 hover:text-foreground')}>
-                    {recipe.label}
-                  </button>
-                );
-              })}
-            </div>
-            <div role="group" aria-label="Or change one thing" className="flex flex-wrap items-center gap-2">
+          </p>
+          <div role="group" aria-label="What kind of video is it?" className="grid gap-2 sm:grid-cols-3">
+            {RECIPES.map((recipe) => (
+              <LookCard key={recipe.key} pills={recipe.pills} label={recipe.label} hint={recipe.hint}
+                selected={recipeFor(pills) === recipe.key} onSelect={() => setPills({ ...recipe.pills })} />
+            ))}
+          </div>
+          <details className="group mt-2">
+            <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+              <ChevronDown aria-hidden className="h-4 w-4 -rotate-90 transition-transform group-open:rotate-0 motion-reduce:transition-none" />
+              Change one thing
+            </summary>
+            <div role="group" aria-label="Change one thing" className="flex flex-wrap items-center gap-2 pb-1 pt-1">
               {STYLE_PILLS.map(renderPill)}
             </div>
-          </div>
-        </details>
+          </details>
+        </div>
       {added && <CreatorSetupPanel key={added.id} creator={added} onDone={() => { setAdded(null); onAdded?.(); }} />}
     </section>
   );

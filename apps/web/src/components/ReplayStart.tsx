@@ -245,6 +245,14 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
                     setSegment({ startSec, endSec: startSec + len });
                   }} />
               </div>
+              {/* The replay as one bar with the chosen part lit, so where the part sits is seen at a glance. */}
+              <div aria-hidden>
+                <div className="relative h-5 overflow-hidden rounded-md border border-border bg-secondary">
+                  <div className="absolute inset-y-0 bg-foreground/70"
+                    style={{ left: `${(segment.startSec / preview.durationSec) * 100}%`, width: `${(partLength / preview.durationSec) * 100}%` }} />
+                </div>
+                <div className="mt-1 flex justify-between font-mono text-[10px] text-muted-foreground"><span>0:00</span><span>{clock(preview.durationSec)}</span></div>
+              </div>
               <p className="text-xs">Clipping {clock(segment.startSec)} to {clock(segment.endSec)}.</p>
             </fieldset>
           )}

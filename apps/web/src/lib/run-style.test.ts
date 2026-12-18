@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PILLS, RECIPES, creatorDefaultsFromPills, recipeFor, runStyleFromPills } from './run-style';
+import { DEFAULT_PILLS, RECIPES, creatorDefaultsFromPills, pillsFromRunStyle, recipeFor, runStyleFromPills } from './run-style';
 
 describe('run style pills', () => {
   it('turns every pill on into word-pop captions, facecam split and sound effects', () => {
@@ -20,5 +20,14 @@ describe('run style pills', () => {
     expect(recipeFor(DEFAULT_PILLS)).toBe('gaming');
     for (const recipe of RECIPES) expect(recipeFor(recipe.pills)).toBe(recipe.key);
     expect(recipeFor({ wordPop: false, facecamSplit: true, autoSfx: true })).toBeNull();
+  });
+});
+
+describe('pillsFromRunStyle', () => {
+  it('turns every recipe back into its own pills', () => {
+    for (const recipe of RECIPES) expect(pillsFromRunStyle(runStyleFromPills(recipe.pills))).toEqual(recipe.pills);
+  });
+  it('falls back to the default look', () => {
+    expect(pillsFromRunStyle(null)).toEqual(DEFAULT_PILLS);
   });
 });

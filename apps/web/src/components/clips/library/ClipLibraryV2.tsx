@@ -22,6 +22,7 @@ import { ClipHistoryTable } from '../ClipHistoryTable';
 import { PostClipDialog } from '../PostClipDialog';
 import { BulkPostDialog } from '../BulkPostDialog';
 import { ClipTable } from './ClipTable';
+import { SplitBar } from '@/components/ui/viz';
 import { RecordingClipGrid } from '../RecordingClipGrid';
 import { searchWords, stamp } from '../clip-search';
 import { useClipActions } from '../useClipActions';
@@ -615,6 +616,15 @@ export function ClipLibraryV2() {
                   <span>Could not refresh. Showing clips from {loadedAt ? loadedAt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false }) : 'earlier'}.</span>
                   <Button variant="ghost" size="sm" onClick={() => void load()}>Try again</Button>
                 </p>
+              )}
+              {loadState === 'ready' && counts.all > 0 && (
+                <SplitBar label="Where your clips stand" className="rounded-md border border-border bg-card px-4 py-3" parts={[
+                  { key: 'review', label: 'To review', value: counts.review, tone: 'warning' },
+                  { key: 'fix', label: 'To fix', value: counts.fix, tone: 'danger' },
+                  { key: 'ready', label: 'Ready to post', value: counts.ready, tone: 'strong' },
+                  { key: 'scheduled', label: 'Scheduled', value: counts.scheduled, tone: 'soft' },
+                  { key: 'posted', label: 'Posted', value: counts.posted, tone: 'success' },
+                ]} />
               )}
               {url.status === 'review' && counts.review > 0 && loadState === 'ready' && (
                 <div className="flex flex-wrap items-center gap-3 rounded-md border border-border px-4 py-3 text-sm">

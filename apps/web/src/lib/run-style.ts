@@ -48,3 +48,13 @@ export function recipeFor(pills: StylePills): RecipeKey | null {
   return RECIPES.find((r) => r.pills.wordPop === pills.wordPop && r.pills.facecamSplit === pills.facecamSplit
     && r.pills.autoSfx === pills.autoSfx)?.key ?? null;
 }
+
+/** The pills a run style came from, so a style carried in the address can be shown and changed again. */
+export function pillsFromRunStyle(style: RunStyle | null | undefined): StylePills {
+  if (!style) return { ...DEFAULT_PILLS };
+  return {
+    wordPop: style.captionStyle !== 'CLEAN_MINIMAL',
+    facecamSplit: style.layout !== 'CENTER_CROP_9_16',
+    autoSfx: style.enableSfx !== false,
+  };
+}

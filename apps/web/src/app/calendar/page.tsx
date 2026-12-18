@@ -23,6 +23,7 @@ import { humanize, friendlyError } from '@/lib/humanize';
 import { aspectOf, isLandscapeFormat } from '@/lib/formats';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { PlatformIcon } from '@/components/ui/profile-photo';
 import { PageStack, Section, SectionTitle } from '@/components/ui/section';
 
 interface CalendarItem {
@@ -440,12 +441,22 @@ function PublishingCalendar() {
                                 aria-pressed={selectedId === item.id}
                                 title={draggable ? `${postLabel(item)}. Drag to another day to move it.` : postLabel(item)}
                                 className={`w-full rounded border px-1.5 py-1 text-left text-xs leading-tight transition-colors hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${TONE_CLASSES[tone].badge} ${selectedId === item.id ? 'ring-2 ring-ring' : ''} ${draggable ? 'cursor-grab' : ''}`}>
-                                <span className="flex items-center gap-1">
-                                  <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE_CLASSES[tone].dot}`} />
-                                  <span className="font-mono">{new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                                  <span className="truncate font-medium">{humanize(item.platform)}</span>
+                                <span className="flex items-start gap-1.5">
+                                  {/* The clip's own frame, so a busy day reads as pictures, not lines of text. */}
+                                  {item.clip.thumbnailUrl && (
+                                    // eslint-disable-next-line @next/next/no-img-element -- platform thumbnails come from several hosts
+                                    <img src={item.clip.thumbnailUrl} alt="" loading="lazy" className="h-9 w-5 shrink-0 rounded-sm object-cover" />
+                                  )}
+                                  <span className="min-w-0 flex-1">
+                                    <span className="flex items-center gap-1">
+                                      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE_CLASSES[tone].dot}`} />
+                                      <span className="font-mono">{new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                                      <PlatformIcon platform={item.platform} className="h-3 w-3 shrink-0" />
+                                      <span className="sr-only">{humanize(item.platform)}</span>
+                                    </span>
+                                    <span className="block truncate text-foreground/80">{item.clip.title}</span>
+                                  </span>
                                 </span>
-                                <span className="block truncate text-foreground/80">{item.clip.title}</span>
                                 <span className="sr-only">, {postLabel(item)}</span>
                               </button>
                             </li>
