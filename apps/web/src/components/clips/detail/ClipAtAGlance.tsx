@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Check } from 'lucide-react';
 import { grade, type Headline } from '@/lib/clip-scores';
 import { cn } from '@/lib/utils';
 import { TIER_LABELS, type ViralScore } from '@/components/clips/viral-score';
@@ -81,6 +81,8 @@ export interface GlanceProps {
 /** The clip at a glance: scores as rings and bars, checks and posts as counts, each opening the tab with the detail. */
 export function ClipAtAGlance({ moment, viral, checks, brand, posts, lengthSec, versions, onOpen }: GlanceProps) {
   const checkTotal = checks ? checks.passed + checks.open : 0;
+  // Only one tile stands out, so the eye goes straight to the one thing to look at: edit checks first, then brand.
+  const flagged: 'checks' | 'brand' | null = checks && checks.open > 0 ? 'checks' : brand.wrong ? 'brand' : null;
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       {moment && (
@@ -108,19 +110,21 @@ export function ClipAtAGlance({ moment, viral, checks, brand, posts, lengthSec, 
       )}
 
       {checks && checkTotal > 0 && (
-        <Tile title="Edit check" onOpen={() => onOpen('checks')} attention={checks.open > 0}>
+        <Tile title="Edit check" onOpen={() => onOpen('checks')} attention={flagged === 'checks'}>
           <div>
             <p className="font-display text-2xl font-bold tabular-nums">{checks.passed}<span className="text-base font-normal text-muted-foreground"> / {checkTotal} passed</span></p>
             <div className="mt-2 flex h-2 gap-px overflow-hidden rounded-full bg-secondary" aria-hidden>
               {checks.passed > 0 && <span className="h-full bg-success" style={{ width: `${(checks.passed / checkTotal) * 100}%` }} />}
               {checks.open > 0 && <span className="h-full bg-warning" style={{ width: `${(checks.open / checkTotal) * 100}%` }} />}
             </div>
-            {checks.open > 0 && <p className="mt-1.5 text-xs text-warning">{checks.open} worth a look</p>}
+            {checks.open > 0
+              ? <p className="mt-1.5 text-xs text-warning">{checks.open} worth a look</p>
+              : <p className="mt-1.5 flex items-center gap-1 text-xs text-success"><Check aria-hidden className="h-3.5 w-3.5" /> All passed</p>}
           </div>
         </Tile>
       )}
 
-      <Tile title="Brand check" onOpen={() => onOpen('checks')} attention={brand.wrong}>
+      <Tile title="Brand check" onOpen={() => onOpen('checks')} attention={flagged === 'brand'}>
         <p className={cn('text-sm font-medium', brand.wrong ? 'text-warning' : '')}>{brand.word}</p>
       </Tile>
 
@@ -134,7 +138,8 @@ export function ClipAtAGlance({ moment, viral, checks, brand, posts, lengthSec, 
               {posts.failed > 0 && <span className="h-full bg-destructive" style={{ width: `${(posts.failed / posts.total) * 100}%` }} />}
             </div>
             <p className="mt-1.5 text-xs text-muted-foreground">
-              {[posts.scheduled ? `${posts.scheduled} waiting` : '', posts.failed ? `${posts.failed} failed` : ''].filter(Boolean).join(' · ') || 'Titles and hashtags'}
+              {[posts.scheduled ? `${posts.scheduled} waiting` : '', posts.failed ? `${posts.failed} failed` : ''].filter(Boolean).join(' · ')
+                || (posts.posted === posts.total ? 'Live everywhere it was set to go' : 'Titles and hashtags')}
             </p>
           </div>
         ) : <p className="text-sm text-muted-foreground">Not posted anywhere yet</p>}

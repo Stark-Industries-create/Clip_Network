@@ -58,7 +58,8 @@ export function ClipTabs({ tabs, label }: { tabs: ClipTab[]; label: string }) {
   return (
     <div className="space-y-4">
       <div role="tablist" aria-label={label} onKeyDown={onKeyDown}
-        className="z-10 -mx-1 flex lg:sticky lg:top-16 gap-1 overflow-x-auto rounded-lg border border-border bg-background/95 p-1 backdrop-blur-sm">
+        // Underlined tabs, as in YouTube Studio: a known pattern, with 44px tall targets that share the row's width.
+        className="z-10 flex overflow-x-auto border-b border-border bg-background/95 backdrop-blur-sm lg:sticky lg:top-14">
         {tabs.map((tab) => {
           const selected = tab.key === current;
           return (
@@ -66,8 +67,8 @@ export function ClipTabs({ tabs, label }: { tabs: ClipTab[]; label: string }) {
               id={`clip-tab-${tab.key}`} aria-controls={`clip-panel-${tab.key}`} aria-selected={selected} tabIndex={selected ? 0 : -1}
               onClick={() => open(tab.key)}
               className={cn(
-                'relative inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
-                selected ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-secondary/50 hover:text-foreground',
+                'relative -mb-px inline-flex min-h-11 flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-sm font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none',
+                selected ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
               )}>
               {tab.label}
               {tab.attention && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-warning" />}

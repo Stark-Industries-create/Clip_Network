@@ -47,15 +47,23 @@ export function MomentActions({ moment, canPost, canMake, onClip, onClipAndPost 
 function Steps({ clip }: { clip: VideoClip }) {
   const steps = flowSteps(clip);
   const now = steps.find((step) => step.state === 'now')?.label ?? steps.filter((step) => step.state === 'done').at(-1)?.label;
+  const done = steps.filter((step) => step.state === 'done').length;
+  // Every step done is the end of the clip's road: the bar turns green, a calm finish.
+  const finished = done === steps.length;
   return (
-    <ol aria-label={`Progress: ${now}`} className="flex max-w-md gap-1.5 pt-1">
-      {steps.map((step) => (
-        <li key={step.label} className={cn('flex-1 space-y-1 text-xs', step.state === 'next' ? 'text-muted-foreground' : 'text-foreground')}>
-          <span aria-hidden className={cn('block h-1 rounded-full', step.state === 'done' ? 'bg-foreground' : step.state === 'now' ? 'animate-pulse bg-foreground/60 motion-reduce:animate-none' : 'bg-muted')} />
-          <span>{step.label}</span>
-        </li>
-      ))}
-    </ol>
+    <div className="flex max-w-md items-end gap-3 pt-1">
+      <ol aria-label={`Progress: ${now}`} className="flex flex-1 gap-1.5">
+        {steps.map((step) => (
+          <li key={step.label} className={cn('flex-1 space-y-1 text-xs', step.state === 'next' ? 'text-muted-foreground' : 'text-foreground')}>
+            <span aria-hidden className={cn('block h-1 rounded-full',
+              step.state === 'done' ? (finished ? 'bg-success' : 'bg-foreground') : step.state === 'now' ? 'animate-pulse bg-foreground/60 motion-reduce:animate-none' : 'bg-muted')} />
+            <span>{step.label}</span>
+          </li>
+        ))}
+      </ol>
+      {/* How far along, as a count: closer to the end, more reason to finish. */}
+      <span aria-hidden className={cn('shrink-0 font-mono text-xs tabular-nums', finished ? 'text-success' : 'text-muted-foreground')}>{done}/{steps.length}</span>
+    </div>
   );
 }
 
