@@ -59,7 +59,7 @@ export function ClipTabs({ tabs, label }: { tabs: ClipTab[]; label: string }) {
     <div className="space-y-4">
       <div role="tablist" aria-label={label} onKeyDown={onKeyDown}
         // Underlined tabs, as in YouTube Studio: a known pattern, with 44px tall targets that share the row's width.
-        className="z-10 flex overflow-x-auto border-b border-border bg-background/95 backdrop-blur-sm lg:sticky lg:top-14">
+        className="z-10 flex overflow-x-auto overflow-y-hidden [scrollbar-width:none] border-b border-border bg-background/95 backdrop-blur-sm lg:sticky lg:top-14">
         {tabs.map((tab) => {
           const selected = tab.key === current;
           return (
