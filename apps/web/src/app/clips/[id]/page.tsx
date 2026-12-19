@@ -16,6 +16,8 @@ import { CaptionChoicesPanel } from '@/components/clips/CaptionChoicesPanel';
 import { ClipEditor } from '@/components/clips/ClipEditor';
 import { recordClipEvent, warmEditor } from '@/components/clips/ClipPreviewActions';
 import { Fold, FoldGroup, revealFold } from '@/components/clips/detail/Fold';
+import { ClipAtAGlance } from '@/components/clips/detail/ClipAtAGlance';
+import { ClipTabs, type ClipTab } from '@/components/clips/detail/ClipTabs';
 import { TimelineExport } from '@/components/clips/detail/TimelineExport';
 import { SignInAgain, WhereItPosts } from '@/components/clips/detail/WhereItPosts';
 import { WhyThisMoment, type MomentPick } from '@/components/clips/detail/WhyThisMoment';
@@ -40,7 +42,7 @@ import {
   approvalReach, inboxPost, mainAction, maybeLive, needsUpload, pageHeading, pageWords, postsToRetry, postsToSend, toVideoClip,
   waitsForDecision, withChange, type Change, type DetailClip,
 } from '@/lib/clip-page';
-import { clock } from '@/lib/clip-scores';
+import { clock, headlines } from '@/lib/clip-scores';
 import { isLandscapeFormat } from '@/lib/formats';
 import { friendlyError, humanize } from '@/lib/humanize';
 import { API_BASE, apiRequest, type ClipJob, type ClipListItem, type ClipSummary } from '@/lib/saas-types';
@@ -507,6 +509,127 @@ function OneClip({ id }: { id: string }) {
   const canAddAccounts = Boolean(shown && canSchedule && made && shown.compliancePassed && !shown.archivedAt
     && !['REJECTED', 'DISQUALIFIED'].includes(shown.approvalStatus) && action !== 'pick-accounts' && !busy);
 
+  // The parts below the main action, as tabs: one purpose per tab instead of one long scroll.
+  const postsList = (shown?.publishPosts ?? []).filter((post) => post.status !== 'CANCELLED');
+  const isPosted = (status: string) => ['SUBMITTED', 'PUBLISHED', 'PUBLISHED_LIVE', 'PUBLISHED_SANDBOX'].includes(status);
+  const checksWrong = checks.open > 0 && waits;
+  const brandFlag = Boolean(brandWrong && (waits || shown?.approvalStatus === 'DISQUALIFIED' || state === 'fix'));
+  const showTab = (key: string) => document.getElementById(`clip-tab-${key}`)?.click();
+  const tabs: ClipTab[] = !shown ? [] : [
+    {
+      key: 'overview', label: 'Overview', anchors: ['why-this-moment'],
+      content: (
+        <>
+          <ClipAtAGlance
+            moment={shown.highlight ? {
+              score: shown.highlight.totalScore,
+              category: HIGHLIGHT_CATEGORY_LABELS[shown.highlight.category] ?? 'Other',
+              grades: headlines(shown.highlight.scores, shown.highlight.reasons),
+            } : null}
+            viral={made ? viral : null}
+            checks={made && checks.ordered.length ? { passed: checks.ordered.length - checks.open, open: checks.open } : null}
+            brand={{ word: !made ? 'Runs once the clip is made' : brandWrong && !BRAND_WORD[shown.campaignStatus ?? ''] ? 'Breaks a rule' : BRAND_WORD[shown.campaignStatus ?? ''] ?? 'Not checked yet', wrong: brandFlag }}
+            posts={{
+              total: postsList.length,
+              posted: postsList.filter((post) => isPosted(post.status)).length,
+              scheduled: postsList.filter((post) => ['AWAITING_APPROVAL', 'SCHEDULED', 'PUBLISHING'].includes(post.status)).length,
+              failed: postsList.filter((post) => ['FAILED', 'BLOCKED'].includes(post.status)).length,
+            }}
+            lengthSec={Number.isFinite(shown.durationSec) ? shown.durationSec : null}
+            versions={Math.max(1, versions.length)}
+            onOpen={showTab} />
+          {shown.highlight && <FoldGroup label="Why this moment">
+              {shown.highlight && (
+                <Fold id="why-this-moment" title="Why this moment" defaultOpen summary={<><span className="font-mono tabular-nums">{Math.round(shown.highlight.totalScore)} / 100</span> · {HIGHLIGHT_CATEGORY_LABELS[shown.highlight.category] ?? 'Other'}</>}>
+                  <WhyThisMoment highlight={shown.highlight} />
+                </Fold>
+              )}
+          </FoldGroup>}
+        </>
+      ),
+    },
+    {
+      key: 'titles', label: 'Titles', anchors: ['title-and-hashtags'],
+      content: <FoldGroup label="Title and hashtag ideas">
+              {/* A new list of accounts is a new list of captions to change. */}
+              <Fold id="title-and-hashtags" title="Title and hashtag ideas" summary="From what people search now" defaultOpen>
+                <CaptionChoicesPanel key={clip?.publishPosts.map((post) => post.id).join()} clipId={id} canChange={canSchedule} onApplied={load} />
+              </Fold>
+      </FoldGroup>,
+    },
+    {
+      key: 'checks', label: 'Checks', anchors: ['edit-check', 'brand-check'], attention: checksWrong || brandFlag,
+      content: <FoldGroup label="Checks">
+              {made && (shown.editReview?.length || viral || risk) ? (
+                <Fold id="edit-check" title="Edit check" defaultOpen wrong={checks.open > 0 && waits}
+                  summary={checks.open ? `${checks.open} worth a look` : checks.ordered.length ? (checks.missing.length ? `${checks.ordered.length} checked` : 'All good') : 'Estimates only'}>
+                  <EditCheckPanel clipId={id} checks={shown.editReview ?? []} canEdit={editable} viral={viral} risk={risk} beats={readStoryBeats(shown.storyBeats)}
+                    {...(signedUrl ? { onSeek: seekPlayer } : {})}
+                    fixes={versionPending ? null : readCheckFixes(shown.checkFixes)} onFix={() => void fixChecks()} fixing={working === 'fix'}
+                    styleTarget={editable ? 'clip-style' : undefined} />
+                </Fold>
+              ) : null}
+              <Fold id="brand-check" title="Brand check" wrong={brandWrong && (waits || shown.approvalStatus === 'DISQUALIFIED' || state === 'fix')}
+                summary={!made ? 'Runs once the clip is made' : brandWrong && !BRAND_WORD[shown.campaignStatus ?? ''] ? 'Breaks a rule' : BRAND_WORD[shown.campaignStatus ?? ''] ?? 'Not checked yet'}>
+                <BrandCheckPanel clipId={id} clipReady={made} onChanged={load} />
+              </Fold>
+      </FoldGroup>,
+    },
+    ...((editable || versions.length > 1) ? [{
+      key: 'edit', label: 'Edit', anchors: ['clip-style', 'quick-edit', 'versions'], attention: lastVersion?.renderStatus === 'FAILED',
+      content: <FoldGroup label="Change the clip">
+
+                {editable && (
+                  <Fold id="clip-style" title="Edit style" defaultOpen summary={shown.editingStyle?.name ?? `${humanize(shown.captionStyle)} captions`}>
+                    <EditStylePanel key={shown.currentVersion ?? 1} clip={shown} backdropUrl={shown.sourceVideo?.thumbnailUrl ?? null} busyElsewhere={versionPending} onQueued={load} />
+                  </Fold>
+                )}
+                {editable && (
+                  // Changes that need no editor: describe a change in words, remake at a set length, or edit captions as a list.
+                  <Fold id="quick-edit" title="Quick changes" summary="In words, or at a set length">
+                    <ClipEditor clip={shown} busyElsewhere={versionPending} onQueued={load} />
+                  </Fold>
+                )}
+                {versions.length > 1 && (
+                  <Fold id="versions" title="Versions" wrong={lastVersion?.renderStatus === 'FAILED'}
+                    summary={lastVersion?.renderStatus === 'FAILED' ? 'The newest one could not be made' : versionPending ? 'A new one is being made' : `${versions.length}, showing ${shown.currentVersion ?? 1}`}>
+                    <VersionHistory clipId={id} currentVersion={shown.currentVersion ?? 1} versions={versions} />
+                  </Fold>
+                )}
+                    </FoldGroup>,
+    }] : []),
+    {
+      key: 'details', label: 'Details', anchors: ['review-history', 'transcript', 'approval-link', 'share'],
+      attention: shown.approvalStatus === 'DRAFT' && made,
+      content: <FoldGroup label="About the clip">
+
+              <Fold id="review-history" title="Review history" defaultOpen wrong={shown.approvalStatus === 'DRAFT' && made} summary={shown.approvalStatus === 'DRAFT' && made ? 'Someone asked for changes' : 'Decisions, notes and edits'}>
+                <ReviewHistory clipId={id} refreshKey={`${clip?.approvalStatus}:${shown.currentVersion ?? 1}:${versions.length}`} />
+              </Fold>
+              <Fold id="transcript" title="Transcript" summary={shown.transcript}>
+                <div className="space-y-3 p-5 text-sm">
+                  <p className="max-h-72 overflow-y-auto leading-relaxed">{shown.transcript || 'Nothing is said in this clip.'}</p>
+                  <p className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
+                    <a className="text-foreground underline underline-offset-4 hover:no-underline" href={shown.sourceUrl} target="_blank" rel="noreferrer">Open the source video</a>
+                    <span>{humanize(shown.layout)}</span>
+                  </p>
+                </div>
+              </Fold>
+              {made && waits && canReview && !shown.archivedAt && (
+                <Fold id="approval-link" title="Client approval link" summary="Let a client approve without an account">
+                  <ApprovalLinkPanel clipId={id} />
+                </Fold>
+              )}
+              {made && (
+                <Fold id="share" title="Share link and project files" summary={shown.shareToken ? 'The link is on' : 'The link is off'}>
+                  <ShareLinkPanel clipId={id} shareToken={shown.shareToken} canShare={canReview || canEdit} onChanged={() => void load()} />
+                  {shown.outputMp4Path && <div className="border-t border-border p-5"><TimelineExport clipId={id} /></div>}
+                </Fold>
+              )}
+                  </FoldGroup>,
+    },
+  ];
+
   return (
     <AppShell
       title={clip?.title ?? 'Clip'}
@@ -596,78 +719,7 @@ function OneClip({ id }: { id: string }) {
 
             <WhereItPosts clip={shown} canConnect={member && action !== 'sign-in'} canSchedule={canSchedule && change === null} onAdd={canAddAccounts ? () => setPosting(true) : undefined} onSaved={load} />
 
-            <FoldGroup label="Title ideas and checks">
-              {/* A new list of accounts is a new list of captions to change. */}
-              <Fold id="title-and-hashtags" title="Title and hashtag ideas" summary="From what people search now">
-                <CaptionChoicesPanel key={clip?.publishPosts.map((post) => post.id).join()} clipId={id} canChange={canSchedule} onApplied={load} />
-              </Fold>
-              {shown.highlight && (
-                <Fold title="Why this moment" summary={<><span className="font-mono tabular-nums">{Math.round(shown.highlight.totalScore)} / 100</span> · {HIGHLIGHT_CATEGORY_LABELS[shown.highlight.category] ?? 'Other'}</>}>
-                  <WhyThisMoment highlight={shown.highlight} />
-                </Fold>
-              )}
-              {made && (shown.editReview?.length || viral || risk) ? (
-                <Fold id="edit-check" title="Edit check" wrong={checks.open > 0 && waits}
-                  summary={checks.open ? `${checks.open} worth a look` : checks.ordered.length ? (checks.missing.length ? `${checks.ordered.length} checked` : 'All good') : 'Estimates only'}>
-                  <EditCheckPanel clipId={id} checks={shown.editReview ?? []} canEdit={editable} viral={viral} risk={risk} beats={readStoryBeats(shown.storyBeats)}
-                    {...(signedUrl ? { onSeek: seekPlayer } : {})}
-                    fixes={versionPending ? null : readCheckFixes(shown.checkFixes)} onFix={() => void fixChecks()} fixing={working === 'fix'}
-                    styleTarget={editable ? 'clip-style' : undefined} />
-                </Fold>
-              ) : null}
-              <Fold id="brand-check" title="Brand check" wrong={brandWrong && (waits || shown.approvalStatus === 'DISQUALIFIED' || state === 'fix')}
-                summary={!made ? 'Runs once the clip is made' : brandWrong && !BRAND_WORD[shown.campaignStatus ?? ''] ? 'Breaks a rule' : BRAND_WORD[shown.campaignStatus ?? ''] ?? 'Not checked yet'}>
-                <BrandCheckPanel clipId={id} clipReady={made} onChanged={load} />
-              </Fold>
-            </FoldGroup>
-
-            {(editable || versions.length > 1) && (
-              <FoldGroup label="Change the clip">
-                {editable && (
-                  <Fold id="clip-style" title="Edit style" summary={shown.editingStyle?.name ?? `${humanize(shown.captionStyle)} captions`}>
-                    <EditStylePanel key={shown.currentVersion ?? 1} clip={shown} backdropUrl={shown.sourceVideo?.thumbnailUrl ?? null} busyElsewhere={versionPending} onQueued={load} />
-                  </Fold>
-                )}
-                {editable && (
-                  // Changes that need no editor: describe a change in words, remake at a set length, or edit captions as a list.
-                  <Fold id="quick-edit" title="Quick changes" summary="In words, or at a set length">
-                    <ClipEditor clip={shown} busyElsewhere={versionPending} onQueued={load} />
-                  </Fold>
-                )}
-                {versions.length > 1 && (
-                  <Fold id="versions" title="Versions" wrong={lastVersion?.renderStatus === 'FAILED'}
-                    summary={lastVersion?.renderStatus === 'FAILED' ? 'The newest one could not be made' : versionPending ? 'A new one is being made' : `${versions.length}, showing ${shown.currentVersion ?? 1}`}>
-                    <VersionHistory clipId={id} currentVersion={shown.currentVersion ?? 1} versions={versions} />
-                  </Fold>
-                )}
-              </FoldGroup>
-            )}
-
-            <FoldGroup label="About the clip">
-              <Fold title="Review history" wrong={shown.approvalStatus === 'DRAFT' && made} summary={shown.approvalStatus === 'DRAFT' && made ? 'Someone asked for changes' : 'Decisions, notes and edits'}>
-                <ReviewHistory clipId={id} refreshKey={`${clip?.approvalStatus}:${shown.currentVersion ?? 1}:${versions.length}`} />
-              </Fold>
-              <Fold title="Transcript" summary={shown.transcript}>
-                <div className="space-y-3 p-5 text-sm">
-                  <p className="max-h-72 overflow-y-auto leading-relaxed">{shown.transcript || 'Nothing is said in this clip.'}</p>
-                  <p className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
-                    <a className="text-foreground underline underline-offset-4 hover:no-underline" href={shown.sourceUrl} target="_blank" rel="noreferrer">Open the source video</a>
-                    <span>{humanize(shown.layout)}</span>
-                  </p>
-                </div>
-              </Fold>
-              {made && waits && canReview && !shown.archivedAt && (
-                <Fold id="approval-link" title="Client approval link" summary="Let a client approve without an account">
-                  <ApprovalLinkPanel clipId={id} />
-                </Fold>
-              )}
-              {made && (
-                <Fold id="share" title="Share link and project files" summary={shown.shareToken ? 'The link is on' : 'The link is off'}>
-                  <ShareLinkPanel clipId={id} shareToken={shown.shareToken} canShare={canReview || canEdit} onChanged={() => void load()} />
-                  {shown.outputMp4Path && <div className="border-t border-border p-5"><TimelineExport clipId={id} /></div>}
-                </Fold>
-              )}
-            </FoldGroup>
+            <ClipTabs label="Clip details" tabs={tabs} />
           </div>
         </div>
       )}

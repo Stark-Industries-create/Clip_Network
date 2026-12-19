@@ -8,20 +8,22 @@ import { cn } from '@/lib/utils';
  * One closed line with a short summary, for everything on the clip's page that is not the next thing to do. It opens
  * by itself when something in it is wrong. What is inside loads the first time it is opened, and then keeps its state.
  */
-export function Fold({ id, title, summary, wrong = false, children }: {
+export function Fold({ id, title, summary, wrong = false, defaultOpen = false, children }: {
   /** Anchor for links to this part. */
   id?: string;
   title: string;
   summary?: React.ReactNode;
   wrong?: boolean;
+  /** Starts open, for a part that is the main thing in its tab. */
+  defaultOpen?: boolean;
   children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(wrong);
-  const [seen, setSeen] = useState(wrong);
+  const [open, setOpen] = useState(wrong || defaultOpen);
+  const [seen, setSeen] = useState(wrong || defaultOpen);
   // Only at the moment it goes wrong, so a person who closes it is not fought by the next refresh.
   useEffect(() => { if (wrong) { setOpen(true); setSeen(true); } }, [wrong]);
   return (
-    <details id={id} open={open} className="group/fold scroll-mt-20"
+    <details id={id} open={open} className="group/fold scroll-mt-20 lg:scroll-mt-32"
       onToggle={(event) => {
         // A fold inside this one reports here too.
         if (event.target !== event.currentTarget) return;
@@ -43,10 +45,17 @@ export function FoldGroup({ label, children }: { label: string; children: React.
   return <div role="group" aria-label={label} className="divide-y divide-border overflow-hidden rounded-lg border border-border surface">{children}</div>;
 }
 
+/** Sent when a part is asked for that is not on screen, so the tab holding it can open first. */
+export const REVEAL_EVENT = 'clip-reveal-part';
+
 /** Opens a part of the page when it is closed, and brings it into view. */
 export function revealFold(id: string, focus = false) {
   const target = document.getElementById(id);
-  if (!target) return;
+  // Not mounted yet, or inside a closed tab: ask the tabs to open the one holding it.
+  if (!target || target.closest('[hidden]')) {
+    window.dispatchEvent(new CustomEvent(REVEAL_EVENT, { detail: { id, focus } }));
+    return;
+  }
   if (target instanceof HTMLDetailsElement) target.open = true;
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   target.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
