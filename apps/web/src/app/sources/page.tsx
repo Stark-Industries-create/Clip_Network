@@ -19,7 +19,7 @@ import { friendlyError } from '@/lib/humanize';
 import { liveFirst, RECORDING_TABS, tabFrom, type Listed, type RecordingTab } from '@/lib/recording-progress';
 import { apiRequest } from '@/lib/saas-types';
 import { upgradeHref } from '@/lib/upgrade';
-import { UPLOAD_ACCEPT, uploadRecording } from '@/lib/upload-recording';
+import { UPLOAD_ACCEPT, UPLOAD_RIGHTS_NOTE, uploadRecording } from '@/lib/upload-recording';
 
 const TAB_NAME: Record<RecordingTab, string> = { pick: 'Ready to pick', working: 'In progress', done: 'Done' };
 const EMPTY: Record<RecordingTab, { title: string; description: string }> = {
@@ -158,7 +158,7 @@ function Recordings() {
   return (
     <AppShell
       title="Recordings"
-      subtitle="Your recordings and their best moments."
+      subtitle={canClip ? `Your recordings and their best moments. ${UPLOAD_RIGHTS_NOTE}` : 'Your recordings and their best moments.'}
       actions={canClip && !nothing ? (
         <Button className="h-10" variant={state === 'loading' || lead || asking ? 'outline' : 'default'} onClick={chooseFile} disabled={uploading}>
           {uploading

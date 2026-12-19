@@ -67,10 +67,13 @@ export function isFileLink(text: string) {
  * downloads it in the background; resolves with the recording's id, or throws an Error whose message can be shown.
  */
 export async function importFromLink(link: string, token: string): Promise<string> {
-  const res = await apiRequest<{ videoId: string }>('/api/v1/uploads/from-link', { method: 'POST', token, body: { url: link.trim() } });
+  const res = await apiRequest<{ videoId: string }>('/api/v1/uploads/from-link', { method: 'POST', token, body: { url: link.trim(), rightsConfirmed: true } });
   if (!res.ok || !res.json.data) throw new Error(typeof res.json.error === 'string' ? res.json.error : 'That link could not be imported. Try again.');
   return res.json.data.videoId;
 }
+
+/** Shown beside every upload control: uploading confirms it (the server logs RIGHTS_CONFIRMED). */
+export const UPLOAD_RIGHTS_NOTE = 'By uploading, you confirm you own the video or have permission to clip and repost it.';
 
 /**
  * Uploads one video and queues it for clipping: nothing else is asked. Resolves with the recording's id (its progress
@@ -81,7 +84,7 @@ export async function uploadRecording(file: File, token: string, onProgress?: (p
   if (problem) throw new Error(problem);
   const durationSec = await readDurationSec(file);
   const started = await apiRequest<{ videoId: string; uploadUrl: string }>('/api/v1/uploads', {
-    method: 'POST', token, body: { fileName: file.name, bytes: file.size, durationSec },
+    method: 'POST', token, body: { fileName: file.name, bytes: file.size, durationSec, rightsConfirmed: true },
   });
   if (!started.ok || !started.json.data) {
     throw new Error(typeof started.json.error === 'string' ? started.json.error : 'Uploads are not available right now. Try again later.');

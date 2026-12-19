@@ -35,7 +35,7 @@ export function continuesSentence(text: string) {
  * Lines that start the next segment of a video ("For our next wish…", "Moving on…", "Next up…"). A clip that runs
  * into one ends on the start of another story instead of on its own payoff.
  */
-const NEXT_SEGMENT = /^(?:(?:for|and|now|so|okay|ok|alright|all right)[, ]+)?(?:(?:for|on to|onto) (?:our|the|my) next\b|(?:our|the|my) next (?:wish|guest|challenge|question|story|round|topic|one|thing|video|clip|segment|level|stop|day|person|kid|surprise)\b|next up\b|moving on\b|let'?s move on\b|speaking of which\b|on to the next\b|that brings us to\b|anyway[, ]+(?:let'?s|so|back to)\b)/i;
+const NEXT_SEGMENT = /^(?:(?:for|and|now|so|okay|ok|alright|all right)[, ]+)?(?:(?:for|on to|onto) (?:our|the|my) next\b|(?:our|the|my) next (?:(?:few|couple(?: of)?|two|three|four|five|big|last|final) )?(?:wish(?:es)?|guests?|challenges?|questions?|stor(?:y|ies)|rounds?|topics?|ones?|things?|videos?|clips?|segments?|levels?|stops?|days?|persons?|people|kids?|surprises?)\b|next up\b|moving on\b|let'?s move on\b|speaking of which\b|on to the next\b|that brings us to\b|anyway[, ]+(?:let'?s|so|back to)\b)/i;
 
 export function startsNextSegment(text: string) {
   return NEXT_SEGMENT.test(opening(text));

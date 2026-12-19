@@ -129,7 +129,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
     setError('');
     setOverLimit(false);
     const res = await apiRequest<{ videoId: string; creatorId: string; platform: 'TWITCH' | 'YOUTUBE' | 'KICK' }>('/api/v1/replays', {
-      method: 'POST', token, body: { url: link.trim(), ...(segment ? { segment } : {}),
+      method: 'POST', token, body: { url: link.trim(), rightsConfirmed: true, ...(segment ? { segment } : {}),
         ...(style || wanted.trim() ? { style: { ...style, ...(wanted.trim() ? { strategy: { mode: 'BEST', ask: wanted.trim() } } : {}) } } : {}) },
     });
     if (res.ok && res.json.data) {
@@ -188,7 +188,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
       ) : !preview && (
         <p id="replay-help" className="text-xs text-muted-foreground">
           {onImported
-            ? 'A Twitch, YouTube or Kick replay, or a Drive or Dropbox link anyone can open, up to 2 GB.'
+            ? 'A Twitch, YouTube or Kick replay, or a Drive or Dropbox link anyone can open, up to 2 GB. Importing a file confirms you own it or may clip it.'
             : 'A finished Twitch, YouTube or Kick broadcast.'}
         </p>
       )}
@@ -289,6 +289,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
             </Button>
             <Button variant="ghost" disabled={busy !== null} onClick={() => { setPreview(null); setSegment(null); }}>Use another link</Button>
           </div>
+          <p className="text-xs text-muted-foreground">By clicking {submitLabel}, you confirm you own this video or have permission to clip and repost it.</p>
         </div>
       )}
     </div>

@@ -275,13 +275,20 @@ describe('Next-stream retention: first run through the API', () => {
     expect(preview.statusCode).toBe(200);
     expect(preview.json().data).toMatchObject({ durationSec: 14400, maxSegmentSec: 7200, suggestedSegment: { startSec: 0, endSec: 7200 } });
 
-    const whole = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url } });
+    // Starting needs the rights confirmation, kept in the audit log.
+    const unconfirmed = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, segment: { startSec: 1800, endSec: 9000 } } });
+    expect(unconfirmed.statusCode).toBe(400);
+    expect(unconfirmed.json().errorCode).toBe('RIGHTS_REQUIRED');
+
+    const whole = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, rightsConfirmed: true } });
     expect(whole.statusCode).toBe(422);
     expect(whole.json().errorCode).toBe('NEEDS_SEGMENT');
 
-    const part = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, segment: { startSec: 1800, endSec: 9000 } } });
+    const part = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, rightsConfirmed: true, segment: { startSec: 1800, endSec: 9000 } } });
     expect(part.statusCode).toBe(202);
     const { videoId, creatorId, newCreator } = part.json().data;
+    const confirmed = await prisma.auditLog.findFirst({ where: { action: 'RIGHTS_CONFIRMED', entityId: videoId } });
+    expect(JSON.parse(String(confirmed?.details))).toMatchObject({ version: 1, url });
     expect(newCreator).toBe(true);
     const video = await prisma.channelVideo.findUniqueOrThrow({ where: { id: videoId } });
     expect(video).toMatchObject({ detectionStatus: 'DETECTED', detectionSource: 'PASTED_REPLAY', segmentStartSec: 1800, segmentEndSec: 9000 });
@@ -307,10 +314,10 @@ describe('Next-stream retention: first run through the API', () => {
   it('keeps the style picked for one run on that recording, and refuses styles it does not offer', async () => {
     const url = 'https://www.twitch.tv/videos/1111111111';
     const bad = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner,
-      payload: { url, segment: { startSec: 0, endSec: 7200 }, style: { layout: 'SIDEWAYS' } } });
+      payload: { url, rightsConfirmed: true, segment: { startSec: 0, endSec: 7200 }, style: { layout: 'SIDEWAYS' } } });
     expect(bad.statusCode).toBe(400);
     const res = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: {
-      url, segment: { startSec: 0, endSec: 7200 }, style: { layout: 'CENTER_CROP_9_16', captionStyle: 'CLEAN_MINIMAL', enableSfx: false },
+      url, rightsConfirmed: true, segment: { startSec: 0, endSec: 7200 }, style: { layout: 'CENTER_CROP_9_16', captionStyle: 'CLEAN_MINIMAL', enableSfx: false },
     } });
     expect(res.statusCode).toBe(202);
     const video = await prisma.channelVideo.findUniqueOrThrow({ where: { id: res.json().data.videoId } });

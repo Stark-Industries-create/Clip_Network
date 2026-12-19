@@ -121,6 +121,7 @@ describe('Clips that end with their own story', () => {
     expect(startsNextSegment('For our next wish, Addison wanted to swim with a whale shark.')).toBe(true);
     expect(startsNextSegment('Next up, the cooking round.')).toBe(true);
     expect(startsNextSegment('Moving on to the second question.')).toBe(true);
+    expect(startsNextSegment('For our next few wishes, we brought MrBeast videos to them.')).toBe(true);
     expect(startsNextSegment('We are next to the ocean.')).toBe(false);
   });
 
