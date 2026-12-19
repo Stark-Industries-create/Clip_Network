@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
-  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, planStoryBeats, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
+  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, planStoryBeats, thumbnailSeekSec, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, mapTime, partOffsets, remapShots, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
   chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type OverlayText, type RetentionRisk, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
@@ -1445,7 +1445,7 @@ export async function produceClipMedia(
   if (outputBytes > MAX_SOURCE_BYTES) throw new Error('Rendered video is too large');
   const objectKey = buildTenantClipObjectKey(clip.workspaceId, clip.id, `${randomUUID()}.mp4`);
   await putFile(storage, objectKey, output, 'video/mp4');
-  const thumbnailKey = await storeThumbnail(clip, storage, directory, outputDuration);
+  const thumbnailKey = await storeThumbnail(clip, storage, directory, thumbnailSeekSec(beats, outputDuration));
   step('upload');
   recordStages('render', timings);
   console.info(JSON.stringify({
@@ -1470,11 +1470,11 @@ export async function produceClipMedia(
 }
 
 /** A still frame for the clip grid, next to the MP4. Optional: a failure only means no thumbnail. */
-async function storeThumbnail(clip: ClipJob, storage: S3StorageConfig, directory: string, durationSec: number) {
+async function storeThumbnail(clip: ClipJob, storage: S3StorageConfig, directory: string, seekSec: number) {
   try {
-    // From the middle of the clip, the most typical of about two seconds of frames: the first second of a stream
-    // cut is often the same menu or title card, which made every clip in a grid look alike.
-    await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', Math.max(0, durationSec * 0.4 - 1).toFixed(2),
+    // The most typical of about two seconds of frames at the clip's peak line (thumbnailSeekSec): the first second of
+    // a stream cut is often the same menu or title card, which made every clip in a grid look alike.
+    await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', Math.max(0, seekSec).toFixed(2),
       '-i', 'output.mp4', '-vf', 'thumbnail=60', '-frames:v', '1', '-q:v', '3', 'thumbnail.jpg'], { cwd: directory, timeout: 30_000, maxBuffer: 256 * 1024 });
     const image = await readFile(join(directory, 'thumbnail.jpg'));
     const key = buildTenantClipObjectKey(clip.workspaceId, clip.id, `${randomUUID()}.jpg`);
