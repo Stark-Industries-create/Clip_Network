@@ -53,7 +53,8 @@ export default function CampaignsPage() {
     <AppShell
       title="Campaigns"
       subtitle="Rules for each brand deal, and which clips pass them."
-      actions={canManage && (
+      // With no campaigns the empty state holds the only button to make one, so the header does not repeat it.
+      actions={canManage && !(loadState === 'ready' && custom.length === 0) && (
         <Button size="sm" asChild>
           <Link href="/campaigns/new"><Plus className="mr-1 h-3.5 w-3.5" aria-hidden /> New campaign</Link>
         </Button>

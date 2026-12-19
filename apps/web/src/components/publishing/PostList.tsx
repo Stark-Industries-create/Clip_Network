@@ -51,6 +51,8 @@ function matchesFilter(p: PublishPost, f: PostFilter) {
  * Every post to the workspace's connected accounts, with its status. Failed posts can be retried. `onOwnAction` says
  * when the list shows a main button of its own (it is empty), so the page around it can step back.
  */
+const PAGE = 25;
+
 export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => void } = {}) {
   const { token, notify, permissions } = useAuth();
   // Sending a post now is for members and up, the only roles that can both schedule and edit.
@@ -61,6 +63,9 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
   const [autoPublish, setAutoPublish] = useState(false);
   const [publishingId, setPublishingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<PostFilter>('all');
+  // Posts come in pages of 25, so a long history stays a short, quick list until someone asks for more.
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => { setLimit(PAGE); }, [filter]);
   const { confirm, dialog } = useConfirm();
 
   const load = useCallback(async () => {
@@ -175,7 +180,7 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {shown.map((p) => (
+              {shown.slice(0, limit).map((p) => (
                 <tr key={p.id}>
                   <td className="p-3.5">
                     <div className="font-medium">{p.clipJob?.title ?? 'Clip'}</div>
@@ -232,6 +237,14 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
               ))}
             </tbody>
           </table>
+          {shown.length > limit && (
+            <div className="flex items-center justify-between gap-3 border-t border-border p-3 text-xs text-muted-foreground">
+              <span className="tabular-nums">Showing {limit} of {shown.length}</span>
+              <Button size="sm" variant="outline" onClick={() => setLimit((n) => n + PAGE)}>
+                Show {Math.min(PAGE, shown.length - limit)} more
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </>

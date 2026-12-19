@@ -414,7 +414,9 @@ export default function SocialAccountsPage() {
                       <span className="shrink-0 text-xs text-muted-foreground" title={`Contact support if you need ${label} now.`}>Coming soon</span>
                     )
                   ) : (
-                    <Button size="sm" variant={linked ? 'outline' : 'default'} className="shrink-0" disabled={directBusy || available === null}
+                    <Button size="sm"
+                      // Outlined: the page's one lime button is Connect an account at the top.
+                      variant="outline" className="shrink-0" disabled={directBusy || available === null}
                       aria-label={linked ? `Add another ${label} account` : `Connect ${label}`}
                       onClick={() => void startDirect(id)}>
                       {connecting === id ? 'Opening…' : linked ? 'Add' : 'Connect'}
