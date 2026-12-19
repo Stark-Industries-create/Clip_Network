@@ -177,21 +177,20 @@ export default function DashboardPage() {
             <Button variant="outline" pending={retrying} onClick={() => { setRetrying(true); void load().finally(() => setRetrying(false)); }}>Try again</Button>
           </div>
         )}
-        {/* The stage: one framed hero to start something, then what waits, then the footage itself. */}
+        {/* The stage: what waits on the person first, then one framed hero to start something, then the invite
+            offer, then the footage itself. */}
+        {!loaded ? (
+          <SkeletonRegion label="Loading what needs you"><Skeleton className="h-[120px] w-full rounded-xl" /></SkeletonRegion>
+        ) : (
+          // Recordings to pick have their own row of pictures below, so the list leaves them out.
+          <YourTurn rows={rows.filter((row) => row.key !== 'pick')} />
+        )}
         {canMake && (
           <HeroPasteBar quiet={!loaded || rows.length > 0} onAdded={() => void load()}
             onTrySample={untouchedWorkspace && demoCount > 0 ? showSamples : undefined} />
         )}
-        {!loaded ? (
-          <SkeletonRegion label="Loading what needs you"><Skeleton className="h-[120px] w-full rounded-xl" /></SkeletonRegion>
-        ) : (
-          <div className="min-w-0 space-y-3 empty:hidden">
-            {/* Recordings to pick have their own row of pictures below, so the list leaves them out. */}
-            <YourTurn rows={rows.filter((row) => row.key !== 'pick')} />
-            {/* The invite ask after the first post: one line, under what waits (growth plan, referral loop). */}
-            <InviteNudge posted={summary?.posted ?? 0} />
-          </div>
-        )}
+        {/* The invite offer after the first post (growth plan, referral loop). */}
+        {loaded && <InviteNudge posted={summary?.posted ?? 0} />}
         {untouchedWorkspace && <DemoProjects onLoaded={setDemoCount} />}
         {loaded && !untouchedWorkspace && canMake && (
           <SetupChecklist clipsReady={completed} approved={approved} toPick={untouched(recordings).length > 0} making={(summary?.inProgress ?? 0) > 0} />
