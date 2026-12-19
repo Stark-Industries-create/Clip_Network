@@ -60,14 +60,28 @@ export interface SourceTranscript {
   segment?: { startSec: number; endSec: number };
 }
 
+/** The first this many seconds of a recording are clipped densely; the rest of a long broadcast more sparsely. */
+const DENSE_CLIP_SEC = 30 * 60;
+
 /**
- * How many clips a recording gets: about one per 10 minutes analysed. For a part of a recording that is the
- * part's length, not the whole recording's (a 20-minute part of a 5-hour broadcast once got 23 clips and used a
- * Free plan's month of clips).
+ * Clip slots for this many seconds analysed: one per 3 minutes for the first 30 minutes, then one per 10 minutes.
+ * A 15-minute video full of stories has five or six that stand alone (one per 10 minutes gave it two, and left
+ * every other story unclipped); a 5-hour broadcast still gets about 37, not 100. A ceiling, never a quota: weak
+ * and repeated moments are dropped. Pure.
+ */
+export function clipSlots(analysedSec: number) {
+  const dense = Math.min(analysedSec, DENSE_CLIP_SEC);
+  const sparse = Math.max(0, analysedSec - DENSE_CLIP_SEC);
+  return Math.max(1, Math.ceil(dense / 180) + Math.ceil(sparse / 600));
+}
+
+/**
+ * How many clips a recording gets (clipSlots). For a part of a recording that is the part's length, not the whole
+ * recording's (a 20-minute part of a 5-hour broadcast once got 23 clips and used a Free plan's month of clips).
  */
 export function clipBudget(manifest: Pick<SourceTranscript, 'durationSec' | 'segment'>) {
   const analysedSec = manifest.segment ? manifest.segment.endSec - manifest.segment.startSec : manifest.durationSec;
-  return Math.max(1, Math.ceil(analysedSec / 600));
+  return clipSlots(analysedSec);
 }
 
 export function parseTranscript(raw: unknown): SourceTranscript {
@@ -519,8 +533,8 @@ export const CROWD_SEC = 300;
 export const CROWD_MAX = 2;
 
 /**
- * Pick self-contained moments across the whole recording. One slot per ten minutes (rounded up) is a
- * ceiling, never a quota: weak, overlapping and repeated moments are dropped.
+ * Pick self-contained moments across the whole recording. The slots (clipBudget) are a ceiling, never a quota:
+ * weak, overlapping and repeated moments are dropped.
  */
 export function selectHighlights(manifest: SourceTranscript, score: (text: string) => number,
   limit = clipBudget(manifest), lengths: ClipLengths = AUTO_CLIP_LENGTHS): SelectedHighlight[] {

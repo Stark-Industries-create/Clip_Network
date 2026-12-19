@@ -9,7 +9,7 @@ import { LLM_CLIP_LINE_SLACK_SEC, LLM_CLIP_MAX_SEC, LLM_CLIP_MIN_SEC, rankWithLl
 import { createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import { UnreadableMediaError } from './media-errors.js';
 import type { ClipLengths } from '@clip-network/shared';
-import { classifySegment, padToPauses, realtimeFactor, selectHighlight, selectHighlights, type SelectedHighlight } from './source-automation.js';
+import { classifySegment, clipSlots, padToPauses, realtimeFactor, selectHighlight, selectHighlights, type SelectedHighlight } from './source-automation.js';
 import { detectSpokenLanguage, diarizeCues, readSilences, snapWordsToPauses, transcribeSpeech, whisperProcessPlan } from './speech-timing.js';
 import { runPool } from '../../services/run-pool.js';
 import { extendForContext, shiftCue, trimFillerEdges, withFlow } from './clip-context.js';
@@ -185,7 +185,7 @@ export function toPartSeconds(times: readonly number[] | undefined, offsetSec: n
 export function draftMoments(words: readonly TimedWord[], durationSec: number, offsetSec: number, score: (text: string) => number): DraftMoment[] {
   const cues = punctuateByPauses(groupWordsIntoCues([...words].map((word) => ({ ...word })), 32, CAPTION_SENTENCE_PAUSE_SEC), CAPTION_SENTENCE_PAUSE_SEC);
   if (!cues.length) return [];
-  const picks = selectHighlights({ durationSec, cues, beats: [], peaks: [], scenes: [], pauses: [] }, score, Math.ceil(durationSec / 600) + 2);
+  const picks = selectHighlights({ durationSec, cues, beats: [], peaks: [], scenes: [], pauses: [] }, score, clipSlots(durationSec) + 2);
   return [...picks].sort((a, b) => b.rank - a.rank).map((pick) => ({
     startSec: Math.round((pick.startSec + offsetSec) * 100) / 100,
     endSec: Math.round((pick.endSec + offsetSec) * 100) / 100,
@@ -424,8 +424,8 @@ export function captionWaitStart(firstAttemptMs: number, publishedAtMs?: number)
 
 /**
  * Turn the model's line ranges into candidate clips. Ranges must be 10-60 seconds and pass the creator's
- * compliance score; the best hook wins, overlaps are dropped, and at most one clip per ten minutes
- * (rounded up) is kept. Weak picks are dropped rather than used to fill slots.
+ * compliance score; the best hook wins, overlaps are dropped, and at most clipSlots(durationSec) clips
+ * are kept. Weak picks are dropped rather than used to fill slots.
  */
 /**
  * Records that a configured ranker failed and a cheaper one takes over, as a structured warning (so log alerts can
@@ -438,7 +438,7 @@ export function noteRankingFallback(cost: Pick<AnalysisCost, 'rankingFallbacks'>
 }
 
 export function picksToHighlights(picks: readonly LlmPick[], cues: readonly TimedSpeechCue[], durationSec: number,
-  score: (text: string) => number, peaks: readonly number[] = [], minHook = 50, limit = Math.ceil(durationSec / 600)): SelectedHighlight[] {
+  score: (text: string) => number, peaks: readonly number[] = [], minHook = 50, limit = clipSlots(durationSec)): SelectedHighlight[] {
   const candidates = picks.flatMap(pick => {
     if (pick.hookScore < minHook) return [];
     const range = cues.slice(pick.firstLine, pick.lastLine + 1);
@@ -1016,7 +1016,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         // Only when a partial scan was asked for: widen it if it holds too few moments. A gated long recording
         // is never widened: its budget is the point.
         if (plan.later.length && !partialRuns && !budget.gated) {
-          const wanted = Math.ceil(durationSec / 600) * Math.max(1, Math.min(5, request.candidatePool ?? 1));
+          const wanted = clipSlots(durationSec) * Math.max(1, Math.min(5, request.candidatePool ?? 1));
           const found = selectHighlights({
             durationSec, cues: collect(), beats: [...beats].sort((a, b) => a - b), peaks, scenes: [], pauses: silences,
           }, request.score, wanted, request.lengths).length;
@@ -1053,7 +1053,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       // Measured pauses travel with the manifest so every clip edge lands in real silence (padToPauses).
       const manifest = { durationSec, cues: labelled, beats: beats.sort((a, b) => a - b), peaks, scenes: [] as number[], pauses: silences };
       const pool = Math.max(1, Math.min(5, request.candidatePool ?? 1));
-      const poolLimit = Math.ceil(durationSec / 600) * pool;
+      const poolLimit = clipSlots(durationSec) * pool;
       let candidates: SelectedHighlight[] = [];
       // The discovery cascade (DISCOVERY_CASCADE=on): topic segments, a wide candidate pool, a judged shortlist,
       // context-aware deep evaluation and a pairwise tournament. Falls back to the steps below if it finds nothing.
@@ -1115,7 +1115,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       // candidates are worth it (about one more than the clips the recording will get); the others keep their
       // coarse edges. Their precise transcripts are made in parallel, several whisper processes at once (one
       // after another this took 369 s for 23 candidates on a 20-minute part); deciding the edges stays in order.
-      const fullRefines = Math.min(candidates.length, Math.ceil(durationSec / 600) + 1);
+      const fullRefines = Math.min(candidates.length, clipSlots(durationSec) + 1);
       // A quick first pass where refining is most of the work: only the strongest moment now (first-pass.ts).
       const quickRefines = refines && !partialRuns ? captionFirstPassRefines(fullRefines, request.firstPass === true) : null;
       const refineCount = quickRefines ?? fullRefines;

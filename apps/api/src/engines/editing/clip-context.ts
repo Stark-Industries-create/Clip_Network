@@ -21,6 +21,26 @@ const MAX_PAYOFF_SEC = 12;
 const opening = (text: string) => text.trim().replace(/^[^\p{L}\p{N}']+/u, '');
 
 /**
+ * A line that carries on the sentence before it although that one "ended": automatic captions put a full stop at
+ * every pause, so "Shelby." then "explored a haunted museum in Vegas" is one sentence cut in two. A lowercase
+ * opening (in a script with case) says so. Pure.
+ */
+export function continuesSentence(text: string) {
+  const first = opening(text).charAt(0);
+  return first !== '' && first !== first.toUpperCase() && first === first.toLowerCase();
+}
+
+/**
+ * Lines that start the next segment of a video ("For our next wish…", "Moving on…", "Next up…"). A clip that runs
+ * into one ends on the start of another story instead of on its own payoff.
+ */
+const NEXT_SEGMENT = /^(?:(?:for|and|now|so|okay|ok|alright|all right)[, ]+)?(?:(?:for|on to|onto) (?:our|the|my) next\b|(?:our|the|my) next (?:wish|guest|challenge|question|story|round|topic|one|thing|video|clip|segment|level|stop|day|person|kid|surprise)\b|next up\b|moving on\b|let'?s move on\b|speaking of which\b|on to the next\b|that brings us to\b|anyway[, ]+(?:let'?s|so|back to)\b)/i;
+
+export function startsNextSegment(text: string) {
+  return NEXT_SEGMENT.test(opening(text));
+}
+
+/**
  * A line moved by `deltaSec` onto another clock (recording seconds to clip seconds and back), its recognizer
  * word times with it. Moving only the line left its words on the old clock, and captions built from them
  * (timedWords prefers word times) then ran at recording times inside a 30-second clip.
@@ -95,7 +115,8 @@ export function extendForContext(highlight: SelectedHighlight, cues: readonly Ti
   // The payoff: finish the sentence, then the answer to a closing question, then a short reaction.
   const canAdd = (to: number) => to < cues.length && cues[to]!.startSec - cues[to - 1]!.endSec < THREAD_GAP_SEC &&
     cues[to]!.endSec - highlight.endSec <= MAX_PAYOFF_SEC && fits(first, to);
-  while (!SENTENCE_END.test(cues[last]!.text.trim()) && canAdd(last + 1)) last++;
+  const unfinished = (i: number) => !SENTENCE_END.test(cues[i]!.text.trim()) || (cues[i + 1] !== undefined && continuesSentence(cues[i + 1]!.text));
+  while (unfinished(last) && canAdd(last + 1)) last++;
   if (QUESTION.test(cues[last]!.text.trim())) {
     let to = last;
     while (canAdd(to + 1)) {
@@ -108,9 +129,19 @@ export function extendForContext(highlight: SelectedHighlight, cues: readonly Ti
   if (next && next.startSec - cues[last]!.endSec < 1.2 && (next.text.trim().match(/\S+/g) ?? []).length <= 4 &&
     REACTION.test(next.text) && canAdd(last + 1)) last++;
 
+  // The end: never into the start of the next segment. The cut ends on the line before it, when what stays is still
+  // at least half the moment.
+  let cutEnd = false;
+  for (let i = Math.max(first + 1, range.first + 1); i <= last; i++) {
+    if (!startsNextSegment(cues[i]!.text)) continue;
+    const keptSec = cues[i - 1]!.endSec - cues[first]!.startSec;
+    if (keptSec >= (highlight.endSec - highlight.startSec) / 2) { last = i - 1; cutEnd = true; }
+    break;
+  }
+
   if (first === range.first && last === range.last) return highlight;
   const startSec = Math.min(highlight.startSec, cues[first]!.startSec);
-  const endSec = Math.max(highlight.endSec, cues[last]!.endSec);
+  const endSec = cutEnd ? cues[last]!.endSec : Math.max(highlight.endSec, cues[last]!.endSec);
   const inside = cues.slice(first, last + 1);
   return {
     ...highlight, startSec, endSec,

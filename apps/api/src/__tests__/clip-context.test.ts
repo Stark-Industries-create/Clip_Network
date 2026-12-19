@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
-import { dropNearDuplicates, extendForContext, flowCheck, usableModelTitle, withFlow } from '../engines/editing/clip-context.js';
+import { continuesSentence, dropNearDuplicates, extendForContext, startsNextSegment, flowCheck, usableModelTitle, withFlow } from '../engines/editing/clip-context.js';
 import type { SelectedHighlight } from '../engines/editing/source-automation.js';
 import { parseLlmPicks } from '../integrations/llm-highlights.js';
 
@@ -100,5 +100,43 @@ describe('Clips that make sense on their own', () => {
       reasons: { hook: 'Opens on an explosion.', flow: 'Question and answer are both inside.' },
     });
     expect(picks[0]!.reasons).not.toHaveProperty('value');
+  });
+});
+
+describe('Clips that end with their own story', () => {
+  it('reads a lowercase line as the rest of a sentence a caption full stop cut', () => {
+    expect(continuesSentence('explored a haunted museum in Vegas.')).toBe(true);
+    expect(continuesSentence('Explored a haunted museum.')).toBe(false);
+    expect(continuesSentence('"and then we left')).toBe(true);
+    expect(continuesSentence('42 people came')).toBe(false);
+  });
+
+  it('finishes a sentence that a caption full stop cut in two', () => {
+    const story = speech(['Brooke got to cook with a famous chef.', 'And Shelby.', 'explored a haunted museum in Vegas.', 'This is better than I imagined.']);
+    const extended = extendForContext(pick(story, 0, 1), story, 600, { maxSec: 60 });
+    expect(extended.transcript).toContain('haunted museum');
+  });
+
+  it('knows the lines that start the next segment', () => {
+    expect(startsNextSegment('For our next wish, Addison wanted to swim with a whale shark.')).toBe(true);
+    expect(startsNextSegment('Next up, the cooking round.')).toBe(true);
+    expect(startsNextSegment('Moving on to the second question.')).toBe(true);
+    expect(startsNextSegment('We are next to the ocean.')).toBe(false);
+  });
+
+  it('ends before the next segment starts', () => {
+    const video = speech([
+      'Why are wishes important?', 'They give kids a core memory to push them through.', "That's why we're doing this video.",
+      'Absolutely.', 'For our next wish, Addison wanted to swim with a whale shark.', 'They are the biggest fish in the world.',
+    ]);
+    const extended = extendForContext(pick(video, 0, 5), video, 600, { maxSec: 60 });
+    expect(extended.transcript).not.toContain('whale shark');
+    expect(extended.endSec).toBe(video[3]!.endSec);
+  });
+
+  it('keeps a moment whole when the next segment starts too early to cut', () => {
+    const video = speech(['Okay.', 'For our next wish, we went to Hawaii.', 'The kids loved it.', 'They swam every day.']);
+    const extended = extendForContext(pick(video, 0, 3), video, 600, { maxSec: 60 });
+    expect(extended.transcript).toContain('Hawaii');
   });
 });

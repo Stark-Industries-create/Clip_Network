@@ -9,7 +9,8 @@ describe('recording-wide highlight selection', () => {
     const picks = selectHighlights({ durationSec: 1820, chunkSeconds: 120, cues }, () => 100);
     expect(picks.map(pick => pick.transcript)).toEqual(expect.arrayContaining([first, second]));
     expect(picks).toHaveLength(2);
-    expect(selectHighlights({ durationSec: 310, cues }, () => 100)).toHaveLength(1);
+    // A slot is a ceiling: one slot gets the single best moment.
+    expect(selectHighlights({ durationSec: 310, cues }, () => 100, 1)).toHaveLength(1);
     expect(selectHighlights({ durationSec: 1820, cues }, () => 0)).toEqual([]);
   });
 

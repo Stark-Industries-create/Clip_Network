@@ -414,8 +414,8 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     expect(analyzer).toHaveBeenCalledTimes(1);
 
     const clipsOf = (sourceId: string) => prisma.clipJob.findMany({ where: { sourceVideoId: sourceId }, select: { startSec: true } });
-    expect(await clipsOf(agencyA.source.id)).toEqual([{ startSec: 100 }]);
-    // Agency B bans "casino", so it gets the next-best shared moment instead.
+    expect(await clipsOf(agencyA.source.id)).toEqual(expect.arrayContaining([{ startSec: 100 }, { startSec: 300 }]));
+    // Agency B bans "casino", so it gets only the other shared moment.
     expect(await clipsOf(agencyB.source.id)).toEqual([{ startSec: 300 }]);
     for (const agency of [agencyA, agencyB]) {
       expect((await prisma.workspace.findUniqueOrThrow({ where: { id: agency.workspace.id } })).analysisSecondsUsed).toBe(600);

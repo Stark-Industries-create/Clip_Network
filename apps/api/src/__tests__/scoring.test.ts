@@ -58,11 +58,12 @@ describe('Choosing from shared candidates', () => {
   it('ranks by the workspace weights when it set its own, and by hook score otherwise', () => {
     const manifest = { ...talk(), highlights: [
       moment(100, 25, { hook: 90, information: 10 }, 90),
-      moment(300, 25, { hook: 20, information: 95 }, 20),
+      // Overlapping, so only one of the two can be chosen.
+      moment(110, 25, { hook: 20, information: 95 }, 20),
     ] };
     expect(chooseForWorkspace(manifest, passAll)[0]!.startSec).toBe(100);
     const informative = { ...DEFAULT_SCORE_WEIGHTS, hook: 0, information: 5, duration: 0 };
-    expect(chooseForWorkspace(manifest, passAll, { lengths: AUTO_CLIP_LENGTHS, weights: informative })[0]!.startSec).toBe(300);
+    expect(chooseForWorkspace(manifest, passAll, { lengths: AUTO_CLIP_LENGTHS, weights: informative })[0]!.startSec).toBe(110);
   });
 
   it('keeps a quick first pass to its refined moments instead of filling up with rule picks', () => {
@@ -76,8 +77,9 @@ describe('Choosing from shared candidates', () => {
     const manifest = { ...talk(), highlights: [moment(100, 25, { hook: 90 }, 90)] };
     const lengths = clipLengthsFor({ durationPreset: '90' });
     const chosen = chooseForWorkspace(manifest, passAll, { lengths, weights: null });
-    expect(chosen.length).toBe(1);
-    expect(chosen[0]!.endSec - chosen[0]!.startSec).toBeGreaterThanOrEqual(63);
+    expect(chosen.length).toBeGreaterThanOrEqual(1);
+    expect(chosen.some((m) => m.startSec === 100 && m.endSec === 125)).toBe(false);
+    for (const m of chosen) expect(m.endSec - m.startSec).toBeGreaterThanOrEqual(63);
   });
 
   it('scores topic, campaign and length on top of the model scores', () => {

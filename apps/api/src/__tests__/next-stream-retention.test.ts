@@ -89,8 +89,8 @@ describe('Next-stream retention: long replays on a small plan', () => {
     expect(sharedAnalysisId('v1', { startSec: 3600, endSec: 10800 })).toBe('v1@3600-10800');
     expect(sharedAnalysisId('v1', null)).toBe('v1');
     // About one clip per 10 minutes analysed: a 20-minute part of a 5-hour recording gets 2, not 30.
-    expect(clipBudget({ durationSec: 18000, segment: { startSec: 5400, endSec: 6600 } })).toBe(2);
-    expect(clipBudget({ durationSec: 18000 })).toBe(30);
+    expect(clipBudget({ durationSec: 18000, segment: { startSec: 5400, endSec: 6600 } })).toBe(7);
+    expect(clipBudget({ durationSec: 18000 })).toBe(37);
     expect(sourceSegment({ segmentStartSec: 10, segmentEndSec: 5 })).toBeNull();
   });
 
