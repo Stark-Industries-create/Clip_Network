@@ -96,7 +96,8 @@ export function GradedVideo({ video, clipId, token, color, onUnavailable }: {
         const draw = () => {
           const source = video.current;
           if (cancelled) return;
-          if (source && source.readyState >= 2 && source.videoWidth) try {
+          // Mid-seek the decoder may hand over an empty frame; the last drawn one stays on screen instead.
+          if (source && source.readyState >= 2 && !source.seeking && source.videoWidth) try {
             // The picture inside the <video> box (object-contain letterboxes the wide shot).
             const boxW = source.clientWidth;
             const boxH = source.clientHeight;

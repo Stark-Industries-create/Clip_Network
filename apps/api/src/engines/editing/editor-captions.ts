@@ -13,7 +13,7 @@ import { cachedCutJson } from './editor-assets.js';
 import { readTranscript } from './source-automation.js';
 import { styleForClip } from './editing-styles.js';
 import {
-  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, reframeWideScale, spreadSentences, stickersForScene, zoomsForScene, stickerDirectory, textsOnTimeline, wideRetryCrops,
+  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, reframeWideScale, spreadSentences, stickersForScene, zoomsForScene, stickerDirectory, textsOnTimeline, wideFocusX, wideRetryCrops,
   type CaptionScene, type PlacedSticker,
 } from './render-clip.js';
 
@@ -24,6 +24,11 @@ export interface EditorCaptions {
   frame: FrameSize;
   /** How much larger the export shows the wide picture between close-ups (1: whole picture fit to the width). */
   wideScale: number;
+  /**
+   * Set when the export shows the whole recording between blurred bands (a wide picture): how much larger it is
+   * shown and where its sides are cut, so the preview draws the same picture and fills the bands, not black.
+   */
+  wideScene: { scale: number; focusX: number } | null;
   format: OutputFormat;
   /** False when something the export decides only while rendering could change the captions. */
   exact: boolean;
@@ -292,6 +297,9 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     // As in the render: no sticker over the wide picture, where the captions take the band below it.
     stickers: stickersForScene(placed.filter((sticker): sticker is PlacedSticker => sticker !== null), captionScene),
     wideScale: captionScene.wideScale ?? 1,
+    // Picture-in-picture with a facecam draws its own scene; every other letterboxed frame is the wide picture.
+    wideScene: captionScene.letterboxed && !(clip.layout === 'PIP_FACECAM' && facecam)
+      ? { scale: captionScene.wideScale ?? 1, focusX: wideFocusX(captionScene.wideScale ?? 1, framing?.extent) } : null,
     overlayAss: buildTemplateAss(look?.templates, {
       title: clip.title, creatorName: creator?.displayName ?? '', durationSec, highlightColor: look?.captions.highlightColor, texts: textsOnTimeline(texts, parts, blendSec, frame),
       // As in the render: numbers on cards, clear of cutaways and the stickers shown.

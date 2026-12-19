@@ -10,6 +10,7 @@ import { apiRequest } from '@/lib/saas-types';
 import { CaptionLayer, type ProgressBar, type Sticker } from '@/components/editor/CaptionLayer';
 import { ExactFrame } from '@/components/editor/ExactFrame';
 import { GradedVideo, Vignette } from '@/components/editor/GradedVideo';
+import { WideBackdrop } from '@/components/editor/WideBackdrop';
 import { TranscriptPanel } from '@/components/editor/TranscriptPanel';
 import { SourcePanel, type SourceInfo } from '@/components/editor/SourcePanel';
 import { ToolRail, type StyleChoice, type StyleOption } from '@/components/editor/ToolRail';
@@ -71,6 +72,8 @@ interface EditorCaptions {
   keptParts: { startSec: number; endSec: number }[] | null; blendSec: number; colour: { vignetteAngle: number | null; autoExposure: boolean } | null;
   /** The export's frame in pixels (absent from an older API: 9:16). */
   frame?: { width: number; height: number };
+  /** The wide picture between blurred bands, as the export draws it (absent from an older API, null otherwise). */
+  wideScene?: { scale: number; focusX: number } | null;
 }
 
 /**
@@ -623,6 +626,10 @@ export default function ClipEditorPage() {
   const zoom = shot ? shot.zoom
     : captions?.punchIns.some((p) => layerTime >= p.startSec && layerTime <= p.endSec) ? captions.zoom : 1;
   const left = center === null ? 0 : Math.min(0, Math.max(frameWidth - sourceWidth, frameWidth / 2 - center * sourceWidth));
+  // Between close-ups the export shows the whole recording, enlarged by its wide scale and cut at its focus, over a
+  // blurred copy of itself. Without this the preview showed black bands while playing.
+  const wide = media && !landscape && center === null ? captions?.wideScene ?? null : null;
+  const wideWidth = wide ? frameWidth * Math.max(1, wide.scale) : 0;
 
   if (state === 'loading') {
     return <div className="flex h-screen items-center justify-center bg-background text-sm text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Preparing the editor…</div>;
@@ -774,11 +781,12 @@ export default function ClipEditorPage() {
             {media ? (
               // The style's punch-ins zoom the framed picture from its centre, under the captions (zoompan in the render).
               <div className="absolute inset-0" style={zoom === 1 ? undefined : { transform: `scale(${zoom})`, ...(shot ? { transformOrigin: `50% ${rhythmOriginY(zoom, shot.focusY) * 100}%` } : {}) }}>
+                {wide && <WideBackdrop video={video} frame={shape} />}
                 <video ref={video} src={media.proxyUrl} muted={muted} playsInline preload="auto" crossOrigin={corsVideo ? 'anonymous' : undefined}
                   onError={() => { if (corsVideo) { setCorsVideo(false); setColourOff(true); } }}
                   onLoadedMetadata={() => seek(0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
-                  className={center === null ? 'absolute inset-0 h-full w-full object-contain' : 'absolute top-0 h-full max-w-none'}
-                  style={center === null ? undefined : { width: sourceWidth, left }} />
+                  className={wide ? 'absolute top-0 h-full max-w-none object-contain' : center === null ? 'absolute inset-0 h-full w-full object-contain' : 'absolute top-0 h-full max-w-none'}
+                  style={wide ? { width: wideWidth, left: (frameWidth - wideWidth) * wide.focusX } : center === null ? undefined : { width: sourceWidth, left }} />
                 {/* The style's colour (before the zoom, under the captions, as in the render). */}
                 {captions?.colour && !colourOff && corsVideo && <GradedVideo video={video} clipId={clip.id} token={token} color={edits?.style.spec?.color ?? null} onUnavailable={stopColour} />}
                 {captions?.colour?.vignetteAngle ? <Vignette angle={captions.colour.vignetteAngle} /> : null}
