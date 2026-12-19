@@ -9,6 +9,7 @@ import { HeroPasteBar } from '@/components/HeroPasteBar';
 import { GoingOutList } from '@/components/home/GoingOutList';
 import { LatestClipsWall } from '@/components/home/LatestClipsWall';
 import { YourTurn } from '@/components/home/YourTurn';
+import { InviteNudge } from '@/components/home/InviteNudge';
 import { PipelineList, usePipelineStatus } from '@/components/PipelineStatus';
 import { SetupChecklist } from '@/components/SetupChecklist';
 import { Button } from '@/components/ui/button';
@@ -187,7 +188,13 @@ export default function DashboardPage() {
           )}
           {!loaded ? (
             <SkeletonRegion label="Loading what needs you"><Skeleton className="h-[120px] w-full rounded-lg" /></SkeletonRegion>
-          ) : <YourTurn rows={rows} />}
+          ) : (
+            <div className="min-w-0 space-y-3 empty:hidden">
+              <YourTurn rows={rows} />
+              {/* The invite ask after the first post: one line, under what waits (growth plan, referral loop). */}
+              <InviteNudge posted={summary?.posted ?? 0} />
+            </div>
+          )}
         </div>
         {untouchedWorkspace && <DemoProjects onLoaded={setDemoCount} />}
         {loaded && !untouchedWorkspace && canMake && (
