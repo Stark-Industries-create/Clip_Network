@@ -134,9 +134,15 @@ RUN mkdir -p /opt/clip-sfx \
  && curl -fsSL --retry 3 -o /opt/clip-sfx/POP.ogg "$KENNEY/kenney_interfacesounds/Audio/drop_002.ogg" \
  && curl -fsSL --retry 3 -o /opt/clip-sfx/BOOM.ogg "$KENNEY/kenney_impactsounds/Audio/impactPunch_heavy_000.ogg" \
  && curl -fsSL --retry 3 -o /opt/clip-sfx/CHIME.ogg "$KENNEY/kenney_interfacesounds/Audio/confirmation_001.ogg" \
+ && curl -fsSL --retry 3 -o /opt/clip-sfx/WHOOSH.ogg "$KENNEY/kenney_casinoaudio/Audio/cardSlide1.ogg" \
+ && curl -fsSL --retry 3 -o /opt/clip-sfx/CASH.ogg "$KENNEY/kenney_casinoaudio/Audio/chipsCollide1.ogg" \
+ && curl -fsSL --retry 3 -o /opt/clip-sfx/SWIPE.ogg "$KENNEY/kenney_interfacesounds/Audio/maximize_006.ogg" \
  && echo '4ac4d1cef7e936965cbf795852ca2020300b9e2ba7daa59f2bf4f1f7bf416218  /opt/clip-sfx/POP.ogg' | sha256sum -c - \
  && echo 'b33a8f14068aec24ec69ba85e5e87fdc41228975f6a1a3e44a6e7d6fc3d9f8d8  /opt/clip-sfx/BOOM.ogg' | sha256sum -c - \
- && echo '063564703b6094d70718a3e787a55cc9141611e4ecd6b6637f8828f79b4a8c3a  /opt/clip-sfx/CHIME.ogg' | sha256sum -c -
+ && echo '063564703b6094d70718a3e787a55cc9141611e4ecd6b6637f8828f79b4a8c3a  /opt/clip-sfx/CHIME.ogg' | sha256sum -c - \
+ && echo '006cf9822d15d7063f8899e56041f41646df30adb6fbd8b974ee5d5420012690  /opt/clip-sfx/WHOOSH.ogg' | sha256sum -c - \
+ && echo 'f41b3d106360fc68ebc061a211d4265b4cb5fa1fbe86e4d57d3673510e2c3784  /opt/clip-sfx/CASH.ogg' | sha256sum -c - \
+ && echo 'f050b3bb77cb0b901bc8df43d2cc1872c353aebae10b4030cf8ae681726ad343  /opt/clip-sfx/SWIPE.ogg' | sha256sum -c -
 COPY THIRD_PARTY_NOTICES.md /opt/clip-sfx/THIRD_PARTY_NOTICES.md
 COPY --from=clip-emoji /opt/clip-emoji /opt/clip-emoji
 ENV CLIP_SFX_DIR=/opt/clip-sfx

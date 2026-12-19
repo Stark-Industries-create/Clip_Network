@@ -19,16 +19,19 @@ renderer and the caption fonts (below).
 
 ## Sound effects: Kenney
 
-- Source: Kenney (https://kenney.nl), packs "Interface Sounds" and "Impact Sounds", taken from the mirror
+- Source: Kenney (https://kenney.nl), packs "Interface Sounds", "Impact Sounds" and "Casino Audio", taken from the mirror
   https://github.com/ETdoFresh/kenney.nl at commit 45df48c4d45f8716216b1a9e22df0b69cd9f5932.
 - Files (stored in `/opt/clip-sfx` under the effect they play):
   - `POP.ogg`: `kenney_interfacesounds/Audio/drop_002.ogg`
   - `BOOM.ogg`: `kenney_impactsounds/Audio/impactPunch_heavy_000.ogg`
   - `CHIME.ogg`: `kenney_interfacesounds/Audio/confirmation_001.ogg`
+  - `WHOOSH.ogg`: `kenney_casinoaudio/Audio/cardSlide1.ogg`
+  - `CASH.ogg`: `kenney_casinoaudio/Audio/chipsCollide1.ogg`
+  - `SWIPE.ogg`: `kenney_interfacesounds/Audio/maximize_006.ogg`
 - Licence: Creative Commons Zero (CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/), as stated in
   each pack's `License.txt`. No attribution required; credited here anyway.
-- Used for: the pop, boom and chime effects when the workspace has not uploaded its own. Whoosh, riser and
-  glitch stay synthesized by FFmpeg (the packs have no good match).
+- Used for: the pop, boom, chime, whoosh, coin-clink and swipe effects when the workspace has not uploaded its
+  own. Riser and glitch stay synthesized by FFmpeg (the packs have no good match).
 
 ## Caption renderer in the web app: JASSUB and libass
 

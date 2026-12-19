@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_EDITING_STYLES, EditingStyleSpecSchema, type CaptionLook } from '@clip-network/shared';
-import { buildStyledAss } from '../index.js';
+import { buildStyledAss, impactShakeFilter } from '../index.js';
 
 const style = (id: string) => BUILT_IN_EDITING_STYLES.find((s) => s.id === `builtin:${id}`)!;
 const cue = { startSec: 0, endSec: 3, text: 'we made fifty thousand dollars' };
@@ -71,5 +71,15 @@ describe('REVEAL', () => {
     expect(lines[0]!.match(/\\alpha&HA8&/g)).toHaveLength(4);
     expect(lines[4]).not.toContain('\\alpha&HA8&');
     for (const line of lines) expect(line).not.toContain('\\alpha&HFF&');
+  });
+});
+
+describe('impact shake', () => {
+  it('shakes only around each impact and keeps the frame size', () => {
+    const filter = impactShakeFilter([0, 5.2])!;
+    expect(filter).toContain('crop=w=iw-32:h=ih-32');
+    expect(filter).toContain('between(t,5.200,5.520)');
+    expect(filter.endsWith('scale=1080:1920,setsar=1')).toBe(true);
+    expect(impactShakeFilter([])).toBeNull();
   });
 });

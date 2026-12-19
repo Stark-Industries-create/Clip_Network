@@ -27,7 +27,7 @@ const KINDS: { kind: Kind; title: string; help: string; accept: string }[] = [
   { kind: 'SFX', title: 'Sound effects', help: 'Replaces a built-in effect. Up to 10 seconds.', accept: 'audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav' },
   { kind: 'BROLL', title: 'Cutaway footage', help: 'Short videos shown over the speaker, matched by their tags.', accept: 'video/mp4,video/quicktime' },
 ];
-const EFFECTS = [['WHOOSH', 'Whoosh'], ['POP', 'Pop'], ['RISER', 'Riser'], ['BOOM', 'Boom'], ['CHIME', 'Chime'], ['GLITCH', 'Glitch']] as const;
+const EFFECTS = [['WHOOSH', 'Whoosh'], ['POP', 'Pop'], ['RISER', 'Riser'], ['BOOM', 'Boom'], ['CHIME', 'Chime'], ['GLITCH', 'Glitch'], ['CASH', 'Coin clink'], ['SWIPE', 'Swipe']] as const;
 
 export default function MediaLibraryPage() {
   const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();

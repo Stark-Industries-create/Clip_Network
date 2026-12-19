@@ -46,10 +46,29 @@ describe('Sound design', () => {
     expect(cues.some((c) => c.preset === 'BOOM')).toBe(false);
   });
 
-  it('keeps it to two of the strongest kinds when subtle', () => {
+  it('keeps it to three of the quieter kinds when subtle', () => {
     const cues = planSoundDesign({ cues: talk, durationSec, keywords: ['record'], loudMoments: [6.85], punchIns: [14.2], profile: 'SUBTLE' });
-    expect(cues.length).toBeLessThanOrEqual(2);
-    expect(cues.every((c) => ['BOOM', 'POP', 'WHOOSH'].includes(c.preset))).toBe(true);
+    expect(cues.length).toBeLessThanOrEqual(3);
+    expect(cues.every((c) => ['BOOM', 'POP', 'WHOOSH', 'CASH', 'SWIPE'].includes(c.preset))).toBe(true);
+  });
+
+  it('gives what appears on screen its own sound, even under speech', () => {
+    const cues = planSoundDesign({ cues: talk, durationSec, profile: 'PUNCHY', events: [
+      { kind: 'MONEY', atSec: 4.5 }, { kind: 'CARD', atSec: 11 }, { kind: 'CUTAWAY', atSec: 12.2 },
+    ] });
+    // The clink lands on the number, inside a spoken line; the swipe and whoosh lead what they bring in.
+    expect(cues).toContainEqual({ preset: 'CASH', atSec: 4.5, gainDb: -14 });
+    expect(cues).toContainEqual({ preset: 'SWIPE', atSec: 10.88, gainDb: -16 });
+    // Sounds of the picture may sit close together (here 1.07 s apart).
+    expect(cues).toContainEqual({ preset: 'WHOOSH', atSec: 11.95, gainDb: -16 });
+  });
+
+  it('allows more effects in a longer clip, up to ten', () => {
+    const long = lines(Array.from({ length: 20 }, (_, i) => `Line ${i} goes on here.`), 1, 2.2, 0.8);
+    const events = Array.from({ length: 30 }, (_, i) => ({ kind: 'STICKER' as const, atSec: 1 + i * 2 }));
+    expect(planSoundDesign({ cues: long, durationSec: 20, profile: 'PUNCHY', events }).length).toBe(5);
+    expect(planSoundDesign({ cues: long, durationSec: 40, profile: 'PUNCHY', events }).length).toBe(9);
+    expect(planSoundDesign({ cues: long, durationSec: 62, profile: 'PUNCHY', events }).length).toBe(10);
   });
 
   it('adds a quiet riser into a closing line that follows a pause', () => {

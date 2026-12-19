@@ -410,6 +410,25 @@ export function choosePunchIns(cues: readonly TimedSpeechCue[], durationSec: num
 }
 
 /** A centred zoom during the punch-in windows on a 30 fps picture the size of `frame`. */
+/** How long the picture shakes after an impact, in seconds. */
+export const IMPACT_SHAKE_SEC = 0.32;
+
+/**
+ * A short camera shake on each impact (the boom on a punchline or a hook), easing out over IMPACT_SHAKE_SEC, as an
+ * editor adds by hand. The picture is cut 1.5% smaller on each side and scaled back so the shake never shows an edge;
+ * that slight constant zoom is not visible. Runs before the captions, which stay still.
+ */
+export function impactShakeFilter(hits: readonly number[], frame: FrameSize = VERTICAL_FRAME): string | null {
+  const times = hits.filter((t) => Number.isFinite(t) && t >= 0);
+  if (!times.length) return null;
+  const pad = Math.max(4, Math.round((frame.width * 0.03) / 2) * 2);
+  const half = pad / 2;
+  const amplitude = half - 1;
+  const envelope = times.map((at) => `between(t,${at.toFixed(3)},${(at + IMPACT_SHAKE_SEC).toFixed(3)})*(1-(t-${at.toFixed(3)})/${IMPACT_SHAKE_SEC})`).join('+');
+  return `crop=w=iw-${pad}:h=ih-${pad}:x='${half}+${amplitude}*(${envelope})*sin(t*71)':y='${half}+${amplitude}*(${envelope})*cos(t*57)',` +
+    `scale=${frame.width}:${frame.height},setsar=1`;
+}
+
 export function punchInFilter(punchIns: readonly PunchIn[], zoomPct: number, frame: FrameSize = VERTICAL_FRAME): string | null {
   if (!punchIns.length) return null;
   const zoom = (zoomPct / 100).toFixed(3);

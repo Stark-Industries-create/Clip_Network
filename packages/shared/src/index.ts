@@ -88,7 +88,7 @@ export function parseRunStyle(json: string | null | undefined): RunStyle {
   }
 }
 
-export const SfxPresetIdSchema = z.enum(['WHOOSH', 'POP', 'RISER', 'BOOM', 'CHIME', 'GLITCH']);
+export const SfxPresetIdSchema = z.enum(['WHOOSH', 'POP', 'RISER', 'BOOM', 'CHIME', 'GLITCH', 'CASH', 'SWIPE']);
 export type SfxPresetId = z.infer<typeof SfxPresetIdSchema>;
 
 /** Whisper language code for a creator's speech: `auto`, or ISO 639-1 such as `en`, `ne`, `hi`. */

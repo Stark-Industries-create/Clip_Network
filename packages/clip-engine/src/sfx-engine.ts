@@ -61,6 +61,24 @@ export const SFX_PRESETS: Readonly<Record<SfxPresetId, SfxPresetSpec>> = {
     lavfiExpr:
       'sine=frequency=1046:duration=0.45:sample_rate=48000,afade=t=in:st=0:d=0.01,afade=t=out:st=0.06:d=0.39:curve=exp',
   },
+  CASH: {
+    id: 'CASH',
+    label: 'Coin Clink',
+    durationSec: 0.26,
+    defaultGainDb: -13,
+    useCase: 'A money amount appearing on screen',
+    lavfiExpr:
+      'sine=frequency=2637:duration=0.26:sample_rate=48000,afade=t=in:st=0:d=0.005,afade=t=out:st=0.02:d=0.24:curve=exp',
+  },
+  SWIPE: {
+    id: 'SWIPE',
+    label: 'Graphic Swipe',
+    durationSec: 0.38,
+    defaultGainDb: -14,
+    useCase: 'A card, title or graphic sliding in',
+    lavfiExpr:
+      'anoisesrc=color=pink:duration=0.38:sample_rate=48000,highpass=f=1500,lowpass=f=7000,afade=t=in:st=0:d=0.18,afade=t=out:st=0.2:d=0.18',
+  },
   GLITCH: {
     id: 'GLITCH',
     label: 'Digital Glitch',
@@ -152,9 +170,29 @@ export interface SoundDesignInput {
    * below the voice, instead of a pop before the first word.
    */
   hookHit?: boolean;
-  /** PUNCHY: up to five effects; SUBTLE: up to two, the strongest kinds only. */
+  /**
+   * What the viewer sees appear, on the finished timeline: an editor puts a sound on each. A number card (MONEY
+   * when it is an amount of money), an emoji sticker, a cutaway shot. These sounds belong to the picture, so they
+   * play quietly under speech instead of waiting for a pause.
+   */
+  events?: readonly SoundEvent[];
+  /** PUNCHY: five effects, one more for each 4.5 s past 22 s, up to ten; SUBTLE: up to three, the quieter kinds. */
   profile: 'SUBTLE' | 'PUNCHY';
 }
+
+/** Something that appears on screen and gets its own sound (see `SoundDesignInput.events`). */
+export interface SoundEvent { kind: 'CARD' | 'MONEY' | 'STICKER' | 'CUTAWAY'; atSec: number }
+
+/** The sound each kind of event gets, where it starts relative to the event, how loud, and how much it matters. */
+const EVENT_SOUNDS: Readonly<Record<SoundEvent['kind'], { preset: SfxPresetId; leadSec: number; gainDb: number; priority: number }>> = {
+  // The clink lands with the number; the swipe and whoosh start just before what they bring in.
+  MONEY: { preset: 'CASH', leadSec: 0, gainDb: -14, priority: 1.5 },
+  CARD: { preset: 'SWIPE', leadSec: 0.12, gainDb: -16, priority: 2.5 },
+  CUTAWAY: { preset: 'WHOOSH', leadSec: 0.25, gainDb: -16, priority: 2.5 },
+  STICKER: { preset: 'POP', leadSec: 0, gainDb: -19, priority: 3.5 },
+};
+/** Sounds tied to the picture may sit this close to another effect: they follow the edit, not the speech. */
+const EVENT_SPACING_SEC = 0.9;
 
 /** At least this much silence around an effect, so it never lands on a word. */
 const SFX_CLEARANCE_SEC = 0.05;
@@ -173,7 +211,7 @@ export function planSoundDesign(input: SoundDesignInput): SfxCue[] {
   const cues = [...input.cues].sort((a, b) => a.startSec - b.startSec);
   const quiet = (from: number, length: number) => from >= 0 && from + length <= input.durationSec &&
     !cues.some((cue) => cue.startSec < from + length + SFX_CLEARANCE_SEC && cue.endSec > from - SFX_CLEARANCE_SEC);
-  const candidates: { cue: SfxCue; priority: number }[] = [];
+  const candidates: { cue: SfxCue; priority: number; event?: boolean }[] = [];
   const add = (preset: SfxPresetId, atSec: number, priority: number, gainDb?: number) => {
     const at = Math.round(atSec * 100) / 100;
     if (quiet(at, SFX_PRESETS[preset].durationSec)) candidates.push({ cue: { preset, atSec: at, ...(gainDb !== undefined ? { gainDb } : {}) }, priority });
@@ -192,6 +230,11 @@ export function planSoundDesign(input: SoundDesignInput): SfxCue[] {
   const first = cues[0];
   if (input.hookHit) candidates.push({ cue: { preset: 'BOOM', atSec: 0, gainDb: -18 }, priority: 0 });
   else add('POP', first ? Math.max(0.05, first.startSec - SFX_PRESETS.POP.durationSec - 0.1) : 0.05, 3, -15);
+  for (const event of input.events ?? []) {
+    const sound = EVENT_SOUNDS[event.kind];
+    const at = Math.round(Math.max(0, event.atSec - sound.leadSec) * 100) / 100;
+    if (at + 0.1 < input.durationSec) candidates.push({ cue: { preset: sound.preset, atSec: at, gainDb: sound.gainDb }, priority: sound.priority, event: true });
+  }
   // A chime after a sentence that ends on a number or key word.
   const keys = (input.keywords ?? []).map((k) => k.toLowerCase());
   for (const cue of cues) {
@@ -208,16 +251,18 @@ export function planSoundDesign(input: SoundDesignInput): SfxCue[] {
       candidates.push({ cue: { preset: 'RISER', atSec: Math.round((closing.startSec - riser - 0.03) * 100) / 100, gainDb: -20 }, priority: 5 });
     }
   }
-  const cap = input.profile === 'PUNCHY' ? 5 : 2;
-  const allowed = input.profile === 'PUNCHY' ? null : new Set<SfxPresetId>(['BOOM', 'POP', 'WHOOSH']);
-  const kept: SfxCue[] = [];
-  for (const { cue } of candidates.sort((a, b) => a.priority - b.priority || a.cue.atSec - b.cue.atSec)) {
+  // A longer clip carries more edits, so more sounds: about one every 4.5 s past the first 22 s.
+  const cap = input.profile === 'PUNCHY' ? Math.min(10, 5 + Math.max(0, Math.floor((input.durationSec - 22) / 4.5))) : 3;
+  const allowed = input.profile === 'PUNCHY' ? null : new Set<SfxPresetId>(['BOOM', 'POP', 'WHOOSH', 'CASH', 'SWIPE']);
+  const kept: { cue: SfxCue; event: boolean }[] = [];
+  for (const { cue, event = false } of candidates.sort((a, b) => a.priority - b.priority || a.cue.atSec - b.cue.atSec)) {
     if (kept.length >= cap) break;
     if (allowed && !allowed.has(cue.preset)) continue;
-    if (kept.some((other) => Math.abs(other.atSec - cue.atSec) < SFX_SPACING_SEC)) continue;
-    kept.push(cue);
+    // Two sounds of the picture may sit close together; anything else keeps three seconds clear.
+    if (kept.some((other) => Math.abs(other.cue.atSec - cue.atSec) < (event && other.event ? EVENT_SPACING_SEC : SFX_SPACING_SEC))) continue;
+    kept.push({ cue, event });
   }
-  return kept.sort((a, b) => a.atSec - b.atSec);
+  return kept.map((k) => k.cue).sort((a, b) => a.atSec - b.atSec);
 }
 
 export function buildAutoSfxCuesForCuts(segmentDurationsSec: readonly number[]): SfxCue[] {

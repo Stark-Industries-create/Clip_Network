@@ -11,9 +11,9 @@ import { promisify } from 'node:util';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
-  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, planStoryBeats, thumbnailSeekSec, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
+  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, impactShakeFilter, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, planStoryBeats, thumbnailSeekSec, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, mapTime, partOffsets, remapShots, statCardsFor, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
-  chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type OverlayText, type RetentionRisk, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
+  chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type OverlayText, type RetentionRisk, type SfxCue, type SoundEvent, type StatCard, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import {
   CreateCreatorRequestSchema, CropBoxSchema, frameSizeOf, type CaptionStyleId, type OutputFormat, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId, type TextBox,
@@ -887,7 +887,7 @@ export function captionAss(cues: readonly TimedSpeechCue[], look: EditingStyleSp
 }
 
 /** Effects bundled in the worker image (Kenney, CC0) used for these kinds when the workspace has none of its own. */
-const BUNDLED_SFX = ['POP', 'BOOM', 'CHIME'] as const;
+const BUNDLED_SFX = ['POP', 'BOOM', 'CHIME', 'WHOOSH', 'CASH', 'SWIPE'] as const;
 
 /**
  * Bundled recorded effects for the kinds the workspace's media library does not cover, copied into the
@@ -948,6 +948,8 @@ function styledSfxCues(clip: ClipJob, spec: EditingStyleSpec, timeline: {
   onTimeline: (t: number) => number | null;
   /** The clip opens on its first word (zoom rhythm on). */
   hookHit?: boolean;
+  /** Cards, stickers and cutaways that appear, each with its own sound. */
+  events?: readonly SoundEvent[];
 }): SfxCue[] {
   if (spec.audio.sfx === 'OFF') return [];
   const loudMoments = clip.automationSourceKey
@@ -958,11 +960,23 @@ function styledSfxCues(clip: ClipJob, spec: EditingStyleSpec, timeline: {
     : [];
   const planned = planSoundDesign({
     cues: timeline.sentences, durationSec: timeline.durationSec, keywords: timeline.keywords, loudMoments,
-    punchIns: timeline.punchIns, profile: spec.audio.sfx, hookHit: timeline.hookHit ?? false,
+    punchIns: timeline.punchIns, profile: spec.audio.sfx, hookHit: timeline.hookHit ?? false, events: timeline.events ?? [],
   });
   return spec.audio.sfx === 'SUBTLE'
     ? planned.map((cue) => ({ ...cue, gainDb: (cue.gainDb ?? SFX_PRESETS[cue.preset].defaultGainDb) - 6 }))
     : planned;
+}
+
+/**
+ * What appears on screen and gets its own sound: number cards (an amount of money clinks), stickers and the
+ * start of each cutaway. Shared with tests; everything is on the finished timeline.
+ */
+export function soundEvents(cards: readonly StatCard[], stickers: readonly { atSec: number }[], cutaways: readonly { startSec: number }[]): SoundEvent[] {
+  return [
+    ...cards.map((card) => ({ kind: /^[$£€]/.test(card.text) ? 'MONEY' as const : 'CARD' as const, atSec: card.atSec })),
+    ...stickers.map((sticker) => ({ kind: 'STICKER' as const, atSec: sticker.atSec })),
+    ...cutaways.map((cutaway) => ({ kind: 'CUTAWAY' as const, atSec: cutaway.startSec })),
+  ].sort((a, b) => a.atSec - b.atSec);
 }
 
 interface ProducedMedia {
@@ -1296,6 +1310,7 @@ export async function produceClipMedia(
     punchIns: zoomShots.length ? punchShotStarts(zoomShots) : punchIns.map((p) => p.startSec),
     onTimeline: timeline.toFinished,
     hookHit: zoomShots.length > 0,
+    events: soundEvents(statCards, stickersForScene(emphasis.stickers, scene), cutaways),
   }) : clip.automationSourceKey ? JSON.parse(clip.sfxCuesJson) as SfxCue[] : undefined;
   if (cut && sfxCues) {
     if (!look) {
@@ -1358,8 +1373,12 @@ export async function produceClipMedia(
     visualChanges: [...visualChanges, ...closeUps.flatMap((range) => [range.startSec, range.endSec])],
   };
   let retentionRisk = mapRetentionRisk(riskInput);
+  // A punchy style shakes the picture on each impact sound, as an editor would on a punchline.
+  const impacts = look?.audio.sfx === 'PUNCHY' ? (sfxCues ?? []).filter((cue) => cue.preset === 'BOOM').map((cue) => cue.atSec) : [];
   const videoFilter = look
-    ? [colorFilter(look.color), zoomShots.length ? zoomShotsFilter(zoomShots, frame) : punchInFilter(punchIns, look.motion.punchInZoomPct, frame)]
+    // The shake goes before the zoom: zoompan numbers its frames from zero, so only before it is `t` the clip's time.
+    ? [colorFilter(look.color), impactShakeFilter(impacts, frame),
+      zoomShots.length ? zoomShotsFilter(zoomShots, frame) : punchInFilter(punchIns, look.motion.punchInZoomPct, frame)]
       .filter(Boolean).join(',') || null
     : null;
   // The grade's LUT file sits next to the captions file; FFmpeg runs in this folder.

@@ -12,7 +12,7 @@ import {
 
 describe('@clip-network/clip-engine', () => {
   it('generates word-synced ASS karaoke scripts and procedural SFX filter graphs', () => {
-    expect(Object.keys(SFX_PRESETS)).toHaveLength(6);
+    expect(Object.keys(SFX_PRESETS)).toHaveLength(8);
     const cues = alignTranscriptToSpeechWindows(
       'Here we go chat! My clipping campaign got 30 million views yesterday.',
       [
