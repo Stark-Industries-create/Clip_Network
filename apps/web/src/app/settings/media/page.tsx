@@ -123,7 +123,8 @@ export default function MediaLibraryPage() {
             <Link href="/settings/styles"><Palette className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Editing styles</Link>
           </Button>
           {canUpload && (
-            <Button size="sm" onClick={pickFile}>
+            // Outlined: the form's Upload button is the page's one lime button.
+            <Button size="sm" variant="outline" onClick={pickFile}>
               <Upload className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Upload {current.title.toLowerCase()}
             </Button>
           )}
@@ -159,8 +160,7 @@ export default function MediaLibraryPage() {
                   className="border-0"
                   icon={current.kind === 'BROLL' ? Clapperboard : Music}
                   title={`No ${current.title.toLowerCase()} yet`}
-                  description={canUpload ? current.help : 'An editor or admin can add files here.'}
-                  action={canUpload ? { label: `Upload ${current.title.toLowerCase()}`, onClick: pickFile, icon: Upload } : undefined}
+                  description={canUpload ? 'Add the first one with the form below.' : 'An editor or admin can add files here.'}
                 />
               ) : (
                 <ul className="divide-y divide-border">

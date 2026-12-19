@@ -166,7 +166,7 @@ export function AppShell({
                           {step.href ? (
                             <Link
                               href={step.href}
-                              className="max-w-40 truncate rounded text-sm text-muted-foreground outline-none transition-all duration-150 ease-out motion-reduce:transition-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                              className="block max-w-40 truncate rounded py-0.5 text-sm text-muted-foreground outline-none transition-all duration-150 ease-out motion-reduce:transition-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               {step.label}
                             </Link>

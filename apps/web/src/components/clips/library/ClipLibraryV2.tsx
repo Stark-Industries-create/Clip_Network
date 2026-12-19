@@ -490,7 +490,17 @@ export function ClipLibraryV2() {
       return <LibraryEmpty alert title="Could not load your clips." actions={<Button variant="outline" onClick={() => void load()}>Try again</Button>} />;
     }
     if (filtered.length === 0) return emptyState();
-    if (view === 'history') return <ClipHistoryTable clips={filtered} />;
+    // The history table pages like the other views, so a big library stays a short, quick page.
+    if (view === 'history') return (
+      <>
+        <ClipHistoryTable clips={filtered.slice(0, limit)} />
+        {left > 0 && (
+          <div className="flex justify-center pt-4">
+            <Button variant="outline" onClick={() => setLimit((n) => n + pageSize)}>Show {step} more ({left} left)</Button>
+          </div>
+        )}
+      </>
+    );
     if (recordingMode) {
       return <RecordingClipGrid clips={filtered} actions={actions} summary={source?.title} />;
     }
