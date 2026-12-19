@@ -69,7 +69,14 @@ const RULES: readonly { pattern: RegExp; patch: EditingStylePatch; says: string 
   { pattern: /\b(upper ?case|all caps|capitals)\b/, patch: { captions: { uppercase: true } }, says: 'Captions in capitals' },
   { pattern: /\b(lower ?case|no caps|sentence case)\b/, patch: { captions: { uppercase: false } }, says: 'Captions in normal case' },
   { pattern: /\b(box|banner)\b/, patch: { captions: { background: true, outlinePx: 0 } }, says: 'Box behind captions' },
-  { pattern: /\bserif\b/, patch: { captions: { font: 'DejaVu Serif' } }, says: 'Serif font' },
+  { pattern: /(?<!\b(no|not|without) )\bitalic\b|\bserif (accents?|key ?words?)\b/,
+    patch: { captions: { accent: { font: 'Noto Serif', italic: true, scalePct: 135, glow: false, ownLine: false } } }, says: 'Key word in italic serif' },
+  { pattern: /(?<!italic )\bserif\b(?! (accents?|key ?words?))/, patch: { captions: { font: 'DejaVu Serif' } }, says: 'Serif font' },
+  { pattern: /\b(glow|glowing|neon)\b/,
+    patch: { captions: { accent: { font: 'DejaVu Sans', italic: false, scalePct: 125, glow: true, ownLine: false } } }, says: 'Glowing key word' },
+  { pattern: /\b(stack|stacked)\b[^.]*\bwords?\b|\b(huge|giant) key ?words?\b/,
+    patch: { captions: { accent: { font: 'DejaVu Sans', italic: false, scalePct: 190, glow: false, ownLine: true, uppercase: true } } }, says: 'Key word stacked large' },
+  { pattern: /\b(grey|gray)\b[^.]*\b(white|bright)|\bbrighten(s|ing)?\b/, patch: { captions: { animation: 'REVEAL' } }, says: 'Words brighten as spoken' },
   { pattern: /\b(emoji|emojis|symbols?|icons?)\b/, patch: { captions: { emoji: true } }, says: 'Symbols after key words' },
   { pattern: /\b(key ?words?|important words)\b/, patch: { captions: { keywordHighlight: true } }, says: 'Key words highlighted' },
   { pattern: /\b(pop|popping)\b/, patch: { captions: { animation: 'POP' } }, says: 'Spoken word pops' },
@@ -146,7 +153,9 @@ captions: { enabled: boolean, font: one of ${CAPTION_FONTS.join(' | ')}, sizePx:
   textColor: "#RRGGBB", highlightColor: "#RRGGBB", outlineColor: "#RRGGBB", outlinePx: 0-12, shadowPx: 0-8,
   background: boolean, backgroundColor: "#RRGGBB", backgroundOpacity: 0-100, position: TOP | MIDDLE | BOTTOM,
   uppercase: boolean, wordsPerLine: 1-6, lines: 1-3, animation: one of ${CAPTION_ANIMATIONS.join(' | ')},
-  keywordHighlight: boolean, emoji: boolean }
+  keywordHighlight: boolean, emoji: boolean, starWord: boolean,
+  accent: null or { font: one of ${CAPTION_FONTS.join(' | ')}, italic: boolean, scalePct: 100-220, glow: boolean, ownLine: boolean,
+    uppercase: boolean } (how the one key word of each caption is set apart, e.g. a big gold italic serif word in bold sans captions) }
 audio: { denoise: boolean, voiceEq: boolean, compress: boolean, sfx: one of ${SFX_PROFILES.join(' | ')} }
 color: { profile: one of ${COLOR_PROFILES.join(' | ')}, intensity: 0-100, lut: one of ${LUT_IDS.join(' | ')} or null, lutStrength: 0-100 }
 motion: { punchIns: 0-4, punchInZoomPct: 105-130, removeFillers: boolean, removePauses: boolean,

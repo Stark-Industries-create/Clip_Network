@@ -39,6 +39,14 @@ boundaries against labelled moments. Viewer clips (A) are also the cheapest sour
 many viewers clipped in past broadcasts are human picks. Next step: a script that turns a channel's past viewer clips
 into eval cases, then run the rules ranker with and without F and the cascade with and without A on those cases.
 
+## Caption and graphics looks (added after the OpusClip AI Producer study)
+
+A study of the 82 style presets in OpusClip AI Producer (docs/research/opusclip-producer-styles-2026-12.md) showed
+mixed-type captions, words brightening as spoken and stat cards as the current look. Built from it, on by choosing
+a style rather than by a switch: an accent word per caption (own font, italic, size, glow, own line), the REVEAL
+animation, stat cards for numbers said, and five built-in styles (Serif accent, Glow keywords, Stacked statement,
+Grey reveal, One word). Open gaps from that study are listed at the end of the research note.
+
 ## Next, in order
 
 1. **Viewer clips as eval labels** (above). Small, and it unlocks honest measurement of everything else.

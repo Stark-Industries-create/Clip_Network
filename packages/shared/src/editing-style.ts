@@ -13,9 +13,10 @@ export const CAPTION_POSITIONS = ['TOP', 'MIDDLE', 'BOTTOM'] as const;
 /**
  * KARAOKE fills each word as it is spoken; POP enlarges the spoken word; BOUNCE springs each caption in;
  * WORD_BY_WORD reveals words as they are spoken; SCALE grows each caption in; NONE shows plain text;
- * HIGHLIGHT reveals words as they are spoken, pops the spoken word and gives each phrase its own accent colour.
+ * HIGHLIGHT reveals words as they are spoken, pops the spoken word and gives each phrase its own accent colour;
+ * REVEAL shows the whole caption dimmed and brightens each word as it is spoken.
  */
-export const CAPTION_ANIMATIONS = ['KARAOKE', 'POP', 'BOUNCE', 'WORD_BY_WORD', 'SCALE', 'NONE', 'HIGHLIGHT'] as const;
+export const CAPTION_ANIMATIONS = ['KARAOKE', 'POP', 'BOUNCE', 'WORD_BY_WORD', 'SCALE', 'NONE', 'HIGHLIGHT', 'REVEAL'] as const;
 export const COLOR_PROFILES = ['NONE', 'NATURAL', 'VIVID', 'WARM', 'COOL', 'MONO', 'FILM'] as const;
 export const SFX_PROFILES = ['OFF', 'SUBTLE', 'PUNCHY'] as const;
 /**
@@ -59,6 +60,7 @@ export const CAPTION_ANIMATION_LABELS: Record<CaptionAnimation, string> = {
   SCALE: 'Captions grow in',
   NONE: 'No animation',
   HIGHLIGHT: 'Words appear as spoken, each phrase in its own colour',
+  REVEAL: 'Words brighten as spoken',
 };
 export const CAPTION_POSITION_LABELS: Record<CaptionPosition, string> = { TOP: 'Top', MIDDLE: 'Middle', BOTTOM: 'Bottom' };
 export const COLOR_PROFILE_LABELS: Record<ColorProfile, string> = {
@@ -77,6 +79,24 @@ export const SFX_PROFILE_LABELS: Record<SfxProfile, string> = {
 };
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a colour like #FFD400.');
+
+/**
+ * How the one word that carries each caption page is set apart from the rest: its own font (often an italic
+ * serif against bold sans), a bigger size, a glow in the highlight colour, or a line of its own under the others.
+ * Mixed-type captions like these are the most common look in current short-form talking-head edits.
+ */
+export const AccentLookSchema = z.object({
+  font: z.enum(CAPTION_FONTS),
+  italic: z.boolean(),
+  /** Size against the other words, in percent. */
+  scalePct: z.number().int().min(100).max(220),
+  /** A soft glow in the highlight colour around the word. Not drawn when captions sit on a box. */
+  glow: z.boolean(),
+  /** The word on a line of its own, so a small line of speech sits over one large word. */
+  ownLine: z.boolean(),
+  uppercase: z.boolean().optional(),
+}).strict();
+export type AccentLook = z.infer<typeof AccentLookSchema>;
 
 export const CaptionLookSchema = z.object({
   enabled: z.boolean(),
@@ -107,6 +127,8 @@ export const CaptionLookSchema = z.object({
    * highlight colour and a little larger; the other words stay plain. Absent: off.
    */
   starWord: z.boolean().optional(),
+  /** How the star word is set apart; setting it also picks a star word on every page. Absent: colour and a little size only. */
+  accent: AccentLookSchema.nullable().optional(),
 }).strict();
 export type CaptionLook = z.infer<typeof CaptionLookSchema>;
 
@@ -173,6 +195,8 @@ export const TemplateLookSchema = z.object({
   endCard: z.string().trim().min(1).max(60).nullable(),
   /** A thin bar in the caption highlight colour that fills as the clip plays; absent or null for none. */
   progressBar: z.enum(['TOP', 'BOTTOM']).nullable().optional(),
+  /** Numbers the speaker says ("$50,000", "70%", "3 years") pop up big on a card as they are said. Absent: off. */
+  statCards: z.boolean().optional(),
 }).strict();
 export type TemplateLook = z.infer<typeof TemplateLookSchema>;
 export const NO_TEMPLATES: TemplateLook = { hookTitle: false, lowerThird: false, endCard: null };
@@ -259,6 +283,35 @@ export const BUILT_IN_EDITING_STYLES: readonly BuiltInEditingStyle[] = [
     { denoise: true, sfx: 'SUBTLE' }, { profile: 'NATURAL', intensity: 50 },
     { punchIns: 2, punchInZoomPct: 115, removePauses: true, removeFillers: true, zoomRhythm: 'STEADY', broll: 1 },
     { hookTitle: true, headline: 'STORY', lowerThird: false, endCard: null, progressBar: 'BOTTOM' }),
+  // Mixed-type looks, the most common caption treatment in current short-form talking-head edits
+  // (docs/research/opusclip-producer-styles-2026-12.md).
+  style('serif-accent', 'Serif accent', 'Clean white captions that brighten as spoken, the key word in a large gold italic serif, numbers on cards.',
+    { font: 'Noto Sans', sizePx: 58, uppercase: false, outlinePx: 3, shadowPx: 2, position: 'MIDDLE', wordsPerLine: 3, lines: 1,
+      animation: 'REVEAL', highlightColor: '#F2C14E', accent: { font: 'Noto Serif', italic: true, scalePct: 135, glow: false, ownLine: false } },
+    { denoise: true, sfx: 'SUBTLE' }, { profile: 'NATURAL', intensity: 50 },
+    { punchIns: 2, punchInZoomPct: 112, removePauses: true, removeFillers: true, zoomRhythm: 'STEADY' },
+    { hookTitle: false, lowerThird: false, endCard: null, statCards: true }),
+  style('glow-keywords', 'Glow keywords', 'Bold capitals in the middle of the frame, the key word glowing red, numbers on cards; hard, fast reframes.',
+    { sizePx: 62, outlinePx: 5, shadowPx: 2, position: 'MIDDLE', wordsPerLine: 3, lines: 2, animation: 'POP', highlightColor: '#FF3B3B',
+      accent: { font: 'DejaVu Sans', italic: false, scalePct: 125, glow: true, ownLine: false } },
+    { sfx: 'PUNCHY' }, { profile: 'FILM', intensity: 50 },
+    { punchIns: 3, punchInZoomPct: 120, removePauses: true, removeFillers: true, zoomRhythm: 'FAST' },
+    { hookTitle: false, lowerThird: false, endCard: null, statCards: true }),
+  style('stacked-statement', 'Stacked statement', 'A small line of speech over one huge key word in yellow capitals.',
+    { font: 'Noto Sans', sizePx: 50, uppercase: false, outlinePx: 4, shadowPx: 2, position: 'MIDDLE', wordsPerLine: 4, lines: 1,
+      animation: 'SCALE', highlightColor: '#FFD400', accent: { font: 'DejaVu Sans', italic: false, scalePct: 190, glow: false, ownLine: true, uppercase: true } },
+    { sfx: 'PUNCHY' }, { profile: 'VIVID', intensity: 40 },
+    { punchIns: 2, punchInZoomPct: 115, removePauses: true, removeFillers: true, zoomRhythm: 'STEADY' }),
+  style('grey-reveal', 'Grey reveal', 'Small sentence-case captions on a soft dark box, each word brightening from grey as it is said.',
+    { font: 'Noto Sans', sizePx: 46, uppercase: false, outlinePx: 0, shadowPx: 0, background: true, backgroundOpacity: 60,
+      wordsPerLine: 5, lines: 2, animation: 'REVEAL', highlightColor: '#FFFFFF' },
+    { denoise: true, sfx: 'OFF' }, { profile: 'NATURAL', intensity: 50 },
+    { punchIns: 1, punchInZoomPct: 108, removePauses: true, removeFillers: true }),
+  style('one-word', 'One word', 'One lowercase cream word at a time in the middle of the frame, with fast reframes.',
+    { font: 'Noto Sans', sizePx: 66, uppercase: false, outlinePx: 4, shadowPx: 2, position: 'MIDDLE', wordsPerLine: 1, lines: 1,
+      animation: 'SCALE', textColor: '#F4EEE2', highlightColor: '#F4EEE2', starWord: false, keywordHighlight: false },
+    { sfx: 'SUBTLE' }, { profile: 'FILM', intensity: 40 },
+    { punchIns: 2, punchInZoomPct: 114, removePauses: true, removeFillers: true, zoomRhythm: 'FAST' }),
 ];
 
 /** The built-in style the clip page suggests first. */

@@ -12,7 +12,7 @@ import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
   containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, planStoryBeats, thumbnailSeekSec, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
-  buildTemplateAss, mapTime, partOffsets, remapShots, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
+  buildTemplateAss, mapTime, partOffsets, remapShots, statCardsFor, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
   chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type OverlayText, type RetentionRisk, type SfxCue, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import {
@@ -1286,6 +1286,10 @@ export async function produceClipMedia(
     stickers: emojiDir && look ? placeStickers(sentences, finalDuration, look.captions.position, frame) : [],
   }, cutaways);
   const { zoomShots, punchIns } = zoomsForScene(emphasis, scene);
+  // Numbers said on the finished timeline pop up on cards, one emphasis at a time: clear of cutaways and stickers.
+  const statCards = statCardsFor(look?.templates, timeline.finishedCues, finalDuration, [
+    ...cutaways, ...emphasis.stickers.map((s) => ({ startSec: s.atSec, endSec: s.atSec + s.durationSec })),
+  ]);
   // A style plans its effects on the finished timeline; without one, the clip's own cues are moved onto it.
   let sfxCues: SfxCue[] | undefined = look ? styledSfxCues(clip, look, {
     sentences, durationSec: finalDuration, keywords,
@@ -1309,6 +1313,7 @@ export async function produceClipMedia(
   // Template graphics and the editor's text boxes share one ASS layer above the captions.
   const overlay = buildTemplateAss(look?.templates, {
     title: clip.title, creatorName: creator?.displayName ?? '', durationSec: finalDuration, highlightColor: look?.captions.highlightColor,
+    statCards, captionPosition: look?.captions.position,
     texts: textsOnTimeline(overrides.texts ?? [], cut ? parts : null, blendSec, frame),
   }, frame);
   if (overlay) {

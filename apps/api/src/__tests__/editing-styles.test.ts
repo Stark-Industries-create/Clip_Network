@@ -111,6 +111,15 @@ describe('Edit planner', () => {
     expect(colorFilter({ profile: 'MONO', intensity: 100, lut: 'NOIR', lutStrength: 0 })).toBe('hue=s=0,eq=contrast=1.12');
     expect(colorFilter({ profile: 'WARM', intensity: 50, lut: 'FADED_MATTE' })).toMatch(/^colorbalance=.*,lut3d=file=grade\.cube:interp=tetrahedral$/);
     expect(planWithRules('give it a teal and orange blockbuster grade').patch.color).toEqual({ lut: 'TEAL_ORANGE', lutStrength: 80 });
+    // Mixed-type captions: an italic serif key word is an accent, not a serif font for every word.
+    const italic = planWithRules('bold captions with italic serif accents').patch.captions!;
+    expect(italic.accent).toMatchObject({ font: 'Noto Serif', italic: true });
+    expect(italic.font).toBeUndefined();
+    expect(planWithRules('use a serif font').patch.captions).toEqual({ font: 'DejaVu Serif' });
+    expect(planWithRules('no italic please').patch.captions?.accent).toBeUndefined();
+    expect(planWithRules('make the key word glow').patch.captions!.accent).toMatchObject({ glow: true });
+    expect(planWithRules('stacked words with one huge key word').patch.captions!.accent).toMatchObject({ ownLine: true, uppercase: true });
+    expect(planWithRules('words go from grey to white as he talks').patch.captions).toEqual({ animation: 'REVEAL' });
 
     let hasFfmpeg = true;
     try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); } catch { hasFfmpeg = false; }
@@ -215,9 +224,9 @@ describe('Editing styles API', () => {
     rmSync(DB_PATH, { force: true });
   });
 
-  it('lists ten built-ins and lets only admins save, default and delete styles', async () => {
+  it('lists the built-ins and lets only admins save, default and delete styles', async () => {
     const list = await app.inject({ method: 'GET', url: '/api/v1/editing-styles', headers: owner });
-    expect(list.json().data.builtIn).toHaveLength(12);
+    expect(list.json().data.builtIn).toHaveLength(17);
     expect(list.json().data).toMatchObject({ custom: [], defaultStyleId: null });
 
     const spec = { ...DEFAULT_EDITING_STYLE_SPEC, color: { profile: 'WARM', intensity: 70 } };

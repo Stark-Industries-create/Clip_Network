@@ -32,7 +32,10 @@ function fmtTime(sec: number) {
 const STOP_WORDS = new Set(('the a an and or but so to of in on at for with from by is are was were be been it its this that these those ' +
   'i you he she we they me him her us them my your our their what which who when where why how not no yes just really very ' +
   'about into over then than there here have has had do does did can could would should will shall may might must going ' +
-  'gonna like yeah okay well also because some any all more most other such only own same too everything something anything').split(' '));
+  'gonna like yeah okay well also because some any all more most other such only own same too everything something anything ' +
+  // Contractions carry no meaning of their own, so they never take the star or a highlight.
+  "don't won't can't isn't aren't wasn't weren't didn't doesn't couldn't wouldn't shouldn't it's i'm i've i'll i'd you're you've " +
+  "we're we've they're they've he's she's that's there's what's let's").split(' '));
 
 /**
  * Symbols after certain words. Only glyphs the caption fonts draw: the subtitle renderer cannot show
@@ -52,7 +55,7 @@ export function isStopWord(word: string) {
 }
 
 function bare(word: string) {
-  return word.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
+  return word.toLowerCase().replace(/\u2019/g, "'").replace(/[^\p{L}\p{N}']/gu, '');
 }
 
 /**
@@ -166,6 +169,12 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
 
   const highlight = tagColour(look.highlightColor);
   const text = tagColour(look.textColor);
+  const accent = look.accent ?? null;
+  // A glow is the word's outline in the highlight colour, part see-through and blurred wide, so the word itself
+  // stays readable inside its halo; a box already frames the words.
+  const glow = accent?.glow && !box
+    ? `\\3c${highlight}\\3a&H70&\\bord${Math.max(3, Math.round(look.sizePx / 14))}\\blur${Math.max(8, Math.round(look.sizePx / 5))}` : '';
+  const glowReset = glow ? `\\3c${tagColour(look.outlineColor)}\\3a&H00&\\bord${outline}\\blur0` : '';
   // HIGHLIGHT gives each phrase the next accent colour, so consecutive captions never look the same.
   const accents = highlightAccents(look.highlightColor).map(tagColour);
   let phrase = 0;
@@ -173,37 +182,67 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
     if (cue.endSec <= cue.startSec || !cue.text.trim()) continue;
     const devanagari = containsDevanagari(cue.text);
     const style = devanagari ? 'ClipCaptionDeva' : 'ClipCaption';
+    const baseFont = devanagari ? DEVANAGARI_CAPTION_FONT : look.font;
     const words = timedWords(cue).map((word) => ({
       ...word,
       key: look.keywordHighlight && isKeyword(word.text, options.keywords),
       symbol: look.emoji && !options.stickers ? symbolFor(word.text) : null,
       text: (look.uppercase && !devanagari ? word.text.toUpperCase() : word.text).replace(/[{}\\]/g, ''),
     }));
-    // With a star word, only the strongest word of each page is a key word, and it is drawn a little larger.
+    // With a star word (or an accent), only the strongest word of each page is a key word, and it is set apart.
     const starred = <T extends { text: string; key: boolean }>(page: T[]): (T & { star: boolean })[] => {
-      if (!look.starWord) return page.map((word) => ({ ...word, star: false }));
+      if (!look.starWord && !accent) return page.map((word) => ({ ...word, star: false }));
       const at = starIndex(page.map((word) => word.text), options.keywords);
       return page.map((word, index) => ({ ...word, key: index === at, star: index === at }));
     };
+    /**
+     * The size a word rests at, in percent: an accented star word at the accent's size, else 100. A plain star word
+     * keeps its older treatment, set where it applies (larger in NONE, SCALE and BOUNCE; the key-word size in KARAOKE).
+     */
+    const restPct = (word: { star: boolean }) => (word.star && accent ? accent.scalePct : 100);
+    /** Override tags that switch a star word into its accent and back; the size is left to the caller. */
+    // No glow on a word not said yet: the halo's own alpha would show it before the word itself.
+    const accentOn = (word: { star: boolean }, hidden = false) =>
+      word.star && accent ? `${devanagari ? '' : `\\fn${accent.font}`}${accent.italic ? '\\i1' : ''}${hidden ? '' : glow}` : '';
+    const accentOff = (word: { star: boolean }) =>
+      word.star && accent ? `\\fn${baseFont}${accent.italic ? '\\i0' : ''}${glowReset}` : '';
+    const size = (pct: number) => `\\fscx${pct}\\fscy${pct}`;
+    const sized = (pct: number) => (pct === 100 ? '' : size(pct));
+    /**
+     * A word with its override tags: `pre` (alpha, colour), the accent, then `sizing`. Tags close after the word only
+     * when it changed the size or font, so captions without an accent come out exactly as before.
+     */
+    const wrap = (word: { text: string; symbol: string | null; star: boolean }, pre: string, sizing: string, hidden = false) => {
+      const head = pre + accentOn(word, hidden) + sizing;
+      return `${head ? `{${head}}` : ''}${label(word)}${sizing || (word.star && accent) ? `{${accentOff(word)}${size(100)}}` : ''}`;
+    };
+    const label = (word: { text: string; symbol: string | null; star: boolean }) =>
+      (word.star && accent?.uppercase && !devanagari ? word.text.toUpperCase() : word.text) + (word.symbol ? ` ${word.symbol}` : '');
+    // Words wrap every `wordsPerLine`; an accent on its own line also breaks the line before and after it.
+    const separatorFor = (page: readonly { star: boolean }[]) => (index: number) => {
+      if (index === 0) return '';
+      if (accent?.ownLine && (page[index]!.star || page[index - 1]!.star)) return '\\N';
+      return index % look.wordsPerLine === 0 ? '\\N' : ' ';
+    };
     if (look.animation === 'HIGHLIGHT') {
       for (const page of phrasePages(words, look.wordsPerLine * look.lines).map(starred)) {
-        const accent = accents[phrase % accents.length]!;
+        const accentColour = accents[phrase % accents.length]!;
         // Every other phrase without a key word is drawn wholly in its accent; the rest are white with the key words in it.
         const whole = phrase % 2 === 1 && !page.some((word) => word.key);
         phrase += 1;
         const pageStart = page[0]!.startSec;
         const pageEnd = Math.max(pageStart + 0.1, page.at(-1)!.endSec);
-        const separator = (index: number) => (index === 0 ? '' : index % look.wordsPerLine === 0 ? '\\N' : ' ');
+        const separator = separatorFor(page);
         page.forEach((current, at) => {
           const start = at === 0 ? pageStart : current.startSec;
           const end = at === page.length - 1 ? pageEnd : Math.max(start + 0.04, page[at + 1]!.startSec);
           const body = page.map((word, index) => {
             // Words not said yet take their space but stay hidden, so the line never shifts as it fills.
-            const said = word.text + (word.symbol ? ` ${word.symbol}` : '');
-            if (index > at) return `${separator(index)}{\\alpha&HFF&}${said}`;
-            const colour = whole || word.key ? accent : text;
-            const pop = index === at ? '\\fscx122\\fscy122\\t(0,110,\\fscx100\\fscy100)' : '';
-            return `${separator(index)}{\\alpha&H00&\\c${colour}${pop}}${said}${pop ? '{\\fscx100\\fscy100}' : ''}`;
+            const rest = restPct(word);
+            if (index > at) return `${separator(index)}${wrap(word, '\\alpha&HFF&', sized(rest), true)}`;
+            const colour = whole || word.key ? accentColour : text;
+            const pop = index === at ? `${size(Math.round(rest * 1.22))}\\t(0,110,${size(rest)})` : sized(rest);
+            return `${separator(index)}${wrap(word, `\\alpha&H00&\\c${colour}`, pop)}`;
           }).join('');
           lines.push(`Dialogue: 0,${fmtTime(start)},${fmtTime(end)},${style},,0,0,0,,${body}`);
         });
@@ -215,10 +254,11 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
       const page = starred(words.slice(offset, offset + pageSize));
       const pageStart = page[0]!.startSec;
       const pageEnd = Math.max(pageStart + 0.1, page.at(-1)!.endSec);
-      const separator = (index: number) => (index === 0 ? '' : index % look.wordsPerLine === 0 ? '\\N' : ' ');
-      const label = (word: (typeof page)[number]) => word.text + (word.symbol ? ` ${word.symbol}` : '');
+      const separator = separatorFor(page);
       const dialogue = (start: number, end: number, body: string) =>
         lines.push(`Dialogue: 0,${fmtTime(start)},${fmtTime(end)},${style},,0,0,0,,${body}`);
+      /** A word in its resting look: accent font and size when it is the star, back to plain after. */
+      const dressed = (word: (typeof page)[number], tags: string, pct = restPct(word), hidden = false) => wrap(word, tags, sized(pct), hidden);
 
       if (look.animation === 'KARAOKE') {
         let cursorCs = Math.round(pageStart * 100);
@@ -228,9 +268,7 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
           const pause = startCs > cursorCs ? `{\\k${startCs - cursorCs}}` : '';
           cursorCs = endCs;
           // A keyword fills in like the rest but stays a little larger.
-          const emphasis = word.key ? '{\\fscx112\\fscy112}' : '';
-          const reset = word.key ? '{\\fscx100\\fscy100}' : '';
-          return `${separator(index)}${pause}{\\kf${endCs - startCs}}${emphasis}${label(word)}${reset}`;
+          return `${separator(index)}${pause}{\\kf${endCs - startCs}}${dressed(word, '', word.star && accent ? restPct(word) : word.key ? 112 : 100)}`;
         }).join('');
         dialogue(pageStart, pageEnd, body);
         continue;
@@ -239,19 +277,23 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
         const entrance = look.animation === 'SCALE'
           ? '{\\fscx70\\fscy70\\t(0,140,\\fscx100\\fscy100)}'
           : look.animation === 'BOUNCE' ? '{\\fscx80\\fscy80\\t(0,90,\\fscx112\\fscy112)\\t(90,200,\\fscx100\\fscy100)}' : '';
-        const body = page.map((word, index) => `${separator(index)}{\\c${word.key ? highlight : text}${word.star ? '\\fscx118\\fscy118' : ''}}${label(word)}${word.star ? '{\\fscx100\\fscy100}' : ''}`).join('');
+        const body = page.map((word, index) =>
+          `${separator(index)}${dressed(word, `\\c${word.key ? highlight : text}`, word.star && !accent ? 118 : restPct(word))}`).join('');
         dialogue(pageStart, pageEnd, entrance + body);
         continue;
       }
-      // POP and WORD_BY_WORD: one event per spoken word, so the current word can change.
+      // POP, WORD_BY_WORD and REVEAL: one event per spoken word, so the current word can change.
       page.forEach((current, at) => {
         const start = at === 0 ? pageStart : current.startSec;
         const end = at === page.length - 1 ? pageEnd : Math.max(start + 0.04, page[at + 1]!.startSec);
         const body = page.map((word, index) => {
-          if (look.animation === 'WORD_BY_WORD' && index > at) return `${separator(index)}{\\alpha&HFF&}${label(word)}`;
-          const colour = index === at || word.key ? highlight : text;
-          const pop = look.animation === 'POP' && index === at ? '\\fscx125\\fscy125\\t(0,120,\\fscx100\\fscy100)' : '';
-          return `${separator(index)}{\\alpha&H00&\\c${colour}${pop}}${label(word)}${pop ? '{\\fscx100\\fscy100}' : ''}`;
+          const rest = restPct(word);
+          if (look.animation === 'WORD_BY_WORD' && index > at) return `${separator(index)}${dressed(word, '\\alpha&HFF&', rest, true)}`;
+          // REVEAL: words still to come are drawn at about a third of their strength, so the line reads ahead.
+          if (look.animation === 'REVEAL' && index > at) return `${separator(index)}${dressed(word, `\\alpha&HA8&\\c${text}`, rest, true)}`;
+          const colour = look.animation === 'REVEAL' ? (word.key ? highlight : text) : index === at || word.key ? highlight : text;
+          const pop = look.animation === 'POP' && index === at ? `${size(Math.round(rest * 1.25))}\\t(0,120,${size(rest)})` : sized(rest);
+          return `${separator(index)}${wrap(word, `\\alpha&H00&\\c${colour}`, pop)}`;
         }).join('');
         dialogue(start, end, body);
       });

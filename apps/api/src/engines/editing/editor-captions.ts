@@ -1,6 +1,6 @@
 import type { ClipJob, PrismaClient } from '@prisma/client';
 import {
-  alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, colorFilter, coordinateEmphasis, planEditTimeline, remapShots, TRANSITION_SEC,
+  alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, colorFilter, coordinateEmphasis, planEditTimeline, remapShots, statCardsFor, TRANSITION_SEC,
   planZoomRhythm, type PunchIn, type TimedSpeechCue, type ZoomShot,
   type FrameSize, type TimeRange, VERTICAL_FRAME,
 } from '@clip-network/clip-engine';
@@ -294,6 +294,11 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     wideScale: captionScene.wideScale ?? 1,
     overlayAss: buildTemplateAss(look?.templates, {
       title: clip.title, creatorName: creator?.displayName ?? '', durationSec, highlightColor: look?.captions.highlightColor, texts: textsOnTimeline(texts, parts, blendSec, frame),
+      // As in the render: numbers on cards, clear of cutaways and the stickers shown.
+      statCards: statCardsFor(look?.templates, timedCues, durationSec, [
+        ...cutaways, ...shown.map((s) => ({ startSec: s.atSec, endSec: s.atSec + s.durationSec })),
+      ]),
+      captionPosition: look?.captions.position,
     }, frame),
     progressBar: look?.templates?.progressBar
       ? { position: look.templates.progressBar, color: look.captions.highlightColor, durationSec } : null,

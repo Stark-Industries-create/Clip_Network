@@ -4,7 +4,7 @@
  */
 export const CAPTION_FONTS = ['DejaVu Sans', 'DejaVu Serif', 'DejaVu Sans Mono', 'Noto Sans', 'Noto Serif'] as const;
 export const CAPTION_POSITIONS = ['TOP', 'MIDDLE', 'BOTTOM'] as const;
-export const CAPTION_ANIMATIONS = ['KARAOKE', 'POP', 'BOUNCE', 'WORD_BY_WORD', 'SCALE', 'NONE', 'HIGHLIGHT'] as const;
+export const CAPTION_ANIMATIONS = ['KARAOKE', 'POP', 'BOUNCE', 'WORD_BY_WORD', 'SCALE', 'NONE', 'HIGHLIGHT', 'REVEAL'] as const;
 export const ZOOM_RHYTHMS = ['OFF', 'STEADY', 'FAST'] as const;
 export type ZoomRhythm = (typeof ZOOM_RHYTHMS)[number];
 export const ZOOM_RHYTHM_LABELS: Record<ZoomRhythm, string> = {
@@ -28,6 +28,8 @@ export const TRANSITION_LABELS: Record<Transition, string> = {
 };
 export interface TemplateLook {
   hookTitle: boolean; lowerThird: boolean; endCard: string | null; progressBar?: 'TOP' | 'BOTTOM' | null;
+  /** Numbers the speaker says pop up big on a card as they are said. */
+  statCards?: boolean;
   /** How the hook title is drawn: a one-line card (default) or a big two-line story headline with its key word lit. */
   headline?: 'CARD' | 'STORY';
 }
@@ -51,6 +53,7 @@ export const CAPTION_ANIMATION_LABELS: Record<(typeof CAPTION_ANIMATIONS)[number
   SCALE: 'Captions grow in',
   NONE: 'No animation',
   HIGHLIGHT: 'Words appear as spoken, each phrase in its own colour',
+  REVEAL: 'Words brighten as spoken',
 };
 export const CAPTION_POSITION_LABELS: Record<(typeof CAPTION_POSITIONS)[number], string> = { TOP: 'Top', MIDDLE: 'Middle', BOTTOM: 'Bottom' };
 export const COLOR_PROFILE_LABELS: Record<(typeof COLOR_PROFILES)[number], string> = {
@@ -90,6 +93,40 @@ export interface CaptionLook {
   emoji: boolean;
   /** Light only the strongest word of each caption page (a number, a topic or the longest strong word). */
   starWord?: boolean;
+  /** How the star word is set apart (font, italic, size, glow, own line); setting it also picks a star word per page. */
+  accent?: CaptionAccent | null;
+}
+
+/**
+ * Ready-made ways to set the key word of each caption apart, for the Style Studio. `keyWordLook` reads a style's
+ * captions back to one of these ids; a custom accent it does not know reads as CUSTOM.
+ */
+export const KEY_WORD_LOOKS = {
+  NONE: { label: 'Same as the other words', starWord: false, accent: null },
+  BIGGER: { label: 'A little bigger, in the spoken-word colour', starWord: true, accent: null },
+  SERIF: { label: 'Large italic serif', starWord: true, accent: { font: 'Noto Serif', italic: true, scalePct: 135, glow: false, ownLine: false } },
+  GLOW: { label: 'Glowing', starWord: true, accent: { font: 'DejaVu Sans', italic: false, scalePct: 125, glow: true, ownLine: false } },
+  STACKED: { label: 'Huge, on its own line', starWord: true, accent: { font: 'DejaVu Sans', italic: false, scalePct: 190, glow: false, ownLine: true, uppercase: true } },
+} as const satisfies Record<string, { label: string; starWord: boolean; accent: CaptionAccent | null }>;
+export type KeyWordLook = keyof typeof KEY_WORD_LOOKS | 'CUSTOM';
+
+export function keyWordLook(c: Pick<CaptionLook, 'starWord' | 'accent'>): KeyWordLook {
+  if (!c.accent) return c.starWord ? 'BIGGER' : 'NONE';
+  const same = (a: CaptionAccent) => a.font === c.accent!.font && a.italic === c.accent!.italic && a.glow === c.accent!.glow &&
+    a.ownLine === c.accent!.ownLine && a.scalePct === c.accent!.scalePct;
+  if (same(KEY_WORD_LOOKS.SERIF.accent)) return 'SERIF';
+  if (same(KEY_WORD_LOOKS.GLOW.accent)) return 'GLOW';
+  if (same(KEY_WORD_LOOKS.STACKED.accent)) return 'STACKED';
+  return 'CUSTOM';
+}
+
+export interface CaptionAccent {
+  font: (typeof CAPTION_FONTS)[number];
+  italic: boolean;
+  scalePct: number;
+  glow: boolean;
+  ownLine: boolean;
+  uppercase?: boolean;
 }
 
 export interface EditingStyleSpec {

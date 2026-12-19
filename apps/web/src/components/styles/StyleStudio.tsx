@@ -4,7 +4,7 @@ import Link from 'next/link';
 import React, { useCallback, useId, useRef, useState } from 'react';
 import {
   AudioLines, Captions, ChevronDown, Film, Highlighter, Megaphone, MicOff, Music, Palette, Redo2, Scissors, Smile, Sparkles,
-  Tag, Undo2, Volume2, Wand2, ZoomIn, Clapperboard, Gauge, FileText,
+  Tag, Undo2, Volume2, Wand2, ZoomIn, Clapperboard, Gauge, FileText, Hash,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,7 +15,7 @@ import { Switch } from '@/components/ui/switch';
 import { Tooltip } from '@/components/ui/tooltip';
 import {
   CAPTION_ANIMATION_LABELS, CAPTION_ANIMATIONS, CAPTION_FONTS, CAPTION_POSITION_LABELS, CAPTION_POSITIONS, COLOR_PROFILE_LABELS, COLOR_PROFILES,
-  LUT_IDS, LUT_LABELS, NO_TEMPLATES, SFX_PROFILE_LABELS, TRANSITION_LABELS, TRANSITIONS,
+  KEY_WORD_LOOKS, keyWordLook, LUT_IDS, LUT_LABELS, NO_TEMPLATES, SFX_PROFILE_LABELS, TRANSITION_LABELS, TRANSITIONS,
   type CaptionLook, type EditingStyle, type EditingStyleSpec, type LutId, type Transition,
 } from '@/lib/editing-style';
 import { StudioStage } from './StudioStage';
@@ -286,6 +286,17 @@ export function StyleStudio({
                   {CAPTION_ANIMATIONS.map((a) => <option key={a} value={a}>{CAPTION_ANIMATION_LABELS[a]}</option>)}
                 </Select>
               </Field>
+              <Field label="Key word" htmlFor="cap-key-word">
+                <Select id="cap-key-word" size="sm" value={keyWordLook(c)} onChange={(e) => {
+                  const look = e.target.value as keyof typeof KEY_WORD_LOOKS | 'CUSTOM';
+                  if (look === 'CUSTOM') return;
+                  const chosen = KEY_WORD_LOOKS[look];
+                  setCaptions({ starWord: chosen.starWord, accent: chosen.accent ? { ...chosen.accent } : null });
+                }}>
+                  {(Object.keys(KEY_WORD_LOOKS) as (keyof typeof KEY_WORD_LOOKS)[]).map((k) => <option key={k} value={k}>{KEY_WORD_LOOKS[k].label}</option>)}
+                  {keyWordLook(c) === 'CUSTOM' && <option value="CUSTOM">Custom</option>}
+                </Select>
+              </Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label={`Size (${c.sizePx})`} htmlFor="cap-size">
                   <Slider id="cap-size" min={32} max={110} value={c.sizePx} onChange={(e) => setCaptions({ sizePx: Number(e.target.value) })} />
@@ -319,6 +330,8 @@ export function StyleStudio({
             </StudioRow>
             <StudioRow icon={Megaphone} title="Auto headline" summary={templates.hookTitle ? "The clip's title over the first seconds" : 'Off'}
               open={false} onToggle={() => undefined} on={templates.hookTitle} onSwitch={(v) => setTemplates({ hookTitle: v })} />
+            <StudioRow icon={Hash} title="Numbers on cards" summary={templates.statCards ? 'Money, percentages and counts pop up as they are said' : 'Off'}
+              open={false} onToggle={() => undefined} on={Boolean(templates.statCards)} onSwitch={(v) => setTemplates({ statCards: v })} />
             <StudioRow icon={Palette} title="Colour" open={open === 'color'} onToggle={toggle('color')}
               summary={[COLOR_PROFILE_LABELS[spec.color.profile], spec.color.lut ? LUT_LABELS[spec.color.lut] : null].filter(Boolean).join(' + ')}>
               <div className="grid grid-cols-2 gap-3">

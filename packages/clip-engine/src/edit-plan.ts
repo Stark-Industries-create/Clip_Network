@@ -1,5 +1,5 @@
 import type { TemplateLook, Transition } from '@clip-network/shared';
-import type { TimedSpeechCue } from './caption-engine.js';
+import { timedWords, type TimedSpeechCue } from './caption-engine.js';
 import { atHeight, VERTICAL_FRAME, type FrameSize } from './frame.js';
 import { isStopWord, starIndex } from './styled-edit.js';
 
@@ -267,6 +267,61 @@ function assTime(sec: number) {
   return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
 }
 
+/** A number the speaker says, shown big on a card as it is said. */
+export interface StatCard { text: string; atSec: number; durationSec: number }
+
+/** Words that make a number worth a card when they follow it ("3 years", "70 percent", "10 million"). */
+const STAT_UNITS = /^(percent|years?|months?|weeks?|days?|hours?|minutes?|seconds?|millions?|billions?|thousand|k|x|times|dollars?|pounds?|euros?|followers|subscribers|views|people|customers|clients|students|kg|kilos?|miles|steps|reps)$/;
+const STAT_SEC = 1.8;
+const STAT_GAP_SEC = 4;
+const STAT_MAX = 3;
+
+/**
+ * Numbers worth a stat card: money, percentages, numbers of two or more digits, or any number with a unit after it.
+ * Small bare numbers ("2 people" counts, "one thing" does not) and a number said twice are left out. Cards start as
+ * the number is said, last 1.8 s, sit at least 4 s apart, at most three per clip, and stay clear of `busy` (the hook
+ * title, cutaways, stickers) and the last half second.
+ */
+export function chooseStatCards(cues: readonly TimedSpeechCue[], durationSec: number, busy: readonly { startSec: number; endSec: number }[] = []): StatCard[] {
+  const words = cues.flatMap((cue) => timedWords(cue));
+  const cards: StatCard[] = [];
+  words.forEach((word, index) => {
+    if (cards.length >= STAT_MAX || !/\d/.test(word.text)) return;
+    const number = word.text.replace(/^[^\p{N}$£€]+/u, '').replace(/[^\p{N}\p{L}%+]+$/u, '');
+    // Only a plain amount: digits with an optional currency sign, separators, %, a single k/m/b/x and a plus. Times
+    // and durations written as one word ("10am", "10mins") are not.
+    if (!/^[$£€]?\d[\d,.]*(%|[kmbx])?\+?$/i.test(number)) return;
+    const next = words[index + 1]?.text.toLowerCase().replace(/[^\p{L}%]/gu, '') ?? '';
+    const unit = !/[%kmbx]$/i.test(number) && STAT_UNITS.test(next) ? next : '';
+    if (!/[$£€%,]/.test(number) && !/\d{2,}/.test(number) && !unit && !/\d[kmbx]$/i.test(number)) return;
+    // A bare year ("back in 2019") is a date, not a stat.
+    if (/^(19|20)\d{2}$/.test(number) && !unit) return;
+    const text = assText(`${number}${unit === 'percent' ? '%' : unit ? ` ${unit}` : ''}`).toUpperCase();
+    // Longer than this would not fit across a 9:16 frame at the card's type size.
+    if (text.length > 11) return;
+    const atSec = Math.round(Math.max(0, word.startSec - 0.05) * 100) / 100;
+    const endSec = Math.min(atSec + STAT_SEC, durationSec - 0.5);
+    if (!text || endSec - atSec < 1 || cards.some((card) => card.text === text || Math.abs(card.atSec - atSec) < STAT_GAP_SEC)) return;
+    if (busy.some((range) => range.startSec < endSec && atSec < range.endSec)) return;
+    cards.push({ text, atSec, durationSec: Math.round((endSec - atSec) * 100) / 100 });
+  });
+  return cards;
+}
+
+/** The stat cards a style draws, clear of its own hook title; none unless the style asks for them. */
+export function statCardsFor(templates: TemplateLook | undefined, cues: readonly TimedSpeechCue[] | null, durationSec: number,
+  busy: readonly { startSec: number; endSec: number }[] = []): StatCard[] {
+  if (!templates?.statCards || !cues) return [];
+  const hook = templates.hookTitle ? [{ startSec: 0, endSec: templates.headline === 'STORY' ? 3.6 : 3 }] : [];
+  return chooseStatCards(cues, durationSec, [...hook, ...busy]);
+}
+
+/** A rounded rectangle `w` by `h` as ASS drawing commands, for \\p1. */
+function roundedRect(w: number, h: number, r: number) {
+  return `m ${r} 0 l ${w - r} 0 b ${w} 0 ${w} 0 ${w} ${r} l ${w} ${h - r} b ${w} ${h} ${w} ${h} ${w - r} ${h} ` +
+    `l ${r} ${h} b 0 ${h} 0 ${h} 0 ${h - r} l 0 ${r} b 0 0 0 0 ${r} 0`;
+}
+
 /** File name the renderer writes template graphics to, next to the captions file. */
 export const TEMPLATE_ASS_FILE = 'templates.ass';
 
@@ -318,14 +373,18 @@ export function buildTemplateAss(
   templates: TemplateLook | undefined,
   input: {
     title: string; creatorName: string; durationSec: number; texts?: readonly OverlayText[] | undefined;
-    /** The captions' highlight colour, used for the story headline's key word. */
+    /** The captions' highlight colour, used for the story headline's key word and stat card numbers. */
     highlightColor?: string | undefined;
+    /** Numbers to show on cards (statCardsFor), and where the captions sit so the cards keep clear of them. */
+    statCards?: readonly StatCard[] | undefined;
+    captionPosition?: 'TOP' | 'MIDDLE' | 'BOTTOM' | undefined;
   },
   frame: FrameSize = VERTICAL_FRAME,
 ): string | null {
   const midX = Math.round(frame.width / 2);
   const texts = (input.texts ?? []).filter((box) => assText(box.text) && box.endSec - box.startSec >= 0.1);
-  if ((!templates || (!templates.hookTitle && !templates.lowerThird && !templates.endCard)) && !texts.length) return null;
+  const stats = input.statCards ?? [];
+  if ((!templates || (!templates.hookTitle && !templates.lowerThird && !templates.endCard)) && !texts.length && !stats.length) return null;
   const events: string[] = [];
   const duration = input.durationSec;
   // Free text boxes from the editor, centred where they were placed, fading in and out.
@@ -356,6 +415,19 @@ export function buildTemplateAss(
     // Slides in from the left edge, holds, fades out.
     events.push(`Dialogue: 2,${assTime(1)},${assTime(Math.min(5, duration - 1))},TemplateLower,,0,0,0,,{\\an1\\move(-600,${atHeight(1380, frame)},60,${atHeight(1380, frame)},0,350)\\fad(0,300)}${assText(input.creatorName).slice(0, 40)}`);
   }
+  // Stat cards: a dark rounded card pops in with the number in the highlight colour, above the speaker's head (below
+  // captions that sit at the top).
+  const statY = atHeight(input.captionPosition === 'TOP' ? 1150 : 420, frame);
+  const statColour = overrideColour(input.highlightColor ?? '#FFE600');
+  for (const card of stats) {
+    const w = Math.min(frame.width - 60, Math.max(300, Math.round(card.text.length * 80 + 120)));
+    const h = 190;
+    const from = assTime(card.atSec);
+    const to = assTime(Math.min(duration, card.atSec + card.durationSec));
+    const pop = '\\fscx80\\fscy80\\t(0,160,\\fscx106\\fscy106)\\t(160,260,\\fscx100\\fscy100)\\fad(60,220)';
+    events.push(`Dialogue: 2,${from},${to},TemplateStatBox,,0,0,0,,{\\an5\\pos(${midX},${statY})${pop}\\p1}${roundedRect(w, h, 36)}{\\p0}`);
+    events.push(`Dialogue: 3,${from},${to},TemplateStat,,0,0,0,,{\\an5\\pos(${midX},${statY})${pop}\\c${statColour}}${card.text}`);
+  }
   if (templates?.endCard && assText(templates.endCard) && duration > 6) {
     events.push(`Dialogue: 2,${assTime(duration - 2.2)},${assTime(duration)},TemplateEnd,,0,0,0,,{\\an5\\pos(${midX},${Math.round(frame.height / 2)})\\fad(250,0)\\fscx70\\fscy70\\t(0,300,\\fscx100\\fscy100)}${assText(templates.endCard).slice(0, 60)}`);
   }
@@ -368,6 +440,8 @@ export function buildTemplateAss(
     'Style: TemplateHeadline,DejaVu Sans,92,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,-1,0,1,7,4,8,60,60,0,1',
     'Style: TemplateLower,DejaVu Sans,44,&H00111111,&H00111111,&H00FFFFFF,&H0000D4FF,-1,0,0,0,100,100,0,0,3,14,0,1,60,60,0,1',
     'Style: TemplateEnd,DejaVu Sans,78,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,3,24,0,5,80,80,0,1',
+    'Style: TemplateStatBox,DejaVu Sans,20,&H33141414,&H33141414,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1',
+    'Style: TemplateStat,DejaVu Sans,118,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,-2,0,1,0,0,5,0,0,0,1',
     'Style: TextPlain,DejaVu Sans,64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,5,40,40,0,1',
     'Style: TextCard,DejaVu Sans,58,&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,-1,0,0,0,100,100,0,0,3,16,0,5,40,40,0,1',
     'Style: TextLabel,DejaVu Sans,52,&H00111111,&H00111111,&H00FFFFFF,&H00FFFFFF,-1,0,0,0,100,100,0,0,3,14,0,5,40,40,0,1',

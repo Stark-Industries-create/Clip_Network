@@ -77,7 +77,10 @@ export function StylePreview({ spec, className = '' }: { spec: EditingStyleSpec;
   ].filter(Boolean).join(', ');
   const vertical = c.position === 'TOP' ? { top: `${220 * scale}px` } : c.position === 'MIDDLE' ? { top: '50%', transform: 'translateY(-50%)' } : { bottom: `${300 * scale}px` };
   const alpha = Math.round((c.backgroundOpacity / 100) * 255).toString(16).padStart(2, '0');
-  const star = c.starWord ? sampleStarWord(words) : -1;
+  // An accent always sets one word apart per page, like a star word.
+  const starred = Boolean(c.starWord || c.accent);
+  const star = starred ? sampleStarWord(words) : -1;
+  const accent = c.accent ?? null;
   const story = spec.templates?.hookTitle && spec.templates.headline === 'STORY';
   const headlineShadow = '0 0 2px #000, 0 0 2px #000, 1px 1px 0 rgba(0,0,0,0.6)';
   return (
@@ -122,13 +125,27 @@ export function StylePreview({ spec, className = '' }: { spec: EditingStyleSpec;
               }}>
                 {line.map((word, index) => {
                   // A star-word style lights one word per caption page; other styles light the spoken word and key words.
-                  const highlighted = c.starWord
-                    ? row * c.wordsPerLine + index === star
+                  const position = row * c.wordsPerLine + index;
+                  const isStar = position === star;
+                  const highlighted = starred
+                    ? isStar
                     : (row === 0 && index === 1 && c.animation !== 'NONE') || (c.keywordHighlight && word.length >= 6);
                   return (
                     <React.Fragment key={index}>
                       {index > 0 && ' '}
-                      <span style={{ color: highlighted ? c.highlightColor : c.textColor, fontSize: highlighted && c.starWord ? '1.18em' : undefined }}>{word}</span>
+                      <span style={{
+                        color: highlighted ? c.highlightColor : c.textColor,
+                        // As the renderer: an accent at its own size; a plain star word larger only in still and entrance animations.
+                        fontSize: isStar && (accent || ['NONE', 'SCALE', 'BOUNCE'].includes(c.animation)) ? `${(accent?.scalePct ?? 118) / 100}em` : undefined,
+                        // REVEAL draws the words still to come dimmed; the sample is read up to its second word.
+                        opacity: c.animation === 'REVEAL' && position > 1 ? 0.35 : undefined,
+                        ...(isStar && accent ? {
+                          fontFamily: `'${accent.font}', serif`, fontStyle: accent.italic ? 'italic' : undefined,
+                          textTransform: accent.uppercase ? 'uppercase' as const : undefined,
+                          textShadow: accent.glow && !c.background ? `0 0 6px ${c.highlightColor}, 0 0 12px ${c.highlightColor}` : undefined,
+                          display: accent.ownLine ? 'block' : undefined,
+                        } : {}),
+                      }}>{word}</span>
                       {c.emoji && word === 'moment' && ' ★'}
                     </React.Fragment>
                   );
