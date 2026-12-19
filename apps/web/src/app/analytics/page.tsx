@@ -7,8 +7,6 @@ import { ArrowRight, BarChart3, Download, Film, Radio, RefreshCw, Send, SlidersH
 import {
   Area,
   AreaChart,
-  Bar,
-  BarChart,
   CartesianGrid,
   Legend,
   ResponsiveContainer,
@@ -28,8 +26,9 @@ import { humanize, friendlyError } from '@/lib/humanize';
 import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonRegion, SkeletonTiles } from '@/components/ui/skeleton';
 import { PageStack, Section, StatStrip, type Stat } from '@/components/ui/section';
-import { CHART_AXIS_TICK, CHART_BAR_CURSOR, CHART_GRID, CHART_LINE_CURSOR, CHART_TOOLTIP, compactNumber, seriesColor } from '@/lib/chart-colors';
+import { CHART_AXIS_TICK, CHART_GRID, CHART_LINE_CURSOR, CHART_TOOLTIP, compactNumber, seriesColor } from '@/lib/chart-colors';
 import { workspaceHeader } from '@/lib/active-workspace';
+import { AccountCards, PlatformShare, PostingTimes, type AccountRow } from '@/components/analytics/AnalyticsVisuals';
 
 function describeScope(scope: string): string {
   if (scope === 'LIVE_PLATFORM_METRICS') return 'Live platform data';
@@ -67,6 +66,9 @@ interface AnalyticsPayload {
   };
   timeSeries: Array<{ label: string; posts: number; views: number; likes: number }>;
   platformBreakdown: Array<{ platform: string; posts: number; views: number; likes: number | null; shares: number | null }>;
+  /** Missing from older API builds. */
+  accountBreakdown?: AccountRow[];
+  postTimes?: Array<{ publishedAt: string; views: number }>;
   topPosts: Array<{
     postId: string;
     clipId: string;
@@ -376,6 +378,12 @@ export default function AnalyticsPage() {
               <Scoreboard totals={data.totals} />
             </Section>
 
+            {(data.accountBreakdown?.length ?? 0) > 0 && (
+              <Section id="accounts" title="Your accounts" count={data.accountBreakdown!.length}>
+                <AccountCards accounts={data.accountBreakdown!} />
+              </Section>
+            )}
+
             {/* The trend and what to do about it, side by side. */}
             <div className="grid gap-x-6 gap-y-10 lg:grid-cols-12">
               <Section id="views-chart" title="Views and likes by day posted" className="min-w-0 lg:col-span-8">
@@ -426,31 +434,24 @@ export default function AnalyticsPage() {
               </Section>
             </div>
 
-            <Section id="platform-chart" title="Views by platform">
-              <div className={`${panel} h-72 w-full p-4`}>
+            <div className="grid gap-x-6 gap-y-10 lg:grid-cols-12">
+              <Section id="platform-chart" title="Views by platform" className="min-w-0 lg:col-span-5">
                 {data.platformBreakdown.length === 0 ? (
-                  filtered ? (
-                    <EmptyState compact className="h-full border-0" icon={BarChart3} title="No posts match these filters" action={actionFor('platforms', clearAction)} />
-                  ) : (
-                    <EmptyState compact className="h-full border-0" icon={BarChart3} title="No platform numbers yet"
-                      description="Post a clip to a connected account to compare platforms."
-                      action={actionFor('platforms', { label: 'Find a clip to post', href: '/clips?status=ready', icon: Film })} />
-                  )
-                ) : (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.platformBreakdown.map((row) => ({ ...row, platform: humanize(row.platform) }))} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
-                      <XAxis dataKey="platform" tick={{ ...CHART_AXIS_TICK, fontSize: 11 }} tickLine={false} axisLine={{ stroke: CHART_GRID }} />
-                      <YAxis tick={CHART_AXIS_TICK} tickLine={false} axisLine={false} width={44} tickFormatter={compactNumber} allowDecimals={false} />
-                      <Tooltip {...CHART_TOOLTIP} cursor={CHART_BAR_CURSOR} />
-                      <Legend wrapperStyle={{ fontSize: '12px' }} formatter={(value) => <span className="text-foreground">{value}</span>} />
-                      <Bar dataKey="views" name="Views" fill={VIEWS_COLOR} radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="likes" name="Likes" fill={LIKES_COLOR} radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                )}
-              </div>
-            </Section>
+                  <div className={`${panel} p-4`}>
+                    {filtered ? (
+                      <EmptyState compact className="border-0" icon={BarChart3} title="No posts match these filters" action={actionFor('platforms', clearAction)} />
+                    ) : (
+                      <EmptyState compact className="border-0" icon={BarChart3} title="No platform numbers yet"
+                        description="Post a clip to a connected account to compare platforms."
+                        action={actionFor('platforms', { label: 'Find a clip to post', href: '/clips?status=ready', icon: Film })} />
+                    )}
+                  </div>
+                ) : <PlatformShare rows={data.platformBreakdown} />}
+              </Section>
+              <Section id="posting-times" title="Best time to post" className="min-w-0 lg:col-span-7">
+                <PostingTimes times={data.postTimes ?? []} />
+              </Section>
+            </div>
 
             <Section id="posted-clips" title="Posted clips" count={data.topPosts.length}>
               {data.topPosts.length === 0 ? (

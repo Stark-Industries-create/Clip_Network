@@ -198,6 +198,41 @@ export async function buildAnalytics(prisma: PrismaClient, workspaceId: string, 
     };
   });
 
+  // One card per posting account: its platform numbers, and how views of posts from the last 7 days compare with
+  // the 7 days before (null when either week has no counted posts, so a trend is never made up from nothing).
+  const now = Date.now();
+  const accountMap = new Map<string, PostRow[]>();
+  for (const row of counted) {
+    const key = `${row.platform}|${row.accountHandle}`;
+    accountMap.set(key, [...(accountMap.get(key) ?? []), row]);
+  }
+  const weekViews = (list: PostRow[], weeksAgo: number) => {
+    const inWeek = list.filter((r) => {
+      const age = r.publishedAt ? now - Date.parse(r.publishedAt) : -1;
+      return age >= weeksAgo * 7 * DAY && age < (weeksAgo + 1) * 7 * DAY;
+    });
+    return inWeek.length ? sum(inWeek.map((r) => r.views)) ?? 0 : null;
+  };
+  const accountBreakdown = [...accountMap.values()].map((list) => {
+    const thisWeek = weekViews(list, 0);
+    const lastWeek = weekViews(list, 1);
+    return {
+      platform: list[0]!.platform,
+      accountHandle: list[0]!.accountHandle,
+      posts: list.length,
+      views: sum(list.map((r) => r.views)) ?? 0,
+      likes: sum(list.map((r) => r.likes)),
+      comments: sum(list.map((r) => r.comments)),
+      weekChangePct: thisWeek !== null && lastWeek ? Math.round(((thisWeek - lastWeek) / lastWeek) * 100) : null,
+    };
+  }).sort((a, b) => b.views - a.views);
+
+  // When each counted post went out and its views, so the browser can draw a posting-time grid in local time.
+  const postTimes = counted
+    .filter((row) => row.publishedAt)
+    .slice(0, 2000)
+    .map((row) => ({ publishedAt: row.publishedAt!, views: row.views ?? 0 }));
+
   // Views and likes by the day each post went out (UTC), from platform numbers only.
   const byDay = new Map<string, { label: string; posts: number; views: number; likes: number }>();
   for (const row of counted) {
@@ -286,6 +321,8 @@ export async function buildAnalytics(prisma: PrismaClient, workspaceId: string, 
     },
     timeSeries,
     platformBreakdown,
+    accountBreakdown,
+    postTimes,
     topPosts: sorted.slice(0, 50),
     insights,
     byCreator: creators.map((c) => ({

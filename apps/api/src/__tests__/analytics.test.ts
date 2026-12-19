@@ -128,6 +128,20 @@ describe('Analytics filters, honest totals and CSV', () => {
     expect(data.filterOptions.campaigns).toContainEqual({ id: campaignId, name: 'Launch week' });
   });
 
+  it('gives one row per posting account and the time of each counted post', async () => {
+    const data = await get();
+    // Only posts with platform numbers count: the sample post and the post still waiting are left out.
+    expect(data.accountBreakdown).toHaveLength(2);
+    expect(data.accountBreakdown[0]).toMatchObject({ platform: 'FACEBOOK_REELS', posts: 1, views: 1000, likes: 100 });
+    // Both posts are weeks old, so there is no this-week against last-week trend to show.
+    expect(data.accountBreakdown.every((row: { weekChangePct: number | null }) => row.weekChangePct === null)).toBe(true);
+    expect(data.postTimes).toEqual(expect.arrayContaining([
+      { publishedAt: '2026-11-10T12:00:00.000Z', views: 1000 },
+      { publishedAt: '2026-11-20T12:00:00.000Z', views: 500 },
+    ]));
+    expect(data.postTimes).toHaveLength(2);
+  });
+
   it('filters by date, platform, creator, account and campaign', async () => {
     expect((await get('?from=2026-11-15&to=2026-11-20')).totals).toMatchObject({ totalViews: 500, publishedCount: 1 });
     // The end day is included whole.
