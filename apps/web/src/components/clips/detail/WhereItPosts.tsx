@@ -95,7 +95,7 @@ export function WhereItPosts({ clip, canSchedule, canConnect, onAdd, onSaved }: 
                   )}
                 </div>
                 {post.errorMessage && post.status !== 'CANCELLED' && (
-                  <p className="text-xs text-warning [overflow-wrap:anywhere]">{friendlyError(post.errorMessage, 'This post did not go out. Try again in a minute, or reconnect the account on Social accounts.')}</p>
+                  <p className="text-xs text-warning [overflow-wrap:anywhere]">{friendlyError(post.errorMessage, 'Could not post. Try again, or reconnect the account on Social accounts.')}</p>
                 )}
                 {open ? (
                   <div className="pt-1">
@@ -113,7 +113,7 @@ export function WhereItPosts({ clip, canSchedule, canConnect, onAdd, onSaved }: 
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{account.accountHandle}</p>
                 {account.problem ? <p className="text-xs text-warning">{account.problem}</p>
-                  : <p className="text-xs text-muted-foreground">When approved, by this creator&apos;s posting rule. Title and hashtags are added then.</p>}
+                  : <p className="text-xs text-muted-foreground">Posts by this creator&apos;s rule once approved.</p>}
               </div>
               {account.signedOut && canConnect && <SignInAgain clipId={clip.id} />}
             </li>

@@ -53,8 +53,7 @@ export function ApprovalLinkPanel({ clipId }: { clipId: string }) {
   return (
     <div className="space-y-3 p-5 text-sm">
       <p className="text-[13px] leading-relaxed text-muted-foreground">
-        Send your client a link to approve this clip or ask for changes, without an account. It works once and for seven
-        days, and their approval posts the clip just as yours would. Anyone with the link can decide, so send it only to them.
+        Anyone with this link can approve or ask for changes once, within 7 days, without an account. Approving posts the clip.
       </p>
       {link ? (
         <>

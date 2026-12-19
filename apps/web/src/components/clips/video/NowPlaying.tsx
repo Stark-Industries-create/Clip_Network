@@ -37,7 +37,7 @@ export function MomentActions({ moment, canPost, canMake, onClip, onClipAndPost 
       <div className={actions}>
         {canPost && <Button size="lg" onClick={once(onClipAndPost)}>Clip &amp; post</Button>}
         {canMake && <Button size="lg" variant={canPost ? 'outline' : 'default'} onClick={once(onClip)}>{canPost ? 'Clip only' : 'Clip'}</Button>}
-        {!canPost && !canMake && <p className="text-xs text-muted-foreground">Your role can watch moments, but not clip them.</p>}
+        {!canPost && !canMake && <p className="text-xs text-muted-foreground">Your role can't clip moments.</p>}
       </div>
     </div>
   );

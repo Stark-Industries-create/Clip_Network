@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { CheckCircle2, Clapperboard, Grid2x2, History, List, Plus, Radio, Search, SearchX, type LucideIcon } from 'lucide-react';
+import { CheckCircle2, Clapperboard, Grid2x2, History, List, Plus, Search, SearchX, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -228,7 +228,7 @@ export function ClassicClipLibrary() {
         {loadState === 'error' && (
           <div role="alert" className="flex items-center gap-3 text-sm">
             <span>Could not load your clips.</span>
-            <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+            <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
           </div>
         )}
         {filtered.length === 0 ? loadState === 'loading' ? (
@@ -237,25 +237,22 @@ export function ClassicClipLibrary() {
           <EmptyState
             icon={Clapperboard}
             title="No clips yet"
-            description="Make a clip from a stream or a recording, then post it to your accounts."
+            description="Your clips appear here."
             action={{ label: 'New clip', href: '/clips/new', icon: Plus }}
-            secondary={{ label: 'See recordings', href: '/sources', icon: Radio }}
           />
         ) : statusFilter === 'AWAITING_APPROVAL' && !q ? (
           <EmptyState
             icon={CheckCircle2}
             title="Nothing to review"
-            description="Every clip has been reviewed. Post an approved clip, or make a new one."
+            description="Every clip has been reviewed."
             action={{ label: 'See approved clips', onClick: () => setStatusFilter('APPROVED') }}
-            secondary={{ label: 'New clip', href: '/clips/new', icon: Plus }}
           />
         ) : (
           <EmptyState
             icon={SearchX}
             title="No clips match"
-            description={filtersActive ? 'Try another filter or search.' : 'No clips from this recording are here yet.'}
+            description={filtersActive ? 'Try another filter or search.' : 'No clips from this recording yet.'}
             action={filtersActive ? { label: 'Clear filters', onClick: clearFilters } : { label: 'Show all clips', href: '/clips' }}
-            secondary={{ label: 'New clip', href: '/clips/new', icon: Plus }}
           />
         )) : recording ? (
           <RecordingClipGrid clips={filtered} onChanged={load} summary={filtered[0]?.sourceVideo?.title} />

@@ -95,7 +95,7 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
     if (clip.approvalStatus === 'APPROVED') return included ? 'Approved. Posting shortly.' : 'Approved. Use Publish to post it.';
     if (clip.approvalStatus === 'NEEDS_REVIEW') return 'Flagged for a quality issue, so it waits for you.';
     if (autopilotHours === null || !clip.updatedAt) return null;
-    if (!included) return 'Waits for you: this account is left out of Autopilot.';
+    if (!included) return 'Waits for you. This account is left out of Autopilot.';
     if (autopilotHours === 0) return 'Autopilot posts it within a minute or two.';
     const at = new Date(new Date(clip.updatedAt).getTime() + autopilotHours * 3_600_000);
     return `Autopilot posts it at ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} unless you publish or reject it first.`;
@@ -104,9 +104,9 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
   async function send(p: ExtendedPublishPost) {
     if (!token || publishingId) return;
     if (maybeLive(p) && !await confirm({
-      title: 'Is it already there?',
-      description: `${p.socialAccount?.accountHandle ?? humanize(p.platform)} did not confirm the post, so it may be live. Look at the account first, or it can end up there twice.`,
-      confirmLabel: 'Post again', cancelLabel: 'Not now',
+      title: `Post again to ${p.socialAccount?.accountHandle ?? humanize(p.platform)}?`,
+      description: `It may already be live on ${p.socialAccount?.accountHandle ?? humanize(p.platform)}. Check the account first so it doesn't post twice.`,
+      confirmLabel: 'Post again',
     })) return;
     setPublishingId(p.id);
     const result = await publishNow(token, p);
@@ -118,7 +118,7 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
   const shown = posts.filter((p) => matchesFilter(p, filter));
   const ownAction = loadState !== 'loading' && shown.length === 0 && (posts.length > 0 || loadState === 'ready');
   useEffect(() => { onOwnAction?.(ownAction); }, [onOwnAction, ownAction]);
-  const showAll = { label: 'Show all posts', onClick: () => setFilter('all') };
+  const showAll = { label: 'Show all', onClick: () => setFilter('all') };
 
   return (
     <>
@@ -126,7 +126,7 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
       {loadState === 'error' && (
         <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
           <span>Could not load your posts.</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+          <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
         </div>
       )}
       {posts.length > 0 && (
@@ -151,9 +151,8 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
         <EmptyState
           icon={Send}
           title="No posts yet"
-          description="Approved clips show up here once an account is connected and a creator has a posting rule."
+          description="Approved clips post here once an account is connected."
           action={{ label: 'Connect an account', href: '/social-accounts' }}
-          secondary={{ label: 'Review clips', href: '/approvals' }}
         />
       ) : shown.length === 0 ? (
         filter === 'action' ? (
@@ -161,8 +160,7 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
         ) : filter === 'failed' ? (
           <EmptyState compact icon={CheckCircle2} title="No failed posts" description="Every post went out or is on its way." action={showAll} />
         ) : (
-          <EmptyState compact icon={Send} title="No published posts yet" description="Posts show here once they are live." action={showAll}
-            secondary={{ label: 'Review clips', href: '/approvals' }} />
+          <EmptyState compact icon={Send} title="No published posts yet" description="Posts show here once they are live." action={showAll} />
         )
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border surface">
@@ -182,7 +180,7 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
                   <td className="p-3.5">
                     <div className="font-medium">{p.clipJob?.title ?? 'Clip'}</div>
                     {p.errorMessage && publishingId !== p.id && (
-                      <div className="text-xs text-destructive mt-0.5">{friendlyError(p.errorMessage, 'This post did not go out. Try again in a minute, or reconnect the account on Social accounts.')}</div>
+                      <div className="text-xs text-destructive mt-0.5">{friendlyError(p.errorMessage, 'This post did not go out. Try again, or reconnect the account in Social accounts.')}</div>
                     )}
                   </td>
                   <td className="p-3.5">

@@ -22,8 +22,8 @@ import { UPLOAD_ACCEPT, uploadRecording } from '@/lib/upload-recording';
 
 const TAB_NAME: Record<RecordingTab, string> = { pick: 'Ready to pick', working: 'In progress', done: 'Done' };
 const EMPTY: Record<RecordingTab, { title: string; description: string }> = {
-  pick: { title: 'No moments to pick', description: 'When a recording has been checked, its best moments wait for you here.' },
-  working: { title: 'Nothing in progress', description: 'Live broadcasts and recordings being checked or clipped show here.' },
+  pick: { title: 'No moments to pick', description: 'Checked recordings wait here.' },
+  working: { title: 'Nothing in progress', description: 'Recordings being checked or clipped show here.' },
   done: { title: 'Nothing done yet', description: 'Recordings move here once they are clipped or left out.' },
 };
 const GRID = 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 min-[112.5rem]:grid-cols-5';
@@ -107,9 +107,9 @@ function Recordings() {
       const href = `/replays/${await uploadRecording(file, token, setProgress)}`;
       // Someone who went on to another page is told, not pulled away from it.
       if (onPage.current) router.push(href);
-      else notify('Your video is uploaded.', 'success', { label: 'Open it', href });
+      else notify('Video uploaded.', 'success', { label: 'Open it', href });
     } catch (error) {
-      notify(friendlyError(error instanceof Error ? error.message : '', 'Could not upload this video. Try again.'), 'error');
+      notify(friendlyError(error instanceof Error ? error.message : '', 'Could not upload the video. Try again.'), 'error');
       setProgress(null);
     }
     sending.current = false;
@@ -126,7 +126,7 @@ function Recordings() {
       if (res?.ok) return;
       undo();
       setSaid('');
-      notify(friendlyError(res?.json.error, 'Could not skip it. Try again.'), 'error');
+      notify(friendlyError(res?.json.error, 'Could not skip the recording. Try again.'), 'error');
     });
     setSaving((now) => { const next = new Set(now); next.delete(row.id); return next; });
   }
@@ -157,7 +157,7 @@ function Recordings() {
   return (
     <AppShell
       title="Recordings"
-      subtitle="Pick the best moments, and see what is being clipped."
+      subtitle="Your recordings and their best moments."
       actions={canClip && !nothing ? (
         <Button className="h-10" variant={state === 'loading' || lead || asking ? 'outline' : 'default'} onClick={chooseFile} disabled={uploading}>
           {uploading

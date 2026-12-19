@@ -81,17 +81,17 @@ export function QueueClear({ decisions, seconds }: { decisions: Decision[]; seco
       <span aria-hidden className="animate-wrap-sweep pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-primary" />
       <p className="animate-stamp-in font-mono text-xs tabular-nums text-muted-foreground">
         <span className="mr-2 inline-block h-2 w-2 rounded-[2px] bg-primary align-middle" aria-hidden />
-        {timecode(seconds)}<span className="ml-3">Session wrapped</span>
+        {timecode(seconds)}<span className="ml-3">Session length</span>
       </p>
-      <h2 id="queue-clear-title" className="mt-3 text-2xl font-semibold tracking-tight">That&rsquo;s a wrap.</h2>
+      <h2 id="queue-clear-title" className="mt-3 text-2xl font-semibold tracking-tight">Queue cleared</h2>
       <p className="mt-1.5 max-w-prose text-sm text-muted-foreground">
         {approved > 0
           ? <>You approved <span className="text-foreground">{approved} {approved === 1 ? 'clip' : 'clips'}</span>{rejected > 0 && <> and rejected {rejected}</>}. {approved === 1 ? 'It posts' : 'They post'} on the schedule.</>
-          : <>You rejected {rejected} {rejected === 1 ? 'clip' : 'clips'}. Nothing is waiting for you.</>}
+          : <>You rejected {rejected} {rejected === 1 ? 'clip' : 'clips'}. Nothing is waiting.</>}
       </p>
       <div className="mt-5 flex flex-wrap gap-2">
         <Button asChild><Link href="/clips/new"><Plus className="mr-1.5 h-4 w-4" aria-hidden />Make more clips</Link></Button>
-        <Button variant="secondary" asChild><Link href="/calendar"><CalendarDays className="mr-1.5 h-4 w-4" aria-hidden />See what goes out</Link></Button>
+        <Button variant="secondary" asChild><Link href="/calendar"><CalendarDays className="mr-1.5 h-4 w-4" aria-hidden />Open calendar</Link></Button>
       </div>
     </section>
   );

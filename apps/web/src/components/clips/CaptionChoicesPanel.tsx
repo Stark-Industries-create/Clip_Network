@@ -154,7 +154,7 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
         <>
           {choices.trends.status === 'PENDING' && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-secondary/50 px-3 py-2 text-xs">
-              <span>Searches are on their way. The clip’s own title is shown meanwhile.</span>
+              <span>Loading suggestions…</span>
               <Button size="sm" variant="ghost" onClick={() => void load()}>Refresh</Button>
             </div>
           )}
@@ -300,11 +300,11 @@ export function CaptionChoicesPanel({ clipId, canChange, onApplied }: {
               </div>
             ) : (
               <p className="border-t border-border pt-4 text-xs text-muted-foreground">
-                No post is waiting to go out. Add accounts under Where it posts and its caption uses the top picks.
+                No post scheduled yet.
               </p>
             )
           ) : (
-            <p className="border-t border-border pt-4 text-xs text-muted-foreground">You can see the choices. Changing captions needs scheduling access.</p>
+            <p className="border-t border-border pt-4 text-xs text-muted-foreground">You need scheduling access to change captions.</p>
           )}
         </>
       )}

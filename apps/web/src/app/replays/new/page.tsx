@@ -37,7 +37,7 @@ function NewReplay() {
   const picked = recipeFor(pills);
   const recipe = RECIPES.find((r) => r.key === picked);
   return (
-    <AppShell title="Clip a video" subtitle="Check the part and the cost, then get clips. The strongest moment is made first.">
+    <AppShell title="Clip a video" subtitle="Pick a part, then get clips.">
       <PageStack>
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
           {/* No box around the form: the replay preview ReplayStart shows is its own box, and a box in a box is banned. */}

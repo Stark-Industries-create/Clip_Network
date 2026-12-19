@@ -71,9 +71,9 @@ function status(r: Recording | null, name: string): { text: string; share: numbe
   if (r.detectionStatus === 'PROCESSING') {
     return { text: `Making clips: ${ready} of ${r.clips.length} ready`, share: r.clips.length ? ready / r.clips.length : null, busy: true };
   }
-  if (r.detectionStatus === 'MOMENTS_READY') return { text: `The best moments of "${r.title}" are found. Pick which become clips.`, share: 1, busy: false };
+  if (r.detectionStatus === 'MOMENTS_READY') return { text: `Moments found in "${r.title}". Pick which become clips.`, share: 1, busy: false };
   if (r.detectionStatus === 'CLIPPED') return { text: `${ready} ${ready === 1 ? 'clip is' : 'clips are'} ready from "${r.title}".`, share: 1, busy: false };
-  if (r.detectionStatus === 'NEEDS_REVIEW') return { text: `${ready} of ${r.clips.length} clips were made; some need a look.`, share: 1, busy: false };
+  if (r.detectionStatus === 'NEEDS_REVIEW') return { text: `${ready} of ${r.clips.length} clips made. Some need review.`, share: 1, busy: false };
   return { text: friendlyError(r.automationError, 'Waiting for the next broadcast.'), share: null, busy: false };
 }
 
@@ -120,7 +120,7 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
       setSaved(key);
     } else {
       setSettings(before);
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save that. Try again.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save the setting. Try again.', 'error');
     }
   }
 
@@ -158,16 +158,16 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
       </div>
 
       <h3 id="setup-title" className="mt-5 flex items-center gap-2 font-display text-sm font-semibold">
-        While that runs: how should {creator.displayName}&apos;s clips look?
+        How should {creator.displayName}&apos;s clips look?
       </h3>
       <p className="mt-1 text-xs text-muted-foreground">
-        Saved to {creator.displayName}. Used for this broadcast&apos;s clips that are not made yet, and for every broadcast after it.
+        Saved as you choose. Applies to clips not made yet.
       </p>
 
       <div className="mt-4">
         <div className="flex items-center justify-between"><p className="text-xs font-medium">Style</p>{savedNote('editingStyleId')}</div>
         {stylesFailed ? (
-          <p className="mt-2 text-xs text-muted-foreground">Styles could not be loaded. <button type="button" className="underline" onClick={() => void loadStyles()}>Retry</button></p>
+          <p className="mt-2 text-xs text-muted-foreground">Styles could not be loaded. <button type="button" className="underline" onClick={() => void loadStyles()}>Try again</button></p>
         ) : !styles ? (
           <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6">{Array.from({ length: 6 }, (_, i) => <div key={i} className="aspect-[9/16] animate-pulse rounded-lg bg-muted" />)}</div>
         ) : (
@@ -225,8 +225,7 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
         </div>
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-        <p className="text-xs text-muted-foreground">Clips already made keep their look; make a new version of one to change it.</p>
+      <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
         <Button size="sm" variant="outline" onClick={onDone}>Done</Button>
       </div>
     </section>

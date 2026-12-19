@@ -150,7 +150,7 @@ export function NotificationBell() {
             {failed && !data && (
               <div role="alert" className="flex items-center justify-between gap-3 px-4 py-6 text-xs">
                 <span>Could not load your notifications.</span>
-                <button type="button" onClick={() => void load()} className="text-primary hover:underline">Retry</button>
+                <button type="button" onClick={() => void load()} className="text-primary hover:underline">Try again</button>
               </div>
             )}
             {!data && !failed && (
@@ -160,7 +160,7 @@ export function NotificationBell() {
             )}
             {data && data.items.length === 0 && (
               <p className="px-4 py-6 text-xs text-muted-foreground">
-                Nothing yet. Clips waiting for approval, failed clips and posts, and plan limits show up here.
+                No notifications yet.
               </p>
             )}
             {data && data.items.length > 0 && (

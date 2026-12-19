@@ -50,25 +50,25 @@ export default function NotificationsSettingsPage() {
     });
     setBusy(false);
     if (res.ok) notify('Notification preferences saved.', 'success');
-    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save your preferences. Try again.', 'error');
+    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save your notification settings. Try again.', 'error');
   }
 
   return (
     <AppShell
       title="Notifications"
-      subtitle="Which emails you get from us."
+      subtitle="Emails you get from us."
     >
       <SettingsFrame>
       <PageStack className="max-w-2xl">
         <Panel
           title="Email notifications"
-          description="Everything also shows under the bell at the top. Several things within an hour come in one email."
+          description="Updates within an hour arrive in one email."
           bodyClassName="space-y-4"
         >
           {loadState === 'error' && (
             <div role="alert" className="flex items-center gap-3 text-sm">
               <span>Could not load your notification settings.</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
             </div>
           )}
           {loadState === 'loading' && (
@@ -77,11 +77,11 @@ export default function NotificationsSettingsPage() {
 
           <ul className="divide-y divide-border">
             {[
-              { key: 'approvals' as const, label: 'Approval requests', desc: 'Tell reviewers when a clip is waiting for approval.' },
-              { key: 'failures' as const, label: 'Failed clips and posts', desc: 'Tell me when a clip or post fails.' },
-              { key: 'billing' as const, label: 'Billing & usage', desc: 'Tell me about paid invoices, failed payments, and when I have used 80% of my plan.' },
-              { key: 'security' as const, label: 'Security events', desc: 'Tell me about password changes, team changes, new developer keys, and deletion requests.' },
-              { key: 'tips' as const, label: 'Tips and weekly summary', desc: 'A few tips in my first two weeks, a Monday summary of what was clipped and posted, and one reminder if I stop using Clip Network.' },
+              { key: 'approvals' as const, label: 'Approval requests', desc: 'When a clip waits for a reviewer.' },
+              { key: 'failures' as const, label: 'Failed clips and posts', desc: 'When a clip or post fails.' },
+              { key: 'billing' as const, label: 'Billing & usage', desc: 'Paid invoices, failed payments, and 80% of your plan used.' },
+              { key: 'security' as const, label: 'Security events', desc: 'Password, team, API key and deletion changes.' },
+              { key: 'tips' as const, label: 'Tips and weekly summary', desc: 'Early tips, a Monday summary, and one reminder if you stop using Clip Network.' },
             ].map((item) => (
               <li key={item.key} className="flex items-center justify-between gap-4 py-3.5 text-xs first:pt-0">
                 <div>

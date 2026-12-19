@@ -51,7 +51,7 @@ export function RefreshErrorLine({ onRetry, className }: RefreshErrorLineProps) 
   return (
     <div role="alert" className={cn('flex flex-wrap items-center gap-3 rounded-lg border border-border border-l-2 border-l-destructive bg-card px-3 py-2 text-sm', className)}>
       <span>Could not refresh the list. Showing what was loaded.</span>
-      <Button variant="outline" size="sm" className="ml-auto" onClick={onRetry}>Retry</Button>
+      <Button variant="outline" size="sm" className="ml-auto" onClick={onRetry}>Try again</Button>
     </div>
   );
 }

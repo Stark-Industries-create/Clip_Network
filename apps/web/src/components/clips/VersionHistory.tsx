@@ -66,7 +66,7 @@ export function VersionHistory({ clipId, currentVersion, versions }: {
               {v.durationSec.toFixed(1)}s · {humanize(v.spec.layout)} · {humanize(v.spec.captionStyle)} captions
               {v.spec.changes.length > 0 && <> · Changed {v.spec.changes.map((c) => CHANGE_LABELS[c] ?? c).join(', ')}</>}
             </p>
-            {v.errorMessage && v.renderStatus === 'FAILED' && <p className="mt-1 text-destructive">{friendlyError(v.errorMessage, 'This version could not be made. Try again.')}</p>}
+            {v.errorMessage && v.renderStatus === 'FAILED' && <p className="mt-1 text-destructive">{friendlyError(v.errorMessage, 'Could not make this version. Try again.')}</p>}
             {v.hasVideo && v.version !== currentVersion && (
               <Button size="sm" variant="ghost" className="-ml-2 mt-1 h-10 px-2" onClick={() => void watch(v.version)}>
                 Watch next to the current version

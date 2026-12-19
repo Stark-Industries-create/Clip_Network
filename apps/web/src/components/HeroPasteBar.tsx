@@ -102,7 +102,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
     const c = created.json.data;
     // Look at the channel now instead of waiting for the next scheduled check.
     void apiRequest('/api/v1/monitor/scan', { method: 'POST', token, body: { creatorId: c.id } }).catch(() => undefined);
-    notify(`Watching ${c.displayName}. Their videos are loading, and the best moments of the newest one are being found.`, 'success',
+    notify(`Added ${c.displayName}. Finding moments in the newest video.`, 'success',
       { label: 'Open channel', href: `/clips/new/creator/${c.id}` });
     setLink('');
     setAdded({
@@ -129,7 +129,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
       return;
     }
     if (parsed.kind === 'unknown') {
-      fail('Paste a Twitch, Kick or YouTube link: a channel (twitch.tv/name, kick.com/name) or a full replay (twitch.tv/videos/…, kick.com/name/videos/…).');
+      fail('Paste a Twitch, Kick or YouTube channel or replay link.');
       return;
     }
     fail('');
@@ -170,7 +170,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
   return (
     <section aria-labelledby="hero-paste-title" className="rounded-lg border border-border surface px-4 py-5 sm:px-6">
         <h2 id="hero-paste-title" className="font-display text-lg font-semibold leading-tight">
-          Turn a stream into clips
+          Paste a channel or replay
         </h2>
 
         {/* The link drop: a single pill on wider screens, stacked on phones so the button never squeezes the input. */}

@@ -48,12 +48,12 @@ export default function SettingsInvitePage() {
   const bonus = data?.bonusPerReferral ?? 20;
 
   return (
-    <AppShell title="Invite creators" subtitle={`You both get ${bonus} extra clips when someone you invite makes their first clip.`}>
+    <AppShell title="Invite creators" subtitle={`Share your link. You both get ${bonus} extra clips when they make their first clip.`}>
       <SettingsFrame>
       <PageStack>
         <Section
           title="Your invite link"
-          description={`Share it with streamers, podcasters or editors. When a workspace that signed up with it makes its first clip, you and they each get ${bonus} extra clips that month.`}
+          description="For streamers, podcasters and editors."
         >
           {failed ? (
             <p role="alert" className="text-sm text-destructive">Could not load your invite link. Refresh the page to try again.</p>
@@ -81,7 +81,7 @@ export default function SettingsInvitePage() {
             { label: 'Made their first clip', value: data ? data.rewarded : '–', sub: data ? `${data.rewarded * bonus} extra clips earned` : undefined },
           ]} />
           <p className="mt-3 text-xs text-muted-foreground">
-            Extra clips count for the month they are earned in. You can earn them for up to {data?.maxRewardsPerMonth ?? 10} invites a month.
+            Extra clips count in the month you earn them, for up to {data?.maxRewardsPerMonth ?? 10} invites a month.
           </p>
         </Section>
       </PageStack>

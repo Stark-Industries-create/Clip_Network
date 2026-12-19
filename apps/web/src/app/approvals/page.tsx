@@ -3,7 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { CalendarDays, Inbox, PartyPopper, Plus, Radio } from 'lucide-react';
+import { CalendarDays, CircleCheck, Inbox, Radio } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Button } from '@/components/ui/button';
 import { AutopilotButton } from '@/components/AutopilotButton';
@@ -661,7 +661,7 @@ function ApprovalsQueue() {
     } else if (succeeded === 0) {
       notify(firstError ?? 'Could not save your decisions. Try again.', 'error');
     } else {
-      notify(`${verb} ${succeeded}. ${failed} not changed: ${firstError ?? 'Some clips could not be decided.'}`, 'error');
+      notify(`${verb} ${succeeded} of ${succeeded + failed}. ${firstError ?? 'Try the rest again.'}`, 'error');
     }
     setSelected(new Set());
     setAllScope(false);
@@ -685,7 +685,7 @@ function ApprovalsQueue() {
     const res = await apiRequest(`/api/v1/clips/${id}/fix-checks`, { method: 'POST', token });
     setFixingId(null);
     if (res.ok) {
-      notify('Fixing this clip. It comes back here when it is ready.', 'success');
+      notify('Fixing this clip. It returns here when ready.', 'success');
       moveOnFrom(id);
       setClips((prev) => prev.filter((c) => c.id !== id));
       reloadSoon();
@@ -899,7 +899,7 @@ function ApprovalsQueue() {
   const loadError = loadState === 'error' && clips.length === 0 && (
     <div role="alert" className="surface flex flex-wrap items-center gap-3 rounded-lg border border-border border-l-2 border-l-destructive p-4 text-sm">
       <span>Could not load clips waiting for review.</span>
-      <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+      <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
     </div>
   );
 
@@ -908,20 +908,18 @@ function ApprovalsQueue() {
   ) : anyClips ? (
     <EmptyState
       compact
-      icon={PartyPopper}
-      title="All caught up"
-      description="No clips are waiting for you. Approved clips post on their schedule."
+      icon={CircleCheck}
+      title="Nothing to review"
+      description="Approved clips post on their schedule."
       action={{ label: 'Open calendar', href: '/calendar', icon: CalendarDays }}
-      secondary={{ label: 'New clip', href: '/clips/new', icon: Plus }}
     />
   ) : (
     <EmptyState
       compact
       icon={Inbox}
       title="No clips yet"
-      description="Clips land here as soon as the first ones from your creators' broadcasts are made."
+      description="New clips appear here for review."
       action={{ label: 'See recordings', href: '/sources', icon: Radio }}
-      secondary={{ label: 'New clip', href: '/clips/new', icon: Plus }}
     />
   ));
 
@@ -1101,7 +1099,7 @@ function ApprovalsQueue() {
   const sectionAction = clips.length > 0 || slate ? (
     <>
       <BatchRuler slots={slots} batch={batchIndex + 1} waiting={clips.length} className="w-full md:w-auto" />
-      <Button size="sm" variant="ghost" className="hidden md:inline-flex" aria-label="Keyboard keys" onClick={() => setHelpOpen(true)}>?</Button>
+      <Button size="sm" variant="ghost" className="hidden md:inline-flex" aria-label="Keyboard shortcuts" onClick={() => setHelpOpen(true)}>?</Button>
       {canReview && (
         <Button size="sm" variant={selectMode ? 'selected' : 'ghost'} aria-pressed={selectMode}
           // Leaving select mode also clears the ticks: the boxes are hidden then, and a selection nobody can see

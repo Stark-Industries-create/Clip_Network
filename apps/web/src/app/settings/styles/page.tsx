@@ -148,17 +148,17 @@ export default function EditingStylesPage() {
     setBusy(true);
     const res = await apiRequest('/api/v1/workspace/editing-style', { method: 'PUT', token, body: { editingStyleId: id } });
     setBusy(false);
-    if (!res.ok) return notify(errorText(res.json, 'Could not change the default style.'), 'error');
+    if (!res.ok) return notify(errorText(res.json, 'Could not change the default style. Try again.'), 'error');
     notify(id ? 'New clips will use this style.' : 'New clips will use plain captions.', 'success');
     await load();
   }
 
   async function remove(style: EditingStyle) {
-    if (!token || !(await askConfirm({ title: `Delete "${style.name}"?`, description: 'Clips already made keep their look; creators using it go back to the workspace default.', confirmLabel: 'Delete', destructive: true }))) return;
+    if (!token || !(await askConfirm({ title: `Delete "${style.name}"?`, description: 'Creators using it switch to the default style.', confirmLabel: 'Delete', destructive: true }))) return;
     setBusy(true);
     const res = await apiRequest(`/api/v1/editing-styles/${style.id}`, { method: 'DELETE', token });
     setBusy(false);
-    if (!res.ok) return notify(errorText(res.json, 'Could not delete the style.'), 'error');
+    if (!res.ok) return notify(errorText(res.json, 'Could not delete the style. Try again.'), 'error');
     notify('Style deleted.', 'success');
     const fresh = await load();
     // The studio had the deleted style open: move to another one.
@@ -202,8 +202,8 @@ export default function EditingStylesPage() {
       ? await apiRequest<{ id: string }>(`/api/v1/editing-styles/${draft.id}`, { method: 'PUT', token, body })
       : await apiRequest<{ id: string }>('/api/v1/editing-styles', { method: 'POST', token, body });
     setSaving(false);
-    if (!res.ok) return setError(errorText(res.json, 'Could not save. Check the name and settings.'));
-    notify(draft.id ? 'Style saved. New clips use it; clips already made keep their look.' : 'Style saved.', 'success');
+    if (!res.ok) return setError(errorText(res.json, 'Could not save the style. Check the name and settings.'));
+    notify('Style saved.', 'success');
     const fresh = await load();
     const saved = fresh?.custom.find((s) => s.id === (draft.id ?? res.json.data?.id));
     if (fresh && saved) open(saved, fresh);
@@ -219,7 +219,7 @@ export default function EditingStylesPage() {
     const id = res.json.data.id;
     if (result.makeDefault) {
       const def = await apiRequest('/api/v1/workspace/editing-style', { method: 'PUT', token, body: { editingStyleId: id } });
-      if (!def.ok) notify('Style saved, but it could not be made the default. Use "Use for new clips" below.', 'error');
+      if (!def.ok) notify('Saved, but not set as the default. Use "Use for new clips" below.', 'error');
     }
     notify(result.makeDefault ? 'Brand style saved. New clips will use it.' : 'Brand style saved.', 'success');
     setWizardOpen(false);
@@ -285,7 +285,7 @@ export default function EditingStylesPage() {
       {state === 'error' && (
         <div role="alert" className="flex items-center gap-3 text-sm">
           <span>Could not load editing styles.</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+          <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
         </div>
       )}
       {list && (
@@ -300,7 +300,7 @@ export default function EditingStylesPage() {
             New clips use{' '}
             <strong>{list.defaultStyleId ? [...list.builtIn, ...list.custom].find((s) => s.id === list.defaultStyleId)?.name ?? 'a deleted style' : 'plain captions (no style)'}</strong>
             {' '}unless a creator has their own style. Clips already made keep their look.
-            {!canEdit && <span className="block text-xs text-muted-foreground">Only workspace admins can change styles and the default. You can still preview them.</span>}
+            {!canEdit && <span className="block text-xs text-muted-foreground">Only owners and admins can change styles.</span>}
           </Panel>
 
           {draft && (

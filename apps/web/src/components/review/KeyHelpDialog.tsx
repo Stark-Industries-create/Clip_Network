@@ -17,7 +17,7 @@ export interface KeyHelpDialogProps {
 export function KeyHelpDialog({ open, onClose, canReview }: KeyHelpDialogProps) {
   const rows = KEY_ROWS.filter((row) => canReview || !row.review);
   return (
-    <Dialog open={open} onClose={onClose} title="Keyboard keys" className="rounded-lg">
+    <Dialog open={open} onClose={onClose} title="Keyboard shortcuts" className="rounded-lg">
       <table className="w-full font-mono text-xs">
         <tbody className="divide-y divide-border">
           {rows.map((row) => (

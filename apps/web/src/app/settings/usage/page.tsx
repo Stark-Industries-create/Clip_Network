@@ -64,7 +64,7 @@ export default function SettingsUsagePage() {
       limit: limitsPlan?.maxSocialAccounts ?? 2,
     },
     {
-      label: 'Active developer keys',
+      label: 'Active API keys',
       href: '/settings/api-keys',
       group: 'workspace',
       used: counts.keys,

@@ -68,7 +68,7 @@ export function CropPanel({ format, onFormat, layout, onLayout, reframe, onRefra
           </label>
           {reframe && (
             <>
-              <p className="text-muted-foreground">Drag the picture left or right in the preview to move the window at the playhead. It glides from one point to the next.</p>
+              <p className="text-muted-foreground">Drag the preview to reframe.</p>
               <Button size="sm" variant="secondary" onClick={() => onReframe(withPoint(reframe, { t: Math.round(time * 10) / 10, centerX: center }), 'reframe.add')}>
                 <Plus className="mr-1 h-3.5 w-3.5" />Point at {stamp(time)}
               </Button>
@@ -124,7 +124,7 @@ export function TextPanel({ texts, onTexts, selected, onSelect, time, durationSe
       }}>
         <Plus className="mr-1 h-3.5 w-3.5" />Text at {stamp(time)}
       </Button>
-      {!texts.length && <p className="text-muted-foreground">No text boxes yet. Later boxes are drawn on top of earlier ones.</p>}
+      {!texts.length && <p className="text-muted-foreground">No text boxes yet.</p>}
       <ol className="space-y-2">
         {texts.map((box, i) => (
           <li key={box.id} className={`space-y-1.5 rounded-md border p-2 ${selected === box.id ? 'border-foreground' : 'border-border'}`}

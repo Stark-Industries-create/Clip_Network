@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, BarChart3, Download, Film, Link2, Radio, RefreshCw, Send, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowRight, BarChart3, Download, Film, Radio, RefreshCw, Send, SlidersHorizontal, X } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -141,7 +141,7 @@ export default function AnalyticsPage() {
       setLoadError('');
     } else {
       wanted.current = before;
-      setLoadError(typeof res.json.error === 'string' ? res.json.error : 'Could not load analytics.');
+      setLoadError(typeof res.json.error === 'string' ? res.json.error : 'Could not load analytics. Try again.');
     }
   }, [token]);
 
@@ -163,7 +163,7 @@ export default function AnalyticsPage() {
     setBusy(false);
     if (res.ok && res.json.data) {
       await load(wanted.current);
-      notify(`Checked the numbers for ${res.json.data.syncedCount} posted ${res.json.data.syncedCount === 1 ? 'clip' : 'clips'}.`, 'success');
+      notify(`Updated numbers for ${res.json.data.syncedCount} ${res.json.data.syncedCount === 1 ? 'clip' : 'clips'}.`, 'success');
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not update the numbers. Try again.', 'error');
     }
@@ -202,7 +202,7 @@ export default function AnalyticsPage() {
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
-      notify(friendlyError(error instanceof Error ? error.message : '', 'Could not download the numbers. Check your connection and try again.'), 'error');
+      notify(friendlyError(error instanceof Error ? error.message : '', 'Could not download the numbers. Try again.'), 'error');
     } finally {
       setDownloading(false);
     }
@@ -266,7 +266,7 @@ export default function AnalyticsPage() {
         {loadError && (
           <div role="alert" className="flex items-center gap-3 text-sm">
             <span>{loadError}</span>
-            <Button size="sm" variant="outline" onClick={() => void load(data ? applied : NO_FILTERS)}>Retry</Button>
+            <Button size="sm" variant="outline" onClick={() => void load(data ? applied : NO_FILTERS)}>Try again</Button>
           </div>
         )}
         {!data ? !loadError && (
@@ -286,10 +286,9 @@ export default function AnalyticsPage() {
           <>
             <EmptyState
               icon={Send}
-              title="Post your first clip to see what works"
-              description="Views, likes and what is working show up here once a clip goes out to a connected account."
+              title="No posted clips yet"
+              description="Numbers appear after a clip posts."
               action={{ label: 'Find a clip to post', href: '/clips?status=ready', icon: Film }}
-              secondary={{ label: 'Connect an account', href: '/social-accounts', icon: Link2 }}
             />
             <PipelineStrip totals={data.totals} />
           </>
@@ -387,7 +386,7 @@ export default function AnalyticsPage() {
                         description="Try a wider date range or fewer filters." action={actionFor('views', clearAction)} />
                     ) : (
                       <EmptyState compact className="h-full border-0" icon={BarChart3} title="No views yet"
-                        description="Views appear once posts on connected accounts have platform numbers, usually after about a day."
+                        description="Views usually appear within a day of posting."
                         action={actionFor('views', { label: busy ? 'Updating…' : 'Update numbers', onClick: () => void syncMetrics(), icon: RefreshCw })} />
                     )
                   ) : (
@@ -460,7 +459,7 @@ export default function AnalyticsPage() {
                     <EmptyState compact icon={Film} title="No posted clips match these filters" action={actionFor('clips', clearAction)} />
                   ) : (
                     <EmptyState compact icon={Film} title="No posted clips yet"
-                      description="Clips you post to connected accounts are listed here with their numbers."
+                      description="Posted clips are listed here with their numbers."
                       action={actionFor('clips', { label: 'Find a clip to post', href: '/clips?status=ready', icon: Film })} />
                   )}
                 </div>

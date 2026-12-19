@@ -142,7 +142,7 @@ export function DecisionRail({
     if (res.ok) onRate(next);
     else {
       setRating(before);
-      notify('Could not save that. Try again.', 'error');
+      notify('Could not save your rating. Try again.', 'error');
     }
   };
 
@@ -300,7 +300,7 @@ export function DecisionRail({
         </div>
       ) : (
         <div className="mt-auto space-y-2">
-          <p className="font-mono text-xs text-muted-foreground">You can watch these clips. Approving needs reviewer access.</p>
+          <p className="font-mono text-xs text-muted-foreground">You need reviewer access to approve.</p>
           {canEdit && (
             <Button variant="outline" className="h-12 w-full justify-between" asChild>
               <Link id={RAIL_EDIT_ID} href={editHref} aria-keyshortcuts="E" onClick={onBeforeNavigate} onPointerEnter={warm} onFocus={warm}>
@@ -314,7 +314,7 @@ export function DecisionRail({
           in editor) here instead; without it a failed clip would have no way to the editor on a phone. */}
       {stacked && !canReview && (
         <div className="space-y-2">
-          <p className="font-mono text-xs text-muted-foreground">You can watch these clips. Approving needs reviewer access.</p>
+          <p className="font-mono text-xs text-muted-foreground">You need reviewer access to approve.</p>
           {canEdit && (
             <Button variant="outline" className="h-12 w-full justify-between" asChild>
               <Link id={RAIL_EDIT_ID} href={editHref} onClick={onBeforeNavigate} onPointerEnter={warm} onFocus={warm}>

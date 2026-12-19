@@ -315,7 +315,7 @@ function OneClip({ id }: { id: string }) {
   }
 
   async function reject() {
-    if (await confirm({ title: 'Reject this clip?', description: 'It will not be posted.', confirmLabel: 'Reject', cancelLabel: 'Keep it', destructive: true })) await decide('REJECTED');
+    if (await confirm({ title: 'Reject this clip?', description: 'It will not be posted.', confirmLabel: 'Reject', destructive: true })) await decide('REJECTED');
   }
 
   /** Sends posts now: ones that wait for a person, or ones that failed. */
@@ -325,8 +325,8 @@ function OneClip({ id }: { id: string }) {
     if (!posts.length) return;
     const unsure = posts.filter(maybeLive).map((post) => post.socialAccount?.accountHandle ?? humanize(post.platform));
     if (unsure.length && !await confirm({
-      title: 'Is it already there?', description: `${unsure.join(', ')} did not confirm the post, so it may be live. Look at the account first, or it can end up there twice.`,
-      confirmLabel: 'Post again', cancelLabel: 'Not now',
+      title: `Post again to ${unsure.join(', ')}?`, description: `It may already be live on ${unsure.join(', ')}. Check the account first so it doesn't post twice.`,
+      confirmLabel: 'Post again',
     })) return;
     await make({ kind: 'send', postIds: posts.map((post) => post.id) }, async () => {
       // One after the other: the server answers each post when its upload is through.
@@ -346,12 +346,20 @@ function OneClip({ id }: { id: string }) {
     return res;
   }, 'Could not make this clip. Try again.');
 
+  const WORK_FAILED: Record<NonNullable<typeof working>, string> = {
+    stop: 'Could not stop this clip. Try again.',
+    'cancel-posts': 'Could not cancel the post. Try again.',
+    archive: 'Could not change the archive. Try again.',
+    fix: 'Could not make the fixed version. Try again.',
+    upload: 'Could not upload the video. Try again.',
+  };
+
   /** For work whose result cannot be shown ahead: the button says what it does until the page has the answer. */
   async function work(kind: NonNullable<typeof working>, act: () => Promise<void>) {
     if (!token || locked.current) return;
     locked.current = true;
     setWorking(kind);
-    try { await act(); } catch { notify('Something went wrong. Check your connection and try again.', 'error'); }
+    try { await act(); } catch { notify(WORK_FAILED[kind], 'error'); }
     applied.current = asked.current + 1;
     await load();
     setWorking(null);
@@ -362,7 +370,7 @@ function OneClip({ id }: { id: string }) {
     // Only while it is being made: a clip that finished since the last refresh is never thrown away.
     const res = await apiRequest<{ backToMoments: boolean }>(`/api/v1/clips/${id}/cancel`, { method: 'POST', token, body: { onlyIfMaking: true } });
     startedAt.current = 0;
-    if (res.ok) notify(res.json.data?.backToMoments ? 'Stopped. The moment is back on the list and does not count against your plan.' : 'Stopped. Nothing will be posted.', 'success');
+    if (res.ok) notify(res.json.data?.backToMoments ? "Stopped. The moment is back on the list and doesn't count against your plan." : 'Stopped. Nothing will be posted.', 'success');
     else notify(errorText(res.json.error, 'Could not stop this clip. Try again.'), 'error');
   });
 
@@ -371,14 +379,14 @@ function OneClip({ id }: { id: string }) {
     const results = await Promise.all(posts.map((post) => apiRequest(`/api/v1/publish-queue/${post.id}/cancel`, { method: 'POST', token, body: {} }).catch(() => null)));
     const failed = results.filter((res) => !res?.ok);
     if (failed.length) {
-      notify(`${failed.length < posts.length ? `${posts.length - failed.length} of ${posts.length} posts cancelled. ` : ''}${errorText(failed[0]?.json.error, 'Could not cancel. Try again.')}`, 'error');
-    } else notify(`${posts.length === 1 ? 'Post' : `${posts.length} posts`} cancelled. The clip is kept, so you can post it later.`, 'success');
+      notify(`${failed.length < posts.length ? `${posts.length - failed.length} of ${posts.length} posts cancelled. ` : ''}${errorText(failed[0]?.json.error, 'Could not cancel the post. Try again.')}`, 'error');
+    } else notify(`${posts.length === 1 ? 'Post' : `${posts.length} posts`} cancelled. The clip is kept.`, 'success');
   });
 
   /** "Fix these" in the edit check: a new version with only the edits for the flagged checks. */
   const fixChecks = () => work('fix', async () => {
     const res = await apiRequest(`/api/v1/clips/${id}/fix-checks`, { method: 'POST', token, body: { baseVersion: clip?.currentVersion ?? 1 } });
-    if (res.ok) notify('Making the fixed version. This page updates when it is ready.', 'info');
+    if (res.ok) notify('Making the fixed version.', 'info');
     else notify(errorText(res.json.error, 'Could not make the fixed version. Try again.'), 'error');
   });
 
@@ -388,7 +396,7 @@ function OneClip({ id }: { id: string }) {
     });
     const result = res.json.data?.results[0];
     if (!res.ok || !result?.ok) notify(result?.error ?? errorText(res.json.error, 'Could not change the archive. Try again.'), 'error');
-    else if (archive) notify('Clip archived. Find it under Archived in the clip library.', 'success');
+    else if (archive) notify('Clip archived.', 'success');
   });
 
   const uploadAndRender = () => work('upload', async () => {
@@ -405,7 +413,7 @@ function OneClip({ id }: { id: string }) {
       startedAt.current = Date.now();
       setSourceFile(null);
     } catch (error) {
-      notify(friendlyError(error instanceof Error ? error.message : '', 'Upload failed. Check your connection and try again.'), 'error');
+      notify(friendlyError(error instanceof Error ? error.message : '', 'Could not upload the video. Check your connection and try again.'), 'error');
     }
   });
 

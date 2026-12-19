@@ -100,7 +100,7 @@ export default function IngestCreatorsPage() {
             <EmptyState
               icon={Users}
               title="No channels yet"
-              description="Paste a YouTube, Twitch or Kick channel above and its recordings show here."
+              description="Paste a channel above to see its recordings."
             />
           ) : (
             <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">

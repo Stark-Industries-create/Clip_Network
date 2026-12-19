@@ -28,7 +28,7 @@ export function SourcePanel({ source, trim, original, editable, onTrim, onSeek }
 }) {
   if (!source) return <p className="px-4 py-3 text-sm text-muted-foreground">Loading the recording&apos;s transcript…</p>;
   if (!source.lines.length) {
-    return <p className="px-4 py-3 text-sm text-muted-foreground">The recording&apos;s transcript is not available for this clip, so it cannot be extended here.</p>;
+    return <p className="px-4 py-3 text-sm text-muted-foreground">This clip can&apos;t be extended here. The recording&apos;s transcript is not available.</p>;
   }
   const length = (next: TimeRange) => next.endSec - next.startSec;
   const why = (next: TimeRange) => (length(next) < source.minSec ? `A clip needs at least ${source.minSec} s.`

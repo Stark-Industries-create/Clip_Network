@@ -75,7 +75,7 @@ export function ClipAndPostDialog({ moment, accounts, failed, workspaceId, onClo
     <Dialog
       open={Boolean(moment)}
       onClose={onClose}
-      title="Clip & post"
+      title="Clip and post"
       description={<span className="line-clamp-2">{moment?.title}</span>}
       footer={none ? (
         <>
@@ -86,7 +86,7 @@ export function ClipAndPostDialog({ moment, accounts, failed, workspaceId, onClo
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button onClick={submit} disabled={!accounts || !picked.length}>
-            {picked.length ? `${later ? 'Clip & schedule for' : 'Clip & post to'} ${accountsWord(picked.length)}` : 'Pick an account'}
+            {picked.length ? `${later ? 'Clip and schedule for' : 'Clip and post to'} ${accountsWord(picked.length)}` : 'Pick an account'}
           </Button>
         </>
       )}
@@ -101,7 +101,7 @@ export function ClipAndPostDialog({ moment, accounts, failed, workspaceId, onClo
           {[0, 1].map((i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-secondary/60" />)}
         </div>
       ) : none ? (
-        <p className="text-sm text-muted-foreground">Connect YouTube, TikTok, Instagram, Facebook or X once. After that every clip can go out from here.</p>
+        <p className="text-sm text-muted-foreground">Connect an account to post.</p>
       ) : (
         <div className="space-y-4">
           <fieldset className="min-w-0">
@@ -149,7 +149,7 @@ export function ClipAndPostDialog({ moment, accounts, failed, workspaceId, onClo
             )}
           </fieldset>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            It goes out without a review, with its own title and hashtags for each account. To watch it first, use Clip only.
+            Posts without review. Use Clip only to watch it first.
           </p>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </div>

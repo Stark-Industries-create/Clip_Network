@@ -162,7 +162,7 @@ export function BillingView({
       }
       onError(typeof res.json.error === 'string' && res.ok === false
         ? res.json.error
-        : 'Plan changes are not available yet. Contact support and we will help you upgrade.');
+        : 'Could not change your plan. Contact support to upgrade.');
     } catch {
       onError('Could not reach billing. Try again.');
     }
@@ -197,7 +197,7 @@ export function BillingView({
       return;
     }
     setBusy(false);
-    onError(typeof res.json.error === 'string' ? res.json.error : 'Could not open the billing portal.');
+    onError(typeof res.json.error === 'string' ? res.json.error : 'Could not open the billing portal. Try again.');
   }
 
   function openCancelDialog() {
@@ -222,13 +222,13 @@ export function BillingView({
       const endsAt = res.json.data?.accessEndsAt ? new Date(res.json.data.accessEndsAt) : null;
       if (res.json.data?.cancelAtPeriodEnd) {
         onNotify(endsAt
-          ? `Subscription cancelled. Your plan stays active until ${endsAt.toLocaleDateString(undefined, { dateStyle: 'long' })}.`
-          : 'Subscription cancelled. Your plan stays active until the end of the period you paid for.');
+          ? `Subscription cancelled. Active until ${endsAt.toLocaleDateString(undefined, { dateStyle: 'long' })}.`
+          : 'Subscription cancelled. Active until the end of the paid period.');
       } else {
         onNotify("Subscription cancelled. You're now on the Free plan.");
       }
     } else {
-      onError(typeof res.json.error === 'string' ? res.json.error : 'Could not cancel the subscription.');
+      onError(typeof res.json.error === 'string' ? res.json.error : 'Could not cancel the subscription. Try again.');
     }
   }
 
@@ -309,8 +309,8 @@ export function BillingView({
               : returned === 'confirming'
                 ? 'Confirming with Dodo Payments. Your plan switches on in a few seconds.'
                 : returned === 'slow'
-                  ? 'This is taking longer than usual. Your payment is safe; the plan switches on as soon as it is confirmed.'
-                  : 'The payment did not go through, so nothing was charged. Pick a plan below to try again.'}
+                  ? 'This is taking longer than usual. Your plan switches on once the payment is confirmed.'
+                  : 'The payment did not go through. Nothing was charged. Pick a plan below to try again.'}
           </span>
           {returned === 'slow' && !confirmed && (
             <Button size="sm" variant="outline" onClick={() => void onWorkspaceUpdated().then(loadBilling)}>
@@ -342,7 +342,7 @@ export function BillingView({
             <SkeletonTiles count={3} />
           </SkeletonRegion>
         ) : usage === null ? (
-          <p className="text-xs text-muted-foreground">Could not load this period's numbers. Reload the page to try again.</p>
+          <p className="text-xs text-muted-foreground">Could not load usage. Reload the page to try again.</p>
         ) : usage.clipsMade === 0 && usage.clipsPosted === 0 ? (
           <p className="text-xs text-muted-foreground">No clips yet this month.</p>
         ) : (
@@ -352,7 +352,7 @@ export function BillingView({
               { label: 'Clips posted', value: formatCount(usage.clipsPosted) },
               {
                 label: 'Views',
-                value: usage.views === null ? '—' : formatCount(usage.views),
+                value: usage.views === null ? '–' : formatCount(usage.views),
                 sub: usage.views === null ? 'Not measured yet' : 'Latest count on posted clips',
               },
             ]}
@@ -441,7 +441,7 @@ export function BillingView({
 
       <Panel title="Invoice history" count={invoices.length} bodyClassName={invoices.length === 0 ? 'p-5' : 'p-0'}>
         {invoices.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No invoices recorded yet.</p>
+          <p className="text-xs text-muted-foreground">No invoices yet.</p>
         ) : (
           <div className="divide-y divide-border">
             {invoices.map((inv) => (
@@ -465,11 +465,11 @@ export function BillingView({
       <Dialog
         open={cancelOpen}
         onClose={() => { if (!busy) setCancelOpen(false); }}
-        title="Cancel your subscription?"
-        description="Your plan stays active until the end of the period you paid for, then the workspace moves to the Free plan."
+        title="Cancel subscription?"
+        description="Your plan stays active until the end of the paid period, then moves to Free."
         footer={(
           <>
-            <Button variant="ghost" size="sm" onClick={() => setCancelOpen(false)} disabled={busy}>Keep my plan</Button>
+            <Button variant="ghost" size="sm" onClick={() => setCancelOpen(false)} disabled={busy}>Keep plan</Button>
             {offerStarter && (
               <Button variant="outline" size="sm" onClick={() => void switchToStarterInstead()} disabled={busy}>
                 Switch to Starter instead
@@ -556,7 +556,7 @@ export function SupportAndDocsView({
       setSubject('');
       setMessage('');
       await loadTickets();
-      onNotify('Message sent. Our team will get back to you soon.');
+      onNotify('Message sent.');
     } else {
       onError(typeof res.json.error === 'string' ? res.json.error : 'Could not send your message. Try again.');
     }
@@ -579,7 +579,7 @@ export function SupportAndDocsView({
             minLength={10}
             rows={3}
             aria-label="Message"
-            placeholder="Describe your question or issue..."
+            placeholder="Your question or issue"
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -611,7 +611,7 @@ export function SupportAndDocsView({
           {loadState === 'error' && (
             <div role="alert" className="flex items-center gap-3 px-5 py-3 text-sm">
               <span>Could not load your past messages.</span>
-              <Button size="sm" variant="outline" onClick={() => void loadTickets()}>Retry</Button>
+              <Button size="sm" variant="outline" onClick={() => void loadTickets()}>Try again</Button>
             </div>
           )}
           {loadState === 'loading' && (

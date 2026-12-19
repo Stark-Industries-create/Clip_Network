@@ -28,7 +28,7 @@ export function TimelineExport({ clipId }: { clipId: string }) {
     setLoading(false);
     const data = res?.ok ? res.json.data : null;
     if (!data) {
-      notify(typeof res?.json.error === 'string' ? res.json.error : 'The timeline could not be made. Try again in a moment.', 'error');
+      notify(typeof res?.json.error === 'string' ? res.json.error : 'Could not export the timeline. Try again.', 'error');
       return;
     }
     const blobUrl = (text: string, type: string) => {

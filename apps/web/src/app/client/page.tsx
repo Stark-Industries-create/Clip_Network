@@ -124,7 +124,7 @@ export default function ClientReviewPage() {
         {loadState === 'error' && (
           <div role="alert" className="flex items-center gap-3 text-sm">
             <span>Could not load your clips.</span>
-            <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+            <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
           </div>
         )}
         {loadState === 'loading' && <p role="status" className="text-sm text-muted-foreground">Loading your clips…</p>}

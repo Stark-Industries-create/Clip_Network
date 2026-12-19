@@ -64,7 +64,7 @@ export function useQueueActions({ token, load, onStopping }: {
     onStopping(target);
     const res = await apiRequest<{ backToMoments: boolean }>(`/api/v1/clips/${target.id}/cancel`, { method: 'POST', token, body: { onlyIfMaking: true } }).catch(() => null);
     if (res?.ok) {
-      notify(res.json.data?.backToMoments ? 'Stopped. The moment is back on the list and does not count against your plan.' : 'Stopped. Nothing will be posted.', 'success');
+      notify(res.json.data?.backToMoments ? "Stopped. The moment is back on the list and doesn't count against your plan." : 'Stopped. Nothing will be posted.', 'success');
     } else notify(errorText(res?.json.error, 'Could not stop this clip. Try again.'), 'error');
     await load().catch(() => undefined);
     setWorking([target.id], false);
@@ -81,8 +81,8 @@ export function useQueueActions({ token, load, onStopping }: {
       apiRequest(`/api/v1/publish-queue/${postId}/cancel`, { method: 'POST', token, body: {} }).catch(() => null)));
     const failed = results.filter((res) => !res?.ok);
     if (failed.length) {
-      notify(`${failed.length < postIds.length ? `${postIds.length - failed.length} of ${postIds.length} posts cancelled. ` : ''}${errorText(failed[0]?.json.error, 'Could not cancel. Try again.')}`, 'error');
-    } else notify(`${postIds.length === 1 ? 'Post' : `${postIds.length} posts`} cancelled. The clip is kept, so you can post it later.`, 'success');
+      notify(`${failed.length < postIds.length ? `${postIds.length - failed.length} of ${postIds.length} posts cancelled. ` : ''}${errorText(failed[0]?.json.error, 'Could not cancel the post. Try again.')}`, 'error');
+    } else notify(`${postIds.length === 1 ? 'Post' : `${postIds.length} posts`} cancelled. The clip is kept.`, 'success');
     await load().catch(() => undefined);
     setWorking(keys, false);
   }

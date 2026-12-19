@@ -275,7 +275,7 @@ export function ClipLibraryV2() {
     const link = `${window.location.origin}/clips/${clip.id}#share`;
     try {
       await navigator.clipboard.writeText(link);
-      notify('Link to the share panel copied', 'success');
+      notify('Link copied.', 'success');
     } catch {
       notify('Could not copy the link. Try again.', 'error');
     }
@@ -426,11 +426,8 @@ export function ClipLibraryV2() {
       return recordingMode ? (
         <LibraryEmpty title="No clips from this recording yet" actions={<Button variant="outline" asChild><Link href="/clips">Show all clips</Link></Button>} />
       ) : (
-        <LibraryEmpty title="No clips yet" description="Paste a stream or upload a recording and your best moments show up here."
-          actions={<>
-            <Button variant="outline" asChild><Link href="/clips/new"><Plus aria-hidden className="h-4 w-4" /> New clip</Link></Button>
-            <Button variant="ghost" asChild><Link href="/sources">See recordings</Link></Button>
-          </>} />
+        <LibraryEmpty title="No clips yet" description="Your clips appear here."
+          actions={<Button variant="outline" asChild><Link href="/clips/new"><Plus aria-hidden className="h-4 w-4" /> New clip</Link></Button>} />
       );
     }
     if (words.length) return <LibraryEmpty title={`No clips match "${deferredQ.trim()}".`} actions={clearButton} />;
@@ -608,9 +605,6 @@ export function ClipLibraryV2() {
               <FilterRail {...railProps} searchRef={railSearch} />
             )}
             <div className="min-w-0 space-y-4">
-              {!recordingMode && view === 'grid' && (
-                <p aria-hidden className="hidden whitespace-pre font-mono text-[12px] text-muted-foreground xl:block">{'/ search  X select  Shift X range  ? keys'}</p>
-              )}
               {refreshFailed && clips.length > 0 && (
                 <p className="flex flex-wrap items-center gap-3 font-mono text-[12px] text-muted-foreground">
                   <span>Could not refresh. Showing clips from {loadedAt ? loadedAt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false }) : 'earlier'}.</span>
@@ -663,14 +657,14 @@ export function ClipLibraryV2() {
       {postingClip && (
         <PostClipDialog clip={postingClip} open onClose={() => setPostingId(null)} onDone={() => actions.refreshOne(postingClip.id)} />
       )}
-      <Dialog open={keysOpen} onClose={() => setKeysOpen(false)} title="Keys" className="rounded-md"
+      <Dialog open={keysOpen} onClose={() => setKeysOpen(false)} title="Keyboard shortcuts" className="rounded-md"
         footer={<Button variant="outline" size="sm" onClick={() => setKeysOpen(false)}>Close</Button>}>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
           <dt className="font-mono">/</dt><dd>Search clips</dd>
           <dt className="font-mono">X</dt><dd>Select or unselect the clip in focus</dd>
           <dt className="font-mono">Shift X</dt><dd>Select every clip from the last one you picked</dd>
           <dt className="font-mono">Esc</dt><dd>Stop playing, then clear the selection</dd>
-          <dt className="font-mono">?</dt><dd>Show these keys</dd>
+          <dt className="font-mono">?</dt><dd>Show keyboard shortcuts</dd>
         </dl>
       </Dialog>
     </AppShell>

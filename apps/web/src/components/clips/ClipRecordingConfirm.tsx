@@ -70,7 +70,7 @@ export function ClipRecordingConfirm({ videoId, creatorId, onDone, onCancel, cla
   return (
     <div role="region" aria-label="Clip this recording" className={cn('space-y-2 rounded-md border border-border bg-background p-3 text-xs', className)}>
       {!estimate && !failed && <p role="status" className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking your plan…</p>}
-      {failed && <p className="text-muted-foreground">Could not check your plan right now. You can still add it; plan limits apply when it is clipped.</p>}
+      {failed && <p className="text-muted-foreground">Could not check your plan. Limits apply when it is clipped.</p>}
       {estimate && (
         <>
           <p className="text-muted-foreground">

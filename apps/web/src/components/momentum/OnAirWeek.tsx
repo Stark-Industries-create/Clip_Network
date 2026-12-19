@@ -113,7 +113,7 @@ export function OnAirWeek({ clips, approved, compact = false }: {
             <span aria-hidden className="absolute inset-y-0 w-0.5 bg-primary" style={{ left: `calc(${Math.max(2, goalShare * 100)}% - 2px)` }} />
           </div>
           <p className="text-xs text-muted-foreground">
-            {goal.to - total === 1 ? 'One more clip to go.' : `${(goal.to - total).toLocaleString()} more to go.`}
+            {goal.to - total === 1 ? '1 clip left.' : `${(goal.to - total).toLocaleString()} clips left.`}
           </p>
         </>) : (
           <p className="text-sm">{total.toLocaleString()} clips approved. Every milestone reached.</p>

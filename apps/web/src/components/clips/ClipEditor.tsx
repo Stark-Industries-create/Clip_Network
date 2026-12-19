@@ -99,7 +99,7 @@ function CropBoxEditor({ crop, onChange, thumbnail }: { crop: Crop; onChange: (c
             onChange={(e) => resize('height', Number(e.target.value) / 100)} />
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">Drag the box (or use the arrow keys). The boxed area fills the vertical video instead of automatic framing.</p>
+      <p className="text-xs text-muted-foreground">Drag the box or use the arrow keys to set the frame.</p>
     </div>
   );
 }
@@ -205,7 +205,7 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
     });
     setBusy(false);
     if (!res.ok) {
-      setError(typeof res.json.error === 'string' ? res.json.error : 'Could not make the new version. Check the changes and try again.');
+      setError(typeof res.json.error === 'string' ? res.json.error : 'Could not make the new version. Try again.');
       return;
     }
     setNotes('');
@@ -318,7 +318,7 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
           </div>
         ) : (
           <div className="space-y-2">
-            <p className="text-xs text-muted-foreground">Times are seconds from the start of the clip. These replace the generated captions.</p>
+            <p className="text-xs text-muted-foreground">Times in seconds. These replace the generated captions.</p>
             {cues.map((cue, index) => (
               <div key={index} className="grid grid-cols-[4.5rem_4.5rem_1fr_auto] items-center gap-2">
                 <Input aria-label={`Caption ${index + 1} starts`} type="number" step={0.1} min={0} value={cue.startSec}
@@ -351,7 +351,7 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       {/* White, not lime: on the clip's page the lime button is the one that approves and posts. */}
       <Button variant="selected" disabled={disabled || Boolean(lengthProblem) || Object.keys(edits).length === 0}
-        onClick={() => void submit('versions', { edits }, 'Making the new version. It replaces the current one when it is ready.')}>
+        onClick={() => void submit('versions', { edits }, 'Making the new version.')}>
         {busy ? 'Saving…' : 'Make new version'}
       </Button>
 

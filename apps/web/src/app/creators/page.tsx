@@ -98,9 +98,9 @@ export default function CreatorsPage() {
       setDisplayName('');
       setShowAdd(false);
       await load();
-      notify('Creator added to workspace.', 'success');
+      notify('Creator added.', 'success');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not add creator.', 'error',
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not add the creator. Try again.', 'error',
         res.status === 402 ? { label: 'Upgrade', href: upgradeHref(workspace?.planTier) } : undefined);
     }
   }
@@ -115,7 +115,7 @@ export default function CreatorsPage() {
     setRetrying(null);
     if (!res.ok || !res.json.data) notify(typeof res.json.error === 'string' ? res.json.error : 'Could not check the channel. Try again.', 'error');
     else if (res.json.data.unavailableChannels.length) notify('The channel could not be read. Open it to fix its link.', 'error');
-    else notify(`Channel checked: ${res.json.data.detectedVideos.length} new recording(s).`, 'success');
+    else notify(`${res.json.data.detectedVideos.length} new ${res.json.data.detectedVideos.length === 1 ? 'recording' : 'recordings'} found.`, 'success');
   }
 
   /** Turns the whole automatic pipeline for one creator on or off: channel checks, clipping and auto-posting. */
@@ -128,10 +128,10 @@ export default function CreatorsPage() {
       : await apiRequest(`/api/v1/creators/${creator.id}`, { method: 'PATCH', token, body: { autoMonitorEnabled: enabled } });
     if (res.ok) {
       notify(enabled
-        ? `${creator.displayName}: watching the channel and clipping new videos.`
-        : `${creator.displayName}: paused. No channel checks, clipping or auto-posting until you turn it back on.`, 'info');
+        ? `Auto-clip is on for ${creator.displayName}.`
+        : `${creator.displayName} paused. No checks, clipping or auto-posting until you turn it back on.`, 'info');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change automatic clipping.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change auto-clip. Try again.', 'error');
     }
     await load();
   }
@@ -150,7 +150,7 @@ export default function CreatorsPage() {
   return (
     <AppShell
       title="Creators"
-      subtitle="The Twitch, YouTube and Kick channels we make clips from."
+      subtitle="Channels you make clips from."
       actions={
         // The form has its own button while it is open.
         !showAdd && (
@@ -223,7 +223,7 @@ export default function CreatorsPage() {
                       <option value="ne">Nepali (नेपाली)</option>
                       <option value="hi">Hindi (हिन्दी)</option>
                     </Select>
-                    <p className="text-xs text-muted-foreground">Setting it avoids misdetection on short or mixed-language clips.</p>
+                    <p className="text-xs text-muted-foreground">Set it for short or mixed-language clips.</p>
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="creator-required-topics">Required topics (comma-separated)</Label>
@@ -310,13 +310,12 @@ export default function CreatorsPage() {
                 title="No creators match your filter"
                 description="Try another name or platform."
                 action={{ label: 'Clear filters', onClick: () => { setSearch(''); setPlatformFilter('ALL'); } }}
-                secondary={{ label: 'Add creator', icon: Plus, onClick: () => setShowAdd(true) }}
               />
             ) : (
               <EmptyState
                 icon={Users}
                 title="No creators yet"
-                description="Add a Twitch, YouTube or Kick channel and we start making clips from its streams."
+                description="Add a Twitch, YouTube or Kick channel to start clipping."
                 action={{ label: 'Add creator', icon: Plus, onClick: () => setShowAdd(true) }}
               />
             )

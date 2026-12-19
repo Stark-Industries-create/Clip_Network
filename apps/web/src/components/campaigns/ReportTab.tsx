@@ -105,7 +105,7 @@ export function ReportTab({ campaign }: { campaign: CampaignDetail }) {
       {loadState === 'error' && (
         <div role="alert" className="flex items-center gap-3 text-sm">
           <span>{loadError}</span>
-          <Button size="sm" variant="outline" onClick={() => void load({ from, to })}>Retry</Button>
+          <Button size="sm" variant="outline" onClick={() => void load({ from, to })}>Try again</Button>
         </div>
       )}
       {loadState === 'loading' && !report && <p role="status" className="text-sm text-muted-foreground">Loading report…</p>}

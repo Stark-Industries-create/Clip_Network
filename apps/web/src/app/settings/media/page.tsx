@@ -23,9 +23,9 @@ interface Asset {
 }
 
 const KINDS: { kind: Kind; title: string; help: string; accept: string }[] = [
-  { kind: 'MUSIC', title: 'Music', help: 'Background music for editing styles. Up to 40 MB and 15 minutes; it loops under the clip.', accept: 'audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav' },
-  { kind: 'SFX', title: 'Sound effects', help: 'Short recorded effects (up to 10 seconds) that replace the built-in whoosh, pop and so on.', accept: 'audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav' },
-  { kind: 'BROLL', title: 'Cutaway footage', help: 'Short videos shown over the speaker. Tag them with what they show so they match what is said.', accept: 'video/mp4,video/quicktime' },
+  { kind: 'MUSIC', title: 'Music', help: 'Loops under the clip. Up to 40 MB and 15 minutes.', accept: 'audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav' },
+  { kind: 'SFX', title: 'Sound effects', help: 'Replaces a built-in effect. Up to 10 seconds.', accept: 'audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav' },
+  { kind: 'BROLL', title: 'Cutaway footage', help: 'Short videos shown over the speaker, matched by their tags.', accept: 'video/mp4,video/quicktime' },
 ];
 const EFFECTS = [['WHOOSH', 'Whoosh'], ['POP', 'Pop'], ['RISER', 'Riser'], ['BOOM', 'Boom'], ['CHIME', 'Chime'], ['GLITCH', 'Glitch']] as const;
 
@@ -76,14 +76,14 @@ export default function MediaLibraryPage() {
       const signed = await apiRequest<{ objectKey: string; uploadUrl: string }>('/api/v1/media-assets/upload-url', {
         method: 'POST', token, body: { kind, contentType: file.type, sizeBytes: file.size },
       });
-      if (!signed.ok || !signed.json.data) throw new Error(typeof signed.json.error === 'string' ? signed.json.error : 'Could not start the upload.');
+      if (!signed.ok || !signed.json.data) throw new Error(typeof signed.json.error === 'string' ? signed.json.error : 'Could not start the upload. Try again.');
       let put: Response;
       try {
         put = await fetch(signed.json.data.uploadUrl, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } });
       } catch {
-        throw new Error('Upload failed. Check your connection and try again.');
+        throw new Error('Could not upload the file. Check your connection and try again.');
       }
-      if (!put.ok) throw new Error('Upload failed. Check your connection and try again.');
+      if (!put.ok) throw new Error('Could not upload the file. Check your connection and try again.');
       const saved = await apiRequest('/api/v1/media-assets', {
         method: 'POST', token,
         body: {
@@ -97,7 +97,7 @@ export default function MediaLibraryPage() {
       notify('Added to the media library.', 'success');
       await load();
     } catch (error) {
-      notify(friendlyError(error instanceof Error ? error.message : '', 'Upload failed. Try again.'), 'error');
+      notify(friendlyError(error instanceof Error ? error.message : '', 'Could not upload the file. Try again.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -110,7 +110,7 @@ export default function MediaLibraryPage() {
     const res = await apiRequest(`/api/v1/media-assets/${asset.id}`, { method: 'DELETE', token });
     setBusy(false);
     if (res.ok) { notify('Removed from the media library.', 'success'); await load(); }
-    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not remove it. Try again.', 'error');
+    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not remove the file. Try again.', 'error');
   }
 
   return (
@@ -147,7 +147,7 @@ export default function MediaLibraryPage() {
           {state === 'error' && (
             <div role="alert" className="flex items-center gap-3 text-sm">
               <span>Could not load the media library.</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
             </div>
           )}
 
@@ -230,7 +230,7 @@ export default function MediaLibraryPage() {
               </Button>
             </Panel>
           ) : (
-            <p className="rounded-lg border border-border surface px-5 py-3 text-sm text-muted-foreground">Uploading files is not available right now. Contact support if you need it.</p>
+            <p className="rounded-lg border border-border surface px-5 py-3 text-sm text-muted-foreground">Uploads are unavailable right now.</p>
           )
         )}
       </PageStack>

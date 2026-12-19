@@ -166,11 +166,11 @@ export default function VideoDetailPage() {
     } else if (!made.created) {
       notify('This moment is already a clip.', 'info');
     } else if (!accountIds) {
-      notify('Making the clip. Watch it here when it is ready.', 'success');
+      notify('Making the clip.', 'success');
     } else {
       const missed = accountIds.length - made.posts;
-      notify(`Making the clip. It posts to ${accountsWord(made.posts)} ${scheduledFor ? `on ${new Date(scheduledFor).toLocaleString()}` : 'as soon as it is ready'}.${
-        missed > 0 ? ` ${accountsWord(missed)} cannot take it, because of its length or your rules.` : ''}`, missed > 0 ? 'info' : 'success');
+      notify(`Making the clip. It posts to ${accountsWord(made.posts)} ${scheduledFor ? `on ${new Date(scheduledFor).toLocaleString()}` : 'when it is ready'}.${
+        missed > 0 ? ` Skipped ${accountsWord(missed)} because of its length or your rules.` : ''}`, missed > 0 ? 'info' : 'success');
     }
     if (made) await load().catch(() => undefined);
     setStarting((now) => now.filter((m) => m.id !== target.id));
@@ -292,7 +292,7 @@ export default function VideoDetailPage() {
                         ))}
                         <li>First picks from the captions. Checking the rest of the video…</li>
                       </ul>
-                    ) : <p className="text-xs text-muted-foreground">Moments appear here as soon as they are found. You can leave this page.</p>)}
+                    ) : <p className="text-xs text-muted-foreground">Moments appear here as they are found.</p>)}
                   </div>
                 )}
                 {moments.length > 0 ? (
@@ -300,10 +300,10 @@ export default function VideoDetailPage() {
                     onPick={(target) => show(target.id, true)} />
                 ) : !analysing && (
                   <p className="text-sm text-muted-foreground">
-                    {total > 0 ? 'No moments left to pick: they are clips now.'
+                    {total > 0 ? 'Every moment is a clip now.'
                       : canFind && idle ? 'Automatic clipping is off for this creator. Use “Find moments in this video” to check this one.'
                       : canFind ? 'Only the newest video is checked automatically. Use “Find moments in this video” to check this one.'
-                        : ACTIVE.includes(data.video.detectionStatus) ? 'We are finding the best moments in this video.'
+                        : ACTIVE.includes(data.video.detectionStatus) ? 'Finding the best moments in this video.'
                           : 'No moments were found in this video.'}
                   </p>
                 )}
@@ -314,7 +314,7 @@ export default function VideoDetailPage() {
           <div className="min-w-0 space-y-8 lg:col-span-8">
             {queued > 0 && (
               <Section id="queue" title="Queue" count={queued}
-                description={`${madeCount} of ${total} ${total === 1 ? 'clip' : 'clips'} made. This goes on by itself, so you can leave the page.`}>
+                description={`${madeCount} of ${total} ${total === 1 ? 'clip' : 'clips'} made. You can leave this page.`}>
                 <QueueList starting={startingNow} clips={queue} selected={clip?.id ?? null} busy={busy} canStop={canMake} canCancelPosts={canSchedule} thumbnailUrl={data.video.thumbnailUrl}
                   onPick={(target) => show(target.id, true)} onStop={(target) => void stopClip(target)}
                   onCancelPosts={(target, postIds) => void cancelPosts(target, postIds)} />
@@ -350,7 +350,7 @@ export default function VideoDetailPage() {
                   ]} />
                 ) : (
                   <p className="text-xs text-muted-foreground">
-                    {data.creator.platform === 'YOUTUBE' ? 'YouTube did not return stats right now. Try again later.' : `${humanize(data.creator.platform)} does not publish stats for recordings.`}
+                    {data.creator.platform === 'YOUTUBE' ? 'Could not load stats from YouTube. Try again later.' : `${humanize(data.creator.platform)} does not publish stats for recordings.`}
                   </p>
                 )}
                 {data.clipPerformance.postsTracked > 0 && (

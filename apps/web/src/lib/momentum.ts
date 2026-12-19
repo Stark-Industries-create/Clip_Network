@@ -117,10 +117,8 @@ export type MilestoneKind = 'approved' | 'posted';
 
 /** The line a milestone toast shows. */
 export function milestoneMessage(kind: MilestoneKind, count: number): string {
-  const next = nextMilestone(count)?.to;
-  const onward = next ? ` Next stop: ${next.toLocaleString()}.` : '';
-  if (kind === 'approved') return count === 1 ? 'Your first clip is approved. It goes out on its schedule.' : `${count.toLocaleString()} clips approved.${onward}`;
-  return count === 1 ? 'Your first post is live.' : `${count.toLocaleString()} posts live.${onward}`;
+  if (kind === 'approved') return count === 1 ? 'First clip approved. It posts on its schedule.' : `${count.toLocaleString()} clips approved.`;
+  return count === 1 ? 'First post is live.' : `${count.toLocaleString()} posts live.`;
 }
 
 /**

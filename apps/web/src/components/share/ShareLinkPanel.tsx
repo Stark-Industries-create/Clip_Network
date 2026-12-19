@@ -89,7 +89,7 @@ export function ShareLinkPanel({ clipId, shareToken, canShare, onChanged }: {
         </>
       ) : (
         <p className="text-xs text-muted-foreground">
-          {canShare ? 'Off. Turn it on to get a link you can send to anyone.' : 'Off. Ask someone who can review or edit clips to turn it on.'}
+          {canShare ? 'Off. Turn it on to get a link anyone can open.' : 'Off. Ask someone who can review or edit clips to turn it on.'}
         </p>
       )}
     </div>

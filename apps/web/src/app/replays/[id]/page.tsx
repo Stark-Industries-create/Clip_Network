@@ -97,7 +97,7 @@ function Replay() {
         setLoadedAt(Date.now());
         setLoadError(null);
       } else {
-        setLoadError(res?.status === 404 ? 'This recording no longer exists.' : 'Could not load this recording. Check your connection and try again.');
+        setLoadError(res?.status === 404 ? 'This recording no longer exists.' : 'Could not load this recording. Try again.');
       }
     })();
     newest.current = { turn, run };
@@ -214,10 +214,10 @@ function Replay() {
       ? apiRequest(`/api/v1/replays/${encodeURIComponent(status.video.id)}/more`, { method: 'POST', token })
       : apiRequest(`/api/v1/creators/${encodeURIComponent(status.creator.id)}/watch`, { method: 'POST', token, body: { enabled: true } })).catch(() => null);
     if (res?.ok) {
-      notify(offer === 'more' ? 'Making more clips from this recording. They appear here as they are made.'
-        : `Watching ${status.creator.displayName}. You get one alert when the next stream's clips are ready.`, 'success');
+      notify(offer === 'more' ? 'Making more clips.'
+        : `Auto-clip is on for ${status.creator.displayName}. You get one alert when the next stream's clips are ready.`, 'success');
     } else {
-      notify(errorText(res?.json.error, offer === 'more' ? 'Could not start more clips. Try again.' : 'Could not turn this on. Try again.'), 'error',
+      notify(errorText(res?.json.error, offer === 'more' ? 'Could not start more clips. Try again.' : 'Could not turn on auto-clip. Try again.'), 'error',
         res?.status === 402 ? { label: 'Upgrade', href: upgradeHref(workspace?.planTier) } : undefined);
     }
     await load();
@@ -288,7 +288,7 @@ function Replay() {
                 </div>
               )}
             </div>
-            {original && <p className="text-xs text-muted-foreground">This is the original. The finished clip is vertical, with captions.</p>}
+            {original && <p className="text-xs text-muted-foreground">Original footage. The clip is vertical, with captions.</p>}
             {landed && <p role="status" className="text-sm font-medium">Your first clip is ready.</p>}
             <ClipActions clip={clip} busy={false} canReview={canReview} canSchedule={canSchedule} nextLabel={nextClip ? `Next clip (${left.length} left)` : null}
               onApprove={() => void approve(clip)} onPost={() => setPosting(clip)} onNext={() => { if (nextClip) show(nextClip.id); }} />
@@ -328,7 +328,7 @@ function Replay() {
 
           <div className="min-w-0 space-y-8 lg:col-span-8">
             {!searching && queue.length > 0 && (
-              <Section id="queue" title="Queue" count={queue.length} description="This goes on by itself, so you can leave the page.">
+              <Section id="queue" title="Queue" count={queue.length} description="This runs in the background.">
                 <QueueList starting={[]} clips={queue} selected={shownId} busy={busy} canStop={canMake} canCancelPosts={canSchedule} thumbnailUrl={status.video.thumbnailUrl}
                   onPick={(target) => show(target.id)} onStop={(target) => void stopClip(target)} onCancelPosts={(target, postIds) => void cancelPosts(target, postIds)} />
               </Section>

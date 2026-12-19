@@ -206,7 +206,7 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
     >
       {loadFailed ? (
         <p role="alert" className="text-sm text-muted-foreground">
-          Your accounts could not be loaded, so nothing was posted. Check your connection and try again.
+          Could not load your accounts. Nothing was posted.
         </p>
       ) : accounts === null ? (
         <div className="space-y-2" aria-busy="true" aria-label="Loading accounts">

@@ -46,12 +46,12 @@ export function ClipHistoryTable({
       {loadState === 'error' && (
         <div role="alert" className="flex items-center gap-3 text-sm">
           <span>Could not load your clips.</span>
-          <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button>
+          <Button size="sm" variant="outline" onClick={onRetry}>Try again</Button>
         </div>
       )}
       {loadState === 'ready' && filtered.length === 0 ? (
         clips.length === 0 ? (
-          <EmptyState compact icon={Clapperboard} title="No clips yet" description="Clips you make show up here with their status and brand-check score."
+          <EmptyState compact icon={Clapperboard} title="No clips yet" description="Your clips appear here."
             action={{ label: 'New clip', href: '/clips/new', icon: Plus }} />
         ) : (
           <EmptyState compact icon={SearchX} title="No clips match your search" description="Try a different clip title."

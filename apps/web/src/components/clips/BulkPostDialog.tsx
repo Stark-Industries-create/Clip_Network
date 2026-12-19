@@ -109,7 +109,7 @@ export function BulkPostDialog({ clips, open, onClose, onDone }: {
   const count = clips.length;
   return (
     <Dialog open={open} onClose={() => { if (!busy) onClose(); }} title={`Post ${count} ${count === 1 ? 'clip' : 'clips'}`}
-      description="Each clip gets its own title, description and hashtags. Clips waiting for review are approved as they post."
+      description="Unreviewed clips are approved as they post."
       footer={(
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
@@ -119,10 +119,10 @@ export function BulkPostDialog({ clips, open, onClose, onDone }: {
           </Button>
         </>
       )}>
-      {loadFailed && <p role="alert" className="text-sm text-destructive">Could not load your accounts. Close this and try again.</p>}
+      {loadFailed && <p role="alert" className="text-sm text-destructive">Could not load your accounts. Nothing was posted.</p>}
       {!accounts && !loadFailed && <p className="text-sm text-muted-foreground">Loading your accounts…</p>}
       {accounts && accounts.length === 0 && (
-        <p className="text-sm text-muted-foreground">Connect a social account first, then post from here.</p>
+        <p className="text-sm text-muted-foreground">Connect an account to post.</p>
       )}
       {accounts && accounts.length > 0 && (
         <div className="space-y-4">

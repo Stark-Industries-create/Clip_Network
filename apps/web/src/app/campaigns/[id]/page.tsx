@@ -97,7 +97,7 @@ export default function CampaignDetailPage() {
           {loadError === MISSING ? (
             <Link href="/campaigns" className="text-primary underline">Back to campaigns</Link>
           ) : (
-            <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+            <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
           )}
         </div>
       )}
@@ -112,7 +112,7 @@ export default function CampaignDetailPage() {
           {loadState === 'error' && (
             <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
               <span>{loadError}</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
             </div>
           )}
           {(campaign.isCreatorDefault || !canManage) && (
@@ -310,7 +310,7 @@ function CreatorsTab({ campaign, canManage, onSaved, token, notify }: {
       {loadState === 'error' && (
         <div role="alert" className="flex items-center gap-3 text-sm">
           <span>Could not load your creators.</span>
-          <Button size="sm" variant="outline" onClick={() => void loadCreators()}>Retry</Button>
+          <Button size="sm" variant="outline" onClick={() => void loadCreators()}>Try again</Button>
         </div>
       )}
       {loadState === 'ready' && <CreatorPicker creators={creators} selected={selected} onChange={setSelected} disabled={busy || !canManage} />}

@@ -64,7 +64,7 @@ export default function CampaignsPage() {
         {loadState === 'error' && (
           <div role="alert" className="flex items-center gap-3 text-sm">
             <span>{loadError}</span>
-            <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+            <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
           </div>
         )}
         {loadState === 'loading' ? (

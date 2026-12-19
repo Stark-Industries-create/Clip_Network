@@ -130,7 +130,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
         const watched = await apiRequest(`/api/v1/creators/${encodeURIComponent(res.json.data.creatorId)}/watch`, {
           method: 'POST', token, body: { enabled: true },
         });
-        if (!watched.ok) notify('The replay is being clipped, but the channel could not be watched. Turn it on from the replay page.', 'error');
+        if (!watched.ok) notify('Clipping started, but the channel could not be followed. Turn it on from the replay page.', 'error');
       }
       await onSubmitted(res.json.data);
       setBusy(null);
@@ -169,7 +169,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
         </div>
         {!preview && (
           <Button type="submit" className="h-11 px-5" disabled={!link.trim() || busy !== null}>
-            {busy === 'checking' ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> Checking…</> : 'Continue'}
+            {busy === 'checking' ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> Checking…</> : 'Check link'}
           </Button>
         )}
       </form>
@@ -181,8 +181,8 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
       ) : !preview && (
         <p id="replay-help" className="text-xs text-muted-foreground">
           {onImported
-            ? 'A finished Twitch, YouTube or Kick broadcast, or a video shared from Google Drive or Dropbox ("Anyone with the link"), up to 2 GB. Its best moment is made first.'
-            : 'A finished Twitch, YouTube or Kick broadcast. Its best moment is made first.'}
+            ? 'A Twitch, YouTube or Kick replay, or a Drive or Dropbox link anyone can open, up to 2 GB.'
+            : 'A finished Twitch, YouTube or Kick broadcast.'}
         </p>
       )}
 
@@ -217,13 +217,11 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
           {segment && preview.durationSec > 0 && (
             <fieldset className="space-y-3">
               <legend className="text-sm font-medium">Which part should we clip?</legend>
-              {planLimited ? (
+              {planLimited && (
                 <p className="text-xs text-muted-foreground">
-                  This replay is {length(preview.durationSec)}; your plan clips up to {length(preview.maxSegmentSec)} at a time.{' '}
+                  This replay is {length(preview.durationSec)}. Your plan clips up to {length(preview.maxSegmentSec)} at a time.{' '}
                   <Link href={upgrade} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade to clip all of it</Link>
                 </p>
-              ) : (
-                <p className="text-xs text-muted-foreground">Only this part is searched for moments, so the rest of your hours stay for later.</p>
               )}
               <div className="space-y-1">
                 <label htmlFor="part-start" className="flex justify-between text-xs">
@@ -268,7 +266,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
             <input type="checkbox" className="mt-0.5 accent-primary" checked={watch} onChange={(e) => setWatch(e.target.checked)} />
             <span>
               <span className="font-medium">Also clip {preview.channel.displayName}&apos;s future streams</span>
-              <span className="block text-muted-foreground">New broadcasts are clipped automatically after they end. Turn it off any time.</span>
+              <span className="block text-muted-foreground">Clips each new broadcast after it ends.</span>
             </span>
           </label>
           <div className="flex flex-wrap gap-2">

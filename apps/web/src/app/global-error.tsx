@@ -15,7 +15,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
       <body>
         <main className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
           <div role="alert" className="max-w-sm text-center space-y-3">
-            <h1 className="font-display text-2xl font-semibold">Something went wrong</h1>
+            <h1 className="font-display text-2xl font-semibold">This page did not load</h1>
             <p className="text-sm text-muted-foreground">
               This page could not load. Try again; if it keeps happening, contact support.
             </p>

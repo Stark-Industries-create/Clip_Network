@@ -23,8 +23,8 @@ export function VerifyEmailNudge({ when }: { when: 'waiting' | 'ready' }) {
   }
 
   const lead = when === 'waiting'
-    ? 'Verify your email and we tell you the moment this clip is ready, even if you close this tab.'
-    : 'Verify your email so we can tell you when the rest of the clips are ready.';
+    ? 'Verify your email to get an alert when this clip is ready, even if you close this tab.'
+    : 'Verify your email to get an alert when the rest of the clips are ready.';
 
   return (
     <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-border bg-secondary/50 px-4 py-3 text-sm">
@@ -39,7 +39,7 @@ export function VerifyEmailNudge({ when }: { when: 'waiting' | 'ready' }) {
           {state === 'sending' ? 'Sending…' : state === 'error' ? 'Try again' : 'Send the link again'}
         </Button>
       )}
-      {state === 'error' && <span className="w-full text-xs text-destructive">Could not send it. Wait a minute and try again.</span>}
+      {state === 'error' && <span className="w-full text-xs text-destructive">Could not send. Try again in a minute.</span>}
     </div>
   );
 }

@@ -38,7 +38,7 @@ export default function ProfileSettingsPage() {
       });
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: unknown };
-        notify(typeof json.error === 'string' ? json.error : 'Could not prepare your data. Try again.', 'error');
+        notify(typeof json.error === 'string' ? json.error : 'Could not download your data. Try again.', 'error');
         return;
       }
       const url = URL.createObjectURL(await res.blob());
@@ -51,7 +51,7 @@ export default function ProfileSettingsPage() {
       setTimeout(() => URL.revokeObjectURL(url), 1_000);
       notify('Your data is downloading.', 'success');
     } catch {
-      notify('Could not reach Clip Network. Check your connection and retry.', 'error');
+      notify('Could not download your data. Check your connection and try again.', 'error');
     } finally {
       setBusy(null);
     }
@@ -146,8 +146,7 @@ export default function ProfileSettingsPage() {
           )}
         >
           <p className="max-w-xl text-xs text-muted-foreground">
-            A copy of your profile and, for workspaces you own or manage, their settings, creators, campaigns,
-            clip details, posts and invoices. Videos are not included; download them from each clip.
+            Your profile and the workspaces you own or manage, without videos. Download videos from each clip.
           </p>
         </Panel>
 

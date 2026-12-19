@@ -5,13 +5,13 @@
 export function approvalToast(posted: number, tiktokInbox: number, held = 0) {
   const accounts = (n: number) => `${n} ${n === 1 ? 'account' : 'accounts'}`;
   const inbox = tiktokInbox
-    ? `TikTok is not posted yet: send it to your TikTok inbox from Calendar, then finish it in the TikTok app.`
+    ? `TikTok is not posted yet. Send it to your TikTok inbox from Calendar, then finish it in TikTok.`
     : '';
   // Clip Network paused all posting for a moment: the approval stands and the posts go out on resume.
-  if (held && !posted) return `Approved. Posting is paused for a moment, so it goes out to ${accounts(held)} as soon as it resumes.${inbox ? ` ${inbox}` : ''}`;
+  if (held && !posted) return `Approved. Posting is paused, so it goes to ${accounts(held)} when it resumes.${inbox ? ` ${inbox}` : ''}`;
   if (posted) return `Approved. Posting to ${accounts(posted)}.${inbox ? ` ${inbox}` : ''}`;
   if (tiktokInbox) return `Approved. ${inbox}`;
-  return 'Approved. Use Post or schedule to pick the accounts it goes to.';
+  return 'Approved. Pick accounts with Post or schedule.';
 }
 
 /**
@@ -31,10 +31,10 @@ export function bulkApprovalToast(succeeded: number, totals?: { published: numbe
   const clips = `${succeeded} ${succeeded === 1 ? 'clip' : 'clips'}`;
   if (!totals) return `Approved ${clips}.`;
   const inbox = totals.tiktokInbox
-    ? ' TikTok is not posted yet: send it to your TikTok inbox from Calendar, then finish it in the TikTok app.'
+    ? ' TikTok is not posted yet. Send it to your TikTok inbox from Calendar, then finish it in TikTok.'
     : '';
   if (totals.held > 0 && totals.published === 0) {
-    return `Approved ${clips}. Posting is paused for a moment, so they go out as soon as it resumes.${inbox}`;
+    return `Approved ${clips}. Posting is paused, so they go out when it resumes.${inbox}`;
   }
   if (totals.published > 0) {
     return `Approved ${clips}. Posting to ${totals.published} ${totals.published === 1 ? 'account' : 'accounts'}.${inbox}`;

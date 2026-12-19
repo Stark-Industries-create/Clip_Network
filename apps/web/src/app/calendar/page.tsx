@@ -218,7 +218,7 @@ function PublishingCalendar() {
     if (res.ok) {
       keep(item.id, { at: target.toISOString(), scheduledFor: target.toISOString() });
       notify(`Moved to ${target.toLocaleString()}.`, 'success');
-    } else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not move this post.', 'error');
+    } else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not move the post. Try again.', 'error');
     await latestLoad.current(true);
     settle(item.id);
     working.current.delete(item.id);
@@ -228,9 +228,9 @@ function PublishingCalendar() {
   async function tryAgain(item: CalendarItem) {
     if (!token || working.current.has(item.id)) return;
     if (maybeLive(item) && !await confirm({
-      title: 'Is it already there?',
-      description: `${item.account.accountName} did not confirm the post, so it may be live. Look at the account first, or it can end up there twice.`,
-      confirmLabel: 'Post again', cancelLabel: 'Not now',
+      title: `Post again to ${item.account.accountName}?`,
+      description: `It may already be live on ${item.account.accountName}. Check the account first so it doesn't post twice.`,
+      confirmLabel: 'Post again',
     })) return;
     if (working.current.has(item.id)) return;
     working.current.add(item.id);
@@ -252,14 +252,14 @@ function PublishingCalendar() {
     if (!token || working.current.has(item.id)) return;
     const sure = await confirm({
       title: 'Cancel this post?',
-      description: `The ${humanize(item.platform)} post of “${item.clip.title}” comes off the calendar. The clip is kept, so you can post it again later.`,
-      confirmLabel: 'Cancel post', cancelLabel: 'Keep it', destructive: true,
+      description: `The ${humanize(item.platform)} post of “${item.clip.title}” comes off the calendar. The clip is kept.`,
+      confirmLabel: 'Cancel post', cancelLabel: 'Keep post', destructive: true,
     });
     if (!sure) return;
     working.current.add(item.id);
     show(item.id, null);
     const res = await apiRequest(`/api/v1/publish-queue/${item.id}/cancel`, { method: 'POST', token, body: {} });
-    if (res.ok) notify('Post cancelled. The clip is kept, so you can post it later.', 'success');
+    if (res.ok) notify('Post cancelled. The clip is kept.', 'success');
     else {
       settle(item.id);
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not cancel this post. Try again.', 'error');
@@ -371,7 +371,7 @@ function PublishingCalendar() {
           {state === 'error' && (
             <div role="alert" className="flex items-center gap-3 text-sm">
               <span>Could not load the calendar.</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
             </div>
           )}
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -493,9 +493,8 @@ function PublishingCalendar() {
                     className="border-0 px-0"
                     icon={CalendarDays}
                     title={`Nothing in this ${view}`}
-                    description="Approve a clip to give it a posting time, or post one now."
+                    description="Approved clips appear here."
                     action={{ label: 'Review clips', href: '/approvals' }}
-                    secondary={{ label: 'Post a clip', href: '/clips?status=ready' }}
                   />
                 ) : (
                   <div className="space-y-4">
@@ -540,7 +539,7 @@ function PublishingCalendar() {
                   <p className="text-xs">
                     {selected.publishedAt ? `Posted ${new Date(selected.publishedAt).toLocaleString()}` : `Set for ${new Date(selected.at).toLocaleString()}`}
                   </p>
-                  {selected.errorMessage && <p className={`text-xs ${TONE_CLASSES[postTone(selected)].text}`}>{friendlyError(selected.errorMessage, 'This post did not go out. Try again in a minute, or reconnect the account on Social accounts.')}</p>}
+                  {selected.errorMessage && <p className={`text-xs ${TONE_CLASSES[postTone(selected)].text}`}>{friendlyError(selected.errorMessage, 'This post did not go out. Try again, or reconnect the account in Social accounts.')}</p>}
                   {/* Gone while the form is open: it would send the old caption and lose the new one. */}
                   {canRetry && !editing && (
                     <Button className="h-10 w-full" onClick={() => void tryAgain(selected)}>
@@ -549,7 +548,7 @@ function PublishingCalendar() {
                   )}
                   {selected.status === 'PUBLISHING' && (
                     <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Posting now. You can leave this page.
+                      <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Posting now.
                     </p>
                   )}
                   <Button asChild size="sm" variant="outline" className="w-full">

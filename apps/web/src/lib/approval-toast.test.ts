@@ -4,18 +4,18 @@ import { approvalToast, bulkApprovalToast, isPlainApproval } from './approval-to
 describe('Approval toast', () => {
   it('never counts a TikTok inbox handoff as posting', () => {
     expect(approvalToast(2, 0)).toBe('Approved. Posting to 2 accounts.');
-    expect(approvalToast(1, 1)).toBe('Approved. Posting to 1 account. TikTok is not posted yet: send it to your TikTok inbox from Calendar, then finish it in the TikTok app.');
-    expect(approvalToast(0, 1)).toBe('Approved. TikTok is not posted yet: send it to your TikTok inbox from Calendar, then finish it in the TikTok app.');
-    expect(approvalToast(0, 0)).toBe('Approved. Use Post or schedule to pick the accounts it goes to.');
+    expect(approvalToast(1, 1)).toBe('Approved. Posting to 1 account. TikTok is not posted yet. Send it to your TikTok inbox from Calendar, then finish it in TikTok.');
+    expect(approvalToast(0, 1)).toBe('Approved. TikTok is not posted yet. Send it to your TikTok inbox from Calendar, then finish it in TikTok.');
+    expect(approvalToast(0, 0)).toBe('Approved. Pick accounts with Post or schedule.');
   });
 
   it('says a held post waits for posting to resume', () => {
-    expect(approvalToast(0, 0, 2)).toBe('Approved. Posting is paused for a moment, so it goes out to 2 accounts as soon as it resumes.');
-    expect(approvalToast(0, 0, 0)).toBe('Approved. Use Post or schedule to pick the accounts it goes to.');
+    expect(approvalToast(0, 0, 2)).toBe('Approved. Posting is paused, so it goes to 2 accounts when it resumes.');
+    expect(approvalToast(0, 0, 0)).toBe('Approved. Pick accounts with Post or schedule.');
   });
 });
 
-const INBOX = ' TikTok is not posted yet: send it to your TikTok inbox from Calendar, then finish it in the TikTok app.';
+const INBOX = ' TikTok is not posted yet. Send it to your TikTok inbox from Calendar, then finish it in TikTok.';
 
 describe('Group approval toast', () => {
   it('says only how many clips were approved when the server sent no totals', () => {
@@ -25,7 +25,7 @@ describe('Group approval toast', () => {
 
   it('says held posts go out when posting resumes', () => {
     expect(bulkApprovalToast(3, { published: 0, tiktokInbox: 0, held: 5 }))
-      .toBe('Approved 3 clips. Posting is paused for a moment, so they go out as soon as it resumes.');
+      .toBe('Approved 3 clips. Posting is paused, so they go out when it resumes.');
   });
 
   it('counts the accounts posted to', () => {
@@ -39,7 +39,7 @@ describe('Group approval toast', () => {
     expect(bulkApprovalToast(2, { published: 2, tiktokInbox: 1, held: 0 })).toBe(`Approved 2 clips. Posting to 2 accounts.${INBOX}`);
     expect(bulkApprovalToast(2, { published: 0, tiktokInbox: 2, held: 0 })).toBe(`Approved 2 clips.${INBOX}`);
     expect(bulkApprovalToast(2, { published: 0, tiktokInbox: 1, held: 1 }))
-      .toBe(`Approved 2 clips. Posting is paused for a moment, so they go out as soon as it resumes.${INBOX}`);
+      .toBe(`Approved 2 clips. Posting is paused, so they go out when it resumes.${INBOX}`);
   });
 
   it('says just the count when nothing posted and nothing waits', () => {

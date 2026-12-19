@@ -16,9 +16,9 @@ function ActionButton({ action, variant }: { action: EmptyAction; variant: 'defa
 }
 
 /**
- * What a page shows before it has anything in it. Every empty page answers three things in this order:
- * what will appear here, why it is worth it, and the one step that makes it appear (the primary button).
- * A second, quieter step is optional. Never leave an empty page without a way forward.
+ * What a page shows before it has anything in it: a short title, at most one plain sentence saying what appears
+ * here, and the one step that fills it (the primary button). Keep to one action; `secondary` is for the rare case
+ * where clearing a filter is the only other way forward. Never leave an empty page without a way forward.
  */
 export function EmptyState({
   icon: Icon, title, description, action, secondary, className, compact = false,
@@ -38,11 +38,8 @@ export function EmptyState({
       compact ? 'gap-2.5 px-4 py-8' : 'gap-3 px-6 py-14 sm:py-16',
       className,
     )}>
-      {Icon && (
-        <span className={cn('grid place-items-center rounded-full bg-primary/10 text-primary', compact ? 'h-9 w-9' : 'h-11 w-11')}>
-          <Icon className={compact ? 'h-4 w-4' : 'h-5 w-5'} aria-hidden />
-        </span>
-      )}
+      {/* A plain grey icon: the title and the one action carry the page, not a coloured badge. */}
+      {Icon && <Icon className={cn('text-muted-foreground', compact ? 'h-4 w-4' : 'h-5 w-5')} aria-hidden />}
       <div className="max-w-sm space-y-1">
         <p className={cn('font-display font-semibold', compact ? 'text-sm' : 'text-base')}>{title}</p>
         {description && <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>}

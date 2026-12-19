@@ -111,7 +111,7 @@ export default function CreatorDetailPage() {
       // Switching watching on starts from now, the same as on the creators list.
       const watch = await apiRequest(`/api/v1/creators/${id}/watch`, { method: 'POST', token, body: { enabled: true } });
       if (!watch.ok) {
-        notify(typeof watch.json.error === 'string' ? watch.json.error : 'Could not start watching this channel.', 'error');
+        notify(typeof watch.json.error === 'string' ? watch.json.error : 'Could not turn on auto-clip. Try again.', 'error');
         setSaving(false);
         return;
       }
@@ -136,10 +136,10 @@ export default function CreatorDetailPage() {
       await load();
       const requeued = res.json.data?.requeuedVideos ?? 0;
       notify(requeued
-        ? `Creator settings updated. ${requeued} skipped ${requeued === 1 ? 'video is' : 'videos are'} being checked again under the new rules.`
-        : 'Creator settings updated.', 'success');
+        ? `Settings saved. ${requeued} skipped ${requeued === 1 ? 'video is' : 'videos are'} being checked again.`
+        : 'Settings saved.', 'success');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save creator settings.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not save the settings. Try again.', 'error');
     }
     setSaving(false);
   }
@@ -155,7 +155,7 @@ export default function CreatorDetailPage() {
     await load();
     if (!res.ok || !res.json.data) notify(typeof res.json.error === 'string' ? res.json.error : 'Could not check the channel. Try again.', 'error');
     else if (res.json.data.unavailableChannels.length) notify('The channel could not be read. Check its link.', 'error');
-    else notify(`Channel checked: ${res.json.data.detectedVideos.length} new recording(s).`, 'success');
+    else notify(`${res.json.data.detectedVideos.length} new ${res.json.data.detectedVideos.length === 1 ? 'recording' : 'recordings'} found.`, 'success');
   }
 
   /** Takes every recording of this creator that is waiting to be clipped out of the queue. */
@@ -184,7 +184,7 @@ export default function CreatorDetailPage() {
       return;
     }
     setDeleting(false);
-    notify(typeof res.json.error === 'string' ? res.json.error : 'Could not delete this creator. Only workspace owners and admins can delete creators.', 'error');
+    notify(typeof res.json.error === 'string' ? res.json.error : 'Could not delete the creator. Only owners and admins can delete creators.', 'error');
   }
 
 
@@ -204,7 +204,7 @@ export default function CreatorDetailPage() {
       {loadFailed && (
         <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
           <span>Could not load this creator.</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+          <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
         </div>
       )}
       {!creator ? (
@@ -240,7 +240,7 @@ export default function CreatorDetailPage() {
               <div role="alert" className="flex basis-full flex-wrap items-center justify-between gap-3 rounded-lg bg-destructive/10 p-3 text-xs">
                 <span><span className="font-medium text-destructive">Channel check failed.</span> {creator.sourceAccessError}</span>
                 <Button type="button" size="sm" variant="outline" disabled={checking} onClick={() => void checkChannel()}>
-                  {checking ? 'Checking…' : 'Retry'}
+                  {checking ? 'Checking…' : 'Try again'}
                 </Button>
               </div>
             )}
@@ -250,7 +250,7 @@ export default function CreatorDetailPage() {
             <div className="min-w-0 space-y-10 lg:col-span-7">
               <Section id="creator-posting" title="Where clips are posted" count={creatorRules.length}>
                 {creatorRules.length === 0 && (
-                  <p className="text-xs text-warning">Clips from this creator are not posted anywhere yet. Add an account below.</p>
+                  <p className="text-xs text-warning">Not posting anywhere yet. Add an account below.</p>
                 )}
                 <PostingRuleEditor
                   rules={creatorRules}
@@ -275,7 +275,7 @@ export default function CreatorDetailPage() {
                     compact
                     icon={Scissors}
                     title="No clips yet"
-                    description="Pick one of this creator's videos and we cut it into clips."
+                    description="Pick a video to clip."
                     action={{ label: 'Browse videos', icon: Scissors, href: `/clips/new/creator/${id}` }}
                   />
                 ) : (
@@ -322,7 +322,7 @@ export default function CreatorDetailPage() {
                     <option value="">Workspace default</option>
                     {styles.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
                   </Select>
-                  <p className="text-xs text-muted-foreground">Used for new clips. Clips already made keep their look.</p>
+                  <p className="text-xs text-muted-foreground">Applies to new clips.</p>
                 </div>
                 <div className="flex items-center justify-between pt-1">
                   <Label htmlFor="auto-monitor">Watch channel for new videos</Label>
@@ -389,7 +389,7 @@ export default function CreatorDetailPage() {
                     <span className="flex items-center gap-2">
                       <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>Cancel</Button>
                       <Button type="button" size="sm" variant="destructive" disabled={deleting} onClick={handleDelete}>
-                        {deleting ? 'Deleting…' : 'Confirm delete'}
+                        {deleting ? 'Deleting…' : 'Yes, delete creator'}
                       </Button>
                     </span>
                   )}

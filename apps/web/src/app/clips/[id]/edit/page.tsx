@@ -412,7 +412,7 @@ export default function ClipEditorPage() {
     const res = await apiRequest<{ id: string; name: string }>('/api/v1/editing-styles', {
       token, method: 'POST', body: { name, description: 'Made in the clip editor.', spec },
     });
-    if (!res.ok || !res.json.data) return typeof res.json.error === 'string' ? res.json.error : 'The style could not be saved.';
+    if (!res.ok || !res.json.data) return typeof res.json.error === 'string' ? res.json.error : 'Could not save the style. Try again.';
     const saved = res.json.data;
     setPresets((list) => [...list, { id: saved.id, name: saved.name, spec }]);
     apply((p) => ({ ...p, style: { id: saved.id, spec: p.style.spec } }));
@@ -518,7 +518,7 @@ export default function ClipEditorPage() {
       const others = res.status === 409 ? await apiRequest<{ versions: VersionProgress[] }>(`/api/v1/clips/${id}/versions`, { token }) : null;
       const underway = pendingVersion(others?.json.data?.versions ?? []);
       if (underway) { setExporting(followVersion(underway, madeHere(id, underway.version))); return; }
-      setExporting({ state: 'failed', message: typeof res.json.error === 'string' ? res.json.error : 'The clip could not be exported. Try again.' });
+      setExporting({ state: 'failed', message: typeof res.json.error === 'string' ? res.json.error : 'Could not export the clip. Try again.' });
       return;
     }
     const { version } = res.json.data.version;
@@ -593,7 +593,7 @@ export default function ClipEditorPage() {
         } else if (row.renderStatus === 'FAILED') {
           stopped = true;
           clearInterval(timer);
-          setExporting({ state: 'failed', message: friendlyError(row.errorMessage, 'The export failed. Your edits are kept; try again.') });
+          setExporting({ state: 'failed', message: friendlyError(row.errorMessage, 'Could not export the clip. Your edits are kept. Try again.') });
         } else {
           const stage = stageOf(row.renderStatus);
           setExporting((now) => (now.state === 'running' && now.version === runningVersion && now.stage !== stage ? { ...now, stage } : now));
@@ -630,8 +630,8 @@ export default function ClipEditorPage() {
   if (state === 'error' || !data || !clip) {
     return (
       <div className="flex h-screen flex-col items-center justify-center gap-3 bg-background text-sm">
-        <p>The editor could not be opened.</p>
-        <Button variant="outline" onClick={() => void load()}>Retry</Button>
+        <p>Could not open the editor.</p>
+        <Button variant="outline" onClick={() => void load()}>Try again</Button>
       </div>
     );
   }
@@ -688,7 +688,7 @@ export default function ClipEditorPage() {
             </Button>}
           </div>
         ) : (
-          <p className="hidden text-xs text-muted-foreground md:block">You can watch this clip; editing needs the editor role.</p>
+          <p className="hidden text-xs text-muted-foreground md:block">You need editor access to edit this clip.</p>
         )}
       </header>
       {/* Where the export is, on its own line at every width: while it runs the tools do not answer, and this says why. */}
@@ -724,7 +724,7 @@ export default function ClipEditorPage() {
           )}
           {data.draft?.stale && changed && (
             <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
-              These edits were made on version {data.draft.baseVersion}; the clip has a newer version now. Check them, or discard them.
+              These edits were made on version {data.draft.baseVersion}. The clip has a newer version now.
             </p>
           )}
           {tab === 'source' ? null : words.length ? (
@@ -733,7 +733,7 @@ export default function ClipEditorPage() {
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-sm leading-7">
               <p className="text-muted-foreground">{clip.transcript}</p>
-              <p className="mt-3 text-xs text-muted-foreground">Word timings appear here once this clip has been made again; editing by text needs them.</p>
+              <p className="mt-3 text-xs text-muted-foreground">Remake this clip to edit by text.</p>
             </div>
           )}
         </aside>
@@ -804,7 +804,7 @@ export default function ClipEditorPage() {
           {media && captions?.notes.map((note) => <p key={note} className="max-w-sm text-center text-xs text-muted-foreground">{note}</p>)}
           {!media && fallbackUrl && (data?.mediaPending
             ? <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> Loading the full recording for trimming and the live preview. The first time takes about a minute.</p>
-            : <p className="text-xs text-muted-foreground">Showing the current version: the original recording is not available for this clip.</p>)}
+            : <p className="text-xs text-muted-foreground">Showing the current version. The original recording is not available.</p>)}
           <div className="flex items-center gap-3">
             <Button size="icon" variant="secondary" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}>
               {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}

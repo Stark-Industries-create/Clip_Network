@@ -48,7 +48,7 @@ export default function ApiKeysPage() {
       setCreatedKey(res.json.data.rawKey);
       setName('');
       await load();
-      notify('Key created. Copy it now: you will not see it again.', 'success');
+      notify('Key created. Copy it now. It won\'t be shown again.', 'success');
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not create the key. Try again.', 'error');
     }
@@ -59,7 +59,7 @@ export default function ApiKeysPage() {
     if (!token || revoking) return;
     const sure = await confirm({
       title: `Turn off ${keyName}?`,
-      description: 'Any app using this key stops working straight away. A key cannot be turned on again; you would create a new one.',
+      description: 'Apps using this key stop working. This can\'t be undone.',
       confirmLabel: 'Turn off', destructive: true,
     });
     if (!sure) return;
@@ -67,7 +67,7 @@ export default function ApiKeysPage() {
     const res = await apiRequest(`/api/v1/api-keys/${id}/revoke`, { method: 'POST', token });
     if (res.ok) {
       await load();
-      notify('Key turned off. Apps using it can no longer add clips.', 'info');
+      notify('Key turned off.', 'info');
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not turn off the key. Try again.', 'error');
     }
@@ -77,7 +77,7 @@ export default function ApiKeysPage() {
   return (
     <AppShell
       title="API keys"
-      subtitle="Let another app or tool add clips and read results in your workspace."
+      subtitle="Keys for apps that add clips or read results."
     >
       <SettingsFrame>
       <div className="grid items-start gap-6 lg:grid-cols-12">
@@ -91,7 +91,7 @@ export default function ApiKeysPage() {
             <Input
               id="api-key-name"
               aria-label="Key name"
-              placeholder="Name it after the app that uses it (e.g. My Discord bot)"
+              placeholder="Key name, e.g. Discord bot"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -102,7 +102,7 @@ export default function ApiKeysPage() {
 
           {createdKey && (
             <div className="space-y-2 rounded-md bg-primary/5 p-3.5 text-xs">
-              <div className="font-semibold">Copy your new key now. You will not see it again:</div>
+              <div className="font-semibold">Copy this key now. It won't be shown again.</div>
               <div className="flex items-center gap-2">
                 <code className="flex-1 truncate rounded bg-background px-2.5 py-1.5 font-mono">
                   {createdKey}
@@ -125,7 +125,7 @@ export default function ApiKeysPage() {
           {loadState === 'error' && (
             <div role="alert" className="flex items-center gap-3 text-sm">
               <span>Could not load your keys.</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
             </div>
           )}
           <div className="divide-y divide-border border-t border-border">
@@ -138,7 +138,7 @@ export default function ApiKeysPage() {
                   className="border-0"
                   icon={KeyRound}
                   title="No API keys yet"
-                  description="Give the key a name above, then create it. You see the full key only once."
+                  description="Name a key above to create one."
                 />
               </div>
             ) : (
@@ -170,15 +170,12 @@ export default function ApiKeysPage() {
         {/* Reference material, closed by default. */}
         <DisclosurePanel title="How to use a key" className="lg:col-span-5">
           <div className="space-y-3">
-            <p className="text-xs text-muted-foreground">Paste the key into the other app's settings. If you are setting it up yourself, send it like this:</p>
+            <p className="text-xs text-muted-foreground">Paste the key into the other app's settings, or send it in the X-Api-Key header:</p>
             <pre className="overflow-x-auto rounded bg-background p-3.5 font-mono text-xs">
 {`curl -X GET ${API_BASE}/api/v1/dashboard/summary \\
   -H "X-Api-Key: cn_live_YOUR_KEY"`}
             </pre>
-            <p className="text-xs text-muted-foreground">
-              We never keep a readable copy of your key, and a key only works for this workspace. Once you turn a
-              key off, anything using it stops working straight away.
-            </p>
+            <p className="text-xs text-muted-foreground">Keys only work in this workspace.</p>
           </div>
         </DisclosurePanel>
       </div>

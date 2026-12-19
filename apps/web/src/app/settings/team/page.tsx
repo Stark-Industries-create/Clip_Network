@@ -110,7 +110,7 @@ export default function TeamSettingsPage() {
       setActiveWorkspaceId(res.json.data.workspaceId);
       window.location.assign(homeFor(res.json.data.role));
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not accept invite.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not accept the invite. Try again.', 'error');
     }
   }
 
@@ -152,7 +152,7 @@ export default function TeamSettingsPage() {
     if (!token || memberBusy) return;
     const sure = await confirm({
       title: `Remove ${name}?`,
-      description: 'They can no longer open this workspace. Clips and posts they worked on stay. To bring them back, send a new invitation.',
+      description: 'They lose access to this workspace. Their clips and posts stay.',
       confirmLabel: 'Remove', destructive: true,
     });
     if (!sure) return;
@@ -163,7 +163,7 @@ export default function TeamSettingsPage() {
     });
     if (res.ok) {
       await load();
-      notify('Member removed from workspace.', 'info');
+      notify('Member removed.', 'info');
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not remove this member. Try again.', 'error');
     }
@@ -187,7 +187,7 @@ export default function TeamSettingsPage() {
           {loadState === 'error' && (
             <div role="alert" className="flex items-center gap-3 text-sm">
               <span>Could not load your team.</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
             </div>
           )}
           {loadState === 'loading' && members.length === 0 && (
@@ -319,12 +319,12 @@ export default function TeamSettingsPage() {
               <div><strong className="text-foreground">Member</strong>: add creators, connect accounts, create clips, approve and post.</div>
               <div><strong className="text-foreground">Reviewer</strong>: approve, reject and ask for changes to clips.</div>
               <div><strong className="text-foreground">Editor</strong>: fix clips in the editor and send them back for review.</div>
-              <div><strong className="text-foreground">Viewer</strong>: see the dashboard, clips, results and activity history, but not change anything.</div>
-              <div><strong className="text-foreground">Client</strong>: someone you make clips for. They see only the clips of the campaigns you pick, and approve them or send them back. Nothing else in the workspace.</div>
+              <div><strong className="text-foreground">Viewer</strong>: see the dashboard, clips, results and activity, without changing anything.</div>
+              <div><strong className="text-foreground">Client</strong>: sees and approves only the campaigns you pick.</div>
             </div>
           </DisclosurePanel>
 
-          <Panel title="Got an invite code?" description="Paste it here to join another workspace.">
+          <Panel title="Got an invite code?" description="Paste it to join another workspace.">
             <form onSubmit={acceptInvite}>
               <div className="flex gap-2">
                 <Input
@@ -358,7 +358,7 @@ function CampaignChecklist({ legend, campaigns, selected, onChange, disabled = f
     <fieldset className="space-y-1.5" disabled={disabled}>
       <legend className="mb-1 text-xs font-medium">{legend}</legend>
       {campaigns.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No campaigns yet. Create one in Campaigns, then share it here.</p>
+        <p className="text-xs text-muted-foreground">No campaigns yet.</p>
       ) : (
         <div className="max-h-40 space-y-1 overflow-y-auto">
           {campaigns.map((c) => (

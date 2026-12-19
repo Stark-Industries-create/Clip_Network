@@ -141,9 +141,9 @@ export default function DashboardPage() {
     const failed = results.filter((res) => !res?.ok);
     const reason = failed[0]?.json.error;
     if (failed.length) {
-      notify(`${failed.length < open.length ? `${open.length - failed.length} of ${open.length} posts cancelled. ` : ''}${typeof reason === 'string' ? reason : 'Could not cancel. Try again.'}`, 'error');
+      notify(`${failed.length < open.length ? `${open.length - failed.length} of ${open.length} posts cancelled. ` : ''}${typeof reason === 'string' ? reason : 'Could not cancel the post. Try again.'}`, 'error');
     } else {
-      notify(`${open.length === 1 ? 'Post' : `${open.length} posts`} cancelled. The clip is kept, so you can post it later.`, 'success',
+      notify(`${open.length === 1 ? 'Post' : `${open.length} posts`} cancelled. The clip is kept.`, 'success',
         { label: 'Open clip', href: `/clips/${row.clip.id}` });
     }
     await load().catch(() => undefined);

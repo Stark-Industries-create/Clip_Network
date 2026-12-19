@@ -132,7 +132,7 @@ export function describeStage(item: PipelineItem, workerOnline: boolean) {
       ? `${item.detail}${nextCheck(item.nextAttemptAt)}`
       // While clip making is paused on our side, the banner above says so once; each row waits quietly.
       : !workerOnline ? 'Waiting. It continues on its own.'
-      : friendlyError(item.detail, 'Hit a problem. Trying again automatically.');
+      : friendlyError(item.detail, 'Clipping failed. Trying again automatically.');
     case 'RENDERING': {
       // The first clips can be reviewed while the rest are made: say so instead of a bare count.
       const ready = item.clipsReady ?? 0;
@@ -179,9 +179,9 @@ function ClipPartButton({ videoId }: { videoId: string }) {
     setBusy(true);
     const res = await apiRequest<{ startSec: number; endSec: number }>(`/api/v1/monitor/videos/${encodeURIComponent(videoId)}/clip-part`, { method: 'POST', token }).catch(() => null);
     setBusy(false);
-    if (!res?.ok) { notify(friendlyError(res?.json.error, 'Could not clip a part of it. Try again.'), 'error'); return; }
+    if (!res?.ok) { notify(friendlyError(res?.json.error, 'Could not clip part of the recording. Try again.'), 'error'); return; }
     const hours = Math.round(((res.json.data?.endSec ?? 0) - (res.json.data?.startSec ?? 0)) / 360) / 10;
-    notify(`Clipping the first ${hours} ${hours === 1 ? 'hour' : 'hours'}. Pick another part from the video's page.`, 'success');
+    notify(`Clipping the first ${hours} ${hours === 1 ? 'hour' : 'hours'}.`, 'success');
     void poll();
   };
   return (
@@ -202,7 +202,7 @@ function SkipButton({ videoId }: { videoId: string }) {
     setError(null);
     const res = await apiRequest(`/api/v1/monitor/videos/${encodeURIComponent(videoId)}/skip`, { method: 'POST', token }).catch(() => null);
     setBusy(false);
-    if (!res?.ok) setError(friendlyError(res?.json.error, 'Could not skip it. Try again.'));
+    if (!res?.ok) setError(friendlyError(res?.json.error, 'Could not skip the recording. Try again.'));
     else void poll();
   };
   return (
@@ -261,7 +261,8 @@ function QueueControls({ paused, canClear }: { paused: boolean; canClear: boolea
     const res = await apiRequest<Record<string, number | boolean>>(path, { method: 'POST', token, body }).catch(() => null);
     setBusy(false);
     setConfirmClear(false);
-    if (!res?.ok) { notify(friendlyError(res?.json.error, 'That did not work. Try again.'), 'error'); return; }
+    if (!res?.ok) { notify(friendlyError(res?.json.error, path.endsWith('/clear-queue') ? 'Could not clear the queue. Try again.'
+      : paused ? 'Could not resume auto clipping. Try again.' : 'Could not pause auto clipping. Try again.'), 'error'); return; }
     notify(done(res.json.data ?? {}), 'success');
     void poll();
   };
@@ -281,7 +282,7 @@ function QueueControls({ paused, canClear }: { paused: boolean; canClear: boolea
       {canClear && (confirmClear ? (
         <button type="button" disabled={busy} className={cn(button, 'border-destructive/50 text-destructive hover:text-destructive')}
           onClick={() => void act('/api/v1/monitor/clear-queue', undefined, cleared)}>
-          Clear all? Confirm
+          Yes, clear queue
         </button>
       ) : (
         <button type="button" disabled={busy} className={button} onClick={() => setConfirmClear(true)}
@@ -346,7 +347,7 @@ export function PipelineList({ className, reviewLinks, hideHint }: {
         </div>
         {!hideHint && working.length > 0 && (
           <p className="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>You can leave this page. Everything goes on by itself.</span>
+            <span>This runs in the background.</span>
             <NotifyOptIn />
           </p>
         )}

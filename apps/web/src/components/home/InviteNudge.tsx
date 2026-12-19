@@ -60,10 +60,10 @@ export function InviteNudge({ posted }: { posted: number }) {
   return (
     <section aria-labelledby="invite-nudge-title" className="relative rounded-lg border border-border bg-card p-4 pr-12">
       <h2 id="invite-nudge-title" className="font-display text-base font-semibold">
-        {posted === 1 ? 'Your first clip is out.' : `${posted} clips are out.`} Know someone who streams?
+        Invite a streamer
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Send them your invite link. When they make their first clip, you each get {data.bonusPerReferral} extra clips this month.
+        When they make their first clip, you each get {data.bonusPerReferral} extra clips this month.
       </p>
       <div className="mt-3 flex max-w-xl flex-wrap items-center gap-2">
         <input

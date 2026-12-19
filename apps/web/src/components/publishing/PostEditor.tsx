@@ -69,7 +69,7 @@ export function PostEditor({ post, canSchedule, onSaved }: {
     const res = await apiRequest(`/api/v1/publish-queue/${post.id}`, { method: 'PATCH', token, body });
     setBusy(false);
     if (!res.ok) {
-      setError(typeof res.json.error === 'string' ? res.json.error : 'Could not save. Check the caption and time.');
+      setError(typeof res.json.error === 'string' ? res.json.error : 'Could not save the post. Check the caption and time.');
       return;
     }
     notify(done, 'success');
@@ -83,10 +83,10 @@ export function PostEditor({ post, canSchedule, onSaved }: {
     setBusy(false);
     setConfirmCancel(false);
     if (!res.ok) {
-      setError(typeof res.json.error === 'string' ? res.json.error : 'Could not cancel this post.');
+      setError(typeof res.json.error === 'string' ? res.json.error : 'Could not cancel the post. Try again.');
       return;
     }
-    notify('Post cancelled. It will not go out.', 'success');
+    notify('Post cancelled.', 'success');
     await onSaved();
   }
 
@@ -132,9 +132,9 @@ export function PostEditor({ post, canSchedule, onSaved }: {
           {busy ? 'Saving…' : 'Save'}
         </Button>
         {!confirmCancel ? (
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmCancel(true)}>Cancel this post</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmCancel(true)}>Cancel post</Button>
         ) : (
-          <Button size="sm" variant="destructive" disabled={busy} onClick={() => void cancelPost()}>Confirm cancel</Button>
+          <Button size="sm" variant="destructive" disabled={busy} onClick={() => void cancelPost()}>Yes, cancel post</Button>
         )}
       </div>
     </div>

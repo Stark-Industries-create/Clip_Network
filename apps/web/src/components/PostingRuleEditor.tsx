@@ -55,9 +55,9 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
       await onChanged();
       // A new rule also takes the creator's clips of the last 14 days; approved ones post now.
       const sent = (res.json.data as { backfilledPosts?: number } | undefined)?.backfilledPosts ?? 0;
-      notify(sent ? `Posting rule saved. ${sent} recent ${sent === 1 ? 'clip was' : 'clips were'} added to this account.` : 'Posting rule saved.', 'success');
+      notify(sent ? `Rule saved. ${sent} recent ${sent === 1 ? 'clip' : 'clips'} added.` : 'Posting rule saved.', 'success');
     } else {
-      error(res, 'Could not save this rule. It may already exist.');
+      error(res, 'Could not save the rule. It may already exist.');
     }
     setBusy(false);
   }
@@ -68,9 +68,9 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
     const res = await apiRequest(`/api/v1/routes/${rule.id}`, { method: 'PATCH', token, body });
     if (res.ok) {
       const sent = (res.json.data as { backfilledPosts?: number } | undefined)?.backfilledPosts ?? 0;
-      notify(sent ? `${done} ${sent} recent ${sent === 1 ? 'clip was' : 'clips were'} added to this account.` : done, 'info');
+      notify(sent ? `${done} ${sent} recent ${sent === 1 ? 'clip' : 'clips'} added.` : done, 'info');
     } else {
-      error(res, 'Could not update this rule. Try again.');
+      error(res, 'Could not update the rule. Try again.');
     }
     await onChanged();
     setBusy(false);
@@ -83,7 +83,7 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
     setBusy(true);
     const res = await apiRequest(`/api/v1/routes/${rule.id}`, { method: 'DELETE', token });
     if (res.ok) notify('Posting rule removed.', 'info');
-    else error(res, 'Could not remove this rule. Try again.');
+    else error(res, 'Could not remove the rule. Try again.');
     await onChanged();
     setBusy(false);
   }

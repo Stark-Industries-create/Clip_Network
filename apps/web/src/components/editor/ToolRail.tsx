@@ -60,7 +60,7 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
                 onPlain={() => onChange({ id: 'plain', spec: null }, 'preset.plain')} />
             </Section>
             {!spec ? (
-              <p className="text-muted-foreground">Plain captions use the clip&apos;s caption preset. Pick a style to change type, colour, graphics and sound.</p>
+              <p className="text-muted-foreground">Pick a style to change the look.</p>
             ) : (
               <>
                 <Toggle label="Show captions" checked={spec.captions.enabled} onChange={(v) => captions('enabled', v)} />
@@ -160,19 +160,19 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
                   onChange={(v) => set('audio.duckMusic', { ...spec, audio: { ...spec.audio, duckMusic: v } })} />
               </>
             )}
-            <p className="text-muted-foreground">Sound changes are heard in the export; the preview plays the recording&apos;s own sound.</p>
+            <p className="text-muted-foreground">Sound changes are heard in the export only.</p>
           </Section>
         )}
         {tab === 'text' && text}
         {tab === 'crop' && crop}
-        {tab !== 'captions' && tab !== 'text' && tab !== 'crop' && !spec && <p className="text-muted-foreground">Plain captions have no graphics, colour or sound settings. Pick a style on the Captions tab.</p>}
+        {tab !== 'captions' && tab !== 'text' && tab !== 'crop' && !spec && <p className="text-muted-foreground">Pick a style on Captions first.</p>}
       </fieldset>
       {editable && spec && (
         <form className="space-y-1.5 border-t border-border p-3" onSubmit={(e) => {
           e.preventDefault();
           if (saveName.trim().length < 2) return;
           setSaveState('Saving…');
-          void onSave(saveName.trim()).then((error) => { setSaveState(error ?? 'Saved. It is now in the style list for every clip.'); if (!error) setSaveName(''); });
+          void onSave(saveName.trim()).then((error) => { setSaveState(error ?? 'Saved to the style list.'); if (!error) setSaveName(''); });
         }}>
           <label className="block text-muted-foreground" htmlFor="save-style">Save this look as a style</label>
           <div className="flex gap-1.5">

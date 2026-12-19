@@ -54,7 +54,7 @@ export function ExactFrame({ clipId, token, time, playing, draft = null }: {
           signal,
         });
       } catch {
-        if (!signal.aborted) setState({ kind: 'failed', message: 'The exact frame could not be loaded.' });
+        if (!signal.aborted) setState({ kind: 'failed', message: 'Could not load the exact frame.' });
         return;
       }
       if (signal.aborted) return;
@@ -63,7 +63,7 @@ export function ExactFrame({ clipId, token, time, playing, draft = null }: {
         try {
           blob = await res.blob();
         } catch {
-          if (!signal.aborted) setState({ kind: 'failed', message: 'The exact frame could not be loaded.' });
+          if (!signal.aborted) setState({ kind: 'failed', message: 'Could not load the exact frame.' });
           return;
         }
         if (signal.aborted) return;
@@ -82,7 +82,7 @@ export function ExactFrame({ clipId, token, time, playing, draft = null }: {
         return;
       }
       const body = await res.json().catch(() => ({})) as { error?: unknown };
-      if (!signal.aborted) setState({ kind: 'failed', message: friendlyError(body.error, 'The exact frame could not be made.') });
+      if (!signal.aborted) setState({ kind: 'failed', message: friendlyError(body.error, 'Could not make the exact frame.') });
     };
     // Nobody sees a hidden tab, so asking then only costs the server; the ask waits until the tab is back.
     const askWhenInView = () => {

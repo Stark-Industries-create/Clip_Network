@@ -115,7 +115,7 @@ function ViralPotential({ score }: { score: ViralScore }) {
       </div>
       {score.total === null && (
         <p className="text-[13px] leading-relaxed text-muted-foreground">
-          Too little measured for a score yet. It needs the moment analysis or published viewing data.
+          Not enough data for a score yet.
         </p>
       )}
       {score.weaknesses.length > 0 && (
@@ -208,7 +208,7 @@ export function EditCheckPanel({ clipId, checks, canEdit, viral = null, risk = n
         <p className="border-t border-border px-5 py-3 text-[13px] leading-relaxed text-muted-foreground">
           {ordered.length ? (
             <><span className="font-medium text-foreground">Unchecked</span> · {missing.join(' · ')}</>
-          ) : 'No measurements available. Watch the clip before approving.'}
+          ) : 'Nothing was measured. Watch the clip before approving.'}
         </p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border px-5 py-2">

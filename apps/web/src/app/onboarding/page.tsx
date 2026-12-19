@@ -28,9 +28,9 @@ const DESTINATIONS = [
 
 /** How clips get approved: by a person, by Autopilot after a wait, or by Autopilot at once. */
 const APPROVAL = [
-  { id: 'manual', hours: null, label: 'I pick the moments', detail: "Each video's best moments are found. You choose which become clips, and where they post." },
-  { id: 'wait', hours: 2, label: 'Autopilot after 2 hours', detail: 'Every moment is clipped. Clips that pass your checks post on their own if nobody reviews them within 2 hours.' },
-  { id: 'now', hours: 0, label: 'Autopilot at once', detail: 'Every moment is clipped, and clips that pass your checks post as soon as they are made.' },
+  { id: 'manual', hours: null, label: 'I pick the moments', detail: 'You choose which moments become clips.' },
+  { id: 'wait', hours: 2, label: 'Autopilot after 2 hours', detail: 'Every moment is clipped. Clips that pass your checks post after 2 hours unless reviewed.' },
+  { id: 'now', hours: 0, label: 'Autopilot at once', detail: 'Every moment is clipped. Clips that pass your checks post as soon as they are made.' },
 ] as const;
 type ApprovalId = (typeof APPROVAL)[number]['id'];
 
@@ -115,7 +115,7 @@ export default function OnboardingPage() {
       method: 'POST', token,
       body: { workspaceName: workspace?.name || 'My Studio', primaryPlatform: result.platform, selectedPlan: 'FREE' },
     });
-    if (!saved.ok) notify('Your clip is being made, but setup could not be saved. You may be asked again next time.', 'error');
+    if (!saved.ok) notify('Setup not saved. Your clip is still being made.', 'error');
     try { window.sessionStorage.removeItem(PENDING_LINK_KEY); } catch { /* optional */ }
     await refreshSession();
     router.push(`/replays/${result.videoId}?first=1`);
@@ -128,7 +128,7 @@ export default function OnboardingPage() {
     });
     if (!saved.ok) {
       setBusy(false);
-      notify('Could not save this. Check your connection and try again.', 'error');
+      notify('Could not skip setup. Try again.', 'error');
       return;
     }
     await refreshSession();
@@ -146,7 +146,7 @@ export default function OnboardingPage() {
           <div>
             <PosterTitle text="Paste a replay to get your first clip" className="text-3xl sm:text-4xl" />
             <p className="mt-1 text-sm text-muted-foreground">
-              A finished broadcast from Twitch, YouTube or Kick. We find its strongest moment and make that clip first.
+              A finished broadcast from Twitch, YouTube or Kick. Its strongest moment is clipped first.
             </p>
           </div>
           <ReplayStart initialUrl={looksLikeReplay(link) ? link : ''} onSubmitted={startFromReplay}
@@ -206,7 +206,7 @@ export default function OnboardingPage() {
     });
     if (!done.ok) {
       setBusy(false);
-      notify(typeof done.json.error === 'string' ? done.json.error : 'Could not finish setting up. Check your connection and try again.', 'error');
+      notify(typeof done.json.error === 'string' ? done.json.error : 'Could not finish setup. Try again.', 'error');
       return;
     }
     const choice = APPROVAL.find((a) => a.id === approval)!;
@@ -215,7 +215,7 @@ export default function OnboardingPage() {
       const auto = await apiRequest('/api/v1/workspace/automation', {
         method: 'PATCH', token, body: { autoPublishEnabled: true, autoApproveAfterHours: choice.hours, postToAllAccounts: true },
       });
-      if (!auto.ok) notify('Could not turn on Autopilot. Clips will wait for your approval; turn it on from the Approval queue.', 'error');
+      if (!auto.ok) notify('Could not turn on Autopilot. Clips wait for your approval until you turn it on from the Approval queue.', 'error');
     }
     // Look at the channel now instead of waiting for the next scheduled check (as the dashboard's paste box does).
     if (creator && autoClip) {
@@ -234,7 +234,7 @@ export default function OnboardingPage() {
         window.location.assign(res.json.data.url);
         return;
       }
-      notify('That platform could not be opened. Connect it later from Social accounts.', 'error');
+      notify('Could not open sign-in. Connect the account from Social accounts.', 'error');
     }
     router.push(next);
   }
@@ -262,7 +262,7 @@ export default function OnboardingPage() {
             <div>
               <PosterTitle text="Which channel should we clip?" className="text-3xl sm:text-4xl" />
               <p className="mt-1 text-sm text-muted-foreground">
-                Paste the channel link. Its newest broadcast is clipped first, then every new one after it.
+                Its newest broadcast is clipped first, then every new one.
               </p>
             </div>
             <div className="space-y-1.5">
@@ -280,7 +280,7 @@ export default function OnboardingPage() {
             <div className="flex justify-between pt-2">
               <Button variant="ghost" onClick={() => setStep(2)}>Skip for now</Button>
               <Button onClick={() => void addChannel()} pending={busy} disabled={!creator && parsed?.kind !== 'channel'}>
-                {busy ? 'Adding…' : 'Continue'} {!busy && <ArrowRight className="ml-1.5 h-3.5 w-3.5" aria-hidden />}
+                {busy ? 'Adding…' : creator ? 'Next' : 'Add channel'} {!busy && <ArrowRight className="ml-1.5 h-3.5 w-3.5" aria-hidden />}
               </Button>
             </div>
           </div>
@@ -291,12 +291,12 @@ export default function OnboardingPage() {
             <div>
               <h2 className="font-display text-xl font-semibold">Where should clips post?</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                {creator ? `${creator.name}'s clips post to the account you connect. ` : ''}You can add more accounts later in Social accounts.
+                {creator ? `${creator.name}'s clips post to the account you connect. ` : ''}Add more later in Social accounts.
               </p>
             </div>
             {noneReady ? (
               <p className="rounded-md border border-border bg-background p-3 text-sm text-muted-foreground">
-                Posting is not available yet. You can still make, review and download clips.
+                Posting isn't available yet. You can still make, review and download clips.
               </p>
             ) : (
               <div role="radiogroup" aria-label="Where clips post" className="grid gap-2 sm:grid-cols-3">
@@ -339,7 +339,7 @@ export default function OnboardingPage() {
                   </span>
                 </label>
               ))}
-              <p className="text-xs text-muted-foreground">Clips flagged for a problem always wait for a person. Change this any time from the Approval queue.</p>
+              <p className="text-xs text-muted-foreground">Flagged clips always wait for you. Change this in the Approval queue.</p>
             </fieldset>
             )}
             {creator && (
@@ -347,7 +347,7 @@ export default function OnboardingPage() {
                 <input type="checkbox" className="mt-1" checked={autoClip} onChange={(e) => setAutoClip(e.target.checked)} />
                 <span>
                   <span className="font-medium">Clip new streams automatically</span>
-                  <span className="block text-xs text-muted-foreground">Each new broadcast on {creator.name} is clipped as soon as it is found. Turn it off any time on the channel page.</span>
+                  <span className="block text-xs text-muted-foreground">Clips each new broadcast on {creator.name}. Turn it off on the channel page.</span>
                 </span>
               </label>
             )}
@@ -359,7 +359,7 @@ export default function OnboardingPage() {
             </div>
             {creator && (
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                <CheckCircle2 className="h-3.5 w-3.5 text-success" aria-hidden="true" /> {creator.name} added. Its videos and their best moments appear on the channel page.
+                <CheckCircle2 className="h-3.5 w-3.5 text-success" aria-hidden="true" /> {creator.name} added.
               </p>
             )}
           </div>

@@ -74,11 +74,11 @@ export function EditStylePanel({ clip, backdropUrl, busyElsewhere, onQueued }: {
     });
     setBusy(false);
     if (!res.ok) {
-      setError(typeof res.json.error === 'string' ? res.json.error : 'Could not start the new version. Try again in a moment.');
+      setError(typeof res.json.error === 'string' ? res.json.error : 'Could not make the new version. Try again.');
       return;
     }
     setQueued(style.name);
-    notify(`Making a ${style.name} version. It plays here when it is ready.`, 'success');
+    notify(`Making a ${style.name} version.`, 'success');
     await onQueued();
   }
 

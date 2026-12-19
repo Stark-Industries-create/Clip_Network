@@ -79,7 +79,7 @@ export default function WorkspaceSettingsPage() {
   return (
     <AppShell
       title="Settings"
-      subtitle="Your workspace name, Autopilot and posting pace."
+      subtitle="Name, Autopilot and posting pace."
       actions={(workspaceRole === 'OWNER' || workspaceRole === 'ADMIN') && (
         <Button size="sm" variant="outline" asChild>
           <Link href="/settings/team"><UserPlus className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Invite a teammate</Link>
@@ -109,7 +109,7 @@ export default function WorkspaceSettingsPage() {
         {automation && (
           <Panel
             title="Autopilot"
-            description="Approve and post clips that pass your checks without waiting for you."
+            description="Approves and posts clips that pass your checks."
             action={<AutopilotButton onChange={(next) => setAutomation((prev) => (prev ? { ...prev, ...next } : prev))} />}
             bodyClassName="space-y-3"
           >
@@ -121,14 +121,13 @@ export default function WorkspaceSettingsPage() {
                 : 'Autopilot is off: every clip waits for approval.'}
             </p>
             <p className="text-xs text-muted-foreground">
-              To leave an account out of Autopilot, turn it off on{' '}
+              Leave an account out on{' '}
               <Link href="/social-accounts" className="rounded-sm text-primary underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">Social accounts</Link>.
               {automation.autoPublishGloballyDisabled && ' Automatic posting is paused for everyone right now.'}
             </p>
             <p className="text-xs text-muted-foreground">
-              Your plan analyzes up to {automation.monthlyAnalysisHours} hours of recordings a month
-              ({automation.analysisHoursUsed} used), {automation.maxRecordingHours} hours per recording,
-              clipping {automation.workerConcurrency} {automation.workerConcurrency === 1 ? 'recording' : 'recordings'} at a time.{' '}
+              Plan limits: {automation.monthlyAnalysisHours} hours a month, {automation.maxRecordingHours} hours per recording,
+              {' '}{automation.workerConcurrency} {automation.workerConcurrency === 1 ? 'recording' : 'recordings'} at a time.{' '}
               <Link href="/settings/usage" className="rounded-sm text-primary underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">See usage</Link>
             </p>
           </Panel>
@@ -152,8 +151,8 @@ export default function WorkspaceSettingsPage() {
               <span>clips a day to each platform</span>
             </div>
             <p className="text-xs text-muted-foreground">
-              Extra approved clips wait for the next day. Days start at midnight UTC.
-              {!canManage && ' Only workspace owners and admins can change this.'}
+              Extra clips wait for the next day (UTC).
+              {!canManage && ' Only owners and admins can change this.'}
             </p>
           </Panel>
         )}

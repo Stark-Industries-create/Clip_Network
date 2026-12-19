@@ -22,7 +22,7 @@ import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Section } from '@/components/ui/section';
 
 const providers = [
-  { id: 'youtube', platform: 'YOUTUBE_SHORTS', label: 'YouTube', note: 'Posts Shorts. Choose public, unlisted or private per channel.', tint: 'bg-red-500/15 text-red-500' },
+  { id: 'youtube', platform: 'YOUTUBE_SHORTS', label: 'YouTube', note: 'Posts Shorts.', tint: 'bg-red-500/15 text-red-500' },
   { id: 'tiktok', platform: 'TIKTOK', label: 'TikTok', note: 'Sends clips to your TikTok inbox to finish posting.', tint: 'bg-foreground/10 text-foreground' },
   { id: 'instagram', platform: 'INSTAGRAM_REELS', label: 'Instagram', note: 'Posts Reels. Needs a business or creator account.', tint: 'bg-pink-500/15 text-pink-500' },
   { id: 'facebook', platform: 'FACEBOOK_REELS', label: 'Facebook Page', note: 'Posts Reels to a Page you manage.', tint: 'bg-blue-500/15 text-blue-500' },
@@ -139,9 +139,9 @@ export default function SocialAccountsPage() {
         window.location.assign(res.json.data.url);
         return;
       }
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not open the sign-in page. Try again.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not open sign-in. Try again.', 'error');
     } catch {
-      notify('Could not reach Clip Network. Check your connection and try again.', 'error');
+      notify('Could not open sign-in. Try again.', 'error');
     }
     setDirectBusy(false);
     setConnecting(null);
@@ -156,7 +156,7 @@ export default function SocialAccountsPage() {
     });
     await load();
     if (res.ok) notify(nextVal ? 'Account included in Autopilot.' : 'Account left out of Autopilot. Its clips wait for you.', 'info');
-    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change Autopilot for this account.', 'error');
+    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change Autopilot for this account. Try again.', 'error');
   }
 
   async function changeVisibility(account: SocialAccount, visibility: string) {
@@ -164,7 +164,7 @@ export default function SocialAccountsPage() {
     const res = await apiRequest(`/api/v1/social-accounts/${account.id}/visibility`, { method: 'PATCH', token, body: { visibility } });
     await load();
     if (res.ok) notify(`New uploads to ${account.accountName} will be ${visibility}.`, 'info');
-    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change visibility.', 'error');
+    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change visibility. Try again.', 'error');
   }
 
   async function checkAccount(account: SocialAccount) {
@@ -173,7 +173,7 @@ export default function SocialAccountsPage() {
     const res = await apiRequest(`/api/v1/social-accounts/${account.id}/refresh`, { method: 'POST', token });
     setChecking(null);
     if (res.ok) notify(`${account.accountName} is connected and up to date.`, 'success');
-    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not check this account.', 'error');
+    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not check this account. Try again.', 'error');
     await load();
   }
 
@@ -181,19 +181,19 @@ export default function SocialAccountsPage() {
     if (!token) return;
     const res = await apiRequest(`/api/v1/social-accounts/${account.id}/default`, { method: 'PATCH', token, body: { isDefault } });
     if (res.ok) notify(isDefault ? `${account.accountName} is now the default ${humanize(account.platform)} account.` : 'Default removed.', 'success');
-    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change the default account.', 'error');
+    else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change the default account. Try again.', 'error');
     await load();
   }
 
   async function disconnect(account: SocialAccount) {
-    if (!token || removing || !(await askConfirm({ title: `Disconnect ${account.accountName}?`, description: 'Clips will stop posting to it. You can connect it again any time.', confirmLabel: 'Disconnect', destructive: true }))) return;
+    if (!token || removing || !(await askConfirm({ title: `Disconnect ${account.accountName}?`, description: 'Clips stop posting to this account.', confirmLabel: 'Disconnect', destructive: true }))) return;
     setRemoving(account.id);
     const res = await apiRequest<{ signIn: string; help: string | null }>(`/api/v1/social-accounts/${account.id}`, { method: 'DELETE', token });
     if (res.ok) {
       await load();
       const data = res.json.data;
-      notify(data?.signIn === 'REVOKED' ? 'Social account disconnected and its sign-in withdrawn.'
-        : `Social account disconnected.${data?.help ? ` ${data.help}` : ''}`, 'info');
+      notify(data?.signIn === 'REVOKED' ? 'Account disconnected and its sign-in withdrawn.'
+        : `Account disconnected.${data?.help ? ` ${data.help}` : ''}`, 'info');
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not disconnect this account. Try again.', 'error');
     }
@@ -207,7 +207,7 @@ export default function SocialAccountsPage() {
   return (
     <AppShell
       title="Social accounts"
-      subtitle="Where your clips get posted. You sign in on each platform; we never see your password."
+      subtitle="Where your clips post. We never see your password."
       actions={(
         <Button onClick={showConnectChoices} disabled={directBusy}>
           <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Connect an account
@@ -219,7 +219,7 @@ export default function SocialAccountsPage() {
         {selection && (
           <section role="dialog" aria-label="Choose an account" className="rounded-xl border border-border bg-card p-5 space-y-3">
             <h2 className="font-display text-sm font-semibold">Which account should clips go to?</h2>
-            <p className="text-xs text-muted-foreground">You manage more than one. Pick one now; connect again to add another.</p>
+            <p className="text-xs text-muted-foreground">Pick one. Connect again to add another.</p>
             <div className="grid gap-2 sm:grid-cols-2">
               {selection.choices.map((choice) => (
                 <Button key={choice.id} variant="outline" disabled={directBusy} className="h-auto justify-start gap-3 py-2.5"
@@ -247,7 +247,7 @@ export default function SocialAccountsPage() {
           {loadFailed && (
             <div role="alert" className="flex items-center gap-3 text-sm">
               <span>Could not load your accounts.</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+              <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
             </div>
           )}
           {accounts === null ? (
@@ -265,7 +265,7 @@ export default function SocialAccountsPage() {
               compact
               icon={Share2}
               title="No accounts connected yet"
-              description="Connect YouTube, TikTok, Instagram, Facebook or X and approved clips can be posted there."
+              description="Connect YouTube, TikTok, Instagram, Facebook or X to post approved clips."
               action={{ label: 'Connect an account', icon: Plus, onClick: showConnectChoices }}
             />
           ) : (
@@ -346,7 +346,7 @@ export default function SocialAccountsPage() {
                             </label>
                           )}
                           <label className="flex items-center gap-2 text-xs text-muted-foreground"
-                            title="When off, Autopilot never posts to this account; its clips wait for you to post them.">
+                            title="When off, Autopilot never posts here. Its clips wait for you.">
                             <span>Include in Autopilot</span>
                             <Switch checked={a.autoPublishApproved} disabled={!signedIn} onCheckedChange={(v) => void toggleAuto(a.id, v)} />
                           </label>

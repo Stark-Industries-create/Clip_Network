@@ -74,10 +74,10 @@ export default function NewClipPage() {
     setBusy(false);
     if (res.ok && res.json.data) {
       await refreshSession();
-      notify('Clip created. Opening it now.', 'success');
+      notify('Clip created.', 'success');
       router.push(`/clips/${res.json.data.clip.id}`);
     } else if (res.status === 402) {
-      notify("You've used all your clips for this month. Upgrade your plan to make more.", 'error');
+      notify('No clips left this month. Upgrade to make more.', 'error');
       router.push('/settings/billing');
     } else {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not create the clip. Try again.', 'error');
@@ -87,7 +87,7 @@ export default function NewClipPage() {
   return (
     <AppShell
       title="Cut a clip by hand"
-      subtitle="Pick a moment; we add captions and sound effects and check your brand rules."
+      subtitle="Pick a moment to clip."
     >
       <PageStack>
       <div className="grid gap-6 lg:grid-cols-12">

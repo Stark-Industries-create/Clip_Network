@@ -48,17 +48,17 @@ export function SetupChecklist({ clipsReady, approved, toPick = false, making = 
   // (goal-gradient), and it is true. A step without an action is one the app is doing for the person.
   const steps: { done: boolean; label: string; detail: string; href?: string; action?: string }[] = [
     { done: true, label: 'Create your workspace', detail: '' },
-    { done: counts.creators > 0, label: 'Paste a channel to clip', detail: 'Use the box above: a Twitch, YouTube or Kick channel link.' },
-    ...(needsRules ? [{ done: false, label: 'Choose which creator posts where', detail: 'You have several creators or accounts, so pick which clips go to which account.', href: '/social-accounts', action: 'Set posting rules' }] : []),
+    { done: counts.creators > 0, label: 'Paste a channel to clip', detail: 'Use the box above with a Twitch, YouTube or Kick channel link.' },
+    ...(needsRules ? [{ done: false, label: 'Choose which creator posts where', detail: 'Pick which creator posts to which account.', href: '/social-accounts', action: 'Set posting rules' }] : []),
     {
       done: clipsReady > 0 || approved > 0, label: 'Get your first clips',
-      detail: toPick ? 'The best moments are found. Pick the ones you want at the top of this page.'
-        : making ? 'Your first clip is being made. It shows at the top of this page when it is ready.'
-        : 'Clip Network is finding the best moments in the latest broadcast. You can leave this page; it goes on by itself.',
+      detail: toPick ? 'Moments found. Pick the ones you want at the top of this page.'
+        : making ? 'Making your first clip.'
+        : 'Finding the best moments in the latest broadcast.',
     },
     {
       done: approved > 0, label: 'Approve your first clip',
-      detail: clipsReady > 0 ? 'Press Review at the top of this page, watch the clip, then approve it.' : 'It shows at the top of this page as soon as it is made.',
+      detail: clipsReady > 0 ? 'Press Review at the top of this page to watch and approve it.' : 'It shows at the top of this page when it is made.',
     },
   ];
   const remaining = steps.filter((step) => !step.done).length;
@@ -72,13 +72,13 @@ export function SetupChecklist({ clipsReady, approved, toPick = false, making = 
           <Check className="h-3 w-3" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">You are set up. Your first clip is approved.</p>
+          <p className="text-sm font-medium">Setup complete.</p>
           <p className="text-xs text-muted-foreground">
-            New broadcasts are clipped as they come in, and each clip waits at the top of this page for your OK.
+            New clips wait at the top of this page for your OK.
           </p>
         </div>
         <Button size="sm" variant="ghost" className="shrink-0" onClick={() => { writeSeen(seenKey, 'closed'); setFinaleDismissed(true); }}>
-          Got it
+          Dismiss
         </Button>
       </div>
     );

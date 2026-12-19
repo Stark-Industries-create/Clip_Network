@@ -39,7 +39,7 @@ export function TwoFactorSettings() {
     setBusy(true);
     const res = await apiRequest<{ secret: string; otpauthUrl: string }>('/api/v1/auth/2fa/setup', { method: 'POST', token });
     setBusy(false);
-    if (!res.ok || !res.json.data) return failed(res, 'Could not start setup. Try again.');
+    if (!res.ok || !res.json.data) return failed(res, 'Could not start two-step setup. Try again.');
     setCode('');
     setSetup(res.json.data);
   }
@@ -50,7 +50,7 @@ export function TwoFactorSettings() {
     setBusy(true);
     const res = await apiRequest<{ recoveryCodes: string[] }>('/api/v1/auth/2fa/confirm', { method: 'POST', token, body: { code: code.trim() } });
     setBusy(false);
-    if (!res.ok || !res.json.data) return failed(res, 'That code did not work. Try again.');
+    if (!res.ok || !res.json.data) return failed(res, 'Could not turn on two-step sign-in. Check the code and try again.');
     setSetup(null);
     setCode('');
     setRecoveryCodes(res.json.data.recoveryCodes);
@@ -64,7 +64,7 @@ export function TwoFactorSettings() {
     setBusy(true);
     const res = await apiRequest('/api/v1/auth/2fa/disable', { method: 'POST', token, body: { code: code.trim() } });
     setBusy(false);
-    if (!res.ok) return failed(res, 'That code did not work. Try again.');
+    if (!res.ok) return failed(res, 'Could not turn off two-step sign-in. Check the code and try again.');
     setCode('');
     setRecoveryCodes(null);
     notify('Two-step sign-in is off.', 'info');
@@ -78,8 +78,8 @@ export function TwoFactorSettings() {
         <h2 id="two-step-heading" className="font-display text-sm font-semibold">Two-step sign-in</h2>
         <p className="text-sm text-muted-foreground">
           {status.enabled
-            ? `On. Signing in asks for a code from your authenticator app. Recovery codes left: ${status.recoveryCodesLeft}.`
-            : 'Off. Turn it on to ask for a code from an authenticator app (Google Authenticator, 1Password, Authy) each time you sign in.'}
+            ? `On. Sign-in asks for an authenticator code. Recovery codes left: ${status.recoveryCodesLeft}.`
+            : 'Off. Turn it on to ask for an authenticator code at sign-in.'}
         </p>
         {status.requiredForAdmin && !status.enabled && (
           <p className="text-sm text-destructive">Admin tools stay locked until two-step sign-in is on.</p>
@@ -88,7 +88,7 @@ export function TwoFactorSettings() {
 
       {recoveryCodes && (
         <div className="space-y-2 rounded-md border border-border p-4">
-          <p className="text-sm font-medium">Save these recovery codes now. Each one signs you in once if you lose your phone. They are not shown again.</p>
+          <p className="text-sm font-medium">Save these recovery codes. Each signs you in once if you lose your phone. They won't be shown again.</p>
           <ul className="grid grid-cols-2 gap-1 font-mono text-sm sm:grid-cols-5">
             {recoveryCodes.map((c) => <li key={c}>{c}</li>)}
           </ul>
@@ -105,7 +105,7 @@ export function TwoFactorSettings() {
       {!status.enabled && setup && (
         <form onSubmit={confirm} className="space-y-3 max-w-xl">
           <p className="text-sm text-muted-foreground">
-            In your authenticator app, add an account with this key (or open the setup link on this device), then enter the 6-digit code it shows.
+            Add this key or link to your authenticator app, then enter its 6-digit code.
           </p>
           <div className="space-y-1">
             <Label htmlFor="totp-secret">Setup key</Label>

@@ -80,7 +80,7 @@ export function ClipPreviewDialog({ clip, position, total, api, canReview, onMov
               <video key={src} src={src} controls autoPlay playsInline aria-label={`Playing ${clip.title}`} className="h-full w-full object-contain" />
             ) : (
               <p role="status" className="flex h-full items-center justify-center px-4 text-center font-mono text-xs text-white/80">
-                {!ready ? 'This clip is still being made.' : failed ? 'The video did not load. Open the clip to try again.' : 'Loading the video…'}
+                {!ready ? 'This clip is still being made.' : failed ? 'Could not load the video. Open the clip to try again.' : 'Loading the video…'}
               </p>
             )}
           </div>

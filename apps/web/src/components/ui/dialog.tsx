@@ -53,7 +53,11 @@ export function Dialog({
   );
 }
 
-type ConfirmOptions = { title: string; description?: React.ReactNode; confirmLabel?: string; cancelLabel?: string; destructive?: boolean };
+/**
+ * A confirm reads like "Discard unsaved changes?": a short question, at most one sentence naming the exact thing,
+ * a quiet Cancel and one button that says the verb ("Discard", "Disconnect"). There is no generic default label.
+ */
+type ConfirmOptions = { title: string; description?: React.ReactNode; confirmLabel: string; cancelLabel?: string; destructive?: boolean };
 
 /**
  * A promise-based replacement for window.confirm: `if (await confirm({ title: 'Disconnect?' })) …`.
@@ -79,7 +83,7 @@ export function useConfirm() {
           {/* A destructive confirm starts on Cancel, so a reflex Enter does not delete. */}
           <Button variant="ghost" size="sm" onClick={() => settle(false)} autoFocus={Boolean(pending?.destructive)}>{pending?.cancelLabel ?? 'Cancel'}</Button>
           <Button variant={pending?.destructive ? 'destructive' : 'default'} size="sm" onClick={() => settle(true)} autoFocus={!pending?.destructive}>
-            {pending?.confirmLabel ?? 'Confirm'}
+            {pending?.confirmLabel}
           </Button>
         </>
       )}

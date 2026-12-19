@@ -228,7 +228,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setActiveWorkspaceId(res.json.data.workspaceId);
         window.location.assign(homeFor(res.json.data.role));
       } else {
-        notify(typeof res.json.error === 'string' ? res.json.error : 'Could not accept the invitation.', 'error');
+        notify(typeof res.json.error === 'string' ? res.json.error : 'Could not accept the invitation. Try again.', 'error');
       }
     })();
   }, [token, emailVerified, notify]);
@@ -288,8 +288,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setDevVerificationToken(payload.devVerificationToken);
       }
       await hydrateMe();
-      if (payload.accountDeletionCancelled) notify('Welcome back. Signing in cancelled the deletion of your account.', 'success');
-      if (payload.newWorkspaceCreated) notify('You were not in any workspace any more, so we made you a new, empty one.', 'info');
+      if (payload.accountDeletionCancelled) notify('Account deletion cancelled because you signed in.', 'success');
+      if (payload.newWorkspaceCreated) notify("You weren't in a workspace, so a new one was made.", 'info');
     },
     [hydrateMe, notify],
   );

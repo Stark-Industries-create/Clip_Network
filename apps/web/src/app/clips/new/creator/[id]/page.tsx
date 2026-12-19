@@ -28,7 +28,7 @@ type DetectedVideo = {
 const ACTIVE = ['DETECTED', 'PROCESSING', 'LIVE', 'FINALIZING'];
 const TABS: { kind: VideoKind; label: string; empty: string }[] = [
   { kind: 'VIDEO', label: 'Long videos', empty: 'No long videos on this channel yet.' },
-  { kind: 'STREAM', label: 'Streams', empty: 'No finished streams yet. New ones appear here when a broadcast ends.' },
+  { kind: 'STREAM', label: 'Streams', empty: 'Streams appear here when a broadcast ends.' },
   { kind: 'SHORT', label: 'Shorts', empty: 'No Shorts on this channel.' },
   { kind: 'LIVE', label: 'Live now', empty: 'Nothing is live right now.' },
 ];
@@ -196,7 +196,7 @@ export default function CreatorVideosPage() {
       ) : videos.length === 0 ? (
         <div role="status" className="space-y-2 rounded-lg border border-dashed border-border p-12 text-center">
           <p className="text-sm font-medium">Reading the channel…</p>
-          <p className="text-xs text-muted-foreground">Its videos, streams and Shorts appear here in a minute. This page updates by itself.</p>
+          <p className="text-xs text-muted-foreground">Videos appear here in a minute.</p>
         </div>
       ) : shown.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border p-10 text-center text-xs text-muted-foreground">{current.empty}</p>

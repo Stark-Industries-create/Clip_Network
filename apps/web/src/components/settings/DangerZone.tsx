@@ -29,7 +29,7 @@ export function WorkspaceDeletion() {
     });
     setBusy(false);
     if (!res.ok) {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'That did not work. Try again.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : method === 'POST' ? 'Could not schedule the deletion. Try again.' : 'Could not cancel the deletion. Try again.', 'error');
       return;
     }
     setOpen(false);
@@ -43,8 +43,8 @@ export function WorkspaceDeletion() {
       {scheduled ? (
         <>
           <p className="text-sm">
-            This workspace will be deleted on <strong>{longDate(scheduled)}</strong>. Until then nothing new is made or posted, and an
-            owner can cancel.
+            This workspace will be deleted on <strong>{longDate(scheduled)}</strong>. Nothing is made or posted until then. An owner
+            can cancel.
           </p>
           {owner && (
             <Button size="sm" variant="outline" disabled={busy} onClick={() => void request('DELETE')}>
@@ -55,18 +55,17 @@ export function WorkspaceDeletion() {
       ) : (
         <>
           <p className="text-xs text-muted-foreground">
-            Deletes every clip, recording, creator, campaign and setting in this workspace, the videos we stored, and our access to
-            its connected social accounts. A paid plan is cancelled. You have 14 days to change your mind; automation stops right away.
-            Clips already posted stay on the platforms.
+            Deletes everything in this workspace after 14 days, including stored videos and access to its social accounts.
+            Automation stops now and a paid plan is cancelled. Posted clips stay on the platforms.
           </p>
           <p className="text-xs text-muted-foreground">
-            Leaving Clip Network altogether? Delete your account under Profile instead: it takes the workspaces only you use with it.
+            Leaving altogether? Delete your account in Profile.
           </p>
           {!owner ? (
             <p className="text-xs text-muted-foreground">Only an owner can delete the workspace.</p>
           ) : !open ? (
             <Button size="sm" variant="outline" className="border-destructive/50 text-destructive" onClick={() => setOpen(true)}>
-              Delete this workspace…
+              Delete workspace…
             </Button>
           ) : (
             <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); void request('POST'); }}>
@@ -76,7 +75,7 @@ export function WorkspaceDeletion() {
                 <Button type="submit" size="sm" variant="destructive" disabled={busy || typed.trim() !== workspace.name.trim()}>
                   {busy ? 'Scheduling…' : 'Delete in 14 days'}
                 </Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => { setOpen(false); setTyped(''); }}>Keep it</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => { setOpen(false); setTyped(''); }}>Cancel</Button>
               </div>
             </form>
           )}
@@ -113,12 +112,12 @@ export function AccountDeletion() {
     const res = await apiRequest('/api/v1/account/deletion', { method: 'POST', token, body: { confirmEmail: typed } });
     setBusy(false);
     if (!res.ok) {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'That did not work. Try again.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not delete your account. Try again.', 'error');
       return;
     }
     // Every session ended on the server, this one included.
     try { localStorage.removeItem('clip_network_session_token'); } catch { /* storage unavailable */ }
-    notify('Your account will be deleted in 14 days. Sign in before then to keep it.', 'info');
+    notify('Your account will be deleted in 14 days. Sign in before then to cancel.', 'info');
     router.replace('/login');
     window.setTimeout(() => window.location.reload(), 300);
   }
@@ -128,7 +127,7 @@ export function AccountDeletion() {
     <Panel
       tone="danger"
       title="Delete account"
-      description="Signs you out everywhere and turns off your developer keys now; your account is deleted for good after 14 days. Signing in again before then cancels it."
+      description="Signs you out everywhere and turns off your API keys now. Your account is deleted after 14 days. Sign in before then to cancel."
       bodyClassName="space-y-3"
     >
       {!open ? (
@@ -140,7 +139,7 @@ export function AccountDeletion() {
           {previewFailed && (
             <div role="alert" className="flex items-center gap-3 text-xs">
               <span>Could not check your workspaces.</span>
-              <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>
+              <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
             </div>
           )}
           {!preview && !previewFailed && <p role="status" className="text-xs text-muted-foreground">Checking your workspaces…</p>}
@@ -164,7 +163,7 @@ export function AccountDeletion() {
                 <Button type="submit" size="sm" variant="destructive" disabled={busy || typed.trim().toLowerCase() !== user.email.toLowerCase()}>
                   {busy ? 'Deleting…' : 'Delete my account'}
                 </Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => { setOpen(false); setTyped(''); }}>Keep it</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => { setOpen(false); setTyped(''); }}>Cancel</Button>
               </div>
             </form>
           )}

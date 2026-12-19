@@ -56,7 +56,7 @@ export function ReviewLinkView({ token }: { token: string }) {
     });
     setBusy(false);
     if (res.ok) setDecided(decision);
-    else setError(typeof res.json.error === 'string' ? res.json.error : 'That did not go through. Try again.');
+    else setError(typeof res.json.error === 'string' ? res.json.error : 'Could not send your decision. Try again.');
   }
 
   const clip = state.kind === 'ready' ? state.clip : null;

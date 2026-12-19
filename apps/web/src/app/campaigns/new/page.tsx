@@ -76,7 +76,7 @@ export default function NewCampaignPage() {
           {creatorsState === 'error' && (
             <div role="alert" className="flex items-center gap-3 text-sm">
               <span>Could not load your creators.</span>
-              <Button type="button" size="sm" variant="outline" onClick={() => void loadCreators()}>Retry</Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => void loadCreators()}>Try again</Button>
             </div>
           )}
           {creatorsState === 'ready' && <CreatorPicker creators={creators} selected={creatorIds} onChange={setCreatorIds} disabled={busy} />}

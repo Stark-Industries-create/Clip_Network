@@ -78,11 +78,11 @@ export default function ClipChoiceSettingsPage() {
     });
     setBusy(false);
     if (!res.ok || !res.json.data) {
-      setError(typeof res.json.error === 'string' ? res.json.error : 'Could not save. Check the lengths and weights.');
+      setError(typeof res.json.error === 'string' ? res.json.error : 'Could not save the clip settings. Check the lengths and weights.');
       return;
     }
     apply(res.json.data);
-    notify('Saved. New recordings use these settings; clips already made stay as they are.', 'success');
+    notify('Saved. Applies to new recordings.', 'success');
   }
 
   return (
@@ -92,16 +92,16 @@ export default function ClipChoiceSettingsPage() {
       {state === 'error' && (
         <div role="alert" className="flex items-center gap-3 text-sm">
           <span>Could not load these settings.</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Retry</Button>
+          <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
         </div>
       )}
       {profile && (
         <PageStack className="max-w-3xl">
-          {!canEdit && <p className="text-xs text-muted-foreground">Only workspace admins can change these settings.</p>}
+          {!canEdit && <p className="text-xs text-muted-foreground">Only owners and admins can change these settings.</p>}
 
           <Panel
             title="Clip length"
-            description="Clips always start and end on whole sentences, so lengths vary a little around your choice."
+            description="Clips end on whole sentences, so lengths vary slightly."
             bodyClassName="space-y-4"
           >
             <fieldset className="grid gap-2 sm:grid-cols-2" disabled={!canEdit || busy}>
@@ -129,9 +129,8 @@ export default function ClipChoiceSettingsPage() {
             )}
             <p className="text-xs text-muted-foreground">
               {profile.durationPreset === 'AUTO'
-                ? 'Saved setting: each clip runs as long as its moment, from about 8 seconds to a minute.'
-                : `Saved setting: clips of ${profile.lengths.minSec}–${Math.max(profile.lengths.maxSec, profile.lengths.questionMaxSec)} seconds, aiming for about ${profile.lengths.targetSec}.`}
-              {' '}Moments longer than a minute are chosen by our own rules rather than by AI.
+                ? 'Saved: each clip runs as long as its moment, from about 8 seconds to a minute.'
+                : `Saved: clips of ${profile.lengths.minSec}–${Math.max(profile.lengths.maxSec, profile.lengths.questionMaxSec)} seconds, aiming for about ${profile.lengths.targetSec}.`}
             </p>
           </Panel>
 
@@ -139,15 +138,15 @@ export default function ClipChoiceSettingsPage() {
             title="What matters most"
             description={(
               <>
-                When there are more good moments than clips to make, these weights decide which win.
-                {profile.weightsCustomized ? ' You are using your own weights.' : ' You are using the default weights.'}
+                Decides which moments win.
+                {profile.weightsCustomized ? ' Using your own weights.' : ' Using the default weights.'}
               </>
             )}
             bodyClassName="space-y-4"
           >
             {!profile.llmRanking && (
               <p className="text-xs text-warning">
-                AI ranking is not available yet, so only length, topic and campaign fit can be scored. The other qualities count once it is.
+                AI ranking is unavailable. Only length, topic and campaign fit count.
               </p>
             )}
             <div className="space-y-3">
