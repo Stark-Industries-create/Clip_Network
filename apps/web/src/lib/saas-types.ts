@@ -175,6 +175,21 @@ export interface ClipJob {
     /** Why each headline grade is what it is: hook, flow, value, trend (the model's words) and flowCheck (computed). */
     reasons?: Record<string, string>;
   } | null;
+  /** Place in a numbered series cut from one recording (Part N of partCount); null for a single clip. */
+  seriesId?: string | null;
+  seriesPart?: number | null;
+  /** The line at the end of the caption that points to the next part (null for the last part). */
+  seriesTeaser?: string | null;
+  series?: ClipSeriesInfo | null;
+}
+
+/** A numbered series: connected moments of one recording, posted in order. */
+export interface ClipSeriesInfo {
+  id: string;
+  title: string;
+  partCount: number;
+  /** Every part in order (on a single clip's page only). */
+  clips?: { id: string; title: string; seriesPart: number | null; approvalStatus: string }[];
 }
 
 /**
@@ -187,7 +202,7 @@ export type ClipListItem = Pick<ClipJob,
   | 'id' | 'title' | 'durationSec' | 'startSec' | 'endSec'
   | 'executionStatus' | 'approvalStatus' | 'approvedAt' | 'archivedAt' | 'createdAt'
   | 'compliancePassed' | 'complianceScore' | 'outputFormat' | 'rating' | 'qualityIssue' | 'campaignStatus'
-  | 'currentVersion' | 'transcript' | 'thumbnailUrl' | 'sourceVideo' | 'publishPosts' | 'highlight'
+  | 'currentVersion' | 'transcript' | 'thumbnailUrl' | 'sourceVideo' | 'publishPosts' | 'highlight' | 'seriesPart' | 'series'
 > & {
   creatorId?: string;
   sourceVideoId?: string | null;

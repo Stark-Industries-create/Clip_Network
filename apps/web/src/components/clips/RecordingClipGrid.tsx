@@ -12,6 +12,7 @@ import { ClipCard } from './ClipCard';
 import { ClipRow, ClipRowSkeletons } from './ClipRow';
 import { findMoments, rankByScore, sortClips, type ClipSort } from './clip-search';
 import { awaitingApproval, useClipActions, type ClipActions } from './useClipActions';
+import { GroupSeriesButton, seriesLabel } from './ClipSeries';
 
 type Show = 'all' | 'waiting' | 'approved' | 'making';
 
@@ -45,6 +46,8 @@ export function RecordingClipGrid({ clips, onChanged, actions: shared, loading =
 }) {
   const own = useClipActions(onChanged);
   const actions = shared ?? own;
+  // The recording these clips come from, so its connected clips can be grouped into a series.
+  const videoId = clips.find((clip) => clip.sourceVideo?.id)?.sourceVideo?.id;
   const [view, setView] = useState<'grid' | 'list'>('list');
   const [sort, setSort] = useState<ClipSort>('score');
   const [show, setShow] = useState<Show>('all');
@@ -111,6 +114,7 @@ export function RecordingClipGrid({ clips, onChanged, actions: shared, loading =
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {videoId && <GroupSeriesButton videoId={videoId} onChanged={onChanged} />}
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
             Show
             <Select size="sm" value={show} onChange={(e) => setShow(e.target.value as Show)} className="w-auto">

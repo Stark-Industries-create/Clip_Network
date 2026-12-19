@@ -6,6 +6,7 @@ import { clipTrends, creatorTrends, postCaption, type CreatorTrends } from '../t
 import { dispatchSocialPublish, validatePostForPlatform } from '../../integrations/publishing.js';
 import { createPresignedS3Url, getS3StorageConfig, publicMediaUrl } from '../../integrations/storage.js';
 import { PAUSED_MESSAGE, PAUSED_RETRY_MESSAGE, postingPaused } from '../../services/posting-pause.js';
+import { seriesPartWait, seriesSpacingMs } from '../discovery/series-planner.js';
 
 import {
   directPlatform, encodeDirectCredential, isTikTokDirectPostEnabled, readDirectCredential, refreshDirectCredential, type DirectCredential,
@@ -196,6 +197,20 @@ export function dueScheduledPosts(prisma: PrismaClient, workspaceId: string, tak
 }
 
 /**
+ * When a part of a series must wait before posting to an account (see seriesPartWait), else null. Only the
+ * part right before it counts: that one in turn waited for its own previous part.
+ */
+export async function seriesOrderWait(prisma: Pick<PrismaClient, 'publishPost'>, workspaceId: string,
+  clip: { seriesId: string | null; seriesPart: number | null }, socialAccountId: string, now = new Date()) {
+  if (!clip.seriesId || !clip.seriesPart || clip.seriesPart < 2) return null;
+  const previous = await prisma.publishPost.findFirst({
+    where: { workspaceId, socialAccountId, clipJob: { seriesId: clip.seriesId, seriesPart: clip.seriesPart - 1 } },
+    orderBy: { createdAt: 'desc' }, select: { status: true, publishedAt: true, scheduledFor: true },
+  });
+  return seriesPartWait(previous, now, seriesSpacingMs());
+}
+
+/**
  * Publish one post now. `sendTikTokDraft` sends a TikTok post to the creator's TikTok inbox (they finish it
  * there); `scheduledRun` is the worker posting a SCHEDULED post whose time has come.
  *
@@ -255,6 +270,24 @@ export async function publishClipPost(prisma: PrismaClient, id: string, workspac
     if (deferred.count) {
       await prisma.publishAttempt.create({
         data: { workspaceId, postId: id, finishedAt: now, outcome: 'DEFERRED', errorCode: limit.campaign ? 'CAMPAIGN_DAILY_LIMIT' : 'WORKSPACE_DAILY_LIMIT', errorDetail: message, retryAt: limit.nextAt },
+      });
+    }
+    const current = await prisma.publishPost.findUnique({ where: { id } });
+    return current ? { post: current, dispatched: false } : null;
+  }
+
+  // Parts of a series post in order on each account, spaced apart: this part waits for the previous one.
+  // A post uploaded early for the platform to publish later is judged at the time it goes live.
+  const seriesWait = await seriesOrderWait(prisma, workspaceId, clip, post.socialAccountId, publishAt ?? now);
+  if (seriesWait) {
+    const message = `Posts after Part ${clip.seriesPart! - 1}, at ${seriesWait.toISOString().slice(0, 16).replace('T', ' ')} UTC, so the series goes out in order.`;
+    const deferred = await prisma.publishPost.updateMany({
+      where: { id, workspaceId, status: { in: ['AWAITING_APPROVAL', 'SCHEDULED', 'FAILED'] }, externalPostId: null },
+      data: { status: 'SCHEDULED', scheduledFor: seriesWait, errorMessage: message },
+    });
+    if (deferred.count) {
+      await prisma.publishAttempt.create({
+        data: { workspaceId, postId: id, finishedAt: now, outcome: 'DEFERRED', errorCode: 'SERIES_ORDER', errorDetail: message, retryAt: seriesWait },
       });
     }
     const current = await prisma.publishPost.findUnique({ where: { id } });

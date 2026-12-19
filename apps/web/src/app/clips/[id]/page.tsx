@@ -30,6 +30,7 @@ import { ReviewHistory, ReviewOptions } from '@/components/clips/ReviewPanel';
 import { readStoryBeats } from '@/components/clips/story-beats';
 import { useClipActions } from '@/components/clips/useClipActions';
 import { UNDO_WINDOW_MS, useUndoWindow } from '@/components/clips/undo-window';
+import { SeriesPanel } from '@/components/clips/ClipSeries';
 import { VersionHistory, type ClipVersionRow } from '@/components/clips/VersionHistory';
 import { ClipActions, once } from '@/components/clips/video/NowPlaying';
 import { readViralScore } from '@/components/clips/viral-score';
@@ -703,6 +704,7 @@ function OneClip({ id }: { id: string }) {
           </div>
 
           <div className={cn('min-w-0 space-y-4', wide ? 'lg:col-span-5' : 'lg:col-span-7')}>
+            {clip?.series && <SeriesPanel clip={clip} onChanged={load} />}
             <ClipActions clip={video} busy={busy} canReview={canReview} canSchedule={canSchedule} nextLabel={nextLabel}
               onApprove={approveWithUndo} onPost={() => setPosting(true)} onNext={() => undefined}
               page={{

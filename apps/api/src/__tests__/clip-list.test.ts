@@ -165,7 +165,8 @@ describe('Clip list views, filters and summary', () => {
     expect(Object.keys(waiting).sort()).toEqual([
       'approvalStatus', 'approvedAt', 'archivedAt', 'campaignStatus', 'compliancePassed', 'complianceScore', 'createdAt', 'creator',
       'creatorId', 'currentVersion', 'durationSec', 'endSec', 'errorMessage', 'executionStatus', 'highlight', 'id', 'outputFormat',
-      'publishPosts', 'qualityIssue', 'rating', 'sourceVideo', 'sourceVideoId', 'startSec', 'thumbnailUrl', 'title', 'transcript', 'updatedAt',
+      'publishPosts', 'qualityIssue', 'rating', 'series', 'seriesPart', 'sourceVideo', 'sourceVideoId', 'startSec', 'thumbnailUrl', 'title',
+      'transcript', 'updatedAt',
     ]);
     expect(waiting['creator']).toEqual({ id: creatorId, displayName: 'Listy', avatarUrl: null });
     expect(waiting['sourceVideo']).toEqual({ id: videoId, title: 'Stream one', videoUrl: 'https://www.twitch.tv/videos/1', thumbnailUrl: null });
@@ -182,7 +183,8 @@ describe('Clip list views, filters and summary', () => {
 
   /**
    * Contract for API-key callers: the list without view must not change when the light list grows. The key sets
-   * below are the response as it was before scheduledFor and errorMessage joined the light list, and every value
+   * below are the response as it was before scheduledFor and errorMessage joined the light list (plus the series
+   * fields, added on purpose for both lists), and every value
    * is checked against the stored row, so a new select or include on the full list fails here first.
    */
   it('keeps the list without view exactly as it was', async () => {
@@ -194,7 +196,7 @@ describe('Clip list views, filters and summary', () => {
       'contentType', 'createdAt', 'creator', 'creatorId', 'cropJson', 'currentVersion', 'detectedLogosJson', 'durationMs', 'durationSec',
       'editReviewJson', 'editingStyleId', 'enableSfx', 'endSec', 'errorMessage', 'executionLogs', 'executionLogsJson', 'executionStatus',
       'framingMode', 'highlight', 'id', 'layout', 'liveWindowIndex', 'logosCheckedAt', 'outputFormat', 'outputMp4Path', 'priority',
-      'publishPosts', 'qualityIssue', 'quotaChargedAt', 'rating', 'renderAttempts', 'renderLeaseAt', 'retentionRiskJson', 'sfxCues',
+      'publishPosts', 'qualityIssue', 'quotaChargedAt', 'rating', 'renderAttempts', 'renderLeaseAt', 'retentionRiskJson', 'series', 'seriesId', 'seriesPart', 'seriesTeaser', 'sfxCues',
       'sfxCuesJson', 'shareToken', 'sourceChunkCount', 'sourceOffsetSec', 'sourceSectionUrl', 'sourceUrl', 'sourceVideo', 'sourceVideoId',
       'speakerTurnsJson', 'startSec', 'styleJson', 'thumbnailKey', 'thumbnailUrl', 'title', 'transcript', 'updatedAt', 'workspaceId',
     ]);

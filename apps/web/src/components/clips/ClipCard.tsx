@@ -14,6 +14,7 @@ import { usePrefersReducedMotion } from '@/components/home/HeroClip';
 import { cn } from '@/lib/utils';
 import { awaitingApproval, type ClipActions } from './useClipActions';
 import { PostClipDialog } from './PostClipDialog';
+import { seriesLabel } from './ClipSeries';
 
 /**
  * A clip in its own shape: its frame, a silent preview while pointed at (after a short pause, so moving the
@@ -80,6 +81,9 @@ export function ClipMedia({ clip, actions, className, showPlay = false, showDura
       {!playing && (
         <>
           {showDuration && <span className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-xs text-white">{clock(clip.durationSec)}</span>}
+          {seriesLabel(clip) && (
+            <span title={clip.series!.title} className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-xs tabular-nums text-white">{seriesLabel(clip)}</span>
+          )}
           {!ready && (
             <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-black/75 px-1.5 py-0.5 text-[12px] text-white">{humanize(clip.executionStatus)}</span>
           )}
