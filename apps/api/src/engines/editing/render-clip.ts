@@ -627,6 +627,19 @@ export function finalCaptionModel() {
   return process.env['CLIP_FINAL_CAPTION_MODEL']?.trim() || process.env['YOUTUBE_WHISPER_MODEL']?.trim() || null;
 }
 
+/**
+ * The language a clip's captions are transcribed in: the creator's when they set one, else the one analysis fixed for
+ * the whole recording (its caption track, YouTube's stated language, or whisper's detection on its busiest stretch).
+ * Never guessed again per clip: on 20-60 s of mixed or noisy speech whisper's guess wanders (Hindi heard as Urdu,
+ * English chess commentary as Bengali), and a wrong forced language makes whisper translate instead of transcribe.
+ */
+export function clipLanguage(spokenLanguage: string | null | undefined, analysisCost: string | { detectedLanguage?: unknown } | null | undefined) {
+  if (spokenLanguage && spokenLanguage !== 'auto') return spokenLanguage;
+  let detected: unknown;
+  try { detected = typeof analysisCost === 'string' ? (JSON.parse(analysisCost) as { detectedLanguage?: unknown }).detectedLanguage : analysisCost?.detectedLanguage; } catch { detected = undefined; }
+  return typeof detected === 'string' && /^[a-z]{2,3}$/.test(detected) ? detected : 'auto';
+}
+
 /** Where a clip's timed caption words are cached: the same cut, model and language always gives the same words. */
 export function clipCaptionCacheKey(sectionUrl: string, startSec: number, endSec: number, model: string, language: string | null | undefined) {
   return `${sectionCacheFolder(sectionUrl)}captions/v1-${Math.round(startSec * 1000)}-${Math.round(endSec * 1000)}-${basename(model)}-${language ?? 'auto'}.json`;
@@ -1087,6 +1100,9 @@ export async function produceClipMedia(
       facecamCropJson: true, requiredTopicsJson: true, spokenLanguage: true, editingStyleId: true, displayName: true,
     },
   });
+  const recording = clip.sourceVideoId
+    ? await prisma.channelVideo.findUnique({ where: { id: clip.sourceVideoId }, select: { analysisCostJson: true } }) : null;
+  const language = clipLanguage(creator?.spokenLanguage, recording?.analysisCostJson);
   const style = await styleForClip(prisma, clip, creator?.editingStyleId);
   const look = style.spec;
   const keywords = creator ? JSON.parse(creator.requiredTopicsJson) as string[] : [];
@@ -1160,7 +1176,7 @@ export async function produceClipMedia(
   const model = clip.automationSourceKey && finalCaptionModel();
   // Before snapshots existed, the source words were stored only in the recording cache.
   if (!sourceCues && overrides.userCaptions && model && clip.sourceSectionUrl) {
-    const key = clipCaptionCacheKey(clip.sourceSectionUrl, clip.startSec, clip.endSec, model, creator?.spokenLanguage);
+    const key = clipCaptionCacheKey(clip.sourceSectionUrl, clip.startSec, clip.endSec, model, language);
     try {
       const response = await fetch(createPresignedS3Url({ config: storage, method: 'GET', objectKey: key }),
         { redirect: 'error', signal: AbortSignal.timeout(10_000) });
@@ -1210,9 +1226,9 @@ export async function produceClipMedia(
     // The same cut of the same recording gives the same words: a version that changes only the look reuses them.
     // Analysis seeds this with the words it already timed precisely when it refined the moment (source-automation.ts).
     const captionKey = clip.sourceSectionUrl
-      ? clipCaptionCacheKey(clip.sourceSectionUrl, clip.startSec, clip.endSec, captionModel, creator?.spokenLanguage) : null;
+      ? clipCaptionCacheKey(clip.sourceSectionUrl, clip.startSec, clip.endSec, captionModel, language) : null;
     const { value: cues, cached } = await cachedResult(storage, captionKey, () =>
-      transcribeSpeech(directory, 'clip-audio.wav', captionModel, clip.durationSec, undefined, creator?.spokenLanguage));
+      transcribeSpeech(directory, 'clip-audio.wav', captionModel, clip.durationSec, undefined, language));
     if (cached) reused.push('captions');
     sourceCues = timedCues = cues;
     step('transcribe');

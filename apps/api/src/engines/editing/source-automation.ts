@@ -38,7 +38,7 @@ import { autoPublishAllowed, publishClipPost, rankPostsForPublishing } from '../
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { withoutMadeOverlaps } from './first-pass.js';
 import { finalPassChargeSec } from './live-windows.js';
-import { clipCaptionCacheKey, clipSpeechCues, finalCaptionModel, MAX_RENDER_ATTEMPTS, MAX_SOURCE_BYTES, MAX_UPLOAD_BYTES, refreshSourceStatus, RENDER_LEASE_MS, renderStoredClip, seedClipCaptions } from './render-clip.js';
+import { clipCaptionCacheKey, clipLanguage, clipSpeechCues, finalCaptionModel, MAX_RENDER_ATTEMPTS, MAX_SOURCE_BYTES, MAX_UPLOAD_BYTES, refreshSourceStatus, RENDER_LEASE_MS, renderStoredClip, seedClipCaptions } from './render-clip.js';
 
 export interface SourceTranscript {
   durationSec: number;
@@ -1272,7 +1272,8 @@ export async function prepareMoments(prisma: PrismaClient, storage: S3StorageCon
       if (!highlight.speech?.length || highlight.speechModel !== basename(captionModel)) return null;
       const cues = clipSpeechCues(highlight.speech, highlight.startSec, highlight.endSec);
       return cues.length
-        ? seedClipCaptions(storage, clipCaptionCacheKey(sectionUrl, highlight.startSec, highlight.endSec, captionModel, creator.spokenLanguage), cues)
+        ? seedClipCaptions(storage, clipCaptionCacheKey(sectionUrl, highlight.startSec, highlight.endSec, captionModel,
+          clipLanguage(creator.spokenLanguage, (manifest as { cost?: { detectedLanguage?: unknown } }).cost)), cues)
         : null;
     }));
   }

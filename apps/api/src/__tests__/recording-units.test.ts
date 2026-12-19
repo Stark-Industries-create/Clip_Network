@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { captionDownloadArgs, captionLanguages, chooseCaptionFile, isCaptionRateLimited, parseJson3Words, punctuateByPauses } from '../engines/editing/recording-analysis.js';
+import { captionDownloadArgs, captionFileLanguage, captionLanguages, chooseCaptionFile, isCaptionRateLimited, parseJson3Words, punctuateByPauses } from '../engines/editing/recording-analysis.js';
+import { clipLanguage } from '../engines/editing/render-clip.js';
 import { channelSlug, parseListingLine, recordingUrls } from '../engines/editing/recording-sources.js';
 
 describe('Twitch and Kick recording discovery', () => {
@@ -157,5 +158,23 @@ describe('Clip title cleanup', () => {
     const { clipTitle } = await import('../engines/editing/source-automation.js');
     expect(clipTitle('>> And why do you always keep the lights on at night?', 'Source')).toBe('Why do you always keep the lights on at night?');
     expect(clipTitle('[Music] So the mission took forty nine years to reach one light day.', 'Source')).toBe('The mission took forty nine years to reach one light day');
+  });
+});
+
+describe('One caption language for a whole recording', () => {
+  it('reads the language of the caption track that was used', () => {
+    expect(captionFileLanguage('captions.en.json3')).toBe('en');
+    expect(captionFileLanguage('captions.hi-orig.json3')).toBe('hi');
+    expect(captionFileLanguage('captions.en-US.json3')).toBe('en');
+    expect(captionFileLanguage('transcript.json')).toBeNull();
+  });
+
+  it('transcribes every clip in the language fixed for its recording, never a fresh guess', () => {
+    expect(clipLanguage('es', '{"detectedLanguage":"en"}')).toBe('es');
+    expect(clipLanguage('auto', '{"detectedLanguage":"en"}')).toBe('en');
+    expect(clipLanguage('auto', { detectedLanguage: 'hi' })).toBe('hi');
+    expect(clipLanguage('auto', '{}')).toBe('auto');
+    expect(clipLanguage('auto', 'not json')).toBe('auto');
+    expect(clipLanguage(null, '{"detectedLanguage":"<script>"}')).toBe('auto');
   });
 });

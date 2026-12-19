@@ -345,6 +345,11 @@ export async function probeDurationSec(url: string) {
   return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
 }
 
+/** The language of a caption file yt-dlp wrote (captions.en.json3, captions.hi-orig.json3), or null. */
+export function captionFileLanguage(name: string) {
+  return baseLanguage(/^captions\.([A-Za-z]{2,3}(?:[-_][A-Za-z]+)?)(?:-orig)?\.json3$/.exec(name)?.[1]);
+}
+
 /** yt-dlp caption language list for a creator's spoken language. */
 export function captionLanguages(spokenLanguage: string, originalLanguage?: string | null) {
   // "-orig" is YouTube's automatic transcript in the spoken language (not a machine translation).
@@ -768,12 +773,18 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         const chosen = chooseCaptionFile(await readdir(directory));
         if (!chosen && isCaptionRateLimited(captionLog)) captionsRateLimited = true;
         if (chosen) {
+          // The track read fixes the recording's language: every later transcription (refining a moment, a clip's
+          // captions) uses it instead of guessing again on a short stretch, which wanders on mixed or noisy speech.
+          const trackLanguage = captionFileLanguage(chosen);
+          if (spokenLanguage === 'auto' && trackLanguage) spokenLanguage = cost.detectedLanguage = trackLanguage;
           words = parseJson3Words(JSON.parse(await readFile(join(directory, chosen), 'utf8')))
             .filter((word) => word.startSec >= offsetSec && word.endSec <= offsetSec + durationSec)
             .map((word) => ({ ...word, startSec: word.startSec - offsetSec, endSec: word.endSec - offsetSec }));
         }
         cost.captionWords = words.length;
       }
+      // No track read (none yet, or an auto-dubbed video's many): the platform's stated language, when it gives one.
+      if (spokenLanguage === 'auto' && baseLanguage(originalLanguage)) spokenLanguage = cost.detectedLanguage = baseLanguage(originalLanguage)!;
       const captioned = words.length >= Math.max(20, durationSec / 30);
       if (captioned && request.onDraftMoments) {
         try { request.onDraftMoments(draftMoments(words, durationSec, offsetSec, request.score)); } catch { /* only shown */ }
