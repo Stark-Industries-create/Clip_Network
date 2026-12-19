@@ -38,12 +38,6 @@ import { usePendingDecision } from '@/components/review/usePendingDecision';
 import { readReviewSession, useReviewSession, useReviewStats, type ReviewSessionSnapshot } from '@/components/review/useReviewSession';
 import { cn } from '@/lib/utils';
 
-interface Speed {
-  firstClipMinutes: number | null; firstClipCount: number;
-  approveMinutes: number | null; approveCount: number;
-  postMinutes: number | null; postCount: number;
-}
-
 /** The bulk endpoint takes at most this many clips per request. */
 const BULK_CHUNK = 100;
 /** The destinations check takes this many clips per request; the current clip's chunk goes first. */
@@ -63,14 +57,6 @@ const UNDO_MS = 5_000;
 /** How long a "nothing happened" line stays, and the shorter line after a decision is sent. */
 const STATUS_MS = 3_000;
 const SENT_LINE_MS = 2_000;
-
-/** Minutes as the largest unit that reads well: 40 min, 3.5 h, 2 days. */
-function duration(minutes: number) {
-  if (minutes < 1) return 'under a minute';
-  if (minutes < 90) return `${Math.round(minutes)} min`;
-  if (minutes < 48 * 60) return `${Math.round(minutes / 6) / 10} h`;
-  return `${Math.round(minutes / 144) / 10} days`;
-}
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -116,7 +102,6 @@ function ApprovalsQueue() {
   const [destinations, setDestinations] = useState<Record<string, ClipDestinations>>({});
   // Clips whose destination check failed: the rail says so instead of "checking" forever.
   const [destError, setDestError] = useState<Set<string>>(new Set());
-  const [speed, setSpeed] = useState<Speed | null>(null);
   const [clips, setClips] = useState<ClipListItem[]>([]);
   // How many rows are on the page; Select all, the counts and Approve all still use every waiting clip.
   const [shown, setShown] = useState(PAGE);
@@ -300,11 +285,6 @@ function ApprovalsQueue() {
     if (reloadTimer.current) clearTimeout(reloadTimer.current);
     reloadTimer.current = setTimeout(() => { reloadTimer.current = null; void load(); }, RELOAD_AFTER_DECISIONS_MS);
   };
-
-  useEffect(() => {
-    if (!token) return;
-    void apiRequest<Speed>('/api/v1/pipeline/speed', { token }).then((res) => setSpeed(res.ok ? res.json.data ?? null : null));
-  }, [token]);
 
   useEffect(() => {
     if (!token) return;
@@ -909,15 +889,6 @@ function ApprovalsQueue() {
       {/* Clips still being made: below the queue so the work to review comes first. */}
       <PipelineList reviewLinks hideHint />
       <div className="space-y-1">
-        {speed && (speed.firstClipCount > 0 || speed.approveCount > 0) && (
-          <p className="font-mono text-xs text-muted-foreground">
-            Last 30 days, typical times:
-            {speed.firstClipMinutes !== null && <> first clip {duration(speed.firstClipMinutes)} after a recording is found ({speed.firstClipCount})</>}
-            {speed.approveMinutes !== null && <> · approved {duration(speed.approveMinutes)} after it is ready ({speed.approveCount})</>}
-            {speed.postMinutes !== null && <> · first post live {duration(speed.postMinutes)} after approval ({speed.postCount})</>}
-            .
-          </p>
-        )}
         {stage && (
           <p className="font-mono text-xs text-muted-foreground">
             Prefer the old list?{' '}

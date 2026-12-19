@@ -3,13 +3,14 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { Grid2x2, History, List, Plus, Send, type LucideIcon } from 'lucide-react';
+import { Grid2x2, History, List, Plus, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Section } from '@/components/ui/section';
 import { Thumbnail } from '@/components/ui/profile-photo';
 import { AppShell } from '@/components/layout/AppShell';
+import { ClipsTabs } from '@/components/layout/PublishTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { usePrefersReducedMotion } from '@/components/home/HeroClip';
 import { apiRequest, type ClipListItem } from '@/lib/saas-types';
@@ -581,15 +582,13 @@ export function ClipLibraryV2() {
       subtitle="Every clip you have made."
       actions={
         <>
-          <Button size="sm" variant="outline" asChild>
-            <Link href={`/approvals${recordingQuery}`}><Send aria-hidden className="mr-1.5 h-3.5 w-3.5" /> {loadState === 'ready' && toReview > 0 ? `Review ${toReview}` : 'Review'}</Link>
-          </Button>
           <Button size="sm" asChild>
             <Link href="/clips/new"><Plus aria-hidden className="mr-1.5 h-3.5 w-3.5" /> New clip</Link>
           </Button>
         </>
       }
     >
+      {!recordingMode && <ClipsTabs />}
       <PageStack>
         <Section
           title={recordingMode ? source?.title ?? 'Clips from one recording' : 'All clips'}

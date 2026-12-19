@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, Upload } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
+import { ClipsTabs } from '@/components/layout/PublishTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { LibraryStatusBar, type LibraryCreator, type LibraryUsage } from '@/components/library/LibraryStatusBar';
 import { ProjectCard, ProjectCardSkeleton, type LibraryRecording } from '@/components/library/ProjectCard';
@@ -166,6 +167,7 @@ function Recordings() {
         </Button>
       ) : undefined}
     >
+      <ClipsTabs />
       <input
         ref={fileInput} type="file" accept={UPLOAD_ACCEPT} className="sr-only" tabIndex={-1} aria-hidden="true"
         onChange={(event) => {

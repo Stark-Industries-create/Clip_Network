@@ -12,8 +12,8 @@ import { cn } from '@/lib/utils';
 type Usage = { analysisHoursUsed: number; monthlyAnalysisHours: number };
 
 /**
- * Top-right on every page: clips and recorded hours left this month, and a direct Upgrade button
- * to the next plan's checkout (hidden on the biggest plan).
+ * Top-right on every page: a direct Upgrade button to the next plan's checkout (hidden on the biggest plan), and,
+ * once a fifth or less of the month is left, the clips and recorded hours still left.
  */
 export function HeaderQuota() {
   const { token, workspace } = useAuth();
@@ -34,8 +34,9 @@ export function HeaderQuota() {
   const canUpgrade = workspace.planTier !== 'ENTERPRISE';
   return (
     <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-      {/* The pill opens the usage page, where the full month's numbers live. */}
-      <Link
+      {/* Only when the month runs low (a fifth or less left): the rest of the time the numbers live on the usage
+          page, and the header stays quiet. The pill opens that page. */}
+      {left.low && <Link
         href="/settings/usage"
         className={cn(
           'inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium tabular-nums outline-none sm:px-3',
@@ -51,7 +52,7 @@ export function HeaderQuota() {
         {/* Phones show the number alone; the words are still read out. */}
         <span className="sr-only sm:not-sr-only">{` clip${left.clips === 1 ? '' : 's'} left`}</span>
         {left.hours != null && <span className="hidden sm:inline text-muted-foreground">· {left.hours} h</span>}
-      </Link>
+      </Link>}
       {canUpgrade && (
         // Lime is kept for the one main action of each page, so Upgrade never takes it. When the month's clips
         // run low it gets a solid white fill (the app's "selected" weight) so it still stands out from the header.
