@@ -9,7 +9,7 @@ import { PipelineIndicator } from '@/components/PipelineStatus';
 import { NotificationBell } from '@/components/NotificationBell';
 import { HeaderQuota } from '@/components/layout/HeaderQuota';
 import { QuickJump } from '@/components/layout/QuickJump';
-import { SidebarDrawer, SidebarRail, toggleSidebar } from '@/components/layout/AppSidebar';
+import { SidebarDrawer, SidebarRail } from '@/components/layout/AppSidebar';
 import { useAuth } from '@/components/providers/AuthProvider';
 
 export type BreadcrumbStep = { label: string; href?: string };
@@ -143,11 +143,8 @@ export function AppShell({
               One row on every screen: menu, title, quota and alerts. On smaller screens the page's own actions sit in a row below. */}
           <div className="mx-auto flex h-14 w-full max-w-[1760px] items-center justify-between gap-2 px-4 sm:gap-4 sm:px-8">
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-              {/* Wide screens: one button shows or hides the sidebar's labels, like YouTube Studio's menu button. */}
-              <Button variant="ghost" size="icon" className="hidden shrink-0 lg:inline-flex" onClick={toggleSidebar}
-                aria-label="Show or hide the menu labels">
-                <Menu className="h-5 w-5" />
-              </Button>
+              {/* Phones and tablets only: opens the menu drawer. On wide screens the rail is always there and opens
+                  its labels on hover or with its own pin button. */}
               <Button
                 variant="ghost"
                 size="icon"

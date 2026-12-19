@@ -75,13 +75,6 @@ const HELP: NavItem[] = [
 const ADMIN: NavItem = { href: '/admin', label: 'Admin', icon: ShieldAlert };
 
 const PIN_KEY = 'clipnet.sidebar.pinned';
-/** The header's menu button (wide screens) sends this to open or close the labelled sidebar, as in YouTube Studio. */
-export const SIDEBAR_TOGGLE_EVENT = 'clipnet:sidebar-toggle';
-
-/** Opens or closes the labelled sidebar on wide screens (the rail listens for it). */
-export function toggleSidebar() {
-  window.dispatchEvent(new Event(SIDEBAR_TOGGLE_EVENT));
-}
 // Hovering opens the rail only after the pointer rests a moment, so sweeping across it never flickers.
 const OPEN_DELAY_MS = 220;
 const CLOSE_DELAY_MS = 120;
@@ -462,11 +455,6 @@ export function SidebarRail() {
     setHovered(false);
     setHint(null);
   }, []);
-
-  useEffect(() => {
-    window.addEventListener(SIDEBAR_TOGGLE_EVENT, togglePin);
-    return () => window.removeEventListener(SIDEBAR_TOGGLE_EVENT, togglePin);
-  }, [togglePin]);
 
   const onHint = useCallback<Hint>((target, label) => {
     if (!target || !label) return setHint(null);
