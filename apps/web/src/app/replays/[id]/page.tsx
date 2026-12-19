@@ -20,6 +20,7 @@ import { FirstClipWait } from '@/components/clips/video/FirstClipWait';
 import { ClipActions } from '@/components/clips/video/NowPlaying';
 import { QueueList } from '@/components/clips/video/QueueList';
 import { ReplayOffers } from '@/components/clips/video/ReplayOffers';
+import { AskForClips, type ClipKind } from '@/components/clips/video/AskForClips';
 import { bringIntoView, useClipUrl, useQueueActions } from '@/components/clips/video/useVideoPlayer';
 import { clock } from '@/components/ReplayStart';
 import { approvalToast } from '@/lib/approval-toast';
@@ -224,6 +225,21 @@ function Replay() {
     setOfferBusy(null);
   }
 
+  const [asking, setAsking] = useState(false);
+  /** New clips from this recording for what the creator asks (POST /replays/:id/ask). */
+  async function askFor(wanted: { ask: string; mode: ClipKind | undefined }) {
+    if (!token || !status || asking) return;
+    setAsking(true);
+    const res = await apiRequest(`/api/v1/replays/${encodeURIComponent(status.video.id)}/ask`, {
+      method: 'POST', token, body: { ...(wanted.ask ? { ask: wanted.ask } : {}), ...(wanted.mode ? { mode: wanted.mode } : {}) },
+    }).catch(() => null);
+    if (res?.ok) notify('Finding these clips. They appear here as they are made.', 'success');
+    else notify(errorText(res?.json.error, 'Could not start. Try again.'), 'error',
+      res?.status === 402 ? { label: 'Upgrade', href: upgradeHref(workspace?.planTier) } : undefined);
+    await load();
+    setAsking(false);
+  }
+
   async function loadSpoken() {
     if (!token || spoken.length >= clips.length) return;
     const res = await apiRequest<ClipListItem[]>(`/api/v1/clips?view=list&sourceVideoId=${encodeURIComponent(id)}`, { token }).catch(() => null);
@@ -323,6 +339,10 @@ function Replay() {
               <ReplayOffers status={status} offers={offersOf(status, canMake)} lead={lead} busy={offerBusy} planTier={workspace?.planTier}
                 clipsLeft={workspace ? Math.max(0, workspace.monthlyClipLimit - workspace.clipsUsedThisPeriod) : null}
                 onMore={() => void take('more')} onWatch={() => void take('watch')} />
+              {canMake && (
+                <AskForClips busy={asking} onAsk={(wanted) => void askFor(wanted)}
+                  ready={['CLIPPED', 'MOMENTS_READY'].includes(status.video.detectionStatus) || (status.video.detectionStatus === 'SKIPPED' && ['MORE_MOMENTS', 'CLIP_QUOTA'].includes(status.video.planHold ?? ''))} />
+              )}
             </div>
           </div>
 

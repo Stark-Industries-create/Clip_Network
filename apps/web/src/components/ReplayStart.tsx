@@ -10,6 +10,7 @@ import { humanize } from '@/lib/humanize';
 import { apiRequest } from '@/lib/saas-types';
 import { parseChannelLink } from '@/lib/channel-link';
 import type { RunStyle } from '@/lib/run-style';
+import { Input } from '@/components/ui/input';
 import { upgradeHref } from '@/lib/upgrade';
 import { importFromLink, isFileLink } from '@/lib/upload-recording';
 import { Slider } from '@/components/ui/slider';
@@ -77,6 +78,8 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
   const [busy, setBusy] = useState<'checking' | 'clipping' | null>(null);
   // The person chose to clip only part of a video that fits the plan anyway, to keep hours for later.
   const [partOnly, setPartOnly] = useState(false);
+  // What to find, in the creator's words ("the ten funniest moments"); empty means the best moments.
+  const [wanted, setWanted] = useState('');
 
   const checkedOnArrival = useRef('');
   useEffect(() => {
@@ -123,7 +126,8 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
     setError('');
     setOverLimit(false);
     const res = await apiRequest<{ videoId: string; creatorId: string; platform: 'TWITCH' | 'YOUTUBE' | 'KICK' }>('/api/v1/replays', {
-      method: 'POST', token, body: { url: link.trim(), ...(style ? { style } : {}), ...(segment ? { segment } : {}) },
+      method: 'POST', token, body: { url: link.trim(), ...(segment ? { segment } : {}),
+        ...(style || wanted.trim() ? { style: { ...style, ...(wanted.trim() ? { strategy: { mode: 'BEST', ask: wanted.trim() } } : {}) } } : {}) },
     });
     if (res.ok && res.json.data) {
       if (watch) {
@@ -203,6 +207,13 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
               </p>
             </div>
           </div>
+
+          <label className="block space-y-1 text-xs">
+            <span className="font-medium">What to find <span className="font-normal text-muted-foreground">(optional)</span></span>
+            <Input value={wanted} maxLength={300} onChange={(event) => setWanted(event.target.value)} className="h-10 text-sm"
+              placeholder="The ten funniest moments, or every talk about AI" />
+            <span className="block text-muted-foreground">Leave it empty for the best moments.</span>
+          </label>
 
           {canTrim && (
             <label className="flex cursor-pointer items-start gap-2 text-xs">

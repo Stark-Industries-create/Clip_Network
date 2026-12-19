@@ -150,3 +150,11 @@ describe('Clocks and lengths', () => {
     expect(() => parseTranscript({ durationSec: 600, cues, highlights: [long] })).not.toThrow();
   });
 });
+
+describe('Stutters in a title', () => {
+  it('says a stuttered phrase once, and leaves ordinary lines alone', () => {
+    expect(speechTitle('That was that was that was the moment nobody else saw coming?')).toBe('That was the moment nobody else saw coming?');
+    expect(speechTitle('Trust is is the proof of the pudding for every single customer.')).toBe('Trust is the proof of the pudding for every single customer');
+    expect(speechTitle('This is a normal sentence about the chip business in India today.')).toBe('This is a normal sentence about the chip business in India today');
+  });
+});

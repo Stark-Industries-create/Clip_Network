@@ -1,7 +1,21 @@
 import { createCreatorWithinPlan } from './creator-limit.js';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
-import { RunStyleSchema, SAAS_PLANS, type PlanTier } from '@clip-network/shared';
+import { ContentStrategySchema, parseRunStyle, RunStyleSchema, SAAS_PLANS, STRATEGY_MODES, type PlanTier, type RunStyle } from '@clip-network/shared';
+import { resolveStrategy } from '../discovery/strategy.js';
+
+/**
+ * A run's style as stored on the recording, with what to make (a kind of moment or the creator's own words) read once
+ * into the fields picking uses; null when nothing was picked.
+ */
+export function storedRunStyle(style: RunStyle | null): string | null {
+  if (!style) return null;
+  const resolved = resolveStrategy(style.strategy);
+  // Stored only in a shape that reads back (an unreadable run style would lose the layout and captions too).
+  const strategy = resolved && ContentStrategySchema.safeParse(resolved).success ? resolved : undefined;
+  const stored = { ...style, strategy };
+  return Object.values(stored).some((value) => value !== undefined) ? JSON.stringify(stored) : null;
+}
 import { assertPublicUrl, requireAuth } from '../../auth.js';
 import { effectivePlan, ensureCurrentBillingPeriod, planLimitError } from '../../billing-period.js';
 import { syncCreatorDefaultCampaign } from '../campaign/service.js';
@@ -229,7 +243,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const styleInput = (request.body as { style?: unknown } | null)?.style;
     const style = styleInput === undefined ? null : RunStyleSchema.safeParse(styleInput);
     if (style && !style.success) return reply.status(400).send({ success: false, error: 'That clip style is not one we offer.' });
-    const runStyleJson = style?.success && Object.keys(style.data).length ? JSON.stringify(style.data) : null;
+    const runStyleJson = storedRunStyle(style?.success ? style.data : null);
     const read = await readLink(request.body);
     if ('error' in read) return reply.status(read.status ?? 400).send({ success: false, error: read.error });
     const { info } = read;
@@ -390,7 +404,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const durationSec = Number.isFinite(declared) && declared > 0 ? Math.min(declared, MAX_UPLOAD_SEC) : 0;
     const style = body.style === undefined ? null : RunStyleSchema.safeParse(body.style);
     if (style && !style.success) return reply.status(400).send({ success: false, error: 'That clip style is not one we offer.' });
-    const runStyleJson = style?.success && Object.keys(style.data).length ? JSON.stringify(style.data) : null;
+    const runStyleJson = storedRunStyle(style?.success ? style.data : null);
     const storage = getS3StorageConfig(true);
     if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });
 
@@ -451,7 +465,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (!downloadUrl || !(await assertPublicUrl(downloadUrl)).safe) return reply.status(400).send({ success: false, error: LINK_IMPORT_HELP });
     const style = body.style === undefined ? null : RunStyleSchema.safeParse(body.style);
     if (style && !style.success) return reply.status(400).send({ success: false, error: 'That clip style is not one we offer.' });
-    const runStyleJson = style?.success && Object.keys(style.data).length ? JSON.stringify(style.data) : null;
+    const runStyleJson = storedRunStyle(style?.success ? style.data : null);
     const storage = getS3StorageConfig();
     if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });
     if ((activeLinkImports.get(ctx.workspaceId) ?? 0) >= MAX_LINK_IMPORTS_PER_WORKSPACE || activeLinkImportsTotal >= MAX_LINK_IMPORTS_TOTAL) {
@@ -524,6 +538,39 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     }
     await logAudit('MORE_CLIPS_REQUESTED', 'ChannelVideo', videoId, {}, ctx.workspaceId, ctx.userId);
     return reply.status(202).send({ success: true, data: { videoId } });
+  });
+
+  /**
+   * "Ask for more": new clips from a recording whose clips are ready, picked for what the creator asks now ("find the
+   * ten funniest moments", or a kind of moment). The transcript is kept, so this costs no new analysis hours; moments
+   * already clipped are skipped, and each new clip counts against the month's clips as usual.
+   */
+  app.post('/api/v1/replays/:videoId/ask', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { videoId } = request.params as { videoId: string };
+    const body = (request.body ?? {}) as { ask?: unknown; mode?: unknown };
+    const ask = typeof body.ask === 'string' ? body.ask.trim().slice(0, 300) : '';
+    const mode = STRATEGY_MODES.find((value) => value === body.mode);
+    if (body.mode !== undefined && !mode) return reply.status(400).send({ success: false, error: 'That kind of clip is not one we make.' });
+    const strategy = resolveStrategy({ ...(mode ? { mode } : {}), ask });
+    if (!strategy) return reply.status(400).send({ success: false, error: 'Say what to find, or pick a kind of clip.' });
+    const video = await prisma.channelVideo.findFirst({ where: { id: videoId, workspaceId: ctx.workspaceId },
+      select: { id: true, detectionStatus: true, planHold: true, runStyleJson: true } });
+    if (!video) return reply.status(404).send({ success: false, error: 'That recording no longer exists.' });
+    // Done, or waiting on the plan (more moments, the month's clips): a held recording is paused, not failed.
+    const ready = ['CLIPPED', 'MOMENTS_READY'].includes(video.detectionStatus)
+      || (video.detectionStatus === 'SKIPPED' && [MORE_MOMENTS_HOLD, 'CLIP_QUOTA'].includes(video.planHold ?? ''));
+    if (!ready) return reply.status(409).send({ success: false, error: 'Wait until this recording\'s clips are ready, then ask again.' });
+    const runStyleJson = storedRunStyle({ ...parseRunStyle(video.runStyleJson), strategy });
+    const queued = await prisma.channelVideo.updateMany({
+      where: { id: video.id, detectionStatus: video.detectionStatus },
+      data: { runStyleJson, planHold: MORE_REQUESTED_HOLD, clipJobId: null, detectionStatus: 'DETECTED', automationError: null,
+        nextAutomationAttemptAt: null, requestedAt: new Date(), analysisStartedAt: null, automationFailures: 0 },
+    });
+    if (!queued.count) return reply.status(409).send({ success: false, error: 'This recording changed just now. Try again.' });
+    await logAudit('CLIPS_ASKED_FOR', 'ChannelVideo', videoId, { mode: strategy.mode, count: strategy.count ?? null }, ctx.workspaceId, ctx.userId);
+    return reply.status(202).send({ success: true, data: { videoId, strategy } });
   });
 
   /** Where a pasted replay is: analysis progress, its clips (strongest first) and whether its channel is watched. */

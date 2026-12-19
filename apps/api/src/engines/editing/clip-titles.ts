@@ -12,6 +12,9 @@ const MAX_TITLE = 100;
  * first, then sentences of a readable length), without leading filler, capped at 70 characters on a
  * word boundary. Null when the clip has no usable speech (gameplay, music, a few words).
  */
+/** One to three words said again right after themselves, any number of times. */
+const STUTTER = /(?<![\p{L}\p{N}'])((?:[\p{L}\p{N}']+ ){0,2}[\p{L}\p{N}']+)(?:,? \1)+(?![\p{L}\p{N}'])/giu;
+
 export function speechTitle(transcript: string): string | null {
   const sentences = transcript
     // Caption tracks mark speaker changes with ">>" and sounds with [brackets]; neither belongs in a title.
@@ -20,6 +23,8 @@ export function speechTitle(transcript: string): string | null {
     .map((sentence) => sentence.replace(/^[^\p{L}\p{N}]+/u, '').replace(LEADING_FILLER, '').replace(/^[^\p{L}\p{N}]+/u, '').trim())
     // Emoji never belong in a title, and a line of filler or one with generated-title vocabulary is not the clip's line.
     .map((sentence) => sentence.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').replace(/\s+/g, ' ').replace(/\s+([.,!?;:])/g, '$1').trim())
+    // A stutter ("that was that was that was", "is is") is said once in a title; the clip's captions keep every word.
+    .map((sentence) => sentence.replace(STUTTER, '$1'))
     .filter((sentence) => sentence.replace(/[^\p{L}\p{N}]/gu, '').length >= 12 && !isFillerLine(sentence) && !isSloppyTitle(sentence));
   if (!sentences.length) return null;
   // Prefer a full, specific line; a question or exclamation only wins when it says something.

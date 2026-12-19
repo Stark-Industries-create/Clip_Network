@@ -7,6 +7,8 @@ import { loadLearnedModel, shadowPrediction } from '../../services/ranking-weigh
 import { chatPeaksForRecording } from '../../services/chat-activity.js';
 import { twitchViewerClipPeaks } from '../../services/twitch-clips.js';
 import { sharedScore } from './content-signal.js';
+import { strategyFit, strategyScore, STRATEGY_LABELS, type ContentStrategy } from '../discovery/strategy.js';
+import { topicSegments } from '../discovery/topic-segments.js';
 
 /** Letters, combining marks (Devanagari vowel signs are \p{M}) and digits form one word. */
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
@@ -982,8 +984,16 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         .map((cue) => shiftCue(cue, -candidate.startSec)),
     }] : shared ? chooseForWorkspace(manifest, evaluate, choice, requiredTopics.length, refinedOnly)
       : pickForRecording(manifest, score, choice.lengths);
+    // What the creator asked to make from this recording (Clip a video > What to make) re-ranks the pick; a quick
+    // first pass keeps its refined moments, and the full pass after it applies the ask.
+    const strategy = parseRunStyle(source.runStyleJson).strategy;
+    if (!candidate && !refinedOnly && steersPicking(strategy)) {
+      selected.splice(0, selected.length, ...pickForStrategy(manifest, selected, score, choice.lengths, strategy));
+    }
     // After a first pass, only moments that do not overlap its clips (an identical range is the same clip, linked).
-    const highlights = withoutMadeOverlaps(selected, earlierClips).filter(highlight => evaluate(highlight.transcript).passed);
+    // A moment whose transcript is a speech-to-text loop would show broken captions: it is never clipped.
+    const highlights = withoutMadeOverlaps(selected, earlierClips)
+      .filter(highlight => evaluate(highlight.transcript).passed && !transcriptLoops(highlight.transcript));
     // Moments first (the default): keep the moments and render none. A person picks which become clips
     // (clipMoment), and only those use the monthly clip quota. Autopilot renders every moment.
     // A replay pasted or a file uploaded by hand asked for clips of that one video: it is clipped whole, as before.
@@ -1845,6 +1855,80 @@ export function chooseForWorkspace(manifest: SourceTranscript,
 export function pickForRecording(manifest: SourceTranscript, score: (text: string) => number, lengths: ClipLengths) {
   const fitting = (manifest.highlights ?? []).filter((highlight) => servesLengths(highlight, lengths));
   return fitting.length ? fitting : selectHighlights(manifest, score, undefined, lengths);
+}
+
+/**
+ * Whether a transcript holds a speech-to-text loop: a word or a phrase of up to three words said five or more times in
+ * a row ("very very very very very", "Pura Pura Pura Pura Pura"). Real speech repeats a word two or three times; five
+ * or more is the transcriber stuck on unclear audio, and a clip of it shows broken captions.
+ */
+const CHANTS = /^(?:(?:ha|he|hi|ho|ah|la|na)+|no|yes|yeah|go|come on|wow|oh|bro)$/;
+
+export function transcriptLoops(text: string): boolean {
+  const words = text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+  // A phrase of n words said r times makes n * (r - 1) words in a row equal to the word n before them.
+  for (let size = 1; size <= 3; size += 1) {
+    let run = 0;
+    for (let index = size; index < words.length; index += 1) {
+      // Laughter and short calls ("ha ha ha", "no no no", "go go go") are said many times over; never a loop.
+      run = words[index] === words[index - size] && !(size === 1 && CHANTS.test(words[index]!)) ? run + 1 : 0;
+      if (run >= size * 4) return true;
+    }
+  }
+  return false;
+}
+
+/** The model's moment kinds (llm-highlights.ts CATEGORIES) that answer each kind of ask. */
+const STRATEGY_CATEGORIES: Readonly<Record<ContentStrategy['mode'], readonly string[]>> = {
+  BEST: [], TOPICS: [], STORIES: ['STORY', 'EMOTIONAL'], TEACHING: ['INSIGHT', 'TUTORIAL'], FUNNY: ['FUNNY', 'REACTION'],
+};
+
+/** Whether a strategy changes the pick at all: the best moments of any subject is the default pick. */
+export function steersPicking(strategy: ContentStrategy | null | undefined): strategy is ContentStrategy {
+  return !!strategy && (strategy.mode !== 'BEST' || !!strategy.topics?.length || !!strategy.count);
+}
+
+/**
+ * Re-picks a recording's moments for what the creator asked to make (strategy.ts): the analysis's own moments and a
+ * fresh scan of the whole transcript, ranked by how well each fits the ask and then by its own score, without overlaps.
+ * As many as the ask names, otherwise the usual one per ten minutes, but only moments that fit: an ask for ten funny
+ * moments in a recording with three gets three, not seven unrelated ones. When nothing fits, the best moments are kept
+ * as usual. A moment that fits gets a plain reason saying so; its words are never changed, only which are kept.
+ */
+export function pickForStrategy(manifest: SourceTranscript, picked: readonly SelectedHighlight[],
+  score: (text: string) => number, lengths: ClipLengths, strategy: ContentStrategy): SelectedHighlight[] {
+  // "One per topic" without a subject: the recording's own topics (topic-segments.ts), the strongest moment of each.
+  const perTopic = strategy.mode === 'TOPICS' && !strategy.topics?.length ? topicSegments(manifest.cues) : null;
+  const topicOf = (highlight: SelectedHighlight) => {
+    const middle = (highlight.startSec + highlight.endSec) / 2;
+    return perTopic?.findIndex((segment) => middle >= segment.startSec && middle < segment.endSec) ?? -1;
+  };
+  const limit = strategy.count ?? (perTopic?.length ? Math.min(perTopic.length, clipBudget(manifest) * 2) : clipBudget(manifest));
+  // The scan itself is steered, so a short joke in a long talk is found as a window of its own.
+  const scanned = selectHighlights(manifest, (text) => strategyScore(strategy, score(text), text), Math.max(limit * 3, clipBudget(manifest) * 3), lengths);
+  const usable = [...picked, ...scanned].filter((highlight) => score(highlight.transcript) > 0 && !transcriptLoops(highlight.transcript));
+  // Nothing usable to re-pick from: the analysis's own pick stands.
+  if (!usable.length) return [...picked];
+  const top = Math.max(1, ...usable.map((highlight) => highlight.rank));
+  const keyed = usable.map((highlight) => {
+    // A model that ranked the moment named its kind; when that kind is what was asked for, it counts as a good fit.
+    const named = highlight.category && STRATEGY_CATEGORIES[strategy.mode].includes(highlight.category) ? 0.8 : 0;
+    const fit = Math.max(strategyFit(strategy, highlight.transcript), strategy.topics?.length ? 0 : named);
+    return { highlight, fit, key: fit + 0.25 * (highlight.rank / top) };
+  }).sort((a, b) => b.key - a.key);
+  // Near-repeats keep the better one, so the list is best first before they are dropped.
+  const distinct = new Set(dropNearDuplicates(keyed.map((entry) => entry.highlight)));
+  const ranked = keyed.filter((entry) => distinct.has(entry.highlight));
+  const fitting = ranked.filter((entry) => entry.fit > 0);
+  const label = strategy.ask ? `"${strategy.ask.slice(0, 80)}"` : STRATEGY_LABELS[strategy.mode].toLowerCase();
+  const kept: SelectedHighlight[] = [];
+  for (const { highlight, fit } of fitting.length ? fitting : ranked) {
+    if (kept.length >= limit) break;
+    if (kept.some((other) => highlight.startSec < other.endSec && other.startSec < highlight.endSec)) continue;
+    if (perTopic && topicOf(highlight) >= 0 && kept.some((other) => topicOf(other) === topicOf(highlight))) continue;
+    kept.push(fit >= 0.4 && !highlight.reason ? { ...highlight, reason: `Fits what you asked for: ${label}.` } : highlight);
+  }
+  return kept.sort((a, b) => a.startSec - b.startSec);
 }
 
 /** A workspace's choice profile and the words its active campaigns ask a creator's clips to mention. */

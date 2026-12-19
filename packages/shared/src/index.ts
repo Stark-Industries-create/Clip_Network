@@ -69,11 +69,26 @@ export type CaptionStyleId = z.infer<typeof CaptionStyleIdSchema>;
 export const LayoutModeSchema = z.enum(['SPLIT_FACECAM_BOTTOM', 'CENTER_CROP_9_16', 'PIP_FACECAM', 'TWO_SPEAKER_SPLIT']);
 export type LayoutMode = z.infer<typeof LayoutModeSchema>;
 
+/**
+ * What a creator wants made from one recording: the best moments, or one kind (topics, stories, lessons, funny), or
+ * their own words ("find the ten funniest moments"), read into the same fields. Steers which moments are picked.
+ */
+export const STRATEGY_MODES = ['BEST', 'TOPICS', 'STORIES', 'TEACHING', 'FUNNY'] as const;
+export const ContentStrategySchema = z.object({
+  mode: z.enum(STRATEGY_MODES),
+  ask: z.string().trim().max(300).optional(),
+  count: z.number().int().min(1).max(30).optional(),
+  topics: z.array(z.string().trim().min(1).max(60)).max(5).optional(),
+}).strict();
+export type ContentStrategy = z.infer<typeof ContentStrategySchema>;
+
 /** The style picked for one run (the home page's style pills); anything left out uses the creator's default. */
 export const RunStyleSchema = z.object({
   layout: LayoutModeSchema.optional(),
   captionStyle: CaptionStyleIdSchema.optional(),
   enableSfx: z.boolean().optional(),
+  /** What to make from this recording; absent means the best moments. */
+  strategy: ContentStrategySchema.optional(),
 }).strict();
 export type RunStyle = z.infer<typeof RunStyleSchema>;
 

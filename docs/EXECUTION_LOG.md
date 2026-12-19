@@ -35,3 +35,23 @@ From the study of 82 OpusClip AI Producer presets (`docs/research/opusclip-produ
 five built-in styles (Serif accent, Glow keywords, Stacked statement, Grey reveal, One word), a key-word accent
 (font, italic, size, glow, own line), the REVEAL animation, and numbers on cards. Reviewed; two regressions in
 star-word sizing found and fixed. Production: `74849d9`.
+
+## 2026-12-19: content strategy modes and "Ask for clips"
+
+What changed:
+- `apps/api/src/engines/discovery/strategy.ts`: modes BEST, TOPICS, STORIES, TEACHING, FUNNY. `parseAsk` reads a plain-English ask ("Find the ten funniest moments", "Extract every discussion about AI") into mode, count and subjects without a model. `strategyFit` scores a moment's words for a mode or subject (Unicode-aware, so Hindi subjects match).
+- `RunStyleSchema.strategy` (shared) is stored on the recording. `pickForStrategy` (source-automation.ts) re-picks from the analysis's moments plus a steered scan of the whole transcript. It keeps only moments that fit, one per topic for "One per topic", and as many as asked. A model's category (FUNNY, STORY, TUTORIAL...) counts as a fit. When nothing fits, the usual best moments stand. Fitting clips say why: "Fits what you asked for: ...".
+- `POST /api/v1/replays/:id/ask` makes new clips from a finished recording for a new ask, reusing the transcript (no new analysis hours). The web shows it as "Ask for clips" on the recording page, and as an optional "What to find" field when pasting a link.
+- Speech-to-text loops ("very very very very very") are never clipped (`transcriptLoops`), and titles say a stutter once.
+
+Tested live on the local Docker stack in the in-app browser, with a 55-minute Raj Shamani YouTube interview (local testing only, nothing published):
+- default run: 3 clips;
+- "Extract every discussion about AI and Nvidia": 4 new clips, each with the fit reason ("How do you compete with let's say an Nvidia?");
+- "Funny moments": nothing in this interview fits, so it fell back to the best moments with no fit claim.
+API 1036 and web 367 tests pass.
+
+Found and not fixed:
+- Local whisper (base) on Hinglish audio produces mixed scripts and loops.
+- Titles and transcript quality need the hosted transcriber or a larger model.
+- When an ask finds nothing that fits, the page does not yet say so.
+- Architecture docs are in `docs/system/`.
