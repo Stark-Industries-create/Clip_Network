@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { AlertTriangle, KeyRound, Radio, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Thumbnail } from '@/components/ui/profile-photo';
+import { Section } from '@/components/ui/section';
 import type { TurnRow } from '@/lib/home-turn';
 import { cn } from '@/lib/utils';
 
@@ -16,9 +17,8 @@ const PROBLEM_ICON: Partial<Record<TurnRow['key'], LucideIcon>> = { posts: Alert
 export function YourTurn({ rows }: { rows: TurnRow[] }) {
   if (!rows.length) return null;
   return (
-    <section aria-labelledby="your-turn-title">
-      <h2 id="your-turn-title" className="font-display text-lg font-semibold leading-tight">Waiting for you</h2>
-      <ul className="mt-4 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+    <Section id="your-turn" title="Waiting for you" count={rows.length}>
+      <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
         {rows.map((row, index) => {
           const Icon = PROBLEM_ICON[row.key];
           const first = index === 0;
@@ -44,6 +44,6 @@ export function YourTurn({ rows }: { rows: TurnRow[] }) {
           );
         })}
       </ul>
-    </section>
+    </Section>
   );
 }

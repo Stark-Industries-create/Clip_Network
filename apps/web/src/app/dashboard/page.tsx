@@ -170,7 +170,7 @@ export default function DashboardPage() {
 
   return (
     <AppShell title="Home">
-      <PageStack className="space-y-10">
+      <PageStack className="space-y-14">
         {loadFailed && (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3 text-sm">
             <span>Part of this page could not load.</span>

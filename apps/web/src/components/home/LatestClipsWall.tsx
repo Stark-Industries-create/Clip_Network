@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Thumbnail } from '@/components/ui/profile-photo';
+import { Section } from '@/components/ui/section';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { type ClipListItem } from '@/lib/saas-types';
 import { clock } from '@/lib/clip-scores';
@@ -42,7 +43,7 @@ function ClipFrame({ clip }: { clip: ClipListItem }) {
       onPointerEnter={() => setActive(true)} onPointerLeave={() => setActive(false)}
       onFocus={() => setActive(true)} onBlur={() => setActive(false)}
       className="group block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
-      <span className="relative block aspect-[9/16] overflow-hidden rounded-xl bg-muted ring-primary transition-shadow duration-150 group-hover:ring-2 motion-reduce:transition-none">
+      <span className="relative block aspect-[9/16] overflow-hidden rounded-xl bg-muted ring-foreground/40 transition-shadow duration-150 group-hover:ring-2 motion-reduce:transition-none">
         <Thumbnail src={clip.thumbnailUrl ?? clip.sourceVideo?.thumbnailUrl}
           className="h-full w-full rounded-none object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100" />
         {preview && <video src={preview} muted autoPlay loop playsInline aria-hidden className="absolute inset-0 h-full w-full object-cover" />}
@@ -73,14 +74,11 @@ export function LatestClipsWall({ clips, className }: { clips: ClipListItem[]; c
   const latest = clips.filter((c) => c.executionStatus === 'COMPLETED' && !c.archivedAt).slice(0, 6);
   if (!latest.length) return null;
   return (
-    <section aria-labelledby="latest-clips-title" className={cn('min-w-0', className)}>
-      <div className="mb-4 flex items-baseline justify-between gap-3">
-        <h2 id="latest-clips-title" className="font-display text-lg font-semibold">Latest clips</h2>
-        <Link href="/clips" className="inline-flex min-h-6 items-center text-sm text-muted-foreground hover:text-foreground hover:underline">All clips</Link>
-      </div>
+    <Section id="latest-clips" title="Latest clips" className={cn('min-w-0', className)}
+      action={<Link href="/clips" className="text-xs text-muted-foreground hover:text-foreground hover:underline">All clips</Link>}>
       <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
         {latest.map((clip) => <li key={clip.id} className="min-w-0"><ClipFrame clip={clip} /></li>)}
       </ul>
-    </section>
+    </Section>
   );
 }

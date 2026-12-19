@@ -77,17 +77,15 @@ export function InviteNudge({ posted }: { posted: number }) {
 
   return (
     <section aria-labelledby="invite-offer-title"
-      className="relative overflow-hidden rounded-xl border border-primary/40 bg-card">
-      {/* A lime rule along the top, like the on-air marker: the one place on Home that offers something free. */}
-      <div aria-hidden className="h-1 w-full bg-primary" />
+      className="relative overflow-hidden rounded-xl border border-border bg-card">
       <button type="button" onClick={dismiss} aria-label="Close the invite offer"
-        className="absolute right-2 top-3 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
         <X className="h-4 w-4" aria-hidden="true" />
       </button>
-      <div className="grid gap-5 p-5 sm:p-6 md:grid-cols-[1fr_auto] md:items-center md:gap-8">
+      <div className="grid gap-6 p-6 sm:p-8 md:grid-cols-[1fr_auto] md:items-center md:gap-8">
         <div className="min-w-0 pr-8 md:pr-0">
-          <p className="font-mono text-xs text-primary">+{bonus} clips for you · +{bonus} for them</p>
-          <h2 id="invite-offer-title" className="mt-2 font-display text-2xl font-bold leading-tight sm:text-3xl">
+          <p className="font-mono text-xs text-muted-foreground">+{bonus} clips for you · +{bonus} for them</p>
+          <h2 id="invite-offer-title" className="mt-2 text-balance font-display text-2xl font-bold leading-[1.1] tracking-[-0.02em] sm:text-[30px]">
             Give {bonus} clips. Get {bonus} clips.
           </h2>
           <p className="mt-2 max-w-xl text-sm text-muted-foreground">
@@ -104,7 +102,7 @@ export function InviteNudge({ posted }: { posted: number }) {
         <div className="flex min-w-0 flex-col gap-2 md:w-80">
           <div className="flex min-w-0 items-center rounded-lg border border-border bg-background pl-3">
             <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground" title={data.link}>{data.link}</span>
-            <Button size="lg" onClick={() => void copy()} className="m-1 shrink-0">
+            <Button size="lg" variant="selected" onClick={() => void copy()} className="m-1 shrink-0">
               {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
               {copied ? 'Copied' : 'Copy link'}
             </Button>
