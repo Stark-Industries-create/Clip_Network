@@ -10,6 +10,7 @@ import { humanize } from '@/lib/humanize';
 import { isLandscapeFormat } from '@/lib/formats';
 import { clock, grade, headlines, scoreTone } from '@/lib/clip-scores';
 import { Select } from '@/components/ui/select';
+import { GroupSeriesButton, seriesLabel } from './ClipSeries';
 
 type Sort = 'score' | 'time';
 
@@ -28,6 +29,7 @@ export function RecordingClipGrid({ clips, onChanged }: { clips: ClipJob[]; onCh
     ? (b.highlight?.totalScore ?? -1) - (a.highlight?.totalScore ?? -1)
     : (a.startSec ?? 0) - (b.startSec ?? 0)), [clips, sort]);
 
+  const videoId = clips.find((clip) => clip.sourceVideo?.id)?.sourceVideo?.id;
   const iconButton = 'inline-flex h-9 items-center gap-2 rounded-lg bg-secondary px-3 text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/70 disabled:opacity-40';
 
   return (
@@ -41,6 +43,8 @@ export function RecordingClipGrid({ clips, onChanged }: { clips: ClipJob[]; onCh
             </button>
           ))}
         </div>
+        <div className="flex flex-wrap items-center gap-3">
+        {videoId && <GroupSeriesButton videoId={videoId} onChanged={onChanged} />}
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
           Order
           <Select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="h-8 rounded-lg border border-border bg-background px-2 text-xs text-foreground">
@@ -48,6 +52,7 @@ export function RecordingClipGrid({ clips, onChanged }: { clips: ClipJob[]; onCh
             <option value="time">As in the recording</option>
           </Select>
         </label>
+        </div>
       </div>
 
       {view === 'grid' ? (
@@ -95,6 +100,7 @@ export function RecordingClipGrid({ clips, onChanged }: { clips: ClipJob[]; onCh
                   <div className="space-y-1">
                     <Link href={`/clips/${clip.id}`} className="font-display text-base font-semibold leading-snug hover:text-primary">{clip.title}</Link>
                     <p className="text-xs text-muted-foreground">
+                      {seriesLabel(clip) && <span className="font-mono tabular-nums" title={clip.series!.title}>{seriesLabel(clip)} · </span>}
                       {clip.archivedAt ? 'Archived' : humanize(clip.approvalStatus)} · {clock(clip.durationSec)} · {clip.publishPosts?.length ?? 0} {(clip.publishPosts?.length ?? 0) === 1 ? 'destination' : 'destinations'}
                     </p>
                     {clip.highlight?.reason && <p className="line-clamp-3 text-sm text-muted-foreground">{clip.highlight.reason}</p>}

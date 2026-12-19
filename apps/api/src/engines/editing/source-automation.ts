@@ -1,4 +1,6 @@
 import { autoApproveClips, logSafeError } from '../distribution/pipeline.js';
+import { seriesAutopilotEnabled } from '../discovery/series-planner.js';
+import { planRecordingSeries } from './clip-series.js';
 import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
 import { Prisma, type PrismaClient } from '@prisma/client';
@@ -908,6 +910,13 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
               automationError: 'Clips for this recording could not be created because they already exist. Review its clips or contact support.' },
       });
       console.error('Clip creation collided with existing clips', source.id, made ? 'linked existing clips' : 'gave up');
+    }
+    // Sequential episodes (SERIES_AUTOPILOT=true, off by default): connected clips just made become a
+    // numbered series before they render or post, so titles and captions carry "Part N" and parts post in
+    // order. A failure here leaves them as single clips and never fails the analysis.
+    if (seriesAutopilotEnabled()) {
+      await planRecordingSeries(prisma, workspaceId, source.id)
+        .catch((error: unknown) => console.error('Series planning skipped', source.id, logSafeError(error)));
     }
     return true;
   } catch (error) {

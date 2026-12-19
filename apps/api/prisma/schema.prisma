@@ -118,6 +118,7 @@ model Workspace {
   mediaAssets          MediaAsset[]
   clipDrafts ClipDraft[]
   editorFrames EditorFrame[]
+  clipSeries ClipSeries[]
   @@index([lastServedAt]) // worker queue polling (20261216100000_worker_queue_indexes)
   @@index([billingSubscriptionId]) // Paddle webhooks (20261218000000_paddle_billing)
   @@index([billingCustomerId])
@@ -365,6 +366,11 @@ model ClipJob {
   cropJson             String? // part of the source picture used, as fractions {x,y,width,height}; null: the whole picture
   detectedLogosJson    String? // logos a vision model saw in the rendered clip [{name, atSec}]; null: not checked
   logosCheckedAt       DateTime?
+  // Place in a numbered series (ClipSeries): part 1, 2, 3 of one story, posted in that order. Null: a single clip.
+  seriesId             String?
+  seriesPart           Int?
+  // The line that points viewers to the next part, added to captions (null for the last part).
+  seriesTeaser         String?
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt
 
@@ -376,7 +382,9 @@ model ClipJob {
   reviewEvents      ReviewEvent[]
   rankDecisions     RankDecision[]
   highlight         Highlight?
+  series            ClipSeries?        @relation(fields: [seriesId], references: [id], onDelete: SetNull)
 
+  @@unique([seriesId, seriesPart])
   @@index([sourceVideoId])
   @@index([workspaceId])
   @@index([creatorId])
@@ -459,6 +467,7 @@ model ChannelVideo {
   creator    CreatorAccount @relation(fields: [creatorId], references: [id], onDelete: Cascade)
   transcript Transcript?
   highlights Highlight[]
+  series     ClipSeries[]
 
   @@unique([creatorId, externalVideoId])
   @@index([workspaceId])
@@ -1015,4 +1024,24 @@ model ChatActivity {
   messages    Int
 
   @@unique([platform, channel, bucketStart])
+}
+
+// Connected moments of one recording grouped into a numbered series (engines/discovery/series-planner.ts):
+// Part 1, 2, 3 of one story or topic, each ending on a reason to watch the next, posted in order and spaced apart.
+model ClipSeries {
+  id             String   @id @default(uuid())
+  workspaceId    String
+  creatorId      String
+  channelVideoId String?
+  title          String // the shared title; each part is titled "<title> (Part N)"
+  partCount      Int
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  channelVideo ChannelVideo? @relation(fields: [channelVideoId], references: [id], onDelete: SetNull)
+  clips        ClipJob[]
+
+  @@index([workspaceId])
+  @@index([channelVideoId])
 }

@@ -54,6 +54,7 @@ import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { campaignHashtagsForClip, evaluateClipCampaigns, syncCreatorDefaultCampaign } from '../campaign/service.js';
 import { scanWorkspaceChannels } from './channel-monitor.js';
 import { readTranscript } from './source-automation.js';
+import { planRecordingSeries, ungroupSeries } from './clip-series.js';
 import { refreshCreatorProfile } from './channel-profile.js';
 import { embedFor, fetchSourceVideoStats } from './video-details.js';
 import { SAFE_SOCIAL_ACCOUNT, scheduleProblem, type ExecutePublishPost, type LogAudit, type TrackConversion } from '../shared.js';
@@ -398,6 +399,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         publishPosts: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT } },
         // How the moment scored when it was picked, for ranking a recording's clips.
         highlight: { select: { totalScore: true, category: true, scoresJson: true, reason: true, reasonsJson: true, rankedBy: true } },
+        // The numbered series the clip is a part of, if any (Part N of partCount).
+        series: { select: { id: true, title: true, partCount: true } },
       },
       orderBy: REVIEW_ORDER,
     });
@@ -1151,6 +1154,9 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         sourceVideo: { select: { id: true, title: true, videoUrl: true, thumbnailUrl: true } },
         publishPosts: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT }, orderBy: { createdAt: 'desc' } },
         highlight: true,
+        // Every part of the clip's series in order, to step between them.
+        series: { select: { id: true, title: true, partCount: true,
+          clips: { select: { id: true, title: true, seriesPart: true, approvalStatus: true }, orderBy: { seriesPart: 'asc' } } } },
       },
     });
     if (!clip) {
@@ -1294,6 +1300,30 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (!queued.count) return reply.status(409).send({ success: false, error: 'This video is already clipped or being processed.' });
     await logAudit('VIDEO_QUEUED_FOR_CLIPPING', 'ChannelVideo', videoId, {}, ctx.workspaceId, ctx.userId);
     return reply.status(202).send({ success: true, data: { id: videoId, detectionStatus: 'DETECTED' } });
+  });
+
+  /** Groups this recording's connected clips into numbered series (Part 1, 2, 3). Clips already in a series stay as they are. */
+  app.post('/api/v1/monitor/videos/:videoId/series', async (request, reply) => {
+    const ctx = await requirePermission(prisma, request, reply, 'clip.edit');
+    if (!ctx) return;
+    const { videoId } = request.params as { videoId: string };
+    const video = await prisma.channelVideo.findFirst({ where: { id: videoId, workspaceId: ctx.workspaceId }, select: { id: true } });
+    if (!video) return reply.status(404).send({ success: false, error: 'That recording no longer exists.' });
+    const series = await planRecordingSeries(prisma, ctx.workspaceId, videoId);
+    await logAudit('VIDEO_SERIES_PLANNED', 'ChannelVideo', videoId, { series: series.map((s) => s.id) }, ctx.workspaceId, ctx.userId);
+    return { success: true, data: { series } };
+  });
+
+  /** Takes a series apart: its clips become single clips again. */
+  app.delete('/api/v1/series/:seriesId', async (request, reply) => {
+    const ctx = await requirePermission(prisma, request, reply, 'clip.edit');
+    if (!ctx) return;
+    const { seriesId } = request.params as { seriesId: string };
+    if (!await ungroupSeries(prisma, ctx.workspaceId, seriesId)) {
+      return reply.status(404).send({ success: false, error: 'That series no longer exists.' });
+    }
+    await logAudit('CLIP_SERIES_UNGROUPED', 'ClipSeries', seriesId, {}, ctx.workspaceId, ctx.userId);
+    return { success: true, data: { id: seriesId } };
   });
 
   async function requireSourceWorkspace(request: FastifyRequest, reply: FastifyReply) {

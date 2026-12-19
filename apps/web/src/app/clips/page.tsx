@@ -16,6 +16,7 @@ import { RecordingClipGrid } from '@/components/clips/RecordingClipGrid';
 import { ClipCard } from '@/components/clips/ClipCard';
 import { useClipActions } from '@/components/clips/useClipActions';
 import { ClipHistoryTable } from '@/components/clips/ClipHistoryTable';
+import { SeriesTag } from '@/components/clips/ClipSeries';
 import { SkeletonClipGrid, SkeletonRegion } from '@/components/ui/skeleton';
 
 type ClipView = 'grid' | 'list' | 'history';
@@ -209,6 +210,7 @@ function ClipLibrary() {
                       <Link href={`/clips/${c.id}`} className="flex items-center gap-3 hover:text-primary hover:underline">
                         <Thumbnail src={c.thumbnailUrl ?? c.sourceVideo?.thumbnailUrl} className="h-9 w-16" />
                         <span className="line-clamp-2">{c.title}</span>
+                        <SeriesTag clip={c} />
                       </Link>
                     </td>
                     <td className="p-3.5 text-muted-foreground">{c.creator?.displayName ?? '—'}</td>

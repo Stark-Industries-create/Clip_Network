@@ -14,6 +14,7 @@ import { playerStyle } from '@/lib/formats';
 import { humanize } from '@/lib/humanize';
 import { BrandCheckPanel } from '@/components/campaigns/BrandCheckPanel';
 import { ClipEditor } from '@/components/clips/ClipEditor';
+import { SeriesPanel } from '@/components/clips/ClipSeries';
 import { ReviewPanel, type Decision } from '@/components/clips/ReviewPanel';
 import { VersionHistory, type ClipVersionRow } from '@/components/clips/VersionHistory';
 import { PostEditor } from '@/components/publishing/PostEditor';
@@ -294,6 +295,7 @@ export default function ClipReviewStudioPage() {
 
           {/* Right: review, brand check and where it posts */}
           <div className="lg:col-span-5 space-y-6">
+            {clip.series && <SeriesPanel clip={clip} onChanged={load} />}
             <ReviewPanel
               clipId={id}
               canDecide={permissions.includes('clip.review')}
