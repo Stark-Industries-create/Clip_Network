@@ -39,7 +39,8 @@ export function adaptiveSilenceEnabled(env: NodeJS.ProcessEnv = process.env) {
 /**
  * Pauses in the clip's audio (at least 0.5 s), as the parts to keep. Quieter than -35 dB counts as a pause; with
  * ADAPTIVE_SILENCE=on the threshold comes from the clip's own floor and speech level (silence-threshold.ts), so
- * pauses under game audio or music are found too, and falls back to -35 dB when the two cannot be told apart.
+ * pauses under game audio or music are found too; when the two cannot be told apart (or no levels came back) the
+ * fixed -35 dB silencedetect runs as without the switch.
  */
 export async function planPauseCuts(directory: string, segment: TimeRange, durationSec: number, transitionSec: number): Promise<TimeRange[]> {
   if (adaptiveSilenceEnabled()) {
@@ -48,8 +49,10 @@ export async function planPauseCuts(directory: string, segment: TimeRange, durat
         `asetnsamples=n=${Math.round(48000 * LEVEL_WINDOW_SEC)},astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level`,
       '-f', 'null', '-'], { cwd: directory, timeout: 120_000, maxBuffer: 16 * 1024 * 1024 });
     const levels = parseRmsLevels(stderr);
-    const thresholdDb = adaptiveSilenceDb(levels) ?? FIXED_SILENCE_DB;
-    return planJumpCuts(silencesFromLevels(levels, thresholdDb, MIN_PAUSE_SEC, LEVEL_WINDOW_SEC, durationSec), durationSec, transitionSec);
+    const thresholdDb = adaptiveSilenceDb(levels);
+    if (thresholdDb !== null) {
+      return planJumpCuts(silencesFromLevels(levels, thresholdDb, MIN_PAUSE_SEC, LEVEL_WINDOW_SEC, durationSec), durationSec, transitionSec);
+    }
   }
   const { stderr } = await run('ffmpeg', ['-hide_banner', '-nostats', '-protocol_whitelist', 'file', '-i', 'source.mp4', '-vn',
     '-af', `aresample=async=1:first_pts=0,atrim=start=${segment.startSec}:end=${segment.endSec},asetpts=PTS-STARTPTS,silencedetect=noise=${FIXED_SILENCE_DB}dB:d=${MIN_PAUSE_SEC}`,

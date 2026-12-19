@@ -177,6 +177,11 @@ export const LIVE_ENDED_REASON = 'The broadcast is no longer live. Its replay is
 export interface DraftMoment { startSec: number; endSec: number; transcript: string }
 
 /** The first look at a captioned recording: its strongest moments by what is said. Pure, for tests. */
+/** Recording-second times inside the analysed part, in part seconds (offsetSec 0 for a whole recording). */
+export function toPartSeconds(times: readonly number[] | undefined, offsetSec: number, durationSec: number): number[] {
+  return (times ?? []).map((t) => t - offsetSec).filter((t) => Number.isFinite(t) && t >= 0 && t <= durationSec);
+}
+
 export function draftMoments(words: readonly TimedWord[], durationSec: number, offsetSec: number, score: (text: string) => number): DraftMoment[] {
   const cues = punctuateByPauses(groupWordsIntoCues([...words].map((word) => ({ ...word })), 32, CAPTION_SENTENCE_PAUSE_SEC), CAPTION_SENTENCE_PAUSE_SEC);
   if (!cues.length) return [];
@@ -702,6 +707,9 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       Number.isFinite(point.start_time) && point.start_time - offsetSec >= 0 && point.start_time - offsetSec <= durationSec &&
       point.value > 0.7 && point.value > (heatmap[i - 1]?.value ?? 0) && point.value >= (heatmap[i + 1]?.value ?? 0),
     ).map(point => point.start_time - offsetSec) : [];
+    // Chat bursts and viewer clips come in recording seconds; the analysis of a part runs in part seconds.
+    const chatPeaks = toPartSeconds(request.chatPeaks, offsetSec, durationSec);
+    const clipPeaks = toPartSeconds(request.viewerClipPeaks, offsetSec, durationSec);
 
     const objectUrl = (name: string, method: 'GET' | 'PUT') => createPresignedS3Url({ config: storage, method, objectKey: `${prefix}/${name}` });
     const put = async (name: string, body: string, type = 'application/json') => {
@@ -919,7 +927,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         // Long recordings: only their strongest windows (loud, most replayed, chat bursts) are transcribed at all.
         const budget = transcriptionBudget(durationSec, captioned);
         const fullPlan = planTranscriptionWindows({ durationSec, windowSec, silences, peaks, replayPeaks,
-          chatPeaks: request.chatPeaks ?? [], clipPeaks: request.viewerClipPeaks ?? [], share: budget.share, ...(budget.budget !== undefined ? { budget: budget.budget } : {}) });
+          chatPeaks, clipPeaks, share: budget.share, ...(budget.budget !== undefined ? { budget: budget.budget } : {}) });
         if (budget.gated) cost.windowsGated = fullPlan.later.length;
         // A first pass transcribes only the strongest stretches now; the rest when the recording comes back.
         const ranked = budget.gated ? fullPlan.first : [...fullPlan.first, ...fullPlan.later];
@@ -1053,7 +1061,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           }
           const result = await discoverHighlights({
             cues: labelled, durationSec, pauses: silences, band: discoveryBand(), score: request.score,
-            markers: { loud: peaks, replayed: replayPeaks, reactions, chat: request.chatPeaks ?? [], clipped: request.viewerClipPeaks ?? [] },
+            markers: { loud: peaks, replayed: replayPeaks, reactions, chat: chatPeaks, clipped: clipPeaks },
             tier: discoveryTierFor(request.planTier), judge: getJudgeConfig(), prices: modelPrices(), maxResults: poolLimit, signal,
           });
           cost.discovery = result.cost;
@@ -1068,7 +1076,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       if (!candidates.length && llm && labelled.length && !partialRuns) {
         try {
           const ranking = await rankWithLlm(llm, {
-            cues: labelled, durationSec, title: request.title, markers: { loud: peaks, replayed: replayPeaks, clipped: request.viewerClipPeaks ?? [] },
+            cues: labelled, durationSec, title: request.title, markers: { loud: peaks, replayed: replayPeaks, clipped: clipPeaks },
             requiredTopics: request.requiredTopics, bannedKeywords: request.bannedKeywords, signal, pool,
           });
           cost.llmInputTokens = ranking.inputTokens;

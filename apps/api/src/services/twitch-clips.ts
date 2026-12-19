@@ -16,6 +16,10 @@ const TOKEN_URL = 'https://id.twitch.tv/oauth2/token';
 /** Get Clips pages hold at most 100 clips; a broadcast with more than this many pages is read in part. */
 const MAX_PAGES = 10;
 const REQUEST_TIMEOUT_MS = 10_000;
+/** The whole read (token, video, every page) gives up after this: the analysis waits for it. */
+const TOTAL_TIMEOUT_MS = 30_000;
+/** Clips made this long after the broadcast ended are not read (old replays would otherwise ask for years). */
+const CLIPS_AFTER_END_MS = 7 * 24 * 3600_000;
 
 /**
  * Where the moment sits inside a viewer clip, as a share of its length. A clip covers the seconds before the viewer
@@ -102,11 +106,11 @@ let cachedToken: { clientId: string; token: string; expiresAt: number } | null =
 /** Forget the cached app token (tests, or after Twitch refuses it). */
 export function resetTwitchTokenCache() { cachedToken = null; }
 
-async function appToken(credentials: TwitchAppCredentials, fetchImpl: typeof fetch, now: number): Promise<string | null> {
+async function appToken(credentials: TwitchAppCredentials, fetchImpl: typeof fetch, now: number, deadline: AbortSignal): Promise<string | null> {
   if (!credentials.clientSecret) return credentials.accessToken ?? null;
   if (cachedToken && cachedToken.clientId === credentials.clientId && cachedToken.expiresAt > now + 60_000) return cachedToken.token;
   const body = new URLSearchParams({ client_id: credentials.clientId, client_secret: credentials.clientSecret, grant_type: 'client_credentials' });
-  const response = await fetchImpl(TOKEN_URL, { method: 'POST', redirect: 'error', body, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  const response = await fetchImpl(TOKEN_URL, { method: 'POST', redirect: 'error', body, signal: AbortSignal.any([deadline, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]) });
   if (!response.ok) return credentials.accessToken ?? null;
   const json = await response.json() as { access_token?: unknown; expires_in?: unknown };
   if (typeof json.access_token !== 'string' || !json.access_token) return credentials.accessToken ?? null;
@@ -115,9 +119,9 @@ async function appToken(credentials: TwitchAppCredentials, fetchImpl: typeof fet
   return json.access_token;
 }
 
-async function helix(path: string, credentials: TwitchAppCredentials, token: string, fetchImpl: typeof fetch): Promise<unknown> {
+async function helix(path: string, credentials: TwitchAppCredentials, token: string, fetchImpl: typeof fetch, deadline: AbortSignal): Promise<unknown> {
   const response = await fetchImpl(`${HELIX}${path}`, {
-    redirect: 'error', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    redirect: 'error', signal: AbortSignal.any([deadline, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
     headers: { Authorization: `Bearer ${token}`, 'Client-Id': credentials.clientId },
   });
   if (response.status === 401) resetTwitchTokenCache();
@@ -134,23 +138,25 @@ export async function fetchViewerClips(externalVideoId: string, credentials: Twi
   fetchImpl: typeof fetch = fetch, now = Date.now()): Promise<{ clips: ViewerClip[]; recordingSec: number | null }> {
   const id = helixVideoId(externalVideoId);
   if (!id) return { clips: [], recordingSec: null };
-  const token = await appToken(credentials, fetchImpl, now);
+  const deadline = AbortSignal.timeout(TOTAL_TIMEOUT_MS);
+  const token = await appToken(credentials, fetchImpl, now, deadline);
   if (!token) return { clips: [], recordingSec: null };
-  const video = await helix(`/videos?id=${id}`, credentials, token, fetchImpl) as { data?: { user_id?: unknown; created_at?: unknown; duration?: unknown }[] };
+  const video = await helix(`/videos?id=${id}`, credentials, token, fetchImpl, deadline) as { data?: { user_id?: unknown; created_at?: unknown; duration?: unknown }[] };
   const row = video.data?.[0];
   const broadcaster = typeof row?.user_id === 'string' ? row.user_id : null;
   const startedMs = typeof row?.created_at === 'string' ? Date.parse(row.created_at) : NaN;
   const recordingSec = typeof row?.duration === 'string' ? parseTwitchDuration(row.duration) : null;
   if (!broadcaster || !/^\d+$/.test(broadcaster) || !Number.isFinite(startedMs) || !recordingSec) return { clips: [], recordingSec };
-  // Clips can be made from the replay after the broadcast ends, so the range runs to now.
+  // Clips can be made from the replay after the broadcast ends, so the range runs to now, but at most a week past the end.
   const startedAt = new Date(startedMs).toISOString();
-  const endedAt = new Date(Math.max(startedMs + recordingSec * 1000, now)).toISOString();
+  const endMs = startedMs + recordingSec * 1000;
+  const endedAt = new Date(Math.max(endMs, Math.min(now, endMs + CLIPS_AFTER_END_MS))).toISOString();
   const clips: ViewerClip[] = [];
   let cursor: string | null = null;
   for (let page = 0; page < MAX_PAGES; page++) {
     const query = new URLSearchParams({ broadcaster_id: broadcaster, started_at: startedAt, ended_at: endedAt, first: '100' });
     if (cursor) query.set('after', cursor);
-    const body = await helix(`/clips?${query.toString()}`, credentials, token, fetchImpl) as {
+    const body = await helix(`/clips?${query.toString()}`, credentials, token, fetchImpl, deadline) as {
       data?: { video_id?: unknown; vod_offset?: unknown; duration?: unknown; view_count?: unknown }[]; pagination?: { cursor?: unknown };
     };
     for (const clip of body.data ?? []) {

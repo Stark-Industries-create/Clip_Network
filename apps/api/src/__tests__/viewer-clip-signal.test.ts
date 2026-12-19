@@ -49,3 +49,12 @@ describe('viewer clips in the analysis', () => {
     expect(text.indexOf('VIEWERS CLIPPED THIS')).toBeLessThan(text.indexOf('L2'));
   });
 });
+
+describe('toPartSeconds', () => {
+  it('moves recording-second peaks into the analysed part and drops those outside it', async () => {
+    const { toPartSeconds } = await import('../engines/editing/recording-analysis.js');
+    expect(toPartSeconds([300, 2000, 2400, 2500], 1800, 600)).toEqual([200, 600]);
+    expect(toPartSeconds([300, 2000], 0, 3600)).toEqual([300, 2000]);
+    expect(toPartSeconds(undefined, 0, 3600)).toEqual([]);
+  });
+});

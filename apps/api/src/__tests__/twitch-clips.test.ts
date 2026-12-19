@@ -144,3 +144,12 @@ describe('twitchViewerClipPeaks', () => {
     expect(await twitchViewerClipPeaks('v2345678901', 7200, { env: ON, fetchImpl: throwing })).toEqual([]);
   });
 });
+
+describe('clip range', () => {
+  it('reads clips up to a week after an old broadcast ended, not up to now', async () => {
+    const { impl, urls } = fakeTwitch([[]]);
+    await fetchViewerClips('v2345678901', { clientId: 'cid', clientSecret: 'secret' }, impl, Date.parse('2027-06-01T00:00:00Z'));
+    const clips = new URL(urls.find((u) => u.includes('/helix/clips'))!);
+    expect(clips.searchParams.get('ended_at')).toBe('2026-12-08T20:00:00.000Z');
+  });
+});
