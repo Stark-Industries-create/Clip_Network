@@ -14,3 +14,4 @@ export * from './retention-risk.js';
 export * from './check-fixes.js';
 export * from './story-beats.js';
 export * from './thumbnail.js';
+export * from './silence-threshold.js';

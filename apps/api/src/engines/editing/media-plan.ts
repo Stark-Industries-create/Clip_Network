@@ -3,7 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { ClipJob, PrismaClient } from '@prisma/client';
-import { chooseBrollMoments, parseSilences, planJumpCuts, type BrollMoment, type TimedSpeechCue, type TimeRange } from '@clip-network/clip-engine';
+import {
+  adaptiveSilenceDb, chooseBrollMoments, LEVEL_WINDOW_SEC, parseRmsLevels, parseSilences, planJumpCuts, silencesFromLevels,
+  type BrollMoment, type TimedSpeechCue, type TimeRange,
+} from '@clip-network/clip-engine';
 import type { EditingStyleSpec, SfxPresetId } from '@clip-network/shared';
 import { detectLogos, getLogoVisionConfig, type SeenLogo } from '../../integrations/logo-vision.js';
 import { downloadStockClip, findStockClip, isStockFootageConfigured } from '../../integrations/stock-footage.js';
@@ -24,10 +27,32 @@ const BROLL_BUDGET = 150 * 1024 * 1024;
 
 const ext = (key: string) => (/\.(mp3|m4a|aac|wav|mp4|mov)$/i.exec(key)?.[1] ?? 'bin').toLowerCase();
 
-/** Pauses in the clip's audio (`silencedetect` at -35 dB, at least 0.5 s), as the parts to keep. */
+/** Fixed silence threshold, and the shortest pause worth cutting. */
+const FIXED_SILENCE_DB = -35;
+const MIN_PAUSE_SEC = 0.5;
+
+/** Whether pauses are measured against the clip's own noise floor (ADAPTIVE_SILENCE=on) instead of a fixed -35 dB. */
+export function adaptiveSilenceEnabled(env: NodeJS.ProcessEnv = process.env) {
+  return env['ADAPTIVE_SILENCE']?.trim().toLowerCase() === 'on';
+}
+
+/**
+ * Pauses in the clip's audio (at least 0.5 s), as the parts to keep. Quieter than -35 dB counts as a pause; with
+ * ADAPTIVE_SILENCE=on the threshold comes from the clip's own floor and speech level (silence-threshold.ts), so
+ * pauses under game audio or music are found too, and falls back to -35 dB when the two cannot be told apart.
+ */
 export async function planPauseCuts(directory: string, segment: TimeRange, durationSec: number, transitionSec: number): Promise<TimeRange[]> {
+  if (adaptiveSilenceEnabled()) {
+    const { stderr } = await run('ffmpeg', ['-hide_banner', '-nostats', '-protocol_whitelist', 'file', '-i', 'source.mp4', '-vn',
+      '-af', `aresample=async=1:first_pts=0,atrim=start=${segment.startSec}:end=${segment.endSec},asetpts=PTS-STARTPTS,aresample=48000,` +
+        `asetnsamples=n=${Math.round(48000 * LEVEL_WINDOW_SEC)},astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level`,
+      '-f', 'null', '-'], { cwd: directory, timeout: 120_000, maxBuffer: 16 * 1024 * 1024 });
+    const levels = parseRmsLevels(stderr);
+    const thresholdDb = adaptiveSilenceDb(levels) ?? FIXED_SILENCE_DB;
+    return planJumpCuts(silencesFromLevels(levels, thresholdDb, MIN_PAUSE_SEC, LEVEL_WINDOW_SEC, durationSec), durationSec, transitionSec);
+  }
   const { stderr } = await run('ffmpeg', ['-hide_banner', '-nostats', '-protocol_whitelist', 'file', '-i', 'source.mp4', '-vn',
-    '-af', `aresample=async=1:first_pts=0,atrim=start=${segment.startSec}:end=${segment.endSec},asetpts=PTS-STARTPTS,silencedetect=noise=-35dB:d=0.5`,
+    '-af', `aresample=async=1:first_pts=0,atrim=start=${segment.startSec}:end=${segment.endSec},asetpts=PTS-STARTPTS,silencedetect=noise=${FIXED_SILENCE_DB}dB:d=${MIN_PAUSE_SEC}`,
     '-f', 'null', '-'], { cwd: directory, timeout: 120_000, maxBuffer: 4 * 1024 * 1024 });
   return planJumpCuts(parseSilences(stderr, durationSec), durationSec, transitionSec);
 }
