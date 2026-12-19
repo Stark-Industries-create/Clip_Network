@@ -24,7 +24,6 @@ import { ReviewCard, type ClipDestinations } from '@/components/clips/ReviewCard
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Section } from '@/components/ui/section';
 import { QueueClear } from '@/components/momentum/SessionReel';
-import { useMilestones } from '@/components/momentum/useMilestones';
 import { StagePlayer, type StagePlayerHandle } from '@/components/review/StagePlayer';
 import { DecisionRail, RAIL_EDIT_ID, RAIL_PROBLEMS_ID, UndoStrip } from '@/components/review/DecisionRail';
 import { UpNextHeading, UpNextList } from '@/components/review/UpNextList';
@@ -144,11 +143,6 @@ function ApprovalsQueue() {
   // Clips a group decision settled, with the load number current when it did. Each stays out of the list until a
   // load that started after that point succeeds: an older or failed read could otherwise show it as waiting again.
   const bulkSettled = useRef<Map<string, number>>(new Map());
-  // The workspace's approved and posted counts, for milestone toasts (first clip approved, 25 approved...).
-  const [milestones, setMilestones] = useState<{ approved: number; posted: number } | null>(null);
-  // Counts read while a decision waits in the undo window are held back, so a milestone never celebrates a
-  // decision that might still be undone; they apply once the slot is empty.
-  const deferredMilestones = useRef<{ approved: number; posted: number } | null>(null);
   // Only the newest load may change the list: an older answer arriving late would bring back decided clips.
   const loadSeq = useRef(0);
   const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -158,7 +152,6 @@ function ApprovalsQueue() {
   const [sessionStart, setSessionStart] = useState<number | null>(null);
   const [sessionSeconds, setSessionSeconds] = useState(0);
   const [gaps, setGaps] = useState<number[]>([]);
-  useMilestones(milestones);
 
   // The clip on the stage. Keys and the lime button always act on this, never on whatever has focus.
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -218,13 +211,6 @@ function ApprovalsQueue() {
     statusTimer.current = setTimeout(() => { statusTimer.current = null; setStatusLine(null); }, ms);
   }, []);
 
-  const applyDeferredMilestones = () => {
-    if (deferredMilestones.current && !pendingApi.pendingRef.current) {
-      setMilestones(deferredMilestones.current);
-      deferredMilestones.current = null;
-    }
-  };
-
   const load = useCallback(async () => {
     if (!token) return;
     // A load now replaces any reload still waiting after a decision.
@@ -237,9 +223,6 @@ function ApprovalsQueue() {
       const data = summaryRes.json.data;
       setAnyClips(data.total > 0);
       setWaitingCount(data.awaitingReview);
-      const counts = { approved: data.approved, posted: data.posted };
-      if (pendingApiRef.current?.pendingRef.current) deferredMilestones.current = counts;
-      else setMilestones(counts);
     });
     // Only the clips waiting for a person (finished, awaiting approval or flagged, not archived), in review order,
     // in the light list shape.
@@ -396,7 +379,6 @@ function ApprovalsQueue() {
           if (mounted.current) void load();
         }
       }
-      applyDeferredMilestones();
     })();
   };
 
@@ -412,7 +394,6 @@ function ApprovalsQueue() {
       pick(id, { focus: true, keepBatch: true });
       stats.noteUndo();
       showStatus(`Undone. ${clip.title} is back.`);
-      applyDeferredMilestones();
     },
   });
   // load() is memoised without the hook in its dependencies; it reads the slot through this ref.
@@ -957,7 +938,7 @@ function ApprovalsQueue() {
 
   if (!stage) {
     return (
-      <AppShell title="Approval queue" subtitle={subtitle} actions={<AutopilotButton />}>
+      <AppShell title="Review" subtitle={subtitle} actions={<AutopilotButton />}>
         <PageStack>
           <Section id="approval-queue" title="Waiting for you" count={waiting ?? undefined}>
             {lines}
@@ -1011,9 +992,6 @@ function ApprovalsQueue() {
 
   const stageBody = current ? (
     <>
-      {canReview && (
-        <p className="hidden font-mono text-xs text-muted-foreground md:block">J K move · Space plays · A approve · R reject · Z undo · ? all keys</p>
-      )}
       {/* The stage region: the player, the rail and Up next. A pointer anywhere in it keeps the current clip. */}
       <div
         id="review-stage"
@@ -1099,7 +1077,7 @@ function ApprovalsQueue() {
   const sectionAction = clips.length > 0 || slate ? (
     <>
       <BatchRuler slots={slots} batch={batchIndex + 1} waiting={clips.length} className="w-full md:w-auto" />
-      <Button size="sm" variant="ghost" className="hidden md:inline-flex" aria-label="Keyboard shortcuts" onClick={() => setHelpOpen(true)}>?</Button>
+      <Button size="sm" variant="ghost" className="hidden md:inline-flex" aria-keyshortcuts="Shift+/" onClick={() => setHelpOpen(true)}>Keys</Button>
       {canReview && (
         <Button size="sm" variant={selectMode ? 'selected' : 'ghost'} aria-pressed={selectMode}
           // Leaving select mode also clears the ticks: the boxes are hidden then, and a selection nobody can see
@@ -1112,7 +1090,7 @@ function ApprovalsQueue() {
   ) : undefined;
 
   return (
-    <AppShell title="Approval queue" subtitle={subtitle} actions={<AutopilotButton />}>
+    <AppShell title="Review" subtitle={subtitle} actions={<AutopilotButton />}>
       <PageStack className={cn(mobileBar || (selectMode && !isMd) ? 'pb-24' : undefined)}>
         {lines}
         <Section id="approval-queue" title="Now reviewing" count={current && batchPos > 0 ? `${batchPos} of ${batchSize}` : undefined} action={sectionAction}>

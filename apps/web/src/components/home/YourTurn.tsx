@@ -16,7 +16,7 @@ const PROBLEM_ICON: Partial<Record<TurnRow['key'], LucideIcon>> = { posts: Alert
 export function YourTurn({ rows }: { rows: TurnRow[] }) {
   if (!rows.length) return null;
   return (
-    <section aria-label="Your turn" className="overflow-hidden rounded-lg border border-border surface">
+    <section aria-label="Your turn" className="max-w-3xl overflow-hidden rounded-lg border border-border bg-card">
       <ul className="divide-y divide-border">
         {rows.map((row, index) => {
           const Icon = PROBLEM_ICON[row.key];
@@ -28,7 +28,7 @@ export function YourTurn({ rows }: { rows: TurnRow[] }) {
                   ? <Icon aria-hidden className={cn('h-4 w-4 shrink-0', row.problem ? 'text-destructive' : 'text-muted-foreground')} />
                   : row.thumbnailUrl && <Thumbnail src={row.thumbnailUrl} className={cn('shrink-0 rounded-md object-cover', first ? 'h-14 w-24' : 'h-10 w-16')} />}
                 <div className="min-w-0">
-                  <p className={cn(first ? 'font-display text-lg font-semibold leading-snug' : 'text-sm font-medium')}>{row.text}</p>
+                  <p className={cn(first ? 'text-base font-semibold leading-snug' : 'text-sm font-medium')}>{row.text}</p>
                   {row.detail && <p className="truncate text-sm text-muted-foreground">{row.detail}</p>}
                   {row.more && <Link href={row.more.href} className="mt-0.5 inline-block text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">{row.more.label}</Link>}
                 </div>

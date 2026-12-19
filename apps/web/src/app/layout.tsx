@@ -37,6 +37,13 @@ const bricolage = localFont({
   weight: '200 800',
   variable: '--font-casual',
 });
+// The signed-in app's one face (see `app-calm` in globals.css): a plain newspaper grotesk for headings, reading
+// and numbers alike, so pages read as one calm tool instead of a poster.
+const schibsted = localFont({
+  src: '../../node_modules/@fontsource-variable/schibsted-grotesk/files/schibsted-grotesk-latin-wght-normal.woff2',
+  weight: '400 900',
+  variable: '--font-app',
+});
 const plexMono = localFont({
   src: [
     { path: '../../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2', weight: '400', style: 'normal' },
@@ -69,7 +76,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`dark ${plexSans.variable} ${archivo.variable} ${bricolage.variable} ${plexMono.variable}`}
+      className={`dark ${plexSans.variable} ${archivo.variable} ${bricolage.variable} ${schibsted.variable} ${plexMono.variable}`}
       suppressHydrationWarning
     >
       <body>

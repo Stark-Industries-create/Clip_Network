@@ -168,15 +168,15 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
   }
 
   return (
-    <section aria-labelledby="hero-paste-title" className="rounded-lg border border-border surface px-4 py-5 sm:px-6">
-        <h2 id="hero-paste-title" className="font-display text-lg font-semibold leading-tight">
-          Paste a channel or replay
+    <section aria-labelledby="hero-paste-title" className="max-w-3xl">
+        <h2 id="hero-paste-title" className="font-display text-base font-semibold leading-tight">
+          Make clips
         </h2>
 
         {/* The link drop: a single pill on wider screens, stacked on phones so the button never squeezes the input. */}
         <form
           onSubmit={(e) => void start(e)}
-          className="mt-3 flex flex-col gap-2 rounded-lg border border-border bg-card p-2 transition-colors duration-150 ease-out focus-within:border-accent/60 motion-reduce:transition-none sm:flex-row sm:items-center sm:p-1.5"
+          className="mt-3 flex flex-col gap-2 rounded-lg border border-input bg-card p-2 transition-colors duration-150 ease-out focus-within:border-foreground/40 motion-reduce:transition-none sm:flex-row sm:items-center sm:p-1.5"
         >
           <label htmlFor="hero-paste-link" className="sr-only">Replay or channel link</label>
           <div className="relative min-w-0 flex-1">
@@ -222,10 +222,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
 
         {/* The look as pictures: each recipe shows its phone frame, so the choice is seen, not read. One-off
             changes stay folded under it. */}
-        <div className="mt-4 border-t border-border pt-3">
-          <p className="mb-2 text-sm text-muted-foreground">
-            Style: <span className="text-foreground">{RECIPES.find((recipe) => recipe.key === recipeFor(pills))?.label ?? 'Your own mix'}</span>
-          </p>
+        <div className="mt-4">
           <div role="group" aria-label="What kind of video is it?" className="grid gap-2 sm:grid-cols-3">
             {RECIPES.map((recipe) => (
               <LookCard key={recipe.key} pills={recipe.pills} label={recipe.label} hint={recipe.hint}

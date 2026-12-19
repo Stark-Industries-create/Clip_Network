@@ -215,7 +215,7 @@ export default function OnboardingPage() {
       const auto = await apiRequest('/api/v1/workspace/automation', {
         method: 'PATCH', token, body: { autoPublishEnabled: true, autoApproveAfterHours: choice.hours, postToAllAccounts: true },
       });
-      if (!auto.ok) notify('Could not turn on Autopilot. Clips wait for your approval until you turn it on from the Approval queue.', 'error');
+      if (!auto.ok) notify('Could not turn on Autopilot. Clips wait for your approval until you turn it on from Review.', 'error');
     }
     // Look at the channel now instead of waiting for the next scheduled check (as the dashboard's paste box does).
     if (creator && autoClip) {
@@ -339,7 +339,7 @@ export default function OnboardingPage() {
                   </span>
                 </label>
               ))}
-              <p className="text-xs text-muted-foreground">Flagged clips always wait for you. Change this in the Approval queue.</p>
+              <p className="text-xs text-muted-foreground">Flagged clips always wait for you. Change this in Review.</p>
             </fieldset>
             )}
             {creator && (

@@ -159,7 +159,7 @@ export function DecisionRail({
   const editLabel = clip.compliancePassed ? 'Edit' : 'Fix in editor';
 
   return (
-    <div className={cn('surface flex min-w-0 flex-col gap-4 rounded-lg border border-border p-5',
+    <div className={cn('flex min-w-0 flex-col gap-4',
       !stacked && 'xl:h-[min(max(460px,calc(100vh-360px)),680px)] xl:overflow-y-auto')}>
       {/* 1. Score, kind of moment and the thumbs that teach the picks. */}
       <div className="flex items-baseline gap-2">
@@ -184,9 +184,14 @@ export function DecisionRail({
         )}
       </div>
 
-      {/* 2. The four grades, always in view; the reasons open below on T or a click. */}
+      {/* 2. The grades stay folded: the score above already says how good it is. They open on T or a click. */}
       {grades.length > 0 && (
         <div className="space-y-2">
+          <button type="button" aria-expanded={showReasons} aria-keyshortcuts="T" onClick={onToggleReasons}
+            className="inline-flex min-h-6 items-center text-[13px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+            {showReasons ? 'Hide score details' : 'Score details'}
+          </button>
+          {showReasons && (<>
           <div className={cn(stacked && 'overflow-x-auto')}>
             <div className="grid min-w-max divide-x divide-border rounded-md border border-border font-mono text-xs sm:min-w-0"
               style={{ gridTemplateColumns: `repeat(${grades.length}, minmax(0, 1fr))` }}>
@@ -200,11 +205,6 @@ export function DecisionRail({
               ))}
             </div>
           </div>
-          <button type="button" aria-expanded={showReasons} aria-keyshortcuts="T" onClick={onToggleReasons}
-            className="text-[13px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
-            Why these grades
-          </button>
-          {showReasons && (
             <dl className="space-y-1.5 text-[13px]">
               {grades.map((g) => (
                 <div key={g.key} className="grid grid-cols-[3.5rem_1fr] gap-2">
@@ -213,7 +213,7 @@ export function DecisionRail({
                 </div>
               ))}
             </dl>
-          )}
+          </>)}
         </div>
       )}
 

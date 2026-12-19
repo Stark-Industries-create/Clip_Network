@@ -438,24 +438,55 @@ input[type='color'] {
  * colour palette as the public pages; only the heading type below differs.
  */
 /*
- * In the app, headings use the landing's Archivo at normal width and in sentence case instead of the poster
- * capitals, so the app reads as the same product without shouting.
- * A heading marked `.keep-poster` (the dashboard's paste-a-link hero) keeps the landing page's poster type.
+ * The signed-in app is a plain studio (2026-12-19): one face (Schibsted Grotesk) for headings, text and numbers,
+ * true neutral greys, and lime only on the one main button of a page. Video thumbnails carry the colour.
+ * The public pages keep their poster look; none of this reaches them.
  */
-html.app-calm :is(h1, h2, h3, .font-display, .font-poster):not(.keep-poster, .keep-poster *) {
-  font-family: var(--font-display), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
-  font-stretch: 100%;
+html.app-calm {
+  --background: 60 11% 96.5%;
+  --foreground: 0 0% 8%;
+  --card: 0 0% 100%;
+  --card-foreground: 0 0% 8%;
+  --secondary: 60 9% 93.5%;
+  --secondary-foreground: 0 0% 10%;
+  --muted: 60 9% 93.5%;
+  --muted-foreground: 60 3% 36%; /* 6.2:1 on the page */
+  --accent: 60 9% 90%;
+  --accent-foreground: 0 0% 8%;
+  --border: 60 8% 88%;
+  --input: 60 6% 80%;
+  --ring: 0 0% 10%;
 }
-/* Archivo is already tight: at section-heading sizes `tracking-tight` runs words together ("Turna stream"). */
-html.app-calm :is(h2, h3):not(.keep-poster, .keep-poster *) {
-  letter-spacing: -0.005em;
+html.app-calm.dark {
+  --background: 0 0% 7%;
+  --foreground: 60 9% 94%;
+  --card: 0 0% 10%;
+  --card-foreground: 60 9% 94%;
+  --secondary: 0 0% 14%;
+  --secondary-foreground: 60 9% 92%;
+  --muted: 0 0% 12%;
+  --muted-foreground: 60 3% 64%; /* 6.9:1 on the page */
+  --accent: 0 0% 16%;
+  --accent-foreground: 60 9% 94%;
+  --border: 0 0% 16%;
+  --input: 0 0% 22%;
+  --ring: 60 9% 90%;
+}
+html.app-calm body {
+  font-family: var(--font-app), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+}
+html.app-calm :is(h1, h2, h3, .font-display, .font-poster):not(.keep-poster, .keep-poster *) {
+  font-family: var(--font-app), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-stretch: 100%;
+  letter-spacing: -0.012em;
 }
 html.app-calm .font-poster:not(.keep-poster) {
   text-transform: none;
   font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
+  line-height: 1.15;
 }
+/* Panels sit flat on the page: a line, no lift. */
+html.app-calm .surface { box-shadow: none; }
 
 /* Admin console detail drawer (components/admin/console/kit.tsx): slides in from the right. */
 @keyframes admin-drawer-in {

@@ -197,12 +197,12 @@ export const ClipTile = React.memo(function ClipTile(props: ClipTileProps) {
       <div className="group relative">
         {playingUrl ? (
           <video src={playingUrl} controls autoPlay playsInline aria-label={`Playing ${clip.title}`}
-            className="block aspect-[9/16] w-full rounded-md border border-border bg-black object-contain" />
+            className="block aspect-[9/16] w-full rounded-lg bg-black object-contain" />
         ) : (
           <button type="button" data-tile aria-label={tileLabel} aria-disabled={!ready || undefined} aria-busy={busyPlay || undefined}
             onClick={onTileClick} onPointerDown={onPointerDown} onPointerUp={endPress} onPointerCancel={endPress} onPointerMove={(e) => { if (e.pointerType !== 'mouse' && Math.abs(e.movementY) > 4) endPress(); }}
             onContextMenu={(e) => { if (hoverNone) e.preventDefault(); }}
-            className={cn('relative block aspect-[9/16] w-full overflow-hidden rounded-md border border-border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            className={cn('relative block aspect-[9/16] w-full overflow-hidden rounded-lg bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring',
               stage === 'archived' && 'opacity-50', selected && 'ring-2 ring-foreground')}>
             {/* The clip's own frame, then the recording's if that is missing or fails to load, then a plain frame with
                 where the clip sits in the recording, so a tile is never an empty box. */}
@@ -230,7 +230,7 @@ export const ClipTile = React.memo(function ClipTile(props: ClipTileProps) {
           </button>
         )}
       </div>
-      <Link href={`/clips/${clip.id}`} title={clip.title} className="mt-2 block truncate text-[13px] leading-5 hover:underline">{clip.title}</Link>
+      <Link href={`/clips/${clip.id}`} title={clip.title} className="mt-2 line-clamp-2 text-sm font-medium leading-snug hover:underline">{clip.title}</Link>
       {saidAt && <p className="font-mono text-[12px] text-muted-foreground">{saidAt}</p>}
       <div className="mt-0.5 flex items-center justify-between gap-2">
         {score === null ? <span className="text-[12px] text-muted-foreground">Made by hand</span> : active ? (

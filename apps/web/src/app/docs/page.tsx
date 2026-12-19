@@ -58,7 +58,7 @@ export default function DocsPage() {
               </li>
               <li>
                 Clips are made from each new recording. Check them in the{' '}
-                <span className="text-foreground">Approval queue</span> and approve the ones to post.
+                <span className="text-foreground">Review</span> and approve the ones to post.
               </li>
             </ol>
           </section>
@@ -78,7 +78,7 @@ export default function DocsPage() {
             <h2 className="font-poster text-3xl">Approval and Autopilot</h2>
             <p className="text-muted-foreground">
               With Autopilot off, clips that pass your brand rules wait in the{' '}
-              <span className="text-foreground">Approval queue</span> until an Owner, Admin or Member of
+              <span className="text-foreground">Review</span> until an Owner, Admin or Member of
               your team approves or rejects them. With Autopilot on, clips that pass are approved (at once,
               or when nobody reviewed them in the time you chose) and posted; flagged clips still wait for a
               person. Each social account can be left out of Autopilot on the Social accounts page.

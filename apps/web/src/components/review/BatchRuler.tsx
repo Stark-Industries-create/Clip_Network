@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
-import { rulerSlots, slotClass, type RulerSlot } from './review-ui';
+import { type RulerSlot } from './review-ui';
 
 export { RULER_SLOTS, rulerSlots, slotClass, type RulerSlot } from './review-ui';
 
@@ -14,17 +14,23 @@ export interface BatchRulerProps {
   className?: string;
 }
 
-/** Progress through the current batch of 20, with "Batch {n} · {waiting} waiting" under it. */
+/**
+ * Progress through the current batch as one quiet bar that fills as clips are decided (goal-gradient: the end is
+ * always in sight), with "{done} of {size} decided · {waiting} waiting" beside it. One bar instead of twenty
+ * segments: the count says which clip is up, and the bar only has to show how far along the batch is.
+ */
 export function BatchRuler({ slots, batch, waiting, className }: BatchRulerProps) {
+  const size = slots.length;
+  const done = slots.filter((slot) => slot === 'approved' || slot === 'rejected' || slot === 'pending').length;
   return (
-    <div className={cn('flex flex-col gap-1.5', className)}>
-      {/* The caption says the same in words, so the segments are hidden from screen readers. */}
-      <ol aria-hidden="true" className="flex h-1 w-full gap-px md:w-40">
-        {rulerSlots(slots).map((slot, index) => (
-          <li key={index} className={cn('h-full flex-1', slotClass(slot))} />
-        ))}
-      </ol>
-      <p className="font-mono text-xs tabular-nums text-muted-foreground">Batch {batch} · {waiting} waiting</p>
+    <div className={cn('flex items-center gap-3', className)}>
+      <span className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
+        {done} of {size} decided<span className="sr-only">, batch {batch}</span> · {waiting} waiting
+      </span>
+      <span aria-hidden="true" className="h-1 w-full min-w-24 overflow-hidden rounded-full bg-border md:w-40">
+        <span className="block h-full rounded-full bg-foreground transition-[width] duration-300 ease-out motion-reduce:transition-none"
+          style={{ width: `${size ? (done / size) * 100 : 0}%` }} />
+      </span>
     </div>
   );
 }

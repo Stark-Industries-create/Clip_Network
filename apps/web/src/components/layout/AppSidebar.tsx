@@ -11,7 +11,7 @@ import {
   House,
   LifeBuoy,
   LogOut,
-  MonitorPlay,
+  SquareCheck,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -26,10 +26,11 @@ import {
 import { BrandMark } from '@/components/brand/BrandMark';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { humanize } from '@/lib/humanize';
+import { apiRequest, type ClipSummary } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
 import { siteHref } from '@/lib/hosts';
 
-type NavItem = { href: string; label: string; icon: LucideIcon };
+type NavItem = { href: string; label: string; icon: LucideIcon; count?: 'review' };
 
 // Two clusters in pipeline order: making clips (sources, clips and their look), then sending them out.
 // Distribution is its own group because sending clips across the internet is the product, not a setting.
@@ -42,8 +43,8 @@ const CLUSTERS: { label: string; items: NavItem[] }[] = [
     label: 'Create',
     items: [
       { href: '/dashboard', label: 'Home', icon: House },
+      { href: '/approvals', label: 'Review', icon: SquareCheck, count: 'review' },
       { href: '/clips', label: 'Clips', icon: Film },
-      { href: '/sources', label: 'Recordings', icon: MonitorPlay },
       { href: '/creators', label: 'Creators', icon: Users },
     ],
   },
@@ -57,12 +58,12 @@ const CLUSTERS: { label: string; items: NavItem[] }[] = [
 ];
 
 /**
- * Pages folded into one rail entry, so seven entries cover the app (Hick's law): review lives with Clips,
- * broadcasts and replays with Recordings, and accounts, campaigns and the post log with Publish.
+ * Pages folded into one rail entry, so six entries cover the app (Hick's law): recordings and replays live with
+ * Clips (Home shows the recordings with moments to pick), and accounts, campaigns and the post log with Publish.
+ * Review has its own entry with the number waiting: it is the work people come back for.
  */
 const ALSO_UNDER: Record<string, string[]> = {
-  '/clips': ['/approvals'],
-  '/sources': ['/replays'],
+  '/clips': ['/sources', '/replays'],
   '/calendar': ['/publishing', '/social-accounts', '/campaigns'],
 };
 
@@ -96,23 +97,6 @@ export function isNavActive(pathname: string, href: string) {
   return under(href) || (ALSO_UNDER[href] ?? []).some(under);
 }
 
-/**
- * Where a page sits in the rail, for the header's breadcrumb: the cluster ("Create", "Distribute"; Settings and
- * Help stand alone) and, on a page under a rail entry (a new clip under Clips), that entry as a link. The rail and
- * the breadcrumb then always use the same words.
- */
-export function navTrail(pathname: string): { label: string; href?: string }[] {
-  const match = (item: NavItem) => isNavActive(pathname, item.href);
-  for (const cluster of CLUSTERS) {
-    const item = cluster.items.find(match);
-    if (item) return pathname === item.href ? [{ label: cluster.label }] : [{ label: cluster.label }, { label: item.label, href: item.href }];
-  }
-  if (pathname.startsWith('/settings/')) return [{ label: 'Settings', href: pathname === '/settings/workspace' ? undefined : '/settings/workspace' }];
-  if (pathname.startsWith('/admin')) return pathname === '/admin' ? [{ label: 'Admin' }] : [{ label: 'Admin', href: '/admin' }];
-  const help = HELP.find(match);
-  return help ? [{ label: help.label }] : [];
-}
-
 type Hint = (target: HTMLElement | null, label?: string) => void;
 
 // Short screens (under 760px tall) get slightly smaller rows so the whole rail still fits.
@@ -122,7 +106,7 @@ const itemClass = (active: boolean) =>
     'focus-visible:ring-2 focus-visible:ring-ring',
     MOTION,
     active
-      ? 'bg-accent/10 font-medium text-foreground'
+      ? 'bg-secondary font-semibold text-foreground'
       : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
   );
 
@@ -130,8 +114,7 @@ const itemClass = (active: boolean) =>
 function ItemInner({ icon: Icon, label, active, expanded }: { icon: LucideIcon; label: string; active: boolean; expanded: boolean }) {
   return (
     <>
-      {active && <span aria-hidden className="absolute -left-2 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-accent" />}
-      <Icon aria-hidden className={cn('h-4 w-4 shrink-0', active && 'text-foreground dark:text-accent')} />
+      <Icon aria-hidden className={cn('h-4 w-4 shrink-0', active && 'text-foreground')} />
       <span className={cn('truncate whitespace-nowrap', MOTION, expanded ? 'opacity-100' : 'opacity-0')}>{label}</span>
     </>
   );
@@ -147,9 +130,27 @@ function hintHandlers(onHint: Hint | undefined, label: string) {
   };
 }
 
+/** How many clips wait for a decision, for the Review entry. Read with the shared 10 s cache, again every minute. */
+function useWaitingCount(enabled: boolean) {
+  const { token } = useAuth();
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (!enabled || !token) return;
+    let live = true;
+    const read = () => apiRequest<ClipSummary>('/api/v1/clips/summary', { token, cache: true })
+      .then((res) => { if (live && res.ok && res.json.data) setCount(res.json.data.awaitingReview ?? 0); })
+      .catch(() => undefined);
+    void read();
+    const timer = window.setInterval(read, 60_000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, [enabled, token]);
+  return count;
+}
+
 function NavLink({ item, expanded, onNavigate, onHint }: { item: NavItem; expanded: boolean; onNavigate?: () => void; onHint?: Hint }) {
   const pathname = usePathname();
   const active = isNavActive(pathname, item.href);
+  const waiting = useWaitingCount(item.count === 'review');
   return (
     <li>
       <Link
@@ -160,6 +161,11 @@ function NavLink({ item, expanded, onNavigate, onHint }: { item: NavItem; expand
         {...hintHandlers(onHint, item.label)}
       >
         <ItemInner icon={item.icon} label={item.label} active={active} expanded={expanded} />
+        {waiting !== null && waiting > 0 && (
+          <span className={cn('ml-auto text-xs tabular-nums text-muted-foreground', MOTION, expanded ? 'opacity-100' : 'opacity-0')}>
+            {waiting.toLocaleString('en-US')}<span className="sr-only"> waiting</span>
+          </span>
+        )}
       </Link>
     </li>
   );

@@ -9,7 +9,7 @@ import { PipelineIndicator } from '@/components/PipelineStatus';
 import { NotificationBell } from '@/components/NotificationBell';
 import { HeaderQuota } from '@/components/layout/HeaderQuota';
 import { QuickJump } from '@/components/layout/QuickJump';
-import { navTrail, SidebarDrawer, SidebarRail, toggleSidebar } from '@/components/layout/AppSidebar';
+import { SidebarDrawer, SidebarRail, toggleSidebar } from '@/components/layout/AppSidebar';
 import { useAuth } from '@/components/providers/AuthProvider';
 
 export type BreadcrumbStep = { label: string; href?: string };
@@ -126,7 +126,8 @@ export function AppShell({
   // Detail pages pass linked steps, shown as written; every other page takes its place from the sidebar, so the
   // breadcrumb never names a group the rail does not have.
   const detail = Boolean(breadcrumb);
-  const crumbs: BreadcrumbStep[] = breadcrumb ?? navTrail(pathname);
+  // Other pages show no trail: the menu already marks where you are, and the page title names it.
+  const crumbs: BreadcrumbStep[] = breadcrumb ?? [];
 
   return (
     <div className="min-h-screen bg-background text-foreground flex">
@@ -180,7 +181,7 @@ export function AppShell({
                   )}
                   <div
                     aria-hidden="true"
-                    className={`truncate leading-tight transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${detail ? 'font-display text-base font-semibold' : 'font-poster text-lg sm:text-xl'} ${titleInHeader ? 'opacity-100' : 'pointer-events-none translate-y-1 opacity-0'}`}
+                    className={`truncate leading-tight transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none font-display text-base font-semibold ${titleInHeader ? 'opacity-100' : 'pointer-events-none translate-y-1 opacity-0'}`}
                   >
                     {title}
                   </div>
@@ -235,14 +236,14 @@ export function AppShell({
         )}
 
         <main className="flex-1 px-4 sm:px-8 py-6 max-w-[1760px] w-full mx-auto">
-          <div className="mb-8 space-y-1.5">
+          <div className="mb-6 space-y-1">
             <div ref={setMasthead}>
               {detail ? (
                 // A recording, clip or creator: its own name, which can be long, set plainly with no poster mark.
-                <h1 className="line-clamp-2 text-balance font-display text-2xl font-semibold leading-tight tracking-tight sm:text-[28px] [overflow-wrap:anywhere]">{title}</h1>
+                <h1 className="line-clamp-2 text-balance font-display text-2xl font-semibold leading-tight [overflow-wrap:anywhere]">{title}</h1>
               ) : (
                 // Page titles are white: in the app, lime marks the main action and what is live, never a heading.
-                <h1 className="line-clamp-2 text-balance font-display text-[26px] font-bold leading-tight tracking-tight sm:text-[30px] [overflow-wrap:anywhere]">{title}</h1>
+                <h1 className="line-clamp-2 text-balance font-display text-2xl font-bold leading-tight [overflow-wrap:anywhere]">{title}</h1>
               )}
             </div>
             {subtitle && <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{subtitle}</p>}

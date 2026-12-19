@@ -9,21 +9,14 @@ import { HeroPasteBar } from '@/components/HeroPasteBar';
 import { GoingOutList } from '@/components/home/GoingOutList';
 import { LatestClipsWall } from '@/components/home/LatestClipsWall';
 import { YourTurn } from '@/components/home/YourTurn';
-import { HomeNumbers } from '@/components/home/HomeNumbers';
-import { InviteNudge } from '@/components/home/InviteNudge';
-import { OnAirWeek } from '@/components/momentum/OnAirWeek';
-import { useMilestones } from '@/components/momentum/useMilestones';
 import { PipelineList, usePipelineStatus } from '@/components/PipelineStatus';
 import { SetupChecklist } from '@/components/SetupChecklist';
-import { TopClipCard } from '@/components/TopClipCard';
 import { Button } from '@/components/ui/button';
 import { PageStack } from '@/components/ui/section';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { goingOut, turnRows, untouched, type GoingOut, type OpenPost, type PickableRecording } from '@/lib/home-turn';
-import { momentumClipsFromSummary } from '@/lib/momentum';
 import { apiRequest, type ClipListItem, type ClipSummary, type SocialAccount } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
-import { cn } from '@/lib/utils';
 
 type StateCounts = { pick: number; working: number; done: number };
 type CreatorState = { id: string; displayName: string; sourceAccessError?: string | null };
@@ -34,7 +27,7 @@ const PICK_PATH = '/api/v1/monitor/videos?state=pick&limit=30';
  * The clips the Latest clips row shows: newest finished and not archived, in the review order it always used. The
  * counts come from /api/v1/clips/summary, so Home never loads every clip.
  */
-const LATEST_PATH = '/api/v1/clips?view=list&executionStatus=COMPLETED&archived=exclude&limit=4';
+const LATEST_PATH = '/api/v1/clips?view=list&executionStatus=COMPLETED&archived=exclude&limit=8';
 /** Posts still on their way, and the ones that did not go out. */
 const POSTS_PATH = '/api/v1/publish-queue?open=1';
 const AWAITING_REVIEW = ['AWAITING_APPROVAL', 'NEEDS_REVIEW'];
@@ -63,9 +56,6 @@ export default function DashboardPage() {
   const [cancelling, setCancelling] = useState<ReadonlySet<string>>(new Set());
   // Only the newest answer counts: an older refresh must not bring back posts that were just cancelled.
   const asked = useRef(0);
-  useMilestones(summary ? { approved: summary.approved, posted: summary.posted } : null);
-  // Clip-shaped stand-ins for the week tally and the run of days.
-  const momentum = useMemo(() => (summary ? momentumClipsFromSummary(summary) : []), [summary]);
 
   const canReview = permissions.includes('clip.review');
   const canSchedule = permissions.includes('post.schedule');
@@ -165,8 +155,6 @@ export default function DashboardPage() {
   });
   // Samples only before anything was brought in: after that, its own progress is the thing to watch.
   const untouchedWorkspace = loaded && counts !== null && counts.pick + counts.working + counts.done === 0 && summary !== null && completed === 0;
-  // Numbers come after the first approved clip; until then Home shows only the path to it.
-  const withNumbers = loaded && approved > 0;
   // How many samples the demo row found; the paste box only offers "Try a sample project" when there are some.
   const [demoCount, setDemoCount] = useState(0);
 
@@ -181,50 +169,34 @@ export default function DashboardPage() {
 
   return (
     <AppShell title="Home">
-      <PageStack className="space-y-8">
+      <PageStack className="space-y-10">
         {loadFailed && (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3 text-sm">
             <span>Part of this page could not load.</span>
             <Button variant="outline" pending={retrying} onClick={() => { setRetrying(true); void load().finally(() => setRetrying(false)); }}>Try again</Button>
           </div>
         )}
-        {!loaded ? (
-          <SkeletonRegion label="Loading what needs you"><Skeleton className="h-[88px] w-full rounded-lg" /></SkeletonRegion>
-        ) : <YourTurn rows={rows} />}
+        {/* Home answers in this order: start something (paste a link), what waits on me, what is on its way, and
+            what came out last. Numbers and charts live on Analytics. */}
         {canMake && (
           <HeroPasteBar quiet={!loaded || rows.length > 0} onAdded={() => void load()}
             onTrySample={untouchedWorkspace && demoCount > 0 ? showSamples : undefined} />
         )}
         {untouchedWorkspace && <DemoProjects onLoaded={setDemoCount} />}
-        {/* Below the paste box: the card appears only once its own request answers, and arriving above the
-            main action would push the paste box down after the page looked ready. It also waits until nothing
-            needs the person (Your turn is empty): one fewer block while there is work to do, and the ask lands
-            at a good moment, when they are caught up. */}
-        {loaded && rows.length === 0 && <InviteNudge posted={summary?.posted ?? 0} />}
-        {withNumbers && summary && <HomeNumbers summary={summary} />}
-
-        <div className={cn('grid gap-8 xl:items-start', withNumbers && 'xl:grid-cols-[minmax(0,1fr)_21rem]')}>
-          <div className="min-w-0 space-y-8 empty:hidden">
-            {/* Only once something was brought in: before that, the paste box above is the only step. */}
-            {loaded && !untouchedWorkspace && canMake && (
-              <SetupChecklist clipsReady={completed} approved={approved} toPick={untouched(recordings).length > 0} making={(summary?.inProgress ?? 0) > 0} />
-            )}
-            <PipelineList />
-            <GoingOutList rows={queue} busy={cancelling} canCancel={canSchedule} onCancel={(row) => void cancelPosts(row)} />
-            <LatestClipsWall clips={latest} />
-            {loaded && !untouchedWorkspace && (
-              <p className="text-sm text-muted-foreground">
-                Looking for a stream? <Link href="/sources" className="text-foreground underline underline-offset-4">See all recordings</Link>
-              </p>
-            )}
-          </div>
-          {withNumbers && (
-            <aside aria-label="Your progress" className="min-w-0 space-y-8 xl:sticky xl:top-20">
-              <OnAirWeek compact clips={momentum} approved={approved} />
-              <TopClipCard />
-            </aside>
-          )}
-        </div>
+        {!loaded ? (
+          <SkeletonRegion label="Loading what needs you"><Skeleton className="h-[72px] w-full max-w-3xl rounded-lg" /></SkeletonRegion>
+        ) : <YourTurn rows={rows} />}
+        {loaded && !untouchedWorkspace && canMake && (
+          <SetupChecklist clipsReady={completed} approved={approved} toPick={untouched(recordings).length > 0} making={(summary?.inProgress ?? 0) > 0} />
+        )}
+        <PipelineList />
+        <GoingOutList rows={queue} busy={cancelling} canCancel={canSchedule} onCancel={(row) => void cancelPosts(row)} />
+        <LatestClipsWall clips={latest} />
+        {loaded && !untouchedWorkspace && (
+          <p className="text-sm text-muted-foreground">
+            Looking for a stream? <Link href="/sources" className="text-foreground underline underline-offset-4">See all recordings</Link>
+          </p>
+        )}
       </PageStack>
     </AppShell>
   );
