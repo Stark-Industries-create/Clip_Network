@@ -6,6 +6,7 @@ import { buildWordSyncedAss, SENTENCE_END, type TimedSpeechCue } from '@clip-net
 import { loadLearnedModel, shadowPrediction } from '../../services/ranking-weights.js';
 import { chatPeaksForRecording } from '../../services/chat-activity.js';
 import { twitchViewerClipPeaks } from '../../services/twitch-clips.js';
+import { sharedScore } from './content-signal.js';
 
 /** Letters, combining marks (Devanagari vowel signs are \p{M}) and digits form one word. */
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
@@ -1568,8 +1569,11 @@ export async function cancelClip(prisma: PrismaClient, clip: ClipJob, actor: str
 /** Tries (10 minutes apart) before a recording the platform never returns is given up on. */
 export const UNREACHABLE_MAX_TRIES = 6;
 
-/** Generic quality for shared analyses: no workspace's rules may shape what every workspace can see. */
-const SHARED_SCORE = () => 50;
+/**
+ * Generic quality for shared analyses: no workspace's rules may shape what every workspace can see. With
+ * RULES_CONTENT_SIGNAL=on, what the words say (laughter, surprise, a story, stakes) adds to it (content-signal.ts).
+ */
+const SHARED_SCORE = sharedScore(50);
 /** Shared analyses keep this many candidates per clip slot so each workspace can choose under its own rules. */
 const SHARED_CANDIDATE_POOL = 3;
 
