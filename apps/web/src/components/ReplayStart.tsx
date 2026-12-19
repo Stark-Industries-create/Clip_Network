@@ -32,7 +32,10 @@ interface ReplayPreview {
   clipsLeft: number;
 }
 
-const MIN_PART_SEC = 10 * 60;
+/** Shortest part that can be clipped (MIN_SEGMENT_SEC on the server). */
+const MIN_PART_SEC = 60;
+/** Parts move in quarter minutes: fine enough to skip an intro, coarse enough to drag. */
+const PART_STEP_SEC = 15;
 
 /** 1:05:00, 12:30. */
 export function clock(sec: number) {
@@ -238,7 +241,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
                 <label htmlFor="part-start" className="flex justify-between text-xs">
                   <span>Starts at</span><span className="font-mono tabular-nums">{clock(segment.startSec)}</span>
                 </label>
-                <Slider id="part-start" className="w-full" min={0} step={60}
+                <Slider id="part-start" className="w-full" min={0} step={PART_STEP_SEC}
                   max={Math.max(0, preview.durationSec - partLength)} value={segment.startSec}
                   onChange={(e) => { const startSec = Number(e.target.value); setSegment({ startSec, endSec: startSec + partLength }); }} />
               </div>
@@ -246,7 +249,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
                 <label htmlFor="part-length" className="flex justify-between text-xs">
                   <span>Length</span><span className="font-mono tabular-nums">{length(partLength)}</span>
                 </label>
-                <Slider id="part-length" className="w-full" step={60}
+                <Slider id="part-length" className="w-full" step={PART_STEP_SEC}
                   min={Math.min(MIN_PART_SEC, maxPart)} max={maxPart} value={partLength}
                   onChange={(e) => {
                     const len = Number(e.target.value);

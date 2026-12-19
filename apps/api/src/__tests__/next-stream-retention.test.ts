@@ -61,7 +61,7 @@ describe('Next-stream retention: long replays on a small plan', () => {
     expect(ok).toMatchObject({ error: null, suggestedSegment: null, segment: { startSec: 3600, endSec: 10800 } });
     expect(ok.estimate.verdict).toBe('OK');
     expect(planForReplay({ ...base, durationSec: 4 * 3600, segment: { startSec: 0, endSec: 3 * 3600 } }).error).toContain('at most 2 h');
-    expect(planForReplay({ ...base, durationSec: 4 * 3600, segment: { startSec: 0, endSec: 300 } }).error).toContain('at least 10 minutes');
+    expect(planForReplay({ ...base, durationSec: 4 * 3600, segment: { startSec: 0, endSec: 30 } }).error).toContain('at least 1 minute');
     // Hours left this month cap the part too.
     expect(planForReplay({ ...base, analysisSecondsUsed: 4 * 3600, durationSec: 4 * 3600, segment: null }).maxSegmentSec).toBe(3600);
   });

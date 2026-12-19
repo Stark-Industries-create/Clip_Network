@@ -100,8 +100,8 @@ type Deps = {
 
 export type Segment = { startSec: number; endSec: number };
 
-/** Shortest part worth analysing: shorter parts rarely hold a clip. */
-export const MIN_SEGMENT_SEC = 10 * 60;
+/** Shortest part worth analysing: one minute still holds a clip, and lets a short video skip its intro or outro. */
+export const MIN_SEGMENT_SEC = 60;
 
 /** "3 h 20 min", "45 min". */
 export function formatLength(sec: number) {
@@ -128,7 +128,7 @@ export function planForReplay(input: {
     const startSec = Math.max(0, Math.floor(input.segment.startSec));
     const endSec = known ? Math.min(input.durationSec, Math.ceil(input.segment.endSec)) : Math.ceil(input.segment.endSec);
     if (endSec - startSec < MIN_SEGMENT_SEC) {
-      error = `Pick at least ${MIN_SEGMENT_SEC / 60} minutes of the replay.`;
+      error = 'Pick at least 1 minute of the video.';
     } else if (endSec - startSec > maxSegmentSec + 1) {
       error = `Pick at most ${formatLength(maxSegmentSec)}: that is what your plan has room for.`;
     } else if (!(known && startSec === 0 && endSec >= input.durationSec)) {

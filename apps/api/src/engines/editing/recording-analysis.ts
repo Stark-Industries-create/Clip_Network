@@ -8,7 +8,8 @@ import { transcribeWithApi, type HostedTranscriptionConfig } from '../../integra
 import { LLM_CLIP_LINE_SLACK_SEC, LLM_CLIP_MAX_SEC, LLM_CLIP_MIN_SEC, rankWithLlm, type HighlightLlmConfig, type LlmPick } from '../../integrations/llm-highlights.js';
 import { createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import { UnreadableMediaError } from './media-errors.js';
-import type { ClipLengths } from '@clip-network/shared';
+import { AUTO_CLIP_LENGTHS, longestClipSec, type ClipLengths } from '@clip-network/shared';
+import { timeCaptionWords } from './caption-alignment.js';
 import { classifySegment, clipSlots, padToPauses, realtimeFactor, selectHighlight, selectHighlights, type SelectedHighlight } from './source-automation.js';
 import { detectSpokenLanguage, diarizeCues, readSilences, snapWordsToPauses, transcribeSpeech, whisperProcessPlan } from './speech-timing.js';
 import { runPool } from '../../services/run-pool.js';
@@ -66,6 +67,8 @@ export interface AnalysisCost {
   llmInputTokens: number;
   llmOutputTokens: number;
   captionWords: number;
+  /** Refined moments that kept the platform caption words, timed by the recognizer (caption-alignment.ts). */
+  captionWordsKept?: number;
   candidatesRefined: number;
   /** Language whisper detected once for the recording, when it was not set on the creator. */
   detectedLanguage?: string | null;
@@ -1155,10 +1158,15 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           cost.candidatesRefined++;
           const diarized = await diarizeCues(dir, 'refine.m4a', precise.map(({ words: _w, ...cue }) => cue), `r${index}`, signal);
           // Word times travel with the moment, so the clip's captions can reuse them instead of transcribing again.
-          const absolute = diarized.map((cue, i) => ({
+          const heard = diarized.map((cue, i) => ({
             ...cue, startSec: cue.startSec + from, endSec: cue.endSec + from,
             ...(precise[i]?.words ? { words: precise[i]!.words!.map((word) => ({ ...word, startSec: word.startSec + from, endSec: word.endSec + from })) } : {}),
           }));
+          // Platform captions keep their words; the recognizer only times them (caption-alignment.ts). Its own words
+          // stay when there are no captions or the two disagree too much to be the same speech.
+          const captionTimed = cost.transcriptSource === 'CAPTIONS' ? timeCaptionWords(labelled, heard, from, to) : null;
+          if (captionTimed) cost.captionWordsKept = (cost.captionWordsKept ?? 0) + 1;
+          const absolute = captionTimed ?? heard;
           await rm(dir, { recursive: true, force: true });
           preciseSpeech.set(index, { absolute, localPauses });
           if (quickRefines) {
@@ -1201,6 +1209,17 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
               ...candidate, startSec, endSec: range.at(-1)!.endSec, transcript: range.map(cue => cue.text.trim()).join(' '),
               cues: range.map(cue => shiftCue(cue, -startSec)),
             }), absolute, durationSec, localPauses, longest + 1);
+          }
+        } else if (candidate.reasons?.story || candidate.endSec - candidate.startSec > (request.lengths ?? AUTO_CLIP_LENGTHS).padMaxSec) {
+          // A whole story (completeStory): keep it, and move only its edges onto whole sentences.
+          const storyMax = longestClipSec(request.lengths ?? AUTO_CLIP_LENGTHS);
+          const range = snapToSentences(absolute, candidate.startSec, candidate.endSec, storyMax);
+          if (range) {
+            const startSec = range[0]!.startSec;
+            refined = padToPauses({
+              ...candidate, startSec, endSec: range.at(-1)!.endSec, transcript: range.map(cue => cue.text.trim()).join(' '),
+              cues: range.map(cue => shiftCue(cue, -startSec)),
+            }, absolute, durationSec, localPauses, storyMax + 1);
           }
         } else {
           const best = selectHighlight(absolute, request.score, manifest.beats, durationSec, request.lengths, { peaks: manifest.peaks, pauses: localPauses });
