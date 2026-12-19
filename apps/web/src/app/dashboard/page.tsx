@@ -1,13 +1,13 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { DemoProjects } from '@/components/DemoProjects';
 import { HeroPasteBar } from '@/components/HeroPasteBar';
 import { GoingOutList } from '@/components/home/GoingOutList';
 import { LatestClipsWall } from '@/components/home/LatestClipsWall';
+import { RecordingsToPick } from '@/components/home/RecordingsToPick';
 import { YourTurn } from '@/components/home/YourTurn';
 import { InviteNudge } from '@/components/home/InviteNudge';
 import { PipelineList, usePipelineStatus } from '@/components/PipelineStatus';
@@ -177,25 +177,21 @@ export default function DashboardPage() {
             <Button variant="outline" pending={retrying} onClick={() => { setRetrying(true); void load().finally(() => setRetrying(false)); }}>Try again</Button>
           </div>
         )}
-        {/* Home answers in this order: start something (paste a link), what waits on me, what is on its way, and
-            what came out last. Numbers and charts live on Analytics. */}
-        {/* Wide screens: making clips and what waits sit side by side, top-aligned, so the page uses its width
-            the way the clip row below does. Narrow screens stack them. */}
-        <div className="grid items-start gap-8 xl:grid-cols-2">
-          {canMake && (
-            <HeroPasteBar quiet={!loaded || rows.length > 0} onAdded={() => void load()}
-              onTrySample={untouchedWorkspace && demoCount > 0 ? showSamples : undefined} />
-          )}
-          {!loaded ? (
-            <SkeletonRegion label="Loading what needs you"><Skeleton className="h-[120px] w-full rounded-lg" /></SkeletonRegion>
-          ) : (
-            <div className="min-w-0 space-y-3 empty:hidden">
-              <YourTurn rows={rows} />
-              {/* The invite ask after the first post: one line, under what waits (growth plan, referral loop). */}
-              <InviteNudge posted={summary?.posted ?? 0} />
-            </div>
-          )}
-        </div>
+        {/* The stage: one framed hero to start something, then what waits, then the footage itself. */}
+        {canMake && (
+          <HeroPasteBar quiet={!loaded || rows.length > 0} onAdded={() => void load()}
+            onTrySample={untouchedWorkspace && demoCount > 0 ? showSamples : undefined} />
+        )}
+        {!loaded ? (
+          <SkeletonRegion label="Loading what needs you"><Skeleton className="h-[120px] w-full rounded-xl" /></SkeletonRegion>
+        ) : (
+          <div className="min-w-0 space-y-3 empty:hidden">
+            {/* Recordings to pick have their own row of pictures below, so the list leaves them out. */}
+            <YourTurn rows={rows.filter((row) => row.key !== 'pick')} />
+            {/* The invite ask after the first post: one line, under what waits (growth plan, referral loop). */}
+            <InviteNudge posted={summary?.posted ?? 0} />
+          </div>
+        )}
         {untouchedWorkspace && <DemoProjects onLoaded={setDemoCount} />}
         {loaded && !untouchedWorkspace && canMake && (
           <SetupChecklist clipsReady={completed} approved={approved} toPick={untouched(recordings).length > 0} making={(summary?.inProgress ?? 0) > 0} />
@@ -203,11 +199,7 @@ export default function DashboardPage() {
         <PipelineList />
         <GoingOutList rows={queue} busy={cancelling} canCancel={canSchedule} onCancel={(row) => void cancelPosts(row)} />
         <LatestClipsWall clips={latest} />
-        {loaded && !untouchedWorkspace && (
-          <p className="text-sm text-muted-foreground">
-            Looking for a stream? <Link href="/sources" className="text-foreground underline underline-offset-4">See all recordings</Link>
-          </p>
-        )}
+        <RecordingsToPick recordings={recordings} />
       </PageStack>
     </AppShell>
   );

@@ -17,9 +17,8 @@ export function YourTurn({ rows }: { rows: TurnRow[] }) {
   if (!rows.length) return null;
   return (
     <section aria-labelledby="your-turn-title">
-      {/* Same heading size and gap as "Make clips" beside it, so both columns start on one line. */}
-      <h2 id="your-turn-title" className="font-display text-base font-semibold leading-tight">Waiting for you</h2>
-      <ul className="mt-3 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+      <h2 id="your-turn-title" className="font-display text-lg font-semibold leading-tight">Waiting for you</h2>
+      <ul className="mt-4 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
         {rows.map((row, index) => {
           const Icon = PROBLEM_ICON[row.key];
           const first = index === 0;

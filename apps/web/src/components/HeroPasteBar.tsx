@@ -29,7 +29,7 @@ const STYLE_PILLS: Pill[] = [
 // Shared chip shape, so toggles, the locked chip and the quick triggers line up at the same height.
 // The small text links under the input: underline on hover, a visible ring on keyboard focus.
 const TEXT_TRIGGER = 'inline-flex items-center gap-1 rounded-md px-1.5 py-1 font-medium text-foreground/90 underline-offset-4 transition-colors duration-150 ease-out hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none';
-const CHIP = 'inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none';
+const CHIP = 'inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none';
 
 /**
  * The home page's one-click start: paste a replay or a channel and clips start right away in the style the
@@ -168,15 +168,22 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
   }
 
   return (
-    <section aria-labelledby="hero-paste-title" className="min-w-0">
-        <h2 id="hero-paste-title" className="font-display text-base font-semibold leading-tight">
-          Make clips
+    <section aria-labelledby="hero-paste-title"
+      className="relative isolate overflow-hidden rounded-2xl border border-border bg-card px-4 py-10 sm:px-8 sm:py-14">
+        {/* A soft light from above frames the stage; decoration only. */}
+        <span aria-hidden className="pointer-events-none absolute inset-x-0 -top-40 -z-10 mx-auto h-80 max-w-3xl rounded-full bg-[radial-gradient(closest-side,hsl(var(--foreground)/0.09),transparent)]" />
+        <h2 id="hero-paste-title" className="text-balance text-center font-display text-2xl font-bold leading-tight sm:text-[32px]">
+          Turn a stream into clips
         </h2>
+        <p className="mx-auto mt-2 max-w-xl text-center text-[15px] text-muted-foreground">
+          Paste a Twitch, Kick or YouTube link. Clips come back captioned and ready to post.
+        </p>
+        <div className="mx-auto mt-6 max-w-2xl">
 
         {/* The link drop: a single pill on wider screens, stacked on phones so the button never squeezes the input. */}
         <form
           onSubmit={(e) => void start(e)}
-          className="mt-3 flex flex-col gap-2 rounded-lg border border-input bg-card p-2 transition-colors duration-150 ease-out focus-within:border-foreground/40 motion-reduce:transition-none sm:flex-row sm:items-center sm:p-1.5"
+          className="flex flex-col gap-2 rounded-2xl border border-input bg-background p-2 transition-colors duration-150 ease-out focus-within:border-foreground/40 motion-reduce:transition-none sm:flex-row sm:items-center sm:rounded-full sm:p-1.5"
         >
           <label htmlFor="hero-paste-link" className="sr-only">Replay or channel link</label>
           <div className="relative min-w-0 flex-1">
@@ -187,12 +194,12 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
               placeholder="Paste a Twitch, Kick or YouTube channel or replay link"
               aria-describedby={error ? 'hero-paste-error' : undefined}
               aria-invalid={error ? true : undefined}
-              className="h-12 w-full rounded-md bg-transparent pl-11 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring sm:text-[15px]"
+              className="h-12 w-full rounded-full bg-transparent pl-11 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring sm:text-[15px]"
             />
           </div>
           <Button
             type="submit" disabled={busy || !link.trim()} variant={quiet ? 'outline' : 'default'}
-            className="h-12 shrink-0 rounded-md px-6 text-sm font-semibold transition-all duration-150 ease-out hover:brightness-105 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
+            className="h-12 shrink-0 rounded-full px-7 text-sm font-semibold transition-all duration-150 ease-out hover:brightness-105 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
           >
             {busy
               ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> Starting…</>
@@ -207,7 +214,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
         )}
 
         {/* Other ways in, as one quiet line of text: a file instead of a link, or a finished sample first. */}
-        <p className="mt-3 flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-muted-foreground">
+        <p className="mt-3 flex flex-wrap items-center justify-center gap-x-1 gap-y-1 text-xs text-muted-foreground">
           <span>or</span>
           <Link href="/sources?upload=1" className={TEXT_TRIGGER}>
             <Upload className="h-3.5 w-3.5" aria-hidden /> Upload a video
@@ -222,7 +229,9 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
 
         {/* The look as pictures: each recipe shows its phone frame, so the choice is seen, not read. One-off
             changes stay folded under it. */}
-        <div className="mt-4">
+        </div>
+        <div className="mx-auto mt-6 max-w-3xl">
+          <p className="mb-2 text-center text-xs text-muted-foreground">Pick the look</p>
           <div role="group" aria-label="What kind of video is it?" className="grid gap-2 sm:grid-cols-3">
             {RECIPES.map((recipe) => (
               <LookCard key={recipe.key} pills={recipe.pills} label={recipe.label} hint={recipe.hint}
@@ -230,11 +239,11 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
             ))}
           </div>
           <details className="group mt-2">
-            <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <summary className="mx-auto flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
               <ChevronDown aria-hidden className="h-4 w-4 -rotate-90 transition-transform group-open:rotate-0 motion-reduce:transition-none" />
               Change one thing
             </summary>
-            <div role="group" aria-label="Change one thing" className="flex flex-wrap items-center gap-2 pb-1 pt-1">
+            <div role="group" aria-label="Change one thing" className="flex flex-wrap items-center justify-center gap-2 pb-1 pt-1">
               {STYLE_PILLS.map(renderPill)}
             </div>
           </details>

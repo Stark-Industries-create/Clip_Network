@@ -456,6 +456,8 @@ html.app-calm {
   --border: 60 8% 88%;
   --input: 60 6% 80%;
   --ring: 0 0% 10%;
+  /* Rounder than the public pages: 10px panels, pill-like controls. */
+  --radius: 0.625rem;
 }
 html.app-calm.dark {
   --background: 0 0% 7%;
