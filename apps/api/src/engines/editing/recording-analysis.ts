@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { groupWordsIntoCues, SENTENCE_END, timedWords, type TimedSpeechCue, type TimedWord } from '@clip-network/clip-engine';
 import { transcribeWithApi, type HostedTranscriptionConfig } from '../../integrations/hosted-transcription.js';
-import { rankWithLlm, type HighlightLlmConfig, type LlmPick } from '../../integrations/llm-highlights.js';
+import { LLM_CLIP_LINE_SLACK_SEC, LLM_CLIP_MAX_SEC, LLM_CLIP_MIN_SEC, rankWithLlm, type HighlightLlmConfig, type LlmPick } from '../../integrations/llm-highlights.js';
 import { createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import { UnreadableMediaError } from './media-errors.js';
 import type { ClipLengths } from '@clip-network/shared';
@@ -49,6 +49,11 @@ export interface AnalysisCost {
   rankedBy: 'LLM' | 'RULES' | 'CASCADE';
   /** Stage counts, model use, dollars and timings of the discovery cascade, when it ran. */
   discovery?: CascadeCost;
+  /**
+   * Rankers that were configured but failed, so a cheaper one ranked instead (CASCADE, then LLM, then RULES).
+   * Recorded so a silent quality drop shows up in the analysis cost and the ANALYSIS_STEPS log.
+   */
+  rankingFallbacks?: { ranker: 'CASCADE' | 'LLM'; reason: string }[];
   /** Laughter, applause and cheering moments found in the audio (AUDIO_EVENTS_ENABLED=true). */
   audioEventPeaks?: number;
   recordingSec: number;
@@ -410,6 +415,16 @@ export function captionWaitStart(firstAttemptMs: number, publishedAtMs?: number)
  * compliance score; the best hook wins, overlaps are dropped, and at most one clip per ten minutes
  * (rounded up) is kept. Weak picks are dropped rather than used to fill slots.
  */
+/**
+ * Records that a configured ranker failed and a cheaper one takes over, as a structured warning (so log alerts can
+ * count it) and on the analysis cost. The reason is the error message only, cut to 200 characters.
+ */
+export function noteRankingFallback(cost: Pick<AnalysisCost, 'rankingFallbacks'>, ranker: 'CASCADE' | 'LLM', error: unknown, platform?: string) {
+  const reason = (error instanceof Error ? error.message : 'unknown').slice(0, 200);
+  (cost.rankingFallbacks ??= []).push({ ranker, reason });
+  console.warn(JSON.stringify({ level: 'warn', event: 'RANKING_FALLBACK', ranker, next: ranker === 'CASCADE' ? 'LLM_OR_RULES' : 'RULES', reason, ...(platform ? { platform } : {}) }));
+}
+
 export function picksToHighlights(picks: readonly LlmPick[], cues: readonly TimedSpeechCue[], durationSec: number,
   score: (text: string) => number, peaks: readonly number[] = [], minHook = 50, limit = Math.ceil(durationSec / 600)): SelectedHighlight[] {
   const candidates = picks.flatMap(pick => {
@@ -417,7 +432,8 @@ export function picksToHighlights(picks: readonly LlmPick[], cues: readonly Time
     const range = cues.slice(pick.firstLine, pick.lastLine + 1);
     const startSec = range[0]?.startSec;
     const endSec = range.at(-1)?.endSec;
-    if (startSec === undefined || endSec === undefined || endSec - startSec < 10 || endSec - startSec > 60) return [];
+    // The same band the prompt asks for (it once asked for 15 s and accepted 10 s), less a little for line rounding.
+    if (startSec === undefined || endSec === undefined || endSec - startSec < LLM_CLIP_MIN_SEC - LLM_CLIP_LINE_SLACK_SEC || endSec - startSec > LLM_CLIP_MAX_SEC) return [];
     const transcript = range.map(cue => cue.text.trim()).join(' ');
     if (!score(transcript)) return [];
     const highlight: SelectedHighlight = {
@@ -1041,7 +1057,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           if (result.highlights.length) { candidates = result.highlights; cost.rankedBy = 'CASCADE'; }
         } catch (error) {
           if (signal.aborted) throw error;
-          console.warn('Discovery cascade unavailable; using the standard ranking', error instanceof Error ? error.message : 'unknown');
+          noteRankingFallback(cost, 'CASCADE', error, request.platform);
         }
       }
       // A first pass ranks by the rules: the model would read lines from stretches far apart as one transcript.
@@ -1057,7 +1073,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           if (candidates.length) cost.rankedBy = 'LLM';
         } catch (error) {
           if (signal.aborted) throw error;
-          console.warn('LLM ranking unavailable; using rule-based ranking', error instanceof Error ? error.message : 'unknown');
+          noteRankingFallback(cost, 'LLM', error, request.platform);
         }
       }
       if (!candidates.length) {
@@ -1191,7 +1207,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       recordStages('analysis', timer.steps);
       console.info(JSON.stringify({
         level: 'info', event: 'ANALYSIS_STEPS', platform: request.platform, durationSec, source: cost.transcriptSource,
-        rankedBy: cost.rankedBy, realtimeFactor: realtimeFactor(durationSec, Date.now() - started), ms: timer.steps,
+        rankedBy: cost.rankedBy, ...(cost.rankingFallbacks?.length ? { rankingFallbacks: cost.rankingFallbacks.map((f) => f.ranker) } : {}), realtimeFactor: realtimeFactor(durationSec, Date.now() - started), ms: timer.steps,
         windows: windowMs.length, slowestWindowMs: windowMs.length ? Math.max(...windowMs) : null,
       }));
       return { status: 'READY', cost, ...(partialRuns || quickRefines ? { partial: true } : {}) };
