@@ -136,9 +136,9 @@ export interface CascadeCost {
   ms: Record<string, number>;
 }
 
-/** Reaction strength 0-100 from signals: laughter and replays count most. */
+/** Reaction strength 0-100 from signals: viewer clips, laughter and replays count most. */
 export function signalReaction(signals: Candidate['signals']) {
-  return Math.min(100, 40 * signals.reactions + 30 * signals.replayed + 30 * signals.chat + 10 * signals.loud);
+  return Math.min(100, 40 * (signals.clipped ?? 0) + 40 * signals.reactions + 30 * signals.replayed + 30 * signals.chat + 10 * signals.loud);
 }
 
 interface Scored extends Candidate {

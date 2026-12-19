@@ -57,6 +57,8 @@ export interface TranscriptMarkers {
   loud?: readonly number[];
   /** Peaks of the platform's "most replayed" audience graph. */
   replayed?: readonly number[];
+  /** Moments viewers clipped on the platform (twitch-clips.ts). */
+  clipped?: readonly number[];
 }
 
 /** Lines per request. About an hour of speech, comfortably inside cheap long-context models. */
@@ -78,6 +80,7 @@ export function formatTranscriptLines(cues: readonly TimedSpeechCue[], from: num
   const events = [
     ...(markers.loud ?? []).map(t => ({ t, label: 'LOUD AUDIO SPIKE' })),
     ...(markers.replayed ?? []).map(t => ({ t, label: 'MOST REPLAYED' })),
+    ...(markers.clipped ?? []).map(t => ({ t, label: 'VIEWERS CLIPPED THIS' })),
   ].sort((a, b) => a.t - b.t);
   const lines: string[] = [];
   let next = 0;
@@ -103,7 +106,8 @@ export function buildHighlightMessages(params: {
     'reveal, strong opinion, surprising fact, emotional beat or big reaction), and that keep enough context.',
     'Interviews and podcasts: include the question when the answer depends on it. Streams and gameplay: keep',
     'the setup, the action and the reaction together; ">> LOUD AUDIO SPIKE" lines mark shouts and big',
-    'reactions, and ">> MOST REPLAYED" lines mark what viewers rewatched most.',
+    'reactions, ">> MOST REPLAYED" lines mark what viewers rewatched most, and ">> VIEWERS CLIPPED THIS" lines',
+    'mark moments viewers made their own clips of (strong evidence; still keep the setup before them).',
     'Avoid intros, guest introductions, sponsor reads, thank-yous, sign-offs and repeated versions of the same exchange.',
     'Answer only with JSON: {"highlights":[{"first_line":<n>,"last_line":<n>,"hook_score":<0-100>,',
     '"scores":{"entertainment":<0-100>,"information":<0-100>,"emotion":<0-100>,"context":<0-100>,"audience":<0-100>},',

@@ -5,6 +5,7 @@ import { Prisma, type ClipJob, type PrismaClient } from '@prisma/client';
 import { buildWordSyncedAss, SENTENCE_END, type TimedSpeechCue } from '@clip-network/clip-engine';
 import { loadLearnedModel, shadowPrediction } from '../../services/ranking-weights.js';
 import { chatPeaksForRecording } from '../../services/chat-activity.js';
+import { twitchViewerClipPeaks } from '../../services/twitch-clips.js';
 
 /** Letters, combining marks (Devanagari vowel signs are \p{M}) and digits form one word. */
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
@@ -829,9 +830,13 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           platform: creator.platform, channel: creator.handle, startedAt: source.publishedAt, durationSec: source.durationSec,
         }).catch(() => [] as number[])
         : [];
+      // Moments viewers clipped in a Twitch replay (TWITCH_VIEWER_CLIPS=on): people's own picks, read once per analysis.
+      const viewerClipPeaks = creator.platform === 'TWITCH' && source.externalVideoId
+        ? await twitchViewerClipPeaks(source.externalVideoId, source.durationSec ?? Number.POSITIVE_INFINITY).catch(() => [] as number[])
+        : [];
       const outcome = await sharedAnalysis(prisma, storage, analyzer, {
         platform: creator.platform, externalVideoId: source.externalVideoId, spokenLanguage: creator.spokenLanguage, firstPass: !earlierClips.length && !paidBefore,
-        videoUrl: source.videoUrl, title: source.title, maxRecordingSec, onProgress, planTier: workspace?.planTier ?? 'FREE', chatPeaks, segment: sourceSegment(source),
+        videoUrl: source.videoUrl, title: source.title, maxRecordingSec, onProgress, planTier: workspace?.planTier ?? 'FREE', chatPeaks, viewerClipPeaks, segment: sourceSegment(source),
         ...(source.publishedAt ? { publishedAtMs: source.publishedAt.getTime() } : {}),
         ...(uploaded ? { mediaUrl: createPresignedS3Url({ config: storage, method: 'GET', objectKey: `${prefix}/source.mp4`, expiresSec: 3600 }) } : {}),
         // The first moments, from captions, shown on the recording page while the full analysis runs.
@@ -874,7 +879,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         // A followed recording longer than the plan allows is not refused: its busiest stretch that fits is clipped
         // now (by chat bursts when they were captured, else from the start), and the rest waits for an upgrade.
         const window = !sourceSegment(source) && outcome.durationSec > plan.maxRecordingHours * 3600
-          ? clipWindow(outcome.durationSec, maxRecordingSec, chatPeaks) : null;
+          ? clipWindow(outcome.durationSec, maxRecordingSec, [...chatPeaks, ...viewerClipPeaks]) : null;
         if (window) {
           await release({
             durationSec: outcome.durationSec, segmentStartSec: window.startSec, segmentEndSec: window.endSec,
@@ -1635,6 +1640,8 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
   planTier?: string;
   /** Chat bursts during the broadcast, in recording seconds. */
   chatPeaks?: readonly number[];
+  /** Moments viewers clipped on the platform, in recording seconds. */
+  viewerClipPeaks?: readonly number[];
   /** Moments picked from captions alone, before the full analysis (see AnalysisRequest.onDraftMoments). */
   onDraftMoments?: (moments: DraftMoment[]) => void;
   /** Only this part of the recording; shared only with workspaces that chose the same part. */
@@ -1691,6 +1698,7 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
       candidatePool: SHARED_CANDIDATE_POOL, ...(request.onProgress ? { onProgress: request.onProgress } : {}),
       ...(request.firstPass ? { firstPass: true } : {}),
       ...(request.planTier ? { planTier: request.planTier } : {}), ...(request.chatPeaks?.length ? { chatPeaks: request.chatPeaks } : {}),
+      ...(request.viewerClipPeaks?.length ? { viewerClipPeaks: request.viewerClipPeaks } : {}),
       ...(request.segment ? { segment: request.segment } : {}),
       ...(request.onDraftMoments ? { onDraftMoments: request.onDraftMoments } : {}),
       ...(request.mediaUrl ? { mediaUrl: request.mediaUrl } : {}),

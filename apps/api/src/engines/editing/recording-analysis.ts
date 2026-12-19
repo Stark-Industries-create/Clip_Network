@@ -148,6 +148,8 @@ export interface AnalysisRequest {
   planTier?: string;
   /** Chat bursts during the broadcast, in recording seconds (live chat capture, chat-activity.ts). */
   chatPeaks?: readonly number[];
+  /** Moments viewers clipped on the platform, strongest first, in recording seconds (Twitch Get Clips, twitch-clips.ts). */
+  viewerClipPeaks?: readonly number[];
   /**
    * Only this part of the recording (seconds from its start). Its audio alone is downloaded and analysed,
    * the plan is charged its length, and every time in the output is still measured from the recording's start.
@@ -559,7 +561,7 @@ export function orderedCues(cues: readonly TimedSpeechCue[], durationSec: number
 
 export function planTranscriptionWindows(input: {
   durationSec: number; windowSec: number; silences: readonly { startSec: number; endSec: number }[];
-  peaks: readonly number[]; replayPeaks: readonly number[]; chatPeaks?: readonly number[]; share?: number; budget?: number;
+  peaks: readonly number[]; replayPeaks: readonly number[]; chatPeaks?: readonly number[]; clipPeaks?: readonly number[]; share?: number; budget?: number;
 }): WindowPlan {
   const count = Math.max(1, Math.ceil(input.durationSec / input.windowSec));
   const speech: number[] = [];
@@ -575,9 +577,11 @@ export function planTranscriptionWindows(input: {
     const loud = input.peaks.filter(inside).length;
     const replayed = input.replayPeaks.some(inside);
     const chat = (input.chatPeaks ?? []).filter(inside).length;
+    // A moment viewers clipped is a person's own pick: it counts like a most-replayed peak, per clipped moment.
+    const clipped = (input.clipPeaks ?? []).filter(inside).length;
     speech.push(Math.round(ratio * 100) / 100);
-    score.push(ratio + 0.25 * Math.min(4, loud) + (replayed ? 1 : 0) + 0.5 * Math.min(2, chat));
-    if (ratio < SILENT_WINDOW_SPEECH && !loud && !replayed && !chat) skipped.push(index);
+    score.push(ratio + 0.25 * Math.min(4, loud) + (replayed ? 1 : 0) + 0.5 * Math.min(2, chat) + Math.min(2, clipped));
+    if (ratio < SILENT_WINDOW_SPEECH && !loud && !replayed && !chat && !clipped) skipped.push(index);
     else eligible.push(index);
   }
   const ranked = [...eligible].sort((a, b) => score[b]! - score[a]! || a - b);
@@ -915,7 +919,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         // Long recordings: only their strongest windows (loud, most replayed, chat bursts) are transcribed at all.
         const budget = transcriptionBudget(durationSec, captioned);
         const fullPlan = planTranscriptionWindows({ durationSec, windowSec, silences, peaks, replayPeaks,
-          chatPeaks: request.chatPeaks ?? [], share: budget.share, ...(budget.budget !== undefined ? { budget: budget.budget } : {}) });
+          chatPeaks: request.chatPeaks ?? [], clipPeaks: request.viewerClipPeaks ?? [], share: budget.share, ...(budget.budget !== undefined ? { budget: budget.budget } : {}) });
         if (budget.gated) cost.windowsGated = fullPlan.later.length;
         // A first pass transcribes only the strongest stretches now; the rest when the recording comes back.
         const ranked = budget.gated ? fullPlan.first : [...fullPlan.first, ...fullPlan.later];
@@ -1049,7 +1053,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           }
           const result = await discoverHighlights({
             cues: labelled, durationSec, pauses: silences, band: discoveryBand(), score: request.score,
-            markers: { loud: peaks, replayed: replayPeaks, reactions, chat: request.chatPeaks ?? [] },
+            markers: { loud: peaks, replayed: replayPeaks, reactions, chat: request.chatPeaks ?? [], clipped: request.viewerClipPeaks ?? [] },
             tier: discoveryTierFor(request.planTier), judge: getJudgeConfig(), prices: modelPrices(), maxResults: poolLimit, signal,
           });
           cost.discovery = result.cost;
@@ -1064,7 +1068,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       if (!candidates.length && llm && labelled.length && !partialRuns) {
         try {
           const ranking = await rankWithLlm(llm, {
-            cues: labelled, durationSec, title: request.title, markers: { loud: peaks, replayed: replayPeaks },
+            cues: labelled, durationSec, title: request.title, markers: { loud: peaks, replayed: replayPeaks, clipped: request.viewerClipPeaks ?? [] },
             requiredTopics: request.requiredTopics, bannedKeywords: request.bannedKeywords, signal, pool,
           });
           cost.llmInputTokens = ranking.inputTokens;

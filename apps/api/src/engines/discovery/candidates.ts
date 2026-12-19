@@ -17,6 +17,8 @@ export interface SignalMarkers {
   reactions?: readonly number[] | undefined;
   /** Chat bursts against the channel's own baseline. */
   chat?: readonly number[] | undefined;
+  /** Moments viewers clipped on the platform (twitch-clips.ts): human picks, so they weigh most. */
+  clipped?: readonly number[] | undefined;
 }
 
 export interface LengthBand {
@@ -33,10 +35,10 @@ export interface Candidate {
   /** Topic segment it sits in. */
   segment: number;
   text: string;
-  /** What proposed it: SENTENCES, LOUD, REPLAYED, REACTION, CHAT. */
+  /** What proposed it: SENTENCES, LOUD, REPLAYED, REACTION, CHAT, CLIPPED. */
   source: string;
   /** Signal hits inside the window (plus a short reaction tail). */
-  signals: { loud: number; replayed: number; reactions: number; chat: number };
+  signals: { loud: number; replayed: number; reactions: number; chat: number; clipped?: number };
   /** Cheap 0-1 estimate used before any model sees it. */
   prior: number;
 }
@@ -75,6 +77,8 @@ export function priorScore(text: string, durationSec: number, signals: Candidate
   if (PAYOFF.test(text)) score += 0.15;
   if (/\?/.test(text) && !/\?\s*$/.test(text.trim())) score += 0.1;
   score += Math.min(0.25, 0.12 * signals.reactions + 0.1 * signals.replayed + 0.1 * signals.chat + 0.05 * signals.loud);
+  // Viewer clips are people's own picks, on top of the machine signals (their cap does not hold them back).
+  score += Math.min(0.2, 0.15 * (signals.clipped ?? 0));
   if (BOILERPLATE.test(text)) score -= 0.25;
   if (opensDependent(text)) score -= 0.1;
   // The first seconds: a question, a stake or a number in the opening line; throat-clearing costs.
@@ -118,6 +122,7 @@ export function generateCandidates(cues: readonly TimedSpeechCue[], segments: re
     const signals = {
       loud: countIn(markers.loud, startSec, endSec + 3), replayed: countIn(markers.replayed, startSec, endSec + 3),
       reactions: countIn(markers.reactions, startSec, endSec + 4), chat: countIn(markers.chat, startSec, endSec + 15),
+      ...(markers.clipped?.length ? { clipped: countIn(markers.clipped, startSec - 2, endSec + 3) } : {}),
     };
     const text = textOf(cues, first, last);
     return { startSec, endSec, firstCue: first, lastCue: last, segment: segmentOf(first), text, source, signals, prior: priorScore(text, duration, signals, band) };
@@ -148,7 +153,7 @@ export function generateCandidates(cues: readonly TimedSpeechCue[], segments: re
   // Signal windows: end on the sentence after the reaction, reach back for the setup up to the target length.
   const sentenceAt = (t: number) => sentences.findIndex(([, last]) => cues[last]!.endSec >= t);
   const signalSources: [string, readonly number[] | undefined][] = [
-    ['REACTION', markers.reactions], ['REPLAYED', markers.replayed], ['CHAT', markers.chat], ['LOUD', markers.loud],
+    ['CLIPPED', markers.clipped], ['REACTION', markers.reactions], ['REPLAYED', markers.replayed], ['CHAT', markers.chat], ['LOUD', markers.loud],
   ];
   for (const [source, times] of signalSources) {
     for (const t of times ?? []) {
