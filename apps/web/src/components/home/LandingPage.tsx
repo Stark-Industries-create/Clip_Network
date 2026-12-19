@@ -170,6 +170,41 @@ function StickyCta() {
   );
 }
 
+const SOURCES: [Brand, string][] = [['twitch', 'Twitch'], ['kick', 'Kick'], ['youtube', 'YouTube']];
+const DESTINATIONS: [Brand, string][] = [
+  ['tiktok', 'TikTok'], ['youtube', 'YouTube Shorts'], ['instagram', 'Instagram Reels'], ['facebook', 'Facebook'], ['x', 'X'],
+];
+
+function PlatformChip({ brand, name }: { brand: Brand; name: string }) {
+  return (
+    <li className="inline-flex items-center gap-1.5 rounded-md border border-foreground/15 bg-background/70 px-2.5 py-1 text-xs font-medium backdrop-blur-sm">
+      <BrandLogo brand={brand} className={`h-3.5 w-3.5 shrink-0 ${TICKER_LOGO_COLOR[brand] ?? ''}`} />
+      {name}
+    </li>
+  );
+}
+
+/** The hero's platform row: the channels clips come from, then the apps they post to. */
+function PlatformBadges() {
+  return (
+    <div className="flex flex-col items-center gap-2">
+      <div className="flex flex-wrap items-center justify-center gap-1.5">
+        <span className="w-10 text-right font-mono text-[11px] text-foreground/90 [text-shadow:0_0_10px_hsl(var(--background))]">From</span>
+        <ul aria-label="Clips from" className="flex flex-wrap justify-center gap-1.5">
+          {SOURCES.map(([brand, name]) => <PlatformChip key={brand} brand={brand} name={name} />)}
+          <li className="inline-flex items-center rounded-md border border-foreground/15 bg-background/70 px-2.5 py-1 text-xs font-medium backdrop-blur-sm">Podcasts and uploads</li>
+        </ul>
+      </div>
+      <div className="flex flex-wrap items-center justify-center gap-1.5">
+        <span className="w-10 text-right font-mono text-[11px] text-foreground/90 [text-shadow:0_0_10px_hsl(var(--background))]">To</span>
+        <ul aria-label="Posted to" className="flex flex-wrap justify-center gap-1.5">
+          {DESTINATIONS.map(([brand, name]) => <PlatformChip key={name} brand={brand} name={name} />)}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 /** The platform and hub pages linked under the hero, with the words people search for as their anchors. */
 const HERO_LINKS: [string, string][] = [
   ['/twitch-clip-maker', 'Twitch clipper'],
@@ -204,13 +239,16 @@ export default function LandingPage() {
                 </div>
 
                 <p className="font-mono text-xs text-foreground/90 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] dark:text-muted-foreground dark:[text-shadow:none]">
-                  10 clips a month free <span aria-hidden className="px-1.5 text-border">/</span> no card
-                  <span aria-hidden className="px-1.5 text-border">/</span> nothing posts without your OK
+                  10 free clips a month <span aria-hidden className="px-1.5 text-border">/</span> no card needed
                 </p>
 
-                <p className="max-w-xl text-base font-medium leading-relaxed text-foreground/85 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] sm:text-lg dark:font-normal dark:[text-shadow:none]">
-                  Follow a Twitch, Kick or YouTube channel, or upload a podcast or any long video. It becomes captioned
-                  shorts, and the ones you approve post to TikTok, YouTube Shorts, Instagram, Facebook and X.
+                {/* Where clips come from and where they go, as marks people recognise at a glance. */}
+                <PlatformBadges />
+
+                {/* The control promise, true by default: automatic posting is off until a workspace turns on Autopilot. */}
+                <p className="inline-flex items-center gap-2 rounded-md border border-primary/40 bg-background/70 px-3 py-1.5 text-sm backdrop-blur-sm">
+                  <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+                  Nothing posts without your OK, unless you turn on Autopilot.
                 </p>
 
                 {/* Where each source is explained, so search engines and people reach the platform pages from home. */}
