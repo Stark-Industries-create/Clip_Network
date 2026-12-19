@@ -170,10 +170,15 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
   return (
     <section aria-labelledby="hero-paste-title"
       className="relative isolate overflow-hidden rounded-2xl border border-border bg-card px-4 py-10 sm:px-8 sm:py-14">
-        {/* A soft light from above frames the stage; decoration only. */}
-        <span aria-hidden className="pointer-events-none absolute inset-x-0 -top-40 -z-10 mx-auto h-80 max-w-3xl rounded-full bg-[radial-gradient(closest-side,hsl(var(--foreground)/0.09),transparent)]" />
+        {/* A soft brand-lime light from above frames the stage; decoration only. */}
+        <span aria-hidden className="pointer-events-none absolute inset-x-0 -top-44 -z-10 mx-auto h-88 max-w-3xl rounded-full bg-[radial-gradient(closest-side,hsl(var(--primary)/0.28),transparent)] dark:bg-[radial-gradient(closest-side,hsl(var(--primary)/0.16),transparent)]" />
         <h2 id="hero-paste-title" className="text-balance text-center font-display text-2xl font-bold leading-tight sm:text-[32px]">
-          Turn a stream into clips
+          Turn a stream into{' '}
+          {/* The brand lime as a marker stroke under the key word: readable on light and dark, unlike lime type. */}
+          <span className="relative z-0 whitespace-nowrap">
+            <span aria-hidden className="absolute inset-x-[-0.08em] bottom-[0.06em] -z-10 h-[0.4em] rounded-sm bg-primary/80" />
+            clips
+          </span>
         </h2>
         <p className="mx-auto mt-2 max-w-xl text-center text-[15px] text-muted-foreground">
           Paste a Twitch, Kick or YouTube link. Clips come back captioned and ready to post.
@@ -183,7 +188,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
         {/* The link drop: a single pill on wider screens, stacked on phones so the button never squeezes the input. */}
         <form
           onSubmit={(e) => void start(e)}
-          className="flex flex-col gap-2 rounded-2xl border border-input bg-background p-2 transition-colors duration-150 ease-out focus-within:border-foreground/40 motion-reduce:transition-none sm:flex-row sm:items-center sm:rounded-full sm:p-1.5"
+          className="flex flex-col gap-2 rounded-2xl border border-input bg-background p-2 transition-colors duration-150 ease-out focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/15 motion-reduce:transition-none sm:flex-row sm:items-center sm:rounded-full sm:p-1.5"
         >
           <label htmlFor="hero-paste-link" className="sr-only">Replay or channel link</label>
           <div className="relative min-w-0 flex-1">

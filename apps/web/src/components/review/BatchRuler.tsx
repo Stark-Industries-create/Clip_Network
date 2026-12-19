@@ -28,7 +28,7 @@ export function BatchRuler({ slots, batch, waiting, className }: BatchRulerProps
         {done} of {size} decided<span className="sr-only">, batch {batch}</span> · {waiting} waiting
       </span>
       <span aria-hidden="true" className="h-1 w-full min-w-24 overflow-hidden rounded-full bg-border md:w-40">
-        <span className="block h-full rounded-full bg-foreground transition-[width] duration-300 ease-out motion-reduce:transition-none"
+        <span className="block h-full rounded-full bg-primary transition-[width] duration-300 ease-out motion-reduce:transition-none"
           style={{ width: `${size ? (done / size) * 100 : 0}%` }} />
       </span>
     </div>

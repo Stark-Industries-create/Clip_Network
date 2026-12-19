@@ -42,7 +42,7 @@ function ClipFrame({ clip }: { clip: ClipListItem }) {
       onPointerEnter={() => setActive(true)} onPointerLeave={() => setActive(false)}
       onFocus={() => setActive(true)} onBlur={() => setActive(false)}
       className="group block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
-      <span className="relative block aspect-[9/16] overflow-hidden rounded-xl bg-muted">
+      <span className="relative block aspect-[9/16] overflow-hidden rounded-xl bg-muted ring-primary transition-shadow duration-150 group-hover:ring-2 motion-reduce:transition-none">
         <Thumbnail src={clip.thumbnailUrl ?? clip.sourceVideo?.thumbnailUrl}
           className="h-full w-full rounded-none object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100" />
         {preview && <video src={preview} muted autoPlay loop playsInline aria-hidden className="absolute inset-0 h-full w-full object-cover" />}

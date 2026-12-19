@@ -107,7 +107,9 @@ const itemClass = (active: boolean) =>
 function ItemInner({ icon: Icon, label, active, expanded }: { icon: LucideIcon; label: string; active: boolean; expanded: boolean }) {
   return (
     <>
-      <Icon aria-hidden className={cn('h-4 w-4 shrink-0', active && 'text-foreground')} />
+      {/* The brand lime marks where you are: a short bar at the rail's edge, and the icon in dark mode. */}
+      {active && <span aria-hidden className="absolute -left-2 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-primary" />}
+      <Icon aria-hidden className={cn('h-4 w-4 shrink-0', active && 'text-foreground dark:text-primary')} />
       <span className={cn('truncate whitespace-nowrap', MOTION, expanded ? 'opacity-100' : 'opacity-0')}>{label}</span>
     </>
   );

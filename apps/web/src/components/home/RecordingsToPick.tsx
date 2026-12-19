@@ -24,10 +24,10 @@ export function RecordingsToPick({ recordings }: { recordings: PickableRecording
           <li key={recording.id} className="min-w-0">
             <Link href={recordingHref(recording)}
               className="group block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
-              <span className="relative block aspect-video overflow-hidden rounded-xl bg-muted">
+              <span className="relative block aspect-video overflow-hidden rounded-xl bg-muted ring-primary transition-shadow duration-150 group-hover:ring-2 motion-reduce:transition-none">
                 <Thumbnail src={recording.thumbnailUrl}
                   className="h-full w-full rounded-none object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100" />
-                <span className="absolute bottom-2 left-2 rounded-md bg-black/70 px-2 py-0.5 text-xs font-medium text-white">
+                <span className="absolute bottom-2 left-2 rounded-md bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground">
                   {momentsLabel(recording)}
                 </span>
               </span>

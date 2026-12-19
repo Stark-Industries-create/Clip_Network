@@ -67,7 +67,7 @@ export function LookCard({ pills, label, hint, selected, onSelect }: {
   return (
     <button type="button" aria-pressed={selected} onClick={onSelect}
       className={cn('group flex min-h-[5.5rem] w-full items-center gap-3 rounded-xl border p-2 pr-3 text-left transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
-        selected ? 'border-foreground/60 bg-foreground/[0.06]' : 'border-border bg-card hover:border-foreground/30')}>
+        selected ? 'border-primary bg-primary/[0.08] ring-1 ring-primary/50' : 'border-border bg-card hover:border-foreground/30')}>
       <LookPicture pills={pills} className="w-12 shrink-0" />
       <span className="min-w-0">
         <span className="block text-sm font-medium">{label}</span>
