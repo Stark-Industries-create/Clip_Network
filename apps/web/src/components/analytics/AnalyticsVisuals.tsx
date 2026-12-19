@@ -109,7 +109,8 @@ export function PostingTimes({ times }: { times: { publishedAt: string; views: n
           : 'Times appear once posts have platform numbers.'}
       </p>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[420px] border-separate border-spacing-1 text-xs">
+        {/* Fixed layout keeps every time column the same width, whatever its label. */}
+        <table className="w-full min-w-[420px] table-fixed border-separate border-spacing-1 text-xs">
           <caption className="sr-only">Average views per post by day and time posted, in your time zone</caption>
           <thead>
             <tr>
