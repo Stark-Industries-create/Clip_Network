@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
-import { continuesSentence, dropNearDuplicates, extendForContext, startsNextSegment, flowCheck, usableModelTitle, withFlow } from '../engines/editing/clip-context.js';
+import { completeStory, continuesSentence, dropNearDuplicates, storySpans, extendForContext, startsNextSegment, flowCheck, usableModelTitle, withFlow } from '../engines/editing/clip-context.js';
 import type { SelectedHighlight } from '../engines/editing/source-automation.js';
 import { parseLlmPicks } from '../integrations/llm-highlights.js';
 
@@ -138,5 +138,37 @@ describe('Clips that end with their own story', () => {
     const video = speech(['Okay.', 'For our next wish, we went to Hawaii.', 'The kids loved it.', 'They swam every day.']);
     const extended = extendForContext(pick(video, 0, 3), video, 600, { maxSec: 60 });
     expect(extended.transcript).toContain('Hawaii');
+  });
+});
+
+describe('Whole stories', () => {
+  const wishes = [
+    ...speech(['For our next wish, River wanted to meet me.', 'But I wanted to take it up a notch.', 'That button is hot.',
+      'When you press it, a massive explosion will go off.', 'How does that make you feel?', 'Nervous.', 'Me too.'], 10),
+    ...speech(['For our next wish, we went to Disney World.', 'The thirty of you get the whole park.', 'Are you ready?'], 40),
+  ];
+
+  it('splits a video into its stories at the lines that start the next one', () => {
+    const spans = storySpans(wishes);
+    expect(spans.some((span) => span.startSec === wishes[0]!.startSec && span.endSec === wishes[6]!.endSec)).toBe(true);
+    expect(spans.some((span) => span.startSec === wishes[7]!.startSec)).toBe(true);
+  });
+
+  it('grows a moment on to the end of its story, keeping a strong opening line first', () => {
+    const grown = completeStory(pick(wishes, 2, 3), wishes, storySpans(wishes), { maxSec: 150 });
+    expect(grown.startSec).toBe(wishes[2]!.startSec);
+    expect(grown.endSec).toBe(wishes[6]!.endSec);
+    expect(grown.reasons?.story).toBeDefined();
+  });
+
+  it('reaches back to the story start when the moment opens leaning on it', () => {
+    const grown = completeStory(pick(wishes, 1, 3), wishes, storySpans(wishes), { maxSec: 150 });
+    expect(grown.startSec).toBe(wishes[0]!.startSec);
+  });
+
+  it('keeps the moment when the story is too long or reaches a neighbouring clip', () => {
+    const moment = pick(wishes, 2, 3);
+    expect(completeStory(moment, wishes, storySpans(wishes), { maxSec: 10 })).toBe(moment);
+    expect(completeStory(moment, wishes, storySpans(wishes), { maxSec: 150, notAfter: wishes[4]!.startSec })).toBe(moment);
   });
 });

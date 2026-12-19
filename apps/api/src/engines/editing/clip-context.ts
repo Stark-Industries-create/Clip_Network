@@ -1,5 +1,6 @@
 import { SENTENCE_END, type TimedSpeechCue } from '@clip-network/clip-engine';
 import type { SelectedHighlight } from './source-automation.js';
+import { topicSegments } from '../discovery/topic-segments.js';
 
 /**
  * Keeping a clip understandable on its own: a moment must open with its setup and close on its payoff.
@@ -147,6 +148,53 @@ export function extendForContext(highlight: SelectedHighlight, cues: readonly Ti
     ...highlight, startSec, endSec,
     transcript: inside.map((cue) => cue.text.trim()).join(' '),
     cues: inside.map((cue) => shiftCue(cue, -startSec)),
+  };
+}
+
+/**
+ * The stories of a recording: topic segments (lexical cohesion, long silences) split again wherever a line starts
+ * the next segment ("For our next wish…"). Fine-grained on purpose: a story in a challenge or vlog video is often
+ * 30-90 seconds. Pure.
+ */
+export function storySpans(cues: readonly TimedSpeechCue[]): { startSec: number; endSec: number }[] {
+  const spans: { startSec: number; endSec: number }[] = [];
+  for (const segment of topicSegments(cues, { blockWords: 25, windowBlocks: 2, minSegmentSec: 20, pauseBoundarySec: 4 })) {
+    let from = segment.firstCue;
+    for (let i = segment.firstCue + 1; i <= segment.lastCue; i++) {
+      if (!startsNextSegment(cues[i]!.text)) continue;
+      spans.push({ startSec: cues[from]!.startSec, endSec: cues[i - 1]!.endSec });
+      from = i;
+    }
+    spans.push({ startSec: cues[from]!.startSec, endSec: cues[segment.lastCue]!.endSec });
+  }
+  return spans;
+}
+
+/**
+ * Grow a moment to the whole story around it, when that story is no longer than `maxSec` and does not reach into
+ * a neighbouring clip: on to the story's last line, and back to its first only when the moment opens leaning on
+ * what came before. A moment that opens on its own strong line keeps that opening (the hook stays first). A moment
+ * in a story that runs longer (a long conversation on one subject) keeps its own edges. Never shrinks. Pure.
+ */
+export function completeStory(highlight: SelectedHighlight, cues: readonly TimedSpeechCue[],
+  stories: readonly { startSec: number; endSec: number }[], limits: ContextLimits): SelectedHighlight {
+  const middle = (highlight.startSec + highlight.endSec) / 2;
+  const story = stories.find((span) => span.startSec <= middle && span.endSec >= middle);
+  if (!story) return highlight;
+  const firstLine = cues.find((cue) => cue.endSec > highlight.startSec + 0.05);
+  const needsSetup = firstLine !== undefined && opensDependent(firstLine.text);
+  const startSec = needsSetup ? Math.min(highlight.startSec, story.startSec) : highlight.startSec;
+  const endSec = Math.max(highlight.endSec, story.endSec);
+  if (endSec - startSec > limits.maxSec) return highlight;
+  if ((limits.notBefore !== undefined && startSec < limits.notBefore) || (limits.notAfter !== undefined && endSec > limits.notAfter)) return highlight;
+  if (startSec === highlight.startSec && endSec === highlight.endSec) return highlight;
+  const inside = cues.filter((cue) => cue.startSec >= startSec - 0.05 && cue.endSec <= endSec + 0.05);
+  if (!inside.length) return highlight;
+  return {
+    ...highlight, startSec, endSec,
+    transcript: inside.map((cue) => cue.text.trim()).join(' '),
+    cues: inside.map((cue) => shiftCue(cue, -startSec)),
+    reasons: { ...highlight.reasons, story: 'Runs from the start of its story to its end.' },
   };
 }
 

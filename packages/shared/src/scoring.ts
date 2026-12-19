@@ -50,14 +50,26 @@ export interface ClipLengths {
    * long pause or a loud reaction may stop as early as shortestSec, and a story or answer that keeps going
    * may run to longestSec. Fixed and custom presets leave this out and keep aiming at their target.
    */
-  naturalLength?: { shortestSec: number; longestSec: number };
+  naturalLength?: {
+    shortestSec: number; longestSec: number;
+    /**
+     * A moment inside a story that stands alone (one topic segment between real boundaries) may grow to the whole
+     * story, up to this long: a complete 110-second story is worth more than the 25 seconds before its payoff.
+     */
+    storySec?: number;
+  };
 }
 
 export const AUTO_CLIP_LENGTHS: ClipLengths = {
   minSec: 12, targetSec: 22, maxSec: 30, questionTargetSec: 32, questionMaxSec: 45,
   actionMinSec: 12, actionMaxSec: 45, pickMinSec: 10, pickMaxSec: 60, padMaxSec: 60,
-  naturalLength: { shortestSec: 8, longestSec: 55 },
+  naturalLength: { shortestSec: 8, longestSec: 55, storySec: 150 },
 };
+
+/** The longest clip these lengths allow: the story ceiling of the automatic preset, else the padded ceiling. */
+export function longestClipSec(lengths: ClipLengths) {
+  return Math.max(lengths.padMaxSec, lengths.naturalLength?.storySec ?? 0);
+}
 
 const clampLength = (sec: number) => Math.round(Math.min(CLIP_LENGTH_CEILING_SEC, Math.max(CLIP_LENGTH_FLOOR_SEC, sec)));
 
@@ -141,7 +153,8 @@ export function durationFitScore(durationSec: number, lengths: ClipLengths) {
   if (lengths.naturalLength) {
     const shortest = lengths.naturalLength.shortestSec;
     if (durationSec < shortest) return Math.max(0, Math.round((durationSec / shortest) * 100));
-    if (durationSec > lengths.padMaxSec) return Math.max(0, Math.round(100 - ((durationSec - lengths.padMaxSec) / lengths.padMaxSec) * 100));
+    const longest = longestClipSec(lengths);
+    if (durationSec > longest) return Math.max(0, Math.round(100 - ((durationSec - longest) / longest) * 100));
     return 100;
   }
   const span = durationSec <= lengths.targetSec ? lengths.targetSec - lengths.pickMinSec : lengths.pickMaxSec - lengths.targetSec;

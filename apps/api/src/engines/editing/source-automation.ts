@@ -20,7 +20,7 @@ const WORD = /[\p{L}\p{M}\p{N}]+/gu;
  */
 const PAYOFF = /\b(because|finally|turns out|instead|realized|won|discovered|solved)\b|क्योंकि|किनभने|किनकि|आखिरकार|अन्ततः|अन्त्यमा|एहसास|थाहा पायो/i;
 import {
-  AUTO_CLIP_LENGTHS, CLIP_LENGTH_CEILING_SEC, clipLengthsFor, creativeSignalsFor, ruleCategory, ruleReactionScore, ruleReason, DEFAULT_SCORE_WEIGHTS, durationFitScore, engagementFromLearned, evaluateClipCompliance,
+  AUTO_CLIP_LENGTHS, CLIP_LENGTH_CEILING_SEC, clipLengthsFor, longestClipSec, creativeSignalsFor, ruleCategory, ruleReactionScore, ruleReason, DEFAULT_SCORE_WEIGHTS, durationFitScore, engagementFromLearned, evaluateClipCompliance,
   EXPLORATION_LEVELS, EXPLORATION_SD, fatigueOf, HIGHLIGHT_CATEGORIES, parseCreativeSignals, parseRunStyle, planPriorityBoost, SAAS_PLANS, thompsonOrder, TOTAL_VALUE_WEIGHTS, totalValue,
   type ExplorationLevel, type RecentClip,
   weightedScore, type CaptionStyleId, type ClipLengths, type PlanTier, type ScoreDimension, type ScoreWeights,
@@ -31,7 +31,7 @@ import { validatePostForPlatform } from '../../integrations/publishing.js';
 import { buildSourceBundlePrefix, createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import type { AnalysisOutcome, AnalysisRequest, DraftMoment } from './recording-analysis.js';
 import { UnreadableMediaError } from './media-errors.js';
-import { dropNearDuplicates, extendForContext, hookStrength, shiftCue, opensDependent, trimFillerEdges, usableModelTitle, withFlow } from './clip-context.js';
+import { completeStory, dropNearDuplicates, extendForContext, storySpans, hookStrength, shiftCue, opensDependent, trimFillerEdges, usableModelTitle, withFlow } from './clip-context.js';
 import { momentTitle, speechTitle } from './clip-titles.js';
 import { clipTrends, creatorTrends, postCaption, type ClipTrends } from '../trends/index.js';
 import { autoPublishAllowed, publishClipPost, rankPostsForPublishing } from '../distribution/publish-clip.js';
@@ -382,6 +382,8 @@ export interface SelectedHighlight {
 
 export interface HighlightReasons {
   hook?: string; flow?: string; value?: string; trend?: string;
+  /** Set when the moment grew to its whole story (completeStory). */
+  story?: string;
   /** The computed edge check behind the flow grade: setup at the start, a finished thought at the end. */
   flowCheck?: string;
 }
@@ -585,11 +587,21 @@ export function selectHighlights(manifest: SourceTranscript, score: (text: strin
   // Each pick reaches back to its setup and on to its payoff (never into a neighbour), then gets real pauses
   // at its edges and its flow grade.
   const ordered = selected.sort((a, b) => a.startSec - b.startSec);
+  // The automatic preset lets a moment grow to its whole story (completeStory); fixed presets keep their range.
+  const storySec = lengths.naturalLength?.storySec;
+  const stories = storySec ? storySpans(manifest.cues) : [];
+  const longest = longestClipSec(lengths);
   // Filler at either edge ("Yeah. Okay so." before the story, "All right. Yeah." after it) is dropped before the pauses.
-  return ordered.map((pick, index) => withFlow(padToPauses(trimFillerEdges(extendForContext(pick, manifest.cues, manifest.durationSec, {
-    // Up to the chosen range (AUTO: 59 s); longer presets may reach their setup and payoff too.
-    maxSec: lengths.padMaxSec - 1, notBefore: ordered[index - 1]?.endSec, notAfter: ordered[index + 1]?.startSec,
-  }), pick.contentType === 'GAMEPLAY' ? lengths.actionMinSec : lengths.minSec), manifest.cues, manifest.durationSec, manifest.pauses, lengths.padMaxSec), manifest.cues));
+  return ordered.map((pick, index) => {
+    const neighbours = { notBefore: ordered[index - 1]?.endSec, notAfter: ordered[index + 1]?.startSec };
+    const story = storySec && pick.contentType !== 'GAMEPLAY'
+      ? completeStory(pick, manifest.cues, stories, { maxSec: storySec, ...neighbours }) : pick;
+    const grown = story.endSec - story.startSec > lengths.padMaxSec;
+    // Up to the chosen range (AUTO: 59 s, or the whole story); longer presets may reach their setup and payoff too.
+    const context = extendForContext(story, manifest.cues, manifest.durationSec, { maxSec: (grown ? longest : lengths.padMaxSec) - 1, ...neighbours });
+    const trimmed = trimFillerEdges(context, pick.contentType === 'GAMEPLAY' ? lengths.actionMinSec : lengths.minSec);
+    return withFlow(padToPauses(trimmed, manifest.cues, manifest.durationSec, manifest.pauses, grown ? longest : lengths.padMaxSec), manifest.cues);
+  });
 }
 
 export async function readTranscript(storage: S3StorageConfig, key: string) {
@@ -1779,7 +1791,7 @@ export const DEFAULT_CHOICE: ChoiceProfile = { lengths: AUTO_CLIP_LENGTHS, weigh
 /** Whether a candidate's length fits the workspace's range (padding adds up to a second). */
 export function fitsLengths(highlight: { startSec: number; endSec: number }, lengths: ClipLengths) {
   const duration = highlight.endSec - highlight.startSec;
-  return duration >= lengths.pickMinSec - 1 && duration <= lengths.padMaxSec + 1;
+  return duration >= lengths.pickMinSec - 1 && duration <= longestClipSec(lengths) + 1;
 }
 
 /**
