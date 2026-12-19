@@ -178,14 +178,18 @@ export default function DashboardPage() {
         )}
         {/* Home answers in this order: start something (paste a link), what waits on me, what is on its way, and
             what came out last. Numbers and charts live on Analytics. */}
-        {canMake && (
-          <HeroPasteBar quiet={!loaded || rows.length > 0} onAdded={() => void load()}
-            onTrySample={untouchedWorkspace && demoCount > 0 ? showSamples : undefined} />
-        )}
+        {/* Wide screens: making clips and what waits sit side by side, top-aligned, so the page uses its width
+            the way the clip row below does. Narrow screens stack them. */}
+        <div className="grid items-start gap-8 xl:grid-cols-2">
+          {canMake && (
+            <HeroPasteBar quiet={!loaded || rows.length > 0} onAdded={() => void load()}
+              onTrySample={untouchedWorkspace && demoCount > 0 ? showSamples : undefined} />
+          )}
+          {!loaded ? (
+            <SkeletonRegion label="Loading what needs you"><Skeleton className="h-[120px] w-full rounded-lg" /></SkeletonRegion>
+          ) : <YourTurn rows={rows} />}
+        </div>
         {untouchedWorkspace && <DemoProjects onLoaded={setDemoCount} />}
-        {!loaded ? (
-          <SkeletonRegion label="Loading what needs you"><Skeleton className="h-[72px] w-full max-w-3xl rounded-lg" /></SkeletonRegion>
-        ) : <YourTurn rows={rows} />}
         {loaded && !untouchedWorkspace && canMake && (
           <SetupChecklist clipsReady={completed} approved={approved} toPick={untouched(recordings).length > 0} making={(summary?.inProgress ?? 0) > 0} />
         )}

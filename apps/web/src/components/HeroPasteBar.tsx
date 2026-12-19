@@ -168,7 +168,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
   }
 
   return (
-    <section aria-labelledby="hero-paste-title" className="max-w-3xl">
+    <section aria-labelledby="hero-paste-title" className="min-w-0">
         <h2 id="hero-paste-title" className="font-display text-base font-semibold leading-tight">
           Make clips
         </h2>

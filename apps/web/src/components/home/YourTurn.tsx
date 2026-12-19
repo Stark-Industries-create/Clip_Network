@@ -16,17 +16,22 @@ const PROBLEM_ICON: Partial<Record<TurnRow['key'], LucideIcon>> = { posts: Alert
 export function YourTurn({ rows }: { rows: TurnRow[] }) {
   if (!rows.length) return null;
   return (
-    <section aria-label="Your turn" className="max-w-3xl overflow-hidden rounded-lg border border-border bg-card">
-      <ul className="divide-y divide-border">
+    <section aria-labelledby="your-turn-title">
+      {/* Same heading size and gap as "Make clips" beside it, so both columns start on one line. */}
+      <h2 id="your-turn-title" className="font-display text-base font-semibold leading-tight">Waiting for you</h2>
+      <ul className="mt-3 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
         {rows.map((row, index) => {
           const Icon = PROBLEM_ICON[row.key];
           const first = index === 0;
           return (
-            <li key={row.key} className={cn('flex flex-col gap-3 px-4 sm:flex-row sm:items-center sm:gap-4', first ? 'py-4' : 'py-3')}>
+            <li key={row.key} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
               <div className="flex min-w-0 flex-1 items-center gap-3">
-                {Icon
-                  ? <Icon aria-hidden className={cn('h-4 w-4 shrink-0', row.problem ? 'text-destructive' : 'text-muted-foreground')} />
-                  : row.thumbnailUrl && <Thumbnail src={row.thumbnailUrl} className={cn('shrink-0 rounded-md object-cover', first ? 'h-14 w-24' : 'h-10 w-16')} />}
+                {/* One picture slot for every row, so the text of each row starts at the same place. */}
+                <span className="flex h-12 w-20 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted">
+                  {Icon
+                    ? <Icon aria-hidden className={cn('h-4 w-4', row.problem ? 'text-destructive' : 'text-muted-foreground')} />
+                    : row.thumbnailUrl && <Thumbnail src={row.thumbnailUrl} className="h-full w-full rounded-none object-cover" />}
+                </span>
                 <div className="min-w-0">
                   <p className={cn(first ? 'text-base font-semibold leading-snug' : 'text-sm font-medium')}>{row.text}</p>
                   {row.detail && <p className="truncate text-sm text-muted-foreground">{row.detail}</p>}

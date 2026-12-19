@@ -230,7 +230,7 @@ export const ClipTile = React.memo(function ClipTile(props: ClipTileProps) {
           </button>
         )}
       </div>
-      <Link href={`/clips/${clip.id}`} title={clip.title} className="mt-2 line-clamp-2 text-sm font-medium leading-snug hover:underline">{clip.title}</Link>
+      <Link href={`/clips/${clip.id}`} title={clip.title} className="mt-2 line-clamp-2 min-h-10 text-sm font-medium leading-5 hover:underline">{clip.title}</Link>
       {saidAt && <p className="font-mono text-[12px] text-muted-foreground">{saidAt}</p>}
       <div className="mt-0.5 flex items-center justify-between gap-2">
         {score === null ? <span className="text-[12px] text-muted-foreground">Made by hand</span> : active ? (

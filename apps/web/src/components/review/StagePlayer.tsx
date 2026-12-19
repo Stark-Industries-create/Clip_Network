@@ -142,7 +142,7 @@ export const StagePlayer = React.forwardRef<StagePlayerHandle, StagePlayerProps>
     : landscape
       ? 'w-full self-center'
       // Tall clips fit the screen height; the width follows from the clip's own shape.
-      : 'mx-auto h-[min(60vh,560px)] max-w-full lg:h-[min(max(420px,calc(100vh-400px)),640px)]';
+      : 'mx-auto lg:mx-0 h-[min(60vh,560px)] max-w-full lg:h-[min(max(420px,calc(100vh-400px)),640px)]';
   const progress = length > 0 ? Math.min(100, (time / length) * 100) : 0;
   const clockLine = `${timecode(time)} / ${timecode(length)}`;
 
