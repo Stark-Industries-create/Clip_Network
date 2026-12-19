@@ -313,6 +313,16 @@ services:
       CLIP_FFMPEG_THREADS: ${CLIP_FFMPEG_THREADS:-}
       WHISPER_AUDIO_CTX: ${WHISPER_AUDIO_CTX:-}
       DISCOVERY_CONCURRENCY: ${DISCOVERY_CONCURRENCY:-4}
+      # Engine switches, all off unless set (docs/ENGINE_SOTA_PLAN.md, docs/HIGHLIGHT_DISCOVERY_PLAN.md).
+      DISCOVERY_CASCADE: ${DISCOVERY_CASCADE:-off}
+      AUDIO_EVENTS_ENABLED: ${AUDIO_EVENTS_ENABLED:-false}
+      RULES_CONTENT_SIGNAL: ${RULES_CONTENT_SIGNAL:-off}
+      ADAPTIVE_SILENCE: ${ADAPTIVE_SILENCE:-off}
+      # Moments viewers clipped in Twitch replays: a Twitch app's id and secret (no user login needed).
+      TWITCH_VIEWER_CLIPS: ${TWITCH_VIEWER_CLIPS:-off}
+      TWITCH_CLIENT_ID: ${TWITCH_CLIENT_ID:-}
+      TWITCH_CLIENT_SECRET: ${TWITCH_CLIENT_SECRET:-}
+      TWITCH_APP_ACCESS_TOKEN: ${TWITCH_APP_ACCESS_TOKEN:-}
       AUTO_PUBLISH_DISABLED: ${AUTO_PUBLISH_DISABLED:-false}
       CHANNEL_MONITOR_INTERVAL_MS: ${CHANNEL_MONITOR_INTERVAL_MS:-300000}
       # Heartbeat to an external uptime monitor (healthchecks.io, Better Stack); pinged only while healthy.

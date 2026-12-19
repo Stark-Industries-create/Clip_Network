@@ -749,6 +749,18 @@ export async function putFile(storage: S3StorageConfig, objectKey: string, path:
   if (!response.ok) throw new Error(`Storage upload failed with HTTP ${response.status}`);
 }
 
+/**
+ * Uploads bytes already in memory. fetch sets Content-Length from the body itself; setting it by hand as well made
+ * every such upload fail with "invalid content-length header" once the npm undici package (yt-dlp-access.ts) became
+ * the global fetch dispatcher, so thumbnails were silently missing. Streamed bodies (putFile) still need the header.
+ */
+export async function putBytes(storage: S3StorageConfig, objectKey: string, bytes: Uint8Array, contentType: string) {
+  const response = await fetch(createPresignedS3Url({ config: storage, method: 'PUT', objectKey }), {
+    method: 'PUT', body: bytes, redirect: 'error', signal: AbortSignal.timeout(60_000), headers: { 'Content-Type': contentType },
+  });
+  return response.ok;
+}
+
 /** Keys for the consecutive analysis chunks a clip spans. Non-chunked sources always use one key. */
 export function sourceChunkKeys(firstKey: string, count: number) {
   const match = /^(.*\/chunks\/)(\d+)\.mp4$/.exec(firstKey);
@@ -1478,11 +1490,7 @@ async function storeThumbnail(clip: ClipJob, storage: S3StorageConfig, directory
       '-i', 'output.mp4', '-vf', 'thumbnail=60', '-frames:v', '1', '-q:v', '3', 'thumbnail.jpg'], { cwd: directory, timeout: 30_000, maxBuffer: 256 * 1024 });
     const image = await readFile(join(directory, 'thumbnail.jpg'));
     const key = buildTenantClipObjectKey(clip.workspaceId, clip.id, `${randomUUID()}.jpg`);
-    const upload = await fetch(createPresignedS3Url({ config: storage, method: 'PUT', objectKey: key }), {
-      method: 'PUT', body: image, redirect: 'error', signal: AbortSignal.timeout(60_000),
-      headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(image.byteLength) },
-    });
-    return upload.ok ? key : null;
+    return await putBytes(storage, key, image, 'image/jpeg') ? key : null;
   } catch (error) {
     warnOnce('Thumbnail', error);
     return null;

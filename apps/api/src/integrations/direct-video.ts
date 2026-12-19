@@ -257,7 +257,8 @@ export async function setYouTubeThumbnail(credential: DirectCredential, videoId:
     const bytes = Buffer.from(await image.arrayBuffer());
     if (!bytes.length || bytes.length > 2 * 1024 * 1024) return 'FAILED';
     const res = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(requiredId(videoId))}&uploadType=media`, {
-      method: 'POST', headers: { ...bearer(credential.accessToken), 'Content-Type': 'image/jpeg', 'Content-Length': String(bytes.length) },
+      // fetch sets Content-Length from the bytes; a hand-set one is refused by the undici dispatcher (render-clip putBytes).
+      method: 'POST', headers: { ...bearer(credential.accessToken), 'Content-Type': 'image/jpeg' },
       body: bytes, redirect: 'error', signal: AbortSignal.timeout(30_000),
     });
     if (res.ok) return 'SET';
