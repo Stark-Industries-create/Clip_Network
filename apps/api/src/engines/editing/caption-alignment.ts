@@ -129,6 +129,8 @@ export function timeCaptionWords(captions: readonly TimedSpeechCue[], heardCues:
   let at = 0;
   return lines.map((cue) => {
     const words = wordsOf(cue.text).map((text) => ({ text, ...times[at++]! }));
-    return { ...cue, startSec: words[0]?.startSec ?? cue.startSec, endSec: words.at(-1)?.endSec ?? cue.endSec, words };
+    // A trailing speaker mark belongs to the next line's voice, not this one ("Ellen. -").
+    const text = cue.text.replace(/\s+(?:[-\u2013\u2014]+|>{2,})\s*$/, '');
+    return { ...cue, text, startSec: words[0]?.startSec ?? cue.startSec, endSec: words.at(-1)?.endSec ?? cue.endSec, words };
   }).filter((cue) => cue.words.length > 0);
 }

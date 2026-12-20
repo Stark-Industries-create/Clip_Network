@@ -123,7 +123,8 @@ export function containsDevanagari(text: string): boolean {
 }
 
 /** Sentence-final punctuation, including the danda (।) and double danda (॥). */
-export const SENTENCE_END = /[.!?।॥]["')\]]?$/;
+/** A line that ends a sentence, also when the next speaker's mark ("Ellen. -") trails it. */
+export const SENTENCE_END = /[.!?।॥]["')\]]?(?:\s+(?:[-\u2013\u2014]+|>{2,}))?$/;
 
 interface AssStyleConfig {
   fontName: string;

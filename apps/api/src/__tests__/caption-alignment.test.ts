@@ -54,6 +54,11 @@ describe('Caption words timed by the recognizer', () => {
     expect(timed.map((cue) => cue.text)).toEqual(['I am here in a hospital.', 'Volunteering at the hospital. By']);
   });
 
+  it('drops a trailing speaker mark from a line', () => {
+    const timed = timeCaptionWords([{ startSec: 0, endSec: 2, text: "What's your name? - Ellen. -" }], [heardLine("What's your name? Ellen.", 0)], 0, 5)!;
+    expect(timed[0]!.text).toBe("What's your name? - Ellen.");
+  });
+
   it('returns nothing without caption lines in the span', () => {
     expect(timeCaptionWords([], [heardLine('hello there', 0)], 0, 5)).toBeNull();
     expect(timeCaptionWords([{ startSec: 50, endSec: 52, text: 'later line' }], [heardLine('hello there', 0)], 0, 5)).toBeNull();
