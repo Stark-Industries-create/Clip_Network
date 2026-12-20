@@ -1,3 +1,4 @@
+import { recordingLanguage } from '@clip-network/shared';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -1101,8 +1102,8 @@ export async function produceClipMedia(
     },
   });
   const recording = clip.sourceVideoId
-    ? await prisma.channelVideo.findUnique({ where: { id: clip.sourceVideoId }, select: { analysisCostJson: true } }) : null;
-  const language = clipLanguage(creator?.spokenLanguage, recording?.analysisCostJson);
+    ? await prisma.channelVideo.findUnique({ where: { id: clip.sourceVideoId }, select: { analysisCostJson: true, spokenLanguage: true } }) : null;
+  const language = clipLanguage(recordingLanguage(recording?.spokenLanguage, creator?.spokenLanguage), recording?.analysisCostJson);
   const style = await styleForClip(prisma, clip, creator?.editingStyleId);
   const look = style.spec;
   const keywords = creator ? JSON.parse(creator.requiredTopicsJson) as string[] : [];

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
-import { clipsForRun } from '@clip-network/shared';
+import { clipsForRun, recordingLanguage } from '@clip-network/shared';
 import { completeStory, continuesSentence, dropNearDuplicates, spokenText, storySpans, extendForContext, startsNextSegment, flowCheck, usableModelTitle, withFlow } from '../engines/editing/clip-context.js';
 import type { SelectedHighlight } from '../engines/editing/source-automation.js';
 import { parseLlmPicks } from '../integrations/llm-highlights.js';
@@ -192,5 +192,13 @@ describe('clipsForRun', () => {
     expect(clipsForRun(15 * 60, 3, 50)).toEqual({ most: 3, setBy: 'PLAN' });
     expect(clipsForRun(15 * 60, null, 2)).toEqual({ most: 2, setBy: 'MONTH' });
     expect(clipsForRun(60, 3, 10)).toEqual({ most: 1, setBy: 'LENGTH' });
+  });
+});
+
+describe('recordingLanguage', () => {
+  it('uses the language picked for the run, else the creator\'s', () => {
+    expect(recordingLanguage('hi', 'en')).toBe('hi');
+    expect(recordingLanguage(null, 'ne')).toBe('ne');
+    expect(recordingLanguage(undefined, undefined)).toBe('auto');
   });
 });

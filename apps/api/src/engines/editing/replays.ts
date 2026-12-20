@@ -1,7 +1,7 @@
 import { createCreatorWithinPlan } from './creator-limit.js';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
-import { ContentStrategySchema, parseRunStyle, RunStyleSchema, SAAS_PLANS, STRATEGY_MODES, type PlanTier, type RunStyle } from '@clip-network/shared';
+import { ContentStrategySchema, parseRunStyle, SpokenLanguageSchema, RunStyleSchema, SAAS_PLANS, STRATEGY_MODES, type PlanTier, type RunStyle } from '@clip-network/shared';
 import { resolveStrategy } from '../discovery/strategy.js';
 
 /**
@@ -267,6 +267,12 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const style = styleInput === undefined ? null : RunStyleSchema.safeParse(styleInput);
     if (style && !style.success) return reply.status(400).send({ success: false, error: 'That clip style is not one we offer.' });
     const runStyleJson = storedRunStyle(style?.success ? style.data : null);
+    // The spoken language picked for this run; "auto" or nothing leaves the creator's setting.
+    const languageInput = (request.body as { spokenLanguage?: unknown } | null)?.spokenLanguage;
+    if (languageInput !== undefined && !SpokenLanguageSchema.safeParse(languageInput).success) {
+      return reply.status(400).send({ success: false, error: 'That language is not one we offer.' });
+    }
+    const spokenLanguage = typeof languageInput === 'string' && languageInput !== 'auto' ? languageInput : null;
     const read = await readLink(request.body);
     if ('error' in read) return reply.status(read.status ?? 400).send({ success: false, error: read.error });
     const { info } = read;
@@ -338,7 +344,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
         where: { id: existing.id },
         data: {
           detectionStatus: 'DETECTED', nextAutomationAttemptAt: null, requestedAt: new Date(), automationError: null, planHold: null,
-          segmentStartSec: segment?.startSec ?? null, segmentEndSec: segment?.endSec ?? null, runStyleJson,
+          segmentStartSec: segment?.startSec ?? null, segmentEndSec: segment?.endSec ?? null, runStyleJson, spokenLanguage,
           ...(info.durationSec ? { durationSec: info.durationSec } : {}),
         },
       });
@@ -349,7 +355,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
           workspaceId: ctx.workspaceId, creatorId: creator.id, externalVideoId: info.externalVideoId, videoUrl: info.videoUrl,
           title: info.title, thumbnailUrl: info.thumbnailUrl, durationSec: info.durationSec,
           publishedAt: info.publishedAt ?? new Date(), detectionSource: 'PASTED_REPLAY', detectionStatus: 'DETECTED', requestedAt: new Date(),
-          segmentStartSec: segment?.startSec ?? null, segmentEndSec: segment?.endSec ?? null, runStyleJson,
+          segmentStartSec: segment?.startSec ?? null, segmentEndSec: segment?.endSec ?? null, runStyleJson, spokenLanguage,
         },
       })).id;
     }

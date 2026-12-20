@@ -514,6 +514,7 @@ model ChannelVideo {
   segmentEndSec           Float?
   draftMomentsJson        String? // moments picked from captions alone, shown while the full analysis runs
   runStyleJson            String? // style picked for this run on the home page ({ layout, captionStyle, enableSfx }); the creator's defaults otherwise
+  spokenLanguage          String? // language picked for this run (auto or a code); the creator's spokenLanguage otherwise
   automationFailures      Int       @default(0) // analyses in a row that failed; at ANALYSIS_MAX_FAILURES it stops retrying
   nextAutomationAttemptAt DateTime?
   requestedAt             DateTime? // when a person asked for this recording; it is analysed even while its creator's automatic clipping is off

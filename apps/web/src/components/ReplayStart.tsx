@@ -11,8 +11,9 @@ import { apiRequest } from '@/lib/saas-types';
 import { parseChannelLink } from '@/lib/channel-link';
 import type { RunStyle } from '@/lib/run-style';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { upgradeHref } from '@/lib/upgrade';
-import { clipsForRun } from '@clip-network/shared';
+import { clipsForRun, SPOKEN_LANGUAGE_CHOICES } from '@clip-network/shared';
 import { importFromLink, isFileLink } from '@/lib/upload-recording';
 import { Slider } from '@/components/ui/slider';
 import { length } from './replay-length';
@@ -86,6 +87,8 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
   const [partOnly, setPartOnly] = useState(false);
   // What to find, in the creator's words ("the ten funniest moments"); empty means the best moments.
   const [wanted, setWanted] = useState('');
+  // The spoken language of this video; "auto" leaves the channel's setting (which detects it by default).
+  const [language, setLanguage] = useState('auto');
 
   const checkedOnArrival = useRef('');
   useEffect(() => {
@@ -132,7 +135,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
     setError('');
     setOverLimit(false);
     const res = await apiRequest<{ videoId: string; creatorId: string; platform: 'TWITCH' | 'YOUTUBE' | 'KICK' }>('/api/v1/replays', {
-      method: 'POST', token, body: { url: link.trim(), rightsConfirmed: true, ...(segment ? { segment } : {}),
+      method: 'POST', token, body: { url: link.trim(), rightsConfirmed: true, ...(segment ? { segment } : {}), ...(language !== 'auto' ? { spokenLanguage: language } : {}),
         ...(style || wanted.trim() ? { style: { ...style, ...(wanted.trim() ? { strategy: { mode: 'BEST', ask: wanted.trim() } } : {}) } } : {}) },
     });
     if (res.ok && res.json.data) {
@@ -222,6 +225,14 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
             <Input value={wanted} maxLength={300} onChange={(event) => setWanted(event.target.value)} className="h-10 text-sm"
               placeholder="The ten funniest moments, or every talk about AI" />
             <span className="block text-muted-foreground">Leave it empty for the best moments.</span>
+          </label>
+
+          <label className="block space-y-1 text-xs">
+            <span className="font-medium">Spoken language</span>
+            <Select value={language} onChange={(event) => setLanguage(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
+              {SPOKEN_LANGUAGE_CHOICES.map((choice) => <option key={choice.code} value={choice.code}>{choice.label}</option>)}
+            </Select>
+            <span className="block text-muted-foreground">Captions and clip picks use this language. Pick it when detection gets it wrong.</span>
           </label>
 
           {canTrim && (

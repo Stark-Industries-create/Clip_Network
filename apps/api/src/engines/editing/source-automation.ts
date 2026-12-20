@@ -62,6 +62,7 @@ export interface SourceTranscript {
 
 /** Clip slots per seconds analysed; in @clip-network/shared so a run's preview counts the same. */
 export { clipSlots } from '@clip-network/shared';
+import { recordingLanguage } from '@clip-network/shared';
 import { clipSlots } from '@clip-network/shared';
 
 /**
@@ -789,7 +790,8 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
   runningAnalyses.set(source.id, () => release({ nextAutomationAttemptAt: requeueAt ?? new Date(), analysisProgress: 0 }));
 
   try {
-    const creator = source.creator;
+    // The language picked for this run, when one was, stands in for the creator's everywhere below.
+    const creator = { ...source.creator, spokenLanguage: recordingLanguage(source.spokenLanguage, source.creator.spokenLanguage) };
     const { requiredTopics, bannedKeywords, evaluate } = creatorCompliance(creator);
     const score = (text: string) => {
       const compliance = evaluate(text);

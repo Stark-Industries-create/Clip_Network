@@ -242,3 +242,20 @@ export function clipsForRun(lengthSec: number, perRun: number | null, clipsLeft:
   const most = Math.max(0, Math.min(byLength, byPlan, clipsLeft));
   return { most, setBy: most === byLength ? 'LENGTH' : most === byPlan ? 'PLAN' : 'MONTH' };
 }
+
+/** Spoken languages offered when starting a run or setting up a creator (whisper codes; "auto" detects it). */
+export const SPOKEN_LANGUAGE_CHOICES: readonly { code: string; label: string }[] = [
+  { code: 'auto', label: 'Detect automatically' },
+  { code: 'en', label: 'English' },
+  { code: 'hi', label: 'Hindi (हिन्दी)' },
+  { code: 'ne', label: 'Nepali (नेपाली)' },
+  { code: 'es', label: 'Spanish (Español)' },
+  { code: 'pt', label: 'Portuguese (Português)' },
+  { code: 'fr', label: 'French (Français)' },
+  { code: 'de', label: 'German (Deutsch)' },
+];
+
+/** The language a recording is analysed and captioned in: the one picked for its run, else the creator's. Pure. */
+export function recordingLanguage(picked: string | null | undefined, creatorLanguage: string | null | undefined) {
+  return picked || creatorLanguage || 'auto';
+}

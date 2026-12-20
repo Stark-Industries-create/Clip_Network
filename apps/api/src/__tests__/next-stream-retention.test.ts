@@ -277,6 +277,10 @@ describe('Next-stream retention: first run through the API', () => {
     // Free makes at most its clips per recording in one run, so the preview can say how many clips it uses.
     expect(preview.json().data.clipsPerRun).toBe(3);
 
+    // A language that is not a whisper code is refused before anything is made.
+    const badLanguage = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, rightsConfirmed: true, spokenLanguage: 'English', segment: { startSec: 1800, endSec: 9000 } } });
+    expect(badLanguage.statusCode).toBe(400);
+
     // An explicit refusal of the rights statement stops the start; the answer is kept in the audit log.
     const refused = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, rightsConfirmed: false, segment: { startSec: 1800, endSec: 9000 } } });
     expect(refused.statusCode).toBe(400);
@@ -286,9 +290,11 @@ describe('Next-stream retention: first run through the API', () => {
     expect(whole.statusCode).toBe(422);
     expect(whole.json().errorCode).toBe('NEEDS_SEGMENT');
 
-    const part = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, rightsConfirmed: true, segment: { startSec: 1800, endSec: 9000 } } });
+    const part = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, rightsConfirmed: true, spokenLanguage: 'hi', segment: { startSec: 1800, endSec: 9000 } } });
     expect(part.statusCode).toBe(202);
     const { videoId, creatorId, newCreator } = part.json().data;
+    // The language picked for this run is kept on the video; the creator's setting is not changed.
+    expect((await prisma.channelVideo.findUniqueOrThrow({ where: { id: videoId } })).spokenLanguage).toBe('hi');
     const confirmed = await prisma.auditLog.findFirst({ where: { action: 'RIGHTS_CONFIRMED', entityId: videoId } });
     expect(JSON.parse(String(confirmed?.details))).toMatchObject({ version: 1, answer: 'CONFIRMED', url });
     expect(newCreator).toBe(true);

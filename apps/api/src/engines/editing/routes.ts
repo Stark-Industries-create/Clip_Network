@@ -1,3 +1,4 @@
+import { recordingLanguage } from '@clip-network/shared';
 import { createHash, randomBytes } from 'node:crypto';
 import { createCreatorWithinPlan } from './creator-limit.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -1661,14 +1662,15 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const { clipId } = request.params as { clipId: string };
     const clip = await prisma.clipJob.findFirst({
       where: { id: clipId, workspaceId: ctx.workspaceId },
-      select: { assScript: true, executionStatus: true, creator: { select: { spokenLanguage: true } } },
+      select: { assScript: true, executionStatus: true, creator: { select: { spokenLanguage: true } }, sourceVideo: { select: { spokenLanguage: true } } },
     });
     if (!clip || clip.executionStatus !== 'COMPLETED') {
       return reply.status(404).send({ success: false, error: 'No captions for this clip yet.' });
     }
     const vtt = assToWebVtt(clip.assScript);
     if (vtt === 'WEBVTT\n\n') return reply.status(404).send({ success: false, error: 'This clip has no captions.' });
-    const language = clip.creator.spokenLanguage === 'auto' ? undefined : clip.creator.spokenLanguage;
+    const picked = recordingLanguage(clip.sourceVideo?.spokenLanguage, clip.creator.spokenLanguage);
+    const language = picked === 'auto' ? undefined : picked;
     return reply
       .header('Content-Type', 'text/vtt; charset=utf-8')
       .header('Cache-Control', 'private, no-store')
