@@ -93,3 +93,18 @@ What changed:
 
 Benchmark rerun (same 0:15-10:00 range, local stack): 3 clips, 55 s, 36 s, 23 s; analysis 78 s; caption words kept for 3 of 3 refined moments. Same clips as before the review fixes. The second clip's transcript still ends on a speaker mark ("Ellen. -"), so the mark is not stripped on every path yet.
 API 1075 and web 367 tests pass.
+
+## 2026-12-20 (evening): spoken language, chapters, quoted lines
+
+What changed:
+- Starting a run can name the spoken language (auto, English, Hindi, Nepali, Spanish, Portuguese, French, German). It is kept on the recording (`ChannelVideo.spokenLanguage`, additive migration 20270130000000) and wins over the creator's language for that recording's transcript, captions and captions file. "Auto" keeps the old behaviour.
+- A recording page lists its chapters (topic segments from the transcript), each named by its own first full sentence, with how many clips start in it and "No clip from this part yet" for the rest. Nothing is generated: the name is the speaker's sentence.
+- Bug found while checking chapters: a recording clipped in part recorded the whole recording's transcript file instead of the part's. The Transcript record now points at the part's own file. A regression test fails without the fix.
+- Posting rules have a "Quote a line from the clip under the title" option. It sets the rule's caption layout to `{hook}` / `{quote}` / `{tags}`. `{quote}` is one whole sentence the clip says, word for word in quotation marks: 5 to 25 words, never cut-off speech ("..."), never a line holding the title. With no such sentence the line is left out, with no gap. On real local clips, 5 of 6 got a whole sentence and 1 got none.
+- Earlier today, also not yet on production: FCPXML export, clip-count preview before a run, the upload pointer when YouTube blocks a download.
+
+Not built:
+- Cold open (repeating the peak line before the clip). The render, the editor's preview player, the captions file, the XML exports and the stored version timings all share one edit timeline that assumes parts play in order once. A teaser added only in the render would make the editor preview and the captions file disagree with the finished clip. It needs its own change that teaches the timeline a repeated part.
+- Genre picker: styles and strategy modes already cover it; no measured reason to change detection.
+
+API 1088 and web 367 tests pass (vitest also reports its known worker RPC timeout, not a test failure). Checked in the local app: the chapter list for the benchmark recording, the quote option saving the layout.
