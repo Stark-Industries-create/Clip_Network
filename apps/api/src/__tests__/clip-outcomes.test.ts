@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import type { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import {
-  fetchDirectMetrics, parseInstagramOutcomes, parseXPlayback, parseXPublicMetrics, parseYouTubeAnalytics, parseYouTubeRetention, retentionAt,
+  fetchDirectMetrics, YOUTUBE_PRIVATE_NOTICE, parseInstagramOutcomes, parseXPlayback, parseXPublicMetrics, parseYouTubeAnalytics, parseYouTubeRetention, retentionAt,
 } from '../integrations/post-metrics.js';
 import { checkpointForAge, dueMetricPosts } from '../engines/distribution/post-metrics.js';
 import { buildBaseline, MIN_BASELINE_POSTS, normalizedOutcome, outcomeValues, postOutcome } from '../services/clip-outcomes.js';
@@ -66,6 +66,23 @@ describe('Platform outcome parsers', () => {
       : Response.json({ items: [{ statistics: { viewCount: '900', likeCount: '30', commentCount: '4' } }] }));
     const metrics = await fetchDirectMetrics({ provider: 'youtube', id: 'c', accessToken: 't', expiresAt: Date.now() + HOUR }, 'vid', { durationSec: 30 });
     expect(metrics).toEqual({ views: 900, likes: 30, comments: 4, shares: 0, sharesReported: false });
+  });
+
+  it('says when YouTube keeps a video private that the account posts publicly', async () => {
+    const video = (status: Record<string, string>) => Response.json({ items: [{ statistics: { viewCount: '0' }, status }] });
+    const credential = { provider: 'youtube' as const, id: 'c', accessToken: 't', expiresAt: Date.now() + HOUR };
+    const now = new Date('2026-12-20T12:00:00Z');
+    const fetchWith = (status: Record<string, string>, expectPublic: boolean) => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => String(input).includes('youtubeanalytics')
+        ? new Response('{}', { status: 403 }) : video(status));
+      return fetchDirectMetrics(credential, 'vid', { expectPublic, now });
+    };
+    expect((await fetchWith({ privacyStatus: 'private' }, true))?.notice).toBe(YOUTUBE_PRIVATE_NOTICE);
+    expect((await fetchWith({ privacyStatus: 'public' }, true))?.notice).toBeUndefined();
+    // Posted privately on purpose, or waiting for its own publish time.
+    expect((await fetchWith({ privacyStatus: 'private' }, false))?.notice).toBeUndefined();
+    expect((await fetchWith({ privacyStatus: 'private', publishAt: '2026-12-21T12:00:00Z' }, true))?.notice).toBeUndefined();
+    expect((await fetchWith({ privacyStatus: 'private', publishAt: '2026-12-19T12:00:00Z' }, true))?.notice).toBe(YOUTUBE_PRIVATE_NOTICE);
   });
 
   it('still returns Instagram counts when the outcome metrics request fails', async () => {

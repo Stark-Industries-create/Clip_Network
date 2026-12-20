@@ -514,7 +514,7 @@ describe('Worker pool, plan limits and caption-first clips', () => {
         expect(url).toContain('filters=video%3D%3Dvid');
         return Response.json({ columnHeaders: [{ name: 'shares' }, { name: 'averageViewDuration' }, { name: 'averageViewPercentage' }], rows: [[9, 12, 60]] });
       }
-      expect(url).toContain('youtube/v3/videos?part=statistics&id=vid');
+      expect(url).toContain('youtube/v3/videos?part=statistics,status&id=vid');
       return Response.json({ items: [{ statistics: { viewCount: '1234', likeCount: '56', commentCount: '7' } }] });
     });
     expect(await refreshPostMetrics(prisma, due24.post.id, true)).toBe('LIVE');

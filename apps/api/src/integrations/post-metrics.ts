@@ -23,6 +23,8 @@ export interface LiveMetrics {
   hookHoldPct?: number;
   skipRatePct?: number;
   retention?: Retention;
+  /** Something the person should know about these numbers, shown next to them (a video nobody can watch). */
+  notice?: string;
 }
 
 /** What the fetchers know about the post besides its ID. */
@@ -31,6 +33,23 @@ export interface MetricsContext {
   durationSec?: number | null;
   publishedAt?: Date | null;
   now?: Date;
+  /** The account posts publicly, so a video the platform keeps private is a problem worth saying. */
+  expectPublic?: boolean;
+}
+
+export const YOUTUBE_PRIVATE_NOTICE = 'YouTube is keeping this video private, so nobody can watch it. Check its visibility in YouTube Studio.';
+
+/**
+ * A notice when YouTube shows the video as private although the account posts publicly. YouTube locks every
+ * upload from a Google project that has not passed its API audit to private, and such a video collects no views.
+ * A video waiting for its own publish time is private on purpose and gets no notice.
+ */
+export function youtubePrivacyNotice(body: unknown, context: MetricsContext): string | undefined {
+  const status = (body as { items?: { status?: { privacyStatus?: string; publishAt?: string } }[] })?.items?.[0]?.status;
+  if (!context.expectPublic || status?.privacyStatus !== 'private') return undefined;
+  const now = context.now ?? new Date();
+  if (status.publishAt && new Date(status.publishAt).getTime() > now.getTime()) return undefined;
+  return YOUTUBE_PRIVATE_NOTICE;
 }
 
 /** The account's authorization does not include analytics; the user must reconnect it once. */
@@ -230,8 +249,10 @@ const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 
 async function youtubeMetrics(headers: Record<string, string>, videoId: string, context: MetricsContext): Promise<LiveMetrics | null> {
   const id = encodeURIComponent(videoId);
-  const base = parseYouTubeStatistics(await request(`https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${id}`, { headers }));
+  const video = await request(`https://www.googleapis.com/youtube/v3/videos?part=statistics,status&id=${id}`, { headers });
+  const base = parseYouTubeStatistics(video);
   if (!base) return null;
+  const notice = youtubePrivacyNotice(video, context);
   // YouTube Analytics needs the yt-analytics.readonly scope; accounts connected earlier keep the Data API counts only.
   const now = context.now ?? new Date();
   const report = (extra: string) => 'https://youtubeanalytics.googleapis.com/v2/reports?ids=channel%3D%3DMINE'
@@ -240,7 +261,7 @@ async function youtubeMetrics(headers: Record<string, string>, videoId: string, 
     optional(async () => parseYouTubeAnalytics(await providerRequest(report('&metrics=shares,averageViewDuration,averageViewPercentage'), { headers }))),
     optional(async () => parseYouTubeRetention(await providerRequest(report('&dimensions=elapsedVideoTimeRatio&metrics=audienceWatchRatio'), { headers }), context.durationSec)),
   ]);
-  return { ...base, ...(totals ?? {}), ...(curve ?? {}) };
+  return { ...base, ...(totals ?? {}), ...(curve ?? {}), ...(notice ? { notice } : {}) };
 }
 
 /**

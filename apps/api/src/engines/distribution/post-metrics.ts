@@ -116,7 +116,7 @@ export async function refreshPostMetrics(prisma: PrismaClient, postId: string, a
   }
   try {
     const fresh = await refreshAccount(prisma, post.socialAccountId, post.socialAccount.encryptedToken!, credential);
-    const metrics = await fetchDirectMetrics(fresh, post.externalPostId, { durationSec: post.clipJob.durationSec, publishedAt: post.publishedAt, now });
+    const metrics = await fetchDirectMetrics(fresh, post.externalPostId, { durationSec: post.clipJob.durationSec, publishedAt: post.publishedAt, now, expectPublic: post.socialAccount.visibility === 'public' });
     if (!metrics) {
       await mark({ metricsError: null });
       return 'NOT_YET';
@@ -137,7 +137,8 @@ export async function refreshPostMetrics(prisma: PrismaClient, postId: string, a
         stage, metricsVersion: 2,
       },
     });
-    await mark({ metricsError: null, ...(stage !== null ? { metricsStage: stage } : {}) });
+    if (metrics.notice) console.warn('Post metrics notice', post.id, post.platform, metrics.notice);
+    await mark({ metricsError: metrics.notice ?? null, ...(stage !== null ? { metricsStage: stage } : {}) });
     return 'LIVE';
   } catch (error) {
     const permission = error instanceof MetricsPermissionError;
