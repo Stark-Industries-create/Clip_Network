@@ -80,6 +80,9 @@ interface AnalyticsPayload {
     likes: number | null;
     comments: number | null;
     shares: number | null;
+    /** Missing from older API builds. */
+    avgViewPct?: number | null;
+    skipRatePct?: number | null;
     source: Source;
     metricsError?: string | null;
   }>;
@@ -98,6 +101,12 @@ function queryString(filters: Filters) {
 
 /** A number, or a dash when the platform does not report it. */
 const show = (value: number | null | undefined, suffix = '') => (value === null || value === undefined ? '—' : `${value.toLocaleString()}${suffix}`);
+
+/** Shares for every 1,000 views, one decimal; a dash when either number is missing or there are no views yet. */
+function sharesPerThousand(shares: number | null | undefined, views: number | null | undefined) {
+  if (shares === null || shares === undefined || !views) return '—';
+  return (Math.round((shares / views) * 10_000) / 10).toLocaleString();
+}
 
 const SOURCE_LABEL: Record<Source, string> = {
   PLATFORM: 'Platform data',
@@ -476,6 +485,8 @@ export default function AnalyticsPage() {
                         <th className="p-3.5">Likes</th>
                         <th className="p-3.5">Comments</th>
                         <th className="p-3.5">Shares</th>
+                        <th className="p-3.5" title="Shares for every 1,000 views. Platforms weigh shares and sends most when showing a clip to new people.">Shares per 1,000 views</th>
+                        <th className="p-3.5" title="How much of the clip the average viewer watched, and on Instagram how many swiped away in the first seconds.">Watched</th>
                         <th className="p-3.5">Numbers</th>
                       </tr>
                     </thead>
@@ -500,6 +511,13 @@ export default function AnalyticsPage() {
                           <td className="p-3.5 font-mono">{show(p.likes)}</td>
                           <td className="p-3.5 font-mono">{show(p.comments)}</td>
                           <td className="p-3.5 font-mono">{show(p.shares)}</td>
+                          <td className="p-3.5 font-mono">{sharesPerThousand(p.shares, p.views)}</td>
+                          <td className="p-3.5 font-mono">
+                            {show(p.avgViewPct === null || p.avgViewPct === undefined ? null : Math.round(p.avgViewPct), '%')}
+                            {p.skipRatePct !== null && p.skipRatePct !== undefined && (
+                              <span className="block font-sans text-muted-foreground">{Math.round(p.skipRatePct)}% swiped away</span>
+                            )}
+                          </td>
                           <td className="p-3.5">
                             <Badge variant="outline" className="text-xs" title={p.metricsError ?? undefined}>{SOURCE_LABEL[p.source]}</Badge>
                             {p.metricsError && <span className="mt-1 block text-xs text-muted-foreground">{p.metricsError}</span>}

@@ -136,3 +136,13 @@ Not built, and why:
   mouth-motion matcher needs a labelled set to show it is better.
 - Seen in the Studio talk render: some captions of a Hindi-English recording come out in Urdu script. A language
   setting problem of that recording, left for the spoken-language picker.
+
+## 2026-12-20 (late): share rate and watched share on posted clips
+
+The research note ranks shares/sends and early retention as the signals platforms weigh most. The metric fetchers
+already read them (shares, Instagram reach and skip rate, average share watched) and the ranking reward uses them,
+but the Posted clips table showed only raw counts. It now adds "Shares per 1,000 views" and "Watched" (average
+share of the clip watched, plus "% swiped away" on Instagram). YouTube shares now show when the newer fetcher read
+them from YouTube Analytics (`metricsVersion >= 2` and `sharesReported`), instead of always a dash.
+Checked on the local stack with a sample post (57 shares on 12,400 views shows 4.6; 46% watched, 32% swiped away);
+no live platform numbers were available locally.

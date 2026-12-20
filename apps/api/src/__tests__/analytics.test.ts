@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
+import { postRow } from '../engines/distribution/analytics.js';
 
 const DB_PATH = join(process.cwd(), 'data', 'test-analytics.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
@@ -177,5 +178,27 @@ describe('Analytics filters, honest totals and CSV', () => {
     expect(sample).toContain(',,,,,,,Test post (sample numbers left out)');
     const shortsOnly = await app.inject({ method: 'GET', url: '/api/v1/analytics/export?platform=YOUTUBE_SHORTS', headers: owner });
     expect(shortsOnly.body.split('\r\n')).toHaveLength(3);
+  });
+});
+
+describe('postRow', () => {
+  const post = (platform: string, snapshot: Record<string, unknown>) => ({
+    id: 'p1', clipJobId: 'c1', status: 'PUBLISHED_LIVE', platform, publishedAt: null, metricsCheckedAt: null, metricsError: null,
+    clipJob: { title: 'A clip', creator: { displayName: 'Creator' } }, socialAccount: { accountHandle: '@a' },
+    metricSnapshots: [{
+      sourceMode: 'LIVE_PLATFORM_API', views: 2000, likes: 10, comments: 1, shares: 9, watchTimeAvgSec: 0, completionRatePct: 0,
+      metricsVersion: 1, sharesReported: true, avgViewPct: null, skipRatePct: null, ...snapshot,
+    }],
+  }) as unknown as Parameters<typeof postRow>[0];
+
+  it('shows YouTube shares only when the newer fetcher read them from Analytics', () => {
+    expect(postRow(post('YOUTUBE_SHORTS', {})).shares).toBeNull();
+    expect(postRow(post('YOUTUBE_SHORTS', { metricsVersion: 2, sharesReported: false })).shares).toBeNull();
+    expect(postRow(post('YOUTUBE_SHORTS', { metricsVersion: 2, sharesReported: true })).shares).toBe(9);
+  });
+
+  it('passes on how much was watched and the swipe-away rate, null when not reported', () => {
+    expect(postRow(post('INSTAGRAM_REELS', { avgViewPct: 41.5, skipRatePct: 37 }))).toMatchObject({ avgViewPct: 41.5, skipRatePct: 37 });
+    expect(postRow(post('TIKTOK', {}))).toMatchObject({ avgViewPct: null, skipRatePct: null });
   });
 });

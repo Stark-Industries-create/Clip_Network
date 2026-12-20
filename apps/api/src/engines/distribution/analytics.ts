@@ -39,6 +39,10 @@ export interface PostRow {
   shares: number | null;
   watchTimeAvgSec: number | null;
   completionRatePct: number | null;
+  /** Average share of the clip watched, 0-100; null when the platform did not report it. */
+  avgViewPct: number | null;
+  /** Instagram: share of viewers who swiped away in the first seconds, 0-100. */
+  skipRatePct: number | null;
   source: MetricSource;
   /** Kept for older web builds. */
   sourceMode: string;
@@ -134,10 +138,13 @@ export function postRow(post: LoadedPost): PostRow {
     views: snap?.views ?? null,
     likes: snap?.likes ?? null,
     comments: snap?.comments ?? null,
-    shares: snap && !missing.includes('shares') ? snap.shares : null,
+    // YouTube reports shares only through Analytics; newer snapshots say whether it did.
+    shares: snap && (!missing.includes('shares') || (snap.metricsVersion >= 2 && snap.sharesReported)) ? snap.shares : null,
     watchTimeAvgSec: snap && !missing.includes('watchTimeAvgSec') && snap.watchTimeAvgSec > 0 ? snap.watchTimeAvgSec : null,
     // No platform API reports how many viewers watched to the end; sample posts keep their sample value.
     completionRatePct: snap && !live ? snap.completionRatePct : null,
+    avgViewPct: snap?.avgViewPct ?? null,
+    skipRatePct: snap?.skipRatePct ?? null,
     source,
     sourceMode: source === 'PLATFORM' ? 'LIVE_PLATFORM_API' : source === 'SAMPLE' ? 'SANDBOX_SIMULATED' : 'AWAITING_PLATFORM_METRICS',
     metricsCheckedAt: post.metricsCheckedAt,
