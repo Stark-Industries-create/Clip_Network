@@ -82,10 +82,12 @@ export function planStoryBeats(cues: readonly TimedSpeechCue[] | null, durationS
 }
 
 /** The plan a render stores with its version (EditPlanSchema). */
-export function buildEditPlan(segments: readonly TimeRange[], beats: readonly StoryBeat[]): EditPlan {
+export function buildEditPlan(segments: readonly TimeRange[], beats: readonly StoryBeat[], coldOpen: readonly TimeRange[] | null = null): EditPlan {
+  const ranges = (list: readonly TimeRange[]) => list.map(({ startSec, endSec }) => ({ startSec: round(startSec), endSec: round(endSec) }));
   return {
     schemaVersion: EDIT_PLAN_SCHEMA_VERSION,
-    segments: segments.map(({ startSec, endSec }) => ({ startSec: round(startSec), endSec: round(endSec) })),
+    segments: ranges(segments),
+    ...(coldOpen?.length ? { coldOpen: ranges(coldOpen) } : {}),
     beats: [...beats],
   };
 }

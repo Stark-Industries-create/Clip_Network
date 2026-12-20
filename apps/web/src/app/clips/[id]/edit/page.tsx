@@ -23,7 +23,7 @@ import type { ClipDestinations } from '@/components/clips/ReviewCard';
 import { approvalToast } from '@/lib/approval-toast';
 import { needsAccountPick } from '@/lib/approve-path';
 import { exportBusy, exportLine, followVersion, pendingVersion, stageOf, type ExportState, type VersionProgress } from '@/lib/editor-export';
-import { clipTimeOf, snapToPause } from '@/lib/timeline';
+import { clipTimeAfterColdOpen, layerClock, nextPlayback, snapToPause, type ColdOpen } from '@/lib/timeline';
 import { CLIP_EDIT_MIN_SEC, frameSizeOf, type OutputFormat } from '@clip-network/shared/client';
 import type { TextBox } from '@clip-network/shared';
 
@@ -69,25 +69,14 @@ interface EditorCaptions {
   overlayAss: string | null; progressBar: ProgressBar | null; punchIns: { startSec: number; endSec: number }[]; zoom: number;
   /** With a zoom rhythm, the framing shot by shot (replaces punchIns); absent from older answers. */
   zoomShots?: { startSec: number; endSec: number; zoom: number; focusY?: number }[];
-  keptParts: { startSec: number; endSec: number }[] | null; blendSec: number; colour: { vignetteAngle: number | null; autoExposure: boolean } | null;
+  keptParts: { startSec: number; endSec: number }[] | null; blendSec: number;
+  /** The export opens with a repeat of the peak line: these parts first, then the clip (absent from an older API). */
+  coldOpen?: ColdOpen | null;
+  colour: { vignetteAngle: number | null; autoExposure: boolean } | null;
   /** The export's frame in pixels (absent from an older API: 9:16). */
   frame?: { width: number; height: number };
   /** The wide picture between blurred bands, as the export draws it (absent from an older API, null otherwise). */
   wideScene?: { scale: number; focusX: number } | null;
-}
-
-/**
- * Clip time on the finished timeline when the export removes pauses (the render's `mapTime`, snapping a time
- * inside a removed pause to the next kept part): captions, stickers, zooms, graphics and the bar are timed on it.
- */
-function finishedTime(t: number, parts: readonly { startSec: number; endSec: number }[] | null, blendSec: number) {
-  if (!parts?.length) return t;
-  let at = 0;
-  for (const part of parts) {
-    if (t <= part.endSec) return at + Math.max(0, t - part.startSec);
-    at += part.endSec - part.startSec - blendSec;
-  }
-  return at + blendSec;
 }
 
 const clock = (sec: number) => `${Math.floor(Math.max(0, sec) / 60)}:${(Math.max(0, sec) % 60).toFixed(1).padStart(4, '0')}`;
@@ -205,6 +194,10 @@ export default function ClipEditorPage() {
   const stopColour = useCallback(() => setColourOff(true), []);
   // Parts of the clip the export keeps when it removes pauses; playback skips the rest.
   const keptParts = useRef<{ startSec: number; endSec: number }[] | null>(null);
+  // The export's cold open, and whether playback is inside it (it plays first from the start, then the clip).
+  const coldOpen = useRef<ColdOpen | null>(null);
+  const inColdOpen = useRef(false);
+  const [playingColdOpen, setPlayingColdOpen] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const [frameHeight, setFrameHeight] = useState(640);
@@ -310,14 +303,12 @@ export default function ClipEditorPage() {
       const element = video.current;
       if (element) {
         const t = element.currentTime - offset;
-        const parts = keptParts.current;
-        if (parts && !element.paused) {
-          // Jump over a removed pause to the next kept part; after the last one, back to the first.
-          if (!parts.some((p) => t >= p.startSec - 0.01 && t < p.endSec)) {
-            const next = parts.find((p) => p.startSec > t);
-            element.currentTime = offset + (next ?? parts[0]!).startSec;
-          }
-        } else if (t >= duration - 0.02 && !element.paused) element.currentTime = offset;
+        if (!element.paused) {
+          // As the export plays: any cold open, then each kept part once (skipping removed pauses), then again.
+          const next = nextPlayback(t, { parts: keptParts.current, coldOpen: coldOpen.current, inColdOpen: inColdOpen.current, durationSec: duration });
+          if (next.seekTo !== null) element.currentTime = offset + next.seekTo;
+          if (next.inColdOpen !== inColdOpen.current) { inColdOpen.current = next.inColdOpen; setPlayingColdOpen(next.inColdOpen); }
+        }
         setTime(Math.max(0, Math.min(duration, t)));
       }
       frameId = requestAnimationFrame(tick);
@@ -326,14 +317,26 @@ export default function ClipEditorPage() {
     return () => cancelAnimationFrame(frameId);
   }, [offset, duration]);
 
+  const leaveColdOpen = () => { inColdOpen.current = false; setPlayingColdOpen(false); };
   const seek = (t: number) => {
     const element = video.current;
+    leaveColdOpen();
     if (element) element.currentTime = offset + Math.max(0, Math.min(duration - 0.05, t));
   };
   const toggle = () => {
     const element = video.current;
     if (!element) return;
-    if (element.paused) void element.play().catch(() => undefined); else element.pause();
+    if (element.paused) {
+      // Played from the start, the preview opens as the export does: with the cold open.
+      const open = coldOpen.current;
+      const start = keptParts.current?.[0]?.startSec ?? 0;
+      if (open?.parts.length && !inColdOpen.current && element.currentTime - offset <= start + 0.05) {
+        element.currentTime = offset + open.parts[0]!.startSec;
+        inColdOpen.current = true;
+        setPlayingColdOpen(true);
+      }
+      void element.play().catch(() => undefined);
+    } else element.pause();
   };
 
   const edits = history?.present ?? null;
@@ -621,7 +624,10 @@ export default function ClipEditorPage() {
   const frameWidth = frameBoxWidth;
   const sourceWidth = (frameHeight * 16) / 9;
   keptParts.current = captions?.keptParts ?? null;
-  const layerTime = finishedTime(time, captions?.keptParts ?? null, captions?.blendSec ?? 0);
+  coldOpen.current = captions?.coldOpen ?? null;
+  const layerTime = layerClock(time, captions?.keptParts ?? null, captions?.blendSec ?? 0, captions?.coldOpen ?? null, playingColdOpen);
+  // Timeline markers sit at their place in the clip; those inside the cold open's repeat are left off.
+  const markerTime = (finishedSec: number) => clipTimeAfterColdOpen(finishedSec, captions?.keptParts ?? null, captions?.blendSec ?? 0, captions?.coldOpen ?? null);
   const shot = captions?.zoomShots?.find((s) => layerTime >= s.startSec && layerTime < s.endSec);
   const zoom = shot ? shot.zoom
     : captions?.punchIns.some((p) => layerTime >= p.startSec && layerTime <= p.endSec) ? captions.zoom : 1;
@@ -858,11 +864,12 @@ export default function ClipEditorPage() {
           onSegment={(segment) => apply((p) => (segment.cut ? { ...p, cuts: removeCut(p.cuts, segment) } : withCut(p, segment)))}
           texts={edits?.texts ?? []} selectedText={selectedText} onSelectText={setSelectedText}
           onTextTime={(textId, startSec, endSec, key) => apply((p) => ({ ...p, texts: p.texts.map((b) => (b.id === textId ? { ...b, startSec, endSec } : b)) }), key)}
-          stickers={(captions?.stickers ?? []).map((st) => clipTimeOf(st.atSec, captions?.keptParts ?? null, captions?.blendSec ?? 0))}
-          zooms={[...(captions?.punchIns ?? []), ...(captions?.zoomShots ?? []).filter((z) => z.zoom > 1)].map((z) => ({
-            startSec: clipTimeOf(z.startSec, captions?.keptParts ?? null, captions?.blendSec ?? 0),
-            endSec: clipTimeOf(z.endSec, captions?.keptParts ?? null, captions?.blendSec ?? 0),
-          }))}
+          stickers={(captions?.stickers ?? []).flatMap((st) => markerTime(st.atSec) ?? [])}
+          zooms={[...(captions?.punchIns ?? []), ...(captions?.zoomShots ?? []).filter((z) => z.zoom > 1)].flatMap((z) => {
+            const startSec = markerTime(z.startSec);
+            const endSec = markerTime(z.endSec);
+            return startSec === null || endSec === null ? [] : [{ startSec, endSec }];
+          })}
           music={!!edits?.style.spec?.audio.musicTrackId} onTrim={trimBy} editable={canEdit && !!media} />
       </footer>
       {comparing !== null && <CompareVersions key={comparing} clipId={clip.id} token={token} current={comparing} onClose={() => setComparing(null)}

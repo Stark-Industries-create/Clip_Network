@@ -117,6 +117,8 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
             <Section title="Zooms and cuts">
               <Toggle label="Remove pauses" checked={!!spec.motion.removePauses} onChange={(v) => set('motion.removePauses', { ...spec, motion: { ...spec.motion, removePauses: v } })} />
               <Toggle label="Remove filler words" checked={!!spec.motion.removeFillers} onChange={(v) => set('motion.removeFillers', { ...spec, motion: { ...spec.motion, removeFillers: v } })} />
+              <Toggle label="Open with the peak line" checked={!!spec.motion.coldOpen} onChange={(v) => set('motion.coldOpen', { ...spec, motion: { ...spec.motion, coldOpen: v } })} />
+              {spec.motion.coldOpen && <p className="text-xs text-muted-foreground">Repeats the clip&apos;s strongest line, as said, before the clip plays in order.</p>}
               {spec.motion.removePauses && (
                 <Select label="Between parts" value={spec.motion.transition ?? 'CUT'} options={TRANSITIONS.map((t) => [t, TRANSITION_LABELS[t]])}
                   onChange={(v) => set('motion.transition', { ...spec, motion: { ...spec.motion, transition: v as (typeof TRANSITIONS)[number] } })} />

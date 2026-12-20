@@ -1,5 +1,5 @@
 import type { ClipJob, PrismaClient } from '@prisma/client';
-import { planEditTimeline, remapCues, TRANSITION_SEC, type TimedSpeechCue, type TimeRange } from '@clip-network/clip-engine';
+import { finishedOrder, planEditTimeline, TRANSITION_SEC, type TimedSpeechCue, type TimeRange } from '@clip-network/clip-engine';
 import { frameSizeOf } from '@clip-network/shared';
 import { buildTenantClipObjectKey, createPresignedS3Url, listObjectKeys, type S3StorageConfig } from '../../integrations/storage.js';
 import { cachedCutJson } from './editor-assets.js';
@@ -21,7 +21,7 @@ export interface TimelineInput {
   sourceFileName: string;
   /** Seconds into the source file where the uncut clip starts. */
   clipInSec: number;
-  /** Parts of the clip kept, in clip seconds, in order. */
+  /** Parts of the clip in the order the finished clip plays them (clip seconds): any cold open first, then the kept parts. */
   parts: readonly TimeRange[];
 }
 
@@ -135,6 +135,15 @@ export function cuesFromAss(ass: string): TimedSpeechCue[] {
   return cues;
 }
 
+/**
+ * A stored cut as the export lays it out, with straight cuts: any cold open first, then each kept part once and in
+ * order, and the captions on that timeline (the cold open's words twice, as in the clip). Pure, for tests.
+ */
+export function exportCut(parts: readonly TimeRange[], coldOpen: readonly TimeRange[] | null, cues: readonly TimedSpeechCue[] | null) {
+  const order = finishedOrder(parts, coldOpen, 0);
+  return { segments: order.segments, captions: cues ? order.remap(cues) : null };
+}
+
 /** A file name for the download: lower-case letters, digits and dashes only. */
 export function exportFileStem(title: string) {
   return title.normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 60).toLowerCase() || 'clip';
@@ -175,12 +184,20 @@ export async function timelineExport(prisma: PrismaClient, storage: S3StorageCon
   if (style.spec?.motion.removePauses && !pauses) notes.push('Pauses are not cut in this timeline; remove them in your editor.');
   const sourceCues = timing?.speech ?? (clip.automationSourceKey ? await cachedCutJson<TimedSpeechCue[]>(storage, clip, 'captions') : null);
   const cues = saved.captions ?? sourceCues;
-  // The same plan as the render and the editor (planEditTimeline), with straight cuts at the joins.
+  // The same plan as the render and the editor (planEditTimeline), with straight cuts at the joins. A rendered
+  // version keeps the cold open it played, so the export repeats exactly that.
+  const wantsColdOpen = !timing && (style.spec?.motion.coldOpen ?? false);
+  const creator = wantsColdOpen
+    ? await prisma.creatorAccount.findUnique({ where: { id: clip.creatorId }, select: { requiredTopicsJson: true } }) : null;
   const plan = timing ? null : planEditTimeline({
     durationSec: clipSec, pauseParts: style.spec?.motion.removePauses ? pauses : null, sound: pauses, cuts: saved.cuts, cues, sourceCues,
     removeFillers: style.spec?.motion.removeFillers ?? false, zoomRhythm: rhythm, transitionSec: 0,
+    coldOpen: wantsColdOpen, keywords: creator ? JSON.parse(creator.requiredTopicsJson) as string[] : [],
   });
-  const parts = timing?.parts ?? plan?.parts ?? [{ startSec: 0, endSec: clipSec }];
+  const stored = timing ? exportCut(timing.parts, timing.coldOpen ?? null, cues) : null;
+  const parts = stored?.segments ?? plan?.segments ?? [{ startSec: 0, endSec: clipSec }];
+  const coldOpen = timing ? timing.coldOpen ?? null : plan?.coldOpen ?? null;
+  if (coldOpen?.length) notes.push('The cold open (a repeat of the peak line) is the first clip item; its words are in the captions twice, as in the clip.');
   // Without word timings (uploads keep no caption cache), the captions burned into the clip stand in; they are
   // already on the finished timeline.
   const burned = cues?.length ? [] : cuesFromAss(clip.assScript);
@@ -189,7 +206,7 @@ export async function timelineExport(prisma: PrismaClient, storage: S3StorageCon
   const sequence = { name: clip.title, width: frame.width, height: frame.height, sourceFileName, clipInSec: clip.startSec - fileStartSec, parts };
   const timeline = buildTimelineXml(sequence);
   const fcpxml = buildFcpxml(sequence);
-  const finished = timing && cues ? remapCues(cues, parts) : plan?.finishedCues;
+  const finished = stored ? stored.captions : plan?.finishedCues;
   if (transitionMs && parts.length > 1) notes.push('This timeline uses straight cuts. Transition overlaps are excluded.');
   const srt = finished?.length ? buildSrt(finished) : burned.length ? buildSrt(burned) : '';
   const sourceUrl = createPresignedS3Url({

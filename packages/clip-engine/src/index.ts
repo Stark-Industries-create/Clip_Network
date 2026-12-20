@@ -7,6 +7,7 @@ export * from './luts.js';
 export * from './edit-plan.js';
 export * from './frame.js';
 export * from './short-edit.js';
+export * from './cold-open.js';
 export * from './edit-timeline.js';
 export * from './viral-score.js';
 export * from './render-review.js';

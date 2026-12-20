@@ -12,9 +12,9 @@ import { promisify } from 'node:util';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
-  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, impactShakeFilter, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, planStoryBeats, thumbnailSeekSec, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
+  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, impactShakeFilter, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, thumbnailSeekSec, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, mapTime, partOffsets, remapShots, statCardsFor, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
-  chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type OverlayText, type RetentionRisk, type SfxCue, type SoundEvent, type StatCard, type StickerOverlay, type TimedSpeechCue, type TimeRange,
+  chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type EditTimeline, type OverlayText, type RetentionRisk, type SfxCue, type SoundEvent, type StatCard, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import {
   CreateCreatorRequestSchema, CropBoxSchema, frameSizeOf, type CaptionStyleId, type OutputFormat, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId, type TextBox,
@@ -856,17 +856,48 @@ export function manualShot(points: readonly { t: number; centerX: number }[], du
 
 /** Text boxes on the finished timeline (hidden ones and those wholly inside a removed part left out). */
 export function textsOnTimeline(texts: readonly TextBox[], parts: readonly TimeRange[] | null, blendSec: number,
-  frame: FrameSize = VERTICAL_FRAME): OverlayText[] {
+  frame: FrameSize = VERTICAL_FRAME, offsetSec = 0): OverlayText[] {
   return texts.flatMap((box) => {
     if (box.hidden) return [];
+    // After a cold open (offsetSec) the boxes keep their place in the clip; the repeat in front shows none.
     const startSec = parts ? mapTime(box.startSec, parts, blendSec, 'next') : box.startSec;
     const endSec = parts ? mapTime(box.endSec, parts, blendSec, 'previous') : box.endSec;
     if (startSec === null || endSec === null || endSec - startSec < 0.1) return [];
+    if (offsetSec) return [{ text: box.text, startSec: startSec + offsetSec, endSec: endSec + offsetSec, x: Math.min(frame.width, box.x), y: Math.min(frame.height, box.y), preset: box.preset, sizePx: box.sizePx }];
     // A box placed on another shape stays inside this frame.
     const x = Math.min(frame.width, box.x);
     const y = Math.min(frame.height, box.y);
     return [{ text: box.text, startSec, endSec, x, y, preset: box.preset, sizePx: box.sizePx }];
   });
+}
+
+/**
+ * Speaker shots (clip seconds) on the finished timeline: the cold open's own copy first (cut where the clip
+ * proper starts), then every shot in its place. Without a cold open, `remapShots` over the kept parts.
+ */
+export function shotsOnTimeline<T extends { start: number; end: number; path?: ReadonlyArray<readonly [number, number]> }>(
+  shots: readonly T[], timeline: Pick<EditTimeline, 'parts' | 'coldOpen' | 'blendSec' | 'bodyOffsetSec'>,
+): T[] {
+  const { parts, coldOpen, blendSec, bodyOffsetSec: by } = timeline;
+  const shift = (shot: T, limit = Infinity): T | null => {
+    const end = Math.min(limit, shot.end + by);
+    if (end - (shot.start + by) < 0.3) return null;
+    const path = shot.path?.map(([t, c]) => [t + by, c] as [number, number]).filter(([t]) => t <= end);
+    return { ...shot, start: shot.start + by, end, ...(shot.path ? { path } : {}) };
+  };
+  const body = remapShots(shots, parts, blendSec).flatMap((shot) => (by ? shift(shot) ?? [] : [shot]));
+  if (!coldOpen?.length) return body;
+  const teaser = remapShots(shots, coldOpen, blendSec).flatMap((shot) => {
+    const end = Math.min(shot.end, by + blendSec);
+    if (end - shot.start < 0.3) return [];
+    return [{ ...shot, end, ...(shot.path ? { path: shot.path.filter(([t]) => t <= end) } : {}) }];
+  });
+  return [...teaser, ...body];
+}
+
+/** The parts of the source the render plays, in order (the cold open's first), from where the clip starts in it. */
+export function sourceSegments(timeline: Pick<EditTimeline, 'segments'>, clipInSec: number): TimeRange[] {
+  return timeline.segments.map((part) => ({ startSec: clipInSec + part.startSec, endSec: clipInSec + part.endSec }));
 }
 
 /** The asked-for moment falls in a pause the export removes, so the finished clip has no such frame. */
@@ -1275,13 +1306,23 @@ export async function produceClipMedia(
     removeFillers: look?.motion.removeFillers ?? false,
     zoomRhythm: rhythm,
     transitionSec: TRANSITION_SEC[transitionKind],
+    // A cold open only when the look asks for one (never by default). The editor tunes the clip's own copy of
+    // the look, so one clip can have it without the style.
+    coldOpen: look?.motion.coldOpen ?? false,
+    keywords,
   });
   if (!timeline) throw new Error('Nothing is left of the clip after the cuts');
   const { parts, cut, blendSec } = timeline;
   if (timeline.fillersCut) notes.push(`Removed ${timeline.fillersCut} filler ${timeline.fillersCut === 1 ? 'word' : 'words'}.`);
   if (timeline.trimmedSec) notes.push('Started on the first word and ended just after the last (keeping any reaction).');
   const finalDuration = timeline.durationSec;
-  if (cut) speakerShots.splice(0, speakerShots.length, ...remapShots(speakerShots, parts, blendSec));
+  // The clip proper starts after any cold open; every join, the cold open's included, is a transition.
+  const joins = partOffsets(timeline.segments, blendSec).slice(1);
+  if (timeline.coldOpen) {
+    const repeatSec = Math.round(timeline.bodyOffsetSec * 10) / 10;
+    notes.push(`Opened with a ${repeatSec} s repeat of the clip's peak line, then played the clip in order.`);
+  }
+  if (cut) speakerShots.splice(0, speakerShots.length, ...shotsOnTimeline(speakerShots, timeline));
   if (timeline.cues && timeline.finishedCues && captionUpdate && (cut || timeline.fillersCut)) {
     captionUpdate = { assScript: captionsFor(timeline.finishedCues), transcript: timeline.cues.map(({ text }) => text).join(' ') };
   }
@@ -1308,7 +1349,8 @@ export async function produceClipMedia(
   // One emphasis at a time: a cutaway, then a punch-in, then a sticker (coordinateEmphasis).
   // Story beats from the finished words (planStoryBeats): the peak gets the punch-in, and the plan is stored with
   // the version. Estimated sentence timings are too rough to time beats, so those clips have none.
-  const beats = timeline.finishedCues ? planStoryBeats(timeline.finishedCues, finalDuration, keywords) : [];
+  // The timeline plans them on the clip proper, so a cold open's repeated line does not count twice.
+  const beats = timeline.finishedCues ? timeline.beats : [];
   const peak = beats.find((beat) => beat.kind === 'PEAK') ?? null;
   const plannedShots = look ? planZoomRhythm(sentences, finalDuration, { rhythm, punchZoom: look.motion.punchInZoomPct / 100, keywords, peak }) : [];
   const emphasis = coordinateEmphasis({
@@ -1338,7 +1380,7 @@ export async function produceClipMedia(
     }
     // A soft whoosh under each visible transition.
     if (transitionKind !== 'CUT' && look?.audio.sfx !== 'OFF') {
-      for (const offset of partOffsets(parts, blendSec).slice(1)) sfxCues.push({ preset: 'WHOOSH', atSec: Math.max(0, offset - 0.05), gainDb: -18 });
+      for (const offset of joins) sfxCues.push({ preset: 'WHOOSH', atSec: Math.max(0, offset - 0.05), gainDb: -18 });
     }
   }
   let templateFile: string | null = null;
@@ -1346,7 +1388,7 @@ export async function produceClipMedia(
   const overlay = buildTemplateAss(look?.templates, {
     title: clip.title, creatorName: creator?.displayName ?? '', durationSec: finalDuration, highlightColor: look?.captions.highlightColor,
     statCards, captionPosition: look?.captions.position,
-    texts: textsOnTimeline(overrides.texts ?? [], cut ? parts : null, blendSec, frame),
+    texts: textsOnTimeline(overrides.texts ?? [], cut ? parts : null, blendSec, frame, timeline.bodyOffsetSec),
   }, frame);
   if (overlay) {
     await writeFile(join(directory, TEMPLATE_ASS_FILE), overlay, 'utf8');
@@ -1370,7 +1412,7 @@ export async function produceClipMedia(
     ...(followsSpeaker ? speakerShots.map((shot) => ({ startSec: shot.start, endSec: shot.end })) : []),
   ];
   const visualChanges = [
-    ...(cut ? partOffsets(parts, blendSec).slice(1) : []),
+    ...(cut ? joins : []),
     ...zoomShots.filter((shot, index) => index > 0 && shot.zoom !== zoomShots[index - 1]!.zoom).map((shot) => shot.startSec),
     ...punchIns.flatMap((punch) => [punch.startSec, punch.endSec]),
   ];
@@ -1403,7 +1445,7 @@ export async function produceClipMedia(
   await renderVerticalShortWithSfx({
     sourceVideoPath: source,
     outputMp4Path: output,
-    segments: parts.map((part) => ({ startSec: segment.startSec + part.startSec, endSec: segment.startSec + part.endSec })),
+    segments: sourceSegments(timeline, segment.startSec),
     cues: plainCues,
     assScript: captionUpdate?.assScript ?? (look ? captionsFor(plainCues) : place(clip.assScript)),
     layout: (cropBox || fillFrame ? 'CENTER_CROP_9_16' : clip.layout) as LayoutMode,
@@ -1512,13 +1554,17 @@ export async function produceClipMedia(
     warnOnce('Logo check', error);
   }
   if (brolls.length) notes.push(`Added ${brolls.length} cutaway shot${brolls.length === 1 ? '' : 's'} (${[...new Set(brolls.map((b) => b.source === 'STOCK' ? 'stock footage from Pexels' : 'your library'))].join(' and ')}).`);
-  if (cut) {
-    const seconds = Math.round((clip.durationSec - finalDuration) * 10) / 10;
+  if (cut && (parts.length > 1 || timeline.trimmedSec || overrides.cuts?.length || parts[0]!.startSec > 0.001 || parts[0]!.endSec < clip.durationSec - 0.001)) {
+    // What was removed from the clip proper (a cold open adds its repeat in front).
+    const seconds = Math.round((clip.durationSec - (finalDuration - timeline.bodyOffsetSec)) * 10) / 10;
     notes.push(overrides.cuts?.length
       ? `Removed ${look?.motion.removePauses ? 'pauses and the parts cut in the editor' : 'the parts cut in the editor'} (${seconds} s).`
       : parts.length > 1 ? `Removed ${parts.length - 1} pause${parts.length === 2 ? '' : 's'} (${seconds} s).` : `Trimmed ${seconds} s.`);
   }
-  const resolved: VersionTiming = { speech: sourceCues, sound: soundParts, transitionSec, parts, cutaways, plan: buildEditPlan(parts, beats) };
+  const resolved: VersionTiming = {
+    speech: sourceCues, sound: soundParts, transitionSec, parts, cutaways, plan: buildEditPlan(parts, beats, timeline.coldOpen),
+    ...(timeline.coldOpen ? { coldOpen: timeline.coldOpen } : {}),
+  };
   return { style, objectKey, thumbnailKey, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos, notes, editReview, retentionRisk, timing: resolved, ...(styleFormat ? { format: styleFormat } : {}) };
 }
 

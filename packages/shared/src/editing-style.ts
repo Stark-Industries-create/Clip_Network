@@ -178,6 +178,11 @@ export const MotionLookSchema = z.object({
    * the clip also starts on the first word and ends just after the last one. Absent: OFF.
    */
   zoomRhythm: z.enum(ZOOM_RHYTHMS).optional(),
+  /**
+   * Open with a cold open: a short repeat (about 1.5 to 4 s) of the clip's own peak line, then the whole clip in
+   * its original order. The line is repeated as said, never reworded. Absent: off.
+   */
+  coldOpen: z.boolean().optional(),
 }).strict();
 
 /** Animated graphics drawn over the clip. */

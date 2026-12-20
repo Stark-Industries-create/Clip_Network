@@ -1,7 +1,9 @@
-import type { ZoomRhythm } from '@clip-network/shared';
+import type { StoryBeat, ZoomRhythm } from '@clip-network/shared';
 import { timedWords, type TimedSpeechCue } from './caption-engine.js';
-import { editedDuration, fillerRanges, mapTime, remapCues, subtractRanges, withoutFillers, type TimeRange } from './edit-plan.js';
+import { planColdOpen } from './cold-open.js';
+import { editedDuration, fillerRanges, mapTime, partOffsets, remapCues, subtractRanges, withoutFillers, type TimeRange } from './edit-plan.js';
 import { speechTrim, type ZoomShot } from './short-edit.js';
+import { planStoryBeats } from './story-beats.js';
 
 /**
  * The edit timeline: which parts of the cut are kept and where every word lands in the finished clip. The render,
@@ -29,27 +31,88 @@ export interface EditTimelineInput {
   zoomRhythm?: ZoomRhythm;
   /** Overlap at every join when the style blends its cuts. */
   transitionSec?: number;
+  /** Open with a short repeat of the peak line (planColdOpen). Off unless asked for. */
+  coldOpen?: boolean;
+  /** The creator's key words, which weigh in when the story beats pick the peak line. */
+  keywords?: readonly string[];
 }
 
 export interface EditTimeline {
-  /** The kept parts (clip seconds), in order. Always at least one. */
+  /** The kept parts (clip seconds), in order. Always at least one. Each plays once, after any cold open. */
   parts: TimeRange[];
-  /** Whether anything was cut: without a cut, finished time is clip time. */
+  /** The cold open: parts of the clip (inside the kept parts) played first, repeating the peak line; null without one. */
+  coldOpen: TimeRange[] | null;
+  /** Every part in the order the finished clip plays them: the cold open's, then the kept parts. */
+  segments: TimeRange[];
+  /** Where the kept parts start on the finished timeline (0 without a cold open). */
+  bodyOffsetSec: number;
+  /** Whether finished time differs from clip time (something cut, or a cold open in front). */
   cut: boolean;
-  /** Overlap at each join (0 with one part). */
+  /** Overlap at each join (0 with one segment). */
   blendSec: number;
   durationSec: number;
   /** The words with fillers taken out (clip seconds), or null without words. */
   cues: TimedSpeechCue[] | null;
-  /** The same words on the finished timeline. */
+  /** The same words on the finished timeline (a cold open's words twice: in it, then in their place). */
   finishedCues: TimedSpeechCue[] | null;
   /** Audible events are independent of hidden caption text. */
   finishedSpeech: TimedSpeechCue[] | null;
   fillersCut: number;
   /** Seconds the speech trim removed (the lead before the first word and the tail after the last). */
   trimmedSec: number;
-  /** A clip time on the finished timeline, or null when it was cut. */
+  /** Story beats of the kept parts on the finished timeline (after any cold open), or empty without words. */
+  beats: StoryBeat[];
+  /** A clip time on the finished timeline (its place in the kept parts, never the cold open's copy), or null when it was cut. */
   toFinished: (t: number) => number | null;
+}
+
+/** How the finished clip plays a cut: any cold open first, then the kept parts each once and in order. */
+export interface FinishedOrder {
+  segments: TimeRange[];
+  bodyOffsetSec: number;
+  blendSec: number;
+  durationSec: number;
+  /** Cues (clip seconds) on the finished timeline: those in the cold open, then all of them in their place. */
+  remap: (cues: readonly TimedSpeechCue[]) => TimedSpeechCue[];
+  toFinished: (t: number) => number | null;
+}
+
+const shiftCue = (cue: TimedSpeechCue, by: number, until = Infinity): TimedSpeechCue | null => {
+  const startSec = round(cue.startSec + by);
+  const endSec = round(Math.min(until, cue.endSec + by));
+  if (endSec - startSec < 0.05) return null;
+  const words = cue.words?.flatMap((word) => {
+    const from = round(word.startSec + by);
+    const to = round(Math.min(until, word.endSec + by));
+    return to - from < 0.02 ? [] : [{ ...word, startSec: from, endSec: to }];
+  });
+  if (words && cue.words?.length && !words.length) return null;
+  return { ...cue, startSec, endSec, ...(words ? { words } : {}) };
+};
+
+/**
+ * The finished order of kept `parts` behind an optional cold open (clip seconds). Every join, the cold open's
+ * included, blends by `transitionSec` when there is more than one segment. Shared by the plan and by readers of a
+ * stored version (the timeline export), so both lay the clip out the same way.
+ */
+export function finishedOrder(parts: readonly TimeRange[], coldOpen: readonly TimeRange[] | null, transitionSec = 0): FinishedOrder {
+  const teaser = coldOpen?.length ? [...coldOpen] : [];
+  const segments = [...teaser, ...parts];
+  const blendSec = segments.length > 1 ? transitionSec : 0;
+  const bodyOffsetSec = teaser.length ? partOffsets(segments, blendSec)[teaser.length]! : 0;
+  const durationSec = editedDuration(segments, blendSec);
+  return {
+    segments, bodyOffsetSec, blendSec, durationSec,
+    remap: (cues) => [
+      // The cold open's words end where the kept parts begin (during a blend both are heard).
+      ...(teaser.length ? remapCues(cues, teaser, blendSec).flatMap((cue) => shiftCue(cue, 0, bodyOffsetSec + blendSec) ?? []) : []),
+      ...remapCues(cues, parts, blendSec).flatMap((cue) => (bodyOffsetSec ? shiftCue(cue, bodyOffsetSec) ?? [] : [cue])),
+    ],
+    toFinished: (t) => {
+      const at = mapTime(t, parts, blendSec);
+      return at === null ? null : round(at + bodyOffsetSec);
+    },
+  };
 }
 
 const total = (ranges: readonly TimeRange[]) => ranges.reduce((sum, range) => sum + range.endSec - range.startSec, 0);
@@ -92,15 +155,26 @@ export function planEditTimeline(input: EditTimelineInput): EditTimeline | null 
       trimmedSec = round(removed);
     }
   }
-  const cut = parts.length > 1 || parts[0]!.startSec > 0.001 || parts[0]!.endSec < durationSec - 0.001;
-  const blendSec = parts.length > 1 ? input.transitionSec ?? 0 : 0;
+  const trimmed = parts.length > 1 || parts[0]!.startSec > 0.001 || parts[0]!.endSec < durationSec - 0.001;
+  const bodyBlend = parts.length > 1 ? input.transitionSec ?? 0 : 0;
   const kept = parts;
-  const finishedCues = cues && cut ? remapCues(cues, kept, blendSec) : cues;
+  const bodyCues = cues && trimmed ? remapCues(cues, kept, bodyBlend) : cues;
+  const bodyDuration = trimmed ? editedDuration(parts, bodyBlend) : durationSec;
+  const bodyBeats = bodyCues ? planStoryBeats(bodyCues, bodyDuration, input.keywords ?? []) : [];
+  // The repeat is chosen on the kept parts alone, from the same words and beats the render reads.
+  const teaser = input.coldOpen && bodyCues
+    ? planColdOpen({ parts: kept, blendSec: bodyBlend, bodyCues, beats: bodyBeats, bodyDurationSec: bodyDuration })?.parts ?? null
+    : null;
+  const cut = trimmed || teaser !== null;
+  const order = finishedOrder(kept, teaser, input.transitionSec ?? 0);
+  const shiftBeat = (beat: StoryBeat) => ({ ...beat, startSec: round(beat.startSec + order.bodyOffsetSec), endSec: round(beat.endSec + order.bodyOffsetSec) });
   return {
-    parts, cut, blendSec, durationSec: cut ? editedDuration(parts, blendSec) : durationSec, cues, fillersCut, trimmedSec,
-    finishedCues,
-    finishedSpeech: speech && cut ? remapCues(speech, kept, blendSec) : speech ? [...speech] : null,
-    toFinished: (t) => (cut ? mapTime(t, kept, blendSec) : t),
+    parts, coldOpen: teaser, segments: order.segments, bodyOffsetSec: order.bodyOffsetSec,
+    cut, blendSec: order.blendSec, durationSec: cut ? order.durationSec : durationSec, cues, fillersCut, trimmedSec,
+    finishedCues: cues && cut ? order.remap(cues) : cues,
+    finishedSpeech: speech && cut ? order.remap(speech) : speech ? [...speech] : null,
+    beats: teaser ? bodyBeats.map(shiftBeat) : bodyBeats,
+    toFinished: (t) => (cut ? order.toFinished(t) : t),
   };
 }
 

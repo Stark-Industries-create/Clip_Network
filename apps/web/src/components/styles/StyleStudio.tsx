@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import React, { useCallback, useId, useRef, useState } from 'react';
 import {
-  AudioLines, Captions, ChevronDown, Film, Highlighter, Megaphone, MicOff, Music, Palette, Redo2, Scissors, Smile, Sparkles,
+  AudioLines, Captions, ChevronDown, Film, Highlighter, Megaphone, MicOff, Music, Palette, Redo2, Repeat2, Scissors, Smile, Sparkles,
   Tag, Undo2, Volume2, Wand2, ZoomIn, Clapperboard, Gauge, FileText, Hash,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -416,6 +416,8 @@ export function StyleStudio({
             </StudioRow>
             <StudioRow icon={MicOff} title="Remove filler words" summary={spec.motion.removeFillers ? '“Um”, “uh” and “er” cut from video and captions' : 'Off'}
               open={false} onToggle={() => undefined} on={spec.motion.removeFillers ?? false} onSwitch={(v) => setSpec('motion', { removeFillers: v })} />
+            <StudioRow icon={Repeat2} title="Cold open" summary={spec.motion.coldOpen ? 'A short repeat of the peak line, then the clip in order' : 'Off'}
+              open={false} onToggle={() => undefined} on={spec.motion.coldOpen ?? false} onSwitch={(v) => setSpec('motion', { coldOpen: v })} />
             <StudioRow icon={Highlighter} title="Keyword highlight" open={open === 'keywords'} onToggle={toggle('keywords')}
               summary={c.keywordHighlight ? 'Numbers, topics and long words' : 'Off'} on={c.keywordHighlight} onSwitch={(v) => setCaptions({ keywordHighlight: v })}>
               <ColorField id="cap-highlight" label="Highlight colour (shared with the spoken word)" value={c.highlightColor} onChange={(v) => setCaptions({ highlightColor: v })} />

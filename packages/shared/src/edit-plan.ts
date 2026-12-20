@@ -28,6 +28,11 @@ export const EditPlanSchema = z.object({
   schemaVersion: z.literal(EDIT_PLAN_SCHEMA_VERSION),
   /** Kept parts of the clip, in clip seconds and in order. */
   segments: z.array(z.object({ startSec: seconds, endSec: seconds })).min(1),
+  /**
+   * A cold open: parts of the clip played once before the kept parts (clip seconds, in order), repeating its peak
+   * line word for word. Absent without one. The beats are then on the finished timeline after it.
+   */
+  coldOpen: z.array(z.object({ startSec: seconds, endSec: seconds })).min(1).optional(),
   /** Story beats in viewer order; empty when the clip is too short or has too few sentences to have them. */
   beats: z.array(StoryBeatSchema).max(STORY_BEAT_KINDS.length),
 });

@@ -1,6 +1,6 @@
 import type { ClipJob, PrismaClient } from '@prisma/client';
 import {
-  alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, colorFilter, coordinateEmphasis, planEditTimeline, remapShots, statCardsFor, TRANSITION_SEC,
+  alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, colorFilter, coordinateEmphasis, planEditTimeline, statCardsFor, TRANSITION_SEC,
   planZoomRhythm, type PunchIn, type TimedSpeechCue, type ZoomShot,
   type FrameSize, type TimeRange, VERTICAL_FRAME,
 } from '@clip-network/clip-engine';
@@ -13,7 +13,7 @@ import { cachedCutJson } from './editor-assets.js';
 import { readTranscript } from './source-automation.js';
 import { styleForClip } from './editing-styles.js';
 import {
-  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, reframeWideScale, spreadSentences, stickersForScene, zoomsForScene, stickerDirectory, textsOnTimeline, wideFocusX, wideRetryCrops,
+  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, reframeWideScale, shotsOnTimeline, spreadSentences, stickersForScene, zoomsForScene, stickerDirectory, textsOnTimeline, wideFocusX, wideRetryCrops,
   type CaptionScene, type PlacedSticker,
 } from './render-clip.js';
 
@@ -51,6 +51,11 @@ export interface EditorCaptions {
    */
   keptParts: TimeRange[] | null;
   blendSec: number;
+  /**
+   * The cold open: parts of the clip (inside `keptParts`) the export plays first, and where the kept parts then
+   * start on the finished timeline; null without one.
+   */
+  coldOpen: { parts: TimeRange[]; bodyOffsetSec: number } | null;
   /** The style's colour, for the preview's colour layer; null when the export does not change colour. */
   colour: { vignetteAngle: number | null; autoExposure: boolean } | null;
 }
@@ -252,11 +257,15 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     removeFillers: look?.motion.removeFillers ?? false,
     zoomRhythm: rhythm,
     transitionSec,
+    // As in the render: only when the look asks for it (off by default).
+    coldOpen: look?.motion.coldOpen ?? false,
+    keywords,
   }) ?? planEditTimeline({ durationSec: clipSec, cues, transitionSec })!;
   const parts = timeline.cut ? timeline.parts : null;
-  const { blendSec, durationSec } = timeline;
+  const { blendSec, durationSec, bodyOffsetSec } = timeline;
   const timedCues = timeline.finishedCues;
-  const timedFraming = framing && parts ? { ...framing, shots: remapShots(framing.shots, parts, blendSec) } : framing;
+  const timedFraming = framing && parts ? { ...framing, shots: shotsOnTimeline(framing.shots, timeline) } : framing;
+  if (timeline.coldOpen) notes.push('Playing from the start shows the cold open first: a repeat of the peak line, then the clip in order.');
   const captionInput: EditorCaptionInput = {
     clip, look, keywords, stickers, cues: timedCues,
     // As in the render: an automatic talk clip with nobody to follow fills the frame from the centre, and a wide
@@ -301,7 +310,7 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     wideScene: captionScene.letterboxed && !(clip.layout === 'PIP_FACECAM' && facecam)
       ? { scale: captionScene.wideScale ?? 1, focusX: wideFocusX(captionScene.wideScale ?? 1, framing?.extent) } : null,
     overlayAss: buildTemplateAss(look?.templates, {
-      title: clip.title, creatorName: creator?.displayName ?? '', durationSec, highlightColor: look?.captions.highlightColor, texts: textsOnTimeline(texts, parts, blendSec, frame),
+      title: clip.title, creatorName: creator?.displayName ?? '', durationSec, highlightColor: look?.captions.highlightColor, texts: textsOnTimeline(texts, parts, blendSec, frame, bodyOffsetSec),
       // As in the render: numbers on cards, clear of cutaways and the stickers shown.
       statCards: statCardsFor(look?.templates, timedCues, durationSec, [
         ...cutaways, ...shown.map((s) => ({ startSec: s.atSec, endSec: s.atSec + s.durationSec })),
@@ -315,6 +324,8 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     zoomShots,
     keptParts: parts,
     blendSec,
+    // The preview plays these parts first from the start, then the kept parts; layers are timed after them.
+    coldOpen: timeline.coldOpen ? { parts: timeline.coldOpen, bodyOffsetSec } : null,
     colour,
   };
 }

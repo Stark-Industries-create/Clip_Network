@@ -12,6 +12,8 @@ export interface VersionTiming {
   sound: TimeRange[] | null;
   transitionSec: number;
   parts: TimeRange[];
+  /** The cold open played before the parts (clip seconds, exact; `plan.coldOpen` rounds them); absent without one. */
+  coldOpen?: TimeRange[];
   cutaways: TimeRange[];
   /** Kept parts and story beats (EditPlanSchema, read with readEditPlan); absent on versions rendered before it. */
   plan?: EditPlan;

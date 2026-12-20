@@ -117,6 +117,7 @@ const RULES: readonly { pattern: RegExp; patch: EditingStylePatch; says: string 
   { pattern: /\b(no|without|stop)\b[^.]*\breframing\b|\b(still|steady|locked) (framing|camera|shot)\b/, patch: { motion: { zoomRhythm: 'OFF' } }, says: 'Still framing' },
   { pattern: /\b(colou?rful captions|changing colou?rs?|different colou?rs?)\b/, patch: { captions: { animation: 'HIGHLIGHT' } }, says: 'Each phrase in its own colour' },
   { pattern: /\b(no|without|remove|cut|drop)\b[^.]*\b(filler words?|fillers|ums?|uhs?)\b/, patch: { motion: { removeFillers: true } }, says: 'Filler words removed' },
+  { pattern: /\bcold open\b|\b(open|start)s? with (the|a) (best|strongest|peak|key) (line|moment|bit)\b/, patch: { motion: { coldOpen: true } }, says: 'Opens with a repeat of the peak line' },
   { pattern: /\b(square|1:1|1x1)\b/, patch: { format: 'SQUARE_1_1' }, says: 'Square clips' },
   { pattern: /\b(landscape|horizontal|widescreen|16:9|16x9)\b/, patch: { format: 'LANDSCAPE_16_9' }, says: 'Landscape clips' },
   { pattern: /\b(4:5|4x5|portrait feed|instagram feed)\b/, patch: { format: 'PORTRAIT_4_5' }, says: '4:5 feed clips' },
@@ -159,6 +160,7 @@ captions: { enabled: boolean, font: one of ${CAPTION_FONTS.join(' | ')}, sizePx:
 audio: { denoise: boolean, voiceEq: boolean, compress: boolean, sfx: one of ${SFX_PROFILES.join(' | ')} }
 color: { profile: one of ${COLOR_PROFILES.join(' | ')}, intensity: 0-100, lut: one of ${LUT_IDS.join(' | ')} or null, lutStrength: 0-100 }
 motion: { punchIns: 0-4, punchInZoomPct: 105-130, removeFillers: boolean, removePauses: boolean,
+  coldOpen: boolean (only when the person asks to open with the best line repeated; the clip then plays in order),
   zoomRhythm: OFF | STEADY | FAST (framing cuts between zooms on every phrase; FAST is the short-form clip-channel pace) }
 format: one of ${OUTPUT_FORMATS.join(' | ')} (the clip's shape; only when the person asks for one)
 Change only what the person asked for. If the request asks for something not listed (music, B-roll, logos,
