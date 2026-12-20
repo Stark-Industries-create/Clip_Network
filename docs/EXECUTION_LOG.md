@@ -55,3 +55,24 @@ Found and not fixed:
 - Titles and transcript quality need the hosted transcriber or a larger model.
 - When an ask finds nothing that fits, the page does not yet say so.
 - Architecture docs are in `docs/system/`.
+
+## 2026-12-20: clip count, whole stories, caption words, rights confirmation
+
+What changed:
+- Clip budget: one clip slot per 3 minutes for the first 30 minutes analysed, then one per 10 minutes (`clipSlots`). It was one per 10 minutes, so a 10-minute video got at most 1-2 clips.
+- Whole stories: automatic clips grow to the end of the story they are in, up to 150 s (`completeStory`, `storySpans`, `AUTO_CLIP_LENGTHS.naturalLength.storySec`). They stop before a line that opens the next segment ("For our next few wishes..."). The rules refine keeps a story-length range and moves only its edges onto sentences, instead of picking a new window inside it.
+- Caption words kept: refining a moment re-transcribed it with local whisper base, whose words replaced the platform captions. Now whisper only times the caption words (`caption-alignment.ts`, global word alignment); its own words are used only when the two disagree on more than half the words.
+- json3 caption parser: styled tracks draw each line once per pen and pad lines with zero-width spaces. Both were read as words, so captions had about 5x too many words, with repeats ("relate relate to to"). `parseJson3Words` now reads each line once and drops zero-width characters. On the benchmark video captionWords went from 9001 to 1857 for 585 s.
+- Shared analyses carry `engineVersion` (`ANALYSIS_ENGINE_VERSION = 2`). One made by an older engine is made again on its next use, so these fixes reach recordings that were already analysed. On first deploy, every previously shared analysis is redone once when next used (worker time, no extra charge logic changed).
+- Workflow: any video of 2 minutes or more can be trimmed before clipping, down to a 1-minute part in 15-second steps. Every start (link, upload, file link) requires `rightsConfirmed: true`; the server logs RIGHTS_CONFIRMED with the statement and its version, and the start buttons say what clicking confirms.
+
+Benchmark, same source (MrBeast "I Granted 100 Kids Their Biggest Wish!", lVylRtlPOIE), local Docker stack, whisper base on CPU, rules ranking (no LLM):
+- Before (old code, whole 14:35 video): 2 clips, 17 s and 24 s. The first opened "When here in a hospital" (creator captions say "I am here in a hospital").
+- After (0:15-10:00, 585 s): 3 clips, 55 s, 36 s and 23 s, with the creator's caption words. Analysis 77 s wall time. captionWordsKept 3 of 3 refined moments.
+- OpusClip on 0:00-9:45 (observed in its web app): 6 clips from 0:32 to 2:15, some joined from separate parts of the video.
+We do not yet match OpusClip on clip count or length on this video.
+
+Found and not fixed:
+- Two clips end on a trailing speaker mark or a cut word ("Ellen. -", "for-").
+- No multi-part clips (cold open or joined segments), no headline overlay, no like/dislike feedback, no XML export yet.
+- Clip count on this run (3) is lower than a run before the parser fix (4): the corrected captions changed which windows score.

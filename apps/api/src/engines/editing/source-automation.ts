@@ -1630,6 +1630,22 @@ export type SharedAnalysisResult =
   | { status: 'TOO_LONG'; durationSec: number };
 
 /** Storage prefix for one public recording's shared analysis. IDs are platform video IDs (letters, digits, - _). */
+/**
+ * Version of the analysis a shared recording was made with. A stored analysis from an older version is made again on
+ * its next use, so engine improvements (story-length clips, caption words kept when refining) reach recordings that
+ * were already analysed. Raise it only when the analysis output changes in a way people would see.
+ */
+export const ANALYSIS_ENGINE_VERSION = 2;
+
+/** Whether a stored analysis cost record was made by the current engine. Pure. */
+export function analysisIsCurrent(costJson: string | null | undefined) {
+  try {
+    return Number((JSON.parse(costJson ?? '{}') as { engineVersion?: unknown }).engineVersion ?? 1) >= ANALYSIS_ENGINE_VERSION;
+  } catch {
+    return false;
+  }
+}
+
 export function sharedRecordingPrefix(platform: string, externalVideoId: string, spokenLanguage: string) {
   const safe = (value: string) => value.replace(/[^\w-]/g, '_').slice(0, 80);
   return `shared/recordings/${safe(platform.toLowerCase())}/${safe(externalVideoId)}/${safe(spokenLanguage)}`;
@@ -1711,7 +1727,7 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
   const prefix = sharedRecordingPrefix(request.platform, analysedId, request.spokenLanguage);
   const manifestKey = `${prefix}/transcript.json`;
   const existing = await prisma.recordingAnalysis.findUnique({ where: { platform_externalVideoId_spokenLanguage: key } });
-  if (existing?.status === 'READY') {
+  if (existing?.status === 'READY' && analysisIsCurrent(existing.costJson)) {
     if (existing.durationSec > request.maxRecordingSec) return { status: 'TOO_LONG', durationSec: existing.durationSec };
     const manifest = await readTranscript(storage, existing.manifestKey ?? manifestKey);
     if (manifest) return { status: 'READY', manifest, cost: JSON.parse(existing.costJson) as Record<string, unknown>, cacheHit: true };
@@ -1767,7 +1783,7 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
     const manifest = await readTranscript(storage, manifestKey);
     if (!manifest) throw new Error('Shared analysis output is missing');
     // A first pass is not the final analysis: PARTIAL lets the next run (of any workspace) claim it and finish it.
-    await settle({ status: outcome.partial ? 'PARTIAL' : 'READY', manifestKey, durationSec: outcome.cost.recordingSec, costJson: JSON.stringify(outcome.cost) });
+    await settle({ status: outcome.partial ? 'PARTIAL' : 'READY', manifestKey, durationSec: outcome.cost.recordingSec, costJson: JSON.stringify({ ...outcome.cost, engineVersion: ANALYSIS_ENGINE_VERSION }) });
     return { status: 'READY', manifest, cost: { ...outcome.cost }, cacheHit: false, ...(outcome.partial ? { partial: true } : {}) };
   } catch (error) {
     await settle({ status: 'FAILED' }).catch(() => undefined);

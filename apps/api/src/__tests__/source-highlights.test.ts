@@ -366,3 +366,14 @@ describe('intro and sign-off suppression', () => {
     expect(pick!.startSec).toBeLessThan(201);
   });
 });
+
+import { analysisIsCurrent, ANALYSIS_ENGINE_VERSION } from '../engines/editing/source-automation.js';
+
+describe('Shared analyses made by an older engine', () => {
+  it('are made again; current ones are reused', () => {
+    expect(analysisIsCurrent('{"recordingSec":585}')).toBe(false);
+    expect(analysisIsCurrent(JSON.stringify({ engineVersion: ANALYSIS_ENGINE_VERSION - 1 }))).toBe(false);
+    expect(analysisIsCurrent(JSON.stringify({ engineVersion: ANALYSIS_ENGINE_VERSION }))).toBe(true);
+    expect(analysisIsCurrent('not json')).toBe(false);
+  });
+});

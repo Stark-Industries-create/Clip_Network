@@ -29,6 +29,26 @@ function timedWordsOf(cues: readonly TimedSpeechCue[]): TimedWord[] {
   });
 }
 
+/**
+ * Styled caption tracks repeat a line (one cue per colour layer) or roll it ("…nearest to them. By", then "…nearest
+ * to them."). Lines that overlap in time where one's words contain the other's become one line, the longer. Pure.
+ */
+export function withoutRepeatedLines(lines: readonly TimedSpeechCue[]): TimedSpeechCue[] {
+  const kept: TimedSpeechCue[] = [];
+  const key = (cue: TimedSpeechCue) => wordsOf(cue.text).map(normal).join(' ');
+  for (const line of lines) {
+    const previous = kept.at(-1);
+    if (previous && line.startSec < previous.endSec) {
+      const a = key(previous);
+      const b = key(line);
+      if (a.includes(b)) continue;
+      if (b.includes(a)) { kept[kept.length - 1] = line; continue; }
+    }
+    kept.push(line);
+  }
+  return kept;
+}
+
 const MATCH = 2;
 const MISMATCH = -1;
 const GAP = -1;
@@ -80,7 +100,7 @@ export const MIN_AGREEMENT = 0.5;
  */
 export function timeCaptionWords(captions: readonly TimedSpeechCue[], heardCues: readonly TimedSpeechCue[],
   fromSec: number, toSec: number): TimedSpeechCue[] | null {
-  const lines = captions.filter((cue) => cue.endSec > fromSec && cue.startSec < toSec);
+  const lines = withoutRepeatedLines(captions.filter((cue) => cue.endSec > fromSec && cue.startSec < toSec));
   const heard = timedWordsOf(heardCues);
   if (!lines.length || !heard.length) return null;
   const caption = lines.flatMap((cue) => wordsOf(cue.text).map((text) => ({ text, cue })));

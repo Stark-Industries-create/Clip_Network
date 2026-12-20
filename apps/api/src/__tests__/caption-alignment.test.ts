@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
-import { agreement, alignWords, timeCaptionWords } from '../engines/editing/caption-alignment.js';
+import { agreement, alignWords, timeCaptionWords, withoutRepeatedLines } from '../engines/editing/caption-alignment.js';
 
 /** A recognizer line with one word every `step` seconds from `at`. */
 function heardLine(text: string, at: number, step = 0.4): TimedSpeechCue {
@@ -40,6 +40,18 @@ describe('Caption words timed by the recognizer', () => {
     const heard = [heardLine('Welcome everybody to the show today', 0)];
     expect(timeCaptionWords(captions, heard, 0, 10)).toBeNull();
     expect(agreement(['a', 'b'], ['a', 'c'], [0, 1])).toBe(0.5);
+  });
+
+  it('reads a styled track that repeats or rolls each line once', () => {
+    const captions: TimedSpeechCue[] = [
+      { startSec: 126.4, endSec: 127.6, text: 'I am here in a hospital.' },
+      { startSec: 126.4, endSec: 127.6, text: 'I am here in a hospital.' },
+      { startSec: 127.6, endSec: 129, text: 'Volunteering at the hospital. By' },
+      { startSec: 127.6, endSec: 129, text: 'Volunteering at the hospital.' },
+    ];
+    expect(withoutRepeatedLines(captions).map((cue) => cue.text)).toEqual(['I am here in a hospital.', 'Volunteering at the hospital. By']);
+    const timed = timeCaptionWords(captions, [heardLine('When here in a hospital. Volunteering at the hospital. By', 126.5, 0.25)], 120, 140)!;
+    expect(timed.map((cue) => cue.text)).toEqual(['I am here in a hospital.', 'Volunteering at the hospital. By']);
   });
 
   it('returns nothing without caption lines in the span', () => {

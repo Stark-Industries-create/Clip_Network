@@ -272,10 +272,17 @@ export function parseJson3Words(json: unknown): TimedWord[] {
   const events = (json as { events?: { tStartMs?: number; dDurationMs?: number; segs?: { utf8?: string; tOffsetMs?: number }[] }[] })
     ?.events ?? [];
   const words: TimedWord[] = [];
+  // Styled tracks draw each line once per pen (outline and fill): the same start and text twice. Read it once.
+  const seen = new Set<string>();
   for (const event of events) {
     if (typeof event.tStartMs !== 'number' || !event.segs?.length) continue;
     const eventEnd = (event.tStartMs + (event.dDurationMs ?? 0)) / 1000;
-    const segs = event.segs.filter(seg => (seg.utf8 ?? '').trim() && seg.utf8 !== '\n');
+    // Zero-width spaces pad styled lines; String.trim keeps them, so they would count as words.
+    const segs = event.segs.map(seg => ({ ...seg, utf8: (seg.utf8 ?? '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '') }))
+      .filter(seg => seg.utf8.trim() && seg.utf8 !== '\n');
+    const signature = `${event.tStartMs}|${segs.map(seg => `${seg.tOffsetMs ?? 0}:${seg.utf8.trim()}`).join(' ')}`;
+    if (seen.has(signature)) continue;
+    seen.add(signature);
     const timed = segs.some(seg => typeof seg.tOffsetMs === 'number');
     if (!timed) {
       const text = segs.map(seg => seg.utf8).join('').replace(/\s+/g, ' ').trim();
@@ -1142,7 +1149,10 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
               return null;
             });
           if (cached?.absolute?.length) {
-            preciseSpeech.set(index, cached);
+            // Caches written before caption-alignment.ts hold the recognizer's own words: time the captions now.
+            const captionTimed = cost.transcriptSource === 'CAPTIONS' ? timeCaptionWords(labelled, cached.absolute, from, to) : null;
+            if (captionTimed) cost.captionWordsKept = (cost.captionWordsKept ?? 0) + 1;
+            preciseSpeech.set(index, { ...cached, absolute: captionTimed ?? cached.absolute });
             refineDone();
             return;
           }
@@ -1166,6 +1176,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           // stay when there are no captions or the two disagree too much to be the same speech.
           const captionTimed = cost.transcriptSource === 'CAPTIONS' ? timeCaptionWords(labelled, heard, from, to) : null;
           if (captionTimed) cost.captionWordsKept = (cost.captionWordsKept ?? 0) + 1;
+          else console.info(JSON.stringify({ event: 'CAPTION_WORDS_NOT_KEPT', source: cost.transcriptSource, fromSec: from, toSec: to,
+            captionLines: labelled.filter((cue) => cue.endSec > from && cue.startSec < to).length, heardLines: heard.length }));
           const absolute = captionTimed ?? heard;
           await rm(dir, { recursive: true, force: true });
           preciseSpeech.set(index, { absolute, localPauses });

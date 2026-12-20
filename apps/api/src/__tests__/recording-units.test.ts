@@ -52,6 +52,18 @@ describe('Caption-first analysis', () => {
     expect(parseJson3Words(null)).toEqual([]);
   });
 
+  it('reads a styled track once: no pen-layer repeats, no zero-width words', () => {
+    // A MrBeast upload: each line twice (pens 3 and 4), padded with zero-width spaces.
+    const line = (pen: number) => ({ tStartMs: 126434, dDurationMs: 933, segs: [
+      { utf8: '\u200B', pPenId: 1 }, { utf8: '\u200B' }, { utf8: "\u200B \u200BI'm ", pPenId: pen }, { utf8: 'here ', tOffsetMs: 160, pPenId: pen },
+      { utf8: 'in ', tOffsetMs: 350, pPenId: pen }, { utf8: 'a ', tOffsetMs: 470, pPenId: pen }, { utf8: 'hospital.', tOffsetMs: 550, pPenId: pen },
+      { utf8: '\u200B \u200B', tOffsetMs: 551, pPenId: pen }, { utf8: '\u200B', tOffsetMs: 552, pPenId: 1 },
+    ] });
+    const words = parseJson3Words({ events: [line(3), line(4)] });
+    expect(words.map(w => w.text)).toEqual(["I'm", 'here', 'in', 'a', 'hospital.']);
+    expect(words[1]!.startSec).toBeCloseTo(126.594);
+  });
+
   it('marks sentence edges at pauses when automatic captions have no punctuation', () => {
     const cues = punctuateByPauses([
       { startSec: 0, endSec: 2, text: 'and so tell me' },
