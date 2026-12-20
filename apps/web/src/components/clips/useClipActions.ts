@@ -169,6 +169,8 @@ export function useClipActions(onChanged?: () => Promise<void> | void, list?: Cl
   // save for a clip may apply its result, so quick double clicks cannot leave the screen out of step.
   const [ratings, setRatings] = useState<Record<string, 'UP' | 'DOWN' | null>>({});
   const ratingSeq = useRef(new Map<string, number>());
+  /** Each clip's rating save in flight, so a reason waits for it instead of racing it. */
+  const ratingSave = useRef(new Map<string, Promise<boolean>>());
   const ratingOf = useCallback(
     (clip: Pick<ClipListItem, 'id' | 'rating'>) => (clip.id in ratings ? ratings[clip.id] ?? null : clip.rating ?? null),
     [ratings],
@@ -184,8 +186,11 @@ export function useClipActions(onChanged?: () => Promise<void> | void, list?: Cl
     setRatings((r) => ({ ...r, [clip.id]: next }));
     // A new thumbs down asks why (DislikeReasonBar); anything else puts the question away.
     setAskingWhy(next === 'DOWN' ? { id: clip.id, title: (clip as { title?: string }).title ?? '' } : null);
-    const res = await apiRequest(`/api/v1/clips/${clip.id}/rating`, { method: 'PUT', token, body: { rating: next } });
+    const save = apiRequest(`/api/v1/clips/${clip.id}/rating`, { method: 'PUT', token, body: { rating: next } });
+    ratingSave.current.set(clip.id, save.then((r) => r.ok, () => false));
+    const res = await save.catch(() => ({ ok: false }));
     if (!res.ok && ratingSeq.current.get(clip.id) === seq) {
+      setAskingWhy((asked) => (asked?.id === clip.id ? null : asked));
       setRatings((r) => ({ ...r, [clip.id]: before }));
       notify('Could not save your rating. Try again.', 'error');
     }
@@ -198,6 +203,10 @@ export function useClipActions(onChanged?: () => Promise<void> | void, list?: Cl
     const asked = askingWhy;
     if (!token || !asked) return;
     setAskingWhy(null);
+    // Only after the thumbs down itself is saved, and only if it still stands (no newer rating since).
+    const seq = ratingSeq.current.get(asked.id);
+    const saved = await (ratingSave.current.get(asked.id) ?? Promise.resolve(true));
+    if (!saved || ratingSeq.current.get(asked.id) !== seq) return;
     const res = await apiRequest(`/api/v1/clips/${asked.id}/rating`, { method: 'PUT', token, body: { rating: 'DOWN', reason } });
     notify(res.ok ? 'Thanks. Saved with the clip.' : 'Could not save the reason. Try again.', res.ok ? 'success' : 'error');
   }, [token, askingWhy, notify]);

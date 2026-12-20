@@ -11,7 +11,9 @@ import type { TimedSpeechCue, TimedWord } from '@clip-network/clip-engine';
 
 /** Lower case letters and digits only, so "I'm" and "im", "Hawaii!" and "hawaii" match. */
 function normal(word: string) {
-  return word.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '');
+  // Latin accents drop ("café" and "cafe" match); other scripts keep their marks, which tell Hindi के from की.
+  const latinFolded = word.toLowerCase().normalize('NFD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC');
+  return latinFolded.replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 }
 
 /** The words of a line, with the punctuation kept on them (the captions show it). */
@@ -35,7 +37,8 @@ function timedWordsOf(cues: readonly TimedSpeechCue[]): TimedWord[] {
  */
 export function withoutRepeatedLines(lines: readonly TimedSpeechCue[]): TimedSpeechCue[] {
   const kept: TimedSpeechCue[] = [];
-  const key = (cue: TimedSpeechCue) => wordsOf(cue.text).map(normal).join(' ');
+  // Whole words only: " in " is not inside " thinking ".
+  const key = (cue: TimedSpeechCue) => ` ${wordsOf(cue.text).map(normal).join(' ')} `;
   for (const line of lines) {
     const previous = kept.at(-1);
     if (previous && line.startSec < previous.endSec) {

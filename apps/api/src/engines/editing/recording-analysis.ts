@@ -277,8 +277,9 @@ export function parseJson3Words(json: unknown): TimedWord[] {
   for (const event of events) {
     if (typeof event.tStartMs !== 'number' || !event.segs?.length) continue;
     const eventEnd = (event.tStartMs + (event.dDurationMs ?? 0)) / 1000;
-    // Zero-width spaces pad styled lines; String.trim keeps them, so they would count as words.
-    const segs = event.segs.map(seg => ({ ...seg, utf8: (seg.utf8 ?? '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '') }))
+    // Zero-width spaces pad styled lines; String.trim keeps them, so they would count as words. Joiners (ZWNJ, ZWJ)
+    // spell Persian, Indic and emoji words, so they stay, unless a segment is nothing else.
+    const segs = event.segs.map(seg => ({ ...seg, utf8: (seg.utf8 ?? '').replace(/[\u200B\u2060\uFEFF]/g, '').replace(/^[\u200C\u200D\s]+$/, '') }))
       .filter(seg => seg.utf8.trim() && seg.utf8 !== '\n');
     const signature = `${event.tStartMs}|${segs.map(seg => `${seg.tOffsetMs ?? 0}:${seg.utf8.trim()}`).join(' ')}`;
     if (seen.has(signature)) continue;

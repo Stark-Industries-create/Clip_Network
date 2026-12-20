@@ -59,8 +59,31 @@ describe('Caption words timed by the recognizer', () => {
     expect(timed[0]!.text).toBe("What's your name? - Ellen.");
   });
 
+  it('merges only whole repeated words, and tells Hindi vowel signs apart', () => {
+    const lines: TimedSpeechCue[] = [
+      { startSec: 0, endSec: 2, text: 'thinking about it' },
+      { startSec: 1, endSec: 3, text: 'in' },
+    ];
+    expect(withoutRepeatedLines(lines).map((cue) => cue.text)).toEqual(['thinking about it', 'in']);
+    // के, का and की differ only by their vowel sign: they must not count as the same word.
+    expect(alignWords(['के', 'का'], ['की', 'का'])).toEqual([0, 1]);
+    expect(agreement(['के', 'का'], ['की', 'का'], [0, 1])).toBe(0.5);
+    expect(agreement(['café'], ['cafe'], [0])).toBe(1);
+  });
+
   it('returns nothing without caption lines in the span', () => {
     expect(timeCaptionWords([], [heardLine('hello there', 0)], 0, 5)).toBeNull();
     expect(timeCaptionWords([{ startSec: 50, endSec: 52, text: 'later line' }], [heardLine('hello there', 0)], 0, 5)).toBeNull();
+  });
+});
+
+import { rightsAnswer } from '../engines/editing/replays.js';
+
+describe('Rights answer on a start request', () => {
+  it('stops only an explicit refusal; an older client that sends nothing is logged as such', () => {
+    expect(rightsAnswer({ rightsConfirmed: true })).toBe('CONFIRMED');
+    expect(rightsAnswer({ rightsConfirmed: false })).toBe('REFUSED');
+    expect(rightsAnswer({ url: 'x' })).toBe('NOT_SENT');
+    expect(rightsAnswer(null)).toBe('NOT_SENT');
   });
 });

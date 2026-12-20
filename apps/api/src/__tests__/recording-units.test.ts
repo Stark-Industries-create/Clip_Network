@@ -62,6 +62,9 @@ describe('Caption-first analysis', () => {
     const words = parseJson3Words({ events: [line(3), line(4)] });
     expect(words.map(w => w.text)).toEqual(["I'm", 'here', 'in', 'a', 'hospital.']);
     expect(words[1]!.startSec).toBeCloseTo(126.594);
+    // Joiners spell words (Persian ZWNJ, emoji ZWJ) and stay.
+    const persian = parseJson3Words({ events: [{ tStartMs: 0, dDurationMs: 1000, segs: [{ utf8: 'می\u200Cخواهم' }] }] });
+    expect(persian.map(w => w.text)).toEqual(['می\u200Cخواهم']);
   });
 
   it('marks sentence edges at pauses when automatic captions have no punctuation', () => {

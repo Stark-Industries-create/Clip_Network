@@ -109,9 +109,14 @@ export const RIGHTS_STATEMENT = 'I own this video or have permission to clip and
 export const RIGHTS_STATEMENT_VERSION = 1;
 const RIGHTS_REQUIRED = 'Confirm you own this video or have permission to clip it.';
 
-/** Whether a start request carries the rights confirmation. Pure. */
-export function confirmsRights(body: unknown) {
-  return (body as { rightsConfirmed?: unknown } | null)?.rightsConfirmed === true;
+/**
+ * The rights answer a start request carries: CONFIRMED (the start button's statement was shown and clicked), REFUSED
+ * (an explicit false) or NOT_SENT (a client from before the statement existed: an open tab, the extension). Only a
+ * refusal stops the start; NOT_SENT is kept in the audit log as such, so the log never claims a confirmation. Pure.
+ */
+export function rightsAnswer(body: unknown): 'CONFIRMED' | 'REFUSED' | 'NOT_SENT' {
+  const value = (body as { rightsConfirmed?: unknown } | null)?.rightsConfirmed;
+  return value === true ? 'CONFIRMED' : value === false ? 'REFUSED' : 'NOT_SENT';
 }
 
 /** Shortest part worth analysing: one minute still holds a clip, and lets a short video skip its intro or outro. */
@@ -251,7 +256,8 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
   app.post('/api/v1/replays', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
     if (!ctx) return;
-    if (!confirmsRights(request.body)) return reply.status(400).send({ success: false, errorCode: 'RIGHTS_REQUIRED', error: RIGHTS_REQUIRED });
+    const rights = rightsAnswer(request.body);
+    if (rights === 'REFUSED') return reply.status(400).send({ success: false, errorCode: 'RIGHTS_REQUIRED', error: RIGHTS_REQUIRED });
     const segmentInput = readSegment((request.body as { segment?: unknown } | null)?.segment);
     if (segmentInput === 'invalid') return reply.status(400).send({ success: false, error: 'Pick where the part starts and ends.' });
     // The style picked for this run (the home page's pills); the creator's defaults otherwise.
@@ -350,7 +356,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
       videoId, platform: info.platform, durationSec: info.durationSec, segment: Boolean(segment), firstRun: earlier === 0,
     });
     await logAudit('REPLAY_SUBMITTED', 'ChannelVideo', videoId, { segment }, ctx.workspaceId, ctx.userId);
-    await logAudit('RIGHTS_CONFIRMED', 'ChannelVideo', videoId, { statement: RIGHTS_STATEMENT, version: RIGHTS_STATEMENT_VERSION, url: info.videoUrl }, ctx.workspaceId, ctx.userId);
+    await logAudit('RIGHTS_CONFIRMED', 'ChannelVideo', videoId, { statement: RIGHTS_STATEMENT, version: RIGHTS_STATEMENT_VERSION, answer: rights, url: info.videoUrl }, ctx.workspaceId, ctx.userId);
     return reply.status(202).send({ success: true, data: { videoId, creatorId: creator.id, newCreator, platform: info.platform } });
   });
 
@@ -411,7 +417,8 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
     if (!ctx) return;
     const body = (request.body ?? {}) as { fileName?: unknown; bytes?: unknown; durationSec?: unknown; style?: unknown };
-    if (!confirmsRights(body)) return reply.status(400).send({ success: false, errorCode: 'RIGHTS_REQUIRED', error: RIGHTS_REQUIRED });
+    const rights = rightsAnswer(body);
+    if (rights === 'REFUSED') return reply.status(400).send({ success: false, errorCode: 'RIGHTS_REQUIRED', error: RIGHTS_REQUIRED });
     const bytes = Number(body.bytes);
     if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > MAX_UPLOAD_BYTES) {
       return reply.status(400).send({ success: false, error: 'Upload a video up to 2 GB.' });
@@ -430,7 +437,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     if ('error' in created) return reply.status(created.status).send({ success: false, error: created.error, ...(created.errorCode ? { errorCode: created.errorCode } : {}) });
     const { videoId, prefix } = created;
     await logAudit('UPLOAD_STARTED', 'ChannelVideo', videoId, { bytes, durationSec }, ctx.workspaceId, ctx.userId);
-    await logAudit('RIGHTS_CONFIRMED', 'ChannelVideo', videoId, { statement: RIGHTS_STATEMENT, version: RIGHTS_STATEMENT_VERSION, upload: true }, ctx.workspaceId, ctx.userId);
+    await logAudit('RIGHTS_CONFIRMED', 'ChannelVideo', videoId, { statement: RIGHTS_STATEMENT, version: RIGHTS_STATEMENT_VERSION, answer: rights, upload: true }, ctx.workspaceId, ctx.userId);
     return reply.status(201).send({
       success: true,
       data: {
@@ -478,7 +485,8 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
     if (!ctx) return;
     const body = (request.body ?? {}) as { url?: unknown; style?: unknown };
-    if (!confirmsRights(body)) return reply.status(400).send({ success: false, errorCode: 'RIGHTS_REQUIRED', error: RIGHTS_REQUIRED });
+    const rights = rightsAnswer(body);
+    if (rights === 'REFUSED') return reply.status(400).send({ success: false, errorCode: 'RIGHTS_REQUIRED', error: RIGHTS_REQUIRED });
     const link = typeof body.url === 'string' && body.url.length <= 2000 ? body.url.trim() : '';
     const downloadUrl = link ? downloadUrlFor(link) : null;
     if (!downloadUrl || !(await assertPublicUrl(downloadUrl)).safe) return reply.status(400).send({ success: false, error: LINK_IMPORT_HELP });
@@ -494,7 +502,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     if ('error' in created) return reply.status(created.status).send({ success: false, error: created.error, ...(created.errorCode ? { errorCode: created.errorCode } : {}) });
     // Only the host is kept: share links can carry access tokens.
     await logAudit('LINK_IMPORT_STARTED', 'ChannelVideo', created.videoId, { host: new URL(downloadUrl).hostname }, ctx.workspaceId, ctx.userId);
-    await logAudit('RIGHTS_CONFIRMED', 'ChannelVideo', created.videoId, { statement: RIGHTS_STATEMENT, version: RIGHTS_STATEMENT_VERSION, host: new URL(downloadUrl).hostname }, ctx.workspaceId, ctx.userId);
+    await logAudit('RIGHTS_CONFIRMED', 'ChannelVideo', created.videoId, { statement: RIGHTS_STATEMENT, version: RIGHTS_STATEMENT_VERSION, answer: rights, host: new URL(downloadUrl).hostname }, ctx.workspaceId, ctx.userId);
     void importFromLink(created.videoId, ctx.workspaceId, created.prefix, downloadUrl, storage).catch((error: unknown) => {
       request.log.warn({ err: error }, 'Link import failed unexpectedly');
     });

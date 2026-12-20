@@ -1733,6 +1733,15 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
     if (manifest) return { status: 'READY', manifest, cost: JSON.parse(existing.costJson) as Record<string, unknown>, cacheHit: true };
     // The stored analysis is gone (for example a lifecycle rule removed it): analyze again.
   }
+  // An analysis from an older engine is made again, but it stays the answer until the new one is ready: while another
+  // worker remakes it, and if remaking fails or does not fit this workspace's plan. Nothing that worked is lost.
+  const stale = existing?.status === 'READY' && !analysisIsCurrent(existing.costJson) && existing.durationSec <= request.maxRecordingSec
+    ? existing : null;
+  const staleResult = async (): Promise<SharedAnalysisResult | null> => {
+    if (!stale) return null;
+    const manifest = await readTranscript(storage, stale.manifestKey ?? manifestKey).catch(() => null);
+    return manifest ? { status: 'READY', manifest, cost: JSON.parse(stale.costJson) as Record<string, unknown>, cacheHit: true } : null;
+  };
 
   const leaseUntil = () => new Date(Date.now() + ANALYSIS_LEASE_MS);
   let rowId: string;
@@ -1748,7 +1757,7 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
       where: { id: existing.id, OR: [{ status: { not: 'RUNNING' } }, { leaseUntil: null }, { leaseUntil: { lt: new Date() } }] },
       data: { status: 'RUNNING', leaseUntil: leaseUntil() },
     });
-    if (!claimed.count) return { status: 'BUSY' };
+    if (!claimed.count) return (await staleResult()) ?? { status: 'BUSY' };
     rowId = existing.id;
   }
 
@@ -1771,6 +1780,13 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
       ...(request.publishedAtMs ? { publishedAtMs: request.publishedAtMs } : {}),
       ...(request.live ? { live: request.live } : {}),
     }, storage, prefix);
+    if (outcome.status !== 'READY' && stale) {
+      const previous = await staleResult();
+      if (previous) {
+        await settle({ status: 'READY' });
+        return previous;
+      }
+    }
     if (outcome.status === 'NOT_READY') {
       await settle({ status: 'PENDING' });
       return outcome;
@@ -1786,6 +1802,12 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
     await settle({ status: outcome.partial ? 'PARTIAL' : 'READY', manifestKey, durationSec: outcome.cost.recordingSec, costJson: JSON.stringify({ ...outcome.cost, engineVersion: ANALYSIS_ENGINE_VERSION }) });
     return { status: 'READY', manifest, cost: { ...outcome.cost }, cacheHit: false, ...(outcome.partial ? { partial: true } : {}) };
   } catch (error) {
+    const previous = await staleResult().catch(() => null);
+    if (previous) {
+      console.warn('Remaking an older shared analysis failed; keeping the older one', analysedId, String(error));
+      await settle({ status: 'READY' }).catch(() => undefined);
+      return previous;
+    }
     await settle({ status: 'FAILED' }).catch(() => undefined);
     throw error;
   } finally {

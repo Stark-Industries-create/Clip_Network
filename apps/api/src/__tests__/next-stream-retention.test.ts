@@ -275,10 +275,10 @@ describe('Next-stream retention: first run through the API', () => {
     expect(preview.statusCode).toBe(200);
     expect(preview.json().data).toMatchObject({ durationSec: 14400, maxSegmentSec: 7200, suggestedSegment: { startSec: 0, endSec: 7200 } });
 
-    // Starting needs the rights confirmation, kept in the audit log.
-    const unconfirmed = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, segment: { startSec: 1800, endSec: 9000 } } });
-    expect(unconfirmed.statusCode).toBe(400);
-    expect(unconfirmed.json().errorCode).toBe('RIGHTS_REQUIRED');
+    // An explicit refusal of the rights statement stops the start; the answer is kept in the audit log.
+    const refused = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, rightsConfirmed: false, segment: { startSec: 1800, endSec: 9000 } } });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json().errorCode).toBe('RIGHTS_REQUIRED');
 
     const whole = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, rightsConfirmed: true } });
     expect(whole.statusCode).toBe(422);
@@ -288,7 +288,7 @@ describe('Next-stream retention: first run through the API', () => {
     expect(part.statusCode).toBe(202);
     const { videoId, creatorId, newCreator } = part.json().data;
     const confirmed = await prisma.auditLog.findFirst({ where: { action: 'RIGHTS_CONFIRMED', entityId: videoId } });
-    expect(JSON.parse(String(confirmed?.details))).toMatchObject({ version: 1, url });
+    expect(JSON.parse(String(confirmed?.details))).toMatchObject({ version: 1, answer: 'CONFIRMED', url });
     expect(newCreator).toBe(true);
     const video = await prisma.channelVideo.findUniqueOrThrow({ where: { id: videoId } });
     expect(video).toMatchObject({ detectionStatus: 'DETECTED', detectionSource: 'PASTED_REPLAY', segmentStartSec: 1800, segmentEndSec: 9000 });

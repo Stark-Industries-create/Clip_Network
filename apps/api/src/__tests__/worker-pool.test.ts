@@ -9,7 +9,7 @@ import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import type { AnalysisOutcome } from '../engines/editing/recording-analysis.js';
-import { analyzeSource, releaseRunningAnalyses } from '../engines/editing/source-automation.js';
+import { analyzeSource, releaseRunningAnalyses, sharedAnalysis } from '../engines/editing/source-automation.js';
 import { resumePlanHolds } from '../engines/distribution/pipeline.js';
 import { nextTask, parseWorkerQueues, releaseTask, startWorkerPool, WORKER_QUEUES } from '../services/worker-pool.js';
 import { SAAS_PLANS } from '@clip-network/shared';
@@ -233,6 +233,28 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     // A second attempt cannot create another clip or charge again.
     expect(await analyzeSource(prisma, source.id, storage, analyzer)).toBe(false);
     expect(analyzer).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an analysis from an older engine as the answer until remaking it succeeds', async () => {
+    const manifest = { durationSec: 300, cues: [{ startSec: 1, endSec: 3, text: 'Old but working.' }] };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(manifest));
+    const key = { platform: 'YOUTUBE', externalVideoId: 'stale-engine-video', spokenLanguage: 'en' };
+    await prisma.recordingAnalysis.create({ data: { ...key, status: 'READY', durationSec: 300, manifestKey: 'old/transcript.json', costJson: '{"recordingSec":300}' } });
+    const request = { platform: 'YOUTUBE', externalVideoId: key.externalVideoId, spokenLanguage: 'en', videoUrl: 'https://youtu.be/x', title: 't', maxRecordingSec: 3600 };
+
+    // Remaking it fails: the older analysis is still served, and the row stays usable.
+    const failing = vi.fn(async (): Promise<AnalysisOutcome> => { throw new Error('whisper crashed'); });
+    const kept = await sharedAnalysis(prisma, storage, failing, request as never);
+    expect(failing).toHaveBeenCalledTimes(1);
+    expect(kept).toMatchObject({ status: 'READY', cacheHit: true, manifest: { durationSec: 300 } });
+    expect(await prisma.recordingAnalysis.findFirstOrThrow({ where: key })).toMatchObject({ status: 'READY', costJson: '{"recordingSec":300}' });
+
+    // Remaking it succeeds: the new analysis is stored with the current engine version and reused from then on.
+    const working = vi.fn(async (): Promise<AnalysisOutcome> => ({ status: 'READY', cost: { recordingSec: 300 } as never }));
+    expect(await sharedAnalysis(prisma, storage, working, request as never)).toMatchObject({ status: 'READY', cacheHit: false });
+    expect(JSON.parse((await prisma.recordingAnalysis.findFirstOrThrow({ where: key })).costJson)).toMatchObject({ engineVersion: expect.any(Number) });
+    expect(await sharedAnalysis(prisma, storage, working, request as never)).toMatchObject({ status: 'READY', cacheHit: true });
+    expect(working).toHaveBeenCalledTimes(1);
   });
 
   it('charges analysis hours only if they still fit and only while this worker holds the lease', async () => {

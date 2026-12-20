@@ -165,7 +165,8 @@ export function RecordingClipGrid({ clips, onChanged, actions: shared, loading =
           )}
         </>
       )}
-      <DislikeReasonBar actions={actions} />
+      {/* A page that shares its actions shows the question itself, once. */}
+      {!shared && <DislikeReasonBar actions={actions} />}
     </div>
   );
 }
