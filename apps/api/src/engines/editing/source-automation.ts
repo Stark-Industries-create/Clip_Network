@@ -60,20 +60,9 @@ export interface SourceTranscript {
   segment?: { startSec: number; endSec: number };
 }
 
-/** The first this many seconds of a recording are clipped densely; the rest of a long broadcast more sparsely. */
-const DENSE_CLIP_SEC = 30 * 60;
-
-/**
- * Clip slots for this many seconds analysed: one per 3 minutes for the first 30 minutes, then one per 10 minutes.
- * A 15-minute video full of stories has five or six that stand alone (one per 10 minutes gave it two, and left
- * every other story unclipped); a 5-hour broadcast still gets about 37, not 100. A ceiling, never a quota: weak
- * and repeated moments are dropped. Pure.
- */
-export function clipSlots(analysedSec: number) {
-  const dense = Math.min(analysedSec, DENSE_CLIP_SEC);
-  const sparse = Math.max(0, analysedSec - DENSE_CLIP_SEC);
-  return Math.max(1, Math.ceil(dense / 180) + Math.ceil(sparse / 600));
-}
+/** Clip slots per seconds analysed; in @clip-network/shared so a run's preview counts the same. */
+export { clipSlots } from '@clip-network/shared';
+import { clipSlots } from '@clip-network/shared';
 
 /**
  * How many clips a recording gets (clipSlots). For a part of a recording that is the part's length, not the whole

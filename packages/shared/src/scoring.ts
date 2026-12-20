@@ -215,3 +215,30 @@ export const YOUTUBE_BLOCKED_REASON =
 export function isYouTubeBlockedReason(reason: string | null | undefined) {
   return reason === YOUTUBE_BLOCKED_REASON;
 }
+
+/** The first this many seconds of a recording are clipped densely; the rest of a long broadcast more sparsely. */
+const DENSE_CLIP_SEC = 30 * 60;
+
+/**
+ * Clip slots for this many seconds analysed: one per 3 minutes for the first 30 minutes, then one per 10 minutes.
+ * A 15-minute video full of stories has five or six that stand alone (one per 10 minutes gave it two, and left
+ * every other story unclipped); a 5-hour broadcast still gets about 37, not 100. A ceiling, never a quota: weak
+ * and repeated moments are dropped. Pure.
+ */
+export function clipSlots(analysedSec: number) {
+  const dense = Math.min(analysedSec, DENSE_CLIP_SEC);
+  const sparse = Math.max(0, analysedSec - DENSE_CLIP_SEC);
+  return Math.max(1, Math.ceil(dense / 180) + Math.ceil(sparse / 600));
+}
+
+/**
+ * The most clips one run over this many seconds makes, and what sets that number: the recording's length
+ * (clipSlots), the plan's clips per recording (perRun, null when uncapped) or the clips left this month. Every clip
+ * made counts toward the monthly clips; moments past the plan's or the month's cap are kept to clip later. Pure.
+ */
+export function clipsForRun(lengthSec: number, perRun: number | null, clipsLeft: number): { most: number; setBy: 'LENGTH' | 'PLAN' | 'MONTH' } {
+  const byLength = clipSlots(lengthSec);
+  const byPlan = perRun ?? Infinity;
+  const most = Math.max(0, Math.min(byLength, byPlan, clipsLeft));
+  return { most, setBy: most === byLength ? 'LENGTH' : most === byPlan ? 'PLAN' : 'MONTH' };
+}

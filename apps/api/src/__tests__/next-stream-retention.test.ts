@@ -274,6 +274,8 @@ describe('Next-stream retention: first run through the API', () => {
     const preview = await app.inject({ method: 'POST', url: '/api/v1/replays/preview', headers: owner, payload: { url } });
     expect(preview.statusCode).toBe(200);
     expect(preview.json().data).toMatchObject({ durationSec: 14400, maxSegmentSec: 7200, suggestedSegment: { startSec: 0, endSec: 7200 } });
+    // Free makes at most its clips per recording in one run, so the preview can say how many clips it uses.
+    expect(preview.json().data.clipsPerRun).toBe(3);
 
     // An explicit refusal of the rights statement stops the start; the answer is kept in the audit log.
     const refused = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, rightsConfirmed: false, segment: { startSec: 1800, endSec: 9000 } } });

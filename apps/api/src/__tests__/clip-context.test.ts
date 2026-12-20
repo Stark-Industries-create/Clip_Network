@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
+import { clipsForRun } from '@clip-network/shared';
 import { completeStory, continuesSentence, dropNearDuplicates, spokenText, storySpans, extendForContext, startsNextSegment, flowCheck, usableModelTitle, withFlow } from '../engines/editing/clip-context.js';
 import type { SelectedHighlight } from '../engines/editing/source-automation.js';
 import { parseLlmPicks } from '../integrations/llm-highlights.js';
@@ -182,5 +183,14 @@ describe('spokenText', () => {
   it('keeps marks between voices and words cut off mid-way', () => {
     expect(spokenText([{ text: 'Yeah, you gotta go. - My name' }])).toBe('Yeah, you gotta go. - My name');
     expect(spokenText([{ text: "we don't wash them for-" }])).toBe("we don't wash them for-");
+  });
+});
+
+describe('clipsForRun', () => {
+  it('says how many clips a run makes and what sets the number', () => {
+    expect(clipsForRun(15 * 60, null, 50)).toEqual({ most: 5, setBy: 'LENGTH' });
+    expect(clipsForRun(15 * 60, 3, 50)).toEqual({ most: 3, setBy: 'PLAN' });
+    expect(clipsForRun(15 * 60, null, 2)).toEqual({ most: 2, setBy: 'MONTH' });
+    expect(clipsForRun(60, 3, 10)).toEqual({ most: 1, setBy: 'LENGTH' });
   });
 });

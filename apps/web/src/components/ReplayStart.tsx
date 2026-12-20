@@ -12,6 +12,7 @@ import { parseChannelLink } from '@/lib/channel-link';
 import type { RunStyle } from '@/lib/run-style';
 import { Input } from '@/components/ui/input';
 import { upgradeHref } from '@/lib/upgrade';
+import { clipsForRun } from '@clip-network/shared';
 import { importFromLink, isFileLink } from '@/lib/upload-recording';
 import { Slider } from '@/components/ui/slider';
 import { length } from './replay-length';
@@ -30,6 +31,8 @@ interface ReplayPreview {
   verdict: 'OK' | 'UNKNOWN_LENGTH' | 'TOO_LONG' | 'NOT_ENOUGH_HOURS' | 'NO_CLIPS_LEFT';
   message: string;
   clipsLeft: number;
+  /** Clips one run of a recording makes at most on this plan; null when only its length limits it. */
+  clipsPerRun?: number | null;
 }
 
 /** Shortest part that can be clipped (MIN_SEGMENT_SEC on the server). */
@@ -161,6 +164,9 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
     setSegment(on ? { startSec: 0, endSec: Math.min(preview.durationSec, preview.maxSegmentSec) } : null);
   }
   const partLength = segment ? segment.endSec - segment.startSec : 0;
+  // What this run makes and counts, before anything starts (the same rule the engine uses, clipSlots).
+  const runLength = segment ? partLength : preview?.durationSec ?? 0;
+  const cost = preview && runLength > 0 && preview.clipsLeft > 0 && !blocked ? clipsForRun(runLength, preview.clipsPerRun ?? null, preview.clipsLeft) : null;
   const maxPart = preview ? Math.min(preview.maxSegmentSec, preview.durationSec) : 0;
   return (
     <div className="space-y-4">
@@ -269,6 +275,14 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
             </fieldset>
           )}
 
+          {cost && (
+            <p className="text-sm">
+              Makes up to <span className="font-medium">{cost.most} {cost.most === 1 ? 'clip' : 'clips'}</span>
+              {cost.setBy === 'PLAN' ? ' (your plan\'s clips per video; more moments it finds can be clipped after)'
+                : cost.setBy === 'MONTH' ? ' (what is left this month; other moments it finds are kept for later)' : ''}.
+              {' '}Each clip counts toward your monthly clips.
+            </p>
+          )}
           <p className={blocked ? 'text-xs text-warning' : 'text-xs text-muted-foreground'}>
             {segment
               ? `Uses about ${length(partLength)} of your monthly hours.`

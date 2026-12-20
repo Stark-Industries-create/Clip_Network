@@ -33,7 +33,7 @@ import { join } from 'node:path';
 import { downloadPublicVideo, downloadUrlFor, LinkImportError } from '../../integrations/link-import.js';
 import { buildSourceBundlePrefix, createPresignedS3Url, getS3StorageConfig, type S3StorageConfig } from '../../integrations/storage.js';
 import { MAX_UPLOAD_BYTES } from './render-clip.js';
-import { MORE_MOMENTS_HOLD, MORE_REQUESTED_HOLD, UPLOAD_PLATFORM, waitsForRequest } from './source-automation.js';
+import { clipsAllowedThisRun, MORE_MOMENTS_HOLD, MORE_REQUESTED_HOLD, UPLOAD_PLATFORM, waitsForRequest } from './source-automation.js';
 
 /** Longest uploaded file accepted, in seconds (the size limit usually comes first). */
 const MAX_UPLOAD_SEC = 12 * 3600;
@@ -212,10 +212,10 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const charged = await prisma.channelVideo.findFirst({
       where: { workspaceId, externalVideoId: info.externalVideoId, analysisCostJson: { not: '{}' } }, select: { id: true },
     });
-    return planForReplay({
+    return { ...planForReplay({
       durationSec: info.durationSec, segment, plan, analysisSecondsUsed: workspace.analysisSecondsUsed,
       clipsUsed: workspace.clipsUsedThisPeriod, clipLimit: workspace.monthlyClipLimit, alreadyCharged: Boolean(charged),
-    });
+    }), clipsPerRun: clipsAllowedThisRun(workspace.planTier, null, 0) };
   }
 
   async function readLink(body: unknown) {
@@ -248,6 +248,8 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
         platform: info.platform, title: info.title, durationSec: info.durationSec, thumbnailUrl: info.thumbnailUrl,
         channel: info.channel, maxSegmentSec: planned.maxSegmentSec, suggestedSegment: planned.suggestedSegment,
         verdict: planned.estimate.verdict, message: planned.estimate.message, clipsLeft: planned.estimate.clipsLeft,
+        // A pasted replay makes its clips straight away (no moments-first step), each counting toward the month.
+        clipsPerRun: planned.clipsPerRun,
       },
     };
   });
