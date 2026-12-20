@@ -971,7 +971,8 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       manifest = outcome.manifest;
       partial = outcome.partial === true;
       refinedOnly = partial && Number((outcome.cost as { firstPassRefined?: unknown }).firstPassRefined) > 0;
-      manifestKey = `${sharedRecordingPrefix(creator.platform, source.externalVideoId, creator.spokenLanguage)}/transcript.json`;
+      // The part analysed has its own manifest (sharedAnalysisId): the whole recording's may be missing or older.
+      manifestKey = `${sharedRecordingPrefix(creator.platform, sharedAnalysisId(source.externalVideoId, sourceSegment(source)), creator.spokenLanguage)}/transcript.json`;
       shared = true;
     }
     if (!manifest) {

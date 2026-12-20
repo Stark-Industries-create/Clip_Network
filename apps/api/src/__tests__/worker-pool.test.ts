@@ -235,6 +235,22 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     expect(analyzer).toHaveBeenCalledTimes(1);
   });
 
+  it('points the recording at the transcript of the part it analysed, not the whole recording', async () => {
+    const { source } = await youtubeSource();
+    await prisma.channelVideo.update({ where: { id: source.id }, data: { segmentStartSec: 90, segmentEndSec: 300 } });
+    const cues = [
+      { startSec: 96.4, endSec: 100.6, text: 'So how does nutritional biochemistry come into the mix?' },
+      { startSec: 100.8, endSec: 118, text: 'Well, nutrition is more than what you eat, because the biochemistry of energy and vision matters.' },
+    ];
+    const manifest = { durationSec: 426, cues, mediaUrl: source.videoUrl, highlights: [] };
+    let stored = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => stored ? Response.json(manifest) : new Response(null, { status: 404 }));
+    const analyzer = vi.fn(async (): Promise<AnalysisOutcome> => { stored = true; return { status: 'READY', cost: { transcriptSource: 'CAPTIONS', recordingSec: 210 } as never }; });
+    await analyzeSource(prisma, source.id, storage, analyzer);
+    const row = await prisma.transcript.findUnique({ where: { channelVideoId: source.id } });
+    expect(row?.objectKey).toMatch(/_90-300\/auto\/transcript\.json$/);
+  });
+
   it('keeps an analysis from an older engine as the answer until remaking it succeeds', async () => {
     const manifest = { durationSec: 300, cues: [{ startSec: 1, endSec: 3, text: 'Old but working.' }] };
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(manifest));
