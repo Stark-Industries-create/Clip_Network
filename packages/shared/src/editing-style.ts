@@ -312,6 +312,14 @@ export const BUILT_IN_EDITING_STYLES: readonly BuiltInEditingStyle[] = [
       wordsPerLine: 5, lines: 2, animation: 'REVEAL', highlightColor: '#FFFFFF' },
     { denoise: true, sfx: 'OFF' }, { profile: 'NATURAL', intensity: 50 },
     { punchIns: 1, punchInZoomPct: 108, removePauses: true, removeFillers: true }),
+  // The look of studio podcast clips (two chairs, dark set): a headline over the opening, small sentence-case captions
+  // with the key word in red, no sound effects. No name on screen: the creator's name would label a guest as the host.
+  style('studio-talk', 'Studio talk', 'Opens on a headline with one red word, then small white captions with the key word in red, a dark film look.',
+    { font: 'Noto Sans', sizePx: 44, uppercase: false, outlinePx: 0, shadowPx: 3, position: 'MIDDLE', wordsPerLine: 3, lines: 1,
+      animation: 'NONE', highlightColor: '#FF3B3B', keywordHighlight: true },
+    { denoise: true, sfx: 'OFF' }, { profile: 'FILM', intensity: 40 },
+    { punchIns: 1, punchInZoomPct: 108, removePauses: true, removeFillers: true, zoomRhythm: 'STEADY' },
+    { hookTitle: true, headline: 'STORY', lowerThird: false, endCard: null }),
   style('one-word', 'One word', 'One lowercase cream word at a time in the middle of the frame, with fast reframes.',
     { font: 'Noto Sans', sizePx: 66, uppercase: false, outlinePx: 4, shadowPx: 2, position: 'MIDDLE', wordsPerLine: 1, lines: 1,
       animation: 'SCALE', textColor: '#F4EEE2', highlightColor: '#F4EEE2', starWord: false, keywordHighlight: false },
