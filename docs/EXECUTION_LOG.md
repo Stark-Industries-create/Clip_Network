@@ -76,3 +76,20 @@ Found and not fixed:
 - Two clips end on a trailing speaker mark or a cut word ("Ellen. -", "for-").
 - No multi-part clips (cold open or joined segments), no headline overlay, no like/dislike feedback, no XML export yet.
 - Clip count on this run (3) is lower than a run before the parser fix (4): the corrected captions changed which windows score.
+
+## 2026-12-20 (later): dislike reasons, independent review
+
+What changed:
+- Thumbs down on a clip asks what was wrong (seven fixed reasons). One tap saves it on the clip (`ClipJob.ratingReason`, additive migration 20270125000000) and logs CLIP_DISLIKED. Reasons are stored for people to review; nothing feeds them to the picker. Verified in the local app: the bar appears after a thumbs down, the reason is saved and logged.
+- A line ending with the next speaker's mark ("Ellen. -") now counts as a sentence end (`SENTENCE_END`), and aligned caption lines drop the trailing mark.
+- An independent review of 79e8a02..HEAD found 11 issues; fixed:
+  - rights confirmation is not required from older clients (only an explicit false stops a start; the audit log records NOT_SENT rather than claiming a confirmation);
+  - a shared analysis from an older engine stays the answer while it is remade, and when remaking fails or is busy;
+  - zero-width joiners are kept (Persian, Indic, emoji words);
+  - caption alignment keeps non-Latin vowel signs and merges repeated lines on whole words;
+  - the reason bar showed twice in the library grid; the reason no longer races the thumbs down; Esc works.
+- Not changed, needs a product decision: more clips per video means AUTOPILOT workspaces use their monthly clip quota faster (a 15-minute video can now give up to 5 clips instead of 2).
+- Not changed (low): a lowercase line start ("iPhone") can extend a clip up to 12 s past a sentence end.
+
+Benchmark rerun (same 0:15-10:00 range, local stack): 3 clips, 55 s, 36 s, 23 s; analysis 78 s; caption words kept for 3 of 3 refined moments. Same clips as before the review fixes. The second clip's transcript still ends on a speaker mark ("Ellen. -"), so the mark is not stripped on every path yet.
+API 1075 and web 367 tests pass.
