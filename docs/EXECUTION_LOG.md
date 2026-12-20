@@ -160,3 +160,22 @@ no live platform numbers were available locally.
 - The admin Waitlist page has a Waitlist switch. It saves `WAITLIST_MODE` as a platform setting (encrypted, like
   Connected services values), which overrides the environment and reaches every API and worker process within
   30 seconds; no redeploy. Checked on the local stack: on and off from the page, the public status follows.
+
+## 2026-12-20 (night): Hindi-English captions in Urdu script, investigated, no code change
+
+Seen in the Studio talk render of a Raj Shamani clip (d302bbde, recording w-9tTQZm1Zk): English parts come out right,
+Hindi parts in Urdu script. Findings on that clip's 40 s of audio, in the worker:
+- The recording was analysed before analysis stored the language it settled on (`cost.detectedLanguage` is missing),
+  so its clips transcribe with `auto`: whisper guesses per speech interval. Whisper's detection on the clip says
+  `hi` with p = 0.94-0.97.
+- base.bin (the caption model) writes Hindustani in Urdu script whether the interval is guessed or forced to `hi`.
+  Forcing `hi` on the whole clip with VAD made it worse: the Hindi became English sentences that were not said
+  ("I didn't have much money. I had a lot of money."). A Devanagari prompt made it produce garbage.
+- Tried and reverted: detecting the language once per clip and decoding every interval in it. It does not fix the
+  script, and for code-switched speech per-interval guessing is the right behaviour.
+- large-v3-turbo (q5_0, 574 MB): forced `hi` writes the Hindi correctly in Devanagari but drops the English opening;
+  `auto` translates the Hindi into English (with repeated lines). 88-116 s for 40 s of audio on 8 CPU threads; at
+  the worker's 2 threads per process it timed out. Not usable as the caption model on CPU.
+Not shipped: nothing measured gives correct captions here. Options that need a decision or a test first: hosted
+transcription for clip captions of Indian-language recordings (the analysis route already has one; it was not
+tested on this clip and costs per minute), or letting people pick the caption script for a creator.
