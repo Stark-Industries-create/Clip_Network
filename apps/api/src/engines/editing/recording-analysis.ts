@@ -13,7 +13,7 @@ import { timeCaptionWords } from './caption-alignment.js';
 import { classifySegment, clipSlots, padToPauses, realtimeFactor, selectHighlight, selectHighlights, type SelectedHighlight } from './source-automation.js';
 import { detectSpokenLanguage, diarizeCues, readSilences, snapWordsToPauses, transcribeSpeech, whisperProcessPlan } from './speech-timing.js';
 import { runPool } from '../../services/run-pool.js';
-import { extendForContext, shiftCue, trimFillerEdges, withFlow } from './clip-context.js';
+import { extendForContext, shiftCue, spokenText, trimFillerEdges, withFlow } from './clip-context.js';
 import { readRecordingSignals } from './youtube-source.js';
 import { AUDIO_SOURCE_PRINTS, downloadAudioRanges, fallbackAudioArgs, parseAudioSource } from './fast-audio.js';
 import { downloadHlsMedia, hlsAudioPlaylist } from './fast-section.js';
@@ -457,7 +457,7 @@ export function picksToHighlights(picks: readonly LlmPick[], cues: readonly Time
     const endSec = range.at(-1)?.endSec;
     // The same band the prompt asks for (it once asked for 15 s and accepted 10 s), less a little for line rounding.
     if (startSec === undefined || endSec === undefined || endSec - startSec < LLM_CLIP_MIN_SEC - LLM_CLIP_LINE_SLACK_SEC || endSec - startSec > LLM_CLIP_MAX_SEC) return [];
-    const transcript = range.map(cue => cue.text.trim()).join(' ');
+    const transcript = spokenText(range);
     if (!score(transcript)) return [];
     const highlight: SelectedHighlight = {
       startSec, endSec, transcript, rank: pick.hookScore,
@@ -1219,7 +1219,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           if (range) {
             const startSec = range[0]!.startSec;
             refined = padToPauses(trimFillerEdges({
-              ...candidate, startSec, endSec: range.at(-1)!.endSec, transcript: range.map(cue => cue.text.trim()).join(' '),
+              ...candidate, startSec, endSec: range.at(-1)!.endSec, transcript: spokenText(range),
               cues: range.map(cue => shiftCue(cue, -startSec)),
             }), absolute, durationSec, localPauses, longest + 1);
           }
@@ -1230,7 +1230,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           if (range) {
             const startSec = range[0]!.startSec;
             refined = padToPauses({
-              ...candidate, startSec, endSec: range.at(-1)!.endSec, transcript: range.map(cue => cue.text.trim()).join(' '),
+              ...candidate, startSec, endSec: range.at(-1)!.endSec, transcript: spokenText(range),
               cues: range.map(cue => shiftCue(cue, -startSec)),
             }, absolute, durationSec, localPauses, storyMax + 1);
           }

@@ -31,7 +31,7 @@ import { validatePostForPlatform } from '../../integrations/publishing.js';
 import { buildSourceBundlePrefix, createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import type { AnalysisOutcome, AnalysisRequest, DraftMoment } from './recording-analysis.js';
 import { UnreadableMediaError } from './media-errors.js';
-import { completeStory, dropNearDuplicates, extendForContext, storySpans, hookStrength, shiftCue, opensDependent, trimFillerEdges, usableModelTitle, withFlow } from './clip-context.js';
+import { completeStory, dropNearDuplicates, extendForContext, storySpans, hookStrength, shiftCue, spokenText, opensDependent, trimFillerEdges, usableModelTitle, withFlow } from './clip-context.js';
 import { momentTitle, speechTitle } from './clip-titles.js';
 import { clipTrends, creatorTrends, postCaption, type ClipTrends } from '../trends/index.js';
 import { autoPublishAllowed, publishClipPost, rankPostsForPublishing } from '../distribution/publish-clip.js';
@@ -438,7 +438,7 @@ export function selectActionMoments(manifest: Pick<SourceTranscript, 'durationSe
     if (endSec - startSec < lengths.actionMinSec || endSec - startSec > lengths.actionMaxSec) continue;
     if (classifySegment(cues, startSec, endSec, peaks) !== 'GAMEPLAY') continue;
     const windowCues = relativeCues(cues, startSec, endSec);
-    const transcript = windowCues.map(cue => cue.text.trim()).join(' ');
+    const transcript = spokenText(windowCues);
     const quality = score(transcript);
     if (!quality) continue;
     const density = peaks.filter(t => t >= startSec && t <= endSec).length;
@@ -1006,8 +1006,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     const selected: SelectedHighlight[] = candidate ? [{
       ...candidate, rank: 0,
       contentType: classifySegment(manifest.cues, candidate.startSec, candidate.endSec, manifest.peaks),
-      transcript: manifest.cues.filter((cue) => cue.startSec >= candidate.startSec && cue.endSec <= candidate.endSec)
-        .map((cue) => cue.text).join(' '),
+      transcript: spokenText(manifest.cues.filter((cue) => cue.startSec >= candidate.startSec && cue.endSec <= candidate.endSec)),
       cues: manifest.cues.filter((cue) => cue.startSec >= candidate.startSec && cue.endSec <= candidate.endSec)
         .map((cue) => shiftCue(cue, -candidate.startSec)),
     }] : shared ? chooseForWorkspace(manifest, evaluate, choice, requiredTopics.length, refinedOnly)

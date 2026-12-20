@@ -19,6 +19,14 @@ const MAX_SETUP_SEC = 20;
 /** At most this much later speech is added to finish a sentence or answer a question. */
 const MAX_PAYOFF_SEC = 12;
 
+/** A speaker mark at the very end belongs to the next voice, which the clip no longer has ("Ellen. -"). */
+const TRAILING_SPEAKER_MARK = /\s+(?:[-\u2013\u2014]+|>{2,})\s*$/;
+
+/** The words a clip says, line after line, without a speaker mark left hanging at its end. Pure. */
+export function spokenText(cues: readonly { text: string }[]) {
+  return cues.map((cue) => cue.text.trim()).join(' ').replace(TRAILING_SPEAKER_MARK, '');
+}
+
 const opening = (text: string) => text.trim().replace(/^[^\p{L}\p{N}']+/u, '');
 
 /**
@@ -146,7 +154,7 @@ export function extendForContext(highlight: SelectedHighlight, cues: readonly Ti
   const inside = cues.slice(first, last + 1);
   return {
     ...highlight, startSec, endSec,
-    transcript: inside.map((cue) => cue.text.trim()).join(' '),
+    transcript: spokenText(inside),
     cues: inside.map((cue) => shiftCue(cue, -startSec)),
   };
 }
@@ -192,7 +200,7 @@ export function completeStory(highlight: SelectedHighlight, cues: readonly Timed
   if (!inside.length) return highlight;
   return {
     ...highlight, startSec, endSec,
-    transcript: inside.map((cue) => cue.text.trim()).join(' '),
+    transcript: spokenText(inside),
     cues: inside.map((cue) => shiftCue(cue, -startSec)),
     reasons: { ...highlight.reasons, story: 'Runs from the start of its story to its end.' },
   };
@@ -337,7 +345,7 @@ export function trimFillerEdges(highlight: SelectedHighlight, minSec = 8): Selec
     ...highlight,
     startSec: highlight.startSec + shift,
     endSec: highlight.startSec + kept.at(-1)!.endSec,
-    transcript: kept.map((cue) => cue.text.trim()).join(' '),
+    transcript: spokenText(kept),
     cues: kept.map((cue) => shiftCue(cue, -shift)),
   };
 }

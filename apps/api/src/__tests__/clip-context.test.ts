@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
-import { completeStory, continuesSentence, dropNearDuplicates, storySpans, extendForContext, startsNextSegment, flowCheck, usableModelTitle, withFlow } from '../engines/editing/clip-context.js';
+import { completeStory, continuesSentence, dropNearDuplicates, spokenText, storySpans, extendForContext, startsNextSegment, flowCheck, usableModelTitle, withFlow } from '../engines/editing/clip-context.js';
 import type { SelectedHighlight } from '../engines/editing/source-automation.js';
 import { parseLlmPicks } from '../integrations/llm-highlights.js';
 
@@ -171,5 +171,16 @@ describe('Whole stories', () => {
     const moment = pick(wishes, 2, 3);
     expect(completeStory(moment, wishes, storySpans(wishes), { maxSec: 10 })).toBe(moment);
     expect(completeStory(moment, wishes, storySpans(wishes), { maxSec: 150, notAfter: wishes[4]!.startSec })).toBe(moment);
+  });
+});
+
+describe('spokenText', () => {
+  it('drops a speaker mark left hanging at the end of a clip', () => {
+    expect(spokenText([{ text: "My name's Treek. What's your name?" }, { text: '- Ellen. -' }])).toBe("My name's Treek. What's your name? - Ellen.");
+    expect(spokenText([{ text: 'Over here >>' }])).toBe('Over here');
+  });
+  it('keeps marks between voices and words cut off mid-way', () => {
+    expect(spokenText([{ text: 'Yeah, you gotta go. - My name' }])).toBe('Yeah, you gotta go. - My name');
+    expect(spokenText([{ text: "we don't wash them for-" }])).toBe("we don't wash them for-");
   });
 });
