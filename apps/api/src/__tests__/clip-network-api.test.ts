@@ -1269,7 +1269,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     } });
     expect(bad.statusCode).toBe(400);
     expect(bad.json().error).toBe(
-      'The caption template uses {caption}, which is not supported. Use {hook} (or {title}) for the clip title and {tags} for the hashtags.',
+      'The caption template uses {caption}, which is not supported. Use {hook} (or {title}) for the clip title, {tags} for the hashtags and {quote} for a line the clip says.',
     );
     expect(await prisma.creatorRouteRule.count({ where: { creatorId } })).toBe(0);
 

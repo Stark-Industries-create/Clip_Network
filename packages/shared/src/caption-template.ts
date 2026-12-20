@@ -5,11 +5,12 @@
  * - `{hook}`  the clip title
  * - `{title}` the same as `{hook}` (many people write it this way)
  * - `{tags}`  the creator's, the rule's and any campaign's hashtags, space separated
+ * - `{quote}` one full sentence the clip says, word for word in quotation marks (clipQuote); empty when none fits
  *
  * Placeholders are case-insensitive and may repeat.
  */
 
-export const CAPTION_PLACEHOLDERS = ['hook', 'title', 'tags'] as const;
+export const CAPTION_PLACEHOLDERS = ['hook', 'title', 'tags', 'quote'] as const;
 export type CaptionPlaceholder = (typeof CAPTION_PLACEHOLDERS)[number];
 
 /** Anything that looks like a placeholder: a word in braces, e.g. `{hook}` or `{ Title }`. */
@@ -32,7 +33,7 @@ export function captionTemplateError(template: string): string | null {
   const unknown = unknownCaptionPlaceholders(template);
   if (!unknown.length) return null;
   return `The caption template uses ${unknown.join(', ')}, which ${unknown.length === 1 ? 'is' : 'are'} not supported. `
-    + 'Use {hook} (or {title}) for the clip title and {tags} for the hashtags.';
+    + 'Use {hook} (or {title}) for the clip title, {tags} for the hashtags and {quote} for a line the clip says.';
 }
 
 /**
@@ -40,13 +41,32 @@ export function captionTemplateError(template: string): string | null {
  * `{tags}` or `$&` comes out as written. Placeholders that are not supported (left over from rules saved
  * before templates were checked) are dropped rather than posted as literal text.
  */
-export function renderCaptionTemplate(template: string, values: { hook: string; tags: string }): string {
+export function renderCaptionTemplate(template: string, values: { hook: string; tags: string; quote?: string }): string {
   return template
     .replace(PLACEHOLDER, (_match, name: string) => {
       const key = name.toLowerCase();
       if (key === 'hook' || key === 'title') return values.hook;
       if (key === 'tags') return values.tags;
+      if (key === 'quote') return values.quote ?? '';
       return '';
     })
+    // An empty {quote} leaves no blank line or double space behind.
+    .replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/**
+ * One full sentence the clip says, for a post's description: word for word, in quotation marks, never reworded.
+ * The longest sentence of 5 to 25 words that is not the title itself; empty when the clip has none. Pure.
+ */
+export function clipQuote(transcript: string, title = ''): string {
+  const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
+  const sentences = (transcript.replace(/\s+/g, ' ').match(/[^.!?।॥]+[.!?।॥]+["')\]]?/gu) ?? [])
+    .map((sentence) => sentence.trim().replace(/^[-\u2013\u2014>\s]+/, ''))
+    .filter((sentence) => {
+      const words = sentence.split(' ').length;
+      return words >= 5 && words <= 25 && /^[\p{Lu}\p{Lo}\p{N}"'“]/u.test(sentence) && plain(sentence) !== plain(title);
+    });
+  const best = sentences.reduce<string>((longest, sentence) => sentence.length > longest.length ? sentence : longest, '');
+  return best ? `“${best}”` : '';
 }

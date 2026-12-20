@@ -12,6 +12,7 @@ import {
   evaluateClipCompliance,
 } from '@clip-network/shared';
 import { encryptSecret } from '@clip-network/shared/crypto';
+import { captionTemplateError } from '@clip-network/shared';
 import { requireAuth, requirePermission } from '../../auth.js';
 import { effectivePlan, planLimitError } from '../../billing-period.js';
 import { changePlatformSchedule, ensureRoutePosts, refreshAccount, schedulingPlatform, UNCONFIRMED_MESSAGE } from './publish-clip.js';
@@ -368,7 +369,15 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
     if (!existing) {
       return reply.status(404).send({ success: false, error: 'That posting rule no longer exists.' });
     }
-    const body = (request.body ?? {}) as { enabled?: boolean; minComplianceScore?: number; hashtags?: unknown };
+    const body = (request.body ?? {}) as { enabled?: boolean; minComplianceScore?: number; hashtags?: unknown; captionTemplate?: unknown };
+    if (body.captionTemplate !== undefined) {
+      const template = body.captionTemplate;
+      if (typeof template !== 'string' || !template.trim() || template.length > 500) {
+        return reply.status(400).send({ success: false, error: 'Write the caption template in up to 500 characters.' });
+      }
+      const issue = captionTemplateError(template);
+      if (issue) return reply.status(400).send({ success: false, error: issue });
+    }
     let hashtags: string[] | undefined;
     if (body.hashtags !== undefined) {
       const given = Array.isArray(body.hashtags) ? body.hashtags : [null];
@@ -383,6 +392,7 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
         ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
         ...(typeof body.minComplianceScore === 'number' ? { minComplianceScore: body.minComplianceScore } : {}),
         ...(hashtags ? { hashtagsJson: JSON.stringify(hashtags) } : {}),
+        ...(typeof body.captionTemplate === 'string' ? { captionTemplate: body.captionTemplate.trim() } : {}),
       },
       include: { creator: true, socialAccount: SAFE_SOCIAL_ACCOUNT },
     });
@@ -571,7 +581,7 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
       const tags = [...new Set([...JSON.parse(clip.creator.tagsJson) as string[], ...JSON.parse(rule?.hashtagsJson ?? '[]') as string[]]
         .map((tag) => (tag.startsWith('#') ? tag : `#${tag.replace(/\s+/g, '')}`)).concat(campaignTags))];
       const { captionText } = postCaption({
-        template: rule?.captionTemplate ?? '{hook} {tags}', title: clip.title, tags, platform: account.platform, clipId: clip.id, trends,
+        template: rule?.captionTemplate ?? '{hook} {tags}', title: clip.title, tags, platform: account.platform, clipId: clip.id, trends, transcript: clip.transcript,
         otherCaptions, creatorName: clip.creator.displayName, category: clip.highlight?.category,
         accept: (caption) => onBrand(caption)
           && validatePostForPlatform({ platform: account.platform, durationSec: clip.durationSec, captionText: caption }).valid,

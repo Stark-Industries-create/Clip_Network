@@ -95,7 +95,7 @@ export async function ensureRoutePosts(
             workspaceId, clipJobId: clip.id, socialAccountId: route.socialAccountId, platform: route.socialAccount.platform,
             idempotencyKey: `clip-${clip.id}-acct-${route.socialAccountId}`,
             captionText: postCaption({
-              template: route.captionTemplate, title: clip.title, tags: hashtags, platform: route.socialAccount.platform, clipId: clip.id, trends,
+              template: route.captionTemplate, title: clip.title, tags: hashtags, platform: route.socialAccount.platform, clipId: clip.id, trends, transcript: clip.transcript,
               otherCaptions: captions, creatorName: clip.creator.displayName, category: clip.highlight?.category,
               accept: (captionText) => validatePostForPlatform({ platform: route.socialAccount.platform, durationSec: clip.durationSec, captionText }).valid,
             }).captionText,

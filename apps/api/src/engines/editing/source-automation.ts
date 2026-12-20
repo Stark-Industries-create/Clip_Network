@@ -1430,7 +1430,7 @@ export function routePostsFor(params: {
         && validatePostForPlatform({ platform, durationSec: params.durationSec, captionText: caption }).valid;
     };
     // A trend caption the creator's rules or the platform would refuse falls back to the plain caption.
-    const { captionText } = postCaption({ template: route.captionTemplate, title, tags: hashtags, platform, clipId, trends: params.trends, accept: fits,
+    const { captionText } = postCaption({ template: route.captionTemplate, title, tags: hashtags, platform, clipId, trends: params.trends, accept: fits, transcript: params.transcript,
       otherCaptions: captions, creatorName: params.creatorName });
     const report = params.evaluate(params.transcript, captionText);
     if (!report.passed || report.score < route.minComplianceScore) return [];

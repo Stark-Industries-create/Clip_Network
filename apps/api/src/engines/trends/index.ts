@@ -2,7 +2,7 @@
  * Trend-aware captions for clip posts: which of a creator's trending searches fit a clip (trend-scoring), how
  * they go into a caption (trend-caption) and where the searches come from (trend-source).
  */
-import { renderCaptionTemplate } from '@clip-network/shared';
+import { clipQuote, renderCaptionTemplate } from '@clip-network/shared';
 import { titleOptions, titlesForPost } from './caption-options.js';
 import { assembleTrendCaption } from './trend-caption.js';
 import { youtubeCaption } from './youtube-caption.js';
@@ -39,6 +39,8 @@ export function clipTrends(trends: { terms: readonly TrendTerm[] } | null | unde
  */
 type PostCaptionParams = {
   template: string; title: string; tags: readonly string[]; platform: string; clipId: string;
+  /** What the clip says, for the template's {quote}. */
+  transcript?: string;
   trends: ClipTrends | null | undefined; accept?: (captionText: string) => boolean;
   otherCaptions?: readonly string[]; creatorName?: string;
   /** The kind of moment (Highlight.category), for the YouTube emoji and hashtags; the trends' category otherwise. */
@@ -66,7 +68,8 @@ export function postCaption(params: PostCaptionParams): { captionText: string; t
 }
 
 function ruleCaption(params: PostCaptionParams): { captionText: string; trendTerms: string[] } {
-  const plain = renderCaptionTemplate(params.template, { hook: params.title, tags: params.tags.join(' ') });
+  const quote = clipQuote(params.transcript ?? '', params.title);
+  const plain = renderCaptionTemplate(params.template, { hook: params.title, tags: params.tags.join(' '), quote });
   const others = params.otherCaptions ?? [];
   if (others.length) {
     const creatorName = params.trends?.creatorName ?? params.creatorName ?? '';
@@ -75,7 +78,7 @@ function ruleCaption(params: PostCaptionParams): { captionText: string; trendTer
       const titles = titleOptions({ title: params.title, terms, creatorName, seed: params.clipId });
       for (const option of titlesForPost(titles, others, params.platform)) {
         const built = assembleTrendCaption({
-          template: params.template, title: params.title, tags: params.tags, terms, creatorName,
+          template: params.template, title: params.title, tags: params.tags, terms, creatorName, quote,
           category: params.trends?.category ?? null, platform: params.platform, seed: params.clipId,
           headline: { text: option.text, query: option.trend?.query ?? null }, variant: others.length,
         });
@@ -87,7 +90,7 @@ function ruleCaption(params: PostCaptionParams): { captionText: string; trendTer
   if (!params.trends) return { captionText: plain, trendTerms: [] };
   const built = assembleTrendCaption({
     template: params.template, title: params.title, tags: params.tags, terms: params.trends.terms,
-    creatorName: params.trends.creatorName, category: params.trends.category, platform: params.platform, seed: params.clipId,
+    creatorName: params.trends.creatorName, category: params.trends.category, platform: params.platform, seed: params.clipId, quote,
   });
   if (built.trendTerms.length && (!params.accept || params.accept(built.captionText))) return built;
   return { captionText: plain, trendTerms: [] };

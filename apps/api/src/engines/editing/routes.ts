@@ -817,7 +817,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         const tagList = [...new Set([...tags, ...routeTags]
           .map((t) => (t.startsWith('#') ? t : `#${t.replace(/\s+/g, '')}`)).concat(campaignTags))];
         const { captionText } = postCaption({
-          template: route.captionTemplate, title, tags: tagList, platform: route.socialAccount.platform, clipId: clipJob.id, trends,
+          template: route.captionTemplate, title, tags: tagList, platform: route.socialAccount.platform, clipId: clipJob.id, trends, transcript,
           otherCaptions: captions, creatorName: creator.displayName,
           accept: (caption) => validatePostForPlatform({ platform: route.socialAccount.platform, durationSec: clipJob.durationSec, captionText: caption }).valid,
         });

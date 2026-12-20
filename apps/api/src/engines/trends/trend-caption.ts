@@ -127,6 +127,8 @@ export function assembleTrendCaption(params: {
   platform: string;
   /** Keys the choice of pattern and line (the clip ID), so a clip's caption does not change between runs. */
   seed: string;
+  /** A line the clip says, for the template's {quote} (clipQuote). */
+  quote?: string;
   /** A first line chosen already (one of titleOptions), with the trend query in it; built from the best term otherwise. */
   headline?: { text: string; query: string | null };
   /** How many of the clip's posts come before this one; changes the hashtags and second line (0 changes nothing). */
@@ -134,7 +136,7 @@ export function assembleTrendCaption(params: {
 }): TrendCaption {
   const maxLength = PLATFORM_PUBLISHING_LIMITS[params.platform]?.maxCaptionLength ?? 280;
   const tags = [...new Set(params.tags)];
-  const plain = renderCaptionTemplate(params.template, { hook: params.headline?.text ?? params.title, tags: tags.join(' ') });
+  const plain = renderCaptionTemplate(params.template, { hook: params.headline?.text ?? params.title, tags: tags.join(' '), quote: params.quote ?? '' });
   const variant = params.variant ?? 0;
   const terms = params.terms.slice(0, variant ? VARIANT_TERMS : 3);
   const best = terms[0];
@@ -168,7 +170,7 @@ export function assembleTrendCaption(params: {
     if (params.platform === 'YOUTUBE_SHORTS' && candidate.firstLine.length > YOUTUBE_TITLE) continue;
     const usedTags = trendTags.slice(0, candidate.tagCount);
     const hook = candidate.secondLine ? `${candidate.firstLine}\n${candidate.secondLine}` : candidate.firstLine;
-    const captionText = renderCaptionTemplate(params.template, { hook, tags: [...tags, ...usedTags.map(({ tag }) => tag)].join(' ') });
+    const captionText = renderCaptionTemplate(params.template, { hook, tags: [...tags, ...usedTags.map(({ tag }) => tag)].join(' '), quote: params.quote ?? '' });
     if (captionText.length > maxLength) continue;
     const used = new Set(TAGS_PLACEHOLDER.test(params.template) ? usedTags.map(({ query }) => query) : []);
     if (candidate.usesLabel && labelQuery) used.add(labelQuery);

@@ -1,12 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import {
   captionTemplateError,
+  clipQuote,
   CreateRouteRuleRequestSchema,
   renderCaptionTemplate,
   unknownCaptionPlaceholders,
 } from '@clip-network/shared';
 
 const values = { hook: 'Clutch final round', tags: '#gta #clips' };
+
+describe('clip quotes', () => {
+  it('quotes the longest full sentence the clip says, word for word', () => {
+    const transcript = "My name's Treek. What's your name? - Ellen. Do you want to swim with a whale shark today?";
+    expect(clipQuote(transcript)).toBe('“Do you want to swim with a whale shark today?”');
+  });
+  it('never quotes the title, a fragment or nothing at all', () => {
+    expect(clipQuote('Do you want to swim with a whale shark today?', 'Do you want to swim with a whale shark today')).toBe('');
+    expect(clipQuote('we don\'t wash them for-')).toBe('');
+    expect(clipQuote('')).toBe('');
+  });
+  it('fills {quote} and leaves no gap when there is none', () => {
+    expect(renderCaptionTemplate('{hook}\n\n{quote}\n\n{tags}', { ...values, quote: '“A line.”' })).toBe('Clutch final round\n\n“A line.”\n\n#gta #clips');
+    expect(renderCaptionTemplate('{hook}\n\n{quote}\n\n{tags}', values)).toBe('Clutch final round\n\n#gta #clips');
+    expect(captionTemplateError('{hook} {quote} {tags}')).toBeNull();
+  });
+});
 
 describe('caption templates', () => {
   it('fills {hook} and {tags}', () => {
@@ -43,7 +61,7 @@ describe('caption templates', () => {
     expect(unknownCaptionPlaceholders('{hook} {caption} {Creator} {caption} {tags} {title}')).toEqual(['{caption}', '{Creator}']);
     expect(captionTemplateError('{title} #lacy')).toBeNull();
     expect(captionTemplateError('{caption} {tags}')).toBe(
-      'The caption template uses {caption}, which is not supported. Use {hook} (or {title}) for the clip title and {tags} for the hashtags.',
+      'The caption template uses {caption}, which is not supported. Use {hook} (or {title}) for the clip title, {tags} for the hashtags and {quote} for a line the clip says.',
     );
   });
 

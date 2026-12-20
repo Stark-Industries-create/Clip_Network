@@ -29,6 +29,10 @@ interface Props {
 }
 
 const hashtagText = (rule: RouteRule) => parseHashtags((rule.hashtags ?? []).join(' ')).join(' ');
+/** The default caption layout, and the same with a quoted line the clip says between the title and the hashtags. */
+const PLAIN_TEMPLATE = '{hook} {tags}';
+const QUOTE_TEMPLATE = '{hook}\n\n{quote}\n\n{tags}';
+const quotes = (rule: RouteRule) => /\{\s*quote\s*\}/i.test(rule.captionTemplate ?? '');
 
 /** Chips for "which creators post to which account", with add, on/off, remove and the minimum score. */
 export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, empty, onChanged }: Props) {
@@ -39,6 +43,8 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
   const [openSettings, setOpenSettings] = useState<string | null>(null);
   const [score, setScore] = useState(75);
   const [tags, setTags] = useState('');
+  // Whether posts quote a line the clip says under the title ({quote} in the rule's caption template).
+  const [quote, setQuote] = useState(false);
 
   const error = (res: { json: { error?: unknown } }, fallback: string) =>
     notify(typeof res.json.error === 'string' ? res.json.error : fallback, 'error');
@@ -62,7 +68,7 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
     setBusy(false);
   }
 
-  async function patch(rule: RouteRule, body: { enabled?: boolean; minComplianceScore?: number; hashtags?: string[] }, done: string) {
+  async function patch(rule: RouteRule, body: { enabled?: boolean; minComplianceScore?: number; hashtags?: string[]; captionTemplate?: string }, done: string) {
     if (!token || busy) return;
     setBusy(true);
     const res = await apiRequest(`/api/v1/routes/${rule.id}`, { method: 'PATCH', token, body });
@@ -93,6 +99,7 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
   function toggleSettings(rule: RouteRule) {
     setScore(rule.minComplianceScore);
     setTags(hashtagText(rule));
+    setQuote(quotes(rule));
     setOpenSettings(openSettings === rule.id ? null : rule.id);
   }
 
@@ -127,7 +134,8 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
               onSubmit={(e) => {
                 e.preventDefault();
                 // Hashtags go along only when changed, so a rule with older, looser ones can still save its score.
-                void patch(r, { minComplianceScore: score, ...(tagsChanged(r) ? { hashtags: parseHashtags(tags) } : {}) }, 'Rule settings saved.');
+                void patch(r, { minComplianceScore: score, ...(tagsChanged(r) ? { hashtags: parseHashtags(tags) } : {}),
+                  ...(quote !== quotes(r) ? { captionTemplate: quote ? QUOTE_TEMPLATE : PLAIN_TEMPLATE } : {}) }, 'Rule settings saved.');
               }}>
               <label className="flex items-center gap-2">
                 <span className="text-muted-foreground">Minimum brand-check score</span>
@@ -139,9 +147,19 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
                 <Input value={tags} maxLength={700} placeholder="#shorts #gaming" className="h-7 w-full px-2 text-xs"
                   onChange={(e) => setTags(e.target.value)} />
               </label>
+              <label className="flex cursor-pointer items-start gap-2">
+                <input type="checkbox" className="mt-0.5 accent-primary" checked={quote} onChange={(e) => setQuote(e.target.checked)}
+                  disabled={!quotes(r) && r.captionTemplate !== PLAIN_TEMPLATE} />
+                <span>
+                  <span className="text-foreground">Quote a line from the clip under the title</span>
+                  <span className="block max-w-64 text-muted-foreground">
+                    {!quotes(r) && r.captionTemplate !== PLAIN_TEMPLATE ? 'This rule uses its own caption layout.' : 'Word for word, as it is said in the clip.'}
+                  </span>
+                </span>
+              </label>
               <p className="max-w-64 text-xs text-muted-foreground">Added to every new post here. Posts already waiting keep theirs.</p>
               <Button type="submit" size="sm" variant="outline" className="h-7 px-2 text-xs"
-                disabled={busy || (score === r.minComplianceScore && !tagsChanged(r))}>Save</Button>
+                disabled={busy || (score === r.minComplianceScore && !tagsChanged(r) && quote === quotes(r))}>Save</Button>
             </form>
           )}
         </div>

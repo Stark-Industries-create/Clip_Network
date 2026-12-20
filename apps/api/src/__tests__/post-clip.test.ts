@@ -109,6 +109,11 @@ describe('Post a clip to picked accounts', () => {
     expect((await patch(['not a tag'])).statusCode).toBe(400);
     expect((await patch('#shorts')).statusCode).toBe(400);
     expect((await patch(['#shorts', '#Shorts', '#daily'])).json().data.hashtags).toEqual(['#shorts', '#daily']);
+    // The caption layout can quote a line of the clip; an unknown placeholder is refused, and the layout is put back.
+    const layout = (captionTemplate: unknown) => app.inject({ method: 'PATCH', url: `/api/v1/routes/${rule.id}`, headers: owner, payload: { captionTemplate } });
+    expect((await layout('{hook} {caption}')).statusCode).toBe(400);
+    expect((await layout('{hook}\n\n{quote}\n\n{tags}')).json().data.captionTemplate).toBe('{hook}\n\n{quote}\n\n{tags}');
+    expect((await layout('{hook} {tags}')).json().data.captionTemplate).toBe('{hook} {tags}');
     await prisma.creatorRouteRule.update({ where: { id: rule.id }, data: { enabled: false } });
 
     const id = await clip('Launch window');
