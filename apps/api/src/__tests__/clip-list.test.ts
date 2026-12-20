@@ -165,7 +165,7 @@ describe('Clip list views, filters and summary', () => {
     expect(Object.keys(waiting).sort()).toEqual([
       'approvalStatus', 'approvedAt', 'archivedAt', 'campaignStatus', 'compliancePassed', 'complianceScore', 'createdAt', 'creator',
       'creatorId', 'currentVersion', 'durationSec', 'endSec', 'errorMessage', 'executionStatus', 'highlight', 'id', 'outputFormat',
-      'publishPosts', 'qualityIssue', 'rating', 'series', 'seriesPart', 'sourceVideo', 'sourceVideoId', 'startSec', 'thumbnailUrl', 'title',
+      'publishPosts', 'qualityIssue', 'rating', 'ratingReason', 'series', 'seriesPart', 'sourceVideo', 'sourceVideoId', 'startSec', 'thumbnailUrl', 'title',
       'transcript', 'updatedAt',
     ]);
     expect(waiting['creator']).toEqual({ id: creatorId, displayName: 'Listy', avatarUrl: null });
@@ -196,7 +196,7 @@ describe('Clip list views, filters and summary', () => {
       'contentType', 'createdAt', 'creator', 'creatorId', 'cropJson', 'currentVersion', 'detectedLogosJson', 'durationMs', 'durationSec',
       'editReviewJson', 'editingStyleId', 'enableSfx', 'endSec', 'errorMessage', 'executionLogs', 'executionLogsJson', 'executionStatus',
       'framingMode', 'highlight', 'id', 'layout', 'liveWindowIndex', 'logosCheckedAt', 'outputFormat', 'outputMp4Path', 'priority',
-      'publishPosts', 'qualityIssue', 'quotaChargedAt', 'rating', 'renderAttempts', 'renderLeaseAt', 'retentionRiskJson', 'series', 'seriesId', 'seriesPart', 'seriesTeaser', 'sfxCues',
+      'publishPosts', 'qualityIssue', 'quotaChargedAt', 'rating', 'ratingReason', 'renderAttempts', 'renderLeaseAt', 'retentionRiskJson', 'series', 'seriesId', 'seriesPart', 'seriesTeaser', 'sfxCues',
       'sfxCuesJson', 'shareToken', 'sourceChunkCount', 'sourceOffsetSec', 'sourceSectionUrl', 'sourceUrl', 'sourceVideo', 'sourceVideoId',
       'speakerTurnsJson', 'startSec', 'styleJson', 'thumbnailKey', 'thumbnailUrl', 'title', 'transcript', 'updatedAt', 'workspaceId',
     ]);

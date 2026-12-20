@@ -4,6 +4,7 @@
 // page (?layout=classic) so that page does not change while the shared component is restyled. Delete it with
 // ClassicClipLibrary after one release.
 
+import { DislikeReasonBar } from '../DislikeReasonBar';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LayoutGrid, List, Search, X } from 'lucide-react';
 import { type ClipListItem } from '@/lib/saas-types';
@@ -158,6 +159,7 @@ export function RecordingClipGrid({ clips, onChanged, loading = false, expected 
           )}
         </>
       )}
+      <DislikeReasonBar actions={actions} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { DislikeReasonBar } from '../DislikeReasonBar';
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
@@ -666,6 +667,7 @@ export function ClipLibraryV2() {
           <dt className="font-mono">?</dt><dd>Show keyboard shortcuts</dd>
         </dl>
       </Dialog>
+      <DislikeReasonBar actions={actions} />
     </AppShell>
   );
 }

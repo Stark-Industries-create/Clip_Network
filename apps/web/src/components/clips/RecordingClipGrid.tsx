@@ -1,5 +1,6 @@
 'use client';
 
+import { DislikeReasonBar } from './DislikeReasonBar';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LayoutGrid, List, Search, X } from 'lucide-react';
 import { type ClipListItem } from '@/lib/saas-types';
@@ -164,6 +165,7 @@ export function RecordingClipGrid({ clips, onChanged, actions: shared, loading =
           )}
         </>
       )}
+      <DislikeReasonBar actions={actions} />
     </div>
   );
 }

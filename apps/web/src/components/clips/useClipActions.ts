@@ -5,6 +5,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { approvalToast } from '@/lib/approval-toast';
 import { getMediaUrl } from '@/lib/media-url-cache';
 import { apiRequest, type ClipListItem } from '@/lib/saas-types';
+import type { ClipDislikeReason } from '@clip-network/shared';
 import { recordClipEvent } from './ClipPreviewActions';
 import { UNDO_WINDOW_MS, useUndoWindow } from './undo-window';
 import { archiveInChunks, archiveMessage, mergePending, toListItem, withArchived, type ArchiveAction } from './library/useBulkActions';
@@ -181,12 +182,26 @@ export function useClipActions(onChanged?: () => Promise<void> | void, list?: Cl
     const seq = (ratingSeq.current.get(clip.id) ?? 0) + 1;
     ratingSeq.current.set(clip.id, seq);
     setRatings((r) => ({ ...r, [clip.id]: next }));
+    // A new thumbs down asks why (DislikeReasonBar); anything else puts the question away.
+    setAskingWhy(next === 'DOWN' ? { id: clip.id, title: (clip as { title?: string }).title ?? '' } : null);
     const res = await apiRequest(`/api/v1/clips/${clip.id}/rating`, { method: 'PUT', token, body: { rating: next } });
     if (!res.ok && ratingSeq.current.get(clip.id) === seq) {
       setRatings((r) => ({ ...r, [clip.id]: before }));
       notify('Could not save your rating. Try again.', 'error');
     }
   }, [token, ratingOf, notify]);
+
+  /** The clip just marked as a bad pick, while the page asks why; null otherwise. */
+  const [askingWhy, setAskingWhy] = useState<{ id: string; title: string } | null>(null);
+  /** Saves why the asked-about clip was a bad pick. The thumbs down itself is already saved. */
+  const explain = useCallback(async (reason: ClipDislikeReason) => {
+    const asked = askingWhy;
+    if (!token || !asked) return;
+    setAskingWhy(null);
+    const res = await apiRequest(`/api/v1/clips/${asked.id}/rating`, { method: 'PUT', token, body: { rating: 'DOWN', reason } });
+    notify(res.ok ? 'Thanks. Saved with the clip.' : 'Could not save the reason. Try again.', res.ok ? 'success' : 'error');
+  }, [token, askingWhy, notify]);
+  const skipWhy = useCallback(() => setAskingWhy(null), []);
 
   /** Reload the list after a change made elsewhere (for example the post dialog). */
   const refresh = useCallback(async () => { await onChanged?.(); setRatings({}); }, [onChanged]);
@@ -242,7 +257,7 @@ export function useClipActions(onChanged?: () => Promise<void> | void, list?: Cl
 
   return {
     busy, busyIds, playing, canReview, mediaUrl, download, play, stop, approve, refresh, refreshOne, afterChange,
-    rate, ratingOf, archive, mergeFresh, pendingIds,
+    rate, ratingOf, archive, mergeFresh, pendingIds, askingWhy, explain, skipWhy,
   };
 }
 

@@ -26,6 +26,7 @@ import {
   type EditingStyleSpec,
   type LayoutMode,
   LayoutModeSchema,
+  isClipDislikeReason,
 } from '@clip-network/shared';
 import { planStyle, resolveStyle, styleForClip } from './editing-styles.js';
 import {
@@ -130,7 +131,7 @@ const SUMMARY_HISTORY_DAYS = 90;
 const CLIP_LIST_SELECT = {
   id: true, title: true, creatorId: true, sourceVideoId: true, durationSec: true, startSec: true, endSec: true,
   executionStatus: true, approvalStatus: true, approvedAt: true, archivedAt: true, createdAt: true, updatedAt: true,
-  compliancePassed: true, complianceScore: true, outputFormat: true, rating: true, qualityIssue: true, errorMessage: true,
+  compliancePassed: true, complianceScore: true, outputFormat: true, rating: true, ratingReason: true, qualityIssue: true, errorMessage: true,
   campaignStatus: true, currentVersion: true, transcript: true, thumbnailKey: true,
   creator: { select: { id: true, displayName: true, avatarUrl: true } },
   sourceVideo: { select: { id: true, title: true, videoUrl: true, thumbnailUrl: true } },
@@ -1420,15 +1421,21 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const ctx = await requirePermission(prisma, request, reply, 'clip.review');
     if (!ctx) return;
     const { clipId } = request.params as { clipId: string };
-    const body = request.body as { rating?: unknown } | undefined;
+    const body = request.body as { rating?: unknown; reason?: unknown } | undefined;
     // The key must be there: a missing body must never quietly clear a saved rating.
     const rating = body && typeof body === 'object' && 'rating' in body ? body.rating : undefined;
     if (rating !== null && rating !== 'UP' && rating !== 'DOWN') {
       return reply.status(400).send({ success: false, error: 'Rating must be UP, DOWN or null.' });
     }
-    const updated = await prisma.clipJob.updateMany({ where: { id: clipId, workspaceId: ctx.workspaceId }, data: { rating } });
+    // A reason only goes with a thumbs down; any other rating clears it.
+    const reason = body?.reason ?? null;
+    if (reason !== null && (rating !== 'DOWN' || !isClipDislikeReason(reason))) {
+      return reply.status(400).send({ success: false, error: 'Pick one of the listed reasons, with a thumbs down.' });
+    }
+    const updated = await prisma.clipJob.updateMany({ where: { id: clipId, workspaceId: ctx.workspaceId }, data: { rating, ratingReason: reason } });
     if (!updated.count) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
-    return { success: true, data: { id: clipId, rating } };
+    if (reason) await logAudit('CLIP_DISLIKED', 'ClipJob', clipId, { reason }, ctx.workspaceId, ctx.userId);
+    return { success: true, data: { id: clipId, rating, ratingReason: reason } };
   });
 
   app.get('/api/v1/clips/:clipId/reviews', async (request, reply) => {

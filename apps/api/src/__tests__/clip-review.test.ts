@@ -335,6 +335,14 @@ describe('Clip review and versions', () => {
     expect((await prisma.clipJob.findUniqueOrThrow({ where: { id: clipId } })).rating).toBe('UP');
     expect((await put(owner, null)).statusCode).toBe(200);
     expect((await prisma.clipJob.findUniqueOrThrow({ where: { id: clipId } })).rating).toBeNull();
+    // A thumbs down can say why; the reason is kept and logged, and any other rating clears it.
+    const down = await app.inject({ method: 'PUT', url: `/api/v1/clips/${clipId}/rating`, headers: owner, payload: { rating: 'DOWN', reason: 'ENDS_EARLY' } });
+    expect(down.json().data).toMatchObject({ rating: 'DOWN', ratingReason: 'ENDS_EARLY' });
+    expect(await prisma.auditLog.count({ where: { action: 'CLIP_DISLIKED', entityId: clipId } })).toBe(1);
+    expect((await app.inject({ method: 'PUT', url: `/api/v1/clips/${clipId}/rating`, headers: owner, payload: { rating: 'UP', reason: 'ENDS_EARLY' } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'PUT', url: `/api/v1/clips/${clipId}/rating`, headers: owner, payload: { rating: 'DOWN', reason: 'UGLY' } })).statusCode).toBe(400);
+    expect((await put(owner, 'UP')).statusCode).toBe(200);
+    expect((await prisma.clipJob.findUniqueOrThrow({ where: { id: clipId } })).ratingReason).toBeNull();
     expect((await put(owner, 'MEH')).statusCode).toBe(400);
     expect((await app.inject({ method: 'PUT', url: `/api/v1/clips/${clipId}/rating`, headers: owner, payload: {} })).statusCode).toBe(400);
     expect((await put(owner, 'DOWN', 'no-such-clip')).statusCode).toBe(404);

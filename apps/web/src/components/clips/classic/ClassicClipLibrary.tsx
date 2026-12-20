@@ -1,5 +1,6 @@
 'use client';
 
+import { DislikeReasonBar } from '../DislikeReasonBar';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -297,6 +298,7 @@ export function ClassicClipLibrary() {
         )}
       </Section>
       </PageStack>
+      <DislikeReasonBar actions={actions} />
     </AppShell>
   );
 }

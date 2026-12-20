@@ -24,6 +24,26 @@ export const DURATION_PRESET_LABELS: Record<DurationPreset, string> = {
 export const CLIP_LENGTH_FLOOR_SEC = 8;
 export const CLIP_LENGTH_CEILING_SEC = 180;
 
+/**
+ * Why a clip pick was bad, offered after a thumbs down. Kept with the clip for people to review; never fed to the
+ * picker automatically (unverified feedback must not retrain it).
+ */
+export const CLIP_DISLIKE_REASONS = {
+  STARTS_LATE: 'Starts too late',
+  ENDS_EARLY: 'Ends too early',
+  TOO_LONG: 'Too long',
+  NOT_INTERESTING: 'Not interesting',
+  WRONG_WORDS: 'Captions are wrong',
+  BAD_FRAMING: 'Bad framing',
+  NOT_ASKED_FOR: 'Not what I asked for',
+} as const;
+export type ClipDislikeReason = keyof typeof CLIP_DISLIKE_REASONS;
+
+/** Whether a value is one of the reasons. Pure. */
+export function isClipDislikeReason(value: unknown): value is ClipDislikeReason {
+  return typeof value === 'string' && Object.hasOwn(CLIP_DISLIKE_REASONS, value);
+}
+
 /** Every length the pickers use. AUTO reproduces the original hard-coded numbers. */
 export interface ClipLengths {
   /** Shortest speech window considered. */
