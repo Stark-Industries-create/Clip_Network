@@ -112,3 +112,43 @@ export function topicSegments(cues: readonly TimedSpeechCue[], options: SegmentO
   }
   return segments;
 }
+
+export interface Chapter {
+  startSec: number;
+  endSec: number;
+  /** The chapter's first sentence as spoken, never a made-up summary; cut at a word near 90 characters. */
+  opening: string;
+  /** Clips that start inside this chapter. */
+  clips: number;
+}
+
+/**
+ * First full sentence of a chapter's speech, at most about 90 characters, cut at a word. A boundary can fall inside
+ * a sentence ("day. Then we…"): a lowercase leftover before the first sentence end is skipped when a sentence
+ * follows, and a sentence of one or two words takes the next one with it.
+ */
+function openingLine(cues: readonly TimedSpeechCue[]) {
+  const text = cues.map((cue) => cue.text.trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ');
+  const sentences = (text.match(/[^.!?।॥]+(?:[.!?।॥]+["')\]]?|$)/gu) ?? []).map((part) => part.trim()).filter(Boolean);
+  if (sentences.length > 1 && /^\p{Ll}/u.test(sentences[0]!)) sentences.shift();
+  const words = (line: string) => line.split(' ').length;
+  let sentence = sentences[0] ?? text;
+  for (let i = 1; i < sentences.length && words(sentence) < 3; i++) sentence = `${sentence} ${sentences[i]}`;
+  if (sentence.length <= 90) return sentence;
+  const cut = sentence.slice(0, 90);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 40)).trim()}…`;
+}
+
+/**
+ * A recording's chapters for people: its topic segments (topicSegments), each named by its own opening sentence and
+ * counted against the clips made from it, so a long recording shows what it covers and which parts have no clip.
+ * Pure.
+ */
+export function chapterList(cues: readonly TimedSpeechCue[], clipStarts: readonly number[], options: SegmentOptions = {}): Chapter[] {
+  return topicSegments(cues, options).map((segment) => ({
+    startSec: segment.startSec,
+    endSec: segment.endSec,
+    opening: openingLine(cues.slice(segment.firstCue, segment.lastCue + 1)),
+    clips: clipStarts.filter((at) => at >= segment.startSec && at < segment.endSec).length,
+  }));
+}

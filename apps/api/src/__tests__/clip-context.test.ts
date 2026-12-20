@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
 import { clipsForRun, recordingLanguage } from '@clip-network/shared';
+import { chapterList } from '../engines/discovery/topic-segments.js';
 import { completeStory, continuesSentence, dropNearDuplicates, spokenText, storySpans, extendForContext, startsNextSegment, flowCheck, usableModelTitle, withFlow } from '../engines/editing/clip-context.js';
 import type { SelectedHighlight } from '../engines/editing/source-automation.js';
 import { parseLlmPicks } from '../integrations/llm-highlights.js';
@@ -200,5 +201,35 @@ describe('recordingLanguage', () => {
     expect(recordingLanguage('hi', 'en')).toBe('hi');
     expect(recordingLanguage(null, 'ne')).toBe('ne');
     expect(recordingLanguage(undefined, undefined)).toBe('auto');
+  });
+});
+
+describe('chapterList', () => {
+  // Two topics far apart in vocabulary, split by a long pause, each about two minutes long.
+  const topic = (from: number, words: string, count: number) => Array.from({ length: count }, (_, i) => ({
+    startSec: from + i * 6, endSec: from + i * 6 + 5, text: `${words} number ${i}.`,
+  }));
+  const cues = [...topic(0, 'Sharks swim deep oceans hunting fish near coral reefs', 20), ...topic(140, 'Rollercoasters loop fast tracks theme parks screaming riders', 20)];
+  it('names each chapter by its own first sentence and counts the clips that start in it', () => {
+    const chapters = chapterList(cues, [10, 30, 200]);
+    expect(chapters).toHaveLength(2);
+    expect(chapters[0]).toMatchObject({ startSec: 0, opening: 'Sharks swim deep oceans hunting fish near coral reefs number 0.', clips: 2 });
+    expect(chapters[1]).toMatchObject({ startSec: 140, clips: 1 });
+    expect(chapters[1]!.opening.startsWith('Rollercoasters loop')).toBe(true);
+  });
+  it('has no chapters without speech', () => {
+    expect(chapterList([], [])).toEqual([]);
+  });
+});
+
+describe('chapter openings', () => {
+  const cue = (at: number, text: string) => ({ startSec: at, endSec: at + 1, text });
+  it('skips a sentence left over from before the boundary', () => {
+    const [chapter] = chapterList([cue(0, 'day. Then we flew to Hawaii'), cue(2, 'with all of them.'), cue(4, 'Oh, FIVE?! That is a lot.')], [], { minSegmentSec: 1 });
+    expect(chapter!.opening).toBe('Then we flew to Hawaii with all of them.');
+  });
+  it('keeps a one or two word sentence with the next one', () => {
+    const [chapter] = chapterList([cue(0, 'Oh, FIVE?! That is a lot of kids.')], [], { minSegmentSec: 1 });
+    expect(chapter!.opening).toBe('Oh, FIVE?! That is a lot of kids.');
   });
 });

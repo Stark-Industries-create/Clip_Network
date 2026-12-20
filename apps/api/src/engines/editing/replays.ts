@@ -33,7 +33,8 @@ import { join } from 'node:path';
 import { downloadPublicVideo, downloadUrlFor, LinkImportError } from '../../integrations/link-import.js';
 import { buildSourceBundlePrefix, createPresignedS3Url, getS3StorageConfig, type S3StorageConfig } from '../../integrations/storage.js';
 import { MAX_UPLOAD_BYTES } from './render-clip.js';
-import { clipsAllowedThisRun, MORE_MOMENTS_HOLD, MORE_REQUESTED_HOLD, UPLOAD_PLATFORM, waitsForRequest } from './source-automation.js';
+import { clipsAllowedThisRun, MORE_MOMENTS_HOLD, MORE_REQUESTED_HOLD, readTranscript, UPLOAD_PLATFORM, waitsForRequest } from './source-automation.js';
+import { chapterList } from '../discovery/topic-segments.js';
 
 /** Longest uploaded file accepted, in seconds (the size limit usually comes first). */
 const MAX_UPLOAD_SEC = 12 * 3600;
@@ -610,6 +611,29 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
   });
 
   /** Where a pasted replay is: analysis progress, its clips (strongest first) and whether its channel is watched. */
+  // The recording's chapters (its topic segments), each named by its own first sentence, with how many clips start
+  // in it. Empty until the recording's transcript is stored.
+  app.get('/api/v1/replays/:videoId/chapters', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { videoId } = request.params as { videoId: string };
+    const video = await prisma.channelVideo.findFirst({
+      where: { id: videoId, workspaceId: ctx.workspaceId },
+      select: { id: true, clips: { where: { executionStatus: { not: 'CANCELLED' } }, select: { startSec: true } } },
+    });
+    if (!video) return reply.status(404).send({ success: false, error: 'That replay no longer exists.' });
+    const storage = getS3StorageConfig();
+    const row = storage ? await prisma.transcript.findUnique({ where: { channelVideoId: video.id }, select: { objectKey: true } }) : null;
+    if (!storage || !row) return { success: true, data: { chapters: [] } };
+    try {
+      const transcript = await readTranscript(storage, row.objectKey);
+      return { success: true, data: { chapters: chapterList(transcript?.cues ?? [], video.clips.map((clip) => clip.startSec)) } };
+    } catch (error) {
+      request.log.warn({ err: error }, 'Chapters unavailable');
+      return reply.status(503).send({ success: false, error: 'The chapters could not be loaded. Try again in a moment.' });
+    }
+  });
+
   app.get('/api/v1/replays/:videoId', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;

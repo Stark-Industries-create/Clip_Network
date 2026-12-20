@@ -21,6 +21,7 @@ import { ClipActions } from '@/components/clips/video/NowPlaying';
 import { QueueList } from '@/components/clips/video/QueueList';
 import { ReplayOffers } from '@/components/clips/video/ReplayOffers';
 import { AskForClips, type ClipKind } from '@/components/clips/video/AskForClips';
+import { ChapterList } from '@/components/clips/video/ChapterList';
 import { bringIntoView, useClipUrl, useQueueActions } from '@/components/clips/video/useVideoPlayer';
 import { clock } from '@/components/ReplayStart';
 import { approvalToast } from '@/lib/approval-toast';
@@ -357,6 +358,9 @@ function Replay() {
               <Section title="Done" count={done.length}>
                 <DoneList clips={done} selected={shownId} playing={playing} thumbnailUrl={status.video.thumbnailUrl} onPick={(target) => show(target.id)} />
               </Section>
+            )}
+            {['CLIPPED', 'MOMENTS_READY', 'PROCESSING'].includes(status.video.detectionStatus) && (
+              <ChapterList videoId={status.video.id} videoUrl={uploaded ? null : status.video.videoUrl} />
             )}
             <details className="group/about rounded-lg border border-border">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-lg px-4 py-2.5 text-sm outline-none hover:bg-secondary/40 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
