@@ -17,6 +17,8 @@ describe('clip quotes', () => {
   it('never quotes the title, a fragment or nothing at all', () => {
     expect(clipQuote('Do you want to swim with a whale shark today?', 'Do you want to swim with a whale shark today')).toBe('');
     expect(clipQuote('we don\'t wash them for-')).toBe('');
+    expect(clipQuote('And you need to have a very...')).toBe('');
+    expect(clipQuote('You can\'t burn another 15 minutes on another move, because time.', 'You can\'t burn another 15 minutes on another move')).toBe('');
     expect(clipQuote('')).toBe('');
   });
   it('fills {quote} and leaves no gap when there is none', () => {

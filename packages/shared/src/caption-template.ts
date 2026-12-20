@@ -57,7 +57,7 @@ export function renderCaptionTemplate(template: string, values: { hook: string; 
 
 /**
  * One full sentence the clip says, for a post's description: word for word, in quotation marks, never reworded.
- * The longest sentence of 5 to 25 words that is not the title itself; empty when the clip has none. Pure.
+ * The longest whole sentence of 5 to 25 words that does not repeat the title; empty when the clip has none. Pure.
  */
 export function clipQuote(transcript: string, title = ''): string {
   const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
@@ -65,7 +65,9 @@ export function clipQuote(transcript: string, title = ''): string {
     .map((sentence) => sentence.trim().replace(/^[-\u2013\u2014>\s]+/, ''))
     .filter((sentence) => {
       const words = sentence.split(' ').length;
-      return words >= 5 && words <= 25 && /^[\p{Lu}\p{Lo}\p{N}"'“]/u.test(sentence) && plain(sentence) !== plain(title);
+      // Trailing dots mark speech that was cut off; a line holding the title would only repeat it.
+      return words >= 5 && words <= 25 && /^[\p{Lu}\p{Lo}\p{N}"'“]/u.test(sentence) && !/(\.\.|…)["')\]]?$/.test(sentence)
+        && !(plain(title) && plain(sentence).includes(plain(title)));
     });
   const best = sentences.reduce<string>((longest, sentence) => sentence.length > longest.length ? sentence : longest, '');
   return best ? `“${best}”` : '';
