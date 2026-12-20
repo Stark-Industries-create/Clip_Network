@@ -179,3 +179,16 @@ Hindi parts in Urdu script. Findings on that clip's 40 s of audio, in the worker
 Not shipped: nothing measured gives correct captions here. Options that need a decision or a test first: hosted
 transcription for clip captions of Indian-language recordings (the analysis route already has one; it was not
 tested on this clip and costs per minute), or letting people pick the caption script for a creator.
+
+## 2026-12-20 (night): Instagram trial reels, per account
+
+The research note ranks native A/B testing as the best-evidenced lever left, and Instagram Trial Reels are the way to
+test a clip on non-followers. Meta's Content Publishing API documents `trial_params` on `POST /<IG_ID>/media`
+(Reels only) with a required `graduation_strategy`: `SS_PERFORMANCE` (shared to followers automatically if it does
+well) or `MANUAL` (shared from the Instagram app). Each Instagram account now has a "Trial reels" setting on the
+Social accounts page (off by default): off, on with automatic sharing, or on with sharing from the app. When on,
+the Reel container is created with `trial_params`; nothing else in posting changes.
+Checked: unit tests on the request body and the route; on the local stack the migration applied and the setting
+saves from the page. Not checked against a live Instagram account (none locally). Meta's pages state no account
+eligibility, say nothing about combining it with `share_to_feed` (still sent), and offer no field to read whether a
+reel is still a trial, so posts are not marked as trials in our analytics.

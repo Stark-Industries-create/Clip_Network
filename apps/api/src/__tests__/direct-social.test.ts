@@ -40,6 +40,17 @@ describe('Direct social providers', () => {
     expect(body.get('cover_url')).toBe('https://media.example/still.jpg');
   });
 
+  it('posts a trial reel only when asked, with how it reaches followers', async () => {
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ id: 'container' }));
+    const account = { provider: 'instagram' as const, id: '123', accessToken: 'token' };
+    await submitDirectVideo(account, 'https://media.example/clip.mp4', 'Caption', 'public', { trialReel: 'SS_PERFORMANCE' });
+    const trial = fetcher.mock.calls[0]![1]!.body as URLSearchParams;
+    expect(trial.get('media_type')).toBe('REELS');
+    expect(JSON.parse(trial.get('trial_params')!)).toEqual({ graduation_strategy: 'SS_PERFORMANCE' });
+    await submitDirectVideo(account, 'https://media.example/clip.mp4', 'Caption');
+    expect((fetcher.mock.calls[1]![1]!.body as URLSearchParams).has('trial_params')).toBe(false);
+  });
+
   it('uploads and finishes Facebook Page Reels', async () => {
     const fetcher = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(Response.json({ video_id: 'video', upload_url: 'https://rupload.facebook.com/video-upload/video' }))

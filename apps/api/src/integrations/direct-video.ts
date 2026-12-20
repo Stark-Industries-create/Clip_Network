@@ -89,8 +89,9 @@ export async function submitDirectVideo(
   /**
    * publishAt (YouTube and Facebook): upload now and let the platform publish it at this time.
    * coverUrl (Instagram): a JPEG the Reel uses as its cover, fetched by Instagram while it processes the video.
+   * trialReel (Instagram): post a trial reel, shown to non-followers first, with how it graduates to followers.
    */
-  options: { publishAt?: Date; coverUrl?: string } = {},
+  options: { publishAt?: Date; coverUrl?: string; trialReel?: TrialReelGraduation } = {},
 ): Promise<string> {
   const { provider, id, accessToken } = credential;
   switch (provider) {
@@ -98,6 +99,7 @@ export async function submitDirectVideo(
       const media = await providerRequest<{ id: string }>(`${ig}/${id}/media`, form({
         media_type: 'REELS', video_url: mediaUrl, caption, share_to_feed: 'true',
         ...(options.coverUrl ? { cover_url: options.coverUrl } : {}),
+        ...(options.trialReel ? { trial_params: JSON.stringify({ graduation_strategy: options.trialReel }) } : {}),
       }, accessToken));
       return requiredId(media.id);
     }
@@ -167,6 +169,15 @@ export async function submitDirectVideo(
       return publishToX(accessToken, mediaUrl, caption);
   }
 }
+
+/**
+ * How an Instagram trial reel reaches followers (Content Publishing API `trial_params.graduation_strategy`):
+ * SS_PERFORMANCE, automatically when it performs well with non-followers; MANUAL, when the person shares it in the app.
+ */
+export const TRIAL_REEL_GRADUATIONS = ['SS_PERFORMANCE', 'MANUAL'] as const;
+export type TrialReelGraduation = (typeof TRIAL_REEL_GRADUATIONS)[number];
+export const isTrialReelGraduation = (value: unknown): value is TrialReelGraduation =>
+  typeof value === 'string' && (TRIAL_REEL_GRADUATIONS as readonly string[]).includes(value);
 
 type DirectStatus = 'pending' | 'finish-instagram' | 'published' | 'inbox' | 'failed';
 export async function getDirectVideoStatus(credential: DirectCredential, remoteId: string): Promise<DirectStatus> {

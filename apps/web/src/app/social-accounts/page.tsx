@@ -167,6 +167,16 @@ export default function SocialAccountsPage() {
     else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change visibility. Try again.', 'error');
   }
 
+  async function changeTrialReels(account: SocialAccount, value: string) {
+    if (!token) return;
+    const trialReels = value === 'off' ? null : value;
+    const res = await apiRequest(`/api/v1/social-accounts/${account.id}/trial-reels`, { method: 'PATCH', token, body: { trialReels } });
+    await load();
+    if (res.ok) {
+      notify(trialReels ? `New Reels on ${account.accountName} go to non-followers first.` : `New Reels on ${account.accountName} go to followers as usual.`, 'info');
+    } else notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change trial reels. Try again.', 'error');
+  }
+
   async function checkAccount(account: SocialAccount) {
     if (!token) return;
     setChecking(account.id);
@@ -342,6 +352,18 @@ export default function SocialAccountsPage() {
                                 <option value="public">Public</option>
                                 <option value="unlisted">Unlisted</option>
                                 <option value="private">Private</option>
+                              </Select>
+                            </label>
+                          )}
+                          {a.platform === 'INSTAGRAM_REELS' && (
+                            <label className="flex items-center gap-2 text-xs text-muted-foreground"
+                              title="A trial reel is shown to people who don't follow the account first, so a clip can be tested without your followers seeing it.">
+                              <span>Trial reels</span>
+                              <Select value={a.trialReels ?? 'off'} disabled={!signedIn} onChange={(e) => void changeTrialReels(a, e.target.value)}
+                                className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground">
+                                <option value="off">Off: post to followers</option>
+                                <option value="SS_PERFORMANCE">On: share to followers if it does well</option>
+                                <option value="MANUAL">On: I share it from the Instagram app</option>
                               </Select>
                             </label>
                           )}

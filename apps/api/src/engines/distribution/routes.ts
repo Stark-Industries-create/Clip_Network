@@ -19,7 +19,7 @@ import { changePlatformSchedule, ensureRoutePosts, refreshAccount, schedulingPla
 import { fetchDirectProfile, readDirectCredential } from '../../integrations/direct-social.js';
 import { createPresignedS3Url, getS3StorageConfig } from '../../integrations/storage.js';
 import { signedThumbnail } from '../editing/video-clip-view.js';
-import { VISIBILITIES } from '../../integrations/direct-video.js';
+import { isTrialReelGraduation, VISIBILITIES } from '../../integrations/direct-video.js';
 import { refreshStaleMetrics } from './post-metrics.js';
 import { analyticsCsv, buildAnalytics } from './analytics.js';
 import { REVOKE_HELP, revokeStoredToken } from '../../integrations/token-revoke.js';
@@ -185,6 +185,23 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
     if (!updated.count) return reply.status(404).send({ success: false, error: 'That social account is no longer connected.' });
     await logAudit('SOCIAL_ACCOUNT_VISIBILITY_CHANGED', 'SocialAccount', id, { visibility }, ctx.workspaceId, ctx.userId);
     return { success: true, data: { id, visibility } };
+  });
+
+  /** Instagram: post Reels as trial reels (shown to non-followers first), and how they reach followers; null for normal Reels. */
+  app.patch('/api/v1/social-accounts/:id/trial-reels', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { id } = request.params as { id: string };
+    const { trialReels } = (request.body ?? {}) as { trialReels?: unknown };
+    if (trialReels !== null && !isTrialReelGraduation(trialReels)) {
+      return reply.status(400).send({ success: false, error: 'Choose how trial reels reach followers, or turn them off.' });
+    }
+    const updated = await prisma.socialAccount.updateMany({
+      where: { id, workspaceId: ctx.workspaceId, platform: 'INSTAGRAM_REELS' }, data: { trialReels },
+    });
+    if (!updated.count) return reply.status(404).send({ success: false, error: 'That Instagram account is no longer connected.' });
+    await logAudit('SOCIAL_ACCOUNT_TRIAL_REELS_CHANGED', 'SocialAccount', id, { trialReels }, ctx.workspaceId, ctx.userId);
+    return { success: true, data: { id, trialReels } };
   });
 
   app.patch('/api/v1/social-accounts/:id/auto-publish', async (request, reply) => {

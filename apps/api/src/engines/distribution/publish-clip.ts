@@ -12,7 +12,7 @@ import {
   directPlatform, encodeDirectCredential, isTikTokDirectPostEnabled, readDirectCredential, refreshDirectCredential, type DirectCredential,
 } from '../../integrations/direct-social.js';
 import {
-  finishInstagramVideo, getDirectVideoStatus, setYouTubeThumbnail, submitDirectVideo, updateFacebookSchedule, updateYouTubeSchedule, VISIBILITIES, type Visibility,
+  finishInstagramVideo, getDirectVideoStatus, isTrialReelGraduation, setYouTubeThumbnail, submitDirectVideo, updateFacebookSchedule, updateYouTubeSchedule, VISIBILITIES, type Visibility,
 } from '../../integrations/direct-video.js';
 import { NotPostedError } from '../../integrations/not-posted.js';
 
@@ -400,6 +400,7 @@ export async function publishClipPost(prisma: PrismaClient, id: string, workspac
         ? createPresignedS3Url({ config: storage, method: 'GET', objectKey: clip.thumbnailKey, expiresSec: 3600 }) : undefined;
       const remoteId = await submitDirectVideo(refreshed, mediaUrl, post.captionText, visibility, {
         ...(publishAt ? { publishAt } : {}), ...(coverUrl ? { coverUrl } : {}),
+        ...(credential.provider === 'instagram' && isTrialReelGraduation(post.socialAccount.trialReels) ? { trialReel: post.socialAccount.trialReels } : {}),
       });
       // The clip's still frame as the YouTube thumbnail; a refusal (unverified channel) does not undo the post.
       const thumbnail = credential.provider === 'youtube' && storage && clip.thumbnailKey

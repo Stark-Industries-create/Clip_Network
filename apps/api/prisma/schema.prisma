@@ -312,6 +312,7 @@ model SocialAccount {
   avatarUrl           String? // profile photo returned by the provider at connection time
   visibility          String    @default("public") // public, unlisted or private, where the platform supports it (YouTube)
   autoPublishApproved Boolean   @default(false) // Human approval gate by default
+  trialReels          String? // Instagram: post Reels as trial reels, shown to non-followers first. SS_PERFORMANCE (shared to followers if it does well) or MANUAL (shared from the app); null posts normal Reels
   timezone            String    @default("UTC")
   integrationMode     String    @default("SANDBOX_SIMULATED") // SANDBOX_SIMULATED or LIVE_OAUTH
   status              String    @default("CONNECTED") // CONNECTED, NEEDS_RECONNECT (sign-in expired or revoked)

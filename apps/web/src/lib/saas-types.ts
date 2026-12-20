@@ -88,6 +88,8 @@ export interface SocialAccount {
   avatarUrl?: string | null;
   /** public, unlisted or private (YouTube). */
   visibility?: string;
+  /** Instagram: SS_PERFORMANCE or MANUAL to post trial reels; null for normal Reels. Missing from older API builds. */
+  trialReels?: string | null;
   /** CONNECTED, or NEEDS_RECONNECT when the platform stopped accepting the sign-in. */
   status?: string;
   /** Preferred account for its platform in the workspace. */

@@ -1249,6 +1249,18 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     expect((await app.inject({ method: 'PATCH', url: `/api/v1/social-accounts/${accountId}/visibility`, headers, payload: { visibility: 'unlisted' } })).statusCode).toBe(200);
     expect((await prisma.socialAccount.findUniqueOrThrow({ where: { id: accountId } })).visibility).toBe('unlisted');
     expect(await prisma.publishPost.count({ where: { clipJobId: clipId } })).toBe(1);
+
+    // Trial reels are an Instagram setting, and only the two ways of reaching followers (or off) are accepted.
+    const trial = (trialReels: unknown) =>
+      app.inject({ method: 'PATCH', url: `/api/v1/social-accounts/${accountId}/trial-reels`, headers, payload: { trialReels } });
+    expect((await trial('SS_PERFORMANCE')).statusCode).toBe(404);
+    await prisma.socialAccount.update({ where: { id: accountId }, data: { platform: 'INSTAGRAM_REELS' } });
+    expect((await trial('SOMETIMES')).statusCode).toBe(400);
+    expect((await trial('MANUAL')).statusCode).toBe(200);
+    expect((await prisma.socialAccount.findUniqueOrThrow({ where: { id: accountId } })).trialReels).toBe('MANUAL');
+    expect((await trial(null)).statusCode).toBe(200);
+    expect((await prisma.socialAccount.findUniqueOrThrow({ where: { id: accountId } })).trialReels).toBeNull();
+    await prisma.socialAccount.update({ where: { id: accountId }, data: { platform: 'X' } });
   });
   it('16b. Fills {title} in caption templates and refuses rules with unsupported placeholders', async () => {
     const reg = await app.inject({ method: 'POST', url: '/api/v1/auth/register', payload: {
