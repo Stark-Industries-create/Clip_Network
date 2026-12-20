@@ -65,6 +65,38 @@ export function buildTimelineXml(input: TimelineInput): string {
     + '</sequence></xmeml>\n';
 }
 
+/** A frame count as an FCPXML rational time ("45/30s"). */
+const fcpTime = (frameCount: number) => `${frameCount}/${TIMELINE_FPS}s`;
+
+/**
+ * The same sequence as Final Cut Pro XML (FCPXML 1.8, which Final Cut Pro 10.4.1 and later import): one project
+ * whose primary storyline holds each kept part as a clip of the source file, butted end to end. The asset points
+ * at the source file by name, so Final Cut shows it offline until it is relinked to the downloaded file. Captions
+ * are not in it: Final Cut imports the SRT separately (File, Import, Captions).
+ */
+export function buildFcpxml(input: TimelineInput): string {
+  let at = 0;
+  const items = input.parts.map((part) => {
+    const inFrame = frames(input.clipInSec + part.startSec);
+    const length = Math.max(1, frames(input.clipInSec + part.endSec) - inFrame);
+    const offset = at;
+    at += length;
+    return { inFrame, length, offset };
+  });
+  const sourceEnd = Math.max(1, ...items.map((item) => item.inFrame + item.length));
+  const name = xml(input.name);
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n<fcpxml version="1.8">'
+    + '<resources>'
+    + `<format id="r1" frameDuration="1/${TIMELINE_FPS}s" width="${input.width}" height="${input.height}"/>`
+    // The footage's own size and rate are read from the file once it is linked.
+    + `<asset id="r2" name="${xml(input.sourceFileName)}" src="${xml(encodeURI(input.sourceFileName))}" start="0s" duration="${fcpTime(sourceEnd)}" hasVideo="1" hasAudio="1" audioSources="1" audioChannels="2"/>`
+    + '</resources>'
+    + `<library><event name="Clip Network"><project name="${name}">`
+    + `<sequence format="r1" duration="${fcpTime(at)}" tcStart="0s" tcFormat="NDF"><spine>`
+    + items.map((item) => `<asset-clip ref="r2" name="${name}" offset="${fcpTime(item.offset)}" start="${fcpTime(item.inFrame)}" duration="${fcpTime(item.length)}"/>`).join('')
+    + '</spine></sequence></project></event></library></fcpxml>\n';
+}
+
 const srtTime = (sec: number) => {
   const ms = Math.max(0, Math.round(sec * 1000));
   const pad = (value: number, size = 2) => String(value).padStart(size, '0');
@@ -154,7 +186,9 @@ export async function timelineExport(prisma: PrismaClient, storage: S3StorageCon
   const burned = cues?.length ? [] : cuesFromAss(clip.assScript);
   if (!cues?.length && !burned.length) notes.push('No timed captions were found for this clip yet.');
   const frame = frameSizeOf(clip.outputFormat);
-  const timeline = buildTimelineXml({ name: clip.title, width: frame.width, height: frame.height, sourceFileName, clipInSec: clip.startSec - fileStartSec, parts });
+  const sequence = { name: clip.title, width: frame.width, height: frame.height, sourceFileName, clipInSec: clip.startSec - fileStartSec, parts };
+  const timeline = buildTimelineXml(sequence);
+  const fcpxml = buildFcpxml(sequence);
   const finished = timing && cues ? remapCues(cues, parts) : plan?.finishedCues;
   if (transitionMs && parts.length > 1) notes.push('This timeline uses straight cuts. Transition overlaps are excluded.');
   const srt = finished?.length ? buildSrt(finished) : burned.length ? buildSrt(burned) : '';
@@ -162,5 +196,5 @@ export async function timelineExport(prisma: PrismaClient, storage: S3StorageCon
     config: browserStorage, method: 'GET', objectKey: sourceKey, expiresSec: SOURCE_LINK_SEC,
     query: { 'response-content-disposition': `attachment; filename="${sourceFileName}"` },
   });
-  return { stem, sourceFileName, sourceUrl, timeline, srt, parts: parts.length, notes };
+  return { stem, sourceFileName, sourceUrl, timeline, fcpxml, srt, parts: parts.length, notes };
 }

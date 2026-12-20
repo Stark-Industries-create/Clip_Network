@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSrt, buildTimelineXml, cuesFromAss, exportFileStem } from '../engines/editing/timeline-export.js';
+import { buildFcpxml, buildSrt, buildTimelineXml, cuesFromAss, exportFileStem } from '../engines/editing/timeline-export.js';
 
 describe('timeline export', () => {
   it('cuts each kept part from the source and butts them end to end', () => {
@@ -17,6 +17,22 @@ describe('timeline export', () => {
     expect(xml.match(/<pathurl>/g)).toHaveLength(1);
     expect(xml.match(/<clipitem /g)).toHaveLength(4);
     expect(xml).toContain('<width>1080</width><height>1920</height><pixelaspectratio>square</pixelaspectratio>');
+  });
+
+  it('writes the same cuts as Final Cut Pro XML', () => {
+    const fcp = buildFcpxml({
+      name: 'Q&A <live>', width: 1080, height: 1920, sourceFileName: 'q a-source.mp4', clipInSec: 10,
+      parts: [{ startSec: 0, endSec: 2 }, { startSec: 3, endSec: 4.5 }],
+    });
+    expect(fcp.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n<fcpxml version="1.8">')).toBe(true);
+    expect(fcp).toContain('<format id="r1" frameDuration="1/30s" width="1080" height="1920"/>');
+    expect(fcp).toContain('src="q%20a-source.mp4" start="0s" duration="435/30s"');
+    expect(fcp).toContain('<project name="Q&amp;A &lt;live&gt;">');
+    expect(fcp).toContain('<sequence format="r1" duration="105/30s" tcStart="0s" tcFormat="NDF">');
+    // Same parts as the Premiere sequence: source 10-12 s at timeline 0, source 13-14.5 s at timeline 2 s.
+    expect(fcp).toContain('offset="0/30s" start="300/30s" duration="60/30s"');
+    expect(fcp).toContain('offset="60/30s" start="390/30s" duration="45/30s"');
+    expect(fcp.match(/<asset-clip /g)).toHaveLength(2);
   });
 
   it('writes captions as SubRip', () => {
