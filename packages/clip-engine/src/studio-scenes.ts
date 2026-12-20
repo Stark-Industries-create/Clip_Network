@@ -115,7 +115,8 @@ export function studioEvents(recipe: Recipe, input: {
   const title = clean(input.title);
   const openingEnd = Math.min(2.65, duration * 0.4);
   const open = scene(0, openingEnd);
-  const y = input.seamCaptions ? 630 : 1000;
+  // Keep the lower face clear on tight crops. The panel starts beneath the 144px top exclusion.
+  const y = input.seamCaptions ? 630 : 270;
   // Leave long or complex-script titles to the regular caption renderer.
   const fits = (s: string) => !!s && s.length <= 42 && /^[\p{Script=Latin}\p{N}\p{P}\p{Z}\p{Sc}]+$/u.test(s);
   if (recipe === 'RED') {
@@ -157,12 +158,16 @@ export function studioEvents(recipe: Recipe, input: {
   const peak = beats.find(b => b.kind === 'PEAK');
   if (peak && peak.startSec >= openingEnd && peak.startSec < duration - 1.8) {
     const words = clean(peak.text).split(' ');
-    const index = starIndex(words);
+    // Prefer the last occurrence when the same word frames a phrase.
+    const best = starIndex(words);
+    const normalize = (s: string) => s.replace(/^[“"']+|[.!?,;:”"']+$/g, '').toLowerCase();
+    const index = best < 0 ? -1 : words.map(normalize).lastIndexOf(normalize(words[best]!));
     const key = words[index]?.replace(/^[“"']+|[.!?,;:”"']+$/g, '') ?? '';
-    const lead = words.slice(Math.max(0, index - 2), index).join(' ');
+    const lead = words.slice(Math.max(0, index - 3), index).join(' ');
     const phrase = [lead, key].filter(Boolean).join(' ');
     const spoken = input.speech?.filter(c => c.endSec > peak.startSec && c.startSec < peak.endSec)
-      .flatMap(timedWords).find(w => w.startSec >= peak.startSec && w.text.toLowerCase().includes(key.toLowerCase()));
+      .flatMap(timedWords).filter(w => w.startSec >= peak.startSec && w.startSec < peak.endSec &&
+        normalize(w.text) === normalize(key)).at(-1);
     const end = Math.min(peak.endSec, duration - 1.6);
     const start = Math.max(peak.startSec, Math.min(spoken?.startSec ?? peak.startSec, end - 0.85));
     if (fits(key) && end - start >= 0.55) {

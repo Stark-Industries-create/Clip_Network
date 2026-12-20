@@ -49,4 +49,11 @@ describe('studio arrangements', () => {
     expect(ass).toContain('pos(540,630)');
     expect(ass).not.toContain('\\pos(1,2)');
   });
+  it('reserves the centre and keeps a repeated keyword with its phrase', () => {
+    const ass = buildTemplateAss(pulse, { ...input, beats: [
+      { kind: 'PEAK', startSec: 4, endSec: 7, text: 'And people buy from people.' },
+    ] })!;
+    expect(ass).toContain('pos(540,270)');
+    expect(ass).toContain('PEOPLE BUY FROM');
+  });
 });
