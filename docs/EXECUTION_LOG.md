@@ -88,7 +88,7 @@ What changed:
   - zero-width joiners are kept (Persian, Indic, emoji words);
   - caption alignment keeps non-Latin vowel signs and merges repeated lines on whole words;
   - the reason bar showed twice in the library grid; the reason no longer races the thumbs down; Esc works.
-- Not changed, needs a product decision: more clips per video means AUTOPILOT workspaces use their monthly clip quota faster (a 15-minute video can now give up to 5 clips instead of 2).
+- Decided (product owner, 2026-12-20): every clip counts against the monthly clip quota, including the extra clips the new budget makes. AUTOPILOT workspaces use their quota faster (a 15-minute video can now give up to 5 clips instead of 2).
 - Not changed (low): a lowercase line start ("iPhone") can extend a clip up to 12 s past a sentence end.
 
 Benchmark rerun (same 0:15-10:00 range, local stack): 3 clips, 55 s, 36 s, 23 s; analysis 78 s; caption words kept for 3 of 3 refined moments. Same clips as before the review fixes. The second clip's transcript still ends on a speaker mark ("Ellen. -"), so the mark is not stripped on every path yet.
