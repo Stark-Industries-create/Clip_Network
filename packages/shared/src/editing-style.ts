@@ -133,6 +133,7 @@ export const CaptionLookSchema = z.object({
 export type CaptionLook = z.infer<typeof CaptionLookSchema>;
 
 export const AudioLookSchema = z.object({
+  pulseScore: z.boolean().optional(),
   /** Remove steady background noise (fans, hiss). */
   denoise: z.boolean(),
   /** Cut rumble and lift speech clarity. */
@@ -187,6 +188,8 @@ export const MotionLookSchema = z.object({
 
 /** Animated graphics drawn over the clip. */
 export const TemplateLookSchema = z.object({
+  /** Optional visual arrangement for portrait speech clips. */
+  studio: z.enum(['INK', 'PULSE', 'AIR', 'RED']).optional(),
   /** The clip's title as an animated card over the first seconds. */
   hookTitle: z.boolean(),
   /**
@@ -325,6 +328,21 @@ export const BUILT_IN_EDITING_STYLES: readonly BuiltInEditingStyle[] = [
       animation: 'SCALE', textColor: '#F4EEE2', highlightColor: '#F4EEE2', starWord: false, keywordHighlight: false },
     { sfx: 'SUBTLE' }, { profile: 'FILM', intensity: 40 },
     { punchIns: 2, punchInZoomPct: 114, removePauses: true, removeFillers: true, zoomRhythm: 'FAST' }),
+  style('studio-red', 'Studio Red', 'Podcast edit with a glowing red hook, wide opening, close-ups and low impacts.',
+    { font: 'Noto Sans', uppercase: false, sizePx: 46, outlinePx: 2, shadowPx: 2, wordsPerLine: 3, lines: 1,
+      animation: 'NONE', highlightColor: '#FF2140' },
+    { sfx: 'SUBTLE', pulseScore: true, musicVolumeDb: -12, duckMusic: true }, { profile: 'FILM', intensity: 30 },
+    { punchIns: 1, punchInZoomPct: 109, removePauses: true, zoomRhythm: 'STEADY' }, { ...NO_TEMPLATES, studio: 'RED' }),
+  style('studio-ink', 'Studio Ink', 'Podcast quotes with warm serif accents and a closing credit.',
+    { uppercase: false, wordsPerLine: 3, lines: 1, animation: 'REVEAL', highlightColor: '#FFD083',
+      accent: { font: 'Noto Serif', italic: true, scalePct: 128, glow: false, ownLine: false } },
+    { sfx: 'OFF' }, { profile: 'WARM', intensity: 25 }, { punchIns: 1, punchInZoomPct: 108 }, { ...NO_TEMPLATES, studio: 'INK' }),
+  style('studio-pulse', 'Studio Pulse', 'Bold talking heads with kinetic titles and a full-screen keyword break.',
+    { wordsPerLine: 2, lines: 1, animation: 'POP', highlightColor: '#D9FF54', sizePx: 70 },
+    { sfx: 'SUBTLE' }, { profile: 'VIVID', intensity: 30 }, { punchIns: 2, punchInZoomPct: 112 }, { ...NO_TEMPLATES, studio: 'PULSE' }),
+  style('studio-air', 'Studio Air', 'Clean interviews with a topic label, phrase captions and a compact takeaway.',
+    { uppercase: false, wordsPerLine: 4, lines: 1, animation: 'REVEAL', highlightColor: '#83E9FF', background: true, backgroundOpacity: 70, sizePx: 52 },
+    { sfx: 'OFF' }, { profile: 'NATURAL', intensity: 30 }, { punchIns: 0, punchInZoomPct: 105 }, { ...NO_TEMPLATES, studio: 'AIR' }),
 ];
 
 /** The built-in style the clip page suggests first. */

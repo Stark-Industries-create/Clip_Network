@@ -151,10 +151,10 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
             <Toggle label="Remove background noise" checked={spec.audio.denoise} onChange={(v) => set('audio.denoise', { ...spec, audio: { ...spec.audio, denoise: v } })} />
             <Toggle label="Clearer voice" checked={spec.audio.voiceEq} onChange={(v) => set('audio.voiceEq', { ...spec, audio: { ...spec.audio, voiceEq: v } })} />
             <Toggle label="Even out loud and quiet speech" checked={spec.audio.compress} onChange={(v) => set('audio.compress', { ...spec, audio: { ...spec.audio, compress: v } })} />
-            <Select label="Music from your library" value={spec.audio.musicTrackId ?? 'NONE'}
-              options={[['NONE', music.length ? 'No music' : 'No music in the library yet'], ...music.map((m) => [m.id, m.name] as [string, string])]}
-              onChange={(v) => set('audio.musicTrackId', { ...spec, audio: { ...spec.audio, musicTrackId: v === 'NONE' ? null : v } })} />
-            {spec.audio.musicTrackId && (
+            <Select label="Music" value={spec.audio.musicTrackId ?? (spec.audio.pulseScore ? 'PULSE' : 'NONE')}
+              options={[['NONE', 'No music'], ['PULSE', 'Low pulse · 96 BPM'], ...music.map((m) => [m.id, m.name] as [string, string])]}
+              onChange={(v) => set('audio.musicTrackId', { ...spec, audio: { ...spec.audio, pulseScore: v === 'PULSE', musicTrackId: v === 'NONE' || v === 'PULSE' ? null : v } })} />
+            {(spec.audio.musicTrackId || spec.audio.pulseScore) && (
               <>
                 <Range label="Music level (dB)" min={-30} max={-6} value={spec.audio.musicVolumeDb ?? -18}
                   onChange={(v) => set('audio.musicVolumeDb', { ...spec, audio: { ...spec.audio, musicVolumeDb: v } })} />

@@ -41,12 +41,14 @@ export interface RenderVerticalClipOptions {
   transition?: { xfade: string; durationSec: number } | null | undefined;
   /** Music bed: a file in the output folder, its level in dB and whether it gets quieter under speech. */
   music?: { file: string; volumeDb: number; duck: boolean } | null | undefined;
+  pulseScore?: { volumeDb: number; duck: boolean } | undefined;
   /** Recorded sound effects (files in the output folder) used instead of the built-in synthesized ones. */
   sfxSamples?: Partial<Record<SfxPresetId, string>> | undefined;
   /** Cutaway shots (files in the output folder) drawn full-frame over the picture, on the finished timeline. */
   brolls?: readonly { file: string; atSec: number; durationSec: number }[] | undefined;
   /** An extra ASS file in the output folder (template graphics), drawn above the captions. */
   overlayAssFile?: string | null | undefined;
+  overlayBelowCaptions?: boolean;
   /** A bar that fills from left to right over the finished clip, drawn on top of everything. */
   progressBar?: { position: 'TOP' | 'BOTTOM'; color: string; durationSec: number } | null | undefined;
   /** Images (files in the output folder) that pop up over the captions for a moment, such as colour emoji. */
@@ -309,7 +311,9 @@ export async function renderVerticalShortWithSfx(
   const captioned = stickers.length || opts.progressBar ? 'vcaptioned' : 'vout';
   // zoompan (punch-ins) numbers its frames from zero, so a still that starts part-way in is put back in place.
   const retime = startPtsSec > 0 && opts.videoFilter ? `,setpts=PTS-STARTPTS+${startPtsSec.toFixed(3)}/TB` : '';
-  filterParts.push(`[${framed}]fps=30${opts.videoFilter ? `,${opts.videoFilter},setsar=1${retime}` : ''},ass='${escapedAss}'${overlay}[${captioned}]`);
+  const subtitles = `,ass='${escapedAss}'`;
+  const layers = opts.overlayBelowCaptions ? overlay + subtitles : subtitles + overlay;
+  filterParts.push(`[${framed}]fps=30${opts.videoFilter ? `,${opts.videoFilter},setsar=1${retime}` : ''}${layers}[${captioned}]`);
   const stickered = stickers.length ? (opts.progressBar ? 'vstickered' : 'vout') : captioned;
   if (stickers.length) filterParts.push(...stickerFilterParts(captioned, stickered, stickers));
   if (opts.progressBar) filterParts.push(...progressBarFilterParts(stickered, 'vout', opts.progressBar, frame));
@@ -318,13 +322,18 @@ export async function renderVerticalShortWithSfx(
   const durations = opts.segments.map((s) => Math.max(0.1, s.endSec - s.startSec));
   const overlapSec = blend ? blend.durationSec * (opts.segments.length - 1) : 0;
   const outputSec = durations.reduce((sum, sec) => sum + sec, 0) - overlapSec;
-  if (opts.music) {
+  const bed = opts.music ?? opts.pulseScore;
+  if (bed) {
     // Cut to the clip's length: without ducking nothing else ends the loop, and its meter kept the render running
     // until the time limit stopped it. Each loop restarts the timestamps, so they are counted afresh before the cut.
     // Looped under the whole clip; with ducking it drops while someone speaks (sidechain on the voice).
-    filterParts.push(`amovie=${safeFile(opts.music.file)}:loop=0,asetpts=N/SR/TB,atrim=duration=${outputSec.toFixed(3)},aresample=48000,${STEREO},volume=${opts.music.volumeDb}dB[mus]`);
+    // A quiet 96 BPM pad. Integer cycles per four seconds avoid jumps at chord changes.
+    const source = opts.music ? `amovie=${safeFile(opts.music.file)}:loop=0,asetpts=N/SR/TB`
+      : "aevalsrc='(0.09*sin(2*PI*55*t)+0.07*sin(2*PI*110*t)+0.04*sin(2*PI*165*t)+0.03*sin(2*PI*220*t)+0.05*sin(2*PI*if(lt(mod(t,8),4),262,247)*t))*(0.3+0.7*exp(-4*mod(t,0.625)))*min(1,mod(t,0.625)*80)':s=48000" +
+        `,afade=in:d=0.35,afade=out:st=${Math.max(0, outputSec - 0.6).toFixed(3)}:d=0.6`;
+    filterParts.push(`${source},atrim=duration=${outputSec.toFixed(3)},aresample=48000,${STEREO},volume=${bed.volumeDb}dB[mus]`);
     filterParts.push(`[${voice}]${STEREO},asplit=3[vmain][vkey][vmeter]`);
-    filterParts.push(opts.music.duck
+    filterParts.push(bed.duck
       ? '[mus][vkey]sidechaincompress=threshold=0.02:ratio=12:attack=20:release=400,asplit=2[musbed][mmeter]'
       : '[mus]asplit=2[musbed][mmeter];[vkey]anullsink');
     // The voice and the music bed are each measured as mixed, so the render can say how far the music sits under

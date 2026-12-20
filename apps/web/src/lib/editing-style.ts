@@ -27,6 +27,7 @@ export const TRANSITION_LABELS: Record<Transition, string> = {
   CUT: 'Straight cut', FADE: 'Cross-fade', FADE_BLACK: 'Dip to black', FLASH: 'Flash', SLIDE: 'Slide', ZOOM: 'Zoom',
 };
 export interface TemplateLook {
+  studio?: 'INK' | 'PULSE' | 'AIR' | 'RED';
   hookTitle: boolean; lowerThird: boolean; endCard: string | null; progressBar?: 'TOP' | 'BOTTOM' | null;
   /** Numbers the speaker says pop up big on a card as they are said. */
   statCards?: boolean;
@@ -134,6 +135,7 @@ export interface EditingStyleSpec {
   audio: {
     denoise: boolean; voiceEq: boolean; compress: boolean; sfx: (typeof SFX_PROFILES)[number];
     musicTrackId?: string | null; musicVolumeDb?: number; duckMusic?: boolean;
+    pulseScore?: boolean;
   };
   color: { profile: (typeof COLOR_PROFILES)[number]; intensity: number; lut?: LutId | null; lutStrength?: number };
   motion: { punchIns: number; punchInZoomPct: number; removePauses?: boolean; removeFillers?: boolean; transition?: Transition; broll?: number; zoomRhythm?: ZoomRhythm; coldOpen?: boolean };

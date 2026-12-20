@@ -202,6 +202,7 @@ export function StyleStudio({
 
   const zoomSummary = spec.motion.punchIns ? `Up to ${spec.motion.punchIns} per clip, ${spec.motion.punchInZoomPct}%` : 'Off';
   const track = music.find((m) => m.id === spec.audio.musicTrackId);
+  const musicOn = Boolean(spec.audio.musicTrackId || spec.audio.pulseScore);
 
   return (
     <section aria-label="Style studio" onKeyDown={onKeyDown} className="overflow-hidden rounded-xl border border-border bg-card">
@@ -381,12 +382,13 @@ export function StyleStudio({
               </Field>
             </StudioRow>
             <StudioRow icon={Music} title="Music" open={open === 'music'} onToggle={toggle('music')}
-              summary={track ? `${track.name}, ${spec.audio.musicVolumeDb ?? -18} dB` : music.length ? 'No music' : 'Upload music to the media library first'}
-              on={Boolean(spec.audio.musicTrackId)} switchDisabled={music.length === 0}
-              onSwitch={(v) => setSpec('audio', { musicTrackId: v ? music[0]?.id ?? null : null })}>
+              summary={musicOn ? `${track?.name ?? (spec.audio.pulseScore ? 'Low pulse' : 'Library track')}, ${spec.audio.musicVolumeDb ?? -18} dB` : 'No music'}
+              on={musicOn}
+              onSwitch={(v) => setSpec('audio', { musicTrackId: v ? music[0]?.id ?? null : null, pulseScore: v && !music.length })}>
               <Field label="Track" htmlFor="music-track">
-                <Select id="music-track" size="sm" value={spec.audio.musicTrackId ?? ''} onChange={(e) => setSpec('audio', { musicTrackId: e.target.value || null })}>
+                <Select id="music-track" size="sm" value={spec.audio.musicTrackId ?? (spec.audio.pulseScore ? 'PULSE' : '')} onChange={(e) => setSpec('audio', { pulseScore: e.target.value === 'PULSE', musicTrackId: e.target.value === 'PULSE' ? null : e.target.value || null })}>
                   <option value="">No music</option>
+                  <option value="PULSE">Low pulse · 96 BPM</option>
                   {music.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </Select>
               </Field>
@@ -394,10 +396,10 @@ export function StyleStudio({
                 <p className="text-xs text-muted-foreground">Upload music you have the rights to in <Link className="underline" href="/settings/media">Media library</Link>.</p>
               )}
               <Field label={`Level (${spec.audio.musicVolumeDb ?? -18} dB)`} htmlFor="music-volume">
-                <Slider id="music-volume" min={-30} max={-6} value={spec.audio.musicVolumeDb ?? -18} disabled={!spec.audio.musicTrackId}
+                <Slider id="music-volume" min={-30} max={-6} value={spec.audio.musicVolumeDb ?? -18} disabled={!musicOn}
                   onChange={(e) => setSpec('audio', { musicVolumeDb: Number(e.target.value) })} />
               </Field>
-              <Toggle label="Quieter while someone speaks" checked={spec.audio.duckMusic ?? true} disabled={!spec.audio.musicTrackId}
+              <Toggle label="Quieter while someone speaks" checked={spec.audio.duckMusic ?? true} disabled={!musicOn}
                 onChange={(v) => setSpec('audio', { duckMusic: v })} />
             </StudioRow>
           </Group>

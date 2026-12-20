@@ -1,4 +1,5 @@
 import type { TemplateLook, Transition } from '@clip-network/shared';
+import { studioEvents, type StudioBeat } from './studio-scenes.js';
 import { timedWords, type TimedSpeechCue } from './caption-engine.js';
 import { atHeight, VERTICAL_FRAME, type FrameSize } from './frame.js';
 import { isStopWord, starIndex } from './styled-edit.js';
@@ -377,6 +378,9 @@ export function buildTemplateAss(
     highlightColor?: string | undefined;
     /** Numbers to show on cards (statCardsFor), and where the captions sit so the cards keep clear of them. */
     statCards?: readonly StatCard[] | undefined;
+    beats?: readonly StudioBeat[];
+    speech?: readonly TimedSpeechCue[];
+    seamCaptions?: boolean;
     captionPosition?: 'TOP' | 'MIDDLE' | 'BOTTOM' | undefined;
   },
   frame: FrameSize = VERTICAL_FRAME,
@@ -384,8 +388,11 @@ export function buildTemplateAss(
   const midX = Math.round(frame.width / 2);
   const texts = (input.texts ?? []).filter((box) => assText(box.text) && box.endSec - box.startSec >= 0.1);
   const stats = input.statCards ?? [];
-  if ((!templates || (!templates.hookTitle && !templates.lowerThird && !templates.endCard)) && !texts.length && !stats.length) return null;
-  const events: string[] = [];
+  const events = templates?.studio && frame.width === 1080 && frame.height === 1920 &&
+    !texts.length && !stats.length && !templates.hookTitle && !templates.lowerThird && !templates.endCard &&
+    input.captionPosition !== 'TOP'
+    ? studioEvents(templates.studio, input, { assTime, assText, roundedRect, overrideColour }) : [];
+  if (!events.length && (!templates || (!templates.hookTitle && !templates.lowerThird && !templates.endCard)) && !texts.length && !stats.length) return null;
   const duration = input.durationSec;
   // Free text boxes from the editor, centred where they were placed, fading in and out.
   for (const box of texts) {

@@ -14,6 +14,7 @@ import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
   containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, impactShakeFilter, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, thumbnailSeekSec, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, mapTime, partOffsets, remapShots, statCardsFor, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
+  redPodcastShots, redPodcastSound,
   chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type EditTimeline, type OverlayText, type RetentionRisk, type SfxCue, type SoundEvent, type StatCard, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import {
@@ -1323,6 +1324,13 @@ export async function produceClipMedia(
     notes.push(`Opened with a ${repeatSec} s repeat of the clip's peak line, then played the clip in order.`);
   }
   if (cut) speakerShots.splice(0, speakerShots.length, ...shotsOnTimeline(speakerShots, timeline));
+  const redPodcast = look?.templates?.studio === 'RED' && frame.width === 1080 && frame.height === 1920 &&
+    !manual && !split && !overrides.texts?.length && finalDuration >= 8;
+  if (redPodcast && letterboxed && speakerShots.length) {
+    const at = timeline.beats.find(beat => beat.kind === 'PEAK')?.startSec;
+    speakerShots.splice(0, speakerShots.length, ...redPodcastShots(speakerShots, finalDuration, at));
+    if (captionUpdate && timeline.finishedCues) captionUpdate.assScript = captionsFor(timeline.finishedCues);
+  }
   if (timeline.cues && timeline.finishedCues && captionUpdate && (cut || timeline.fillersCut)) {
     captionUpdate = { assScript: captionsFor(timeline.finishedCues), transcript: timeline.cues.map(({ text }) => text).join(' ') };
   }
@@ -1371,6 +1379,7 @@ export async function produceClipMedia(
     hookHit: zoomShots.length > 0,
     events: soundEvents(statCards, stickersForScene(emphasis.stickers, scene), cutaways),
   }) : clip.automationSourceKey ? JSON.parse(clip.sfxCuesJson) as SfxCue[] : undefined;
+  if (redPodcast && look.audio.sfx === 'SUBTLE') sfxCues = redPodcastSound(finalDuration, peak?.startSec);
   if (cut && sfxCues) {
     if (!look) {
       sfxCues = sfxCues.flatMap((cue) => {
@@ -1387,7 +1396,8 @@ export async function produceClipMedia(
   // Template graphics and the editor's text boxes share one ASS layer above the captions.
   const overlay = buildTemplateAss(look?.templates, {
     title: clip.title, creatorName: creator?.displayName ?? '', durationSec: finalDuration, highlightColor: look?.captions.highlightColor,
-    statCards, captionPosition: look?.captions.position,
+    statCards, captionPosition: look?.captions.position, beats, speech: timeline.finishedCues ?? [],
+    seamCaptions: split || look?.captions.position === 'MIDDLE',
     texts: textsOnTimeline(overrides.texts ?? [], cut ? parts : null, blendSec, frame, timeline.bodyOffsetSec),
   }, frame);
   if (overlay) {
@@ -1462,9 +1472,12 @@ export async function produceClipMedia(
     crop: cropBox ?? steadyCrop,
     transition: blendSec > 0 ? { xfade: XFADE_NAMES[transitionKind as Exclude<typeof transitionKind, 'CUT'>], durationSec: blendSec } : null,
     music: library.music,
+    pulseScore: look?.audio.pulseScore && !look.audio.musicTrackId
+      ? { volumeDb: look.audio.musicVolumeDb ?? -18, duck: look.audio.duckMusic ?? true } : undefined,
     sfxSamples: library.sfxSamples,
     brolls,
     overlayAssFile: templateFile,
+    overlayBelowCaptions: !!look?.templates?.studio && !overrides.texts?.length,
     stickers,
     progressBar: look?.templates?.progressBar
       ? { position: look.templates.progressBar, color: look.captions.highlightColor, durationSec: finalDuration } : null,
@@ -1488,7 +1501,7 @@ export async function produceClipMedia(
 
   step('checks');
   // With a music bed, how far it sits under the voice: the render metered both as mixed (MIX_LEVEL_FILES).
-  if (library.music) {
+  if (library.music || (look?.audio.pulseScore && !look.audio.musicTrackId)) {
     const level = async (file: string) => parseLoudnessLog(await readFile(join(directory, file), 'utf8').catch(() => ''));
     const musicLevel = reviewMusicLevel({ voiceLufs: await level(MIX_LEVEL_FILES.voice), musicLufs: await level(MIX_LEVEL_FILES.music) });
     if (musicLevel) editReview.push(musicLevel);
