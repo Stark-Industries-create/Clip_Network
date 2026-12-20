@@ -203,3 +203,15 @@ export const UpdateScoringProfileRequestSchema = z.object({
   .refine((p) => p.durationPreset !== 'CUSTOM' || !p.customMinSec || !p.customMaxSec || p.customMaxSec - p.customMinSec >= 5,
     'The longest length must be at least 5 seconds more than the shortest.')
   .refine((p) => !p.weights || Object.values(p.weights).some((w) => w > 0), 'At least one quality must count.');
+
+/**
+ * Shown on a YouTube video while YouTube refuses this server's downloads (a bot check). The web shows an upload
+ * link next to it: an uploaded file never depends on YouTube letting the server in.
+ */
+export const YOUTUBE_BLOCKED_REASON =
+  'YouTube is not letting us download this video right now. We keep trying. To clip it now, upload the video file instead (creators can download their own videos from YouTube Studio).';
+
+/** Whether a recording's error is the YouTube block above. */
+export function isYouTubeBlockedReason(reason: string | null | undefined) {
+  return reason === YOUTUBE_BLOCKED_REASON;
+}

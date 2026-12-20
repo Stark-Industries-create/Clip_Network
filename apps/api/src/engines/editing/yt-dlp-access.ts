@@ -204,6 +204,5 @@ export function isYouTubeBlocked(stderr: string): boolean {
 /** How long a blocked download waits before its one retry: the warp service checks for a rotation every 10 s. */
 export const YOUTUBE_RETRY_AFTER_BLOCK_MS = 30_000;
 
-/** Shown on a recording while YouTube refuses this server. */
-export const YOUTUBE_BLOCKED_REASON =
-  'YouTube is refusing downloads from this server (a bot check). We keep trying; an admin can route YouTube through a proxy.';
+/** Shown on a recording while YouTube refuses this server; the text lives in @clip-network/shared for the web. */
+export { YOUTUBE_BLOCKED_REASON } from '@clip-network/shared';

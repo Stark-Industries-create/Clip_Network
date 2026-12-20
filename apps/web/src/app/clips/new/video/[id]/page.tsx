@@ -9,6 +9,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon, ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
 import { clock } from '@/components/ReplayStart';
+import { isYouTubeBlockedReason } from '@clip-network/shared';
 import { humanize, friendlyError } from '@/lib/humanize';
 import { usePolling } from '@/lib/use-polling';
 import { upgradeHref } from '@/lib/upgrade';
@@ -326,7 +327,14 @@ export default function VideoDetailPage() {
               </Section>
             )}
 
-            {data.video.automationError && <p role="alert" className="text-sm text-destructive">{friendlyError(data.video.automationError, 'Could not clip this recording. Try again.')}</p>}
+            {data.video.automationError && (
+              <div role="alert" className="space-y-2 text-sm text-destructive">
+                <p>{friendlyError(data.video.automationError, 'Could not clip this recording. Try again.')}</p>
+                {isYouTubeBlockedReason(data.video.automationError) && (
+                  <Button asChild variant="outline" size="sm"><Link href="/sources?upload=1">Upload the video file</Link></Button>
+                )}
+              </div>
+            )}
 
             <details className="group/about rounded-lg border border-border">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-lg px-4 py-2.5 text-sm outline-none hover:bg-secondary/40 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
