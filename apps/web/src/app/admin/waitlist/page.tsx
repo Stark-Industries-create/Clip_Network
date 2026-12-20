@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Search, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
   AdminPage, DataBoundary, EmptyState, EmptyValue, Frame, LoadingPanel, Panel, RefreshControl, Section, Segmented, StatStrip, queryString, useAdminData,
@@ -55,6 +56,7 @@ export default function AdminWaitlistPage() {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [switching, setSwitching] = useState(false);
 
   const q = useDebounced(query.trim(), 250);
   const waitlist = useAdminData<WaitlistData>(`/api/v1/admin/waitlist${queryString({ status: filter, q })}`);
@@ -94,6 +96,19 @@ export default function AdminWaitlistPage() {
     await waitlist.reload();
   }
 
+  async function setWaitlistMode(on: boolean) {
+    if (!token) return;
+    setSwitching(true);
+    const res = await apiRequest<{ waitlistMode: boolean }>('/api/v1/admin/waitlist/mode', { method: 'PUT', token, body: { on } });
+    setSwitching(false);
+    if (!res.ok || !res.json.data) {
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change sign-up. Try again.', 'error');
+      return;
+    }
+    notify(on ? 'Waitlist on. Only approved people and invited teammates can sign up.' : 'Waitlist off. Anyone can sign up.', 'success');
+    await waitlist.reload();
+  }
+
   async function exportCsv() {
     const res = await fetch(`${API_BASE}/api/v1/admin/waitlist/export`, { credentials: 'include' }).catch(() => null);
     if (!res?.ok) { notify('Could not export the list. Try again.', 'error'); return; }
@@ -118,6 +133,21 @@ export default function AdminWaitlistPage() {
         </>
       )}
     >
+      <Section title="Sign-up">
+        <div className="flex items-start justify-between gap-4 rounded-md border border-border p-4">
+          <div className="min-w-0">
+            <p id="waitlist-mode-label" className="text-sm font-medium">Waitlist</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {data?.waitlistMode
+                ? 'On: only people you approve here, and teammates someone invited, can create an account. Everyone else joins the list.'
+                : 'Off: anyone can create an account. Turn it on to cap sign-ups; people already in keep their accounts.'}
+            </p>
+          </div>
+          <Switch aria-labelledby="waitlist-mode-label" checked={Boolean(data?.waitlistMode)} disabled={!data || switching}
+            onCheckedChange={(on) => void setWaitlistMode(on)} />
+        </div>
+      </Section>
+
       <Section title="At a glance">
         <StatStrip
           stats={[

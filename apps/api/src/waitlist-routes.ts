@@ -5,9 +5,10 @@ import { AdminWaitlistUpdateSchema, WaitlistAccessSchema, WaitlistJoinSchema } f
 import { requireSuperAdmin } from './auth.js';
 import { sendTransactionalEmail } from './integrations/email.js';
 import { countryFromRequest } from './services/geo-country.js';
+import { savePlatformSettings } from './platform-settings.js';
 
 /**
- * Beta waitlist. While WAITLIST_MODE is "on" (environment or the Control Center), new accounts can only be
+ * Beta waitlist. While WAITLIST_MODE is "on" (environment, or the switch on the admin Waitlist page), new accounts can only be
  * created for emails a super admin has approved here, emails with a pending team invite, or the very first
  * account on a fresh install (so the owner can sign up and be made super admin).
  */
@@ -187,6 +188,18 @@ export function registerWaitlistRoutes(
     const rows = entries.map(({ accessToken: _secret, ...e }) => ({ ...e, referrals: referrals.get(e.id) ?? 0, registered: accounts.has(e.email) }));
     const fromUs = await prisma.waitlistEntry.count({ where: { country: 'US' } });
     return { success: true, data: { entries: rows, counts: { waiting, approved, confirmed, fromUs }, waitlistMode: waitlistMode() } };
+  });
+
+  // The switch on the admin Waitlist page. Saved as a platform setting, so it outlasts restarts, overrides the
+  // environment and reaches every API and worker process within 30 seconds.
+  app.put('/api/v1/admin/waitlist/mode', async (request, reply) => {
+    const ctx = await requireSuperAdmin(prisma, request, reply);
+    if (!ctx) return;
+    const on = (request.body as { on?: unknown } | null)?.on;
+    if (typeof on !== 'boolean') return reply.status(400).send({ success: false, errorCode: 'VALIDATION_ERROR', error: 'Say whether the waitlist is on.' });
+    await savePlatformSettings(prisma, { WAITLIST_MODE: on ? 'on' : 'off' }, ctx.userId);
+    await logAudit('WAITLIST_MODE_CHANGED', 'PlatformSetting', 'WAITLIST_MODE', { on }, undefined, ctx.userId);
+    return { success: true, data: { waitlistMode: waitlistMode() } };
   });
 
   app.get('/api/v1/admin/waitlist/export', async (request, reply) => {

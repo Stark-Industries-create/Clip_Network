@@ -146,3 +146,17 @@ share of the clip watched, plus "% swiped away" on Instagram). YouTube shares no
 them from YouTube Analytics (`metricsVersion >= 2` and `sharesReported`), instead of always a dash.
 Checked on the local stack with a sample post (57 shares on 12,400 views shows 4.6; 46% watched, 32% swiped away);
 no live platform numbers were available locally.
+
+## 2026-12-20 (late): YouTube videos kept private, waitlist switch
+
+- Posts made from Clip Network to YouTube collecting no views: nothing in the posting or metrics code drops them,
+  and production data was not readable from here. The likely cause visible from the code: YouTube keeps every
+  upload private when the Google project that uploads it has not passed YouTube's API audit (documented for
+  `videos.insert`), and our status check still treated such a video as posted. The metrics fetch now asks for the
+  video's status too, and when YouTube shows it private although the account posts publicly (and it is not waiting
+  for its own publish time), the post's numbers carry the note "YouTube is keeping this video private, so nobody
+  can watch it" and the worker logs a warning. If that note appears in production, the fix is the audit request
+  for the Google Cloud project (YouTube API Services audit form), not code.
+- The admin Waitlist page has a Waitlist switch. It saves `WAITLIST_MODE` as a platform setting (encrypted, like
+  Connected services values), which overrides the environment and reaches every API and worker process within
+  30 seconds; no redeploy. Checked on the local stack: on and off from the page, the public status follows.

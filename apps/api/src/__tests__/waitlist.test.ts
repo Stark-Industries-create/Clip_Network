@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
+import { signupAllowed } from '../waitlist-routes.js';
 
 const DB_PATH = join(process.cwd(), 'data', 'test-waitlist.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
@@ -197,4 +198,20 @@ describe('Private beta waitlist', () => {
     expect(again.reminded).toBe(0);
     expect(send).toHaveBeenCalledTimes(1);
   });
+
+  it('lets a super admin switch the waitlist off and back on from the Waitlist page', async () => {
+    const mode = (on: unknown, headers?: Record<string, string>) =>
+      app.inject({ method: 'PUT', url: '/api/v1/admin/waitlist/mode', payload: { on }, ...(headers ? { headers } : {}) });
+    expect((await mode(false)).statusCode).toBe(401);
+    expect((await mode('off', admin)).statusCode).toBe(400);
+    const off = await mode(false, admin);
+    expect(off.json().data.waitlistMode).toBe(false);
+    expect((await app.inject({ method: 'GET', url: '/api/v1/waitlist/status' })).json().data.waitlistMode).toBe(false);
+    expect(await signupAllowed(prisma, 'anyone@beta.test')).toBe(true);
+    // Saved, so it holds after the settings are read again from the database.
+    expect((await prisma.platformSetting.findUnique({ where: { key: 'WAITLIST_MODE' } }))).not.toBeNull();
+    expect((await mode(true, admin)).json().data.waitlistMode).toBe(true);
+    expect(await signupAllowed(prisma, 'anyone@beta.test')).toBe(false);
+  });
 });
+

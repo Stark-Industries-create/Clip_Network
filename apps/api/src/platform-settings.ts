@@ -81,7 +81,12 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
 ];
 
-const FIELDS = new Map(SETTING_GROUPS.flatMap((group) => group.fields.map((field) => [field.key, field] as const)));
+/** Settings switched from their own admin page rather than Connected services: saved and applied the same way. */
+export const SWITCH_FIELDS: SettingField[] = [
+  { key: 'WAITLIST_MODE', label: 'Waitlist', secret: false, pattern: /^(on|off)$/, hint: 'on or off' },
+];
+
+const FIELDS = new Map([...SETTING_GROUPS.flatMap((group) => group.fields), ...SWITCH_FIELDS].map((field) => [field.key, field] as const));
 
 const baseEnv = new Map<string, string | undefined>();
 const applied = new Set<string>();
