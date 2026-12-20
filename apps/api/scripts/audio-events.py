@@ -2,7 +2,9 @@
 
 Usage: audio-events.py WAV [--model PATH_OR_URL] [--min-score 0.3] [--offset SECONDS]
 Prints {"events": [{"t": seconds, "kind": "LAUGHTER", "score": 0.0-1.0}, ...]} on stdout.
-The model is --model, else env AUDIO_EVENTS_MODEL (a local SavedModel directory), else TF Hub.
+The model is --model, else env AUDIO_EVENTS_MODEL, else TF Hub. A .tflite model (MediaPipe's YAMNet) runs with
+MediaPipe's audio classifier and needs no TensorFlow; anything else is a TensorFlow SavedModel or TF Hub address.
+The WAV for the MediaPipe path is 16-bit PCM (what the worker writes); both paths score the same 521 AudioSet classes.
 """
 
 import argparse
@@ -67,6 +69,55 @@ def merge_events(events, gap=MERGE_SECONDS):
         if best is not None:
             merged.append(best)
     return sorted(merged, key=lambda e: (e["t"], e["kind"]))
+
+
+def named_frame_events(frames, min_score):
+    """Events from frames given as (centre seconds, {class name: score}): one per kind whose best class reaches min_score."""
+    events = []
+    for t, scores in frames:
+        for kind, names in KIND_CLASSES.items():
+            score = max((float(scores.get(name, 0.0)) for name in names), default=0.0)
+            if score >= min_score:
+                events.append({"t": round(t, 3), "kind": kind, "score": round(min(1.0, max(0.0, score)), 4)})
+    return events
+
+
+def detect_mediapipe(path, model_location, min_score, offset):
+    """YAMNet through MediaPipe Tasks: about 0.975 s windows, read a minute at a time so long recordings stay small."""
+    import wave
+
+    import numpy as np
+    from mediapipe.tasks.python import audio as mp_audio
+    from mediapipe.tasks.python.components.containers import audio_data
+    from mediapipe.tasks.python.core import base_options
+
+    options = mp_audio.AudioClassifierOptions(
+        base_options=base_options.BaseOptions(model_asset_path=model_location),
+        max_results=-1, running_mode=mp_audio.RunningMode.AUDIO_CLIPS)
+    events = []
+    with wave.open(path) as source, mp_audio.AudioClassifier.create_from_options(options) as classifier:
+        if source.getsampwidth() != 2:
+            raise SystemExit("MediaPipe audio events need a 16-bit PCM WAV")
+        rate, channels = source.getframerate(), source.getnchannels()
+        chunk = rate * 60
+        start = 0
+        while True:
+            raw = source.readframes(chunk)
+            if not raw:
+                break
+            pcm = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+            if channels > 1:
+                pcm = pcm.reshape(-1, channels).mean(axis=1)
+            frames = []
+            for result in classifier.classify(audio_data.AudioData.create_from_array(pcm, rate)):
+                scores = {c.category_name: c.score for c in result.classifications[0].categories}
+                frames.append((start / rate + result.timestamp_ms / 1000 + 0.4875, scores))
+            events.extend(named_frame_events(frames, min_score))
+            start += len(pcm)
+    merged = merge_events(events)
+    for event in merged:
+        event["t"] = round(event["t"] + offset, 3)
+    return merged
 
 
 def read_class_names(path):
@@ -162,7 +213,8 @@ def main(argv=None):
     parser.add_argument("--min-score", type=float, default=0.3)
     parser.add_argument("--offset", type=float, default=0.0)
     args = parser.parse_args(argv)
-    print(json.dumps({"events": detect(args.wav, args.model, args.min_score, args.offset)}))
+    run = detect_mediapipe if args.model.endswith(".tflite") else detect
+    print(json.dumps({"events": run(args.wav, args.model, args.min_score, args.offset)}))
 
 
 if __name__ == "__main__":

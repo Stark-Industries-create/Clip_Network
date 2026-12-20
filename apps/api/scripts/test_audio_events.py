@@ -49,6 +49,16 @@ class MergeEventsTest(unittest.TestCase):
             {"t": 5.0, "kind": "LAUGHTER", "score": 0.5},
         ])
 
+    def test_named_frames_keep_the_best_class_per_kind(self):
+        frames = [(0.5, {"Giggle": 0.4, "Laughter": 0.7, "Speech": 0.9}), (1.5, {"Shout": 0.35, "Applause": 0.1})]
+        self.assertEqual(events.named_frame_events(frames, 0.3), [
+            {"t": 0.5, "kind": "LAUGHTER", "score": 0.7},
+            {"t": 1.5, "kind": "SCREAMING", "score": 0.35},
+        ])
+
+    def test_named_frames_below_the_threshold_give_nothing(self):
+        self.assertEqual(events.named_frame_events([(0.5, {"Laughter": 0.29})], 0.3), [])
+
     def test_empty_input(self):
         self.assertEqual(events.merge_events([]), [])
 

@@ -113,16 +113,22 @@ COPY THIRD_PARTY_NOTICES.md /opt/clip-emoji/THIRD_PARTY_NOTICES.md
 
 FROM runner AS inference
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends curl python3 python3-venv \
+# MediaPipe Tasks (YAMNet sound events without TensorFlow) is installed without its own dependencies: it asks for the
+# GUI build of OpenCV, which would replace the pinned headless one. libegl1 and libgles2 are loaded even on CPU.
+RUN apt-get update && apt-get install -y --no-install-recommends curl python3 python3-venv libegl1 libgles2 \
  && rm -rf /var/lib/apt/lists/* \
  && python3 -m venv /opt/clip-python \
- && /opt/clip-python/bin/pip install --no-cache-dir 'yt-dlp[default]==2026.10.26' 'opencv-python-headless==4.14.0.94' 'bgutil-ytdlp-pot-provider==2.0.2'
+ && /opt/clip-python/bin/pip install --no-cache-dir 'yt-dlp[default]==2026.10.26' 'opencv-python-headless==4.14.0.94' 'bgutil-ytdlp-pot-provider==2.0.2' \
+ && /opt/clip-python/bin/pip install --no-cache-dir --no-deps 'mediapipe==1.5.0' \
+ && /opt/clip-python/bin/pip install --no-cache-dir 'absl-py==2.5.1' 'flatbuffers==26.12.11' 'certifi==2026.11.20' 'matplotlib==3.11.2'
 COPY --from=whisper /build/out/bin/whisper-cli /usr/local/bin/whisper-cli
 RUN mkdir -p /opt/clip-models \
  && curl -fsSL --retry 3 -o /opt/clip-models/base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin \
  && curl -fsSL --retry 3 -o /opt/clip-models/base-q8_0.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q8_0.bin \
  && curl -fsSL --retry 3 -o /opt/clip-models/yunet.onnx https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx \
  && curl -fsSL --retry 3 -o /opt/clip-models/vad.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin \
+ && curl -fsSL --retry 3 -o /opt/clip-models/yamnet.tflite https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite \
+ && echo '4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf  /opt/clip-models/yamnet.tflite' | sha256sum -c - \
  && echo '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe  /opt/clip-models/base.bin' | sha256sum -c - \
  && echo 'c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9  /opt/clip-models/base-q8_0.bin' | sha256sum -c - \
  && echo '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4  /opt/clip-models/yunet.onnx' | sha256sum -c - \
@@ -157,6 +163,9 @@ ENV CLIP_FINAL_CAPTION_MODEL=/opt/clip-models/base.bin
 # exact edges keep base.bin with five beams.
 ENV WHISPER_SCAN_MODEL=/opt/clip-models/base-q8_0.bin
 ENV FACECAM_YUNET_MODEL=/opt/clip-models/yunet.onnx
+# Laughter, applause, cheering and screaming (AUDIO_EVENTS_ENABLED=true turns them on): YAMNet through MediaPipe.
+ENV AUDIO_EVENTS_MODEL=/opt/clip-models/yamnet.tflite
+ENV MPLCONFIGDIR=/tmp/matplotlib
 # Check every finished clip (black frames, silence, loudness, caption accuracy) and send problems to review.
 ENV CLIP_QA_ENABLED=true
 USER app

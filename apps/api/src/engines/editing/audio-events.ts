@@ -20,7 +20,10 @@ export interface AudioEventsConfig {
 
 const KINDS: ReadonlySet<string> = new Set<AudioEventKind>(['LAUGHTER', 'APPLAUSE', 'CHEERING', 'SCREAMING']);
 
-/** Audio event detection is opt-in: it needs TensorFlow and the YAMNet model on the worker. */
+/**
+ * Audio event detection is opt-in. The worker image carries YAMNet for MediaPipe (AUDIO_EVENTS_MODEL, a .tflite file),
+ * which needs no TensorFlow; any other model path or address runs through TensorFlow and TF Hub.
+ */
 export function audioEventsConfig(env: NodeJS.ProcessEnv = process.env): AudioEventsConfig | null {
   if (env['AUDIO_EVENTS_ENABLED']?.trim().toLowerCase() !== 'true') return null;
   const minScore = Number(env['AUDIO_EVENTS_MIN_SCORE']);
