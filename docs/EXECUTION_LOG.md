@@ -108,3 +108,31 @@ Not built:
 - Genre picker: styles and strategy modes already cover it; no measured reason to change detection.
 
 API 1088 and web 367 tests pass (vitest also reports its known worker RPC timeout, not a test failure). Checked in the local app: the chapter list for the benchmark recording, the quote option saving the layout.
+
+## 2026-12-20 (night): MediaPipe sound events, Studio talk style, research
+
+What changed:
+- Laughter, applause, cheering and screaming detection (`scripts/audio-events.py`) can run YAMNet through MediaPipe
+  Tasks (a .tflite model) instead of TensorFlow, which the worker image never had. The image now carries MediaPipe
+  1.5.0 (installed without its dependencies, so the pinned headless OpenCV 4.14 stays), libegl1/libgles2 and the
+  YAMNet .tflite pinned by SHA-256 (`AUDIO_EVENTS_MODEL`). Detection stays off until `AUDIO_EVENTS_ENABLED=true`.
+  Measured in the rebuilt worker through the app's own code: 130 s of a MrBeast video in 1.8 s; laughter at 18 s
+  and cheering at 106 s at a 0.1 threshold; nothing above the default 0.3 there, and nothing at all on a talk-only
+  podcast clip. The same YAMNet scores as the TensorFlow path, so thresholds keep their meaning.
+- New built-in style "Studio talk", from a studied Colin and Samir clip: a headline over the opening with one red
+  word, small white sentence-case captions three words at a time with the key word in red, film grade, no effects.
+  Rendered on a Raj Shamani clip locally. Its name lower-third was turned off after that render showed the creator's
+  name over the guest who was speaking.
+- Cold open checked in the editor preview in the browser: playing from the start shows the peak line first, then
+  the clip from its start.
+- Research note: docs/research/short-form-distribution-2026-12.md (sources for what platforms reward; most
+  edit-level claims have no public evidence; variant testing through Trial Reels is the defensible next step).
+
+Not built, and why:
+- Evidence inserts (a chart or clip of what the speaker names): needs pictures of named things with the right to use them.
+- A name for each speaker: needs a name per diarized voice, which nothing provides yet.
+- Variant posting as Instagram Trial Reels: needs a live Instagram account to verify.
+- Face Landmarker (mouth blendshapes) for speaker framing: tried to install, not wired in; replacing the working
+  mouth-motion matcher needs a labelled set to show it is better.
+- Seen in the Studio talk render: some captions of a Hindi-English recording come out in Urdu script. A language
+  setting problem of that recording, left for the spoken-language picker.

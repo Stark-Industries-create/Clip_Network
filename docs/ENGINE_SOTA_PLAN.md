@@ -52,7 +52,7 @@ Grey reveal, One word). Open gaps from that study are listed at the end of the r
 1. **Viewer clips as eval labels** (above). Small, and it unlocks honest measurement of everything else.
 2. **Per-creator learning loop.** Post metrics already flow in (METRICS tasks). Rerank each creator's candidates by
    what their past clips held viewers on: hook type, length, content type. No competitor documents this.
-3. **Cold open (hook-first).** Play the payoff line first, then the story. Blocked today: `planEditTimeline`,
+3. **Cold open (hook-first).** Built (2026-12-20, opt-in `motion.coldOpen`). Kept for history: `planEditTimeline`,
    `mapTime` and `remapCues` assume parts in source order without repeats. It needs an explicit `coldOpen` prefix
    segment outside `parts`, its own caption timing, and the edit plan schema bumped to version 2. Nobody in the
    category does this.
