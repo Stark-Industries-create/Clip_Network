@@ -3,6 +3,19 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: shadcn skill for Claude Code and Codex
+
+Installed the `shadcn` skill from shadcn-ui/ui (`npx skills add shadcn-ui/ui --skill shadcn -a claude-code -a codex`;
+the repo moved from shadcn/ui). Not installed: its Radix-to-Base UI migration skill. The install audit showed
+Socket "gptMalware" (critical) and Snyk medium; every file was read before use: Markdown guidance, one script that
+only lists local files, examples and evals, no hidden instructions and nothing sent anywhere. What it does do: it
+runs `npx shadcn@latest info --json` when loaded and pre-approves `npx shadcn@latest *`, so the shadcn CLI is fetched
+from npm at its latest version. `apps/web/components.json` now describes our kit (Radix, `@/components/ui`, lucide,
+Tailwind v4 CSS) so the CLI sees our 14 components instead of Base UI defaults. `AGENTS.md` (Codex) and
+`CLAUDE.md` (Claude Code, imports AGENTS.md) say where our kit replaces shadcn parts and forbid `init`, `apply`,
+presets and `--overwrite`. Applied its loading rule: six hand-made pulsing placeholders now use `Skeleton`.
+Checked: web types and tests (374). Not checked in the browser: the six placeholders (same classes as before).
+
 ## 2026-12-21: one New clip button in the same place on every page
 
 Walked the signed-in app on the local stack as a new account, next to what OpusClip shows: paste box on Home,

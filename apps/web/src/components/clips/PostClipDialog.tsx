@@ -15,6 +15,7 @@ import { apiRequest, type SocialAccount } from '@/lib/saas-types';
 import { futureDefault, rememberAccounts, rememberedAccounts, rememberFuture, startingAccounts } from '@/lib/post-memory';
 import { cn } from '@/lib/utils';
 import { AWAITING, postButtonLabel, repeatedTitles } from './post-label';
+import { Skeleton } from '@/components/ui/skeleton';
 
 export type PostableClip = { id: string; title: string; approvalStatus: string; executionStatus: string; creatorId?: string | null };
 
@@ -210,7 +211,7 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
         </p>
       ) : accounts === null ? (
         <div className="space-y-2" aria-busy="true" aria-label="Loading accounts">
-          {[0, 1].map((i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-secondary/60" />)}
+          {[0, 1].map((i) => <Skeleton key={i} className="h-12 bg-secondary/60" />)}
         </div>
       ) : none ? (
         <p className="text-sm text-muted-foreground">

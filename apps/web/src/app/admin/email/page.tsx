@@ -18,6 +18,7 @@ import { planLabel } from '@/components/admin/admin-labels';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
+import { Skeleton } from '@/components/ui/skeleton';
 
 // Shapes from apps/api/src/admin-email-routes.ts.
 interface AutomaticEmail { id: string; name: string; trigger: string; sent7: number; sent30: number; lastSentAt: string | null }
@@ -434,7 +435,7 @@ function BroadcastHistory({ rows }: { rows: BroadcastRow[] }) {
 
 /** A rendered email, isolated from the page: no scripts, no same-origin access. */
 function EmailFrame({ html, title }: { html: string | null; title: string }) {
-  if (!html) return <div aria-busy="true" className="h-[560px] animate-pulse bg-secondary/40 motion-reduce:animate-none" />;
+  if (!html) return <Skeleton aria-busy="true" className="h-[560px] rounded-none bg-secondary/40 motion-reduce:animate-none" />;
   return <iframe title={title} sandbox="" srcDoc={html} className="block h-[560px] w-full bg-[#0B0B0D]" />;
 }
 

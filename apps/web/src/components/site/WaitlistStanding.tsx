@@ -8,6 +8,7 @@ import { SiteWaitlist } from '@/components/site/SiteWaitlist';
 import { appHref } from '@/lib/hosts';
 import { inviteLink } from '@/lib/referral';
 import { apiRequest } from '@/lib/saas-types';
+import { Skeleton } from '@/components/ui/skeleton';
 
 type Standing =
   | { status: 'WAITING'; email: string; referralCode: string; position: number; waiting: number; referrals: number; jump: number }
@@ -47,9 +48,9 @@ export function WaitlistStanding() {
     return (
       <div role="status" aria-live="polite" className="space-y-6">
         <span className="sr-only">Loading your place in line…</span>
-        <div className="h-4 w-40 animate-pulse rounded bg-muted motion-reduce:animate-none" />
-        <div className="h-24 w-56 animate-pulse rounded bg-muted motion-reduce:animate-none" />
-        <div className="h-[148px] animate-pulse rounded-lg border border-border bg-card/60 motion-reduce:animate-none" />
+        <Skeleton className="h-4 w-40 rounded bg-muted motion-reduce:animate-none" />
+        <Skeleton className="h-24 w-56 rounded bg-muted motion-reduce:animate-none" />
+        <Skeleton className="h-[148px] border border-border bg-card/60 motion-reduce:animate-none" />
       </div>
     );
   }

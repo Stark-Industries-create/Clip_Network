@@ -10,6 +10,7 @@ import { apiRequest } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
 import type { EditingStyleSpec } from '@/lib/editing-style';
 import { friendlyError } from '@/lib/humanize';
+import { Skeleton } from '@/components/ui/skeleton';
 
 export interface SetupCreator {
   id: string;
@@ -169,7 +170,7 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
         {stylesFailed ? (
           <p className="mt-2 text-xs text-muted-foreground">Styles could not be loaded. <button type="button" className="underline" onClick={() => void loadStyles()}>Try again</button></p>
         ) : !styles ? (
-          <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6">{Array.from({ length: 6 }, (_, i) => <div key={i} className="aspect-[9/16] animate-pulse rounded-lg bg-muted" />)}</div>
+          <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="aspect-[9/16] bg-muted" />)}</div>
         ) : (
           <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6" role="radiogroup" aria-label="Style">
             <button type="button" role="radio" aria-checked={settings.editingStyleId === null} disabled={!!saving}

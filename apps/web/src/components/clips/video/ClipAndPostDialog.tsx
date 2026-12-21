@@ -12,6 +12,7 @@ import { humanize } from '@/lib/humanize';
 import type { SocialAccount } from '@/lib/saas-types';
 import { accountsWord, type Moment } from '@/lib/video-flow';
 import { cn } from '@/lib/utils';
+import { Skeleton } from '@/components/ui/skeleton';
 
 const canPost = (account: SocialAccount) => (account.status ?? 'CONNECTED') === 'CONNECTED';
 const storageKey = (workspaceId: string) => `clipnetwork.postTo.${workspaceId}`;
@@ -98,7 +99,7 @@ export function ClipAndPostDialog({ moment, accounts, failed, workspaceId, onClo
         </div>
       ) : accounts === null ? (
         <div className="space-y-2" aria-busy="true" aria-label="Loading accounts">
-          {[0, 1].map((i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-secondary/60" />)}
+          {[0, 1].map((i) => <Skeleton key={i} className="h-12 bg-secondary/60" />)}
         </div>
       ) : none ? (
         <p className="text-sm text-muted-foreground">Connect an account to post.</p>
