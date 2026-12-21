@@ -3,6 +3,26 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: admin console on the app kit, phone fixes
+
+The admin console kept its own versions of a few kit parts. Now:
+- `Segmented` (the Period, status and view sets on 12 admin pages and the billing interval in Settings) is built on
+  the kit's ToggleGroup: one Tab stop, arrow keys between options, and the chosen option drawn white as everywhere
+  else in the app.
+- `ErrorPanel` is the app's `LoadError`; `SelectFilter` is the kit's `NativeSelect`.
+- Support's ticket status set is a ToggleGroup whose saving option shows the pending spinner.
+- Email's "No Resend key" warning, its template error and Connected services' missing encryption key warning are
+  `Alert`s.
+Phone fixes found on the local stack at 429px:
+- The overview charts placed a date label every N days whatever the width, so labels ran into each other. They now
+  space by width, as the admin Analytics charts already did.
+- Figure labels in `StatStrip` cut their last words ("Signed in, last 30 da…"); they wrap to a second line.
+- A hidden screen-reader label in a scrolling table sat outside its scroll box and made Clip processing scroll
+  sideways. The kit table and the admin DataTable now contain it, which fixes every table.
+- An `Alert` with an action squeezed its text into a narrow column; the action now drops below the text.
+Checked: web types and tests (383); every admin page and Analytics on the local stack as a local super admin: no
+sideways scroll, alerts announced with the right role, option sets as radiogroups.
+
 ## 2026-12-21: kit Dialog for Allow anyway, kit Checkbox everywhere
 
 The brand check's "Allow anyway?" box was a fixed overlay with its own Escape handler: Tab could leave it and reach

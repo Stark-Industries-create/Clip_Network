@@ -10,6 +10,7 @@ import { AdminPage, DataBoundary, LoadingPanel, Panel, Section, useAdminData } f
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { useConfirm } from '@/components/ui/dialog';
+import { Alert } from '@/components/ui/alert';
 
 type Field = { key: string; label: string; secret: boolean; hint: string | null; source: 'ADMIN' | 'ENVIRONMENT' | 'MISSING'; preview: string | null };
 type Group = { id: string; title: string; description: string; docsUrl: string | null; ready: boolean; fields: Field[] };
@@ -190,10 +191,10 @@ export default function AdminIntegrationsPage() {
       {(data) => (<>
       {!data.encryptionReady && (
         <Section title="Needs attention">
-          <p role="alert" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
+          <Alert variant="warning" className="text-xs">
             Saved keys are not fully protected yet: the server is missing its own encryption key. Ask engineering to add it before going live.
             <span className="mt-1 block font-mono text-xs text-muted-foreground">Setting name for engineering: ENCRYPTION_MASTER_KEY</span>
-          </p>
+          </Alert>
         </Section>
       )}
       <Section

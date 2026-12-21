@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { AlertTriangle, ChevronLeft, ChevronRight, Lock, RefreshCw, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Lock, RefreshCw, Search, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -14,6 +14,9 @@ import { PosterTitle, Timecode } from '@/components/brand/Poster';
 import { PageStack, Panel as SectionPanel, Section, SectionTitle, StatStrip, type Stat } from '@/components/ui/section';
 import { adminPlace } from './nav';
 import { EMPTY_VALUE, timeAgo } from './format';
+import { Alert, LoadError } from '@/components/ui/alert';
+import { NativeSelect } from '@/components/ui/input';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 // The page structure every signed-in page uses (docs/FRONTEND_REFERENCE.md section 13), re-exported so admin pages
 // import their building blocks from one place.
@@ -243,16 +246,9 @@ export function LoadingSheet({ count = 4 }: { count?: number }) {
   );
 }
 
+/** A load that failed, with Try again: the app's LoadError, so admin errors read like every other page's. */
 export function ErrorPanel({ message, onRetry, className }: { message: string; onRetry?: () => void; className?: string }) {
-  return (
-    <div role="alert" className={cn('flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm', className)}>
-      <span className="flex min-w-0 items-start gap-2">
-        <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-        <span>{message}</span>
-      </span>
-      {onRetry && <Button size="sm" variant="outline" onClick={onRetry}><RefreshCw aria-hidden className="h-3.5 w-3.5" />Try again</Button>}
-    </div>
-  );
+  return onRetry ? <LoadError message={message} onRetry={onRetry} className={className} /> : <Alert variant="destructive" className={className}>{message}</Alert>;
 }
 
 /** The API refused: not a company admin, signed out, or two-step sign-in missing. */
@@ -320,30 +316,27 @@ export function RefreshControl({ updatedAt, refreshing, onRefresh }: { updatedAt
 // -----------------------------------------------------------------------------------------------------------------
 // Controls
 
+/**
+ * A pick-one set in the console's compact size, on the kit's ToggleGroup: one Tab stop, arrow keys between options,
+ * and the chosen option drawn as everywhere else in the app.
+ */
 export function Segmented<V extends string | number>({
   label, value, options, onChange, className,
 }: { label: string; value: V; options: Array<{ value: V; label: string }>; onChange: (value: V) => void; className?: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cn('inline-flex max-w-full overflow-x-auto rounded-md border border-border bg-card p-0.5', className)}>
-      {options.map((option) => {
-        const active = option.value === value;
-        return (
-          <button
-            key={String(option.value)}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            onClick={() => onChange(option.value)}
-            className={cn(
-              'h-7 shrink-0 rounded-[4px] px-2.5 font-mono text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
-              active ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {option.label}
-          </button>
-        );
-      })}
-    </div>
+    <ToggleGroup
+      aria-label={label}
+      quiet
+      value={String(value)}
+      onValueChange={(next) => { const option = options.find((o) => String(o.value) === next); if (option) onChange(option.value); }}
+      className={cn('inline-flex max-w-full flex-nowrap gap-0.5 overflow-x-auto rounded-md border border-border bg-card p-0.5', className)}
+    >
+      {options.map((option) => (
+        <ToggleGroupItem key={String(option.value)} value={String(option.value)} className="h-7 shrink-0 rounded-[4px] px-2.5 font-mono text-xs">
+          {option.label}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
   );
 }
 
@@ -369,13 +362,9 @@ export function SelectFilter({
   return (
     <label className="flex items-center gap-2 text-xs text-muted-foreground">
       <span className="font-mono text-xs">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
+      <NativeSelect value={value} onChange={(e) => onChange(e.target.value)} className="w-auto px-2">
         {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select>
+      </NativeSelect>
     </label>
   );
 }
@@ -406,7 +395,7 @@ export function Pagination({ page, pageSize, total, onPage }: { page: number; pa
 /** `compact` drops the 640px minimum width, for short tables in half-width panels. */
 export function DataTable({ children, label, compact = false }: { children: React.ReactNode; label: string; compact?: boolean }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table aria-label={label} className={cn('w-full text-left text-sm', !compact && 'min-w-[640px]')}>{children}</table>
     </div>
   );

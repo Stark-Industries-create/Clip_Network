@@ -45,7 +45,7 @@ export function Alert({ className, variant, action, plain = false, children, ...
       {!plain && (
         <Icon aria-hidden className={cn('size-4 shrink-0', variant === 'destructive' ? 'text-destructive' : variant === 'warning' ? 'text-warning' : 'text-muted-foreground')} />
       )}
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-56">
         {/* The colour and icon say how serious it is; this says it to screen readers too. */}
         {variant === 'destructive' && <span className="sr-only">Error: </span>}
         {variant === 'warning' && <span className="sr-only">Warning: </span>}

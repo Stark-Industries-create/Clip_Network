@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Check, Eye, Mail, Megaphone, Send, Users } from 'lucide-react';
+import { Check, Eye, Mail, Megaphone, Send, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog } from '@/components/ui/dialog';
@@ -19,6 +19,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Alert } from '@/components/ui/alert';
 
 // Shapes from apps/api/src/admin-email-routes.ts.
 interface AutomaticEmail { id: string; name: string; trigger: string; sent7: number; sent30: number; lastSentAt: string | null }
@@ -101,16 +102,10 @@ function SendingSection({ data }: { data: EmailData }) {
   return (
     <Section title="Sending" description="Email goes out through Resend, from the address below.">
       {!(apiKey && from) && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
-          <span className="flex min-w-0 items-start gap-2">
-            <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-            <span>
-              {!apiKey ? 'No Resend key is saved, so no email goes out.' : 'No From address is set, so Resend refuses to send.'}
-              {' '}Automatic emails start as soon as both are set.
-            </span>
-          </span>
-          <Button asChild size="sm" variant="outline"><Link href="/admin/integrations">Open Connected services</Link></Button>
-        </div>
+        <Alert variant="warning" action={<Button asChild size="sm" variant="outline"><Link href="/admin/integrations">Open Connected services</Link></Button>}>
+          {!apiKey ? 'No Resend key is saved, so no email goes out.' : 'No From address is set, so Resend refuses to send.'}
+          {' '}Automatic emails start as soon as both are set.
+        </Alert>
       )}
       <StatStrip
         stats={toStats([
@@ -550,7 +545,7 @@ function TemplatesSection({ templates, selected, onSelect, canSend }: { template
               </Button>
             )}
           >
-            {error ? <p role="alert" className="p-5 text-sm text-destructive">{error}</p> : (
+            {error ? <div className="p-5"><Alert variant="destructive">{error}</Alert></div> : (
               <>
                 <p className="border-b border-border px-5 py-2 text-xs text-muted-foreground">
                   Subject: <span className="text-foreground">{rendered?.subject ?? 'Loading…'}</span>

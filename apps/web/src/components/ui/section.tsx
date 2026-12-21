@@ -122,8 +122,9 @@ export function StatStrip({ stats, className, narrow = false }: { stats: Stat[];
       {stats.map((stat, index) => {
         const body = (
           <>
-            <p className="flex items-center justify-between gap-2 font-mono text-xs leading-4 text-muted-foreground">
-              <span className="truncate">{stat.label}</span>
+            {/* A label wraps to a second line rather than losing its last words ("Signed in, last 30 days" on a phone). */}
+            <p className="flex items-start justify-between gap-2 font-mono text-xs leading-4 text-muted-foreground">
+              <span className="line-clamp-2 [overflow-wrap:anywhere]">{stat.label}</span>
               {stat.href && (
                 <ArrowRight aria-hidden className="h-3 w-3 shrink-0 opacity-0 transition-opacity duration-150 ease-out group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none" />
               )}

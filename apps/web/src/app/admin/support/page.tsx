@@ -1,8 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Inbox, Loader2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Inbox } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
   AdminPage, DataBoundary, EmptyState, Frame, LoadingPanel, RefreshControl, Section, useAdminData,
@@ -10,6 +9,7 @@ import {
 import { planLabel, priorityLabel, ticketStatusLabel } from '@/components/admin/admin-labels';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 interface AdminTicket {
   id: string;
@@ -105,23 +105,15 @@ export default function AdminSupportPage() {
               </div>
             </div>
             <p className="leading-relaxed text-muted-foreground">{t.message}</p>
-            <div className="flex flex-wrap gap-2 pt-1" role="group" aria-label={`Status of "${t.subject}"`}>
+            <ToggleGroup className="gap-2 pt-1" aria-label={`Status of "${t.subject}"`} value={t.status}
+              onValueChange={(st) => { if (st !== t.status) void setStatus(t.id, st as (typeof STEPS)[number]); }}>
               {STEPS.map((st) => (
-                <Button
-                  key={st}
-                  size="sm"
-                  variant={t.status === st ? 'selected' : 'outline'}
-                  aria-pressed={t.status === st}
-                  aria-busy={saving[t.id] === st || undefined}
-                  disabled={Boolean(saving[t.id])}
-                  className="h-9 text-xs"
-                  onClick={() => void setStatus(t.id, st)}
-                >
-                  {saving[t.id] === st && <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />}
+                <ToggleGroupItem key={st} value={st} className="h-9 text-xs"
+                  pending={saving[t.id] === st} disabled={Boolean(saving[t.id])}>
                   {ticketStatusLabel(st).label}
-                </Button>
+                </ToggleGroupItem>
               ))}
-            </div>
+            </ToggleGroup>
           </article>
           );
         };

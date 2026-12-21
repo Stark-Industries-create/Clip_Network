@@ -74,10 +74,6 @@ function attentionItems(data: Overview, failedNow: number | null) {
   return items;
 }
 
-function tickInterval(points: number) {
-  return points <= 10 ? 0 : Math.ceil(points / 8) - 1;
-}
-
 const ACTIVITY_GRID = 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]';
 
 /** The loaded page's sections with placeholders in them, so nothing jumps when the figures arrive. */
@@ -121,7 +117,6 @@ export default function AdminOverviewPage() {
           const failed = data.failures.clips + data.failures.posts + data.failures.versions;
           const hasMoneyOrSignups = data.series.some((p) => p.revenueCents !== 0 || p.signups > 0);
           const hasClips = data.series.some((p) => p.clips > 0 || p.failed > 0);
-          const interval = tickInterval(data.series.length);
           return (
             <>
               <Section title="Needs attention" count={attention.length ? formatNumber(attention.length) : undefined}>
@@ -231,7 +226,7 @@ export default function AdminOverviewPage() {
                             <ResponsiveContainer width="100%" height="100%">
                               <ComposedChart data={data.series} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
                                 <CartesianGrid stroke={CHART.grid} vertical={false} />
-                                <XAxis dataKey="date" tickFormatter={dayLabel} tick={CHART.axis} interval={interval} tickLine={false} axisLine={false} />
+                                <XAxis dataKey="date" tickFormatter={dayLabel} tick={CHART.axis} interval="preserveStartEnd" minTickGap={32} tickLine={false} axisLine={false} />
                                 {/* At least $0 to $10, so days without payments don't stretch the axis to fractions of a cent. */}
                                 <YAxis yAxisId="money" domain={[0, (max: number) => Math.max(max, 1000)]} allowDecimals={false} tickFormatter={(v: number) => formatMoney(v)} tick={CHART.axis} width={56} tickLine={false} axisLine={false} />
                                 <YAxis yAxisId="people" orientation="right" allowDecimals={false} tick={CHART.axis} width={32} tickLine={false} axisLine={false} />
@@ -266,7 +261,7 @@ export default function AdminOverviewPage() {
                             <ResponsiveContainer width="100%" height="100%">
                               <AreaChart data={data.series} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
                                 <CartesianGrid stroke={CHART.grid} vertical={false} />
-                                <XAxis dataKey="date" tickFormatter={dayLabel} tick={CHART.axis} interval={interval} tickLine={false} axisLine={false} />
+                                <XAxis dataKey="date" tickFormatter={dayLabel} tick={CHART.axis} interval="preserveStartEnd" minTickGap={32} tickLine={false} axisLine={false} />
                                 <YAxis allowDecimals={false} tick={CHART.axis} width={40} tickLine={false} axisLine={false} />
                                 <Tooltip {...CHART.tooltip} labelFormatter={(label) => dayLabel(String(label))} />
                                 <Area dataKey="clips" name="Made" stroke={CHART.ink} fill={CHART.ink} fillOpacity={0.08} strokeWidth={1.5} type="monotone" />
