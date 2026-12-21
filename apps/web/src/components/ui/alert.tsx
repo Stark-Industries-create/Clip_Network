@@ -6,17 +6,17 @@ import { cn } from '@/lib/utils';
 
 /*
  * shadcn/ui's Alert (icon, title, description, `data-slot` parts), dressed in the kit: the card surface with a
- * coloured left edge, which is how problems already looked on the pages that had their own. An optional `action`
- * sits on the right, so the fix is always next to the problem.
+ * hairline border tinted by the variant, and the colour carried by the icon. An optional `action` sits on the right,
+ * so the fix is always next to the problem.
  */
 const alertVariants = cva(
-  'surface flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-l-2 border-border px-3 py-2.5 text-sm text-foreground',
+  'surface flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-2.5 text-sm text-foreground',
   {
     variants: {
       variant: {
-        default: 'border-l-foreground/40',
-        destructive: 'border-l-destructive',
-        warning: 'border-l-warning',
+        default: 'border-border',
+        destructive: 'border-destructive/40',
+        warning: 'border-warning/40',
       },
     },
     defaultVariants: { variant: 'default' },
