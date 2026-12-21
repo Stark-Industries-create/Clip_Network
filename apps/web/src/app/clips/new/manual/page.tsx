@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Play, Volume2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, Textarea } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { AppShell } from '@/components/layout/AppShell';
@@ -135,15 +135,13 @@ export default function NewClipPage() {
 
           <div className="space-y-1">
             <Label htmlFor="manual-transcript">What is said in the clip</Label>
-            <textarea
+            <Textarea
               id="manual-transcript"
               required
               rows={3}
               placeholder="What is said during the clip, used for captions and your brand rules"
               value={transcriptText}
-              onChange={(e) => setTranscriptText(e.target.value)}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-            />
+              onChange={(e) => setTranscriptText(e.target.value)} />
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">

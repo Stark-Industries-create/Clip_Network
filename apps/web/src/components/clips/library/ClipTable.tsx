@@ -10,6 +10,7 @@ import { humanize } from '@/lib/humanize';
 import type { ClipListItem } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
 import type { TileApi } from './ClipTile';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 
 const STAGE_TONE: Record<string, string> = {
   review: 'text-warning', fix: 'text-destructive', posted: 'text-success', scheduled: 'text-foreground', ready: 'text-foreground',
@@ -47,34 +48,33 @@ export function ClipTable({ clips, api, selected, onToggleAll, label }: {
   const action = 'inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11';
   return (
     <div className="overflow-hidden rounded-md border border-border">
-      <table className="w-full table-fixed border-collapse text-sm" aria-label={label}>
-        <thead className="border-b border-border bg-card">
-          <tr>
-            <th scope="col" className="w-11 px-3 py-2">
+      <Table className="table-fixed border-collapse" aria-label={label}>
+        <TableHeader className="bg-card">
+          <TableRow>
+            <TableHead scope="col" className="w-11 px-3 py-2">
               <Checkbox checked={all} ref={(el) => { if (el) el.indeterminate = some; }}
                 onChange={() => onToggleAll(!all)} aria-label={all ? `Clear ${label}` : `Select all in ${label}`} />
-            </th>
-            <th scope="col" className={head}>Clip</th>
-            <th scope="col" className={cn(head, 'w-32')}>Status</th>
-            <th scope="col" className={cn(head, 'hidden w-32 md:table-cell')}>Posted to</th>
-            <th scope="col" className={cn(head, 'hidden w-20 text-right md:table-cell')}>Score</th>
-            <th scope="col" className={cn(head, 'hidden w-32 lg:table-cell')}>Date</th>
-          </tr>
-        </thead>
-        <tbody>
+            </TableHead>
+            <TableHead scope="col" className={head}>Clip</TableHead>
+            <TableHead scope="col" className={cn(head, 'w-32')}>Status</TableHead>
+            <TableHead scope="col" className={cn(head, 'hidden w-32 md:table-cell')}>Posted to</TableHead>
+            <TableHead scope="col" className={cn(head, 'hidden w-20 text-right md:table-cell')}>Score</TableHead>
+            <TableHead scope="col" className={cn(head, 'hidden w-32 lg:table-cell')}>Date</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {clips.map((clip) => {
             const stage = clipStage(clip);
             const posts = postState(clip.publishPosts);
             const picked = selected.has(clip.id);
             const ready = clip.executionStatus === 'COMPLETED';
             return (
-              <tr key={clip.id} data-clip-id={clip.id}
-                className={cn('group border-b border-border last:border-b-0 hover:bg-secondary/40', picked && 'bg-secondary/60')}>
-                <td className="px-3 py-2 align-middle">
+              <TableRow key={clip.id} data-clip-id={clip.id} className={cn('group border-b border-border last:border-b-0 hover:bg-secondary/40', picked && 'bg-secondary/60')}>
+                <TableCell className="px-3 py-2 align-middle">
                   <Checkbox checked={picked} aria-label={`Select ${clip.title}`}
                     onChange={(e) => api.current.toggleSelect(clip.id, (e.nativeEvent as MouseEvent).shiftKey)} />
-                </td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2">
                   <div className="flex min-w-0 items-center gap-3">
                     <button type="button" onClick={() => api.current.play(clip)} disabled={!ready} aria-label={`Preview ${clip.title}`}
                       className="relative h-16 w-9 shrink-0 overflow-hidden rounded-md border border-border bg-black focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
@@ -105,9 +105,9 @@ export function ClipTable({ clips, api, selected, onToggleAll, label }: {
                       </div>
                     </div>
                   </div>
-                </td>
-                <td className={cn('px-3 py-2 align-middle text-sm', STAGE_TONE[stage] ?? 'text-muted-foreground')}>{stageWord(clip) || humanize(clip.executionStatus)}</td>
-                <td className="hidden px-3 py-2 align-middle md:table-cell">
+                </TableCell>
+                <TableCell className={cn('px-3 py-2 align-middle text-sm', STAGE_TONE[stage] ?? 'text-muted-foreground')}>{stageWord(clip) || humanize(clip.executionStatus)}</TableCell>
+                <TableCell className="hidden px-3 py-2 align-middle md:table-cell">
                   {posts.platforms.length ? (
                     <span className="flex flex-wrap items-center gap-1.5">
                       {posts.platforms.map((p) => (
@@ -118,16 +118,16 @@ export function ClipTable({ clips, api, selected, onToggleAll, label }: {
                       ))}
                     </span>
                   ) : <span className="text-muted-foreground">None</span>}
-                </td>
-                <td className="hidden px-3 py-2 text-right align-middle font-mono tabular-nums md:table-cell">
+                </TableCell>
+                <TableCell className="hidden px-3 py-2 text-right align-middle font-mono tabular-nums md:table-cell">
                   {clip.highlight ? Math.round(clip.highlight.totalScore) : <span className="text-muted-foreground">-</span>}
-                </td>
-                <td className="hidden px-3 py-2 align-middle text-muted-foreground lg:table-cell">{made(clip.createdAt)}</td>
-              </tr>
+                </TableCell>
+                <TableCell className="hidden px-3 py-2 align-middle text-muted-foreground lg:table-cell">{made(clip.createdAt)}</TableCell>
+              </TableRow>
             );
           })}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { Select } from '@/components/ui/select';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 
 type Kind = 'ANALYSIS' | 'RENDER' | 'VERSION' | 'POST';
 type State = 'WAITING' | 'RUNNING' | 'RETRYING' | 'FAILED' | 'HELD' | 'DONE' | 'CANCELLED';
@@ -242,39 +243,39 @@ function OperationsConsole() {
               )
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-border">
-                    <tr className="font-mono text-xs text-muted-foreground">
-                      <th className="p-3.5 font-normal">Item</th>
-                      <th className="p-3.5 font-normal">Workspace</th>
-                      <th className="p-3.5 font-normal">Status</th>
-                      <th className="p-3.5 font-normal">Progress</th>
-                      <th className="p-3.5 font-normal">Last change</th>
-                      <th className="p-3.5 text-right font-normal"><span className="sr-only">Actions</span></th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Item</TableHead>
+                      <TableHead>Workspace</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Progress</TableHead>
+                      <TableHead>Last change</TableHead>
+                      <TableHead className="text-right"><span className="sr-only">Actions</span></TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {data.jobs.map((job) => {
                       const key = jobKey(job);
                       const rowBusy = busy.get(key);
                       return (
-                        <tr key={key} className="align-top">
-                          <td className="p-3.5">
+                        <TableRow key={key}>
+                          <TableCell>
                             <div className="font-medium">{job.title}</div>
                             <div className="text-xs text-muted-foreground">{KIND_LABEL[job.kind]}</div>
-                          </td>
-                          <td className="p-3.5 text-muted-foreground">{job.workspaceName}</td>
-                          <td className="p-3.5"><StatusBadge tone={STATE_TONE[job.state]} size="sm">{STATES.find((s) => s.id === job.state)?.label}</StatusBadge></td>
-                          <td className="p-3.5 max-w-sm">
+                          </TableCell>
+                          <TableCell className="text-muted-foreground">{job.workspaceName}</TableCell>
+                          <TableCell><StatusBadge tone={STATE_TONE[job.state]} size="sm">{STATES.find((s) => s.id === job.state)?.label}</StatusBadge></TableCell>
+                          <TableCell className="max-w-sm">
                             <div>{job.progress}{job.attempts !== null && job.maxAttempts !== null && job.state !== 'RUNNING' && job.attempts > 0
                               ? ` · ${job.attempts} of ${job.maxAttempts} tries used` : ''}</div>
                             {job.error && <div className="mt-1 text-xs text-destructive">{job.error}</div>}
                             {job.detail && <div className="mt-1 break-words font-mono text-[11px] text-muted-foreground" title="What the program said">{job.detail}</div>}
                             {job.note && <div className="mt-1 text-xs text-muted-foreground">{job.note}</div>}
                             {job.speed && speedText(job.speed) && <div className="mt-1 text-xs text-muted-foreground tabular-nums">{speedText(job.speed)}</div>}
-                          </td>
-                          <td className="p-3.5 whitespace-nowrap text-muted-foreground" title={new Date(job.updatedAt).toLocaleString()}>{ago(job.updatedAt)}</td>
-                          <td className="p-3.5">
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-muted-foreground" title={new Date(job.updatedAt).toLocaleString()}>{ago(job.updatedAt)}</TableCell>
+                          <TableCell>
                             <div className="flex flex-wrap justify-end gap-2">
                               {job.canRetry && confirming === `${key}:retry` ? (
                                 <>
@@ -300,12 +301,12 @@ function OperationsConsole() {
                                 </Button>
                               ))}
                             </div>
-                          </td>
-                        </tr>
+                          </TableCell>
+                        </TableRow>
                       );
                     })}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             )}
           </Frame>

@@ -3,6 +3,38 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: OpusClip dashboard read; one table and text box across the app
+
+Read OpusClip's signed-in dashboard (clip.opus.pro) with the account owner's session, looking only; a "create a
+recipe" dialog was opened and cancelled, nothing was saved. Its model: a paste-or-upload box with a "Recipe" picker,
+ten built-in recipes (clip long video, clip gaming streams, auto-edit talking videos, add captions, reframe,
+upscale, social edits, AI B-roll, clean up recording, translate and dub) and custom recipes saved under a name. A
+recipe is one page of settings: clip model, clip length, "moments to include" prompt, caption style, hook, motion
+graphics, B-roll, filler and pause removal, audio enhance, auto SFX, auto zoom, transitions, colour correction, eye
+contact, dubbing and caption translation, and reframe layouts. The side menu is Home, Projects, Asset library,
+Calendar and Analytics; projects say how many days are left to edit.
+
+Clip Network already has most of it per run or per creator (content strategy with a free-text ask, run style,
+layouts, caption styles, SFX, pauses and fillers, zooms, transitions, grades, B-roll, calendar, analytics). Not
+built here: saved named recipes and a per-run clip length. Both sit on the run-start form, which has other
+uncommitted work in progress (per-run editing style), so they were left until that lands. Not planned: upscaling,
+eye-contact correction and voice dubbing.
+
+UI consistency: the kit in `apps/web/src/components/ui` is already shadcn-style (Radix, cva, tailwind-merge). It
+had no table, so twelve tables were each styled by hand (header weights normal, medium or bold; sans or mono;
+12 or 13 px; 12 or 14 px padding). `components/ui/table.tsx` now sets one look, and those twelve tables (admin
+operations, security and waitlist, analytics, creators, pricing, analytics visuals, campaign report, both clip
+history tables, the clip library table, posts) use it; classes the component sets were removed, layout classes
+kept. Six hand-styled text boxes now use the kit's `Textarea`, which also gives three of them the focus ring they
+lacked. Left alone on purpose: the admin console's own table helper, the SEO pages' prose tables and the keyboard
+help list; the clip tile's More menu (already keyboard-accessible, and a portal menu would close when the tile's
+actions unmount on pointer leave); icon buttons drawn over video, which need the white-on-video look.
+
+Checks: web tsc clean, 370 tests pass; the pricing page's comparison table was looked at in the browser on the dev
+server and renders with the shared look. The signed-in pages were not looked at: the local dev API answered 500 to
+sign-up (its old test database), so the admin, analytics, creators, posts and clip tables are checked by types
+and tests only.
+
 ## 2026-12-21: Match a video you like (style from a reference clip)
 
 AI Producer's "edit mine like this one" was the second open gap in `docs/research/opusclip-producer-styles-2026-12.md`.

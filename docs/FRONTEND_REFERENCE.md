@@ -208,6 +208,8 @@ answers "what needs me here, and what is the one step forward?" before anything 
    post shows its fix button on its own row, not in a banner far away.
 4. **Empty states always move forward:** use `components/ui/empty-state.tsx` (icon, what appears here,
    why it is worth it, one primary button, optional quiet second). Never a bare "nothing here".
+   Tables use `components/ui/table.tsx` (mono grey column labels, hairline dividers, one cell padding) and
+   text boxes use `Textarea` from `components/ui/input.tsx`; never a hand-styled `<table>` or `<textarea>`.
 5. **Home is the inbox:** paste box, then **Needs you** (`components/home/NeedsYou.tsx`: failed posts,
    accounts to sign in again, channels that could not be checked, clips ready for approval, posts going
    out in the next 24 hours, each with its button; one calm line when nothing waits), the setup checklist,

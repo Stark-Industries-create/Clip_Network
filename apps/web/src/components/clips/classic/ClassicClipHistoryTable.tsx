@@ -13,6 +13,7 @@ import { Clapperboard, Plus, SearchX } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { type ClipListItem } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 
 /** Every clip we've made, with its status and brand-check score. Searches by clip ID or title. */
 export function ClipHistoryTable({
@@ -64,30 +65,30 @@ export function ClipHistoryTable({
         ) : filtered.length === 0 ? (
           <div className="p-8 text-center text-xs text-muted-foreground">Clips could not be shown.</div>
         ) : (
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-border text-muted-foreground">
-              <tr>
-                <th className="p-3.5">Clip</th>
-                <th className="p-3.5">Creator</th>
-                <th className="p-3.5">Length</th>
-                <th className="p-3.5">Status</th>
-                <th className="p-3.5">Brand check</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Clip</TableHead>
+                <TableHead>Creator</TableHead>
+                <TableHead>Length</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Brand check</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {filtered.map((c) => (
-                <tr key={c.id} className="hover:bg-secondary/30">
-                  <td className="p-3.5 font-medium">
+                <TableRow key={c.id} className="hover:bg-secondary/30">
+                  <TableCell className="font-medium">
                     <Link href={`/clips/${c.id}`} className="text-primary hover:underline">{c.title}</Link>
-                  </td>
-                  <td className="p-3.5 text-muted-foreground">{c.creator?.displayName ?? 'Unknown'}</td>
-                  <td className="p-3.5 font-mono">{Math.round(c.durationSec)}s</td>
-                  <td className="p-3.5"><Badge variant="outline">{humanize(c.executionStatus)}</Badge></td>
-                  <td className="p-3.5 font-mono">{c.complianceScore}/100</td>
-                </tr>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">{c.creator?.displayName ?? 'Unknown'}</TableCell>
+                  <TableCell className="font-mono">{Math.round(c.durationSec)}s</TableCell>
+                  <TableCell><Badge variant="outline">{humanize(c.executionStatus)}</Badge></TableCell>
+                  <TableCell className="font-mono">{c.complianceScore}/100</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         )}
       </div>
       )}

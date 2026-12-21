@@ -29,6 +29,7 @@ import { PageStack, Section, StatStrip, type Stat } from '@/components/ui/sectio
 import { CHART_AXIS_TICK, CHART_GRID, CHART_LINE_CURSOR, CHART_TOOLTIP, compactNumber, seriesColor } from '@/lib/chart-colors';
 import { workspaceHeader } from '@/lib/active-workspace';
 import { AccountCards, PlatformShare, PostingTimes, type AccountRow } from '@/components/analytics/AnalyticsVisuals';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 
 function describeScope(scope: string): string {
   if (scope === 'LIVE_PLATFORM_METRICS') return 'Live platform data';
@@ -475,57 +476,56 @@ export default function AnalyticsPage() {
                 </div>
               ) : (
                 <div className={`${panel} overflow-x-auto`}>
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-border text-muted-foreground">
-                      <tr>
-                        <th className="p-3.5">Clip</th>
-                        <th className="p-3.5">Account</th>
-                        <th className="p-3.5">Posted</th>
-                        <th className="p-3.5">Views</th>
-                        <th className="p-3.5">Likes</th>
-                        <th className="p-3.5">Comments</th>
-                        <th className="p-3.5">Shares</th>
-                        <th className="p-3.5" title="Shares for every 1,000 views. Platforms weigh shares and sends most when showing a clip to new people.">Shares per 1,000 views</th>
-                        <th className="p-3.5" title="How much of the clip the average viewer watched, and on Instagram how many swiped away in the first seconds.">Watched</th>
-                        <th className="p-3.5">Numbers</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border tabular-nums">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Clip</TableHead>
+                        <TableHead>Account</TableHead>
+                        <TableHead>Posted</TableHead>
+                        <TableHead>Views</TableHead>
+                        <TableHead>Likes</TableHead>
+                        <TableHead>Comments</TableHead>
+                        <TableHead>Shares</TableHead>
+                        <TableHead title="Shares for every 1,000 views. Platforms weigh shares and sends most when showing a clip to new people.">Shares per 1,000 views</TableHead>
+                        <TableHead title="How much of the clip the average viewer watched, and on Instagram how many swiped away in the first seconds.">Watched</TableHead>
+                        <TableHead>Numbers</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody className="tabular-nums">
                       {data.topPosts.map((p) => (
                         // The whole row opens the clip; the title link is what keyboard and screen reader users reach.
-                        <tr key={p.postId}
-                          onClick={(event) => {
+                        <TableRow key={p.postId} onClick={(event) => {
                             if ((event.target as HTMLElement).closest('a, button') || window.getSelection()?.toString()) return;
                             router.push(`/clips/${p.clipId}`);
                           }}
                           className={`cursor-pointer transition-colors hover:bg-muted/50 focus-within:bg-muted/50 ${p.source === 'SAMPLE' ? 'text-muted-foreground' : ''}`}>
-                          <td className="min-w-[12rem] p-3.5 font-medium">
+                          <TableCell className="min-w-[12rem] font-medium">
                             <Link href={`/clips/${p.clipId}`}
                               className="rounded-sm hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                               {p.title}
                             </Link>
-                          </td>
-                          <td className="p-3.5 text-muted-foreground">{p.accountHandle} ({humanize(p.platform)})</td>
-                          <td className="p-3.5 font-mono text-muted-foreground">{p.publishedAt ? p.publishedAt.slice(0, 10) : '—'}</td>
-                          <td className="p-3.5 font-mono font-semibold">{show(p.views)}</td>
-                          <td className="p-3.5 font-mono">{show(p.likes)}</td>
-                          <td className="p-3.5 font-mono">{show(p.comments)}</td>
-                          <td className="p-3.5 font-mono">{show(p.shares)}</td>
-                          <td className="p-3.5 font-mono">{sharesPerThousand(p.shares, p.views)}</td>
-                          <td className="p-3.5 font-mono">
+                          </TableCell>
+                          <TableCell className="text-muted-foreground">{p.accountHandle} ({humanize(p.platform)})</TableCell>
+                          <TableCell className="font-mono text-muted-foreground">{p.publishedAt ? p.publishedAt.slice(0, 10) : '—'}</TableCell>
+                          <TableCell className="font-mono font-semibold">{show(p.views)}</TableCell>
+                          <TableCell className="font-mono">{show(p.likes)}</TableCell>
+                          <TableCell className="font-mono">{show(p.comments)}</TableCell>
+                          <TableCell className="font-mono">{show(p.shares)}</TableCell>
+                          <TableCell className="font-mono">{sharesPerThousand(p.shares, p.views)}</TableCell>
+                          <TableCell className="font-mono">
                             {show(p.avgViewPct === null || p.avgViewPct === undefined ? null : Math.round(p.avgViewPct), '%')}
                             {p.skipRatePct !== null && p.skipRatePct !== undefined && (
                               <span className="block font-sans text-muted-foreground">{Math.round(p.skipRatePct)}% swiped away</span>
                             )}
-                          </td>
-                          <td className="p-3.5">
+                          </TableCell>
+                          <TableCell>
                             <Badge variant="outline" className="text-xs" title={p.metricsError ?? undefined}>{SOURCE_LABEL[p.source]}</Badge>
                             {p.metricsError && <span className="mt-1 block text-xs text-muted-foreground">{p.metricsError}</span>}
-                          </td>
-                        </tr>
+                          </TableCell>
+                        </TableRow>
                       ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
               )}
             </Section>

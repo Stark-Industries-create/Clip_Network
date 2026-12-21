@@ -21,6 +21,7 @@ import { humanize } from '@/lib/humanize';
 import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Panel, Section } from '@/components/ui/section';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 
 const PLATFORM_LABELS: Record<string, string> = { ALL: 'All', TWITCH: 'Twitch', YOUTUBE: 'YouTube', KICK: 'Kick' };
 const HANDLE_PATTERN = /^@?[A-Za-z0-9_.-]{2,60}$/;
@@ -321,22 +322,22 @@ export default function CreatorsPage() {
             )
           ) : (
             <div className="overflow-hidden rounded-xl border border-border surface">
-              <table className="w-full table-fixed text-left text-xs">
-                <thead className="border-b border-border text-xs font-mono text-muted-foreground">
-                  <tr>
-                    <th scope="col" className="p-3.5 font-medium">Creator</th>
-                    <th scope="col" className="hidden p-3.5 font-medium lg:table-cell">Clip rules</th>
-                    <th scope="col" className="hidden w-48 p-3.5 font-medium xl:table-cell">Defaults</th>
-                    <th scope="col" className="w-[45%] p-3.5 font-medium sm:w-64">Auto clipping</th>
-                    <th scope="col" className="w-16 p-3.5 sm:w-44"><span className="sr-only">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
+              <Table className="table-fixed">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead scope="col">Creator</TableHead>
+                    <TableHead scope="col" className="hidden lg:table-cell">Clip rules</TableHead>
+                    <TableHead scope="col" className="hidden w-48 xl:table-cell">Defaults</TableHead>
+                    <TableHead scope="col" className="w-[45%] sm:w-64">Auto clipping</TableHead>
+                    <TableHead scope="col" className="w-16 sm:w-44"><span className="sr-only">Actions</span></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {filtered.map((c) => {
                     const failing = c.autoMonitorEnabled && c.watchNewRecordings !== false && Boolean(c.sourceAccessError);
                     return (
-                      <tr key={c.id} className={`transition-colors duration-150 ease-out motion-reduce:transition-none hover:bg-secondary/30 ${failing ? 'bg-destructive/[0.04]' : ''}`}>
-                        <td className="p-3.5">
+                      <TableRow key={c.id} className={`transition-colors duration-150 ease-out motion-reduce:transition-none hover:bg-secondary/30 ${failing ? 'bg-destructive/[0.04]' : ''}`}>
+                        <TableCell>
                           <Link href={`/creators/${c.id}`} className="group flex min-w-0 items-center gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                             <ProfilePhoto src={c.avatarUrl} name={c.displayName} size={36} />
                             <div className="min-w-0">
@@ -349,18 +350,18 @@ export default function CreatorsPage() {
                               </div>
                             </div>
                           </Link>
-                        </td>
-                        <td className="hidden p-3.5 text-muted-foreground lg:table-cell">
+                        </TableCell>
+                        <TableCell className="hidden text-muted-foreground lg:table-cell">
                           <div className="truncate" title={c.requiredTopics.join(', ') || undefined}>Topics: {c.requiredTopics.join(', ') || 'Any'}</div>
                           <div className="truncate" title={c.bannedKeywords.join(', ') || undefined}>Banned: {c.bannedKeywords.join(', ') || 'None'}</div>
-                        </td>
-                        <td className="hidden p-3.5 text-xs text-muted-foreground xl:table-cell">
+                        </TableCell>
+                        <TableCell className="hidden text-xs text-muted-foreground xl:table-cell">
                           <span className="flex items-center gap-2.5">
                             <LookPicture className="w-7 shrink-0" pills={pillsFromRunStyle({ captionStyle: c.defaultCaptionStyle, layout: c.defaultLayout, enableSfx: c.enableSfx } as RunStyle)} />
                             <span>{humanize(c.defaultCaptionStyle)} · {c.enableSfx ? 'Sound effects on' : 'Sound effects off'}</span>
                           </span>
-                        </td>
-                        <td className="p-3.5">
+                        </TableCell>
+                        <TableCell>
                           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
                             <Switch
                               checked={c.autoMonitorEnabled && c.watchNewRecordings !== false}
@@ -382,20 +383,20 @@ export default function CreatorsPage() {
                               <span className="text-muted-foreground">{c.lastPolledAt ? 'On' : 'On, first check soon'}</span>
                             )}
                           </div>
-                        </td>
-                        <td className="p-3.5 text-right">
+                        </TableCell>
+                        <TableCell className="text-right">
                           <Button size="sm" variant="outline" asChild className="h-8 px-2 sm:px-3">
                             <Link href={`/clips/new/creator/${c.id}`} aria-label={`Browse videos from ${c.displayName}`}>
                               <Scissors className="h-3.5 w-3.5 sm:mr-1.5" aria-hidden="true" />
                               <span className="hidden sm:inline">Browse videos</span>
                             </Link>
                           </Button>
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     );
                   })}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
         </Section>

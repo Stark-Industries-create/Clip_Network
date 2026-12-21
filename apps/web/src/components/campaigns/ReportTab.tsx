@@ -13,6 +13,7 @@ import { errorText, formatDate, type CampaignDetail, type CampaignReport } from 
 import { ComplianceBadge } from './ComplianceBits';
 import { workspaceHeader } from '@/lib/active-workspace';
 import { Panel, StatStrip } from '@/components/ui/section';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 
 function reportQuery(from: string, to: string, csv = false) {
   const params = new URLSearchParams();
@@ -133,49 +134,49 @@ export function ReportTab({ campaign }: { campaign: CampaignDetail }) {
           ) : (
             <>
               <Panel title="By rule" bodyClassName="overflow-x-auto p-0">
-                <table className="w-full text-xs">
-                  <thead className="text-left text-muted-foreground">
-                    <tr><th className="px-4 py-2 font-medium">Rule</th><th className="px-4 py-2 font-medium">Passed</th><th className="px-4 py-2 font-medium">Check by hand</th><th className="px-4 py-2 font-medium">Failed</th></tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
+                <Table>
+                  <TableHeader className="text-left">
+                    <TableRow><TableHead className="px-4 py-2">Rule</TableHead><TableHead className="px-4 py-2">Passed</TableHead><TableHead className="px-4 py-2">Check by hand</TableHead><TableHead className="px-4 py-2">Failed</TableHead></TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {report.rules.map((rule) => (
-                      <tr key={rule.ruleId}>
-                        <td className="px-4 py-2">{rule.label}</td>
-                        <td className="px-4 py-2">{rule.passed}</td>
-                        <td className="px-4 py-2">{rule.review}</td>
-                        <td className="px-4 py-2">{rule.failed}</td>
-                      </tr>
+                      <TableRow key={rule.ruleId}>
+                        <TableCell className="px-4 py-2">{rule.label}</TableCell>
+                        <TableCell className="px-4 py-2">{rule.passed}</TableCell>
+                        <TableCell className="px-4 py-2">{rule.review}</TableCell>
+                        <TableCell className="px-4 py-2">{rule.failed}</TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </Panel>
 
               <Panel title="Clips" count={report.clips.length} bodyClassName="overflow-x-auto p-0">
-                <table className="w-full text-xs">
-                  <thead className="text-left text-muted-foreground">
-                    <tr>
-                      <th className="px-4 py-2 font-medium">Clip</th><th className="px-4 py-2 font-medium">Creator</th>
-                      <th className="px-4 py-2 font-medium">Made</th><th className="px-4 py-2 font-medium">Brand check</th>
-                      <th className="px-4 py-2 font-medium">Score</th><th className="px-4 py-2 font-medium">Review</th>
-                      <th className="px-4 py-2 font-medium">Problems</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
+                <Table>
+                  <TableHeader className="text-left">
+                    <TableRow>
+                      <TableHead className="px-4 py-2">Clip</TableHead><TableHead className="px-4 py-2">Creator</TableHead>
+                      <TableHead className="px-4 py-2">Made</TableHead><TableHead className="px-4 py-2">Brand check</TableHead>
+                      <TableHead className="px-4 py-2">Score</TableHead><TableHead className="px-4 py-2">Review</TableHead>
+                      <TableHead className="px-4 py-2">Problems</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {report.clips.map((clip) => (
-                      <tr key={clip.clipId} className="align-top">
-                        <td className="max-w-[16rem] px-4 py-2">
+                      <TableRow key={clip.clipId}>
+                        <TableCell className="max-w-[16rem] px-4 py-2">
                           <Link className="text-primary hover:underline" href={`/clips/${clip.clipId}`}>{clip.title}</Link>
-                        </td>
-                        <td className="px-4 py-2">{clip.creator}</td>
-                        <td className="whitespace-nowrap px-4 py-2">{formatDate(clip.createdAt)}</td>
-                        <td className="px-4 py-2"><ComplianceBadge status={clip.status} /></td>
-                        <td className="px-4 py-2 font-mono">{clip.score}</td>
-                        <td className="px-4 py-2">{humanize(clip.approvalStatus)}</td>
-                        <td className="max-w-[24rem] px-4 py-2 text-muted-foreground">{clip.problems.join(' ') || 'None'}</td>
-                      </tr>
+                        </TableCell>
+                        <TableCell className="px-4 py-2">{clip.creator}</TableCell>
+                        <TableCell className="whitespace-nowrap px-4 py-2">{formatDate(clip.createdAt)}</TableCell>
+                        <TableCell className="px-4 py-2"><ComplianceBadge status={clip.status} /></TableCell>
+                        <TableCell className="px-4 py-2 font-mono">{clip.score}</TableCell>
+                        <TableCell className="px-4 py-2">{humanize(clip.approvalStatus)}</TableCell>
+                        <TableCell className="max-w-[24rem] px-4 py-2 text-muted-foreground">{clip.problems.join(' ') || 'None'}</TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </Panel>
             </>
           )}

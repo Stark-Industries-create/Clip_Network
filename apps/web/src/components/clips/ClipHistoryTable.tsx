@@ -7,6 +7,7 @@ import { type ClipListItem } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { awaitingApproval, postState } from '@/lib/clip-stages';
 import { shortWhen } from './library/ClipTile';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 
 const made = (iso: string | undefined) => {
   if (!iso) return '';
@@ -40,39 +41,39 @@ function PostedTo({ clip }: { clip: ClipListItem }) {
 export function ClipHistoryTable({ clips }: { clips: ClipListItem[] }) {
   return (
     <div className="overflow-x-auto rounded-md border border-border">
-      <table className="w-full text-left text-[13px]">
-        <thead className="border-b border-border text-muted-foreground">
-          <tr>
-            <th className="p-3 font-medium">Clip</th>
-            <th className="p-3 font-medium">Creator</th>
-            <th className="p-3 font-medium">Made</th>
-            <th className="p-3 font-medium">Review</th>
-            <th className="p-3 font-medium">Posted to</th>
-            <th className="p-3 font-medium">Score</th>
-            <th className="p-3 font-medium">Brand check</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Clip</TableHead>
+            <TableHead>Creator</TableHead>
+            <TableHead>Made</TableHead>
+            <TableHead>Review</TableHead>
+            <TableHead>Posted to</TableHead>
+            <TableHead>Score</TableHead>
+            <TableHead>Brand check</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {clips.map((c) => {
             const score = c.highlight ? Math.round(c.highlight.totalScore) : null;
             return (
-              <tr key={c.id} className="hover:bg-secondary/30">
-                <td className="max-w-[18rem] p-3 font-medium">
+              <TableRow key={c.id} className="hover:bg-secondary/30">
+                <TableCell className="max-w-[18rem] font-medium">
                   <Link href={`/clips/${c.id}`} className="block truncate hover:underline" title={c.title}>{c.title}</Link>
-                </td>
-                <td className="p-3 text-muted-foreground">{c.creator?.displayName ?? 'Unknown'}</td>
-                <td className="whitespace-nowrap p-3 font-mono text-muted-foreground">{made(c.createdAt)}</td>
-                <td className="whitespace-nowrap p-3">{reviewWord(c)}</td>
-                <td className="whitespace-nowrap p-3"><PostedTo clip={c} /></td>
-                <td className="p-3 font-mono tabular-nums">{score ?? 'None'}</td>
-                <td className="whitespace-nowrap p-3 font-mono">
+                </TableCell>
+                <TableCell className="text-muted-foreground">{c.creator?.displayName ?? 'Unknown'}</TableCell>
+                <TableCell className="whitespace-nowrap font-mono text-muted-foreground">{made(c.createdAt)}</TableCell>
+                <TableCell className="whitespace-nowrap">{reviewWord(c)}</TableCell>
+                <TableCell className="whitespace-nowrap"><PostedTo clip={c} /></TableCell>
+                <TableCell className="font-mono tabular-nums">{score ?? 'None'}</TableCell>
+                <TableCell className="whitespace-nowrap font-mono">
                   {c.compliancePassed === false ? <span className="text-destructive">Failed, {c.complianceScore}/100</span> : `${c.complianceScore}/100`}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             );
           })}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }

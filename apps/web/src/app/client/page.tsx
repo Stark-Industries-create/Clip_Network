@@ -10,6 +10,7 @@ import { PosterTitle, Timecode } from '@/components/brand/Poster';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { activeWorkspaceId } from '@/lib/active-workspace';
+import { Textarea } from '@/components/ui/input';
 
 interface ClientCampaign { id: string; name: string; brand: string; status: string }
 interface ClientClip {
@@ -280,14 +281,13 @@ function ClipCard({ clip, campaignName, onDecided, notify }: {
         ) : (<>
         <div className="space-y-1 text-xs">
           <label htmlFor={noteId} className="text-muted-foreground">Note for the team (needed to send it back)</label>
-          <textarea
+          <Textarea
             id={noteId}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             maxLength={500}
             rows={2}
-            className="w-full resize-none rounded-md border border-input bg-background px-2.5 py-2 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-          />
+            className="resize-none text-xs" />
         </div>
         <div className="mt-auto flex flex-wrap gap-2">
           <Button size="sm" disabled={busy !== null} onClick={() => void decide('APPROVED')}>

@@ -13,6 +13,7 @@ import {
 import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest } from '@/lib/saas-types';
 import { NOT_APPLICABLE } from '@/components/admin/console/format';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 
 interface WaitlistEntry {
   id: string;
@@ -194,55 +195,55 @@ export default function AdminWaitlistPage() {
           />
         ) : (
           <Frame className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-xs">
-              <thead className="border-b border-border text-xs text-muted-foreground">
-                <tr>
-                  <th className="w-10 px-3 py-2.5">
+            <Table className="min-w-[640px]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-10 px-3 py-2.5">
                     <input
                       type="checkbox"
                       aria-label="Select everyone shown"
                       checked={allChecked}
                       onChange={() => setSelected(allChecked ? new Set() : new Set(entries.map((e) => e.id)))}
                     />
-                  </th>
-                  <th className="px-3 py-2.5 font-medium">Email</th>
-                  <th className="px-3 py-2.5 font-medium">Name</th>
-                  <th className="px-3 py-2.5 font-medium">Type</th>
-                  <th className="px-3 py-2.5 font-medium">Page</th>
-                  <th className="px-3 py-2.5 font-medium">Country</th>
-                  <th className="px-3 py-2.5 text-right font-medium">Friends</th>
-                  <th className="px-3 py-2.5 font-medium">Joined</th>
-                  <th className="px-3 py-2.5 font-medium">Status</th>
-                  <th className="px-3 py-2.5"><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
+                  </TableHead>
+                  <TableHead className="px-3 py-2.5">Email</TableHead>
+                  <TableHead className="px-3 py-2.5">Name</TableHead>
+                  <TableHead className="px-3 py-2.5">Type</TableHead>
+                  <TableHead className="px-3 py-2.5">Page</TableHead>
+                  <TableHead className="px-3 py-2.5">Country</TableHead>
+                  <TableHead className="px-3 py-2.5 text-right">Friends</TableHead>
+                  <TableHead className="px-3 py-2.5">Joined</TableHead>
+                  <TableHead className="px-3 py-2.5">Status</TableHead>
+                  <TableHead className="px-3 py-2.5"><span className="sr-only">Actions</span></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {entries.map((e) => (
-                  <tr key={e.id} className={selected.has(e.id) ? 'bg-primary/5' : undefined}>
-                    <td className="px-3 py-2.5">
+                  <TableRow key={e.id} className={selected.has(e.id) ? 'bg-primary/5' : undefined}>
+                    <TableCell className="px-3 py-2.5">
                       <input type="checkbox" aria-label={`Select ${e.email}`} checked={selected.has(e.id)} onChange={() => toggle(e.id)} />
-                    </td>
-                    <td className="max-w-[240px] truncate px-3 py-2.5 font-medium">{e.email}</td>
-                    <td className="px-3 py-2.5 text-muted-foreground">{e.name ?? <EmptyValue />}</td>
-                    <td className="px-3 py-2.5 text-muted-foreground">{e.role ? ROLE_LABELS[e.role] ?? e.role : <EmptyValue />}</td>
-                    <td className="max-w-[180px] truncate px-3 py-2.5 font-mono text-xs text-muted-foreground" title={e.source ?? undefined}>{e.source ?? <EmptyValue />}</td>
-                    <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground">{e.country ?? <EmptyValue />}</td>
-                    <td className="px-3 py-2.5 text-right font-mono text-xs tabular-nums text-muted-foreground">{e.referrals || <EmptyValue />}</td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{new Date(e.createdAt).toLocaleDateString()}</td>
-                    <td className="px-3 py-2.5">
+                    </TableCell>
+                    <TableCell className="max-w-[240px] truncate px-3 py-2.5 font-medium">{e.email}</TableCell>
+                    <TableCell className="px-3 py-2.5 text-muted-foreground">{e.name ?? <EmptyValue />}</TableCell>
+                    <TableCell className="px-3 py-2.5 text-muted-foreground">{e.role ? ROLE_LABELS[e.role] ?? e.role : <EmptyValue />}</TableCell>
+                    <TableCell className="max-w-[180px] truncate px-3 py-2.5 font-mono text-xs text-muted-foreground" title={e.source ?? undefined}>{e.source ?? <EmptyValue />}</TableCell>
+                    <TableCell className="px-3 py-2.5 font-mono text-xs text-muted-foreground">{e.country ?? <EmptyValue />}</TableCell>
+                    <TableCell className="px-3 py-2.5 text-right font-mono text-xs tabular-nums text-muted-foreground">{e.referrals || <EmptyValue />}</TableCell>
+                    <TableCell className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{new Date(e.createdAt).toLocaleDateString()}</TableCell>
+                    <TableCell className="px-3 py-2.5">
                       <StatusBadge status={e.status} tone={e.status === 'APPROVED' ? 'success' : 'neutral'} size="sm">
                         {e.status === 'APPROVED' ? (e.registered ? 'Signed up' : 'Approved') : e.confirmedAt ? 'Confirmed' : 'Waiting'}
                       </StatusBadge>
-                    </td>
-                    <td className="px-3 py-2.5 text-right">
+                    </TableCell>
+                    <TableCell className="px-3 py-2.5 text-right">
                       {e.status === 'WAITING' ? (
                         <Button size="sm" variant="outline" disabled={busy} onClick={() => void setStatus([e.id], 'APPROVED')}>Approve</Button>
                       ) : null}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </Frame>
         )}
         </DataBoundary>

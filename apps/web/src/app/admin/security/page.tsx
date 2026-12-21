@@ -11,6 +11,7 @@ import {
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 
 interface SecurityPayload {
   auditLogs: Array<{
@@ -147,29 +148,29 @@ export default function AdminSecurityPage() {
               />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-border">
-                    <tr className="font-mono text-xs text-muted-foreground">
-                      <th className="p-3 font-normal">What happened</th>
-                      <th className="p-3 font-normal">Affected</th>
-                      <th className="p-3 font-normal">Workspace</th>
-                      <th className="p-3 font-normal">When</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>What happened</TableHead>
+                      <TableHead>Affected</TableHead>
+                      <TableHead>Workspace</TableHead>
+                      <TableHead>When</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {filteredLogs.slice(0, 40).map((l) => (
-                      <tr key={l.id}>
-                        <td className="p-3 font-medium text-foreground">{plain(l.action)}</td>
-                        <td className="p-3 text-muted-foreground">
+                      <TableRow key={l.id}>
+                        <TableCell className="font-medium text-foreground">{plain(l.action)}</TableCell>
+                        <TableCell className="text-muted-foreground">
                           {plain(l.entityType)}{' '}
                           <span className="font-mono text-xs" title={`Reference ID: ${l.entityId}`}>· Ref {l.entityId.slice(0, 8)}</span>
-                        </td>
-                        <td className="p-3 text-muted-foreground">{l.workspace?.name ?? 'Whole platform'}</td>
-                        <td className="p-3 tabular-nums text-muted-foreground">{new Date(l.createdAt).toLocaleString()}</td>
-                      </tr>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">{l.workspace?.name ?? 'Whole platform'}</TableCell>
+                        <TableCell className="tabular-nums text-muted-foreground">{new Date(l.createdAt).toLocaleString()}</TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             )}
             </Frame>

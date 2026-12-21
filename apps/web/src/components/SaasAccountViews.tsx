@@ -574,16 +574,14 @@ export function SupportAndDocsView({
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
           />
-          <textarea
+          <Textarea
             required
             minLength={10}
             rows={3}
             aria-label="Message"
             placeholder="Your question or issue"
             value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-          />
+            onChange={(e) => setMessage(e.target.value)} />
           <div className="flex items-center justify-between">
             <div className="flex gap-1.5">
               {(['LOW', 'NORMAL', 'HIGH'] as const).map((p) => (

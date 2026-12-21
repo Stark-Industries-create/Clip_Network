@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiRequest } from '@/lib/saas-types';
+import { Textarea } from '@/components/ui/input';
 
 // GET /api/v1/review/:token (apps/api/src/engines/editing/routes.ts, approval links).
 interface ReviewClip {
@@ -125,8 +126,8 @@ export function ReviewLinkView({ token }: { token: string }) {
                 {mode === 'changes' && (
                   <div className="space-y-1.5">
                     <label htmlFor={`${id}-notes`} className="text-sm font-medium">What should change?</label>
-                    <textarea id={`${id}-notes`} value={notes} maxLength={500} rows={4} onChange={(e) => setNotes(e.target.value)}
-                      className="w-full rounded-md border border-border bg-card p-3 text-sm" />
+                    <Textarea id={`${id}-notes`} value={notes} maxLength={500} rows={4} onChange={(e) => setNotes(e.target.value)}
+                      className="bg-card" />
                   </div>
                 )}
                 {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

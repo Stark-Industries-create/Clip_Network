@@ -15,6 +15,7 @@ import { refreshEvery, SLOW_MS } from '@/lib/calendar-refresh';
 import { maybeLive } from '@/lib/clip-page';
 import { usePolling } from '@/lib/use-polling';
 import { publishNow } from './publish-now';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 
 interface ExtendedPublishPost extends PublishPost {
   idempotencyKey?: string;
@@ -169,32 +170,32 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
         )
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border surface">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-border text-muted-foreground">
-              <tr>
-                <th className="p-3.5">Clip</th>
-                <th className="p-3.5">Destination</th>
-                <th className="p-3.5">Status</th>
-                <th className="p-3.5">Post</th>
-                <th className="p-3.5 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Clip</TableHead>
+                <TableHead>Destination</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Post</TableHead>
+                <TableHead className="text-right">Action</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {shown.slice(0, limit).map((p) => (
-                <tr key={p.id}>
-                  <td className="p-3.5">
+                <TableRow key={p.id}>
+                  <TableCell>
                     <div className="font-medium">{p.clipJob?.title ?? 'Clip'}</div>
                     {p.errorMessage && publishingId !== p.id && (
                       <div className="text-xs text-destructive mt-0.5">{friendlyError(p.errorMessage, 'This post did not go out. Try again, or reconnect the account in Social accounts.')}</div>
                     )}
-                  </td>
-                  <td className="p-3.5">
+                  </TableCell>
+                  <TableCell>
                     <div>{p.socialAccount?.accountHandle}</div>
                     <div className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
                       <PlatformIcon platform={p.platform} /> {humanize(p.platform)}{p.executionMode !== 'LIVE_OAUTH' && ' · test account'}
                     </div>
-                  </td>
-                  <td className="p-3.5">
+                  </TableCell>
+                  <TableCell>
                     <Badge
                       variant={
                         p.status.startsWith('PUBLISHED')
@@ -208,15 +209,15 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
                         ? 'Making clip' : humanize(p.status)}
                     </Badge>
                     {nextStep(p) && <div className="mt-1 max-w-[16rem] text-xs text-muted-foreground">{nextStep(p)}</div>}
-                  </td>
-                  <td className="p-3.5 text-xs text-muted-foreground">
+                  </TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
                     {postUrl(p) ? (
                       <a href={postUrl(p)!} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
                         View post <ExternalLink className="h-3 w-3" aria-hidden="true" />
                       </a>
                     ) : p.status === 'SUBMITTED' ? 'The platform is still finishing it' : null}
-                  </td>
-                  <td className="p-3.5 text-right">
+                  </TableCell>
+                  <TableCell className="text-right">
                     {p.status === 'AWAITING_APPROVAL' && p.clipJob?.approvalStatus !== undefined && p.clipJob.approvalStatus !== 'APPROVED' && (
                       <Button size="sm" variant="outline" asChild><Link href="/approvals">Approve first</Link></Button>
                     )}
@@ -232,11 +233,11 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
                         <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> {publishingId === p.id ? 'Posting…' : 'Try again'}
                       </Button>
                     )}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
           {shown.length > limit && (
             <div className="flex items-center justify-between gap-3 border-t border-border p-3 text-xs text-muted-foreground">
               <span className="tabular-nums">Showing {limit} of {shown.length}</span>

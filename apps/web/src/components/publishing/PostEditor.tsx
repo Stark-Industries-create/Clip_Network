@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { Textarea } from '@/components/ui/input';
 
 export interface EditablePost {
   id: string;
@@ -103,9 +104,8 @@ export function PostEditor({ post, canSchedule, onSaved }: {
     <div className="space-y-3 text-xs">
       <div className="space-y-1">
         <Label htmlFor={`caption-${post.id}`}>Caption</Label>
-        <textarea id={`caption-${post.id}`} rows={3} maxLength={5000} value={caption} disabled={busy}
-          onChange={(e) => setCaption(e.target.value)}
-          className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm" />
+        <Textarea id={`caption-${post.id}`} rows={3} maxLength={5000} value={caption} disabled={busy}
+          onChange={(e) => setCaption(e.target.value)} />
       </div>
       <div className="space-y-1">
         <Label htmlFor={`when-${post.id}`}>Post at ({timeZoneName()})</Label>

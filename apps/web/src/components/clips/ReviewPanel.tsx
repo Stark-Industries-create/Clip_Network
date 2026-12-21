@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { timeZoneName, toLocalInput } from '@/components/publishing/PostEditor';
+import { Textarea } from '@/components/ui/input';
 
 interface ReviewEventRow {
   id: string;
@@ -59,8 +60,8 @@ export function ReviewOptions({ note, onNote, postAt, onPostAt, busy, onAskForCh
         )}
         <div className="space-y-1">
           <Label htmlFor="review-notes">Note for the team</Label>
-          <textarea id="review-notes" rows={2} maxLength={500} value={note} disabled={busy} onChange={(e) => onNote(e.target.value)}
-            placeholder="What to change, or why you decided" className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm" />
+          <Textarea id="review-notes" rows={2} maxLength={500} value={note} disabled={busy} onChange={(e) => onNote(e.target.value)}
+            placeholder="What to change, or why you decided" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" className="h-10" disabled={busy || !note.trim()} onClick={onAskForChanges} aria-describedby={note.trim() ? undefined : 'ask-help'}>Ask for changes</Button>

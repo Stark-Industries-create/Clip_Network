@@ -15,6 +15,7 @@ import { ClosingBand, FaqList, PageHero, SectionHead } from '@/components/layout
 import { appHref } from '@/lib/hosts';
 import { FALLBACK_PLANS } from '@/components/home/fallback-plans';
 import { creditComparisonLine, streamHoursFor, streamHoursLabel } from '@/components/home/plan-hours';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 
 
 
@@ -139,42 +140,42 @@ export default function PricingPage() {
         <section className="space-y-8">
           <SectionHead code="00:02" label="Compare" title="Compare every plan." />
           <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border text-muted-foreground">
-                <tr>
-                  <th className="p-3.5">What you get</th>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>What you get</TableHead>
                   {plans.map((p) => (
-                    <th key={p.id} className="p-3.5">{p.name}</th>
+                    <TableHead key={p.id}>{p.name}</TableHead>
                   ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border tabular-nums">
-                <tr>
-                  <td className="p-3.5 font-medium">Hours of streams a month</td>
-                  {plans.map((p) => <td key={p.id} className="p-3.5 font-mono">{streamHoursFor(p.id).toLocaleString('en-US')}</td>)}
-                </tr>
-                <tr>
-                  <td className="p-3.5 font-medium">Clips per month</td>
-                  {plans.map((p) => <td key={p.id} className="p-3.5 font-mono">{p.monthlyClipLimit.toLocaleString()}</td>)}
-                </tr>
-                <tr>
-                  <td className="p-3.5 font-medium">Creator channels</td>
-                  {plans.map((p) => <td key={p.id} className="p-3.5 font-mono">{p.maxCreators}</td>)}
-                </tr>
-                <tr>
-                  <td className="p-3.5 font-medium">Connected social accounts</td>
-                  {plans.map((p) => <td key={p.id} className="p-3.5 font-mono">{p.maxSocialAccounts}</td>)}
-                </tr>
-                <tr>
-                  <td className="p-3.5 font-medium">API keys (connect other apps)</td>
-                  {plans.map((p) => <td key={p.id} className="p-3.5 font-mono">{p.apiKeysAllowed}</td>)}
-                </tr>
-                <tr>
-                  <td className="p-3.5 font-medium">Approval before posting &amp; brand rules</td>
-                  {plans.map((p) => <td key={p.id} className="p-3.5"><Check className="h-4 w-4 text-foreground" aria-label="Included" /></td>)}
-                </tr>
-              </tbody>
-            </table>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="tabular-nums">
+                <TableRow>
+                  <TableCell className="font-medium">Hours of streams a month</TableCell>
+                  {plans.map((p) => <TableCell key={p.id} className="font-mono">{streamHoursFor(p.id).toLocaleString('en-US')}</TableCell>)}
+                </TableRow>
+                <TableRow>
+                  <TableCell className="font-medium">Clips per month</TableCell>
+                  {plans.map((p) => <TableCell key={p.id} className="font-mono">{p.monthlyClipLimit.toLocaleString()}</TableCell>)}
+                </TableRow>
+                <TableRow>
+                  <TableCell className="font-medium">Creator channels</TableCell>
+                  {plans.map((p) => <TableCell key={p.id} className="font-mono">{p.maxCreators}</TableCell>)}
+                </TableRow>
+                <TableRow>
+                  <TableCell className="font-medium">Connected social accounts</TableCell>
+                  {plans.map((p) => <TableCell key={p.id} className="font-mono">{p.maxSocialAccounts}</TableCell>)}
+                </TableRow>
+                <TableRow>
+                  <TableCell className="font-medium">API keys (connect other apps)</TableCell>
+                  {plans.map((p) => <TableCell key={p.id} className="font-mono">{p.apiKeysAllowed}</TableCell>)}
+                </TableRow>
+                <TableRow>
+                  <TableCell className="font-medium">Approval before posting &amp; brand rules</TableCell>
+                  {plans.map((p) => <TableCell key={p.id}><Check className="h-4 w-4 text-foreground" aria-label="Included" /></TableCell>)}
+                </TableRow>
+              </TableBody>
+            </Table>
           </div>
         </section>
 

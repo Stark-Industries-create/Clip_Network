@@ -8,6 +8,7 @@ import { humanize } from '@/lib/humanize';
 import { compactNumber } from '@/lib/chart-colors';
 import { HEATMAP_BLOCKS, HEATMAP_DAYS, blockLabel, postingHeatmap } from '@/lib/posting-heatmap';
 import { cn } from '@/lib/utils';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 
 export interface AccountRow {
   platform: string; accountHandle: string; posts: number; views: number;
@@ -110,36 +111,36 @@ export function PostingTimes({ times }: { times: { publishedAt: string; views: n
       </p>
       <div className="overflow-x-auto">
         {/* Fixed layout keeps every time column the same width, whatever its label. */}
-        <table className="w-full min-w-[420px] table-fixed border-separate border-spacing-1 text-xs">
+        <Table className="min-w-[420px] table-fixed border-separate border-spacing-1">
           <caption className="sr-only">Average views per post by day and time posted, in your time zone</caption>
-          <thead>
-            <tr>
-              <th scope="col" className="w-10" />
-              {HEATMAP_BLOCKS.map((h) => <th key={h} scope="col" className="font-mono font-normal text-muted-foreground">{blockLabel(h)}</th>)}
-            </tr>
-          </thead>
-          <tbody>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col" className="w-10" />
+              {HEATMAP_BLOCKS.map((h) => <TableHead key={h} scope="col">{blockLabel(h)}</TableHead>)}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {map.rows.map((row, r) => (
-              <tr key={HEATMAP_DAYS[r]!.label}>
-                <th scope="row" className="pr-1 text-left font-mono font-normal text-muted-foreground">{HEATMAP_DAYS[r]!.label}</th>
+              <TableRow key={HEATMAP_DAYS[r]!.label}>
+                <TableHead scope="row" className="pr-1 text-left">{HEATMAP_DAYS[r]!.label}</TableHead>
                 {row.map((cell, c) => {
                   const share = map.max ? cell.avgViews / map.max : 0;
                   const text = cell.posts
                     ? `${HEATMAP_DAYS[r]!.label} ${blockLabel(HEATMAP_BLOCKS[c]!)}: ${cell.avgViews.toLocaleString()} views a post from ${cell.posts} ${cell.posts === 1 ? 'post' : 'posts'}`
                     : `${HEATMAP_DAYS[r]!.label} ${blockLabel(HEATMAP_BLOCKS[c]!)}: no posts`;
                   return (
-                    <td key={c} title={text} className="h-7 rounded-[4px] bg-secondary p-0">
+                    <TableCell key={c} title={text} className="h-7 rounded-[4px] bg-secondary p-0">
                       <span className="sr-only">{text}</span>
                       {cell.posts > 0 && (
                         <span aria-hidden className="block h-full w-full rounded-[4px] bg-foreground" style={{ opacity: 0.15 + share * 0.85 }} />
                       )}
-                    </td>
+                    </TableCell>
                   );
                 })}
-              </tr>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
       <div className="flex items-center gap-2 text-xs text-muted-foreground" aria-hidden>
         <span>Fewer views</span>
