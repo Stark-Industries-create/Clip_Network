@@ -3,6 +3,18 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: kit Dialog for Allow anyway, kit Checkbox everywhere
+
+The brand check's "Allow anyway?" box was a fixed overlay with its own Escape handler: Tab could leave it and reach
+the page behind. It is now the kit `Dialog` (native `<dialog>`: focus kept inside, page behind inert), with Escape and
+the backdrop ignored while it saves, the error as an `Alert`, and the save button `pending`. The buttons sit in the
+dialog footer and submit the form through its id. Ten plain checkboxes on eight pages use the kit `Checkbox`; the
+size and accent classes some carried are gone, so every checkbox is the one globals.css draws.
+Left: the editor's Compare versions overlay, a full-screen layout the kit dialog does not fit yet.
+Checked: web types and tests (383); on the local stack, a native dialog submits its form from a footer button and
+focuses the reason field; the usage bars and calendar radiogroup from the last round render on signed-in pages.
+Not checked in the browser: the Allow anyway dialog itself (needs a campaign with a failed brand check).
+
 ## 2026-12-21: Progress bar, pending buttons, kit tests and an accessibility pass
 
 Four hand-made progress bars (usage limits, creator setup, first-clip wait) move onto a new `Progress` in the kit:

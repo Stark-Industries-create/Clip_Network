@@ -11,6 +11,7 @@ import { Select as UiSelect } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
 import { FineTune } from './FineTune';
 import { StylePresetGrid } from './StylePresetGrid';
+import { Checkbox } from '@/components/ui/checkbox';
 
 export interface StyleChoice { id: string | null; spec: EditingStyleSpec | null }
 export interface StyleOption { id: string; name: string; description?: string | null; spec: EditingStyleSpec }
@@ -197,7 +198,7 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
   return (
     <label className="flex items-center justify-between gap-2">
       <span>{label}</span>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-4 w-4 accent-[hsl(var(--primary))]" />
+      <Checkbox checked={checked} onChange={(e) => onChange(e.target.checked)} />
     </label>
   );
 }

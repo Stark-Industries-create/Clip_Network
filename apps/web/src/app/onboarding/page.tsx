@@ -17,6 +17,7 @@ import { apiRequest } from '@/lib/saas-types';
 import { checkoutHref, takePendingPlan, upgradeHref } from '@/lib/upgrade';
 import { cn } from '@/lib/utils';
 import { PosterTitle } from '@/components/brand/Poster';
+import { Checkbox } from '@/components/ui/checkbox';
 
 const DESTINATIONS = [
   { id: 'youtube', platform: 'YOUTUBE_SHORTS', label: 'YouTube Shorts' },
@@ -344,7 +345,7 @@ export default function OnboardingPage() {
             )}
             {creator && (
               <label className="flex cursor-pointer gap-3 rounded-md border border-border bg-background p-3 text-sm">
-                <input type="checkbox" className="mt-1" checked={autoClip} onChange={(e) => setAutoClip(e.target.checked)} />
+                <Checkbox className="mt-1" checked={autoClip} onChange={(e) => setAutoClip(e.target.checked)} />
                 <span>
                   <span className="font-medium">Clip new streams automatically</span>
                   <span className="block text-xs text-muted-foreground">Clips each new broadcast on {creator.name}. Turn it off on the channel page.</span>

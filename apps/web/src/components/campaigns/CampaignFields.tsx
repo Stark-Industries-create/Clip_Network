@@ -15,6 +15,7 @@ import {
   type CampaignBase,
 } from '@/lib/campaigns';
 import { Select } from '@/components/ui/select';
+import { Checkbox } from '@/components/ui/checkbox';
 
 export interface CampaignFormValues {
   name: string;
@@ -139,7 +140,7 @@ export function CampaignFields({ values, onChange, disabled }: {
         <div className="flex flex-wrap gap-2">
           {TARGET_PLATFORMS.map((platform) => (
             <label key={platform} className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 text-xs ${values.targetPlatforms.includes(platform) ? 'border-primary bg-primary/5' : 'border-border'}`}>
-              <input type="checkbox" checked={values.targetPlatforms.includes(platform)} onChange={() => togglePlatform(platform)} />
+              <Checkbox checked={values.targetPlatforms.includes(platform)} onChange={() => togglePlatform(platform)} />
               {humanize(platform)}
             </label>
           ))}
@@ -181,7 +182,7 @@ export function CreatorPicker({ creators, selected, onChange, disabled }: {
     <fieldset disabled={disabled} className="grid gap-2 sm:grid-cols-2">
       {creators.map((creator) => (
         <label key={creator.id} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${selected.includes(creator.id) ? 'border-primary bg-primary/5' : 'border-border'}`}>
-          <input type="checkbox" checked={selected.includes(creator.id)} onChange={() => toggle(creator.id)} />
+          <Checkbox checked={selected.includes(creator.id)} onChange={() => toggle(creator.id)} />
           <span className="font-medium">{creator.displayName}</span>
           <span className="text-xs text-muted-foreground">@{creator.handle}</span>
         </label>

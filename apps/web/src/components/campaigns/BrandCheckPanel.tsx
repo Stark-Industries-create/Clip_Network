@@ -10,7 +10,8 @@ import { apiRequest } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
 import { errorText, type ClipCompliance, type ComplianceCheck } from '@/lib/campaigns';
 import { CheckRow, ComplianceBadge } from './ComplianceBits';
-import { LoadError } from '@/components/ui/alert';
+import { Alert, LoadError } from '@/components/ui/alert';
+import { Dialog } from '@/components/ui/dialog';
 
 interface AllowTarget {
   campaignId: string;
@@ -136,12 +137,7 @@ function AllowAnywayDialog({ target, clipId, onClose, onDone }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
-
+  const formId = React.useId();
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!token || busy) return;
@@ -164,27 +160,22 @@ function AllowAnywayDialog({ target, clipId, onClose, onDone }: {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <form role="dialog" aria-modal="true" aria-labelledby="allow-anyway-title" onSubmit={submit}
-        className="w-full max-w-md space-y-4 rounded-lg border border-border bg-card p-5 shadow-lg">
-        <div className="space-y-1">
-          <h2 id="allow-anyway-title" className="font-display text-sm font-semibold">Allow anyway?</h2>
-          <p className="text-xs text-muted-foreground">
-            This clip will pass &ldquo;{target.check.label}&rdquo; in {target.campaignName}. The reason is kept with the campaign and can be removed later.
-          </p>
-          <p className="text-xs text-muted-foreground">{target.check.explanation}</p>
-        </div>
+    // While it saves, Escape and the backdrop do nothing, so the answer is not lost half way.
+    <Dialog open onClose={() => { if (!busy) onClose(); }} title="Allow anyway?"
+      description={<>This clip will pass &ldquo;{target.check.label}&rdquo; in {target.campaignName}. The reason is kept with the campaign and can be removed later.</>}
+      footer={<>
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onClose}>Cancel</Button>
+        <Button type="submit" form={formId} size="sm" pending={busy}>{busy ? 'Saving…' : 'Allow anyway'}</Button>
+      </>}>
+      <form id={formId} onSubmit={submit} className="space-y-4">
+        <p className="text-xs text-muted-foreground">{target.check.explanation}</p>
         <div className="space-y-1">
           <Label htmlFor="allow-reason">Reason</Label>
           <Textarea id="allow-reason" autoFocus rows={3} maxLength={500} value={reason} disabled={busy}
             onChange={(e) => setReason(e.target.value)} placeholder="The brand approved this mention by email." />
         </div>
-        {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onClose}>Cancel</Button>
-          <Button type="submit" size="sm" disabled={busy}>{busy ? 'Saving…' : 'Allow anyway'}</Button>
-        </div>
+        {error && <Alert variant="destructive" className="text-xs">{error}</Alert>}
       </form>
-    </div>
+    </Dialog>
   );
 }

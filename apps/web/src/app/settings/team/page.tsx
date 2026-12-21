@@ -17,6 +17,7 @@ import { useConfirm } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
 import { homeFor, setActiveWorkspaceId } from '@/lib/active-workspace';
 import { LoadError } from '@/components/ui/alert';
+import { Checkbox } from '@/components/ui/checkbox';
 
 type InviteRole = 'ADMIN' | 'MEMBER' | 'OPERATOR' | 'EDITOR' | 'VIEWER' | 'CLIENT';
 
@@ -361,9 +362,7 @@ function CampaignChecklist({ legend, campaigns, selected, onChange, disabled = f
         <div className="max-h-40 space-y-1 overflow-y-auto">
           {campaigns.map((c) => (
             <label key={c.id} className="flex items-center gap-2 text-xs">
-              <input
-                type="checkbox"
-                className="h-3.5 w-3.5 accent-primary"
+              <Checkbox
                 checked={selected.includes(c.id)}
                 onChange={(e) => onChange(e.target.checked ? [...selected, c.id] : selected.filter((id) => id !== c.id))}
               />

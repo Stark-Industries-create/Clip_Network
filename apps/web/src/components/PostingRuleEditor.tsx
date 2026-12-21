@@ -9,6 +9,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type RouteRule } from '@/lib/saas-types';
 import { Select } from '@/components/ui/select';
 import { parseHashtags } from '@/lib/hashtags';
+import { Checkbox } from '@/components/ui/checkbox';
 
 interface Option { id: string; label: string }
 
@@ -148,7 +149,7 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
                   onChange={(e) => setTags(e.target.value)} />
               </label>
               <label className="flex cursor-pointer items-start gap-2">
-                <input type="checkbox" className="mt-0.5 accent-primary" checked={quote} onChange={(e) => setQuote(e.target.checked)}
+                <Checkbox className="mt-0.5" checked={quote} onChange={(e) => setQuote(e.target.checked)}
                   disabled={!quotes(r) && r.captionTemplate !== PLAIN_TEMPLATE} />
                 <span>
                   <span className="text-foreground">Quote a line from the clip under the title</span>

@@ -12,6 +12,7 @@ import { formatDateTime, formatNumber, timeAgo } from '@/components/admin/consol
 import { roleLabel } from '@/components/admin/admin-labels';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { Checkbox } from '@/components/ui/checkbox';
 
 // Shapes from GET /api/v1/admin/console/audit (apps/api/src/admin-console-routes.ts).
 interface AuditItem {
@@ -152,7 +153,7 @@ export default function AdminAuditPage() {
         <SelectFilter label="Record" value={entityType} options={typeOptions} onChange={setEntityType} />
         <Segmented label="Period" value={period} options={PERIODS} onChange={setPeriod} />
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={adminOnly} onChange={(e) => setAdminOnly(e.target.checked)} className="h-4 w-4 accent-[hsl(var(--primary))]" />
+          <Checkbox checked={adminOnly} onChange={(e) => setAdminOnly(e.target.checked)} />
           Admin actions only
         </label>
       </Toolbar>

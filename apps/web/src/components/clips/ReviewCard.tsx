@@ -12,6 +12,7 @@ import type { ClipListItem } from '@/lib/saas-types';
 import { aspectOf, isLandscapeFormat, ratioLabel } from '@/lib/formats';
 import { clock, grade, headlines, scoreTone } from '@/lib/clip-scores';
 import { cn } from '@/lib/utils';
+import { Checkbox } from '@/components/ui/checkbox';
 
 /** Where a clip can post (`GET /api/v1/clips/destinations`), with its milestones. */
 export interface ClipDestinations {
@@ -138,8 +139,8 @@ export function ReviewCard({ clip, token, where, noAccounts, noRuleBanner, prima
   return (
     <article className="flex flex-wrap gap-4 p-4 sm:flex-nowrap">
       {canReview && (
-        <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 cursor-pointer" aria-label={`Select ${clip.title}`} checked={selected}
-          disabled={busy || !clip.compliancePassed} onChange={onSelect} />
+        <Checkbox className="mt-1 shrink-0" aria-label={`Select ${clip.title}`} checked={selected}
+ disabled={busy || !clip.compliancePassed} onChange={onSelect} />
       )}
       {/* self-start keeps the clip's shape instead of stretching to the row; wide clips take the full width on phones. */}
       <ClipPreview clip={clip} token={token} className={cn('self-start', landscape ? 'w-full sm:w-48' : 'w-24 sm:w-28')} />

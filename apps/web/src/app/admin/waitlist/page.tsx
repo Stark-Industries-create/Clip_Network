@@ -14,6 +14,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest } from '@/lib/saas-types';
 import { NOT_APPLICABLE } from '@/components/admin/console/format';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
+import { Checkbox } from '@/components/ui/checkbox';
 
 interface WaitlistEntry {
   id: string;
@@ -199,8 +200,7 @@ export default function AdminWaitlistPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-10 px-3 py-2.5">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       aria-label="Select everyone shown"
                       checked={allChecked}
                       onChange={() => setSelected(allChecked ? new Set() : new Set(entries.map((e) => e.id)))}
@@ -221,7 +221,7 @@ export default function AdminWaitlistPage() {
                 {entries.map((e) => (
                   <TableRow key={e.id} className={selected.has(e.id) ? 'bg-primary/5' : undefined}>
                     <TableCell className="px-3 py-2.5">
-                      <input type="checkbox" aria-label={`Select ${e.email}`} checked={selected.has(e.id)} onChange={() => toggle(e.id)} />
+                      <Checkbox aria-label={`Select ${e.email}`} checked={selected.has(e.id)} onChange={() => toggle(e.id)} />
                     </TableCell>
                     <TableCell className="max-w-[240px] truncate px-3 py-2.5 font-medium">{e.email}</TableCell>
                     <TableCell className="px-3 py-2.5 text-muted-foreground">{e.name ?? <EmptyValue />}</TableCell>
