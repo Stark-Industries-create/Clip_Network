@@ -19,7 +19,7 @@ capabilities and the evidence for them are in `docs/research/clipping-competitor
 | Visual signals, active speaker, reframing | YuNet faces matched to diarized voices (`speaker-framing.py`), facecam detection, scene changes from the replay signals | On in rendering | Discovery uses no visual signal. No OCR in the pipeline. The crop benchmark's last run (2026-11-29) failed its precision and recall bar |
 | Animated captions, presets (brand kits) | Word-synced captions with 8 animations, about 30 built-in styles plus saved styles, accent words, stat cards, cold open, sound design, music, B-roll (recording inserts, Pexels, uploads) | On | No brand kit (logo, watermark, brand colours as one unit) |
 | AI Producer (edit by asking) | `planStyle` turns an instruction into a validated style change on a new clip version; versions and editor history give undo | On with an LLM configured | Instructions change the style only, never the cut, timing or content |
-| Creator feedback | Review events (approve, reject, edit, regenerate), every version's settings and which changed, typed captions, ratings | Recorded | Only approvals and rejections feed learning. Boundary edits, caption corrections and style changes are recorded but nothing reads them. No first-pass publishability number anywhere |
+| Creator feedback | Review events (approve, reject, edit, regenerate), every version's settings and which changed, typed captions, ratings | Recorded | Only approvals and rejections feed learning. Boundary edits, caption corrections and style changes are read by the publishability report only, not by learning |
 | Distribution and learning | Direct posting to YouTube Shorts, TikTok, Instagram, Facebook and X, scheduling, metrics at 1, 3 and 7 days, ridge and hierarchical fits with holdout, off-policy evaluation | On | Learning re-weights score dimensions only; it does not reach discovery or editing choices |
 | Evaluation | Discovery eval with recall, precision, boundaries and duplicates and a regression gate; edge eval on captions; render QA; crop benchmark; pipeline timings | Built | No labelled recordings exist, so no discovery baseline has ever been run |
 | Jobs and scale | Postgres-polled queues with leases, attempt limits, idempotency keys, shared scans, per-stage p50 and p95 | On | The 5,000-account plan has not been load-tested |
@@ -76,10 +76,16 @@ to end on, 4 would lose more than a third of the clip and 1 ends on a reaction. 
    (`discovery-weak-labels.ts`). Both need production data, which this machine does not reach. **Blocker:** someone
    with production access runs `node dist/discovery-eval.js weak-labels --days 90`, or a labelling session on 25-40
    recordings as `apps/api/eval/discovery/README.md` describes.
-2. **No first-pass publishability or correction-rate number.** The data exists (versions record trims, caption
-   edits, style and layout changes; review events record decisions). A report over it would show the share of clips
-   published unchanged, and whether creators mostly extend endings, trim openings or rewrite captions. That points
-   straight at the next fix. Buildable now; needs a production run to mean anything.
+2. **First-pass publishability and correction rate: built, not yet run on production.**
+   `node dist/publishability-report.js [--days 90] [--workspace <id>] [--json out.json]` (needs DATABASE_URL, reads
+   only) reports, for clips the engine found: the share a person approved exactly as delivered, the share approved
+   after changes, the share rejected, and the kinds of change (edges, cuts inside, caption text, look, framing,
+   title, text boxes, instructions, regenerated) with which way edited edges moved. Only decisions a person made
+   count toward the rates. Autopilot approvals and undecided clips are counted apart. A clip edited after its
+   decision counts as undecided again. Rejections are reported without an inferred reason.
+   On the local test database (992 engine clips, mostly test runs) only 12 were decided by a person (1.2%
+   coverage): 9 approved as delivered, 3 rejected, none approved after changes. That is far too few to mean
+   anything. The number that matters comes from production.
 3. **No standalone gate.** A clip that fails the flow check is ranked lower but can still be delivered to fill the
    clip budget. The brief requires zero clips when nothing qualifies. This changes what creators receive, so it needs
    the publishability number (2) first to set the threshold without losing good clips.
@@ -93,7 +99,7 @@ to end on, 4 would lose more than a third of the clip and 1 ends on a reaction. 
 
 ## Next, in order
 
-1. The first-pass publishability and correction report (gap 2), with an admin view, run on production.
+1. Run the publishability report on production (gap 2). An admin view of it can follow if the numbers are useful.
 2. With 1 in hand, a standalone gate with a threshold chosen from real decisions (gap 3).
 3. Labels from viewer clips and review history, then the first real discovery baseline (gap 1).
 
