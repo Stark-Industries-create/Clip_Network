@@ -10,8 +10,21 @@ import { topicSegments } from '../discovery/topic-segments.js';
 
 /** Openings that lean on what came before: connectives and pronouns pointing back. */
 const DEPENDENT_OPENER = /^(?:and|but|so|because|'?cause|which|then|also|or|plus|anyway|otherwise|instead|that'?s why|that is why|that'?s what|that'?s the|this is why|it|it'?s|he|he'?s|she|she'?s|they|they'?re|them|him|her|those|these|yeah|yes|no|exactly|right|same|true)\b/i;
-/** Short reactions worth keeping after the payoff. */
-const REACTION = /\b(?:ha(?:ha)+|lol|lmao|oh my god|omg|no way|what\??|wow|bro|dude|let'?s go|yes+|no+|holy|insane|crazy)\b/i;
+/**
+ * Portuguese openings that lean back the same way: e, mas, então, porque, por isso, aí/daí, pronouns, sim/não.
+ * Accented letters are letters here, so the word end is checked with \p{L} instead of \b. Words that are also
+ * English or romanised Nepali are left out or need their accent ("AI is…", "dai", "E-commerce" are not openers).
+ */
+const DEPENDENT_OPENER_PT = /^(?:e|mas|ent[aã]o|porque|por isso|aí|daí|isso|isto|ele|ela|eles|elas|tamb[eé]m|ou|n[aã]o|exato|exatamente|né|pois [eé]|depois disso)(?![\p{L}\p{M}'-])/iu;
+/**
+ * Nepali and Hindi first words that lean on what came before: and/then (र, अनि, और, फिर), but (तर, लेकिन), so (त्यसैले,
+ * तो, इसलिए), because (किनभने, किनकि, क्योंकि), after that (त्यसपछि), that/he/she/they (त्यो, उनी, उ, उहाँ, उनीहरू, वो,
+ * वह), yes/no (हो, होइन, हजुर, हाँ, नहीं). Devanagari has no \b, so the whole first word is compared.
+ */
+const DEPENDENT_OPENER_DEVANAGARI = new Set(['र', 'अनि', 'अनी', 'तर', 'त्यसैले', 'किनभने', 'किनकि', 'त्यसपछि', 'त्यो', 'त्यसो', 'उनी', 'उ',
+  'उहाँ', 'उनीहरू', 'हो', 'होइन', 'हजुर', 'फेरि', 'और', 'लेकिन', 'तो', 'इसलिए', 'क्योंकि', 'फिर', 'वो', 'वह', 'हाँ', 'नहीं']);
+/** Short reactions worth keeping after the payoff (Portuguese laughter is kkkk or rsrs; Devanagari has no \b). */
+const REACTION = /\b(?:ha(?:ha)+|lol|lmao|oh my god|omg|no way|what\??|wow|bro|dude|let'?s go|yes+|no+|holy|insane|crazy|k{3,}|(?:rs){2,}|nossa|caramba|meu deus|s[eé]rio)(?![\p{L}\p{M}])|हाहा/iu;
 const QUESTION = /\?["')\]]?$/;
 /** A pause this long breaks the thread: context is not pulled across it. */
 const THREAD_GAP_SEC = 1.5;
@@ -63,7 +76,10 @@ export function shiftCue<T extends TimedSpeechCue>(cue: T, deltaSec: number): T 
 }
 
 export function opensDependent(text: string) {
-  return DEPENDENT_OPENER.test(opening(text));
+  const start = opening(text);
+  if (DEPENDENT_OPENER.test(start) || DEPENDENT_OPENER_PT.test(start)) return true;
+  const first = /^[\p{L}\p{M}]+/u.exec(start)?.[0];
+  return first !== undefined && DEPENDENT_OPENER_DEVANAGARI.has(first);
 }
 
 /** Index of the first and last cue inside [startSec, endSec], or null when no speech is inside. */

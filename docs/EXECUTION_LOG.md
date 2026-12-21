@@ -3,6 +3,22 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: mid-thought openings in Portuguese, Nepali and Hindi
+
+Problem: the checks that keep a clip from opening mid-thought (`opensDependent`, used by the flow check, context
+extension, story completion and candidate scoring) knew only English openers. A Portuguese clip opening on "Mas aí ele
+disse…" or a Nepali one on "तर…" (but) or "त्यसैले…" (so) passed as a clean start, so it was never given its setup
+and its "stands alone" score was not lowered. Reactions kept after a payoff were English-only too.
+
+Change: Portuguese openers (e, mas, então, porque, aí/daí, pronouns, não, né…) and Nepali and Hindi first words (र, अनि,
+तर, त्यसैले, किनभने, त्यो, उनी, और, लेकिन, तो, क्योंकि…) now count as dependent openings. Devanagari has no word
+boundary for `\b`, so its whole first word is compared. Words that are also English or romanised Nepali ("AI",
+"dai", "E-commerce") are left out. Portuguese laughter and surprise (kkkk, rsrs, nossa, caramba, meu deus, sério)
+and Devanagari laughter count as reactions.
+
+Checked: new cases in clip-context.test.ts (Portuguese, Nepali and Hindi openers; English and romanised look-alikes
+not caught; a Nepali cut opening on तर flagged, the cut that keeps its setup scoring 100); full api suite 1150.
+
 ## 2026-12-21: speech that switches language (Nepali with English, Portuguese with English)
 
 Problem: a recording had one language. Analysis fixed it once (the caption track, the platform's stated language, or

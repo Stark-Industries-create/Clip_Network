@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
 import { clipsForRun, recordingLanguage } from '@clip-network/shared';
 import { chapterList } from '../engines/discovery/topic-segments.js';
-import { completeStory, continuesSentence, dropNearDuplicates, spokenText, storySpans, extendForContext, startsNextSegment, flowCheck, usableModelTitle, withFlow } from '../engines/editing/clip-context.js';
+import { completeStory, continuesSentence, dropNearDuplicates, spokenText, storySpans, extendForContext, startsNextSegment, flowCheck, opensDependent, usableModelTitle, withFlow } from '../engines/editing/clip-context.js';
 import type { SelectedHighlight } from '../engines/editing/source-automation.js';
 import { parseLlmPicks } from '../integrations/llm-highlights.js';
 
@@ -231,5 +231,25 @@ describe('chapter openings', () => {
   it('keeps a one or two word sentence with the next one', () => {
     const [chapter] = chapterList([cue(0, 'Oh, FIVE?! That is a lot of kids.')], [], { minSegmentSec: 1 });
     expect(chapter!.opening).toBe('Oh, FIVE?! That is a lot of kids.');
+  });
+});
+
+describe('openings that lean on what came before, in every offered language', () => {
+  it('reads Portuguese, Nepali and Hindi connectives and pronouns as dependent openings', () => {
+    for (const line of ['Mas aí ele disse que não.', 'Então a gente foi embora.', 'E foi assim que tudo começou.', 'Porque ninguém avisou.',
+      'Daí eu percebi o erro.', 'Ele nunca mais voltou.']) expect(opensDependent(line), line).toBe(true);
+    for (const line of ['तर उसले केही भनेन।', 'त्यसैले हामीले छोड्यौं।', 'अनि त्यो दिन सबै बदलियो।', 'उनी कहिल्यै फर्किएनन्।',
+      'लेकिन किसी ने नहीं सुना।', 'तो हम वहाँ से निकल गए।']) expect(opensDependent(line), line).toBe(true);
+  });
+
+  it('does not take English or romanised words that look like them for openers', () => {
+    for (const line of ['AI is changing how we edit.', 'Dai ko kura sunnus.', 'E-commerce grew fast.', 'Nossa empresa cresceu.',
+      'मैले पहिलो पटक भिडियो बनाएँ।', 'हमने पहला वीडियो बनाया।']) expect(opensDependent(line), line).toBe(false);
+  });
+
+  it('flags a Nepali clip that opens on "but" right after its setup, and passes the cut that keeps the setup', () => {
+    const talk = speech(['हामीले नयाँ च्यानल सुरु गर्यौं।', 'तर पहिलो महिना कसैले हेरेन।', 'अन्त्यमा एउटा भिडियो भाइरल भयो।']);
+    expect(flowCheck(talk, talk[1]!.startSec, talk[2]!.endSec)?.reason).toMatch(/opens mid-thought/);
+    expect(flowCheck(talk, talk[0]!.startSec, talk[2]!.endSec)?.score).toBe(100);
   });
 });
