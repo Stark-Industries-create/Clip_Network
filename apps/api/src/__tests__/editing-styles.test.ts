@@ -119,6 +119,17 @@ describe('Edit planner', () => {
     expect(planWithRules('no italic please').patch.captions?.accent).toBeUndefined();
     expect(planWithRules('make the key word glow').patch.captions!.accent).toMatchObject({ glow: true });
     expect(planWithRules('stacked words with one huge key word').patch.captions!.accent).toMatchObject({ ownLine: true, uppercase: true });
+    // Display faces from deploy/caption-fonts.
+    expect(planWithRules('handwritten captions').patch.captions).toEqual({ font: 'Caveat', bold: false, outlinePx: 0 });
+    expect(planWithRules('use a marker font').patch.captions).toMatchObject({ font: 'Permanent Marker', bold: false });
+    expect(planWithRules('key word in yellow condensed caps').patch.captions!.accent).toMatchObject({ font: 'Anton', ownLine: true });
+    expect(planWithRules('read the transcript').patch.captions?.font).toBeUndefined();
+    // Black and white only on the zooms, not the whole clip.
+    const mono = planWithRules('black and white punch-ins').patch;
+    expect(mono.motion).toMatchObject({ monoPunchIns: true });
+    expect(mono.color?.profile).toBeUndefined();
+    expect(planWithRules('zooms in black and white').patch.motion).toMatchObject({ monoPunchIns: true });
+    expect(planWithRules('make it black and white').patch.color).toMatchObject({ profile: 'MONO' });
     expect(planWithRules('words go from grey to white as he talks').patch.captions).toEqual({ animation: 'REVEAL' });
 
     let hasFfmpeg = true;
@@ -226,7 +237,7 @@ describe('Editing styles API', () => {
 
   it('lists the built-ins and lets only admins save, default and delete styles', async () => {
     const list = await app.inject({ method: 'GET', url: '/api/v1/editing-styles', headers: owner });
-    expect(list.json().data.builtIn).toHaveLength(22);
+    expect(list.json().data.builtIn).toHaveLength(25);
     expect(list.json().data.builtIn.slice(-4).map((style: { id: string }) => style.id)).toEqual([
       'builtin:studio-red', 'builtin:studio-ink', 'builtin:studio-pulse', 'builtin:studio-air',
     ]);

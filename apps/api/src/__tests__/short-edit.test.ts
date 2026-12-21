@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import {
-  buildStyledAss, highlightAccents, isEmphatic, phrasePages, planSoundDesign, planZoomRhythm, punchShotStarts, speechTrim,
+  buildStyledAss, highlightAccents, isEmphatic, monoPunchFilter, phrasePages, planSoundDesign, planZoomRhythm, punchShotRanges, punchShotStarts, speechTrim,
   zoomShotsFilter, type TimedSpeechCue,
 } from '@clip-network/clip-engine';
 import { applyStylePatch, builtInEditingStyle, EditingStyleSpecSchema, VIRAL_PACE_STYLE_ID } from '@clip-network/shared';
@@ -46,6 +46,11 @@ describe('Zoom rhythm', () => {
     expect(punches.length).toBeGreaterThanOrEqual(2);
     punches.slice(1).forEach((shot, i) => expect(shot.startSec - punches[i]!.startSec).toBeGreaterThanOrEqual(6));
     expect(punchShotStarts(shots)).toEqual(punches.map((shot) => shot.startSec));
+    // Black and white punch-ins cover exactly those shots, before the zoom (where t is the clip's time).
+    expect(punchShotRanges(shots)).toEqual(punches.map(({ startSec, endSec }) => ({ startSec, endSec })));
+    const mono = monoPunchFilter(punchShotRanges(shots))!;
+    expect(mono).toBe(`hue=s=0:enable='${punches.map((p) => `between(t,${p.startSec},${p.endSec})`).join('+')}'`);
+    expect(monoPunchFilter([])).toBeNull();
   });
 
   it('is deterministic, slower when STEADY and off when OFF or silent', () => {

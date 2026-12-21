@@ -72,6 +72,10 @@ const RULES: readonly { pattern: RegExp; patch: EditingStylePatch; says: string 
   { pattern: /(?<!\b(no|not|without) )\bitalic\b|\bserif (accents?|key ?words?)\b/,
     patch: { captions: { accent: { font: 'Noto Serif', italic: true, scalePct: 135, glow: false, ownLine: false } } }, says: 'Key word in italic serif' },
   { pattern: /(?<!italic )\bserif\b(?! (accents?|key ?words?))/, patch: { captions: { font: 'DejaVu Serif' } }, says: 'Serif font' },
+  { pattern: /\b(hand ?written|handwriting|hand-drawn|script)\b/, patch: { captions: { font: 'Caveat', bold: false, outlinePx: 0 } }, says: 'Handwritten captions' },
+  { pattern: /\bmarker\b/, patch: { captions: { font: 'Permanent Marker', bold: false } }, says: 'Marker captions' },
+  { pattern: /\bcondensed\b/,
+    patch: { captions: { accent: { font: 'Anton', italic: false, scalePct: 210, glow: false, ownLine: true, uppercase: true } } }, says: 'Key word in condensed capitals' },
   { pattern: /\b(glow|glowing|neon)\b/,
     patch: { captions: { accent: { font: 'DejaVu Sans', italic: false, scalePct: 125, glow: true, ownLine: false } } }, says: 'Glowing key word' },
   { pattern: /\b(stack|stacked)\b[^.]*\bwords?\b|\b(huge|giant) key ?words?\b/,
@@ -92,7 +96,9 @@ const RULES: readonly { pattern: RegExp; patch: EditingStylePatch; says: string 
   { pattern: /\b(warm|warmer|cosy|cozy|golden)\b/, patch: { color: { profile: 'WARM', intensity: 60 } }, says: 'Warm colours' },
   { pattern: /\b(cooler|cold|blue tint)\b|\bcool (colou?rs?|tones?|look)\b/, patch: { color: { profile: 'COOL', intensity: 60 } }, says: 'Cool colours' },
   { pattern: /\b(vivid|vibrant|saturated|colou?rful)\b/, patch: { color: { profile: 'VIVID', intensity: 60 } }, says: 'Vivid colours' },
-  { pattern: /\b(black and white|black & white|b&w|monochrome|greyscale|grayscale)\b/, patch: { color: { profile: 'MONO', intensity: 100 } }, says: 'Black and white' },
+  { pattern: /\b(black and white|black & white|b&w|monochrome|greyscale|grayscale) (punch[- ]?ins?|zooms?|zoomed( in)?|zooming( in)?)\b|\b(punch[- ]?ins?|zooms?|zoomed( in)?|zooming( in)?) (in |go |turn |turns )?(black and white|black & white|b&w|monochrome|greyscale|grayscale)\b|\b(black and white|black & white|b&w|monochrome|greyscale|grayscale) (while|when) (punch[- ]?ins?|zooms?|zoomed( in)?|zooming( in)?)/,
+    patch: { motion: { monoPunchIns: true } }, says: 'Black and white while zoomed in' },
+  { pattern: /(?<!\b(punch[- ]?ins?|zooms?|zoomed( in)?|zooming( in)?) (in |go |turn |turns )?)\b(black and white|black & white|b&w|monochrome|greyscale|grayscale)\b(?! (punch[- ]?ins?|zooms?|zoomed( in)?|zooming( in)?)| (while|when) )/, patch: { color: { profile: 'MONO', intensity: 100 } }, says: 'Black and white' },
   { pattern: /\b(film look|cinematic|movie look)\b/, patch: { color: { profile: 'FILM', intensity: 70 } }, says: 'Film look' },
   { pattern: /\b(brighter|too dark|exposure)\b/, patch: { color: { profile: 'NATURAL', intensity: 70 } }, says: 'Automatic exposure' },
   { pattern: /\b(original colou?rs?|no colou?r grading)\b/, patch: { color: { profile: 'NONE', lut: null } }, says: 'Original colours' },
@@ -161,7 +167,8 @@ audio: { denoise: boolean, voiceEq: boolean, compress: boolean, sfx: one of ${SF
 color: { profile: one of ${COLOR_PROFILES.join(' | ')}, intensity: 0-100, lut: one of ${LUT_IDS.join(' | ')} or null, lutStrength: 0-100 }
 motion: { punchIns: 0-4, punchInZoomPct: 105-130, removeFillers: boolean, removePauses: boolean,
   coldOpen: boolean (only when the person asks to open with the best line repeated; the clip then plays in order),
-  zoomRhythm: OFF | STEADY | FAST (framing cuts between zooms on every phrase; FAST is the short-form clip-channel pace) }
+  zoomRhythm: OFF | STEADY | FAST (framing cuts between zooms on every phrase; FAST is the short-form clip-channel pace),
+  monoPunchIns: boolean (the picture turns black and white while punched in on an emphatic line) }
 format: one of ${OUTPUT_FORMATS.join(' | ')} (the clip's shape; only when the person asks for one)
 Change only what the person asked for. If the request asks for something not listed (music, B-roll, logos,
 transitions), leave it out and do not mention it in changes.`;

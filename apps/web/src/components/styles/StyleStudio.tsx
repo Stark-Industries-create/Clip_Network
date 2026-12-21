@@ -438,6 +438,8 @@ export function StyleStudio({
                     onChange={(e) => setSpec('motion', { punchInZoomPct: Number(e.target.value) })} />
                 </Field>
               </div>
+              <Toggle label="Black and white while zoomed" help="Colour returns when the zoom ends." checked={spec.motion.monoPunchIns ?? false}
+                disabled={spec.motion.punchIns === 0 && (spec.motion.zoomRhythm ?? 'OFF') === 'OFF'} onChange={(v) => setSpec('motion', { monoPunchIns: v })} />
             </StudioRow>
             <StudioRow icon={Volume2} title="Sound effects" open={open === 'sfx'} onToggle={toggle('sfx')} summary={SFX_PROFILE_LABELS[spec.audio.sfx]}
               on={spec.audio.sfx !== 'OFF'} onSwitch={(v) => setSpec('audio', { sfx: v ? 'SUBTLE' : 'OFF' })}>

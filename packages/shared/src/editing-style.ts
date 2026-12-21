@@ -7,8 +7,16 @@ import { OUTPUT_FORMATS } from './frames.js';
  * renderer (its caption preset only), so nothing changes until someone picks a style.
  */
 
-/** Fonts installed in the render image (Debian fonts-dejavu-core and fonts-noto-core). */
-export const CAPTION_FONTS = ['DejaVu Sans', 'DejaVu Serif', 'DejaVu Sans Mono', 'Noto Sans', 'Noto Serif'] as const;
+/**
+ * Fonts installed in the render image: Debian fonts-dejavu-core and fonts-noto-core, then the display faces bundled in
+ * deploy/caption-fonts (heavy condensed capitals, handwriting, marker and an editorial serif). Anton, Permanent Marker and
+ * Instrument Serif have no bold face, so styles using them set `bold: false`.
+ */
+export const CAPTION_FONTS = [
+  'DejaVu Sans', 'DejaVu Serif', 'DejaVu Sans Mono', 'Noto Sans', 'Noto Serif', 'Anton', 'Caveat', 'Permanent Marker', 'Instrument Serif',
+] as const;
+/** The display faces from deploy/caption-fonts, which a render checks for before it uses them. */
+export const BUNDLED_CAPTION_FONTS: readonly CaptionFont[] = ['Anton', 'Caveat', 'Permanent Marker', 'Instrument Serif'];
 export const CAPTION_POSITIONS = ['TOP', 'MIDDLE', 'BOTTOM'] as const;
 /**
  * KARAOKE fills each word as it is spoken; POP enlarges the spoken word; BOUNCE springs each caption in;
@@ -179,6 +187,8 @@ export const MotionLookSchema = z.object({
    * the clip also starts on the first word and ends just after the last one. Absent: OFF.
    */
   zoomRhythm: z.enum(ZOOM_RHYTHMS).optional(),
+  /** The picture turns black and white while it is punched in on an emphatic line, then colour returns. Absent: off. */
+  monoPunchIns: z.boolean().optional(),
   /**
    * Open with a cold open: a short repeat (about 1.5 to 4 s) of the clip's own peak line, then the whole clip in
    * its original order. The line is repeated as said, never reworded. Absent: off.
@@ -328,6 +338,23 @@ export const BUILT_IN_EDITING_STYLES: readonly BuiltInEditingStyle[] = [
       animation: 'SCALE', textColor: '#F4EEE2', highlightColor: '#F4EEE2', starWord: false, keywordHighlight: false },
     { sfx: 'SUBTLE' }, { profile: 'FILM', intensity: 40 },
     { punchIns: 2, punchInZoomPct: 114, removePauses: true, removeFillers: true, zoomRhythm: 'FAST' }),
+  style('condensed-caps', 'Condensed caps', 'Small white captions with the key word in huge yellow condensed capitals on a line of its own.',
+    { font: 'Noto Sans', sizePx: 46, uppercase: false, outlinePx: 3, shadowPx: 3, position: 'MIDDLE', wordsPerLine: 4, lines: 1,
+      animation: 'SCALE', highlightColor: '#FFD400', accent: { font: 'Anton', italic: false, scalePct: 220, glow: false, ownLine: true, uppercase: true } },
+    { sfx: 'PUNCHY' }, { profile: 'VIVID', intensity: 35 },
+    { punchIns: 2, punchInZoomPct: 115, removePauses: true, removeFillers: true, zoomRhythm: 'FAST', monoPunchIns: true }),
+  style('handwritten', 'Handwritten', 'One or two handwritten white words at a time on the chest, the key word in a cream italic serif.',
+    { font: 'Caveat', sizePx: 92, bold: false, uppercase: false, outlinePx: 0, shadowPx: 3, position: 'MIDDLE', wordsPerLine: 2, lines: 1,
+      animation: 'NONE', textColor: '#FFFFFF', highlightColor: '#F4EEE2',
+      accent: { font: 'Instrument Serif', italic: true, scalePct: 125, glow: false, ownLine: false } },
+    { denoise: true, sfx: 'OFF' }, { profile: 'WARM', intensity: 35 },
+    { punchIns: 1, punchInZoomPct: 110, removePauses: true, removeFillers: true, zoomRhythm: 'STEADY' }),
+  style('editorial-italic', 'Editorial italic', 'Bold white sentence-case captions that brighten as spoken, the key word in a large gold editorial italic.',
+    { font: 'Noto Sans', sizePx: 52, uppercase: false, outlinePx: 0, shadowPx: 3, position: 'MIDDLE', wordsPerLine: 3, lines: 1,
+      animation: 'REVEAL', highlightColor: '#E9C46A', accent: { font: 'Instrument Serif', italic: true, scalePct: 150, glow: false, ownLine: false } },
+    { denoise: true, sfx: 'SUBTLE' }, { profile: 'FILM', intensity: 35 },
+    { punchIns: 2, punchInZoomPct: 112, removePauses: true, removeFillers: true, zoomRhythm: 'STEADY' },
+    { hookTitle: false, lowerThird: false, endCard: null, statCards: true }),
   style('studio-red', 'Studio Red', 'Podcast edit with a glowing red hook, wide opening, close-ups and low impacts.',
     { font: 'Noto Sans', uppercase: false, sizePx: 46, outlinePx: 2, shadowPx: 2, wordsPerLine: 3, lines: 1,
       animation: 'NONE', highlightColor: '#FF2140' },

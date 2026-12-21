@@ -3,6 +3,26 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: display caption fonts, three styles, black-and-white punch-ins
+
+Goal: cover the looks measured across AI Producer's 82 preset previews
+(`docs/research/opusclip-producer-styles-2026-12.md`) that the engine could not make.
+
+- Four display faces vendored in `deploy/caption-fonts` with their licences and SHA-256: Anton, Caveat,
+  Permanent Marker, Instrument Serif. `Dockerfile.api` installs them for fontconfig (libass); `Dockerfile.web`
+  serves them to the editor preview. A render that names one and cannot find it gets a quality issue.
+- `SINGLE_WEIGHT_CAPTION_FONTS`: single-weight faces are never thickened for bold, in the style line or as an
+  accent word.
+- Built-in styles Condensed caps, Handwritten and Editorial italic. The planner understands "handwritten",
+  "marker" and "condensed".
+- `motion.monoPunchIns` and `monoPunchFilter`/`punchShotRanges`: black and white during each punch-in, a
+  switch in Style Studio.
+- Checked: engine, API and web tests (61, 1104 and 369 pass), API and web typecheck, the three styles rendered
+  over a real clip through libass in the worker image and looked at, and the `hue` filter measured on FFmpeg
+  (saturation 0 inside the range, about 105 outside).
+- Open: the images need a rebuild for the fonts to exist in production; until then those styles are flagged.
+  Full-screen word cards, the rounded card on black and named-thing cards are still not built.
+
 ## 2026-12-19: sound design that follows the edit, impact shake
 
 Goal: edits that sound and move like a human editor made them. A human editor puts a sound on nearly every

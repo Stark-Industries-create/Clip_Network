@@ -1,4 +1,4 @@
-import { recordingLanguage } from '@clip-network/shared';
+import { BUNDLED_CAPTION_FONTS, recordingLanguage } from '@clip-network/shared';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -14,7 +14,7 @@ import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
   containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, impactShakeFilter, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, thumbnailSeekSec, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, mapTime, partOffsets, remapShots, statCardsFor, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
-  redPodcastShots, redPodcastSound,
+  redPodcastShots, redPodcastSound, monoPunchFilter, punchShotRanges,
   chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type EditTimeline, type OverlayText, type RetentionRisk, type SfxCue, type SoundEvent, type StatCard, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import {
@@ -200,6 +200,18 @@ export async function refreshSourceStatus(tx: Prisma.TransactionClient, clip: Cl
 }
 
 const fontChecks = new Map<string, Promise<boolean | null>>();
+
+/**
+ * A display font from deploy/caption-fonts that the style uses but fontconfig does not have, so libass would quietly
+ * fall back to another face. Null when every font is there, or when fontconfig is missing (a developer machine).
+ */
+export async function missingDisplayFont(look: EditingStyleSpec | null) {
+  const fonts = [look?.captions.font, look?.captions.accent?.font].filter(f => f && BUNDLED_CAPTION_FONTS.includes(f));
+  for (const font of new Set(fonts)) {
+    if (await hasCaptionFont(font!, 'en') === false) return `The ${font} caption font is not installed in the render image (deploy/caption-fonts).`;
+  }
+  return null;
+}
 
 /**
  * Whether fontconfig (which libass uses on Linux) has the named family for a language. Returns null
@@ -1271,7 +1283,8 @@ export async function produceClipMedia(
     if (!cues.length && clip.contentType !== 'GAMEPLAY') throw new Error('No timed speech in the clip');
     qualityIssue = reviewCaptionTiming(cues, clip.durationSec) ??
       (cues.some(cue => containsDevanagari(cue.text)) && await hasCaptionFont(DEVANAGARI_CAPTION_FONT, 'hi') === false
-        ? `Devanagari captions need the ${DEVANAGARI_CAPTION_FONT} font (Debian fonts-noto-core).` : undefined);
+        ? `Devanagari captions need the ${DEVANAGARI_CAPTION_FONT} font (Debian fonts-noto-core).` : undefined) ??
+      (look?.captions.enabled ? await missingDisplayFont(look) ?? undefined : undefined);
     captionUpdate = { assScript: captionsFor(cues), transcript: cues.map(({ text }) => text).join(' ') };
     // Brand and campaign checks run in the campaign engine on `clip.ready`, against the new transcript.
     stage.message = DEFAULT_RENDER_FAILURE;
@@ -1447,6 +1460,7 @@ export async function produceClipMedia(
   const videoFilter = look
     // The shake goes before the zoom: zoompan numbers its frames from zero, so only before it is `t` the clip's time.
     ? [colorFilter(look.color), impactShakeFilter(impacts, frame),
+      look.motion.monoPunchIns ? monoPunchFilter(zoomShots.length ? punchShotRanges(zoomShots) : punchIns) : null,
       zoomShots.length ? zoomShotsFilter(zoomShots, frame) : punchInFilter(punchIns, look.motion.punchInZoomPct, frame)]
       .filter(Boolean).join(',') || null
     : null;

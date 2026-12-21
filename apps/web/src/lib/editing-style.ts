@@ -2,7 +2,9 @@
  * Copied from packages/shared/src/editing-style.ts (the web app does not import the shared package); keep
  * the two in step. Built-in styles themselves come from GET /api/v1/editing-styles.
  */
-export const CAPTION_FONTS = ['DejaVu Sans', 'DejaVu Serif', 'DejaVu Sans Mono', 'Noto Sans', 'Noto Serif'] as const;
+export const CAPTION_FONTS = [
+  'DejaVu Sans', 'DejaVu Serif', 'DejaVu Sans Mono', 'Noto Sans', 'Noto Serif', 'Anton', 'Caveat', 'Permanent Marker', 'Instrument Serif',
+] as const;
 export const CAPTION_POSITIONS = ['TOP', 'MIDDLE', 'BOTTOM'] as const;
 export const CAPTION_ANIMATIONS = ['KARAOKE', 'POP', 'BOUNCE', 'WORD_BY_WORD', 'SCALE', 'NONE', 'HIGHLIGHT', 'REVEAL'] as const;
 export const ZOOM_RHYTHMS = ['OFF', 'STEADY', 'FAST'] as const;
@@ -138,7 +140,7 @@ export interface EditingStyleSpec {
     pulseScore?: boolean;
   };
   color: { profile: (typeof COLOR_PROFILES)[number]; intensity: number; lut?: LutId | null; lutStrength?: number };
-  motion: { punchIns: number; punchInZoomPct: number; removePauses?: boolean; removeFillers?: boolean; transition?: Transition; broll?: number; zoomRhythm?: ZoomRhythm; coldOpen?: boolean };
+  motion: { punchIns: number; punchInZoomPct: number; removePauses?: boolean; removeFillers?: boolean; transition?: Transition; broll?: number; zoomRhythm?: ZoomRhythm; coldOpen?: boolean; monoPunchIns?: boolean };
   templates?: TemplateLook;
   /** Shape automatic clips are made in; 9:16 when absent. */
   format?: 'VERTICAL_9_16' | 'PORTRAIT_4_5' | 'SQUARE_1_1' | 'LANDSCAPE_16_9';

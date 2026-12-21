@@ -16,6 +16,10 @@ const FALLBACK: Record<CaptionLook['font'], string> = {
   'DejaVu Sans Mono': 'monospace',
   'Noto Sans': 'sans-serif',
   'Noto Serif': 'serif',
+  Anton: 'Impact, "Arial Narrow", sans-serif',
+  Caveat: 'cursive',
+  'Permanent Marker': 'cursive',
+  'Instrument Serif': 'serif',
 };
 
 interface Tile { id: string; name: string; description?: string | null; captions: CaptionLook | null; pick: () => void }

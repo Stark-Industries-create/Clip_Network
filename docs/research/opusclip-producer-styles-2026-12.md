@@ -79,6 +79,43 @@ All of it lives in the editing-style system, so it works for automatic clips, th
   line) and a Numbers on cards switch. The plain-language planner understands "italic serif accents", "glow",
   "stacked words" and "grey to white".
 
+## Measured from the 82 preview videos (2026-12-21)
+
+Each preset's 12 s preview (540 px wide) was downloaded with the account owner's permission, measured, and
+then deleted; none of it is used in the product. Measurements: FFmpeg scene cuts (score above 0.25), ebur128
+loudness, YAMNet audio classes per 0.96 s window, and contact sheets of eight frames per video, read by eye.
+
+- **Loudness**: median -14.2 LUFS integrated; three previews sit lower (about -23, -23 and -17.6).
+- **Cutting**: median shot 2 s, median 5 cuts per 12 s. The fastest previews cut 19 to 26 times in 12 s.
+- **Music**: a music class in more than 20% of windows in 51 of 82, more than half the windows in 27. About
+  half keep a music bed under speech; six are music pieces without speech.
+- **Sound effects**: rare and not reliably measurable. YAMNet found one whoosh, one cash register and one beep
+  across all 82. High-frequency onsets at cuts were no more common than at random moments, so no claim is made
+  that their edits put a sound on every cut.
+- **Flashes**: a white flash frame in 7 previews.
+- **Layouts seen on the sheets**: a graphic panel above the speaker boxed below (10), full-screen word cards
+  between shots (9), photo, screenshot and app cards over the speaker (most of the overlay presets), a rounded
+  card on black (2), the speaker shrinking into a rounded window (2), black-and-white punch-ins (4), a red-bar
+  name tag (2), letterboxing (1) and hand-drawn ovals (2).
+- **Type seen on the sheets**: handwritten or marker type (8), heavy condensed yellow capitals (5) and italic
+  serif accent words (many).
+
+What was built from this (2026-12-21):
+
+- **Display fonts in the render image** (`deploy/caption-fonts`, all OFL or Apache 2.0, pinned by SHA-256):
+  Anton (condensed capitals), Caveat (handwriting), Permanent Marker and Instrument Serif (regular and italic).
+  The editor preview loads the same files. A render whose style names one of them and cannot find it is flagged
+  for review instead of silently falling back.
+- Single-weight faces are never thickened artificially for bold; an accent word in one of them switches bold off
+  and back on.
+- **Three built-in styles**: Condensed caps (small sentence-case line, the key word in huge yellow Anton
+  capitals on its own line, black-and-white punch-ins), Handwritten (Caveat words with a cream Instrument Serif
+  italic key word) and Editorial italic (white words that brighten as spoken, the key word in large gold
+  Instrument Serif italic).
+- **Black and white while zoomed** (`motion.monoPunchIns`): the picture drains to black and white during each
+  punch-in and colour returns when it ends. A switch under Auto zoom in Style Studio; the planner understands
+  "black and white punch-ins" and still reads "make it black and white" as a whole-clip grade.
+
 ## Gaps still open, in order of reach
 
 1. **Named-thing cards.** A photo, logo or screenshot card when the speaker names a person, product or brand
@@ -89,7 +126,7 @@ All of it lives in the editing-style system, so it works for automatic clips, th
    ("zoom in on his face here") would match their editing loop.
 4. **Split-screen layouts** with a graphic panel above the speaker (we already have stream layouts for face
    cameras over gameplay).
-5. **Handwritten and script type.** Needs a bundled, licensed script font in the render image.
+5. **Full-screen word cards** between shots on the strongest word, and the **rounded card on black** framing.
 
 ## Sources
 

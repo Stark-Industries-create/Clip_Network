@@ -8,6 +8,12 @@ import { containsDevanagari, DEVANAGARI_CAPTION_FONT, SENTENCE_END, timedWords, 
  * sound, colour and zoom punch-ins. Clips without a style keep `buildWordSyncedAss` and the plain mix.
  */
 
+/**
+ * Caption fonts with a single weight (deploy/caption-fonts). libass would thicken them artificially for bold, which
+ * smears their shapes, so they are always set at their own weight.
+ */
+export const SINGLE_WEIGHT_CAPTION_FONTS: ReadonlySet<string> = new Set(['Anton', 'Permanent Marker', 'Instrument Serif']);
+
 /** '#RRGGBB' plus opacity (0-100) as an ASS colour, which is &HAABBGGRR with 00 meaning opaque. */
 export function assColour(hex: string, opacityPct = 100) {
   const value = hex.replace('#', '');
@@ -154,7 +160,7 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
   const primary = look.animation === 'KARAOKE' ? assColour(look.highlightColor) : assColour(look.textColor);
   const secondary = assColour(look.textColor);
   const styleLine = (name: string, font: string) => `Style: ${[
-    name, font, look.sizePx, primary, secondary, outlineColour, assColour('#000000', 60), look.bold ? -1 : 0, 0, 0, 0,
+    name, font, look.sizePx, primary, secondary, outlineColour, assColour('#000000', 60), look.bold && !SINGLE_WEIGHT_CAPTION_FONTS.has(font) ? -1 : 0, 0, 0, 0,
     100, 100, 0, 0, box ? 3 : 1, outline, box ? 0 : look.shadowPx, position.alignment, 64, 64, position.marginV, 1,
   ].join(',')}`;
   const lines = [
@@ -175,6 +181,8 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
   const glow = accent?.glow && !box
     ? `\\3c${highlight}\\3a&H70&\\bord${Math.max(3, Math.round(look.sizePx / 14))}\\blur${Math.max(8, Math.round(look.sizePx / 5))}` : '';
   const glowReset = glow ? `\\3c${tagColour(look.outlineColor)}\\3a&H00&\\bord${outline}\\blur0` : '';
+  // A single-weight accent font drops bold while it is on, and plain bold words get it back after.
+  const unbold = accent && look.bold && SINGLE_WEIGHT_CAPTION_FONTS.has(accent.font) && !SINGLE_WEIGHT_CAPTION_FONTS.has(look.font);
   // HIGHLIGHT gives each phrase the next accent colour, so consecutive captions never look the same.
   const accents = highlightAccents(look.highlightColor).map(tagColour);
   let phrase = 0;
@@ -203,9 +211,9 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
     /** Override tags that switch a star word into its accent and back; the size is left to the caller. */
     // No glow on a word not said yet: the halo's own alpha would show it before the word itself.
     const accentOn = (word: { star: boolean }, hidden = false) =>
-      word.star && accent ? `${devanagari ? '' : `\\fn${accent.font}`}${accent.italic ? '\\i1' : ''}${hidden ? '' : glow}` : '';
+      word.star && accent ? `${devanagari ? '' : `\\fn${accent.font}${unbold ? '\\b0' : ''}`}${accent.italic ? '\\i1' : ''}${hidden ? '' : glow}` : '';
     const accentOff = (word: { star: boolean }) =>
-      word.star && accent ? `\\fn${baseFont}${accent.italic ? '\\i0' : ''}${glowReset}` : '';
+      word.star && accent ? `\\fn${baseFont}${unbold && !devanagari ? '\\b1' : ''}${accent.italic ? '\\i0' : ''}${glowReset}` : '';
     const size = (pct: number) => `\\fscx${pct}\\fscy${pct}`;
     const sized = (pct: number) => (pct === 100 ? '' : size(pct));
     /**

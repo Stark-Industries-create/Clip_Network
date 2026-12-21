@@ -8,9 +8,28 @@ const dialogue = (ass: string) => ass.split('\n').filter((line) => line.startsWi
 
 describe('mixed-type built-in styles', () => {
   it('are valid specs', () => {
-    for (const id of ['serif-accent', 'glow-keywords', 'stacked-statement', 'grey-reveal', 'one-word']) {
+    for (const id of ['serif-accent', 'glow-keywords', 'stacked-statement', 'grey-reveal', 'one-word', 'condensed-caps', 'handwritten', 'editorial-italic']) {
       expect(EditingStyleSpecSchema.parse(style(id).spec)).toBeTruthy();
     }
+  });
+});
+
+describe('display fonts', () => {
+  it('sets a single-weight accent font at its own weight, and puts bold back after it', () => {
+    const caps = style('condensed-caps').spec.captions;
+    const body = dialogue(buildStyledAss([cue], { ...caps, wordsPerLine: 5 }))[0]!;
+    expect(body).toMatch(/\\fnAnton\\b0[^}]*\}THOUSAND\{\\fnNoto Sans\\b1/);
+  });
+
+  it('never asks libass to thicken a single-weight caption font', () => {
+    const ass = buildStyledAss([cue], { ...style('serif-accent').spec.captions, font: 'Anton', bold: true, accent: null });
+    expect(ass).toMatch(/^Style: ClipCaption,Anton,(?:[^,]*,){5}0,/m);
+  });
+
+  it('leaves bold alone for a handwritten base font with an italic serif key word', () => {
+    const body = dialogue(buildStyledAss([cue], { ...style('handwritten').spec.captions, wordsPerLine: 5 }))[0]!;
+    expect(body).toContain('\\fnInstrument Serif\\i1');
+    expect(body).not.toContain('\\b0');
   });
 });
 

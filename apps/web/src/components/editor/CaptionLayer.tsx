@@ -14,7 +14,7 @@ export interface FrameSize { width: number; height: number }
 const VERTICAL_FRAME: FrameSize = { width: 1080, height: 1920 };
 const RENDERER = '/caption-renderer';
 const FONTS = '/caption-fonts';
-/** The renderer's fonts (Debian fonts-dejavu-core and fonts-noto-core), served as files beside the app. */
+/** The renderer's fonts (Debian fonts-dejavu-core and fonts-noto-core, and deploy/caption-fonts), served as files beside the app. */
 const FONT_FILES: Record<string, string[]> = {
   'dejavu sans': ['DejaVuSans.ttf', 'DejaVuSans-Bold.ttf'],
   'dejavu serif': ['DejaVuSerif.ttf', 'DejaVuSerif-Bold.ttf'],
@@ -22,6 +22,10 @@ const FONT_FILES: Record<string, string[]> = {
   'noto sans': ['NotoSans-Regular.ttf', 'NotoSans-Bold.ttf'],
   'noto serif': ['NotoSerif-Regular.ttf', 'NotoSerif-Bold.ttf'],
   'noto sans devanagari': ['NotoSansDevanagari-Regular.ttf', 'NotoSansDevanagari-Bold.ttf'],
+  anton: ['Anton-Regular.ttf'],
+  caveat: ['Caveat.ttf'],
+  'permanent marker': ['PermanentMarker-Regular.ttf'],
+  'instrument serif': ['InstrumentSerif-Regular.ttf', 'InstrumentSerif-Italic.ttf'],
 };
 
 /** Font files for the families the captions file names (styles and `\fn` overrides), regular and bold. */

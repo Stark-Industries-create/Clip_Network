@@ -113,6 +113,21 @@ export function punchShotStarts(shots: readonly ZoomShot[]) {
   return shots.filter((shot, index) => index > 0 && top > 1 && shot.zoom === top && top > shots[0]!.zoom).map((shot) => shot.startSec);
 }
 
+/** The punched-in stretches of a zoom rhythm: the shots at its tightest zoom after the opening shot (punchShotStarts). */
+export function punchShotRanges(shots: readonly ZoomShot[]): TimeRange[] {
+  const starts = new Set(punchShotStarts(shots));
+  return shots.filter((shot) => starts.has(shot.startSec)).map(({ startSec, endSec }) => ({ startSec, endSec }));
+}
+
+/**
+ * An FFmpeg `hue` that drains the colour while the picture is punched in, and leaves it alone between. Put it before
+ * `zoompan`, where `t` is still the clip's time. Null without punch-ins.
+ */
+export function monoPunchFilter(ranges: readonly TimeRange[]): string | null {
+  if (!ranges.length) return null;
+  return `hue=s=0:enable='${ranges.map((range) => `between(t,${range.startSec},${range.endSec})`).join('+')}'`;
+}
+
 /**
  * An FFmpeg `zoompan` that holds each shot's zoom and cuts between them, centred across and a little above the
  * middle (where faces sit), clamped to the picture. Null when every shot is the full frame.
