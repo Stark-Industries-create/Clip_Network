@@ -23,7 +23,7 @@ Every claim below names the code or the measurement behind it.
 
 | # | Issue | Evidence | User impact | Effort | Status |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Clip captions always come from whisper **base** (74M parameters) on CPU. Base is the weakest public whisper model, and weakest of all on Nepali and mixed speech. The large-v3-turbo the hosted API provides is used for analysis scans only, never for the captions viewers see. | `finalCaptionModel()` in `render-clip.ts`; `ENV CLIP_FINAL_CAPTION_MODEL=/opt/clip-models/base.bin` in `Dockerfile.api` | Highest: every clip's captions | Small to medium | **Open: needs your decision** (below) |
+| 1 | Clip captions always come from whisper **base** (74M parameters) on CPU. Base is the weakest public whisper model, and weakest of all on Nepali and mixed speech. The large-v3-turbo the hosted API provides is used for analysis scans only, never for the captions viewers see. | `finalCaptionModel()` in `render-clip.ts`; `ENV CLIP_FINAL_CAPTION_MODEL=/opt/clip-models/base.bin` in `Dockerfile.api` | Highest: every clip's captions | Small to medium | **Decided: keep base** on the 4-core VPS (below) |
 | 2 | One language forced on a whole recording. Whisper forced to the wrong language translates or transliterates, so in code-switched talk one language came out as words nobody said. | `recording-analysis.ts` "One language for the whole recording"; `clipLanguage` in `render-clip.ts` | High for Nepali/English and Portuguese/English creators | Medium | **Fixed** for creators who choose a mix (`2136e76`) |
 | 3 | The creator settings offered only English, Nepali and Hindi, not Portuguese. | `creators/page.tsx`, `creators/[id]/page.tsx` | High for Portuguese creators | Small | **Fixed** (`2136e76`) |
 | 4 | The mid-thought opening check was English-only, so Portuguese and Nepali clips opening on "but" or "so" kept no setup. | `DEPENDENT_OPENER` in `clip-context.ts` | Medium: clips that start mid-thought | Small | **Fixed** (`1c5ccfa`) |
@@ -59,12 +59,19 @@ clip-engine 66, web 383.
 
 ## Decisions and inputs needed
 
-1. **Caption model (issue 1).** There are two options:
-   - Send each clip's final captions through the hosted API (large-v3-turbo), keeping the pause snapping and line
-     grouping. This is fast, and it adds a small per-clip transcription cost on your hosted account.
-   - Ship a larger local model (`small` or `medium`). Renders get slower on CPU, and there is no extra bill.
+1. **Caption model (issue 1). Decided 2026-12-21: keep `base`.** Everything stays on the VPS (Hostinger KVM 4,
+   4 vCPUs, no GPU), so the hosted API is out. Larger local models were timed in the worker container pinned to
+   4 cores, on one 44 s clip, through the real caption path:
 
-   Either should be switched on only after the evaluation in 2 shows it is more accurate.
+   | Model | One language | Mix (`ne+en`) |
+   | --- | --- | --- |
+   | `base` | 51 s | 94 s |
+   | `small` (q8_0) | 161 s | over the caption timeout (about 160 s) |
+   | `large-v3-turbo` (q5_0) | over the caption timeout | not finished |
+
+   `small` would need a longer timeout and would hold up each render about three times longer, competing with scans
+   for the same cores. Revisit with more cores or a GPU, and only once the evaluation in 2 shows the gain on Nepali
+   and Portuguese speech.
 2. **Evaluation recordings (issue 5).** About ten short recordings per case, with permission to use them: English,
    Portuguese, Nepali, Nepali with English, Portuguese with English, a noisy one and one with overlapping speakers.
    Each needs a hand-checked transcript. With them, a script can report word and character error rates,
