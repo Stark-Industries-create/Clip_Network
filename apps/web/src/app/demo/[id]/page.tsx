@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 import { Slider } from '@/components/ui/slider';
 import { PageStack, Panel } from '@/components/ui/section';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
+import { Input } from '@/components/ui/input';
 
 type DemoClip = {
   id: string; title: string; startSec: number; endSec: number; durationSec: number | null; transcript: string | null;
@@ -166,7 +167,7 @@ export default function DemoProjectPage() {
                 </div>
                 <label className="mt-3 block text-xs">
                   <span className="font-medium">Post at</span>
-                  <input type="datetime-local" className="mt-1 block h-9 rounded-md border border-border bg-background px-2 text-sm" />
+                  <Input type="datetime-local" className="mt-1 w-auto" />
                 </label>
                 <div className="mt-4 flex flex-wrap items-center gap-3">
                   <Button size="sm" disabled>Schedule</Button>

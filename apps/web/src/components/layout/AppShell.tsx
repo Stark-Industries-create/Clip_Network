@@ -3,14 +3,16 @@
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Menu, X } from 'lucide-react';
+import { Menu, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/input';
 import { PipelineIndicator } from '@/components/PipelineStatus';
 import { NotificationBell } from '@/components/NotificationBell';
 import { HeaderQuota } from '@/components/layout/HeaderQuota';
 import { QuickJump } from '@/components/layout/QuickJump';
 import { SidebarDrawer, SidebarRail } from '@/components/layout/AppSidebar';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { showsNewClip } from '@/components/layout/new-clip';
 
 export type BreadcrumbStep = { label: string; href?: string };
 
@@ -53,7 +55,9 @@ export function AppShell({
 }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { booting, user, workspace, workspaceRole, workspaces, switchWorkspace } = useAuth();
+  const { booting, user, workspace, workspaceRole, workspaces, switchWorkspace, permissions } = useAuth();
+  // One place to start a clip on every page, always the last thing in the header (see new-clip.ts).
+  const newClip = !requireSuperAdmin && showsNewClip(pathname ?? '', permissions);
   const [drawerOpen, setDrawerOpen] = useState(false);
   // Which of the two action slots is in use, so the actions mount once (see XL_UP).
   const xlUp = useSyncExternalStore<boolean | null>(subscribeXlUp, xlUpNow, xlUpOnServer);
@@ -187,14 +191,14 @@ export function AppShell({
             </div>
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {workspaces.length > 1 && (
-                <select
+                <NativeSelect
                   aria-label="Workspace"
-                  className="hidden h-8 max-w-40 truncate rounded-md border border-input bg-background px-2 text-xs md:block"
+                  className="hidden h-8 w-auto max-w-40 truncate px-2 text-xs md:block pointer-coarse:min-h-8 pointer-coarse:text-xs"
                   value={workspace.id}
                   onChange={(e) => switchWorkspace(e.target.value)}
                 >
                   {workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-                </select>
+                </NativeSelect>
               )}
               <QuickJump />
               <HeaderQuota />
@@ -205,6 +209,11 @@ export function AppShell({
                   <span aria-hidden className="mx-1 h-5 w-px bg-border" />
                   {actions}
                 </div>
+              )}
+              {newClip && (
+                <Button size="sm" variant="outline" asChild>
+                  <Link href="/clips/new" aria-label="New clip"><Plus aria-hidden className="h-3.5 w-3.5" /><span className="hidden sm:inline">New clip</span></Link>
+                </Button>
               )}
             </div>
           </div>

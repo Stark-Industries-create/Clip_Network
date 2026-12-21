@@ -9,6 +9,7 @@ import { PageStack, Section, StatStrip } from '@/components/ui/section';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { Input } from '@/components/ui/input';
 
 // GET /api/v1/referrals (apps/api/src/services/referrals.ts).
 interface Referrals {
@@ -61,12 +62,12 @@ export default function SettingsInvitePage() {
             <Skeleton className="h-10 w-full max-w-xl rounded-md" />
           ) : (
             <div className="flex max-w-xl flex-wrap items-center gap-2">
-              <input
+              <Input
                 readOnly
                 aria-label="Invite link"
                 value={data.link}
                 onFocus={(e) => e.currentTarget.select()}
-                className="h-10 min-w-0 flex-1 basis-64 rounded-md border border-border bg-card px-3 font-mono text-[13px]"
+                className="h-10 min-w-0 flex-1 basis-64 bg-card font-mono text-[13px]"
               />
               <Button onClick={() => void copy()}>
                 {copied ? <Check className="mr-1.5 h-4 w-4" aria-hidden="true" /> : <Copy className="mr-1.5 h-4 w-4" aria-hidden="true" />}

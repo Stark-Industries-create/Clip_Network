@@ -581,13 +581,6 @@ export function ClipLibraryV2() {
     <AppShell
       title="Clips"
       subtitle="Every clip you have made."
-      actions={
-        <>
-          <Button size="sm" asChild>
-            <Link href="/clips/new"><Plus aria-hidden className="mr-1.5 h-3.5 w-3.5" /> New clip</Link>
-          </Button>
-        </>
-      }
     >
       {!recordingMode && <ClipsTabs />}
       <PageStack>

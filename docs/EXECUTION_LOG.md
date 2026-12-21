@@ -3,6 +3,24 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: one New clip button in the same place on every page
+
+Walked the signed-in app on the local stack as a new account, next to what OpusClip shows: paste box on Home,
+Upload, a row of setups (their Recipes, our looks), then a confirm page and Get clips. Our start flow already has
+the same three steps, and a bad link shows its fix under the box. Client errors were already turned into plain
+sentences in one place (`lib/saas-types.ts`: no connection, signed out, no permission, not found, too many tries,
+server errors, form errors), so no change there.
+What did confuse: starting a clip lived in a different place on each page. Clips had a lime New clip in the page
+actions, Review and Calendar had none, Home and New clip had the paste box. The header now has one outlined
+**New clip**, always the last item on the right (an icon on phones), on every page for people who can make clips;
+it hides on Home, New clip, Clip a video and onboarding, where a clip is already being started, and for viewers.
+The Clips page buttons that did the same thing were removed. The last hand-styled inputs on app pages (post time
+in review and the post editor, the invite link, the reviewer name on share links, the demo post time) and the
+workspace switcher now use the kit's `Input` and `NativeSelect`.
+Checked: web tests (374, four new for where the button shows), types, and on the local stack Review, Clips,
+Calendar and Settings show it, Home does not, phone width shows the icon. Not checked: the review panel and post
+editor time fields with real clips (the new account had none).
+
 ## 2026-12-21: OpusClip dashboard read; one table and text box across the app
 
 Read OpusClip's signed-in dashboard (clip.opus.pro) with the account owner's session, looking only; a "create a

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
-import { Textarea } from '@/components/ui/input';
+import { Input, Textarea } from '@/components/ui/input';
 
 export interface EditablePost {
   id: string;
@@ -110,10 +110,10 @@ export function PostEditor({ post, canSchedule, onSaved }: {
       <div className="space-y-1">
         <Label htmlFor={`when-${post.id}`}>Post at ({timeZoneName()})</Label>
         <div className="flex flex-wrap items-center gap-2">
-          <input id={`when-${post.id}`} type="datetime-local" value={when} disabled={busy}
+          <Input id={`when-${post.id}`} type="datetime-local" value={when} disabled={busy}
             min={toLocalInput(new Date().toISOString())}
             onChange={(e) => setWhen(e.target.value)}
-            className="h-9 rounded-md border border-border bg-background px-2 text-sm" />
+            className="w-auto" />
           {when && (
             <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setWhen('')}>
               Post when approved instead

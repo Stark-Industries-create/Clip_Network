@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { timeZoneName, toLocalInput } from '@/components/publishing/PostEditor';
-import { Textarea } from '@/components/ui/input';
+import { Input, Textarea } from '@/components/ui/input';
 
 interface ReviewEventRow {
   id: string;
@@ -48,9 +48,9 @@ export function ReviewOptions({ note, onNote, postAt, onPostAt, busy, onAskForCh
           <div className="space-y-1">
             <Label htmlFor="review-post-at">Post at a time</Label>
             <div className="flex flex-wrap items-center gap-2">
-              <input id="review-post-at" type="datetime-local" value={postAt} disabled={busy} aria-describedby="review-post-at-help"
+              <Input id="review-post-at" type="datetime-local" value={postAt} disabled={busy} aria-describedby="review-post-at-help"
                 min={toLocalInput(new Date().toISOString())} onChange={(e) => onPostAt(e.target.value)}
-                className="block h-10 rounded-md border border-border bg-background px-2 text-sm" />
+                className="h-10 w-auto" />
               {postAt && <Button variant="ghost" className="h-10" disabled={busy} onClick={() => onPostAt('')}>Post right away</Button>}
             </div>
             <p id="review-post-at-help" className="text-xs text-muted-foreground">

@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiRequest } from '@/lib/saas-types';
-import { Textarea } from '@/components/ui/input';
+import { Input, Textarea } from '@/components/ui/input';
 
 // GET /api/v1/review/:token (apps/api/src/engines/editing/routes.ts, approval links).
 interface ReviewClip {
@@ -120,8 +120,8 @@ export function ReviewLinkView({ token }: { token: string }) {
               <div className="space-y-4">
                 <div className="space-y-1.5">
                   <label htmlFor={`${id}-name`} className="text-sm font-medium">Your name <span className="font-normal text-muted-foreground">(optional)</span></label>
-                  <input id={`${id}-name`} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} autoComplete="name"
-                    className="h-11 w-full rounded-md border border-border bg-card px-3 text-sm" />
+                  <Input id={`${id}-name`} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} autoComplete="name"
+                    className="h-11 bg-card" />
                 </div>
                 {mode === 'changes' && (
                   <div className="space-y-1.5">
