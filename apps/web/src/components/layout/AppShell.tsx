@@ -9,6 +9,7 @@ import { NativeSelect } from '@/components/ui/input';
 import { PipelineIndicator } from '@/components/PipelineStatus';
 import { NotificationBell } from '@/components/NotificationBell';
 import { HeaderQuota } from '@/components/layout/HeaderQuota';
+import { AnnouncementBar } from '@/components/layout/AnnouncementBar';
 import { QuickJump } from '@/components/layout/QuickJump';
 import { SidebarDrawer, SidebarRail } from '@/components/layout/AppSidebar';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -242,6 +243,7 @@ export function AppShell({
         )}
 
         <main className="flex-1 px-4 sm:px-8 py-6 max-w-[1760px] w-full mx-auto">
+          <AnnouncementBar />
           <div className="mb-6 space-y-1">
             <div ref={setMasthead}>
               {detail ? (

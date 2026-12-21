@@ -51,6 +51,7 @@ model User {
   apiKeys        ApiKey[]
   supportTickets SupportTicket[]
   notifications  Notification[]
+  marketingImpressions MarketingImpression[]
 }
 
 model Session {
@@ -135,6 +136,7 @@ model Workspace {
   highlights           Highlight[]
   editingStyles        EditingStyle[]
   notifications        Notification[]
+  marketingImpressions MarketingImpression[]
   mediaAssets          MediaAsset[]
   clipDrafts ClipDraft[]
   editorFrames EditorFrame[]
@@ -1040,6 +1042,46 @@ model Notification {
   @@index([userId, workspaceId, readAt, createdAt])
   @@index([userId, workspaceId, createdAt]) // the bell's newest-first list (20270117000000_hot_path_indexes)
   @@index([emailStatus, createdAt])
+}
+
+// In-app messages staff write under Marketing in admin. One shows at a time, above the page, to the people its
+// audience picks, until they close it or it ends.
+model Announcement {
+  id          String    @id @default(uuid())
+  message     String
+  actionLabel String?
+  // In-app path the button opens, e.g. /settings/billing; null: no button.
+  actionPath  String?
+  audience    String    @default("EVERYONE") // EVERYONE, FREE, PAID, NO_CLIP, HIT_LIMIT
+  // What counts as the message working: CLICK, UPGRADE, FIRST_CLIP or AUTOCLIP after someone saw it.
+  goal        String    @default("CLICK")
+  status      String    @default("DRAFT") // DRAFT, LIVE, ENDED
+  startedAt   DateTime?
+  endedAt     DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status])
+}
+
+// Who saw an in-app marketing placement and what they did with it, once per person:
+// placement "announcement:<id>" or "referral-card".
+model MarketingImpression {
+  id          String    @id @default(uuid())
+  placement   String
+  userId      String
+  workspaceId String
+  seenAt      DateTime  @default(now())
+  clickedAt   DateTime?
+  dismissedAt DateTime?
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([placement, userId])
+  @@index([placement, seenAt])
+  @@index([workspaceId])
 }
 
 // Request counters shared by every API process (sign-in attempts, emails sent, costly actions). One row

@@ -5,6 +5,7 @@ import { Check, Copy, Share2, X } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { Button } from '@/components/ui/button';
 import { apiRequest } from '@/lib/saas-types';
+import { loadPlacements, REFERRAL_CARD, trackPlacement } from '@/lib/marketing';
 
 // GET /api/v1/referrals (apps/api/src/services/referrals.ts).
 interface Referrals {
@@ -20,9 +21,14 @@ const DISMISSED_KEY = 'cn-invite-nudge-dismissed';
 /**
  * The invite offer on Home, shown once the workspace has posted its first clip (the high point): what both sides get,
  * the most a month can earn, what has been earned so far, and the link with one button that copies it (and a native
- * share where the device has one). Closing it hides it on this device for good; the link stays under Settings, Invite.
- * Part of the growth plan's referral loop.
+ * share where the device has one). Closing it hides it for good on every device (stored on the server, and on this
+ * device so it never flashes back while loading); the link stays under Settings, Invite. Seen, link copied or shared,
+ * and closed are recorded once each: the card's funnel in admin, Marketing, In-app messages.
  */
+function remember() {
+  try { window.localStorage.setItem(DISMISSED_KEY, '1'); } catch { /* private mode: hidden for this visit only */ }
+}
+
 export function InviteNudge({ posted }: { posted: number }) {
   const { token } = useAuth();
   const [hidden, setHidden] = useState(true);
@@ -41,9 +47,16 @@ export function InviteNudge({ posted }: { posted: number }) {
 
   useEffect(() => {
     if (!token || hidden || posted < 1 || data) return;
-    void apiRequest<Referrals>('/api/v1/referrals', { token, cache: true }).then((res) => {
-      if (res.ok && res.json.data) setData(res.json.data);
+    let live = true;
+    void Promise.all([loadPlacements(token), apiRequest<Referrals>('/api/v1/referrals', { token, cache: true })]).then(([placements, res]) => {
+      if (!live) return;
+      if (placements?.referralCardClosed) { setHidden(true); remember(); return; }
+      if (res.ok && res.json.data) {
+        setData(res.json.data);
+        trackPlacement(token, REFERRAL_CARD, 'SEEN');
+      }
     });
+    return () => { live = false; };
   }, [token, hidden, posted, data]);
 
   if (hidden || posted < 1 || !data) return null;
@@ -54,7 +67,8 @@ export function InviteNudge({ posted }: { posted: number }) {
 
   function dismiss() {
     setHidden(true);
-    try { window.localStorage.setItem(DISMISSED_KEY, '1'); } catch { /* private mode: hidden for this visit only */ }
+    remember();
+    trackPlacement(token, REFERRAL_CARD, 'DISMISSED');
   }
 
   async function copy() {
@@ -62,6 +76,7 @@ export function InviteNudge({ posted }: { posted: number }) {
     try {
       await navigator.clipboard.writeText(data.link);
       setCopied(true);
+      trackPlacement(token, REFERRAL_CARD, 'CLICKED');
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
@@ -71,6 +86,7 @@ export function InviteNudge({ posted }: { posted: number }) {
   async function share() {
     if (!data) return;
     try {
+      trackPlacement(token, REFERRAL_CARD, 'CLICKED');
       await navigator.share({ title: 'Clip Network', text: `Turn your streams into clips. We both get ${bonus} free clips when you make your first one.`, url: data.link });
     } catch { /* closed the share sheet */ }
   }
