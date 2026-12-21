@@ -62,6 +62,25 @@ describe('Filler at the edges of a clip', () => {
   });
 });
 
+describe('Clips end on a whole thought', () => {
+  it('ends on the last finished sentence when the last line stops mid-sentence', () => {
+    const cues = speech(['My dad left when I was five.', 'I grew up with my grandmother.', 'She taught me everything.',
+      'I never really had a dad growing']);
+    const trimmed = trimFillerEdges(moment(cues), 8);
+    expect(trimmed.transcript.endsWith('She taught me everything.')).toBe(true);
+    expect(trimmed.endSec).toBeCloseTo(cues[2]!.endSec);
+  });
+
+  it('keeps the ending when cutting back would lose too much, when it is a reaction, or when nothing is punctuated', () => {
+    const tooMuch = speech(['It started here.', 'and then we kept going and going', 'and it never stopped at all', 'and on']);
+    expect(trimFillerEdges(moment(tooMuch), 8)).toEqual(moment(tooMuch));
+    const laugh = speech(['He fell off the stage.', 'Everyone saw it.', 'The whole crowd.', 'hahaha']);
+    expect(trimFillerEdges(moment(laugh), 8).transcript.endsWith('hahaha')).toBe(true);
+    const bare = speech(['we went there', 'and it was fine', 'then we left', 'and drove home']);
+    expect(trimFillerEdges(moment(bare), 8)).toEqual(moment(bare));
+  });
+});
+
 describe('Portuguese "um" is a word, not a hesitation', () => {
   const timed = (text: string, at = 100): TimedSpeechCue => {
     const words = text.split(' ').map((w, i) => ({ startSec: at + i * 0.4, endSec: at + i * 0.4 + 0.35, text: w }));

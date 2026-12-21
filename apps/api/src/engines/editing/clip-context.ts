@@ -375,7 +375,12 @@ const LEADING_FILLER_WORD = /^(?:um+|uh+|uhm+|erm+|er+|ah+|hm+|mm+|so|well|okay|
  * Tighten a moment's edges so the first second is speech that matters and the last line is the payoff:
  * whole lines of filler are dropped at both ends ("Yeah. Okay so." before the story, "All right. Yeah." after
  * it), and with recognizer word times, hesitations at the start of the first line too. A reaction (laughter,
- * "no way") is never dropped, and the moment never becomes shorter than `minSec` or loses its last spoken line.
+ * "no way") is never dropped, and the moment never becomes shorter than `minSec`.
+ *
+ * A clip whose last line stops mid-sentence (the extension could not finish it: a neighbouring moment, the longest
+ * clip or the payoff limit was in the way) ends instead on its last line that finishes a sentence, when that keeps
+ * at least `minSec` and two thirds of the clip. Ending on a whole thought beats ending on "I never really had a
+ * dad growing". Lines without punctuation (no line ends a sentence) are left as they are.
  */
 export function trimFillerEdges(highlight: SelectedHighlight, minSec = 8): SelectedHighlight {
   const cues = highlight.cues;
@@ -385,6 +390,12 @@ export function trimFillerEdges(highlight: SelectedHighlight, minSec = 8): Selec
   const length = (from: number, to: number) => cues[to]!.endSec - cues[from]!.startSec;
   while (first < last && isFillerLine(cues[first]!.text) && length(first + 1, last) >= minSec) first++;
   while (last > first && isFillerLine(cues[last]!.text) && length(first, last - 1) >= minSec) last--;
+  const endsSentence = (i: number) => SENTENCE_END.test(cues[i]!.text.trim());
+  if (!endsSentence(last) && !isReaction(cues[last]!.text)) {
+    let whole = last - 1;
+    while (whole >= first && !endsSentence(whole)) whole--;
+    if (whole >= first && length(first, whole) >= minSec && length(first, whole) >= (2 / 3) * length(first, last)) last = whole;
+  }
   let opening = cues[first]!;
   // Hesitations at the start of the first line, when its words are timed on the same clock as the line.
   const words = opening.words ?? [];

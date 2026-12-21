@@ -140,7 +140,7 @@ export async function runRankingFit(prisma: PrismaClient, now = new Date(), forc
 export interface LearnedModel {
   model: LinearModel;
   scope: Scope;
-  /** True once this scope beat the rules on LIVE_AFTER_PASSES refits in a row. Nothing ranks by it yet. */
+  /** True once this scope beat the rules on LIVE_AFTER_PASSES refits in a row; from then on its prediction ranks (source-automation). */
   eligible: boolean;
   policyVersion: string;
 }
