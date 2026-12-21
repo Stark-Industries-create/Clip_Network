@@ -8,6 +8,14 @@ retention and referral, a dashboard spec and a ranked roadmap. Written 2026-12-2
 code (a price, a quota, a reward) or a target to be set once the dashboard shows a baseline. Nothing here is a
 measured conversion rate or a claim about how customers behave.
 
+**Where the product stands (from the owner, 2026-12-22).**
+
+- The waitlist is switched on and off in admin, and it is **off** right now: anyone can sign up.
+- **Payments are not live.** Dodo Payments has not verified the account yet, so production checkout answers
+  "Payments aren't available yet. Contact support." (`server.ts:1226`).
+- The goal for now is users, not revenue: sign-ups, first clips, habit and referrals. Monetization work waits for
+  Dodo, and the roadmap in section 8 is ordered that way.
+
 This plan builds on `docs/FUNNEL_PLAN.md` (2026-12-10) and `docs/UX_AUDIT_PLAN.md` (2026-12-11). Much of
 FUNNEL_PLAN's phase 1 to 3 has shipped since then; section 1 says what.
 
@@ -46,9 +54,10 @@ recordings, longer recordings, more clips, live clipping, and more channels and 
 
 - Accounts use email and password, or Google (`server.ts:398-526`, `integrations/google-auth.ts`). There is no
   magic link.
-- **Waitlist gate.** `WAITLIST_MODE` is on by default in production (`docker-compose.prod.yml:113`). Only approved
-  waitlist emails, invited emails and the first user can register (`waitlist-routes.ts:19-28`). Admins can switch
-  it in Waitlist.
+- **Waitlist gate.** Admins switch it on and off in Waitlist; it is off right now, so sign-up is open. When it is
+  on, only approved waitlist emails, invited emails and the first user can register (`waitlist-routes.ts:19-28`).
+  The production default is on (`docker-compose.prod.yml:113`), so a fresh deploy without the admin setting starts
+  gated.
 - **Waitlist referral.** Each confirmed referral moves the person up 5 places (`REFERRAL_JUMP`,
   `waitlist-routes.ts:31`).
 - **Approval reminder.** One email goes out 3 days after approval if no account exists
@@ -81,6 +90,7 @@ Plans come from `packages/shared/src/plans.ts`. Yearly billing costs ten months 
 - There is no trial and no top-up.
 - Billing runs through Dodo Payments as the merchant of record. Yearly prices only show when their product IDs are
   set.
+- **Billing is not live yet:** Dodo has not verified the account, so no plan can be bought today.
 
 ### Upgrade prompts
 
@@ -91,8 +101,11 @@ Plans come from `packages/shared/src/plans.ts`. Yearly billing costs ten months 
 - **Notifications.** In-app and email notices go out at 80% and 100% of clips, and at 80% of hours
   (`services/notifications.ts:295-320`).
 - `LIMIT_REACHED` is recorded at most once a day per workspace (`server.ts:265-291`).
-- **Gap:** the prompts show a price, not what the user got. FUNNEL_PLAN phase 4's "paywall that shows value" is
-  not built yet.
+- **Gap, urgent while payments are off:** every one of these prompts leads to checkout, and checkout answers
+  "Payments aren't available yet. Contact support." A user who hits the limit is sent to a dead end. Nothing in
+  the web app knows that billing is off.
+- **Gap, later:** the prompts show a price, not what the user got. FUNNEL_PLAN phase 4's "paywall that shows
+  value" is not built yet.
 
 ### Referral program: "Give 20 clips. Get 20 clips."
 
@@ -175,14 +188,14 @@ Emails go through Resend.
 
 ### Summary: the biggest leaks, in order
 
-1. **The waitlist gate.** It is the largest drop in the funnel by design. The beta is how the VPS is protected,
-   so the gate's cost should be measured, not removed.
-2. **Upgrade prompts show a price, not the value.** No prompt shows what the user's month produced.
-3. **The referral card shows late,** only after a first *posted* clip. Many active users download clips and never
-   post from the app.
-4. **No in-product moment for a returning user.** Nothing says "what happened while you were away" beyond the
+1. **Upgrade prompts lead to a dead end while payments are off.** A Free user at the limit is told to upgrade,
+   then told payments aren't available. The honest offer today is referral clips: invite a friend, both get 20.
+2. **The referral card shows late,** only after a first *posted* clip. Many users download clips and never post
+   from the app. With no way to pay, referral is the only way to get more clips, and the main growth loop.
+3. **No in-product moment for a returning user.** Nothing says "what happened while you were away" beyond the
    digest email.
-5. **Dunning has a single email.**
+4. **Awareness cannot be measured.** Visits per page are not counted, so search pages are judged by sign-ups only.
+5. **For later, once Dodo is live:** upgrade prompts show a price, not the value, and dunning is a single email.
 
 ---
 
@@ -254,7 +267,7 @@ Each arrow is something the code records today, or a gap listed in section 4.
 | Access | Approved, then registers | Approval email; reminder at 3 days | Approved to account in 7 days | Yes (journey report) |
 | Activation | Pastes a replay and plays a clip | Onboarding; 1-hour nudge; clips-ready notice | Account to clip played in 24 hours | Yes (`CLIP_PREVIEW_PLAYED`) |
 | Habit | Turns on auto-clip, then Autopilot | Day 2 and day 5 nudges; in-app message with goal "auto-clip" | Activated to auto-clip by day 7 | Yes (`MONITORING_ENABLED`) |
-| Monetization | Hits a limit, starts checkout, pays | 80% and 100% notices; header pill; in-app message with goal "upgrade" | Free to paid in 30 days | Yes (`LIMIT_REACHED`, `CHECKOUT_STARTED`, `SUBSCRIPTION_ACTIVATED`) |
+| Monetization | Hits a limit, starts checkout, pays | 80% and 100% notices; header pill; in-app message with goal "upgrade" | Free to paid in 30 days | Events exist (`LIMIT_REACHED`, `CHECKOUT_STARTED`, `SUBSCRIPTION_ACTIVATED`); paused until payments are live |
 | Retention | Keeps getting clips made | Monitoring keeps working; digest; win-back | Week-4 retention; paid month-2 retention | Week 4 yes; paid month 2 not shown |
 | Expansion | Moves Starter to Pro, or monthly to yearly | Hours limit; plan hold "upgrade to clip all of it" | Upgrades per paid workspace | Partly: plan changes are in the audit log, not a `ConversionEvent` |
 | Referral | Copies or shares the link; the friend makes a first clip | Home referral card; Settings, Invite | Card seen to friend's first clip | Yes (in-app messages page) |
@@ -262,6 +275,9 @@ Each arrow is something the code records today, or a gap listed in section 4.
 ---
 
 ## 5. Pricing and monetization recommendation
+
+All of this waits for Dodo to verify the account. Until then, the job of every limit prompt is to offer
+referral clips honestly, not to sell (roadmap item 2).
 
 Keep the four plans and the hours-based model. Hours are the clearest difference from credit-priced tools, and the
 plans are already wired through billing, quotas and copy. The changes are about showing value and removing
@@ -338,9 +354,12 @@ cohort. Empty states say "No data yet", never 0% or 100%.
 
 ## 8. Prioritized roadmap
 
-Effort: S is under a day, M is 1 to 3 days, L is more than 3 days. Impact is our judgment, not a measurement.
+Ordered for now: users first, money once Dodo is live. Effort: S is under a day, M is 1 to 3 days, L is more than
+3 days. Impact is our judgment, not a measurement.
 
-### 1. Admin-managed in-app messages, and the referral card. Done (72d0b41 plus this change)
+### Now: get users, activate them, and let them bring friends
+
+#### 1. Admin-managed in-app messages, and the referral card. Done (72d0b41 plus this change)
 
 - **What:** one-line in-app messages staff write in admin under Marketing, aimed at everyone, a plan or a stage,
   with a measured goal. The referral card with copy, share and close.
@@ -358,34 +377,30 @@ Effort: S is under a day, M is 1 to 3 days, L is more than 3 days. Impact is our
 - **Success metric:** each message's goal rate.
 - **Effort:** done. **Impact:** high (a lever for every later experiment).
 - **Dependencies:** none.
-- **Risks:** too many messages. Only the newest live one shows, so keep one live at a time.
+- **Risks:**
+  - Too many messages. Only the newest live one shows, so keep one live at a time.
+  - While payments are off, use the goals "first clip" and "auto-clip on", not "upgrade".
 
-### 2. Growth dashboard (section 7)
+#### 2. Limit prompts offer referral clips while payments are off
 
-- **What:** one page with the metrics marked "Yes".
-- **Why:** nothing else can be judged without it.
-- **How:** reuse `journeyReport`, `retention-metrics` and the marketing funnel, and add time to first clip and
-  paid month-2 retention.
-- **Where:** `apps/api/src/admin-console-routes.ts`, and a new tab on `apps/web/src/app/admin/analytics`.
-- **Trigger:** none (a report).
-- **Success metric:** every row shows a baseline.
+- **What:** when billing is not set up, every Upgrade prompt becomes "Invite a friend: you both get 20 clips"
+  with the copy-link button. The header Upgrade button hides, and the limit toast names the reset date.
+- **Why:** today every Upgrade prompt ends in "Payments aren't available yet", a dead end at the moment a user
+  most wants more.
+- **How:**
+  - The API says whether checkout is available: one boolean on `GET /api/v1/billing/plans`, true when Dodo is set
+    up.
+  - One shared helper in `apps/web/src/lib/upgrade.ts` picks "upgrade" or "invite".
+  - When Dodo goes live, the prompts switch back with no code change.
+- **Where:** `server.ts` (billing plans and checkout), `lib/upgrade.ts`, `HeaderQuota.tsx`, the 402 toasts and
+  `services/notifications.ts` (the 100% notice).
+- **Trigger:** `LIMIT_REACHED`, or 80% used.
+- **Success metric:** limit reached to referral link copied, then to friend's first clip.
 - **Effort:** M. **Impact:** high.
 - **Dependencies:** none.
-- **Risks:** slow queries on large tables. Cap the date range and add indexes as the existing reports do.
+- **Risks:** a prompt that hides the reset date. Always say when clips come back.
 
-### 3. Value-first paywall
-
-- **What:** the limit panel shows the month's clips made and posted, and what the next plan adds in hours.
-- **Why:** prompts show a price today.
-- **How:** one shared panel for the 402 toast and the 80% and 100% notices.
-- **Where:** `apps/web/src/lib/upgrade.ts`, `HeaderQuota.tsx`, `services/notifications.ts`.
-- **Trigger:** `LIMIT_REACHED`, or 80% used.
-- **Success metric:** limit to checkout, and checkout to paid.
-- **Effort:** M. **Impact:** high.
-- **Dependencies:** item 2 for the baseline.
-- **Risks:** pushy copy. Keep one button and a close.
-
-### 4. Referral card earlier, and a "your friend made a clip" notice
+#### 3. Referral card earlier, and a "your friend made a clip" notice
 
 - **What:** show the card after the first download or approval. Notify the referrer when a reward pays.
 - **Why:** the card shows late, and the loop never closes.
@@ -395,23 +410,24 @@ Effort: S is under a day, M is 1 to 3 days, L is more than 3 days. Impact is our
 - **Where:** `app/dashboard/page.tsx:49-62`, `services/referrals.ts`, `services/notifications.ts`.
 - **Trigger:** first download; reward paid.
 - **Success metric:** card seen to friend's first clip.
-- **Effort:** S. **Impact:** medium.
+- **Effort:** S. **Impact:** high now, because referral is the only way to more clips.
 - **Dependencies:** none.
-- **Risks:** abuse. Keep the monthly cap.
+- **Risks:** abuse. Keep the monthly cap, and add a same-IP check before raising the reward.
 
-### 5. Yearly billing live
+#### 4. Growth dashboard (section 7), acquisition and activation first
 
-- **What:** set the yearly product IDs and check the billing page shows both prices.
-- **Why:** the code is ready.
-- **How:** environment settings, then a test checkout in Dodo test mode.
-- **Where:** `integrations/dodo.ts:101-114`, deploy env.
-- **Trigger:** none.
-- **Success metric:** share of new paid workspaces on yearly.
-- **Effort:** S. **Impact:** medium.
-- **Dependencies:** Dodo account access.
-- **Risks:** a wrong product ID. Test before announcing.
+- **What:** one page with the metrics marked "Yes", starting with sign-ups by source, clip played in 24 hours,
+  time to first finished clip, auto-clip by day 7, week-4 retention and the referral loop.
+- **Why:** nothing else can be judged without it.
+- **How:** reuse `journeyReport`, `retention-metrics` and the marketing funnel, and add time to first clip.
+- **Where:** `apps/api/src/admin-console-routes.ts`, and a new tab on `apps/web/src/app/admin/analytics`.
+- **Trigger:** none (a report).
+- **Success metric:** every row shows a baseline.
+- **Effort:** M. **Impact:** high.
+- **Dependencies:** none.
+- **Risks:** slow queries on large tables. Cap the date range and add indexes as the existing reports do.
 
-### 6. "While you were away" on Home
+#### 5. "While you were away" on Home
 
 - **What:** one line for returning users, with a Review button.
 - **Why:** returning users see no summary of what happened.
@@ -420,10 +436,51 @@ Effort: S is under a day, M is 1 to 3 days, L is more than 3 days. Impact is our
 - **Trigger:** a visit after 3 or more days away.
 - **Success metric:** week-4 retention.
 - **Effort:** M. **Impact:** medium.
-- **Dependencies:** item 2.
+- **Dependencies:** item 4.
 - **Risks:** noise. Show it only when something happened.
 
-### 7. Second dunning email and a cancel offer
+#### 6. First-party page-view and email-click counts
+
+- **What:** count visits per public page, and clicks from lifecycle emails, with no third party and no personal
+  data.
+- **Why:** awareness cannot be measured today, and open sign-up makes it the top of the funnel.
+- **How:**
+  - A daily per-path counter written by the web middleware.
+  - A `?from=` parameter recorded on sign-in.
+- **Where:** `apps/web/src/middleware.ts`, a new API route.
+- **Trigger:** none.
+- **Success metric:** visit to sign-up, by page.
+- **Effort:** M. **Impact:** medium.
+- **Dependencies:** none.
+- **Risks:** privacy. Store only counts, never IPs.
+
+### Once Dodo verifies the account and payments go live
+
+#### 7. Turn the upgrade path back on, and value-first paywall
+
+- **What:**
+  - Item 2 switches back to upgrade prompts.
+  - The limit panel shows the month's clips made and posted, and what the next plan adds in hours.
+- **Why:** prompts showed a price, not the value.
+- **Where:** `apps/web/src/lib/upgrade.ts`, `HeaderQuota.tsx`, `services/notifications.ts`.
+- **Trigger:** `LIMIT_REACHED`, or 80% used.
+- **Success metric:** limit to checkout, and checkout to paid.
+- **Effort:** M. **Impact:** high.
+- **Dependencies:** Dodo live; item 4 for the baseline.
+- **Risks:** pushy copy. Keep one button and a close.
+
+#### 8. Yearly billing
+
+- **What:** set the yearly product IDs and check the billing page shows both prices.
+- **Why:** the code is ready.
+- **How:** environment settings, then a test checkout in Dodo test mode.
+- **Where:** `integrations/dodo.ts:101-114`, deploy env.
+- **Success metric:** share of new paid workspaces on yearly.
+- **Effort:** S. **Impact:** medium.
+- **Dependencies:** Dodo live.
+- **Risks:** a wrong product ID. Test before announcing.
+
+#### 9. Second dunning email and a cancel offer
 
 - **What:** a payment-failed email on day 5, and one smaller-plan offer in cancel.
 - **Why:** there is one dunning email today, and no offer in cancel.
@@ -431,32 +488,16 @@ Effort: S is under a day, M is 1 to 3 days, L is more than 3 days. Impact is our
 - **Trigger:** payment failed; cancel clicked.
 - **Success metric:** recovered payments; paid month-2 retention.
 - **Effort:** M. **Impact:** medium.
-- **Dependencies:** none.
+- **Dependencies:** Dodo live.
 - **Risks:** a cancel flow that feels like a trap. Keep cancel one click and the offer skippable.
-
-### 8. First-party page-view and email-click counts
-
-- **What:** count visits per public page, and clicks from lifecycle emails, with no third party and no personal
-  data.
-- **Why:** awareness cannot be measured today.
-- **How:**
-  - A daily per-path counter written by the web middleware.
-  - A `?from=` parameter recorded on sign-in.
-- **Where:** `apps/web/src/middleware.ts`, a new API route.
-- **Trigger:** none.
-- **Success metric:** visit to waitlist join, by page.
-- **Effort:** M. **Impact:** medium.
-- **Dependencies:** none.
-- **Risks:** privacy. Store only counts, never IPs.
 
 ---
 
 ## Questions only the owner can answer
 
-1. When should the waitlist open, or how many approvals a week can the VPS take? This sets the ceiling on every
-   number after "access".
-2. Are Dodo yearly products set up? (Needed for item 5.)
-3. Should the referral reward ever be more than clips, such as a month of Starter? Item 4 keeps it as clips.
+1. Should the referral reward ever be more than clips, such as a month of Starter once payments are live? Items
+   2 and 3 keep it as clips.
+2. While payments are off, should Free users who refer often get a higher monthly cap than 10 rewards?
 
 ## What changed in this commit
 
