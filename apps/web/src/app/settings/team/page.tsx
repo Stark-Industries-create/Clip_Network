@@ -16,6 +16,7 @@ import { humanize } from '@/lib/humanize';
 import { useConfirm } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
 import { homeFor, setActiveWorkspaceId } from '@/lib/active-workspace';
+import { LoadError } from '@/components/ui/alert';
 
 type InviteRole = 'ADMIN' | 'MEMBER' | 'OPERATOR' | 'EDITOR' | 'VIEWER' | 'CLIENT';
 
@@ -185,10 +186,7 @@ export default function TeamSettingsPage() {
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7 space-y-6">
           {loadState === 'error' && (
-            <div role="alert" className="flex items-center gap-3 text-sm">
-              <span>Could not load your team.</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-            </div>
+            <LoadError message="Could not load your team." onRetry={() => void load()} />
           )}
           {loadState === 'loading' && members.length === 0 && (
             <p role="status" className="text-sm text-muted-foreground">Loading your team…</p>

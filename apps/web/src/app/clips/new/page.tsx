@@ -15,6 +15,7 @@ import { apiRequest, type Creator } from '@/lib/saas-types';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PageStack, Section } from '@/components/ui/section';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
+import { LoadError } from '@/components/ui/alert';
 
 type CreatorRow = Creator & { _count?: { clips: number; channelVideos: number } };
 
@@ -81,10 +82,7 @@ export default function IngestCreatorsPage() {
         )}
         <Section title="Channels" count={creators && !loadFailed ? creators.length : undefined}>
           {loadFailed ? (
-            <div role="alert" className="flex items-center gap-3 text-sm">
-              <span>Could not load your channels.</span>
-              <Button variant="outline" onClick={() => void load()}>Try again</Button>
-            </div>
+            <LoadError message="Could not load your channels." onRetry={() => void load()} />
           ) : creators === null ? (
             <SkeletonRegion label="Loading channels…">
               <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">

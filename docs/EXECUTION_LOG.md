@@ -3,6 +3,20 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: one Alert for every problem on a page (shadcn rules)
+
+Audited the web app against the shadcn skill's rules. The biggest gap a person sees: 26 pages each hand-wrote the
+same "Could not load … / Try again" row (bare text, no icon, no box), and the sign-in pages had their own red
+boxes, three of them (forgot password, reset password, verify email) without `role="alert"`, so a screen reader
+never announced the error. Added `components/ui/alert.tsx`: shadcn's Alert (icon, title, description,
+`data-slot` parts) in the kit's existing problem look (card surface, coloured left edge), with an `action` slot, and
+`LoadError` on top of it. 23 load-error rows on 22 pages, the five sign-in error boxes and the admin posting-switch
+warning now use it. The admin "Resume posting" check was the last `window.confirm`; it now uses the app's confirm
+dialog. The upstream file was not copied: the CLI resolved its `cn` import to a package called `cn`.
+Checked: web types and tests (374); on the local stack a forced network failure on Creators shows the alert and
+Try again recovers; the forgot-password error shows as an alert. Not converted: Settings > Media (another change
+in progress there). Next by count: 34 hand-made toggle buttons (`aria-pressed`) that shadcn's ToggleGroup covers.
+
 ## 2026-12-21: shadcn skill for Claude Code and Codex
 
 Installed the `shadcn` skill from shadcn-ui/ui (`npx skills add shadcn-ui/ui --skill shadcn -a claude-code -a codex`;

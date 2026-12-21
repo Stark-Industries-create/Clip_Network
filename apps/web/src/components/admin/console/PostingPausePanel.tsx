@@ -2,7 +2,9 @@
 
 import React, { useState } from 'react';
 import { Loader2, PauseCircle, PlayCircle } from 'lucide-react';
+import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { useConfirm } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
@@ -32,25 +34,27 @@ export function PostingPausePanel() {
   const state = useAdminData<PauseData>('/api/v1/admin/posting-pause', { refreshMs: 30_000 });
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const { confirm, dialog } = useConfirm();
   const data = state.data;
   if (!data) {
     if (state.status === 'loading') return null;
     // Posting holds itself when the switch cannot be read, so say so rather than hiding the only control.
     return (
-      <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-warning/40 bg-warning/10 px-4 py-3">
-        <p className="min-w-0 flex-1 text-sm">
-          <span className="font-medium">Could not read the posting switch.</span>{' '}
-          <span className="text-muted-foreground">While it cannot be read, nothing posts. {state.error}</span>
-        </p>
-        <Button variant="outline" onClick={() => void state.reload()}>Try again</Button>
-      </div>
+      <Alert variant="warning" action={<Button variant="outline" onClick={() => void state.reload()}>Try again</Button>}>
+        <span className="font-medium">Could not read the posting switch.</span>{' '}
+        <span className="text-muted-foreground">While it cannot be read, nothing posts. {state.error}</span>
+      </Alert>
     );
   }
 
   async function change(paused: boolean) {
     if (!token || busy) return;
     if (!paused && data && data.waiting > 0 &&
-      !window.confirm(`${plural(data.waiting, 'post goes', 'posts go')} out as soon as posting resumes. Resume now?`)) return;
+      !await confirm({
+        title: 'Resume posting?',
+        description: `${plural(data.waiting, 'post goes', 'posts go')} out as soon as posting resumes.`,
+        confirmLabel: 'Resume',
+      })) return;
     setBusy(true);
     const res = await apiRequest('/api/v1/admin/posting-pause', { method: 'PUT', token, body: { paused, reason: reason.trim() || null } });
     setBusy(false);
@@ -106,6 +110,7 @@ export function PostingPausePanel() {
         {busy && <Loader2 aria-hidden className="h-4 w-4 animate-spin" />}
         {data.paused ? 'Resume posting' : 'Pause all posting'}
       </Button>
+      {dialog}
     </div>
   );
 }

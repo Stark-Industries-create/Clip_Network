@@ -20,6 +20,7 @@ import { Select } from '@/components/ui/select';
 import { useConfirm } from '@/components/ui/dialog';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Section } from '@/components/ui/section';
+import { LoadError } from '@/components/ui/alert';
 
 const providers = [
   { id: 'youtube', platform: 'YOUTUBE_SHORTS', label: 'YouTube', note: 'Posts Shorts.', tint: 'bg-red-500/15 text-red-500' },
@@ -255,10 +256,7 @@ export default function SocialAccountsPage() {
             </p>
           )}
           {loadFailed && (
-            <div role="alert" className="flex items-center gap-3 text-sm">
-              <span>Could not load your accounts.</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-            </div>
+            <LoadError message="Could not load your accounts." onRetry={() => void load()} />
           )}
           {accounts === null ? (
             <SkeletonRegion label="Loading accounts" className="divide-y divide-border overflow-hidden rounded-xl border border-border surface">

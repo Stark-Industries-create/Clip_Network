@@ -36,6 +36,7 @@ import {
 import { beingMade, flowState, queueOf, unsettled, type VideoClip } from '@/lib/video-flow';
 import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
 import { Section } from '@/components/ui/section';
+import { LoadError } from '@/components/ui/alert';
 
 /** A post due this soon is watched closely, so the page shows it going out. */
 const SOON_MS = 120_000;
@@ -270,10 +271,7 @@ function Replay() {
       )}
     >
       {loadError && (
-        <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
-          <span>{loadError}</span>
-          <Button variant="outline" onClick={() => void load()}>Try again</Button>
-        </div>
+        <LoadError className="mb-4" message={loadError} onRetry={() => void load()} />
       )}
       {(!status && !loadError) || elsewhere ? (
         <SkeletonRegion label="Loading the recording" className="grid gap-6 lg:grid-cols-12">

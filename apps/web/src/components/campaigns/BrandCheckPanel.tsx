@@ -10,6 +10,7 @@ import { apiRequest } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
 import { errorText, type ClipCompliance, type ComplianceCheck } from '@/lib/campaigns';
 import { CheckRow, ComplianceBadge } from './ComplianceBits';
+import { LoadError } from '@/components/ui/alert';
 
 interface AllowTarget {
   campaignId: string;
@@ -56,10 +57,7 @@ export function BrandCheckPanel({ clipId, clipReady, onChanged }: {
     <div className="space-y-4 p-5">
       {loadState === 'loading' && <p role="status" className="text-xs text-muted-foreground">Loading the brand check…</p>}
       {loadState === 'error' && (
-        <div role="alert" className="flex items-center gap-3 text-sm">
-          <span>{loadError}</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-        </div>
+        <LoadError message={loadError} onRetry={() => void load()} />
       )}
       {loadState === 'ready' && data && (
         status === null ? (

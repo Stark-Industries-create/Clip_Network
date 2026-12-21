@@ -8,6 +8,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { SettingsFrame } from '@/components/layout/SettingsTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { LoadError } from '@/components/ui/alert';
 
 interface NotifPrefs {
   approvals: boolean;
@@ -66,10 +67,7 @@ export default function NotificationsSettingsPage() {
           bodyClassName="space-y-4"
         >
           {loadState === 'error' && (
-            <div role="alert" className="flex items-center gap-3 text-sm">
-              <span>Could not load your notification settings.</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-            </div>
+            <LoadError message="Could not load your notification settings." onRetry={() => void load()} />
           )}
           {loadState === 'loading' && (
             <p role="status" className="text-xs text-muted-foreground">Loading your settings…</p>

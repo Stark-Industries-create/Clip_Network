@@ -16,6 +16,7 @@ import { maybeLive } from '@/lib/clip-page';
 import { usePolling } from '@/lib/use-polling';
 import { publishNow } from './publish-now';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
+import { LoadError } from '@/components/ui/alert';
 
 interface ExtendedPublishPost extends PublishPost {
   idempotencyKey?: string;
@@ -130,10 +131,7 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
     <>
       {dialog}
       {loadState === 'error' && (
-        <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
-          <span>Could not load your posts.</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-        </div>
+        <LoadError className="mb-4" message="Could not load your posts." onRetry={() => void load()} />
       )}
       {posts.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter posts">

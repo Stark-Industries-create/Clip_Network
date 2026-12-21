@@ -11,6 +11,7 @@ import { PublicNavbar } from '@/components/layout/PublicChrome';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { PosterTitle } from '@/components/brand/Poster';
+import { Alert } from '@/components/ui/alert';
 
 export default function VerifyEmailPage() {
   return (
@@ -105,9 +106,9 @@ function VerifyEmailContent() {
               </div>
 
               {error && (
-                <div className="rounded border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                <Alert variant="destructive" className="text-xs">
                   {error}
-                </div>
+                </Alert>
               )}
 
               <form onSubmit={handleVerify} className="space-y-3">

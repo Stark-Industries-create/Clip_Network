@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { PublicNavbar } from '@/components/layout/PublicChrome';
 import { apiRequest } from '@/lib/saas-types';
 import { PosterTitle } from '@/components/brand/Poster';
+import { Alert } from '@/components/ui/alert';
 
 function ResetPasswordForm() {
   const params = useSearchParams();
@@ -68,9 +69,9 @@ function ResetPasswordForm() {
       ) : (
         <form onSubmit={onSubmit} className="space-y-3">
           {error && (
-            <div className="rounded border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <Alert variant="destructive" className="text-xs">
               {error}
-            </div>
+            </Alert>
           )}
           <div className="space-y-1">
             <Label htmlFor="rt">Reset code</Label>

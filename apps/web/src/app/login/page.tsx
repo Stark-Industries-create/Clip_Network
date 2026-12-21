@@ -14,6 +14,7 @@ import { TwoFactorStep, type SignedInPayload } from '@/components/auth/TwoFactor
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type SaasUser, type SaasWorkspace } from '@/lib/saas-types';
 import { PosterTitle } from '@/components/brand/Poster';
+import { Alert } from '@/components/ui/alert';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -80,9 +81,9 @@ export default function LoginPage() {
           </div>
 
           {error && (
-            <div id="login-error" role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <Alert id="login-error" variant="destructive" className="text-xs">
               {error}
-            </div>
+            </Alert>
           )}
 
           {challengeToken ? (

@@ -17,6 +17,7 @@ import { checkoutHref, parsePlanParam, rememberPlan, takePendingPlan, type PaidP
 import { PosterTitle } from '@/components/brand/Poster';
 import { useWaitlistMode, WaitlistForm } from '@/components/auth/WaitlistForm';
 import { hrefFor } from '@/lib/hosts';
+import { Alert } from '@/components/ui/alert';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -129,9 +130,9 @@ export default function RegisterPage() {
           </div>
 
           {error && (
-            <div id="register-error" role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <Alert id="register-error" variant="destructive" className="text-xs">
               {error}
-            </div>
+            </Alert>
           )}
 
           <GoogleSignInButton label="Sign up with Google" />

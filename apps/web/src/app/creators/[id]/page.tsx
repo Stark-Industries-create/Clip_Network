@@ -20,6 +20,7 @@ import type { EditingStyle, EditingStyleList } from '@/lib/editing-style';
 import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Section } from '@/components/ui/section';
+import { LoadError } from '@/components/ui/alert';
 
 const PLATFORM_LABELS: Record<string, string> = { TWITCH: 'Twitch', YOUTUBE: 'YouTube', KICK: 'Kick' };
 
@@ -202,10 +203,7 @@ export default function CreatorDetailPage() {
       }
     >
       {loadFailed && (
-        <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
-          <span>Could not load this creator.</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-        </div>
+        <LoadError className="mb-4" message="Could not load this creator." onRetry={() => void load()} />
       )}
       {!creator ? (
         !loadFailed && (

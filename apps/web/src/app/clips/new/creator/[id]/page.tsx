@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { PageStack, Section } from '@/components/ui/section';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { apiRequest, describeChannelScan, type ChannelScanResult, type Creator } from '@/lib/saas-types';
+import { LoadError } from '@/components/ui/alert';
 
 type VideoKind = 'VIDEO' | 'STREAM' | 'SHORT' | 'LIVE';
 
@@ -177,10 +178,7 @@ export default function CreatorVideosPage() {
       </div>
 
       {loadFailed && (
-        <div role="alert" className="flex items-center gap-3 text-sm">
-          <span>Could not load this channel&apos;s videos.</span>
-          <Button size="sm" variant="outline" onClick={() => void loadVideos()}>Try again</Button>
-        </div>
+        <LoadError message={<>Could not load this channel&apos;s videos.</>} onRetry={() => void loadVideos()} />
       )}
       {videos === null ? loadFailed ? null : (
         <SkeletonRegion label="Loading videos…">

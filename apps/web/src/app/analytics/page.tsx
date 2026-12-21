@@ -30,6 +30,7 @@ import { CHART_AXIS_TICK, CHART_GRID, CHART_LINE_CURSOR, CHART_TOOLTIP, compactN
 import { workspaceHeader } from '@/lib/active-workspace';
 import { AccountCards, PlatformShare, PostingTimes, type AccountRow } from '@/components/analytics/AnalyticsVisuals';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
+import { LoadError } from '@/components/ui/alert';
 
 function describeScope(scope: string): string {
   if (scope === 'LIVE_PLATFORM_METRICS') return 'Live platform data';
@@ -276,10 +277,7 @@ export default function AnalyticsPage() {
     >
       <PageStack>
         {loadError && (
-          <div role="alert" className="flex items-center gap-3 text-sm">
-            <span>{loadError}</span>
-            <Button size="sm" variant="outline" onClick={() => void load(data ? applied : NO_FILTERS)}>Try again</Button>
-          </div>
+          <LoadError message={loadError} onRetry={() => void load(data ? applied : NO_FILTERS)} />
         )}
         {!data ? !loadError && (
           <SkeletonRegion label="Loading analytics" className="space-y-10">

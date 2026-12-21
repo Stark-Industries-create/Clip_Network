@@ -7,13 +7,13 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Clapperboard, Plus, SearchX } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { type ClipListItem } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
+import { LoadError } from '@/components/ui/alert';
 
 /** Every clip we've made, with its status and brand-check score. Searches by clip ID or title. */
 export function ClipHistoryTable({
@@ -45,10 +45,7 @@ export function ClipHistoryTable({
       />
 
       {loadState === 'error' && (
-        <div role="alert" className="flex items-center gap-3 text-sm">
-          <span>Could not load your clips.</span>
-          <Button size="sm" variant="outline" onClick={onRetry}>Try again</Button>
-        </div>
+        <LoadError message="Could not load your clips." onRetry={onRetry} />
       )}
       {loadState === 'ready' && filtered.length === 0 ? (
         clips.length === 0 ? (

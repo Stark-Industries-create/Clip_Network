@@ -29,6 +29,7 @@ import { ReportTab } from '@/components/campaigns/ReportTab';
 import { ExceptionsTab } from '@/components/campaigns/ExceptionsTab';
 import { Panel } from '@/components/ui/section';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
+import { LoadError } from '@/components/ui/alert';
 
 const TABS = ['overview', 'creators', 'rules', 'report', 'exceptions'] as const;
 type Tab = (typeof TABS)[number];
@@ -110,10 +111,7 @@ export default function CampaignDetailPage() {
       {campaign && (
         <>
           {loadState === 'error' && (
-            <div role="alert" className="mb-4 flex items-center gap-3 text-sm">
-              <span>{loadError}</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-            </div>
+            <LoadError className="mb-4" message={loadError} onRetry={() => void load()} />
           )}
           {(campaign.isCreatorDefault || !canManage) && (
             <p className="mb-3 text-xs text-muted-foreground">
@@ -308,10 +306,7 @@ function CreatorsTab({ campaign, canManage, onSaved, token, notify }: {
       className="max-w-3xl" bodyClassName="space-y-4 p-5">
       {loadState === 'loading' && <p role="status" className="text-xs text-muted-foreground">Loading creators…</p>}
       {loadState === 'error' && (
-        <div role="alert" className="flex items-center gap-3 text-sm">
-          <span>Could not load your creators.</span>
-          <Button size="sm" variant="outline" onClick={() => void loadCreators()}>Try again</Button>
-        </div>
+        <LoadError message="Could not load your creators." onRetry={() => void loadCreators()} />
       )}
       {loadState === 'ready' && <CreatorPicker creators={creators} selected={selected} onChange={setSelected} disabled={busy || !canManage} />}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

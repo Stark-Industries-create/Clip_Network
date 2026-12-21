@@ -13,6 +13,7 @@ import { useConfirm } from '@/components/ui/dialog';
 import { DisclosurePanel } from '@/components/settings/DisclosurePanel';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { API_BASE, apiRequest, type ApiKeyItem } from '@/lib/saas-types';
+import { LoadError } from '@/components/ui/alert';
 
 export default function ApiKeysPage() {
   const { token, notify } = useAuth();
@@ -123,10 +124,7 @@ export default function ApiKeysPage() {
           )}
 
           {loadState === 'error' && (
-            <div role="alert" className="flex items-center gap-3 text-sm">
-              <span>Could not load your keys.</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-            </div>
+            <LoadError message="Could not load your keys." onRetry={() => void load()} />
           )}
           <div className="divide-y divide-border border-t border-border">
             {keys.length === 0 ? loadState === 'loading' ? (

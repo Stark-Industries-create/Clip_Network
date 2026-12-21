@@ -211,6 +211,9 @@ answers "what needs me here, and what is the one step forward?" before anything 
    Tables use `components/ui/table.tsx` (mono grey column labels, hairline dividers, one cell padding) and
    text boxes and inputs use `Textarea` and `Input` from `components/ui/input.tsx`; never a hand-styled `<table>`,
    `<textarea>` or `<input>`.
+   Problems and notices use `Alert` from `components/ui/alert.tsx` (card surface, coloured left edge, the fix
+   button in `action`); a section that failed to load uses `LoadError` (message plus Try again). Never a
+   hand-styled error box or a bare red line, and never `window.confirm`: use `useConfirm` from `dialog.tsx`.
    Starting a clip has one place on every page: the header's **New clip** button, always last on the right
    (`components/layout/new-clip.ts` decides where it hides). Pages never add their own New clip action.
 5. **Home is the inbox:** paste box, then **Needs you** (`components/home/NeedsYou.tsx`: failed posts,

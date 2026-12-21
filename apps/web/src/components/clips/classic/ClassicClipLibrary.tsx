@@ -22,6 +22,7 @@ import { SkeletonClipGrid, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Section, SectionTitle } from '@/components/ui/section';
 import { Thumbnail } from '@/components/ui/profile-photo';
 import { CLIP_GROUPINGS, groupClips, groupingFromParam, type ClipGrouping } from '@/lib/clip-groups';
+import { LoadError } from '@/components/ui/alert';
 
 type ClipView = 'grid' | 'list' | 'history';
 const viewFromParam = (v: string | null): ClipView => (v === 'list' || v === 'history' ? v : 'grid');
@@ -224,10 +225,7 @@ export function ClassicClipLibrary() {
         ) : (
         <>
         {loadState === 'error' && (
-          <div role="alert" className="flex items-center gap-3 text-sm">
-            <span>Could not load your clips.</span>
-            <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-          </div>
+          <LoadError message="Could not load your clips." onRetry={() => void load()} />
         )}
         {filtered.length === 0 ? loadState === 'loading' ? (
           <SkeletonRegion label="Loading clips">{view === 'list' ? <ClipRowSkeletons /> : <SkeletonClipGrid />}</SkeletonRegion>

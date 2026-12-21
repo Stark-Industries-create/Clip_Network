@@ -13,6 +13,7 @@ import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Section } from '@/components/ui/section';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { LoadError } from '@/components/ui/alert';
 import {
   CAMPAIGN_STATUS_LABELS,
   campaignStatusVariant,
@@ -63,10 +64,7 @@ export default function CampaignsPage() {
       <PublishTabs />
       <PageStack>
         {loadState === 'error' && (
-          <div role="alert" className="flex items-center gap-3 text-sm">
-            <span>{loadError}</span>
-            <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-          </div>
+          <LoadError message={loadError} onRetry={() => void load()} />
         )}
         {loadState === 'loading' ? (
           <Section id="campaigns" title="Campaigns">

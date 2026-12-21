@@ -14,6 +14,7 @@ import { ComplianceBadge } from './ComplianceBits';
 import { workspaceHeader } from '@/lib/active-workspace';
 import { Panel, StatStrip } from '@/components/ui/section';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
+import { LoadError } from '@/components/ui/alert';
 
 function reportQuery(from: string, to: string, csv = false) {
   const params = new URLSearchParams();
@@ -104,10 +105,7 @@ export function ReportTab({ campaign }: { campaign: CampaignDetail }) {
       </form>
 
       {loadState === 'error' && (
-        <div role="alert" className="flex items-center gap-3 text-sm">
-          <span>{loadError}</span>
-          <Button size="sm" variant="outline" onClick={() => void load({ from, to })}>Try again</Button>
-        </div>
+        <LoadError message={loadError} onRetry={() => void load({ from, to })} />
       )}
       {loadState === 'loading' && !report && <p role="status" className="text-sm text-muted-foreground">Loading report…</p>}
 

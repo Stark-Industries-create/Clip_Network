@@ -11,6 +11,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { activeWorkspaceId } from '@/lib/active-workspace';
 import { Textarea } from '@/components/ui/input';
+import { LoadError } from '@/components/ui/alert';
 
 interface ClientCampaign { id: string; name: string; brand: string; status: string }
 interface ClientClip {
@@ -123,10 +124,7 @@ export default function ClientReviewPage() {
         </div>
 
         {loadState === 'error' && (
-          <div role="alert" className="flex items-center gap-3 text-sm">
-            <span>Could not load your clips.</span>
-            <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-          </div>
+          <LoadError message="Could not load your clips." onRetry={() => void load()} />
         )}
         {loadState === 'loading' && <p role="status" className="text-sm text-muted-foreground">Loading your clips…</p>}
 

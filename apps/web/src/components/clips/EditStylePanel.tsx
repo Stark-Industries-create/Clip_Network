@@ -12,6 +12,7 @@ import { apiRequest } from '@/lib/saas-types';
 import { VIRAL_PACE_STYLE_ID, type EditingStyle, type EditingStyleList } from '@/lib/editing-style';
 import { cn } from '@/lib/utils';
 import { editHighlights, featuredStyles, previewZoom, styleVersionRequest } from './edit-style-choice';
+import { LoadError } from '@/components/ui/alert';
 
 /** Width of the preview frame in pixels; the caption sizes are laid out for a 1080-pixel-wide frame. */
 const PREVIEW_WIDTH = 150;
@@ -85,10 +86,7 @@ export function EditStylePanel({ clip, backdropUrl, busyElsewhere, onQueued }: {
   return (
     <div className="p-4">
       {loadFailed ? (
-        <div role="alert" className="flex items-center gap-3 text-sm">
-          <span>Could not load the styles.</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-        </div>
+        <LoadError message="Could not load the styles." onRetry={() => void load()} />
       ) : !styles ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading styles

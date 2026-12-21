@@ -25,6 +25,7 @@ import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PlatformIcon } from '@/components/ui/profile-photo';
 import { PageStack, Section, SectionTitle } from '@/components/ui/section';
+import { LoadError } from '@/components/ui/alert';
 
 interface CalendarItem {
   id: string;
@@ -369,10 +370,7 @@ function PublishingCalendar() {
           <>
 
           {state === 'error' && (
-            <div role="alert" className="flex items-center gap-3 text-sm">
-              <span>Could not load the calendar.</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-            </div>
+            <LoadError message="Could not load the calendar." onRetry={() => void load()} />
           )}
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
             <div className="min-w-0 overflow-x-auto">

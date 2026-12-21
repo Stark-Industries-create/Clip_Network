@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { LoadError } from '@/components/ui/alert';
 import {
   DEFAULT_SCORE_WEIGHTS, DURATION_PRESET_LABELS, DURATION_PRESETS, MODEL_SCORED_DIMENSIONS, SCORE_DIMENSION_LABELS, SCORE_DIMENSIONS,
   type DurationPreset, type ScoreWeights,
@@ -90,10 +91,7 @@ export default function ClipChoiceSettingsPage() {
       <SettingsFrame>
       {state === 'loading' && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
       {state === 'error' && (
-        <div role="alert" className="flex items-center gap-3 text-sm">
-          <span>Could not load these settings.</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-        </div>
+        <LoadError message="Could not load these settings." onRetry={() => void load()} />
       )}
       {profile && (
         <PageStack className="max-w-3xl">

@@ -17,6 +17,7 @@ import { apiRequest } from '@/lib/saas-types';
 import { summarizeStyle, type EditingStyle, type EditingStyleList, type EditingStyleSpec } from '@/lib/editing-style';
 import { useConfirm } from '@/components/ui/dialog';
 import { PageStack, Panel, Section } from '@/components/ui/section';
+import { LoadError } from '@/components/ui/alert';
 
 /** Placeholder with the studio's real proportions: top bar, the 320px panel and a 9:16 stage. */
 function StudioSkeleton() {
@@ -309,10 +310,7 @@ export default function EditingStylesPage() {
       <SettingsFrame>
       {state === 'loading' && <StudioSkeleton />}
       {state === 'error' && (
-        <div role="alert" className="flex items-center gap-3 text-sm">
-          <span>Could not load editing styles.</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-        </div>
+        <LoadError message="Could not load editing styles." onRetry={() => void load()} />
       )}
       {list && (
         <PageStack>

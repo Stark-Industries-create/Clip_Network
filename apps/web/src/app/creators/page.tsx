@@ -22,6 +22,7 @@ import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Panel, Section } from '@/components/ui/section';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
+import { LoadError } from '@/components/ui/alert';
 
 const PLATFORM_LABELS: Record<string, string> = { ALL: 'All', TWITCH: 'Twitch', YOUTUBE: 'YouTube', KICK: 'Kick' };
 const HANDLE_PATTERN = /^@?[A-Za-z0-9_.-]{2,60}$/;
@@ -288,10 +289,7 @@ export default function CreatorsPage() {
           )}
 
           {loadState === 'error' && (
-            <div role="alert" className="flex items-center gap-3 text-sm">
-              <span>Could not load your creators.</span>
-              <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
-            </div>
+            <LoadError message="Could not load your creators." onRetry={() => void load()} />
           )}
 
           {filtered.length === 0 ? loadState === 'loading' ? (
