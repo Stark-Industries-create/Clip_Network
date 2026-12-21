@@ -5,6 +5,7 @@ import { SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { StatusParam } from '@/lib/clip-stages';
 import { SearchBox } from './FilterRail';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 /** The four statuses people switch between most, one tap away on a phone; the rest are in the Filters sheet. */
 const QUICK: { value: StatusParam; label: string }[] = [
@@ -39,14 +40,14 @@ export function MobileFilterBar({ qInput, setQInput, status, setStatus, activeCo
           {activeCount > 0 && <span className="font-mono text-[12px] tabular-nums text-muted-foreground">{activeCount}</span>}
         </Button>
       </div>
-      <div className="flex snap-x gap-2 overflow-x-auto" role="group" aria-label="Quick status">
+      <ToggleGroup quiet aria-label="Quick status" value={status} onValueChange={(v) => setStatus(v as StatusParam)}
+        className="snap-x flex-nowrap gap-2 overflow-x-auto">
         {QUICK.map((q) => (
-          <Button key={q.value} variant={status === q.value ? 'selected' : 'ghost'} aria-pressed={status === q.value}
-            onClick={() => setStatus(q.value)} className="h-9 shrink-0 snap-start rounded-md px-3 text-sm">
+          <ToggleGroupItem key={q.value} value={q.value} size="default" className="h-9 shrink-0 snap-start rounded-md px-3 text-sm">
             {q.label}
-          </Button>
+          </ToggleGroupItem>
         ))}
-      </div>
+      </ToggleGroup>
     </div>
   );
 }

@@ -8,12 +8,12 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { SkeletonClipGrid, SkeletonRegion } from '@/components/ui/skeleton';
-import { cn } from '@/lib/utils';
 import { ClipCard } from './ClipCard';
 import { ClipRow, ClipRowSkeletons } from './ClipRow';
 import { findMoments, rankByScore, sortClips, type ClipSort } from './clip-search';
 import { awaitingApproval, useClipActions, type ClipActions } from './useClipActions';
 import { GroupSeriesButton, seriesLabel } from './ClipSeries';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 type Show = 'all' | 'waiting' | 'approved' | 'making';
 
@@ -105,15 +105,13 @@ export function RecordingClipGrid({ clips, onChanged, actions: shared, loading =
 
       {/* Layout on the left, what this is in the middle, narrowing and order on the right */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex rounded-md bg-secondary p-1" role="group" aria-label="Show clips as">
+        <ToggleGroup variant="segmented" aria-label="Show clips as" value={view} onValueChange={(v) => setView(v as 'grid' | 'list')}>
           {([['list', List, 'Rows'], ['grid', LayoutGrid, 'Grid']] as const).map(([value, Icon, label]) => (
-            <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}
-              className={cn('flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
-                view === value ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
+            <ToggleGroupItem key={value} value={value} className="gap-1.5">
               <Icon className="h-3.5 w-3.5" aria-hidden="true" /> {label}
-            </button>
+            </ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
         <div className="flex flex-wrap items-center gap-2">
           {videoId && <GroupSeriesButton videoId={videoId} onChanged={onChanged} />}
           <label className="flex items-center gap-2 text-xs text-muted-foreground">

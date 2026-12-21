@@ -14,7 +14,8 @@ Use the skill for component APIs, composition and the shadcn CLI's read-only com
 - Our kit replaces some shadcn parts: empty states use `components/ui/empty-state.tsx` (not `Empty`), status pills
   use `components/ui/status-badge.tsx`, page sections use `components/ui/section.tsx`, loading uses `Skeleton` from
   `components/ui/skeleton.tsx`, callouts and errors use `Alert` / `LoadError` from `components/ui/alert.tsx`,
-  confirmations use `useConfirm` from `components/ui/dialog.tsx`, tables use `components/ui/table.tsx`, inputs use `components/ui/input.tsx`.
+  confirmations use `useConfirm` from `components/ui/dialog.tsx`, option sets use `ToggleGroup` from
+  `components/ui/toggle-group.tsx`, tables use `components/ui/table.tsx`, inputs use `components/ui/input.tsx`.
   `Button` has its own `pending` prop.
 - Never run `shadcn init`, `apply`, a preset, or `add --overwrite` here: they rewrite `globals.css` and the kit.
   Add a new component only after `add --dry-run` and `--diff`, then restyle it to the kit (6px radius, warm

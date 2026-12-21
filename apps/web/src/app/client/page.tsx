@@ -12,6 +12,7 @@ import { apiRequest } from '@/lib/saas-types';
 import { activeWorkspaceId } from '@/lib/active-workspace';
 import { Textarea } from '@/components/ui/input';
 import { LoadError } from '@/components/ui/alert';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 interface ClientCampaign { id: string; name: string; brand: string; status: string }
 interface ClientClip {
@@ -135,21 +136,11 @@ export default function ClientReviewPage() {
                 No campaigns are shared with you yet. Ask your contact at {data.workspace.name || 'the agency'} to add you to one.
               </p>
             ) : (
-              <div className="mb-5 flex flex-wrap items-center gap-2" role="group" aria-label="Campaign">
+              <ToggleGroup className="mb-5 gap-2" aria-label="Campaign" value={campaignFilter} onValueChange={setCampaignFilter}>
                 {[{ id: 'ALL', name: 'All campaigns' }, ...data.campaigns].map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    aria-pressed={campaignFilter === c.id}
-                    onClick={() => setCampaignFilter(c.id)}
-                    className={`rounded-md border px-3 py-1.5 text-xs transition-colors duration-150 ease-out motion-reduce:transition-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
-                      campaignFilter === c.id ? 'border-foreground bg-foreground text-background' : 'border-border text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {c.name}
-                  </button>
+                  <ToggleGroupItem key={c.id} value={c.id}>{c.name}</ToggleGroupItem>
                 ))}
-              </div>
+              </ToggleGroup>
             )}
 
             {data.campaigns.length > 0 && (

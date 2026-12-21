@@ -26,6 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { PlatformIcon } from '@/components/ui/profile-photo';
 import { PageStack, Section, SectionTitle } from '@/components/ui/section';
 import { LoadError } from '@/components/ui/alert';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 interface CalendarItem {
   id: string;
@@ -338,12 +339,11 @@ function PublishingCalendar() {
           // The time zone next to the month, where the eye is when reading times, not only in the note below.
           count={view === 'list' ? undefined : <><span className="sr-only">, times in </span>{timeZoneName()}</>}
           action={
-            <div className="flex rounded-md border border-border" role="group" aria-label="View">
+            <ToggleGroup variant="segmented" aria-label="View" value={view} onValueChange={(v) => setView(v as View)}>
               {(['month', 'week', 'list'] as const).map((v) => (
-                <Button key={v} size="sm" variant={view === v ? 'selected' : 'ghost'} className="rounded-none first:rounded-l-md last:rounded-r-md"
-                  aria-pressed={view === v} onClick={() => setView(v)}>{VIEW_LABELS[v]}</Button>
+                <ToggleGroupItem key={v} value={v}>{VIEW_LABELS[v]}</ToggleGroupItem>
               ))}
-            </div>
+            </ToggleGroup>
           }
         >
           {view !== 'list' && (

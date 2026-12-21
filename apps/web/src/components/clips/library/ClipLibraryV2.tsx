@@ -40,6 +40,7 @@ import { useBulkActions } from './useBulkActions';
 import { useClipSelection } from './useClipSelection';
 import { activeFilterCount, useLibraryUrlState, type LibrarySort, type LibraryView } from './useLibraryUrlState';
 import { scrollKey, useScrollRestore } from './useScrollRestore';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 /** True while a CSS media query matches; false on the server and the first render. */
 function useMediaQuery(query: string) {
@@ -408,10 +409,9 @@ export function ClipLibraryV2() {
   }
 
   const viewButton = (v: LibraryView, label: string, Icon: LucideIcon) => (
-    <Button key={v} variant={view === v ? 'selected' : 'ghost'} aria-pressed={view === v} aria-label={label} title={label}
-      onClick={() => url.update({ view: v })} className="h-11 w-11 rounded-md p-0 md:h-9 md:w-9">
+    <ToggleGroupItem key={v} value={v} aria-label={label} title={label} className="h-11 w-11 rounded-md p-0 md:h-9 md:w-9">
       <Icon aria-hidden className="h-4 w-4" />
-    </Button>
+    </ToggleGroupItem>
   );
 
   const seeReady = <Button variant="outline" onClick={() => setStatus('ready')}>See clips ready to post</Button>;
@@ -587,11 +587,11 @@ export function ClipLibraryV2() {
         <Section
           title={recordingMode ? source?.title ?? 'Clips from one recording' : 'All clips'}
           count={loadState === 'ready' ? filtered.length : undefined}
-          action={<div className="flex gap-1" role="group" aria-label="View">
+          action={<ToggleGroup quiet className="gap-1" aria-label="View" value={view} onValueChange={(v) => url.update({ view: v as LibraryView })}>
             {viewButton('grid', 'Grid view', Grid2x2)}
             {viewButton('list', 'List view', List)}
             {viewButton('history', 'History view', History)}
-          </div>}
+          </ToggleGroup>}
         >
           <MobileFilterBar qInput={url.qInput} setQInput={url.setQInput} status={url.status} setStatus={setStatus}
             activeCount={activeFilterCount({ status: url.status, q: url.qInput, sort: url.sort, group: url.group })}

@@ -23,6 +23,7 @@ import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Panel, Section } from '@/components/ui/section';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { LoadError } from '@/components/ui/alert';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 const PLATFORM_LABELS: Record<string, string> = { ALL: 'All', TWITCH: 'Twitch', YOUTUBE: 'YouTube', KICK: 'Kick' };
 const HANDLE_PATTERN = /^@?[A-Za-z0-9_.-]{2,60}$/;
@@ -257,21 +258,14 @@ export default function CreatorsPage() {
                 className="h-9 pl-9 text-xs"
               />
             </div>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by platform">
+            <ToggleGroup aria-label="Filter by platform" value={platformFilter} onValueChange={setPlatformFilter}>
               {['ALL', 'TWITCH', 'YOUTUBE', 'KICK'].map((p) => (
-                <Button
-                  key={p}
-                  size="sm"
-                  variant={platformFilter === p ? 'selected' : 'outline'}
-                  aria-pressed={platformFilter === p}
-                  onClick={() => setPlatformFilter(p)}
-                  className="h-8 text-xs"
-                >
+                <ToggleGroupItem key={p} value={p} className="h-8 text-xs">
                   {PLATFORM_LABELS[p]}
                   {loadState === 'ready' && <span className="ml-1.5 tabular-nums opacity-70">{platformCount(p)}</span>}
-                </Button>
+                </ToggleGroupItem>
               ))}
-            </div>
+            </ToggleGroup>
             {failingCount > 0 && (
               <span className="text-xs text-destructive sm:ml-auto">
                 {failingCount} {failingCount === 1 ? 'channel' : 'channels'} could not be checked

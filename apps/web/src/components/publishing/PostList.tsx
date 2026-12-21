@@ -17,6 +17,7 @@ import { usePolling } from '@/lib/use-polling';
 import { publishNow } from './publish-now';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { LoadError } from '@/components/ui/alert';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 interface ExtendedPublishPost extends PublishPost {
   idempotencyKey?: string;
@@ -134,20 +135,19 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
         <LoadError className="mb-4" message="Could not load your posts." onRetry={() => void load()} />
       )}
       {posts.length > 0 && (
-        <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter posts">
+        <ToggleGroup className="mb-3" aria-label="Filter posts" value={filter} onValueChange={(v) => setFilter(v as PostFilter)}>
           {FILTERS.map((f) => {
             const active = filter === f.key;
             return (
-              <Button key={f.key} size="sm" variant={active ? 'selected' : 'outline'} aria-pressed={active}
-                onClick={() => setFilter(f.key)} className="h-8 gap-1.5 text-xs">
+              <ToggleGroupItem key={f.key} value={f.key} className="h-8 gap-1.5 text-xs">
                 {f.label}
                 <span className={`tabular-nums ${active ? 'opacity-80' : 'text-muted-foreground'}`}>
                   {posts.filter((p) => matchesFilter(p, f.key)).length}
                 </span>
-              </Button>
+              </ToggleGroupItem>
             );
           })}
-        </div>
+        </ToggleGroup>
       )}
       {posts.length === 0 ? loadState === 'loading' ? (
         <p role="status" className="text-sm text-muted-foreground">Loading posts…</p>

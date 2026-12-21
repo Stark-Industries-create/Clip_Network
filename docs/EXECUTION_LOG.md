@@ -3,6 +3,20 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: one ToggleGroup for every pick-one choice
+
+The shadcn rules say option sets use ToggleGroup, not a loop of buttons with a hand-kept pressed state. Of 34
+`aria-pressed` uses, 9 were pick-one sets with three different looks; the rest are single on/off buttons (pause,
+mute, pin, show password, autopilot), which are right as they are. Added `components/ui/toggle-group.tsx` with
+shadcn's API on the kit's Button, without Radix's toggle-group package: adding a dependency would have changed
+`pnpm-lock.yaml`, which holds another change in progress. It adds what none of the hand-made sets had: the group
+is one Tab stop and the arrow keys, Home and End move between choices. Moved onto it: calendar view, creators
+platform filter, clips view and the phone status row, the posts filter, the recording clips view and the client
+portal campaign filter. Left: the classic clips layout (kept for one release) and Recordings tabs (another change
+in progress there).
+Checked: web types and tests (374); on the local stack the calendar view moves with Arrow and Enter and updates the
+URL, one Tab stop per group, Creators, Clips and the phone status row look as before, no console errors.
+
 ## 2026-12-21: one Alert for every problem on a page (shadcn rules)
 
 Audited the web app against the shadcn skill's rules. The biggest gap a person sees: 26 pages each hand-wrote the
