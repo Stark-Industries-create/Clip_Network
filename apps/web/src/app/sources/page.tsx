@@ -9,6 +9,7 @@ import { ClipsTabs } from '@/components/layout/PublishTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { LibraryStatusBar, type LibraryCreator, type LibraryUsage } from '@/components/library/LibraryStatusBar';
 import { ProjectCard, ProjectCardSkeleton, type LibraryRecording } from '@/components/library/ProjectCard';
+import { RunStyleSelect } from '@/components/styles/RunStyleSelect';
 import { PageDrop, UploadDropzone } from '@/components/library/UploadDropzone';
 import { useRecordings } from '@/components/library/useRecordings';
 import { Button } from '@/components/ui/button';
@@ -47,6 +48,7 @@ function Recordings() {
   const [creators, setCreators] = useState<LibraryCreator[]>([]);
   const [usage, setUsage] = useState<LibraryUsage | null>(null);
   // Share of the video sent so far (0-100), or null when no upload is running.
+  const [uploadStyle, setUploadStyle] = useState(params.get('style') ?? '');
   const [progress, setProgress] = useState<number | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
@@ -105,7 +107,7 @@ function Recordings() {
     sending.current = true;
     setProgress(0);
     try {
-      const href = `/replays/${await uploadRecording(file, token, setProgress)}`;
+      const href = `/replays/${await uploadRecording(file, token, setProgress, uploadStyle)}`;
       // Someone who went on to another page is told, not pulled away from it.
       if (onPage.current) router.push(href);
       else notify('Video uploaded.', 'success', { label: 'Open it', href });
@@ -168,6 +170,7 @@ function Recordings() {
       ) : undefined}
     >
       <ClipsTabs />
+      {canClip && <div className="max-w-md"><RunStyleSelect label="Editing style for uploads" value={uploadStyle} onChange={setUploadStyle} disabled={uploading} /></div>}
       <input
         ref={fileInput} type="file" accept={UPLOAD_ACCEPT} className="sr-only" tabIndex={-1} aria-hidden="true"
         onChange={(event) => {

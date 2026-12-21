@@ -29,6 +29,7 @@ export const TRANSITION_LABELS: Record<Transition, string> = {
   CUT: 'Straight cut', FADE: 'Cross-fade', FADE_BLACK: 'Dip to black', FLASH: 'Flash', SLIDE: 'Slide', ZOOM: 'Zoom',
 };
 export interface TemplateLook {
+  sequence?: { trigger: 'QUESTION' | 'MEASURE' | 'STEPS'; gapSec: number; limit: number; sound: boolean } | undefined;
   studio?: 'INK' | 'PULSE' | 'AIR' | 'RED';
   hookTitle: boolean; lowerThird: boolean; endCard: string | null; progressBar?: 'TOP' | 'BOTTOM' | null;
   /** Numbers the speaker says pop up big on a card as they are said. */
@@ -140,7 +141,7 @@ export interface EditingStyleSpec {
     pulseScore?: boolean;
   };
   color: { profile: (typeof COLOR_PROFILES)[number]; intensity: number; lut?: LutId | null; lutStrength?: number };
-  motion: { punchIns: number; punchInZoomPct: number; removePauses?: boolean; removeFillers?: boolean; transition?: Transition; broll?: number; zoomRhythm?: ZoomRhythm; coldOpen?: boolean; monoPunchIns?: boolean };
+  motion: { punchIns: number; punchInZoomPct: number; removePauses?: boolean; removeFillers?: boolean; transition?: Transition; broll?: number; contextPanels?: boolean; sourceStory?: boolean; zoomRhythm?: ZoomRhythm; coldOpen?: boolean; monoPunchIns?: boolean };
   templates?: TemplateLook;
   /** Shape automatic clips are made in; 9:16 when absent. */
   format?: 'VERTICAL_9_16' | 'PORTRAIT_4_5' | 'SQUARE_1_1' | 'LANDSCAPE_16_9';

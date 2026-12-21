@@ -45,7 +45,7 @@ export interface RenderVerticalClipOptions {
   /** Recorded sound effects (files in the output folder) used instead of the built-in synthesized ones. */
   sfxSamples?: Partial<Record<SfxPresetId, string>> | undefined;
   /** Cutaway shots (files in the output folder) drawn full-frame over the picture, on the finished timeline. */
-  brolls?: readonly { file: string; atSec: number; durationSec: number }[] | undefined;
+  brolls?: readonly { file: string; atSec: number; durationSec: number; panel?: import('./context-panels.js').ContextPanel }[] | undefined;
   /** An extra ASS file in the output folder (template graphics), drawn above the captions. */
   overlayAssFile?: string | null | undefined;
   overlayBelowCaptions?: boolean;
@@ -276,9 +276,12 @@ export async function renderVerticalShortWithSfx(
   const joined = startPtsSec > 0 ? 'vjoinat' : 'vjoin';
   if (startPtsSec > 0) filterParts.push(`[vjoin]setpts=PTS+${startPtsSec.toFixed(3)}/TB[vjoinat]`);
   const crop = opts.crop;
+  const panels = (opts.brolls ?? []).filter(b => b.panel && frame.width === 1080 && frame.height === 1920);
+  const vc = panels.length ? 'contextInput' : 'vc';
   filterParts.push(crop
-    ? `[${joined}]crop=trunc(iw*${crop.width.toFixed(4)}/2)*2:trunc(ih*${crop.height.toFixed(4)}/2)*2:trunc(iw*${crop.x.toFixed(4)}):trunc(ih*${crop.y.toFixed(4)}),setsar=1[vc]`
-    : `[${joined}]null[vc]`);
+    ? `[${joined}]crop=trunc(iw*${crop.width.toFixed(4)}/2)*2:trunc(ih*${crop.height.toFixed(4)}/2)*2:trunc(iw*${crop.x.toFixed(4)}):trunc(ih*${crop.y.toFixed(4)}),setsar=1[${vc}]`
+    : `[${joined}]null[${vc}]`);
+  if (panels.length) filterParts.push('[contextInput]split[vc][conversation]');
 
   if (isLandscape(frame)) {
     // A landscape frame keeps the recording's own framing: no crop to a face, no split.
@@ -298,6 +301,7 @@ export async function renderVerticalShortWithSfx(
   // Cutaway shots cover the framed picture (so the grade applies to them too); the voice keeps playing.
   let framed = 'vframed';
   (opts.brolls ?? []).forEach((broll, idx) => {
+    if (broll.panel) return;
     const at = Math.max(0, broll.atSec).toFixed(3);
     const until = (Math.max(0, broll.atSec) + broll.durationSec).toFixed(3);
     filterParts.push(`movie=${safeFile(broll.file)},trim=duration=${broll.durationSec.toFixed(3)},setpts=PTS-STARTPTS+${at}/TB,` +
@@ -313,7 +317,27 @@ export async function renderVerticalShortWithSfx(
   const retime = startPtsSec > 0 && opts.videoFilter ? `,setpts=PTS-STARTPTS+${startPtsSec.toFixed(3)}/TB` : '';
   const subtitles = `,ass='${escapedAss}'`;
   const layers = opts.overlayBelowCaptions ? overlay + subtitles : subtitles + overlay;
-  filterParts.push(`[${framed}]fps=30${opts.videoFilter ? `,${opts.videoFilter},setsar=1${retime}` : ''}${layers}[${captioned}]`);
+  const grade = `[${framed}]fps=30${opts.videoFilter ? `,${opts.videoFilter},setsar=1${retime}` : ''}`;
+  if (!panels.length) filterParts.push(`${grade}${layers}[${captioned}]`);
+  else {
+    // Composite after zoom so the insert stays locked to its animated border.
+    const active = panels.map(p => `between(t,${p.atSec.toFixed(3)},${(p.atSec+p.durationSec).toFixed(3)})`).join('+');
+    filterParts.push(`${grade},drawbox=w=iw:h=ih:color=0x08090f:t=fill:enable='${active}'[base]`);
+    filterParts.push('[conversation]scale=1080:608:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1080:608:(ow-iw)/2:(oh-ih)/2:color=0x08090f,setsar=1,fps=30[widePanel]');
+    filterParts.push(`[base][widePanel]overlay=0:816:enable='${active}'[deck0]`);
+    panels.forEach((p,i) => {
+      const t = p.atSec.toFixed(3), d = p.durationSec.toFixed(3);
+      const still = p.panel!.still;
+      const fit = 'scale=960:540:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=960:540:(ow-iw)/2:(oh-ih)/2:color=0x10121a,setsar=1';
+      const motion = still
+        ? `zoompan=z='1+0.045*on/${Math.ceil(p.durationSec*30)}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=${Math.ceil(p.durationSec*30)}:s=960x540:fps=30`
+        : `fps=30,tpad=stop_mode=clone:stop_duration=${d}`;
+      filterParts.push(`movie=${safeFile(p.file)},setpts=PTS-STARTPTS,${fit},${motion},trim=duration=${d},format=yuv420p,` +
+        `pad=968:548:4:4:color=0xff2140,fade=in:d=0.14,fade=out:st=${(p.durationSec-0.14).toFixed(3)}:d=0.14,setpts=PTS-STARTPTS+${t}/TB[insert${i}]`);
+      filterParts.push(`[deck${i}][insert${i}]overlay=56:'212+60*pow(max(0,1-(t-${t})/0.24),3)':eof_action=pass:enable='between(t,${t},${(p.atSec+p.durationSec).toFixed(3)})'[deck${i+1}]`);
+    });
+    filterParts.push(`[deck${panels.length}]null${layers}[${captioned}]`);
+  }
   const stickered = stickers.length ? (opts.progressBar ? 'vstickered' : 'vout') : captioned;
   if (stickers.length) filterParts.push(...stickerFilterParts(captioned, stickered, stickers));
   if (opts.progressBar) filterParts.push(...progressBarFilterParts(stickered, 'vout', opts.progressBar, frame));

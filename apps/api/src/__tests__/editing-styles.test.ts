@@ -240,7 +240,8 @@ describe('Editing styles API', () => {
 
   it('lists the built-ins and lets only admins save, default and delete styles', async () => {
     const list = await app.inject({ method: 'GET', url: '/api/v1/editing-styles', headers: owner });
-    expect(list.json().data.builtIn).toHaveLength(38);
+    expect(list.json().data.builtIn).toHaveLength(43);
+    expect(list.json().data.builtIn).toContainEqual(expect.objectContaining({ id: 'builtin:studio-context' }));
     expect(list.json().data.builtIn.slice(-4).map((style: { id: string }) => style.id)).toEqual([
       'builtin:studio-red', 'builtin:studio-ink', 'builtin:studio-pulse', 'builtin:studio-air',
     ]);
@@ -273,6 +274,24 @@ describe('Editing styles API', () => {
     expect((await prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } })).defaultEditingStyleId).toBeNull();
     expect((await prisma.creatorAccount.findUniqueOrThrow({ where: { id: creatorId } })).editingStyleId).toBeNull();
     expect(await prisma.auditLog.count({ where: { workspaceId, action: { startsWith: 'EDITING_STYLE_' } } })).toBe(2);
+  });
+
+  it('round trips scene settings on a workspace copy without changing the built-in', async () => {
+    const spec = structuredClone(builtInEditingStyle('builtin:number-focus')!.spec);
+    const rules = spec.templates!.sequence!;
+    rules.gapSec = 11;
+    rules.limit = 2;
+    rules.sound = false;
+    const created = await app.inject({ method: 'POST', url: '/api/v1/editing-styles', headers: owner,
+      payload: { name: 'Quiet numbers', spec } });
+    expect(created.statusCode).toBe(201);
+    const id = created.json().data.id;
+    const list = await app.inject({ method: 'GET', url: '/api/v1/editing-styles', headers: owner });
+    expect(list.json().data.custom.find((s: {id:string})=>s.id===id).spec.templates.sequence).toEqual(rules);
+    const resolved = await styleForClip(prisma,{workspaceId,editingStyleId:null,styleJson:null},id);
+    expect(resolved.spec?.templates?.sequence).toEqual(rules);
+    expect(builtInEditingStyle('builtin:number-focus')!.spec.templates!.sequence!.sound).toBe(true);
+    await app.inject({ method: 'DELETE', url: '/api/v1/editing-styles/'+id, headers: owner });
   });
 
   it('built-in styles are valid, together use every grade and transition, and Match picks one per clip', async () => {

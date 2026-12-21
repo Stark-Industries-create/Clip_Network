@@ -19,13 +19,13 @@ import { friendlyError } from '@/lib/humanize';
 
 type Kind = 'MUSIC' | 'SFX' | 'BROLL';
 interface Asset {
-  id: string; kind: Kind; name: string; tags: string[]; sfxPreset: string | null; licenseNote: string; sizeBytes: number; previewUrl: string | null; createdAt: string;
+  id: string; kind: Kind; contentType: string; name: string; tags: string[]; sfxPreset: string | null; licenseNote: string; sizeBytes: number; previewUrl: string | null; createdAt: string;
 }
 
 const KINDS: { kind: Kind; title: string; help: string; accept: string }[] = [
   { kind: 'MUSIC', title: 'Music', help: 'Loops under the clip. Up to 40 MB and 15 minutes.', accept: 'audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav' },
   { kind: 'SFX', title: 'Sound effects', help: 'Replaces a built-in effect. Up to 10 seconds.', accept: 'audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav' },
-  { kind: 'BROLL', title: 'Cutaway footage', help: 'Short videos shown over the speaker, matched by their tags.', accept: 'video/mp4,video/quicktime' },
+  { kind: 'BROLL', title: 'Cutaway footage', help: 'Tag videos and screenshots with phrases speakers use. Studio Context matches them automatically.', accept: 'video/mp4,video/quicktime,image/png,image/jpeg' },
 ];
 const EFFECTS = [['WHOOSH', 'Whoosh'], ['POP', 'Pop'], ['RISER', 'Riser'], ['BOOM', 'Boom'], ['CHIME', 'Chime'], ['GLITCH', 'Glitch'], ['CASH', 'Coin clink'], ['SWIPE', 'Swipe']] as const;
 
@@ -174,7 +174,9 @@ export default function MediaLibraryPage() {
                           {asset.tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}
                         </div>
                       </div>
-                      {asset.previewUrl && (asset.kind === 'BROLL'
+                      {asset.previewUrl && (asset.contentType?.startsWith('image/')
+                        ? <img src={asset.previewUrl} alt={asset.name} className="h-24 rounded object-contain" />
+                        : asset.kind === 'BROLL'
                         ? <video src={asset.previewUrl} controls preload="metadata" className="h-24 rounded" />
                         : <audio src={asset.previewUrl} controls preload="none" className="h-9 max-w-full" />)}
                       {canEdit && (

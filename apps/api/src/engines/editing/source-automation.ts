@@ -1,10 +1,12 @@
 import { autoApproveClips, logSafeError } from '../distribution/pipeline.js';
 import { seriesAutopilotEnabled } from '../discovery/series-planner.js';
 import { planRecordingSeries } from './clip-series.js';
+import { resolveStyle } from './editing-styles.js';
+import { signalFit } from './signal.js';
 import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
 import { Prisma, type ClipJob, type PrismaClient } from '@prisma/client';
-import { buildWordSyncedAss, SENTENCE_END, type TimedSpeechCue } from '@clip-network/clip-engine';
+import { buildWordSyncedAss, SENTENCE_END, planSequence, sequenceFit, type TimedSpeechCue } from '@clip-network/clip-engine';
 import { loadLearnedModel, shadowPrediction } from '../../services/ranking-weights.js';
 import { chatPeaksForRecording } from '../../services/chat-activity.js';
 import { twitchViewerClipPeaks } from '../../services/twitch-clips.js';
@@ -21,7 +23,7 @@ const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 const PAYOFF = /\b(because|finally|turns out|instead|realized|won|discovered|solved)\b|क्योंकि|किनभने|किनकि|आखिरकार|अन्ततः|अन्त्यमा|एहसास|थाहा पायो|\b(?:porque|finalmente|acabou que|em vez disso|percebi|ganhei|ganhou|descobri|resolvi)(?![a-zà-ÿ])/i;
 import {
   AUTO_CLIP_LENGTHS, CLIP_LENGTH_CEILING_SEC, clipLengthsFor, longestClipSec, creativeSignalsFor, ruleCategory, ruleReactionScore, ruleReason, DEFAULT_SCORE_WEIGHTS, durationFitScore, engagementFromLearned, evaluateClipCompliance,
-  EXPLORATION_LEVELS, EXPLORATION_SD, fatigueOf, HIGHLIGHT_CATEGORIES, parseCreativeSignals, parseRunStyle, planPriorityBoost, SAAS_PLANS, thompsonOrder, TOTAL_VALUE_WEIGHTS, totalValue,
+  EXPLORATION_LEVELS, EXPLORATION_SD, fatigueOf, HIGHLIGHT_CATEGORIES, MATCH_STYLE_ID, parseCreativeSignals, parseRunStyle, planPriorityBoost, SAAS_PLANS, thompsonOrder, TOTAL_VALUE_WEIGHTS, totalValue,
   type ExplorationLevel, type RecentClip,
   weightedScore, type CaptionStyleId, type ClipLengths, type PlanTier, type ScoreDimension, type ScoreWeights,
 } from '@clip-network/shared';
@@ -1248,17 +1250,21 @@ export async function prepareMoments(prisma: PrismaClient, storage: S3StorageCon
   // made best first, so when the monthly quota cannot fit them all it goes to the most valuable ones.
   const learned = await loadLearnedModel(prisma, workspaceId, creator.id).catch(() => null);
   const valuation = await valuationContext(prisma, workspaceId, creator.id);
+  const runStyle = parseRunStyle(source.runStyleJson);
+  const selectedStyle = await resolveStyle(prisma, workspaceId, runStyle.editingStyleId);
+  const rankingStyle = selectedStyle ?? await resolveStyle(prisma,workspaceId,creator.editingStyleId);
+  const rules = rankingStyle?.spec.templates?.sequence;
   const ruleHooks = ruleHookScores(highlights);
   const valued = highlights.map((highlight, position) => {
     const compliance = evaluate(highlight.transcript);
     const hook = ruleHooks[position];
     // Rule picks carry a computed flow score too; only a model hook score means the model ranked it.
     const highlightRankedBy = highlight.scores?.hook !== undefined ? rankedBy : 'RULES';
-    const captionStyle = creator.defaultCaptionStyle as CaptionStyleId;
+    const captionStyle = (runStyle.captionStyle ?? creator.defaultCaptionStyle) as CaptionStyleId;
     const peaks = manifest.peaks?.filter((t) => t >= highlight.startSec && t <= highlight.endSec).map((t) => t - highlight.startSec);
     const measured = creativeSignalsFor({
       cues: highlight.cues, transcript: highlight.transcript, durationSec: highlight.endSec - highlight.startSec,
-      category: highlightCategory(highlight), contentType: highlight.contentType, layout: creator.defaultLayout, captionStyle,
+      category: highlightCategory(highlight), contentType: highlight.contentType, layout: runStyle.layout ?? creator.defaultLayout, captionStyle,
       matchedTopics: compliance.matchedTopics, modelRanked: highlightRankedBy === 'LLM', peaks,
     });
     // A rule pick has no model category, reason or reaction grade: they come from what was measured in it.
@@ -1272,7 +1278,11 @@ export async function prepareMoments(prisma: PrismaClient, storage: S3StorageCon
     compliance, requiredTopics.length, choice);
     const learnedPrediction = shadowPrediction(learned, scored.scores);
     // The learned model ranks only once it has beaten the rules on held-out outcomes (Phase 2 gate).
-    const engagement = learned?.eligible && learnedPrediction ? engagementFromLearned(learnedPrediction.value) : scored.total / 100;
+    const fit = rankingStyle?.spec.motion.sourceStory && (runStyle.layout ?? creator.defaultLayout) === 'CENTER_CROP_9_16'
+      ? signalFit(highlight.cues,highlight.endSec-highlight.startSec)
+      : rules && (runStyle.layout ?? creator.defaultLayout) === 'CENTER_CROP_9_16'
+      ? sequenceFit(planSequence(rules, highlight.cues, highlight.endSec-highlight.startSec), highlight.transcript) : 0;
+    const engagement = learned?.eligible && learnedPrediction ? engagementFromLearned(learnedPrediction.value) : scored.total / 100 + fit;
     const value = totalValue({
       engagement, durationFit: scored.scores.duration, campaign: scored.scores.campaign, complianceScore: compliance.score,
       fatigue: fatigueOf({ category, topics: signals.topics }, valuation.recent, valuation.now),
@@ -1295,7 +1305,6 @@ export async function prepareMoments(prisma: PrismaClient, storage: S3StorageCon
     }));
   }
   // The style picked for this run on the home page wins over the creator's defaults.
-  const runStyle = parseRunStyle(source.runStyleJson);
   const enableSfx = runStyle.enableSfx ?? creator.enableSfx;
   const usedTitles = new Map<string, number>();
   const tags = JSON.parse(creator.tagsJson) as string[];
@@ -1324,6 +1333,8 @@ export async function prepareMoments(prisma: PrismaClient, storage: S3StorageCon
       title: seen > 1 ? `${baseTitle} (part ${seen})` : baseTitle,
       sourceUrl: source.videoUrl, startSec: highlight.startSec, endSec: highlight.endSec,
       durationSec: highlight.endSec - highlight.startSec, transcript: highlight.transcript,
+      // "Match each clip" is resolved per clip at render (styleForClip), from the category saved with its moment.
+      ...(selectedStyle ? { editingStyleId: selectedStyle.id, ...(selectedStyle.id === MATCH_STYLE_ID ? {} : { styleJson: JSON.stringify(selectedStyle.spec) }) } : {}),
       layout: runStyle.layout ?? creator.defaultLayout, captionStyle, enableSfx, sfxCuesJson: JSON.stringify(sfxCues),
       assScript: buildWordSyncedAss(highlight.cues, captionStyle), sourceOffsetSec: offset,
       sourceChunkCount: sectionUrl ? 1 : lastChunk - chunk + 1, contentType: highlight.contentType,
@@ -1384,6 +1395,7 @@ export function creatorCompliance(creator: { requiredTopicsJson: string; bannedK
 
 /** Everything a moment's clip is made from: a ClipJob without its ID, owner, quota or posts. */
 export type MomentClip = {
+  editingStyleId?: string; styleJson?: string;
   title: string; sourceUrl: string; startSec: number; endSec: number; durationSec: number; transcript: string;
   layout: string; captionStyle: string; enableSfx: boolean; sfxCuesJson: string; assScript: string;
   sourceOffsetSec: number; sourceChunkCount: number; contentType: string; speakerTurnsJson: string;

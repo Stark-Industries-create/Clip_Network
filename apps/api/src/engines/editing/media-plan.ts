@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import type { ClipJob, PrismaClient } from '@prisma/client';
 import {
   adaptiveSilenceDb, chooseBrollMoments, LEVEL_WINDOW_SEC, parseRmsLevels, parseSilences, planJumpCuts, silencesFromLevels,
-  type BrollMoment, type TimedSpeechCue, type TimeRange,
+  planContextPanels, type ContextPanel, type BrollMoment, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import type { EditingStyleSpec, SfxPresetId } from '@clip-network/shared';
 import { detectLogos, getLogoVisionConfig, type SeenLogo } from '../../integrations/logo-vision.js';
@@ -105,7 +105,7 @@ export async function fetchLibraryAudio(
   return result;
 }
 
-export interface BrollInsert { file: string; atSec: number; durationSec: number; source: 'LIBRARY' | 'STOCK' }
+export interface BrollInsert { file: string; atSec: number; durationSec: number; source: 'LIBRARY' | 'STOCK' | 'EPISODE' | 'MOTION' | 'COLLECTION'; panel?: ContextPanel }
 
 /**
  * Cutaway shots for the style's B-roll count: the library's footage whose tags match what is said,
@@ -113,12 +113,29 @@ export interface BrollInsert { file: string; atSec: number; durationSec: number;
  */
 export async function fetchBroll(
   prisma: PrismaClient, clip: Pick<ClipJob, 'workspaceId'>, count: number, cues: readonly TimedSpeechCue[], durationSec: number,
-  directory: string, storage: S3StorageConfig, download: Download,
+  directory: string, storage: S3StorageConfig, download: Download, panels = false,
 ): Promise<{ inserts: BrollInsert[]; skipped: string[] }> {
   const skipped: string[] = [];
   if (count <= 0) return { inserts: [], skipped };
   const library = (await prisma.mediaAsset.findMany({ where: { workspaceId: clip.workspaceId, kind: 'BROLL' }, take: 200 }))
+    .filter(asset => panels || !asset.contentType.startsWith('image/'))
     .map((asset) => ({ asset, tags: JSON.parse(asset.tagsJson) as string[] }));
+  if (panels) {
+    const inserts: BrollInsert[] = [];
+    const matches = planContextPanels(cues, library.map(({ asset, tags }) => ({
+      id: asset.id, tags, still: asset.contentType.startsWith('image/'),
+    })), durationSec, count);
+    for (const { assetId, ...panel } of matches) {
+      const asset = library.find(item => item.asset.id === assetId)!.asset;
+      const ext = asset.contentType === 'image/jpeg' ? 'jpg' : panel.still ? 'png' : 'mp4';
+      const file = `context${inserts.length}.${ext}`;
+      try {
+        await download(storage, asset.objectKey, join(directory, file), BROLL_BUDGET);
+        inserts.push({ file, atSec: panel.atSec, durationSec: panel.durationSec, source: 'LIBRARY', panel });
+      } catch { skipped.push('an unavailable context panel'); }
+    }
+    return { inserts, skipped };
+  }
   const moments: BrollMoment[] = chooseBrollMoments(cues, durationSec, count, library.flatMap((item) => item.tags));
   const inserts: BrollInsert[] = [];
   const used = new Set<string>();

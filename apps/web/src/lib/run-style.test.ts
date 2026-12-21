@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_PILLS, RECIPES, creatorDefaultsFromPills, pillsFromRunStyle, recipeFor, runStyleFromPills } from './run-style';
 
 describe('run style pills', () => {
+  it('carries a full style only when selected', () => {
+    expect(runStyleFromPills(DEFAULT_PILLS, 'builtin:studio-context').editingStyleId).toBe('builtin:studio-context');
+    expect(runStyleFromPills(DEFAULT_PILLS)).not.toHaveProperty('editingStyleId');
+  });
   it('turns every pill on into word-pop captions, facecam split and sound effects', () => {
     expect(runStyleFromPills(DEFAULT_PILLS)).toEqual({ captionStyle: 'HIGH_ENERGY', layout: 'SPLIT_FACECAM_BOTTOM', enableSfx: true });
   });

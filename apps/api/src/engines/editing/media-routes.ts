@@ -12,6 +12,7 @@ import type { LogAudit } from '../shared.js';
 const EXTENSIONS: Record<string, string> = {
   'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/wav': 'wav', 'audio/x-wav': 'wav',
   'video/mp4': 'mp4', 'video/quicktime': 'mov',
+  'image/png': 'png', 'image/jpeg': 'jpg',
 };
 const MAX_ASSETS_PER_KIND = 200;
 
@@ -62,7 +63,7 @@ export function registerMediaRoutes(app: FastifyInstance, prisma: PrismaClient, 
     const { kind, contentType, sizeBytes } = parsed.data;
     const limits = MEDIA_ASSET_LIMITS[kind];
     if (!limits.types.includes(contentType)) {
-      return reply.status(400).send({ success: false, error: kind === 'BROLL' ? 'Upload an MP4 or MOV video.' : 'Upload an MP3, M4A, AAC or WAV file.' });
+      return reply.status(400).send({ success: false, error: kind === 'BROLL' ? 'Upload an MP4, MOV, PNG or JPEG.' : 'Upload an MP3, M4A, AAC or WAV file.' });
     }
     if (sizeBytes > limits.maxBytes) {
       return reply.status(400).send({ success: false, error: `This file is too large. The limit is ${Math.round(limits.maxBytes / (1024 * 1024))} MB.` });

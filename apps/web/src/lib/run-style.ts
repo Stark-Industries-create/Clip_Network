@@ -8,14 +8,16 @@ export type StylePills = { wordPop: boolean; facecamSplit: boolean; autoSfx: boo
 export const DEFAULT_PILLS: StylePills = { wordPop: true, facecamSplit: true, autoSfx: true };
 
 export type RunStyle = {
+  editingStyleId?: string;
   captionStyle: 'HIGH_ENERGY' | 'CLEAN_MINIMAL';
   layout: 'SPLIT_FACECAM_BOTTOM' | 'CENTER_CROP_9_16';
   enableSfx: boolean;
 };
 
 /** Word-pop captions are the high-energy style; off, captions stay clean and minimal. */
-export function runStyleFromPills(pills: StylePills): RunStyle {
+export function runStyleFromPills(pills: StylePills, editingStyleId = ''): RunStyle {
   return {
+    ...(editingStyleId ? { editingStyleId } : {}),
     captionStyle: pills.wordPop ? 'HIGH_ENERGY' : 'CLEAN_MINIMAL',
     layout: pills.facecamSplit ? 'SPLIT_FACECAM_BOTTOM' : 'CENTER_CROP_9_16',
     enableSfx: pills.autoSfx,

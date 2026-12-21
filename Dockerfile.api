@@ -115,6 +115,12 @@ COPY THIRD_PARTY_NOTICES.md /opt/clip-emoji/THIRD_PARTY_NOTICES.md
 
 FROM runner AS inference
 USER root
+# Optional local graphics renderer. Bundle once per worker image.
+ARG ENABLE_REMOTION=false
+RUN if [ "$ENABLE_REMOTION" = true ]; then apt-get update && apt-get install -y --no-install-recommends chromium fonts-liberation \
+ && CLIP_MOTION_BUILD=/opt/clip-motion node apps/api/scripts/motion/render.mjs \
+ && rm -rf /var/lib/apt/lists/*; fi
+ENV CLIP_MOTION_ENABLED=$ENABLE_REMOTION
 # MediaPipe Tasks (YAMNet sound events without TensorFlow) is installed without its own dependencies: it asks for the
 # GUI build of OpenCV, which would replace the pinned headless one. libegl1 and libgles2 are loaded even on CPU.
 RUN apt-get update && apt-get install -y --no-install-recommends curl python3 python3-venv libegl1 libgles2 \

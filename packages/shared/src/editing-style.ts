@@ -182,6 +182,8 @@ export const MotionLookSchema = z.object({
   transition: z.enum(TRANSITIONS).optional(),
   /** Cutaway shots (B-roll) over the speaker, from the media library or stock footage; at most this many. */
   broll: z.number().int().min(0).max(3).optional(),
+  contextPanels: z.boolean().optional(),
+  sourceStory: z.boolean().optional(),
   /**
    * Framing changes with the speech (hard-cut zooms between phrases, punched in on emphatic lines). With a rhythm,
    * the clip also starts on the first word and ends just after the last one. Absent: OFF.
@@ -198,6 +200,12 @@ export const MotionLookSchema = z.object({
 
 /** Animated graphics drawn over the clip. */
 export const TemplateLookSchema = z.object({
+  sequence: z.object({
+    trigger: z.enum(['QUESTION', 'MEASURE', 'STEPS']),
+    gapSec: z.number().int().min(3).max(15),
+    limit: z.number().int().min(1).max(5),
+    sound: z.boolean(),
+  }).strict().optional(),
   /** Optional visual arrangement for portrait speech clips. */
   studio: z.enum(['INK', 'PULSE', 'AIR', 'RED']).optional(),
   /** The clip's title as an animated card over the first seconds. */
@@ -433,6 +441,29 @@ export const BUILT_IN_EDITING_STYLES: readonly BuiltInEditingStyle[] = [
       animation: 'HIGHLIGHT', highlightColor: '#FFD400' },
     { denoise: true, sfx: 'SUBTLE' }, { profile: 'FILM', intensity: 30 },
     { punchIns: 2, punchInZoomPct: 114, removePauses: true, removeFillers: true, zoomRhythm: 'STEADY' }),
+  style('interview-cut', 'Interview Cut', 'Hold a short spoken question in the wide shot. Return to the speaker for the answer.',
+    { uppercase: false, sizePx: 54, animation: 'NONE', wordsPerLine: 5, lines: 1, highlightColor: '#FF965A' },
+    { sfx: 'OFF' }, { profile: 'FILM', intensity: 18 }, { removePauses: true, punchIns: 0, punchInZoomPct: 108 },
+    { ...NO_TEMPLATES, sequence: { trigger: 'QUESTION', gapSec: 8, limit: 2, sound: false } }),
+  style('number-focus', 'Number Focus', 'Reveal a spoken measurement with its unit. Keep surrounding explanation uninterrupted.',
+    { uppercase: false, sizePx: 56, animation: 'KARAOKE', wordsPerLine: 4, lines: 1, highlightColor: '#74E4CE' },
+    { sfx: 'SUBTLE' }, { profile: 'NATURAL', intensity: 20 }, { removePauses: true, punchIns: 0, punchInZoomPct: 107 },
+    { ...NO_TEMPLATES, sequence: { trigger: 'MEASURE', gapSec: 6, limit: 3, sound: true } }),
+  style('step-guide', 'Step Guide', 'Advance the chapter marker only when the speaker names consecutive steps.',
+    { uppercase: false, sizePx: 56, animation: 'NONE', wordsPerLine: 4, lines: 1, highlightColor: '#FFE26A' },
+    { sfx: 'SUBTLE' }, { profile: 'VIVID', intensity: 15 }, { removePauses: true, punchIns: 0, punchInZoomPct: 107 },
+    { ...NO_TEMPLATES, sequence: { trigger: 'STEPS', gapSec: 3, limit: 5, sound: true } }),
+  style('studio-signal', 'Studio Signal', 'Open on a question, follow the speaker and cut to credited footage only when the subject matches.',
+    { font: 'Noto Sans', sizePx: 58, uppercase: false, wordsPerLine: 4, lines: 1, animation: 'NONE',
+      outlinePx: 2, shadowPx: 3, highlightColor: '#FF2846' },
+    { sfx: 'SUBTLE', pulseScore: false }, { profile: 'FILM', intensity: 22 },
+    { punchIns: 0, punchInZoomPct: 108, removePauses: true, contextPanels: true, sourceStory: true, broll: 2 },
+    { ...NO_TEMPLATES, studio: 'RED' }),
+  style('studio-context', 'Studio Context', 'Match speech to clips and screenshots from your library or the recording itself. Keep the speaker on screen.',
+    { font: 'Noto Sans', uppercase: false, sizePx: 48, outlinePx: 2, shadowPx: 2, wordsPerLine: 4, lines: 1,
+      animation: 'NONE', highlightColor: '#FF2140' },
+    { sfx: 'SUBTLE', pulseScore: true, musicVolumeDb: -12, duckMusic: true }, { profile: 'FILM', intensity: 25 },
+    { punchIns: 1, punchInZoomPct: 109, removePauses: true, zoomRhythm: 'STEADY', broll: 3, contextPanels: true }, { ...NO_TEMPLATES, studio: 'RED' }),
   style('studio-red', 'Studio Red', 'Podcast edit with a glowing red hook, wide opening, close-ups and low impacts.',
     { font: 'Noto Sans', uppercase: false, sizePx: 46, outlinePx: 2, shadowPx: 2, wordsPerLine: 3, lines: 1,
       animation: 'NONE', highlightColor: '#FF2140' },

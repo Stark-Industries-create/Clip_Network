@@ -247,6 +247,9 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     }
 
     const d = parsed.data;
+    if (d.editingStyleId && !(await resolveStyle(prisma, ctx.workspaceId, d.editingStyleId))) {
+      return reply.status(400).send({ success: false, error: 'Choose an available editing style.' });
+    }
     const urlCheck = await assertPublicUrl(d.channelUrl);
     if (!urlCheck.safe) {
       return reply.status(400).send({
@@ -276,6 +279,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         disallowLogos: d.disallowLogos,
         defaultLayout: d.defaultLayout,
         defaultCaptionStyle: d.defaultCaptionStyle,
+        editingStyleId: d.editingStyleId ?? null,
         enableSfx: d.enableSfx,
         spokenLanguage: d.spokenLanguage,
         facecamCropJson: d.facecamCrop ? JSON.stringify(d.facecamCrop) : null,

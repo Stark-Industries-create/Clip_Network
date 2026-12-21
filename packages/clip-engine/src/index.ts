@@ -15,5 +15,7 @@ export * from './retention-risk.js';
 export * from './check-fixes.js';
 export * from './story-beats.js';
 export { redPodcastShots, redPodcastSound } from './studio-scenes.js';
+export * from './context-panels.js';
+export * from './sequence.js';
 export * from './thumbnail.js';
 export * from './silence-threshold.js';

@@ -127,6 +127,7 @@ describe('first pass: a long caption-less recording gets its first clips before 
     });
     const source = await prisma.channelVideo.create({
       data: { workspaceId: workspace.id, creatorId: creator.id, externalVideoId: '2944697080', title: 'Long stream',
+        runStyleJson: JSON.stringify({editingStyleId:'builtin:studio-context',layout:'CENTER_CROP_9_16'}),
         videoUrl: 'https://www.twitch.tv/videos/2944697080', durationSec: 0, detectionStatus: 'DETECTED' },
     });
     const durationSec = 4 * 3600;
@@ -148,6 +149,8 @@ describe('first pass: a long caption-less recording gets its first clips before 
     // The first clip exists and waits for its render; the recording is back in the queue for the rest.
     const early = await prisma.clipJob.findMany({ where: { sourceVideoId: source.id } });
     expect(early).toHaveLength(1);
+    expect(early[0]?.editingStyleId).toBe('builtin:studio-context');
+    expect(JSON.parse(early[0]!.styleJson!).motion.contextPanels).toBe(true);
     expect(early[0]).toMatchObject({ startSec: 3600, executionStatus: 'QUEUED' });
     expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: source.id } }))
       .toMatchObject({ detectionStatus: 'DETECTED', clipJobId: null, analysisStartedAt: null, nextAutomationAttemptAt: null });
@@ -169,6 +172,7 @@ describe('first pass: a long caption-less recording gets its first clips before 
     expect(await analyzeSource(prisma, source.id, storage, secondPass)).toBe(true);
     expect(requests[1]?.firstPass).toBeFalsy();
     const clips = await prisma.clipJob.findMany({ where: { sourceVideoId: source.id }, orderBy: { startSec: 'asc' } });
+    expect(clips.every(c => c.editingStyleId === 'builtin:studio-context')).toBe(true);
     expect(clips.map((clip) => clip.startSec)).toEqual([3600, 7200]);
     expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: source.id } }))
       .toMatchObject({ detectionStatus: 'PROCESSING', clipJobId: expect.any(String), analysisStartedAt: null });

@@ -4,6 +4,7 @@ import React, { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/layout/AppShell';
 import { ReplayStart } from '@/components/ReplayStart';
+import { RunStyleSelect } from '@/components/styles/RunStyleSelect';
 import { LookCard, LookPicture } from '@/components/styles/LookPicture';
 import { PageStack, Section } from '@/components/ui/section';
 import { RECIPES, pillsFromRunStyle, recipeFor, runStyleFromPills, type RunStyle, type StylePills } from '@/lib/run-style';
@@ -31,9 +32,10 @@ function NewReplay() {
   const initialUrl = params.get('url') ?? '';
   const [fromAddress] = useState(() => readStyle(params.get('style')));
   const [pills, setPills] = useState<StylePills>(() => pillsFromRunStyle(fromAddress));
+  const [styleId, setStyleId] = useState(fromAddress?.editingStyleId ?? '');
   const [changed, setChanged] = useState(false);
   const choose = (next: StylePills) => { setPills(next); setChanged(true); };
-  const style = fromAddress || changed ? runStyleFromPills(pills) : null;
+  const style = fromAddress || changed || styleId ? runStyleFromPills(pills, styleId) : null;
   const picked = recipeFor(pills);
   const recipe = RECIPES.find((r) => r.key === picked);
   return (
@@ -47,6 +49,10 @@ function NewReplay() {
           </Section>
 
           <aside aria-label="How the clips will look" className="space-y-4 lg:sticky lg:top-20">
+            <RunStyleSelect value={styleId} onChange={(id, studio, sound) => {
+              setStyleId(id);
+              if (id) setPills(p => ({ ...p, autoSfx: sound, facecamSplit: studio ? false : p.facecamSplit }));
+            }} />
             <div className="flex items-end gap-4">
               <LookPicture pills={pills} size="lg" className="w-40 shrink-0 shadow-lg" />
               <div className="min-w-0 pb-1 text-sm">

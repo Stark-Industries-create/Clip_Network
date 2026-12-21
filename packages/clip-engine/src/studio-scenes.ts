@@ -2,6 +2,7 @@ import type { StoryBeat, TemplateLook } from '@clip-network/shared';
 import { starIndex } from './styled-edit.js';
 import { timedWords, type TimedSpeechCue } from './caption-engine.js';
 import type { SfxCue } from './sfx-engine.js';
+import type { ContextPanel } from './context-panels.js';
 
 export type StudioBeat = Pick<StoryBeat, 'kind' | 'text' | 'startSec' | 'endSec'>;
 type Recipe = NonNullable<TemplateLook['studio']>;
@@ -54,8 +55,9 @@ function components(out: string[], from: number, to: number, accent: string, too
   const { assTime, roundedRect, overrideColour } = tools;
   function emit(layer: number, x: number, y: number, color: string, tags: string, body: string, delay = 0) {
     if (!body || to - from - delay < 0.25) return;
+    const pos = tags.includes('\\move(') ? '' : `\\pos(${x},${y})`;
     out.push(`Dialogue: ${layer},${assTime(from + delay)},${assTime(to)},TemplateStat,,0,0,0,,` +
-      `{\\an5\\pos(${x},${y})\\q2\\fsp0\\fad(75,110)\\c${overrideColour(color)}${tags}}${body}`);
+      `{\\an5${pos}\\q2\\fsp0\\fad(75,110)\\c${overrideColour(color)}${tags}}${body}`);
   }
   function box(x: number, y: number, w: number, h: number, r: number, color: string, tags = '') {
     emit(0, x, y, color, tags + '\\p1', roundedRect(w, h, r));
@@ -65,6 +67,40 @@ function components(out: string[], from: number, to: number, accent: string, too
     emit(2, 540, y, color, `\\fs${fit}` + tags, text, delay);
   }
   return {
+    instrument: (text: string, credit: string, measure=false) => {
+      const ms=Math.round((to-from)*1000);
+      emit(2,540,158,paper,'\\fs46\\fsp4\\move(540,182,540,158,0,210)',text.toUpperCase());
+      emit(2,540,787,paper,'\\fs26\\bord1',credit);
+      if (measure) {
+        // Unnumbered ticks show the span without inventing a measurement.
+        for (const dir of [-1,1]) {
+          emit(1,540,657,accent,'\\move(540,657,'+(540+dir*248)+',657,140,610)\\p1',roundedRect(5,54,1));
+        }
+        box(540,657,496,4,1,accent,'\\fscx1\\t(140,610,\\fscx100)');
+        for (let i=-9;i<=9;i++) {
+          const h=i%5===0?26:13;
+          emit(1,540+i*25,657+h/2,paper,'\\p1',roundedRect(3,h,1),0.61+0.024*(i+9));
+        }
+        return;
+      }
+      // Four focus brackets settle as the lens moves. Follow with a measured lateral scan.
+      for (const dx of [-1,1]) for (const dy of [-1,1]) {
+        const x=540+dx*177, y=486+dy*139;
+        const edge=(a:number,b:number,w:number,h:number) =>
+          emit(1,a,b,accent,'\\move('+(a+dx*125)+','+(b+dy*63)+','+a+','+b+',130,610)\\p1',roundedRect(w,h,2));
+        edge(x-dx*21,y,46,5);
+        edge(x,y-dy*21,5,46);
+      }
+      emit(1,540,486,paper,'\\1a&H8A&\\move(365,486,715,486,620,1320)\\p1',roundedRect(2,270,1));
+      emit(1,56,758,accent,'\\an4\\fscx1\\t(0,'+ms+',1,\\fscx100)\\p1',roundedRect(968,6,2));
+    },
+    contextLabel: (text: string) => {
+      const ms = Math.round((to - from) * 1000);
+      // The label and playhead sit outside the media, leaving screenshot text intact.
+      emit(2, 540, 173, paper, '\\fs46\\fsp2\\move(540,192,540,173,0,200)', text);
+      emit(1, 56, 782, accent, '\\an4\\fscx1\\t(0,' + ms + ',1,\\fscx100)\\p1', roundedRect(968, 6, 3));
+      emit(2, 540, 785, accent, '\\move(56,785,1024,785,0,' + ms + ')\\blur4\\p1', roundedRect(18, 18, 9));
+    },
     glowTitle: (lead: string, focus: string) => {
       label(lead, 348, 65, paper, '\\bord2\\3c&H191919&\\blur3');
       const tags = serif + '\\bord9\\3a&H66&\\3c' + overrideColour(accent) + '\\blur21';
@@ -100,11 +136,39 @@ function components(out: string[], from: number, to: number, accent: string, too
   };
 }
 
+export function sequenceEvents(scenes: readonly import('./sequence.js').SequenceScene[], accent: string, tools: Tools) {
+  const out: string[] = [];
+  for (const scene of scenes) {
+    const draw = components(out,scene.startSec,scene.endSec,accent,tools);
+    const text = tools.assText(scene.text);
+    if (scene.kind === 'QUESTION') {
+      const words = text.split(' ');
+      const split = words.reduce((best,_,i) => {
+        const distance = (n:number) => Math.abs(words.slice(0,n).join(' ').length - text.length/2);
+        return i && distance(i)<distance(best) ? i : best;
+      },1);
+      draw.glowTitle(words.slice(0,split).join(' '),words.slice(split).join(' '));
+    } else if (scene.kind === 'MEASURE') {
+      const [value,...units] = text.split(' ');
+      draw.panel(340,310);
+      draw.keyword(value!,units.length ? 295 : 340);
+      if (units.length) draw.credit(units.join(' ').toUpperCase(),423);
+      draw.rule(470);
+    } else {
+      draw.badge(text,285);
+      draw.track((scene.step ?? 1)-1,scenes.length);
+    }
+  }
+  return out;
+}
+
 export function studioEvents(recipe: Recipe, input: {
   title: string; creatorName: string; durationSec: number; beats?: readonly StudioBeat[];
   highlightColor?: string | undefined;
   speech?: readonly TimedSpeechCue[];
   seamCaptions?: boolean;
+  sourceStory?: boolean;
+  panels?: readonly ContextPanel[];
 }, tools: Tools): string[] {
   const { durationSec: duration, beats = [] } = input;
   if (duration < 2) return [];
@@ -122,15 +186,31 @@ export function studioEvents(recipe: Recipe, input: {
   if (recipe === 'RED') {
     if (duration < 8) return [];
     const end = redOpeningEnd(duration);
-    if (fits(title)) {
-      const parts = title.split(' ');
+    const question = !input.sourceStory && input.panels?.length && (!fits(title) || /\b(that|this|it|and|the|of|to)$/i.test(title))
+      ? input.speech?.map(c => clean(c.text.replace(/>>/g,'').trim()))
+        .find(q => fits(q) && /^(what|why|how|when|where|who)\b.+\?$/i.test(q) && q.split(' ').length >= 3)
+      : undefined;
+    const hook = question?.replace(/ though\?$/i, '?') || title;
+    if (fits(hook)) {
+      const parts = hook.split(' ');
       const focus = parts.pop()!;
       scene(0, end).glowTitle(parts.join(' '), focus);
     }
     const name = clean(input.creatorName);
-    if (fits(name) && name.length <= 24) scene(end + 0.35, end + 2.4).sourceTag(name);
+    const panels = input.panels ?? [];
+    const busy = (start: number, stop: number) => panels.some(p => p.atSec < stop && p.atSec + p.durationSec > start);
+    for (const p of panels) {
+      const label = clean(p.label);
+      if (p.credit) {
+        scene(p.atSec,p.atSec+p.durationSec).instrument(label,clean(p.credit),p.measure);
+        continue;
+      }
+      scene(p.atSec, p.atSec + p.durationSec).contextLabel(fits(label) && label.length <= 24 ? label.toUpperCase() : '');
+    }
+    if (input.sourceStory) return out;
+    if (fits(name) && name.length <= 24 && !busy(end + 0.35, end + 2.4)) scene(end + 0.35, end + 2.4).sourceTag(name);
     const peak = beats.find(b => b.kind === 'PEAK');
-    if (peak && peak.startSec > end + 1.5 && peak.startSec < duration - 2.5) {
+    if (peak && peak.startSec > end + 1.5 && peak.startSec < duration - 2.5 && !busy(peak.startSec, peak.startSec + 1.35)) {
       const line = clean(peak.text);
       if (fits(line)) {
         const card = scene(peak.startSec, peak.startSec + 1.35);

@@ -2,6 +2,7 @@ import { createCreatorWithinPlan } from './creator-limit.js';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { ContentStrategySchema, parseRunStyle, SpokenLanguageSchema, RunStyleSchema, SAAS_PLANS, STRATEGY_MODES, type PlanTier, type RunStyle } from '@clip-network/shared';
+import { resolveStyle } from './editing-styles.js';
 import { resolveStrategy } from '../discovery/strategy.js';
 
 /**
@@ -267,6 +268,9 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const styleInput = (request.body as { style?: unknown } | null)?.style;
     const style = styleInput === undefined ? null : RunStyleSchema.safeParse(styleInput);
     if (style && !style.success) return reply.status(400).send({ success: false, error: 'That clip style is not one we offer.' });
+    if (style?.success && style.data.editingStyleId && !(await resolveStyle(prisma, ctx.workspaceId, style.data.editingStyleId))) {
+      return reply.status(400).send({ success: false, error: 'Choose an available editing style.' });
+    }
     const runStyleJson = storedRunStyle(style?.success ? style.data : null);
     // The spoken language picked for this run; "auto" or nothing leaves the creator's setting.
     const languageInput = (request.body as { spokenLanguage?: unknown } | null)?.spokenLanguage;
@@ -437,6 +441,9 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const durationSec = Number.isFinite(declared) && declared > 0 ? Math.min(declared, MAX_UPLOAD_SEC) : 0;
     const style = body.style === undefined ? null : RunStyleSchema.safeParse(body.style);
     if (style && !style.success) return reply.status(400).send({ success: false, error: 'That clip style is not one we offer.' });
+    if (style?.success && style.data.editingStyleId && !(await resolveStyle(prisma, ctx.workspaceId, style.data.editingStyleId))) {
+      return reply.status(400).send({ success: false, error: 'Choose an available editing style.' });
+    }
     const runStyleJson = storedRunStyle(style?.success ? style.data : null);
     const storage = getS3StorageConfig(true);
     if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });
@@ -501,6 +508,9 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (!downloadUrl || !(await assertPublicUrl(downloadUrl)).safe) return reply.status(400).send({ success: false, error: LINK_IMPORT_HELP });
     const style = body.style === undefined ? null : RunStyleSchema.safeParse(body.style);
     if (style && !style.success) return reply.status(400).send({ success: false, error: 'That clip style is not one we offer.' });
+    if (style?.success && style.data.editingStyleId && !(await resolveStyle(prisma, ctx.workspaceId, style.data.editingStyleId))) {
+      return reply.status(400).send({ success: false, error: 'Choose an available editing style.' });
+    }
     const runStyleJson = storedRunStyle(style?.success ? style.data : null);
     const storage = getS3StorageConfig();
     if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });

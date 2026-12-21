@@ -85,6 +85,7 @@ export type ContentStrategy = z.infer<typeof ContentStrategySchema>;
 
 /** The style picked for one run (the home page's style pills); anything left out uses the creator's default. */
 export const RunStyleSchema = z.object({
+  editingStyleId: z.string().min(1).max(100).optional(),
   layout: LayoutModeSchema.optional(),
   captionStyle: CaptionStyleIdSchema.optional(),
   enableSfx: z.boolean().optional(),
@@ -121,6 +122,7 @@ export const CreatorHandleSchema = z
   .pipe(z.string().regex(/^[A-Za-z0-9_.-]{2,60}$/, 'Use the channel name from its URL — letters, numbers, _ . - only.'));
 
 export const CreateCreatorRequestSchema = z.object({
+  editingStyleId: z.string().min(1).max(100).optional(),
   handle: CreatorHandleSchema,
   displayName: z.string().min(2).max(120),
   platform: CreatorPlatformSchema,
@@ -552,7 +554,7 @@ export type MediaAssetKind = (typeof MEDIA_ASSET_KINDS)[number];
 export const MEDIA_ASSET_LIMITS: Record<MediaAssetKind, { maxBytes: number; maxSec: number; types: readonly string[] }> = {
   MUSIC: { maxBytes: 40 * 1024 * 1024, maxSec: 900, types: ['audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/wav', 'audio/x-wav', 'audio/aac'] },
   SFX: { maxBytes: 5 * 1024 * 1024, maxSec: 10, types: ['audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/wav', 'audio/x-wav', 'audio/aac'] },
-  BROLL: { maxBytes: 150 * 1024 * 1024, maxSec: 60, types: ['video/mp4', 'video/quicktime'] },
+  BROLL: { maxBytes: 150 * 1024 * 1024, maxSec: 60, types: ['video/mp4', 'video/quicktime', 'image/png', 'image/jpeg'] },
 };
 
 export const MediaUploadRequestSchema = z.object({

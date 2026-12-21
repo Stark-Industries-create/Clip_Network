@@ -9,6 +9,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { upgradeHref } from '@/lib/upgrade';
 import { isFileLink } from '@/lib/upload-recording';
+import { RunStyleSelect } from '@/components/styles/RunStyleSelect';
 import { LookCard } from '@/components/styles/LookPicture';
 import { DEFAULT_PILLS, RECIPES, creatorDefaultsFromPills, recipeFor, runStyleFromPills, type StylePills } from '@/lib/run-style';
 import { cn } from '@/lib/utils';
@@ -60,6 +61,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
       }
     } catch { /* storage blocked: the box stays empty */ }
   }, [user?.onboardingCompleted]);
+  const [styleId, setStyleId] = useState('');
   const [pills, setPills] = useState<StylePills>(DEFAULT_PILLS);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -77,7 +79,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
    * Nothing is spent before that press.
    */
   function clipReplay(url: string) {
-    const style = runStyleFromPills(pills);
+    const style = runStyleFromPills(pills, styleId);
     router.push(`/replays/new?${new URLSearchParams({ url, style: JSON.stringify(style) }).toString()}`);
   }
 
@@ -87,6 +89,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
       body: {
         handle: parsed.handle, displayName: parsed.handle, platform: parsed.platform, channelUrl: parsed.channelUrl,
         ...creatorDefaultsFromPills(pills),
+        ...(styleId ? { editingStyleId: styleId } : {}),
       },
     });
     if (created.status === 409 && created.json.data) {
@@ -125,7 +128,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
     const parsed = parseChannelLink(url);
     // A video file on Google Drive, Dropbox or the web is fetched there.
     if (parsed.kind === 'unknown' && isFileLink(url)) {
-      router.push(`/replays/new?url=${encodeURIComponent(url)}`);
+      clipReplay(url);
       return;
     }
     if (parsed.kind === 'unknown') {
@@ -171,10 +174,10 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
     <section aria-labelledby="hero-paste-title"
       className="relative isolate overflow-hidden rounded-xl border border-border bg-card px-5 py-12 sm:px-10 sm:py-16">
         <h2 id="hero-paste-title" className="text-balance text-center font-display text-[28px] font-bold leading-[1.1] tracking-[-0.02em] sm:text-[36px]">
-          Turn a stream into clips
+          Clip one video or automate a channel
         </h2>
         <p className="mx-auto mt-3 max-w-xl text-center text-[15px] leading-relaxed text-muted-foreground">
-          Paste a Twitch, Kick or YouTube link. Clips come back captioned and ready to post.
+          Paste a video for one batch, or a Twitch, Kick or YouTube channel to clip new recordings automatically.
         </p>
         <div className="mx-auto mt-8 max-w-2xl">
 
@@ -201,7 +204,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
           >
             {busy
               ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> Starting…</>
-              : 'Get clips'}
+              : parseChannelLink(link.trim()).kind === 'channel' ? 'Automate channel' : 'Get clips'}
           </Button>
         </form>
         {error && (
@@ -214,7 +217,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
         {/* Other ways in, as one quiet line of text: a file instead of a link, or a finished sample first. */}
         <p className="mt-3 flex flex-wrap items-center justify-center gap-x-1 gap-y-1 text-xs text-muted-foreground">
           <span>or</span>
-          <Link href="/sources?upload=1" className={TEXT_TRIGGER}>
+          <Link href={styleId ? '/sources?upload=1&style=' + encodeURIComponent(styleId) : '/sources?upload=1'} className={TEXT_TRIGGER}>
             <Upload className="h-3.5 w-3.5" aria-hidden /> Upload a video
           </Link>
           {onTrySample && (<>
@@ -236,6 +239,10 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
                 selected={recipeFor(pills) === recipe.key} onSelect={() => setPills({ ...recipe.pills })} />
             ))}
           </div>
+          <RunStyleSelect value={styleId} onChange={(id, studio, sound) => {
+              setStyleId(id);
+              if (id) setPills(p => ({ ...p, autoSfx: sound, facecamSplit: studio ? false : p.facecamSplit }));
+            }} />
           <details className="group mt-2">
             <summary className="mx-auto flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
               <ChevronDown aria-hidden className="h-4 w-4 -rotate-90 transition-transform group-open:rotate-0 motion-reduce:transition-none" />

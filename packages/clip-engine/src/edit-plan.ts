@@ -1,5 +1,5 @@
 import type { TemplateLook, Transition } from '@clip-network/shared';
-import { studioEvents, type StudioBeat } from './studio-scenes.js';
+import { sequenceEvents, studioEvents, type StudioBeat } from './studio-scenes.js';
 import { looksPortuguese, PORTUGUESE_STOP_WORDS } from '@clip-network/shared';
 import { timedWords, type TimedSpeechCue } from './caption-engine.js';
 import { atHeight, VERTICAL_FRAME, type FrameSize } from './frame.js';
@@ -397,6 +397,9 @@ export function buildTemplateAss(
     beats?: readonly StudioBeat[];
     speech?: readonly TimedSpeechCue[];
     seamCaptions?: boolean;
+    sourceStory?: boolean;
+    panels?: readonly import('./context-panels.js').ContextPanel[];
+    sequence?: readonly import('./sequence.js').SequenceScene[];
     captionPosition?: 'TOP' | 'MIDDLE' | 'BOTTOM' | undefined;
   },
   frame: FrameSize = VERTICAL_FRAME,
@@ -404,7 +407,9 @@ export function buildTemplateAss(
   const midX = Math.round(frame.width / 2);
   const texts = (input.texts ?? []).filter((box) => assText(box.text) && box.endSec - box.startSec >= 0.1);
   const stats = input.statCards ?? [];
-  const events = templates?.studio && frame.width === 1080 && frame.height === 1920 &&
+  const events = templates?.sequence && input.sequence?.length
+    ? sequenceEvents(input.sequence, input.highlightColor ?? '#FFFFFF', { assTime, assText, roundedRect, overrideColour })
+    : templates?.studio && frame.width === 1080 && frame.height === 1920 &&
     !texts.length && !stats.length && !templates.hookTitle && !templates.lowerThird && !templates.endCard &&
     input.captionPosition !== 'TOP'
     ? studioEvents(templates.studio, input, { assTime, assText, roundedRect, overrideColour }) : [];

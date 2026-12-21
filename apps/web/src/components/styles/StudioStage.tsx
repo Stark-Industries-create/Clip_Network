@@ -136,6 +136,15 @@ export function StudioStage({ spec, aspect, onAspect, onPosition, editable }: {
         />
         {spec.color.profile === 'FILM' && <div aria-hidden className="absolute inset-0" style={{ boxShadow: 'inset 0 0 60px rgba(0,0,0,0.55)' }} />}
 
+        {templates?.sequence && aspect === '9:16' && c.position === 'BOTTOM' && !templates.studio &&
+          !templates.hookTitle && !templates.lowerThird && !templates.endCard && (
+          <div aria-hidden className="pointer-events-none absolute inset-x-[7%] top-[13%] text-center font-bold leading-tight"
+            style={{ color: c.highlightColor, fontSize: scale * 105, textShadow: '0 2px 6px #10131c' }}>
+            {templates.sequence.trigger === 'QUESTION'
+              ? <><span className="block text-white" style={{fontSize:scale*65}}>What</span><i className="font-serif">changed?</i></>
+              : <span className="block rounded-lg bg-[#10131c] py-2">{templates.sequence.trigger === 'MEASURE' ? '42%' : 'STEP 01'}</span>}
+          </div>
+        )}
         {templates?.progressBar && (
           <div aria-hidden className={`absolute inset-x-0 h-1 bg-white/20 ${templates.progressBar === 'TOP' ? 'top-0' : 'bottom-0'}`}>
             <div className="h-full" style={{

@@ -381,10 +381,27 @@ def people_extent(edges):
     return [round(float(np.percentile([e[0] for e in edges], 10)), 3), round(float(np.percentile([e[1] for e in edges], 90)), 3)]
 
 
-def analyze(model, source, start, end, turns=None):
+def solo_shots(observations):
+    """Use sustained single-camera faces. End a crop on angle changes or two-shots."""
+    result, run = [], []
+    for i, (_, _, centers) in enumerate(observations + [(0, {}, {})]):
+        center = next(iter(centers.values())) if len(centers) == 1 else None
+        if run and (center is None or abs(center - run[-1]) > 0.055 or abs(center - run[0]) > 0.082):
+            if len(run) >= RATE:
+                result.append(dict(start=(i-len(run))/RATE, end=i/RATE,
+                                   center=round(float(np.median(run)), 3)))
+            run = []
+        if center is not None:
+            run.append(center)
+    return result
+
+
+def analyze(model, source, start, end, turns=None, solo=False):
     edges = []
     observations = observe(model, source, start, end, edges)
     extent = people_extent(edges)
+    if solo:
+        return {"shots": solo_shots(observations), "faces": steady_faces(observations), "extent": extent}
     if turns:
         mapping = match_voices(observations, turns)
         if mapping:
@@ -396,7 +413,8 @@ def analyze(model, source, start, end, turns=None):
 
 if __name__ == "__main__":
     speaker_turns = None
-    if len(sys.argv) > 5:
+    solo = '--solo' in sys.argv[5:]
+    if len(sys.argv) > 5 and not solo:
         with open(sys.argv[5], encoding="utf8") as handle:
             speaker_turns = json.load(handle)
-    print(json.dumps(analyze(sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4]), speaker_turns)))
+    print(json.dumps(analyze(sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4]), speaker_turns, solo)))

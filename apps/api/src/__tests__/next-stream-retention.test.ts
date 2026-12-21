@@ -321,15 +321,18 @@ describe('Next-stream retention: first run through the API', () => {
 
   it('keeps the style picked for one run on that recording, and refuses styles it does not offer', async () => {
     const url = 'https://www.twitch.tv/videos/1111111111';
+    const missing = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner,
+      payload: { url, rightsConfirmed: true, style: { editingStyleId: 'missing-style' } } });
+    expect(missing.statusCode).toBe(400);
     const bad = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner,
       payload: { url, rightsConfirmed: true, segment: { startSec: 0, endSec: 7200 }, style: { layout: 'SIDEWAYS' } } });
     expect(bad.statusCode).toBe(400);
     const res = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: {
-      url, rightsConfirmed: true, segment: { startSec: 0, endSec: 7200 }, style: { layout: 'CENTER_CROP_9_16', captionStyle: 'CLEAN_MINIMAL', enableSfx: false },
+      url, rightsConfirmed: true, segment: { startSec: 0, endSec: 7200 }, style: { editingStyleId: 'builtin:studio-context', layout: 'CENTER_CROP_9_16', captionStyle: 'CLEAN_MINIMAL', enableSfx: false },
     } });
     expect(res.statusCode).toBe(202);
     const video = await prisma.channelVideo.findUniqueOrThrow({ where: { id: res.json().data.videoId } });
-    expect(JSON.parse(video.runStyleJson!)).toEqual({ layout: 'CENTER_CROP_9_16', captionStyle: 'CLEAN_MINIMAL', enableSfx: false });
+    expect(JSON.parse(video.runStyleJson!)).toEqual({ editingStyleId: 'builtin:studio-context', layout: 'CENTER_CROP_9_16', captionStyle: 'CLEAN_MINIMAL', enableSfx: false });
   });
 
   it('offers read-only sample projects from the demo workspace, and nothing else', async () => {

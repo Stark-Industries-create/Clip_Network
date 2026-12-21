@@ -110,7 +110,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
     setOverLimit(false);
     if (onImported && isFileLink(url)) {
       try {
-        onImported(await importFromLink(url, token));
+        onImported(await importFromLink(url, token, style));
       } catch (problem) {
         setError(problem instanceof Error ? problem.message : 'That link could not be imported. Try again.');
       }

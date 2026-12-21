@@ -186,6 +186,7 @@ export function StyleStudio({
   const spec = draft.spec;
   const c = spec.captions;
   const templates = { ...NO_TEMPLATES, ...spec.templates };
+  const sequence = templates.sequence;
 
   const setCaptions = (changes: Partial<CaptionLook>) => onChange({ ...draft, spec: { ...spec, captions: { ...c, ...changes } } });
   const setSpec = <K extends 'audio' | 'color' | 'motion'>(key: K, changes: Partial<EditingStyleSpec[K]>) =>
@@ -345,6 +346,37 @@ export function StyleStudio({
                 </div>
               )}
             </StudioRow>
+            <StudioRow icon={Film} title="Scene rules" open={open === 'sequence'} onToggle={toggle('sequence')}
+              summary={!sequence ? 'Off' : sequence.trigger === 'MEASURE' ? 'Measurements' : sequence.trigger === 'STEPS' ? 'Ordered steps' : 'Questions'}>
+              <Field label="Show a graphic on" htmlFor="sequence-trigger">
+                <Select id="sequence-trigger" size="sm" value={sequence?.trigger ?? ''} onChange={e => {
+                  const trigger = e.target.value as NonNullable<typeof sequence>['trigger'] | '';
+                  if (!trigger) return setTemplates({ sequence: undefined });
+                  setTemplates({ sequence: { trigger, limit: trigger === 'STEPS' ? 5 : 2,
+                    gapSec: trigger === 'STEPS' ? 3 : 7, sound: trigger !== 'QUESTION' } });
+                }}>
+                  <option value="">Off</option>
+                  <option value="QUESTION">A spoken question</option>
+                  <option value="MEASURE">A number with a unit</option>
+                  <option value="STEPS">Consecutive steps</option>
+                </Select>
+              </Field>
+              {sequence && <>
+                {(templates.studio || templates.hookTitle || templates.lowerThird || templates.endCard || aspect !== '9:16' || c.position !== 'BOTTOM') &&
+                  <p role="status" className="text-xs text-amber-600">Scene rules are inactive. Use 9:16, bottom captions and a preset without Studio scenes, headlines, credits or end cards.</p>}
+                <Field label={`Maximum graphics · ${sequence.limit}`} htmlFor="scene-limit">
+                  <Slider id="scene-limit" min={sequence.trigger === 'STEPS' ? 2 : 1} max={5} value={sequence.limit}
+                    onChange={e => setTemplates({ sequence: {...sequence,limit:Number(e.target.value)} })} />
+                </Field>
+                <Field label={`Minimum spacing · ${sequence.gapSec}s`} htmlFor="scene-gap">
+                  <Slider id="scene-gap" min={3} max={15} value={sequence.gapSec}
+                    onChange={e => setTemplates({ sequence: {...sequence,gapSec:Number(e.target.value)} })} />
+                </Field>
+                <Toggle label="Sound on graphic entry only" checked={sequence.sound}
+                  onChange={sound => setTemplates({ sequence: {...sequence,sound} })} />
+                <p className="text-xs text-muted-foreground">Requires vertical video and bottom captions. Unmatched lines stay on the speaker. {sequence.sound && spec.audio.sfx === 'OFF' && 'Turn on sound effects to hear entries.'}</p>
+              </>}
+            </StudioRow>
             <StudioRow icon={Megaphone} title="Auto headline" summary={templates.hookTitle ? "The clip's title over the first seconds" : 'Off'}
               open={false} onToggle={() => undefined} on={templates.hookTitle} onSwitch={(v) => setTemplates({ hookTitle: v })} />
             <StudioRow icon={Hash} title="Numbers on cards" summary={templates.statCards ? 'Money, percentages and counts pop up as they are said' : 'Off'}
@@ -475,7 +507,8 @@ export function StyleStudio({
                 <Slider id="broll" min={0} max={3} value={spec.motion.broll ?? 0} onChange={(e) => setSpec('motion', { broll: Number(e.target.value) })} />
               </Field>
               <p className="text-xs text-muted-foreground">
-                Up to 3 seconds of footage over the speaker. Your media library comes first; {stockFootage ? 'otherwise free stock footage from Pexels.' : 'free stock footage is not available yet.'}
+                {spec.motion.contextPanels ? 'Try tagged clips and screenshots first, then look for matching footage in the recording. If nothing matches, stay on the speaker.' :
+                  `Up to 3 seconds of footage over the speaker. Your media library comes first. ${stockFootage ? 'Stock footage is available as a fallback.' : 'Stock footage is unavailable.'}`}
               </p>
             </StudioRow>
             <StudioRow icon={AudioLines} title="Voice cleanup" open={open === 'audio'} onToggle={toggle('audio')}

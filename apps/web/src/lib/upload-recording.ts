@@ -66,8 +66,8 @@ export function isFileLink(text: string) {
  * Imports a video from a public link (Google Drive, Dropbox or a direct file) and queues it for clipping. The server
  * downloads it in the background; resolves with the recording's id, or throws an Error whose message can be shown.
  */
-export async function importFromLink(link: string, token: string): Promise<string> {
-  const res = await apiRequest<{ videoId: string }>('/api/v1/uploads/from-link', { method: 'POST', token, body: { url: link.trim(), rightsConfirmed: true } });
+export async function importFromLink(link: string, token: string, style?: import('./run-style').RunStyle | null): Promise<string> {
+  const res = await apiRequest<{ videoId: string }>('/api/v1/uploads/from-link', { method: 'POST', token, body: { url: link.trim(), rightsConfirmed: true, ...(style ? { style } : {}) } });
   if (!res.ok || !res.json.data) throw new Error(typeof res.json.error === 'string' ? res.json.error : 'That link could not be imported. Try again.');
   return res.json.data.videoId;
 }
@@ -79,12 +79,12 @@ export const UPLOAD_RIGHTS_NOTE = 'By uploading, you confirm you own the video o
  * Uploads one video and queues it for clipping: nothing else is asked. Resolves with the recording's id (its progress
  * and clips show on /replays/<id>), or throws an Error whose message can be shown as is.
  */
-export async function uploadRecording(file: File, token: string, onProgress?: (percent: number) => void): Promise<string> {
+export async function uploadRecording(file: File, token: string, onProgress?: (percent: number) => void, editingStyleId = ''): Promise<string> {
   const problem = uploadProblem(file);
   if (problem) throw new Error(problem);
   const durationSec = await readDurationSec(file);
   const started = await apiRequest<{ videoId: string; uploadUrl: string }>('/api/v1/uploads', {
-    method: 'POST', token, body: { fileName: file.name, bytes: file.size, durationSec, rightsConfirmed: true },
+    method: 'POST', token, body: { fileName: file.name, bytes: file.size, durationSec, rightsConfirmed: true, ...(editingStyleId ? { style: { editingStyleId, layout: 'CENTER_CROP_9_16' } } : {}) },
   });
   if (!started.ok || !started.json.data) {
     throw new Error(typeof started.json.error === 'string' ? started.json.error : 'Uploads are not available right now. Try again later.');

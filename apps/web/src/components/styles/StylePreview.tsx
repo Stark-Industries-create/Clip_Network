@@ -89,6 +89,13 @@ export function StylePreview({ spec, className = '' }: { spec: EditingStyleSpec;
         background: 'linear-gradient(160deg, #3b6aa0 0%, #c98b52 45%, #2f5d3a 75%, #1b2733 100%)', filter: cssFilter(spec.color),
       }} />
       {spec.color.profile === 'FILM' && <div className="absolute inset-0" style={{ boxShadow: 'inset 0 0 40px rgba(0,0,0,0.55)' }} />}
+      {spec.templates?.sequence && (
+        <div className="absolute inset-x-[7%] top-[10%] rounded bg-[#10131c] px-1 py-2 text-center font-bold leading-tight" style={{color:c.highlightColor}}>
+          {spec.templates.sequence.trigger === 'MEASURE' ? <span className="text-lg">42%</span> :
+            spec.templates.sequence.trigger === 'STEPS' ? <span className="text-xs">STEP 01</span> :
+            <span className="text-xs"><span className="block text-white">WHAT</span><i>changed?</i></span>}
+        </div>
+      )}
       {spec.templates?.progressBar && (
         <div className={`absolute inset-x-0 h-1 ${spec.templates.progressBar === 'TOP' ? 'top-0' : 'bottom-0'}`}>
           <div className="h-full w-3/5" style={{ background: c.highlightColor }} />

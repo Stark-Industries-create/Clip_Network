@@ -1,4 +1,8 @@
 import { BUNDLED_CAPTION_FONTS, recordingLanguage } from '@clip-network/shared';
+import { motionInsert } from './motion.js';
+import { signalTitle, signalSound, signalInserts } from './signal.js';
+import { studioSamples } from './studio-audio.js';
+import { detectVisuals, episodeInserts, visualWindow } from './context-media.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -14,7 +18,7 @@ import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
   containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, impactShakeFilter, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, thumbnailSeekSec, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, mapTime, partOffsets, remapShots, statCardsFor, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
-  redPodcastShots, redPodcastSound, monoPunchFilter, punchShotRanges,
+  redPodcastShots, redPodcastSound, contextSound, planSequence, sequenceShots, sequenceSound, monoPunchFilter, punchShotRanges,
   chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type EditTimeline, type OverlayText, type RetentionRisk, type SfxCue, type SoundEvent, type StatCard, type StickerOverlay, type TimedSpeechCue, type TimeRange,
 } from '@clip-network/clip-engine';
 import {
@@ -1158,6 +1162,7 @@ export async function produceClipMedia(
   const language = clipLanguage(recordingLanguage(recording?.spokenLanguage, creator?.spokenLanguage), recording?.analysisCostJson);
   const style = await styleForClip(prisma, clip, creator?.editingStyleId);
   const look = style.spec;
+  const signal = !!look?.motion.sourceStory && look.templates?.studio === 'RED';
   const keywords = creator ? JSON.parse(creator.requiredTopicsJson) as string[] : [];
   // A person's crop box replaces automatic framing: the boxed area fills the vertical frame.
   const cropBox = cropOf(clip);
@@ -1188,7 +1193,7 @@ export async function produceClipMedia(
     const script = fileURLToPath(new URL('../../../scripts/speaker-framing.py', import.meta.url));
     try {
       // The same cut of the same recording with the same voices always frames the same way.
-      const framingKey = clip.sourceSectionUrl ? `${sectionCacheFolder(clip.sourceSectionUrl)}framing/${FRAMING_CACHE_VERSION}-${Math.round(clip.startSec * 1000)}-${
+      const framingKey = clip.sourceSectionUrl ? `${sectionCacheFolder(clip.sourceSectionUrl)}framing/${signal ? 'solo-' : ''}${FRAMING_CACHE_VERSION}-${Math.round(clip.startSec * 1000)}-${
         Math.round(clip.endSec * 1000)}-${createHash('sha256').update(clip.speakerTurnsJson).digest('hex').slice(0, 16)}.json` : null;
       const model = process.env.FACECAM_YUNET_MODEL;
       const { value: { stdout }, cached } = await cachedResult(storage, framingKey, async () => {
@@ -1196,7 +1201,7 @@ export async function produceClipMedia(
           script, model, source, String(clip.startSec - offset),
           String(clip.endSec - offset),
           // Diarized turns let the script match each voice to one face across the whole clip.
-          ...(clip.speakerTurnsJson !== '[]' ? [await writeTurns(directory, clip.speakerTurnsJson)] : []),
+          ...(signal ? ['--solo'] : clip.speakerTurnsJson !== '[]' ? [await writeTurns(directory, clip.speakerTurnsJson)] : []),
         ], { timeout: 40_000 });
         return { stdout: printed };
       });
@@ -1349,7 +1354,7 @@ export async function produceClipMedia(
     !manual && !split && !overrides.texts?.length && finalDuration >= 8;
   if (redPodcast && letterboxed && speakerShots.length) {
     const at = timeline.beats.find(beat => beat.kind === 'PEAK')?.startSec;
-    speakerShots.splice(0, speakerShots.length, ...redPodcastShots(speakerShots, finalDuration, at));
+    speakerShots.splice(0, speakerShots.length, ...redPodcastShots(speakerShots, finalDuration, signal ? undefined : at));
     if (captionUpdate && timeline.finishedCues) captionUpdate.assScript = captionsFor(timeline.finishedCues);
   }
   if (timeline.cues && timeline.finishedCues && captionUpdate && (cut || timeline.fillersCut)) {
@@ -1365,14 +1370,62 @@ export async function produceClipMedia(
   let brolls: BrollInsert[] = [];
   if (look) {
     library = await fetchLibraryAudio(prisma, clip, look, directory, storage, downloadSource);
+    if ((look.templates?.studio || look.templates?.sequence) && look.audio.sfx !== 'OFF') {
+      library.sfxSamples = await studioSamples(directory,library.sfxSamples,signal);
+    }
     // The workspace's own recorded effects win; bundled ones fill the other kinds.
     library = { ...library, sfxSamples: { ...(await bundledSfxSamples(directory, library.sfxSamples)), ...library.sfxSamples } };
-    const found = await fetchBroll(prisma, clip, look.motion.broll ?? 0, sentences, finalDuration, directory, storage, downloadSource);
+    const context = !!look.motion.contextPanels;
+    const enabled = !context || (redPodcast && !!timeline.finishedCues && look.captions.position === 'BOTTOM'
+      && !look.templates?.hookTitle && !look.templates?.lowerThird && !look.templates?.endCard && !look.templates?.statCards);
+    const found = await fetchBroll(prisma, clip, enabled ? look.motion.broll ?? 0 : 0, sentences, finalDuration, directory, storage, downloadSource, context);
     brolls = found.inserts;
+    if (signal && enabled && !brolls.length && look.motion.broll) {
+      try { brolls = await signalInserts(directory,sentences,finalDuration,look.motion.broll); }
+      catch (error) { warnOnce('Source footage',error); }
+    }
+    if (!signal && context && enabled && !brolls.length && look.motion.broll && clip.sourceVideoId &&
+        clip.liveWindowIndex == null && process.env['FACECAM_YUNET_MODEL']) {
+      try {
+        const row = await prisma.transcript.findFirst({ where: { workspaceId: clip.workspaceId, channelVideoId: clip.sourceVideoId } });
+        if (row) {
+          const { readTranscript } = await import('./source-automation.js');
+          const manifest = await readTranscript(storage, row.objectKey);
+          if (!manifest) throw new Error('Recording transcript unavailable');
+          const window = visualWindow(manifest.cues, sentences, clip.startSec, clip.endSec, manifest.durationSec);
+          if (window && !manifest.segment) {
+            let media = source, origin = offset;
+            if (clip.sourceSectionUrl) {
+              const subdir = await mkdtemp(join(directory, 'visuals-'));
+              origin = (await fetchSection(storage, clip.sourceSectionUrl, window.start, window.end, subdir)).startSec;
+              media = join(subdir, 'source.mp4');
+            }
+            if (origin <= window.start) {
+              const spans = await detectVisuals(media, window.start - origin, window.end - window.start);
+              brolls = await episodeInserts({ source: media, directory, offset: origin, clipStart: clip.startSec,
+                clipEnd: clip.endSec, duration: finalDuration, transcript: manifest.cues, speech: sentences,
+                spans, count: look.motion.broll });
+            }
+          }
+        }
+      } catch (error) {
+        warnOnce('Episode inserts', error);
+        notes.push('Could not prepare extra footage. Kept the conversation.');
+      }
+    }
+    if (context && enabled && look.motion.broll && !brolls.length) {
+      try {
+        brolls = await motionInsert(directory, sentences, finalDuration);
+      } catch (error) {
+        warnOnce('Motion graphic', error);
+        notes.push('Skipped a motion graphic and kept the speaker.');
+      }
+    }
     notes.push(...[...library.skipped, ...found.skipped].map((what) => `Left out ${what}.`));
     step('media');
   }
   const cutaways = brolls.map((insert) => ({ startSec: insert.atSec, endSec: insert.atSec + insert.durationSec }));
+  const panels = brolls.flatMap(b => b.panel ? [b.panel] : []);
   // Zooms follow sentence timings: timed speech, typed captions, or estimates from the transcript.
   // With a zoom rhythm the framing cuts on every phrase (punch-ins included); otherwise a few punch-ins.
   // One emphasis at a time: a cutaway, then a punch-in, then a sticker (coordinateEmphasis).
@@ -1401,6 +1454,7 @@ export async function produceClipMedia(
     events: soundEvents(statCards, stickersForScene(emphasis.stickers, scene), cutaways),
   }) : clip.automationSourceKey ? JSON.parse(clip.sfxCuesJson) as SfxCue[] : undefined;
   if (redPodcast && look.audio.sfx === 'SUBTLE') sfxCues = redPodcastSound(finalDuration, peak?.startSec);
+  if (panels.length && sfxCues && look?.audio.sfx !== 'OFF') sfxCues = contextSound(sfxCues, panels);
   if (cut && sfxCues) {
     if (!look) {
       sfxCues = sfxCues.flatMap((cue) => {
@@ -1413,12 +1467,33 @@ export async function produceClipMedia(
       for (const offset of joins) sfxCues.push({ preset: 'WHOOSH', atSec: Math.max(0, offset - 0.05), gainDb: -18 });
     }
   }
+  const rules = look?.templates?.sequence;
+  const sequence = rules && timeline.finishedCues && !manual && !split && !overrides.texts?.length &&
+    frame.width === 1080 && frame.height === 1920 && look?.captions.position === 'BOTTOM' &&
+    !look.templates?.hookTitle && !look.templates?.lowerThird && !look.templates?.endCard && !look.templates?.studio
+    ? planSequence(rules,timeline.finishedCues,finalDuration,[
+        ...cutaways,...punchIns,...zoomShots.filter(z=>z.zoom>1.001),
+        ...[...statCards,...emphasis.stickers].map(s=>({startSec:s.atSec,endSec:s.atSec+s.durationSec})),
+        {startSec:0,endSec:timeline.bodyOffsetSec},
+      ]) : [];
+  if (sequence.length && letterboxed && timeline.finishedCues) {
+    speakerShots.splice(0,speakerShots.length,...sequenceShots(speakerShots,sequence));
+    if (captionUpdate) captionUpdate.assScript = captionsFor(timeline.finishedCues);
+  }
+  if (rules) {
+    sfxCues = sequenceSound(sequence, rules.sound && clip.enableSfx && look?.audio.sfx !== 'OFF');
+    notes.push(sequence.length ? `Matched ${sequence.length} spoken cues for this preset.` : 'No eligible spoken cue for this preset.');
+  }
+  const displayTitle = signal ? signalTitle(sentences,clip.title) : clip.title;
+  if (signal && redPodcast && look?.audio.sfx !== 'OFF') {
+    sfxCues = signalSound(panels, displayTitle.length<=42 && /^[\p{Script=Latin}\p{N}\p{P}\p{Z}\p{Sc}]+$/u.test(displayTitle));
+  }
   let templateFile: string | null = null;
   // Template graphics and the editor's text boxes share one ASS layer above the captions.
   const overlay = buildTemplateAss(look?.templates, {
-    title: clip.title, creatorName: creator?.displayName ?? '', durationSec: finalDuration, highlightColor: look?.captions.highlightColor,
+    title: displayTitle, sourceStory: signal, creatorName: creator?.displayName ?? '', durationSec: finalDuration, highlightColor: look?.captions.highlightColor,
     statCards, captionPosition: look?.captions.position, beats, speech: timeline.finishedCues ?? [],
-    seamCaptions: split || look?.captions.position === 'MIDDLE',
+    seamCaptions: split || look?.captions.position === 'MIDDLE', panels, sequence,
     texts: textsOnTimeline(overrides.texts ?? [], cut ? parts : null, blendSec, frame, timeline.bodyOffsetSec),
   }, frame);
   if (overlay) {
@@ -1588,7 +1663,7 @@ export async function produceClipMedia(
   } catch (error) {
     warnOnce('Logo check', error);
   }
-  if (brolls.length) notes.push(`Added ${brolls.length} cutaway shot${brolls.length === 1 ? '' : 's'} (${[...new Set(brolls.map((b) => b.source === 'STOCK' ? 'stock footage from Pexels' : 'your library'))].join(' and ')}).`);
+  if (brolls.length) notes.push(`Added ${brolls.length} cutaway shot${brolls.length === 1 ? '' : 's'} (${[...new Set(brolls.map((b) => b.source === 'STOCK' ? 'stock footage from Pexels' : b.source === 'COLLECTION' ? 'credited footage' : b.source === 'MOTION' ? 'animated transcript' : b.source === 'EPISODE' ? 'this recording' : 'your library'))].join(' and ')}).`);
   if (cut && (parts.length > 1 || timeline.trimmedSec || overrides.cuts?.length || parts[0]!.startSec > 0.001 || parts[0]!.endSec < clip.durationSec - 0.001)) {
     // What was removed from the clip proper (a cold open adds its repeat in front).
     const seconds = Math.round((clip.durationSec - (finalDuration - timeline.bodyOffsetSec)) * 10) / 10;

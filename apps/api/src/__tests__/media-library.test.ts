@@ -70,7 +70,12 @@ describe('Media library, stock footage and logo detection', () => {
     expect(big.json().error).toBe('This file is too large. The limit is 5 MB.');
     const wrongType = await app.inject({ method: 'POST', url: '/api/v1/media-assets/upload-url', headers: owner,
       payload: { kind: 'BROLL', contentType: 'audio/mpeg', sizeBytes: 1000 } });
-    expect(wrongType.json().error).toBe('Upload an MP4 or MOV video.');
+    expect(wrongType.json().error).toBe('Upload an MP4, MOV, PNG or JPEG.');
+    for (const [contentType, suffix] of [['image/png', '.png'], ['image/jpeg', '.jpg']]) {
+      const screenshot = await app.inject({ method: 'POST', url: '/api/v1/media-assets/upload-url', headers: owner,
+        payload: { kind: 'BROLL', contentType, sizeBytes: 1000 } });
+      expect(screenshot.json().data.objectKey.endsWith(suffix)).toBe(true);
+    }
     const signed = await app.inject({ method: 'POST', url: '/api/v1/media-assets/upload-url', headers: owner,
       payload: { kind: 'MUSIC', contentType: 'audio/mpeg', sizeBytes: 4000 } });
     expect(signed.statusCode).toBe(200);

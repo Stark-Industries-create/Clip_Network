@@ -17,7 +17,13 @@
     "@fastify/cors": "^11.4.3",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "@remotion/bundler": "4.0.550",
+    "@remotion/renderer": "4.0.550",
+    "compromise": "14",
     "fastify": "^5.2.0",
+    "react": "19",
+    "react-dom": "19",
+    "remotion": "4.0.550",
     "undici": "^7"
   },
   "devDependencies": {
