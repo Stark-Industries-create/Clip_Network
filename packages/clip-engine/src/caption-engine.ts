@@ -9,12 +9,16 @@ export interface TimedSpeechCue {
   speaker?: string;
   /** Recognizer word timings on the same clock as the cue, when available. */
   words?: TimedWord[];
+  /** The language every word of the cue was recognised in, when the recognizer said (mixed-language recordings). */
+  language?: string;
 }
 
 export interface TimedWord {
   startSec: number;
   endSec: number;
   text: string;
+  /** The language the recognizer decoded this word in, when known (whisper code: en, ne, pt). */
+  language?: string;
 }
 
 /**
@@ -76,8 +80,9 @@ export function assToWebVtt(ass: string): string {
 const NON_SPEECH = /^[\[(].*[\])]$|^[♪♫]+$/;
 
 /**
- * Group recognizer words into caption lines of at most `maxChars`, breaking at sentence ends and at
- * pauses. Bracketed non-speech annotations, even when split across several words, are dropped.
+ * Group recognizer words into caption lines of at most `maxChars`, breaking at sentence ends, at
+ * pauses and where the spoken language changes (so a line never mixes two decodes). Bracketed non-speech
+ * annotations, even when split across several words, are dropped.
  */
 export function groupWordsIntoCues(words: readonly TimedWord[], maxChars = 32, maxPauseSec = 0.6): TimedSpeechCue[] {
   const cues: TimedSpeechCue[] = [];
@@ -85,7 +90,11 @@ export function groupWordsIntoCues(words: readonly TimedWord[], maxChars = 32, m
   let current: TimedWord[] = [];
   const flush = () => {
     if (!current.length) return;
-    cues.push({ startSec: current[0]!.startSec, endSec: current.at(-1)!.endSec, text: current.map(w => w.text).join(' '), words: current });
+    const language = current[0]!.language;
+    cues.push({
+      startSec: current[0]!.startSec, endSec: current.at(-1)!.endSec, text: current.map(w => w.text).join(' '), words: current,
+      ...(language && current.every(w => w.language === language) ? { language } : {}),
+    });
     current = [];
   };
   for (const raw of words) {
@@ -102,8 +111,9 @@ export function groupWordsIntoCues(words: readonly TimedWord[], maxChars = 32, m
     const startSec = Math.max(raw.startSec, previous?.endSec ?? cues.at(-1)?.endSec ?? 0);
     const endSec = Math.max(startSec + 0.01, raw.endSec);
     const length = current.reduce((sum, w) => sum + w.text.length + 1, 0) + text.length;
-    if (previous && (length > maxChars || startSec - previous.endSec > maxPauseSec || SENTENCE_END.test(previous.text))) flush();
-    current.push({ startSec, endSec, text });
+    const languageChange = !!previous?.language && !!raw.language && previous.language !== raw.language;
+    if (previous && (length > maxChars || startSec - previous.endSec > maxPauseSec || SENTENCE_END.test(previous.text) || languageChange)) flush();
+    current.push({ startSec, endSec, text, ...(raw.language ? { language: raw.language } : {}) });
   }
   flush();
   return cues;

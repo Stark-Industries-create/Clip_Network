@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { timedWords, type TimedWord } from '@clip-network/clip-engine';
+import { spokenLanguageList } from '@clip-network/shared';
 
 /**
  * A hosted Whisper service with the OpenAI-compatible `POST /audio/transcriptions` API, for example
@@ -63,7 +64,10 @@ export async function transcribeWithApi(config: HostedTranscriptionConfig, fileP
     form.append('timestamp_granularities[]', 'word');
     form.append('timestamp_granularities[]', 'segment');
     form.append('temperature', '0');
-    if (spokenLanguage !== 'auto') form.append('language', spokenLanguage);
+    // One language is sent as a hint. A mix ('ne+en') is left to the provider's detection: forcing either language
+    // would make whisper translate the other one instead of transcribing it.
+    const languages = spokenLanguageList(spokenLanguage);
+    if (languages.length === 1) form.append('language', languages[0]!);
     const response = await fetch(`${config.baseUrl}/audio/transcriptions`, {
       method: 'POST', headers: { Authorization: `Bearer ${config.apiKey}` }, body: form, redirect: 'error',
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(180_000)]) : AbortSignal.timeout(180_000),

@@ -8,7 +8,7 @@ import { transcribeWithApi, type HostedTranscriptionConfig } from '../../integra
 import { LLM_CLIP_LINE_SLACK_SEC, LLM_CLIP_MAX_SEC, LLM_CLIP_MIN_SEC, rankWithLlm, type HighlightLlmConfig, type LlmPick } from '../../integrations/llm-highlights.js';
 import { createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import { UnreadableMediaError } from './media-errors.js';
-import { AUTO_CLIP_LENGTHS, longestClipSec, type ClipLengths } from '@clip-network/shared';
+import { AUTO_CLIP_LENGTHS, longestClipSec, spokenLanguageList, type ClipLengths } from '@clip-network/shared';
 import { timeCaptionWords } from './caption-alignment.js';
 import { classifySegment, clipSlots, padToPauses, realtimeFactor, selectHighlight, selectHighlights, type SelectedHighlight } from './source-automation.js';
 import { detectSpokenLanguage, diarizeCues, readSilences, snapWordsToPauses, transcribeSpeech, whisperProcessPlan } from './speech-timing.js';
@@ -366,7 +366,8 @@ export function captionLanguages(spokenLanguage: string, originalLanguage?: stri
   // "-orig" is YouTube's automatic transcript in the spoken language (not a machine translation).
   // An auto-dubbed video also has an "-orig" track for every dub (ar-orig, de-orig, ...), so "auto" asks for the
   // video's own language when YouTube reports it.
-  const language = spokenLanguage === 'auto' ? baseLanguage(originalLanguage) : spokenLanguage;
+  // A mix ('ne+en') reads the main language's track: YouTube has one automatic transcript per video.
+  const language = spokenLanguage === 'auto' ? baseLanguage(originalLanguage) : spokenLanguageList(spokenLanguage)[0] ?? null;
   return language ? `${language},${language}-orig` : '.*-orig';
 }
 

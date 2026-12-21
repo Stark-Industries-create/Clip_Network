@@ -6,12 +6,13 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { groupWordsIntoCues, type TimedSpeechCue, type TimedWord } from '@clip-network/clip-engine';
+import { spokenLanguageList } from '@clip-network/shared';
 
 import { runPool } from '../../services/run-pool.js';
 
 export { runPool };
 const run = promisify(execFile);
-interface SpeechTiming { start: number; end: number; text: string }
+interface SpeechTiming { start: number; end: number; text: string; language?: string }
 
 /**
  * One line of FFmpeg's whisper filter output. FFmpeg does not escape quotes or backslashes inside the
@@ -139,14 +140,40 @@ export async function diarizeCues(directory: string, filename: string, cues: Tim
  * for another language is reported instead of silently producing English-sounding text.
  */
 export function resolveWhisperLanguage(model: string, requested = 'auto') {
-  const language = /^(auto|[a-z]{2,3})$/.test(requested) ? requested : 'auto';
+  // A mix ('ne+en') is decoded with whisper's own detection, checked against the mix (see planIntervalLanguages).
+  const languages = spokenLanguageList(requested);
+  const language = languages.length === 1 ? languages[0]! : 'auto';
   if (/\.en(\.bin)?$/i.test(model)) {
-    if (language !== 'auto' && language !== 'en') {
-      throw new Error(`The English-only whisper model cannot transcribe "${language}". Configure a multilingual model.`);
+    const other = languages.find(code => code !== 'en');
+    if (other) {
+      throw new Error(`The English-only whisper model cannot transcribe "${other}". Configure a multilingual model.`);
     }
     return 'en';
   }
   return language;
+}
+
+/** Speech intervals shorter than this take their neighbours' language when both neighbours agree. */
+export const SHORT_INTERVAL_SEC = 1.5;
+
+/**
+ * The language to decode each speech interval in, for a recording set to a mix such as Nepali with English.
+ * Whisper's own detection on each interval is kept when it is one of the mix; anything else becomes the main
+ * language (Nepali is often heard as Hindi, and decoding in the wrong language makes whisper translate instead of
+ * transcribe). A short interval (a word or two, where detection is least reliable) whose neighbours on both sides
+ * agree on another language takes theirs. Pure.
+ */
+export function planIntervalLanguages(detected: readonly (string | null | undefined)[], lengthsSec: readonly number[],
+  allowed: readonly string[]): string[] {
+  const primary = allowed[0];
+  if (!primary) throw new Error('A language mix needs at least one language');
+  const kept = detected.map(code => (code && allowed.includes(code) ? code : primary));
+  return kept.map((language, index) => {
+    if ((lengthsSec[index] ?? 0) >= SHORT_INTERVAL_SEC) return language;
+    const before = kept[index - 1];
+    const after = kept[index + 1];
+    return before && before === after && before !== language ? before : language;
+  });
 }
 
 /** At least 150 s, plus 1.5 s per second of audio, at most 30 minutes. */
@@ -311,6 +338,10 @@ export async function transcribeSpeech(directory: string, filename: string, mode
   // Decoding time grows with the audio: a fixed limit killed whisper on longer recording chunks.
   const options = { cwd: directory, timeout: whisperTimeoutMs(duration), maxBuffer: 1024 * 1024, signal };
   const language = resolveWhisperLanguage(model, spokenLanguage);
+  // Code-switched speech ('ne+en'): each speech interval is decoded in its own language (precise captions); the
+  // quick scan, one pass over a whole window, keeps the main language so it stays steady.
+  const mix = spokenLanguageList(spokenLanguage);
+  const mixed = mix.length > 1 && language === 'auto';
   const cli = process.env['YOUTUBE_WHISPER_CLI']?.trim();
   let timings: SpeechTiming[] = [];
   if (cli) {
@@ -318,7 +349,7 @@ export async function transcribeSpeech(directory: string, filename: string, mode
     if (!vad) throw new Error('A voice activity model is required for whisper-cli');
     await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file',
       '-i', filename, '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', 'speech.wav'], options);
-    const args = ['-m', resolve(model), '-t', String(extra.threads ?? whisperThreads()), ...whisperDeviceArgs(), '-l', language];
+    const args = ['-m', resolve(model), '-t', String(extra.threads ?? whisperThreads()), ...whisperDeviceArgs(), '-l', mixed ? mix[0]! : language];
     if (!precise) {
       // Greedy decoding (one beam): about a third faster than whisper-cli's five beams, and the scan only
       // places moments; clip captions are decoded again with the default beams.
@@ -362,18 +393,36 @@ export async function transcribeSpeech(directory: string, filename: string, mode
       // With a short audio context, files of similar length share a process so each gets a tight context.
       const lengthOf = (input: string) => intervals[inputs.indexOf(input)]!.end - intervals[inputs.indexOf(input)]!.start + 1;
       const shortContext = audioContextMode() === 'auto';
-      const ordered = shortContext ? [...inputs].sort((a, b) => lengthOf(a) - lengthOf(b)) : inputs;
-      const groups = splitEvenly(ordered, Math.min(plan.processes, inputs.length));
-      const groupArgs = ['-m', resolve(model), '-t', String(plan.threads), ...whisperDeviceArgs(), '-l', language];
-      await runPool(groups, groups.length, (group) => run(cli, [...groupArgs,
-        ...(shortContext ? ['-ac', String(audioContextFor(Math.max(...group.map(lengthOf))))] : []),
+      const decodeGroup = (group: string[], code: string) => run(cli, ['-m', resolve(model), '-t', String(plan.threads), ...whisperDeviceArgs(),
+        '-l', code, ...(shortContext ? ['-ac', String(audioContextFor(Math.max(...group.map(lengthOf))))] : []),
         '-ml', '1', '-sow', '-oj', '-np', ...group],
-        { ...options, timeout: Math.max(options.timeout, Math.min(30 * 60_000, 60_000 + group.length * 20_000)) }));
+      { ...options, timeout: Math.max(options.timeout, Math.min(30 * 60_000, 60_000 + group.length * 20_000)) });
+      /** Files shared between at most `plan.processes` whisper processes, similar lengths together. */
+      const decode = (files: string[], code: string) => {
+        const sorted = shortContext ? [...files].sort((a, b) => lengthOf(a) - lengthOf(b)) : files;
+        const split = splitEvenly(sorted, Math.min(plan.processes, sorted.length));
+        return runPool(split, split.length, (group) => decodeGroup(group, code));
+      };
+      await decode(inputs, mixed ? 'auto' : language);
+      const readResult = async (input: string) => JSON.parse(await readFile(join(directory, input + '.json'), 'utf8')) as {
+        transcription: VadPhrase[]; result?: { language?: string };
+      };
+      let languages: string[] | null = null;
+      if (mixed) {
+        // whisper-cli reports the language it detected for each file in result.language.
+        const detected = await Promise.all(inputs.map(async (input) => (await readResult(input)).result?.language));
+        languages = planIntervalLanguages(detected, inputs.map((_, index) => intervals[index]!.end - intervals[index]!.start), mix);
+        const planned = languages;
+        // Intervals whose detection was outside the mix, or a lone short blip, are decoded again in their language.
+        for (const code of mix) {
+          const again = inputs.filter((_, index) => planned[index] === code && detected[index] !== code);
+          if (again.length) await decode(again, code);
+        }
+      }
       for (const [index, input] of inputs.entries()) {
-        const result = JSON.parse(await readFile(join(directory, input + '.json'), 'utf8')) as {
-          transcription: VadPhrase[];
-        };
-        timings.push(...result.transcription.map((phrase) => placeSpeechPhrase(phrase, intervals[index]!)));
+        const result = await readResult(input);
+        const code = languages?.[index];
+        timings.push(...result.transcription.map((phrase) => ({ ...placeSpeechPhrase(phrase, intervals[index]!), ...(code ? { language: code } : {}) })));
       }
     }
   } else {
@@ -393,7 +442,9 @@ export async function transcribeSpeech(directory: string, filename: string, mode
     const startSec = timing.start / 1000;
     const endSec = Math.min(duration, timing.end / 1000);
     const text = timing.text.trim();
-    if (Number.isFinite(startSec) && Number.isFinite(endSec) && endSec > startSec && text) words.push({ startSec, endSec, text });
+    if (Number.isFinite(startSec) && Number.isFinite(endSec) && endSec > startSec && text) {
+      words.push({ startSec, endSec, text, ...(timing.language ? { language: timing.language } : {}) });
+    }
   }
   // Whisper word times run together across pauses. Trim them to the pauses the audio actually has
   // (measured here unless the caller already measured them for this audio).

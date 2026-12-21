@@ -107,8 +107,11 @@ export function parseRunStyle(json: string | null | undefined): RunStyle {
 export const SfxPresetIdSchema = z.enum(['WHOOSH', 'POP', 'RISER', 'BOOM', 'CHIME', 'GLITCH', 'CASH', 'SWIPE']);
 export type SfxPresetId = z.infer<typeof SfxPresetIdSchema>;
 
-/** Whisper language code for a creator's speech: `auto`, or ISO 639-1 such as `en`, `ne`, `hi`. */
-export const SpokenLanguageSchema = z.string().regex(/^(auto|[a-z]{2,3})$/);
+/**
+ * Whisper language code for a creator's speech: `auto`, ISO 639-1 such as `en`, `ne`, `hi`, or up to three joined by
+ * '+' for speech that switches language ('ne+en' is Nepali with English; the first is the main one).
+ */
+export const SpokenLanguageSchema = z.string().regex(/^(auto|[a-z]{2,3}(\+[a-z]{2,3}){0,2})$/);
 
 /** A channel name as it appears in its URL (YouTube handles may use `.`, `-` and `_`); a leading `@` is dropped. */
 export const CreatorHandleSchema = z

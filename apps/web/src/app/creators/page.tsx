@@ -18,6 +18,7 @@ import { parseChannelLink } from '@/lib/channel-link';
 import { upgradeHref } from '@/lib/upgrade';
 import { apiRequest, type Creator } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
+import { SPOKEN_LANGUAGE_CHOICES } from '@clip-network/shared';
 import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Panel, Section } from '@/components/ui/section';
@@ -221,12 +222,9 @@ export default function CreatorsPage() {
                       value={spokenLanguage}
                       onChange={(e) => setSpokenLanguage(e.target.value)}
                     >
-                      <option value="auto">Detect automatically</option>
-                      <option value="en">English</option>
-                      <option value="ne">Nepali (नेपाली)</option>
-                      <option value="hi">Hindi (हिन्दी)</option>
+                      {SPOKEN_LANGUAGE_CHOICES.map((choice) => <option key={choice.code} value={choice.code}>{choice.label}</option>)}
                     </Select>
-                    <p className="text-xs text-muted-foreground">Set it for short or mixed-language clips.</p>
+                    <p className="text-xs text-muted-foreground">Set it for short clips. For speech that switches language, pick a pair like Nepali with English.</p>
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="creator-required-topics">Required topics (comma-separated)</Label>

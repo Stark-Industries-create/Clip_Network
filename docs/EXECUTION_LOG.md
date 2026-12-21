@@ -3,6 +3,38 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: speech that switches language (Nepali with English, Portuguese with English)
+
+Problem: a recording had one language. Analysis fixed it once (the caption track, the platform's stated language, or
+whisper's detection on the busiest 30 s) and every later transcription was forced to it. Whisper forced to the wrong
+language translates or transliterates instead of transcribing, so in a Nepali talk with English stretches (or the
+reverse) the other language's words came out as words nobody said. The creator pickers also offered only English,
+Nepali and Hindi, so a creator could not even set Portuguese.
+
+Change:
+- A spoken-language setting can be a mix of up to three languages, main one first: `ne+en`, `hi+en`, `pt+en`,
+  `es+en` are offered (`SPOKEN_LANGUAGE_CHOICES`, `spokenLanguageList`, `SpokenLanguageSchema`). Both creator
+  pickers now use the shared list (Portuguese, Spanish, French and German included).
+- Precise captions (clip captions and refined moments) decode each voice-detected speech stretch with whisper's own
+  detection, read from whisper-cli's `result.language`. `planIntervalLanguages` keeps a detection inside the mix,
+  turns anything else into the main language (Nepali is often detected as Hindi), and gives a stretch under 1.5 s its
+  neighbours' language when both agree. Stretches whose language changed are decoded again in it.
+- Words and caption lines carry their language; a caption line breaks where the language changes.
+- The quick scan keeps the main language (one steady pass per window). The hosted service gets no language hint for a
+  mix (forcing either one would translate the other), and YouTube's track is read in the main language.
+- Single-language and `auto` settings behave exactly as before.
+
+Checked: unit tests for all of the above (`language-mix.test.ts`, 9), full suites (api 1147, clip-engine 66, web 383).
+In the worker container with whisper-cli 1.8.3 and the base model on 17 s of English test speech: `en` gave 8 lines
+in 16.8 s; `ne+en` the same 8 lines labelled `en` in 31.6 s; `ne+hi` (English outside the mix) decoded every
+stretch again as Nepali in 47 s, with the labels to match.
+
+Limits: detection runs an extra encoder pass per stretch, so captions for a mix take about twice as long. Language is
+chosen per speech stretch (between pauses), not per word: a sentence that switches language mid-way is decoded in one
+of them. Whisper gives no confidence for its detection in this output, so a stretch wrongly detected as another
+language inside the mix is not caught. Accuracy on real Nepali, Portuguese and mixed speech is not measured yet: there
+is no such audio here (only English voices are installed), and none was downloaded.
+
 ## 2026-12-21: figures and daily bars on Security and People
 
 Security and People only listed rows, and both lists are capped (sessions 50, activity 80, people 25 a page), so charts

@@ -21,6 +21,7 @@ import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Section } from '@/components/ui/section';
 import { LoadError } from '@/components/ui/alert';
+import { SPOKEN_LANGUAGE_CHOICES } from '@clip-network/shared';
 
 const PLATFORM_LABELS: Record<string, string> = { TWITCH: 'Twitch', YOUTUBE: 'YouTube', KICK: 'Kick' };
 
@@ -351,10 +352,7 @@ export default function CreatorDetailPage() {
                         value={spokenLanguage}
                         onChange={(e) => setSpokenLanguage(e.target.value)}
                       >
-                        <option value="auto">Detect automatically</option>
-                        <option value="en">English</option>
-                        <option value="ne">Nepali (नेपाली)</option>
-                        <option value="hi">Hindi (हिन्दी)</option>
+                        {SPOKEN_LANGUAGE_CHOICES.map((choice) => <option key={choice.code} value={choice.code}>{choice.label}</option>)}
                       </Select>
                     </div>
                     <div className="space-y-1">

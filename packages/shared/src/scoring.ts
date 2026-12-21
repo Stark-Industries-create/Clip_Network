@@ -253,7 +253,21 @@ export const SPOKEN_LANGUAGE_CHOICES: readonly { code: string; label: string }[]
   { code: 'pt', label: 'Portuguese (Português)' },
   { code: 'fr', label: 'French (Français)' },
   { code: 'de', label: 'German (Deutsch)' },
+  // Code-switched speech: each stretch of speech is recognised in whichever of the two it is in.
+  { code: 'ne+en', label: 'Nepali with English' },
+  { code: 'hi+en', label: 'Hindi with English' },
+  { code: 'pt+en', label: 'Portuguese with English' },
+  { code: 'es+en', label: 'Spanish with English' },
 ];
+
+/**
+ * A spoken-language setting as its languages, main one first: 'ne+en' is Nepali with English mixed in, 'pt' is
+ * Portuguese alone. 'auto' and malformed values give an empty list (detect it). At most three languages. Pure.
+ */
+export function spokenLanguageList(code: string | null | undefined): string[] {
+  if (typeof code !== 'string' || !/^[a-z]{2,3}(\+[a-z]{2,3}){0,2}$/.test(code)) return [];
+  return [...new Set(code.split('+'))];
+}
 
 /** The language a recording is analysed and captioned in: the one picked for its run, else the creator's. Pure. */
 export function recordingLanguage(picked: string | null | undefined, creatorLanguage: string | null | undefined) {
