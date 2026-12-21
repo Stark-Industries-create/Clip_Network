@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
-import { cleanPath, funnelOf, parseMessage } from '../marketing-routes.js';
+import { audienceWhere, cleanPath, funnelOf, parseMessage } from '../marketing-routes.js';
 
 const DB_PATH = join(process.cwd(), 'data', 'test-marketing.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
@@ -82,6 +82,14 @@ describe('In-app messages and the referral card', () => {
     expect(cleanPath('/clips?tab=ready')).toBe('/clips?tab=ready');
   });
 
+  it('reaches one plan, any paid plan or everyone', () => {
+    expect(parseMessage({ message: 'Hi', audience: 'PRO', goal: 'CLICK' }).ok).toBe(true);
+    expect(audienceWhere('STARTER')).toEqual({ planTier: 'STARTER' });
+    expect(audienceWhere('ENTERPRISE')).toEqual({ planTier: 'ENTERPRISE' });
+    expect(audienceWhere('PAID')).toEqual({ planTier: { not: 'FREE' } });
+    expect(audienceWhere('EVERYONE')).toEqual({});
+  });
+
   it('counts a goal only when it comes after the message was seen and within the window', () => {
     const seenAt = new Date('2027-01-10T00:00:00Z');
     const rows = [
@@ -99,7 +107,7 @@ describe('In-app messages and the referral card', () => {
   });
 
   it('shows a live message to its audience until each person closes it, and only staff can write one', async () => {
-    const payload = { message: 'Free plan? Get 4x the clips on Starter.', actionLabel: 'See plans', actionPath: '/settings/billing', audience: 'FREE', goal: 'UPGRADE' };
+    const payload = { message: 'Free plan? Starter checks 40 hours of streams a month.', actionLabel: 'See plans', actionPath: '/settings/billing', audience: 'FREE', goal: 'UPGRADE' };
     expect((await app.inject({ method: 'POST', url: '/api/v1/admin/marketing/messages', headers: freeUser, payload })).statusCode).toBe(403);
     const created = await app.inject({ method: 'POST', url: '/api/v1/admin/marketing/messages', headers: admin, payload });
     expect(created.statusCode, created.body).toBe(201);

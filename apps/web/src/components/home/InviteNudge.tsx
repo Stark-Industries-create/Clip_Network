@@ -83,21 +83,26 @@ export function InviteNudge({ posted }: { posted: number }) {
     }
   }
 
+  const shareText = `Turn your streams into clips. We both get ${bonus} free clips when you make your first one.`;
+
   async function share() {
     if (!data) return;
     try {
       trackPlacement(token, REFERRAL_CARD, 'CLICKED');
-      await navigator.share({ title: 'Clip Network', text: `Turn your streams into clips. We both get ${bonus} free clips when you make your first one.`, url: data.link });
+      await navigator.share({ title: 'Clip Network', text: shareText, url: data.link });
     } catch { /* closed the share sheet */ }
   }
+
+  // Without a share sheet (most desktops), a post on X is the one-click way to reach other streamers.
+  const postOnX = `https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(data.link)}`;
 
   return (
     <section aria-labelledby="invite-offer-title"
       className="relative overflow-hidden rounded-xl border border-border bg-card">
-      <button type="button" onClick={dismiss} aria-label="Close the invite offer"
-        className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+      <Button type="button" variant="ghost" size="icon" onClick={dismiss} aria-label="Close the invite offer"
+        className="absolute right-3 top-3 h-8 w-8 text-muted-foreground">
         <X className="h-4 w-4" aria-hidden="true" />
-      </button>
+      </Button>
       <div className="grid gap-6 p-6 sm:p-8 md:grid-cols-[1fr_auto] md:items-center md:gap-8">
         <div className="min-w-0 pr-8 md:pr-0">
           <p className="font-mono text-xs text-muted-foreground">+{bonus} clips for you · +{bonus} for them</p>
@@ -123,10 +128,17 @@ export function InviteNudge({ posted }: { posted: number }) {
               {copied ? 'Copied' : 'Copy link'}
             </Button>
           </div>
-          {canShare && (
+          {canShare ? (
             <Button variant="outline" onClick={() => void share()}>
               <Share2 className="h-4 w-4" aria-hidden="true" />
               Share
+            </Button>
+          ) : (
+            <Button asChild variant="outline">
+              <a href={postOnX} target="_blank" rel="noopener noreferrer" onClick={() => trackPlacement(token, REFERRAL_CARD, 'CLICKED')}>
+                <Share2 className="h-4 w-4" aria-hidden="true" />
+                Post on X
+              </a>
             </Button>
           )}
         </div>

@@ -50,10 +50,9 @@ export function AnnouncementBar() {
           </Link>
         </Button>
       )}
-      <button type="button" onClick={close} aria-label="Close this message"
-        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+      <Button type="button" variant="ghost" size="icon" onClick={close} aria-label="Close this message" className="h-8 w-8 shrink-0 text-muted-foreground">
         <X aria-hidden className="h-4 w-4" />
-      </button>
+      </Button>
     </div>
   );
 }
