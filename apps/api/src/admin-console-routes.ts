@@ -13,7 +13,7 @@ import { hostname } from 'node:os';
 import { geoSourceStatus } from './services/geo-country.js';
 import { computeJourney } from './services/journey-funnel.js';
 import { groupCancelReasons } from './services/cancel-reasons.js';
-import { globeTimeline, type GlobeEvent } from './admin-globe.js';
+import { countPerDay, globeTimeline, type GlobeEvent } from './admin-globe.js';
 
 /**
  * The admin console's read models (apps/web/src/app/admin). Every route is for company admins only
@@ -303,10 +303,26 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
         prisma.user.count({ where }),
       ]);
     });
+    // Figures for everyone, whatever the filters: the page's at-a-glance strip and the sign-ups bars.
+    const now = new Date();
+    const SIGNUP_DAYS = 30;
+    const signupsSince = new Date(Math.floor(now.getTime() / 86_400_000) * 86_400_000 - (SIGNUP_DAYS - 1) * 86_400_000);
+    const [everyone, confirmed, twoFactor, suspended, onboarded, recentSignups] = await Promise.all([
+      prisma.user.count(),
+      prisma.user.count({ where: { emailVerifiedAt: { not: null } } }),
+      prisma.user.count({ where: { totpEnabledAt: { not: null } } }),
+      prisma.user.count({ where: { status: 'SUSPENDED' } }),
+      prisma.user.count({ where: { onboardingCompleted: true } }),
+      prisma.user.findMany({ where: { createdAt: { gte: signupsSince } }, select: { createdAt: true } }),
+    ]);
+    const summary = {
+      everyone, confirmed, twoFactor, suspended, onboarded,
+      signupsByDay: countPerDay(recentSignups.map((u) => u.createdAt), now, SIGNUP_DAYS),
+    };
     return {
       success: true,
       data: {
-        total, page, pageSize,
+        total, page, pageSize, summary,
         items: rows.map((u) => ({
           id: u.id, name: u.name, email: u.email, systemRole: u.systemRole, status: u.status,
           emailVerified: Boolean(u.emailVerifiedAt), onboardingCompleted: u.onboardingCompleted, twoFactor: Boolean(u.totpEnabledAt),

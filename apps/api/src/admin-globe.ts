@@ -43,3 +43,19 @@ export function globeTimeline(events: GlobeEvent[], now: Date, hours: number): {
   }
   return { stepHours, points };
 }
+
+/**
+ * How many of the given times fall on each UTC day, for the last `days` days including today, oldest first.
+ * Used by the admin Security and People pages for their daily bars.
+ */
+export function countPerDay(times: Date[], now: Date, days: number): Array<{ start: string; count: number }> {
+  const day = 24 * HOUR;
+  const today = Math.floor(now.getTime() / day) * day;
+  const first = today - (days - 1) * day;
+  const points = Array.from({ length: days }, (_, i) => ({ start: new Date(first + i * day).toISOString(), count: 0 }));
+  for (const time of times) {
+    const point = points[Math.floor((time.getTime() - first) / day)];
+    if (point) point.count += 1;
+  }
+  return points;
+}

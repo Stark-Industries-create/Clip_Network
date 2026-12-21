@@ -6,8 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
-  AdminPage, DataBoundary, EmptyState, Frame, LoadingPanel, RefreshControl, Section, useAdminData,
+  AdminPage, CHART, DailyBars, DataBoundary, EmptyState, Frame, LoadingPanel, Panel, RefreshControl, Section, StatStrip, toStats, useAdminData,
 } from '@/components/admin/console/kit';
+import { formatNumber } from '@/components/admin/console/format';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
@@ -38,6 +39,16 @@ interface SecurityPayload {
     workspace?: { name: string };
     user?: { email: string };
   }>;
+  /** True totals; the lists above are capped. Missing from an API older than this page. */
+  summary?: {
+    signedIn: number;
+    adminsSignedIn: number;
+    keysInUse: number;
+    keysTurnedOff: number;
+    keysUsedLast30Days: number;
+    activityByDay: Array<{ start: string; count: number }>;
+    activityCapped: boolean;
+  };
 }
 
 /** "WorkspaceMember" -> "Workspace member", "USER_REGISTERED" -> "User registered". */
@@ -87,9 +98,37 @@ export default function AdminSecurityPage() {
           </>
         )}
       >
-      {(data) => (
+      {(data) => {
+        const summary = data.summary;
+        const activityTotal = summary ? summary.activityByDay.reduce((sum, d) => sum + d.count, 0) : 0;
+        return (
         <>
-          <Section title="Signed in right now" count={data.sessions.length}>
+          {summary && (
+            <Section title="At a glance">
+              <StatStrip
+                stats={toStats([
+                  {
+                    label: 'Signed in',
+                    value: formatNumber(summary.signedIn),
+                    note: summary.adminsSignedIn ? `${formatNumber(summary.adminsSignedIn)} of them company admins` : 'no company admins',
+                  },
+                  { label: 'Activity, 14 days', value: `${formatNumber(activityTotal)}${summary.activityCapped ? '+' : ''}`, note: 'recorded changes' },
+                  { label: 'Access keys in use', value: formatNumber(summary.keysInUse), note: `${formatNumber(summary.keysUsedLast30Days)} used in the last 30 days` },
+                  { label: 'Keys turned off', value: formatNumber(summary.keysTurnedOff) },
+                ])}
+              />
+              <Panel as="h3" title="Activity per day" meta="Last 14 days, UTC">
+                <DailyBars
+                  points={summary.activityByDay}
+                  unit={['change', 'changes']}
+                  color={CHART.ink}
+                  label={`Recorded changes per day over the last 14 days: ${formatNumber(activityTotal)} in all, most on one day ${formatNumber(Math.max(0, ...summary.activityByDay.map((d) => d.count)))}.`}
+                />
+              </Panel>
+            </Section>
+          )}
+
+          <Section title="Signed in right now" count={summary && summary.signedIn > data.sessions.length ? `newest ${data.sessions.length} of ${formatNumber(summary.signedIn)}` : data.sessions.length}>
             <Frame>
               {data.sessions.length === 0 ? (
                 <EmptyState compact icon={MonitorSmartphone} className="m-4" title="Nobody is signed in" />
@@ -200,7 +239,8 @@ export default function AdminSecurityPage() {
             </Frame>
           </Section>
         </>
-      )}
+        );
+      }}
       </DataBoundary>
     </AdminPage>
   );

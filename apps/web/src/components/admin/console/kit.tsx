@@ -511,7 +511,6 @@ export const CHART = {
   },
 } as const;
 
-/** A legend row of coloured keys (Recharts' own legend is hard to style in both themes). */
 /** Horizontal bars as plain rows: label, bar, mono count. */
 export function BarList({ rows, label, color = CHART.soft, onSelect, selected }: {
   rows: Array<{ key: string; label: string; value: number; display?: string }>; label: string; color?: string;
@@ -572,6 +571,43 @@ export function RangeBar({ typical, slow, max, warn = false }: { typical: number
   );
 }
 
+/**
+ * One bar per UTC day, as plain blocks (no chart library, so every admin page stays light). Hovering a bar shows its
+ * day and count; the caller's `label` is the screen-reader summary. Days with nothing show a faint stub, so a quiet
+ * day still reads as a day.
+ */
+export function DailyBars({ points, label, color = CHART.soft, unit }: {
+  points: Array<{ start: string; count: number }>;
+  label: string;
+  color?: string;
+  /** Singular and plural nouns for the hover text, e.g. ['sign-up', 'sign-ups']. */
+  unit: [string, string];
+}) {
+  const max = Math.max(1, ...points.map((p) => p.count));
+  const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return (
+    <figure className="px-4 pb-3 pt-4">
+      <div role="img" aria-label={label} className="flex h-24 items-end justify-between gap-[3px]">
+        {points.map((p) => (
+          <span
+            key={p.start}
+            title={`${day(p.start)}: ${formatNumber(p.count)} ${p.count === 1 ? unit[0] : unit[1]}`}
+            className="min-w-0 max-w-8 flex-1 rounded-t-[2px]"
+            style={{ height: p.count ? `${Math.max(6, (p.count / max) * 100)}%` : '2px', background: p.count ? color : CHART.grid }}
+          />
+        ))}
+      </div>
+      {points.length > 0 && (
+        <figcaption className="mt-2 flex justify-between font-mono text-xs tabular-nums text-muted-foreground">
+          <span>{day(points[0]!.start)}</span>
+          <span>{day(points[points.length - 1]!.start)}</span>
+        </figcaption>
+      )}
+    </figure>
+  );
+}
+
+/** A legend row of coloured keys (Recharts' own legend is hard to style in both themes). */
 export function ChartKey({ items }: { items: Array<{ label: string; color: string; dashed?: boolean }> }) {
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 px-4 pt-3 text-xs text-muted-foreground">

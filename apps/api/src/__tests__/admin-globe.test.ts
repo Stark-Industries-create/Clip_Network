@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { globeTimeline } from '../admin-globe.js';
+import { countPerDay, globeTimeline } from '../admin-globe.js';
 
 const now = new Date('2026-12-21T10:30:00Z');
 
@@ -32,5 +32,22 @@ describe('globeTimeline', () => {
     const hour = points.find((p) => p.start === '2026-12-21T09:00:00.000Z')!;
     expect(hour).toMatchObject({ signups: 1, signIns: 1, payments: 2, failed: 1, refunds: 1, revenueCents: 2000 });
     expect(points.reduce((sum, p) => sum + p.signups, 0)).toBe(1);
+  });
+});
+
+describe('countPerDay', () => {
+  it('counts the last N UTC days including today, oldest first, and ignores times outside them', () => {
+    const points = countPerDay([
+      new Date('2026-12-21T00:00:00Z'),
+      new Date('2026-12-21T09:00:00Z'),
+      new Date('2026-12-19T23:59:59Z'),
+      new Date('2026-12-18T23:59:59Z'),
+      new Date('2026-12-22T00:00:00Z'),
+    ], now, 3);
+    expect(points).toEqual([
+      { start: '2026-12-19T00:00:00.000Z', count: 1 },
+      { start: '2026-12-20T00:00:00.000Z', count: 0 },
+      { start: '2026-12-21T00:00:00.000Z', count: 2 },
+    ]);
   });
 });

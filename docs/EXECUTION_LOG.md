@@ -3,6 +3,23 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: figures and daily bars on Security and People
+
+Security and People only listed rows, and both lists are capped (sessions 50, activity 80, people 25 a page), so charts
+drawn from them would have misled. Both APIs now return true totals instead:
+- GET /api/v1/admin/security adds `summary`: signed-in sessions (and how many are company admins), access keys in use,
+  turned off and used in the last 30 days, and recorded changes per UTC day for 14 days (`activityCapped` says if the
+  day count hit its 50,000-row limit).
+- GET /api/v1/admin/console/users adds `summary` for everyone, whatever the filters: accounts, finished setup, email
+  confirmed, two-step sign-in, suspended, and new accounts per UTC day for 30 days.
+- `countPerDay` (apps/api/src/admin-globe.ts) does the day bucketing, tested on its own.
+- The pages show these as a figure strip and a `DailyBars` chart (new in the admin kit, plain blocks with no chart
+  library). People keeps its figures on screen while a new filter loads, since they do not change with the filter.
+  Security's "Signed in right now" count reads "newest 24 of 61" when the list is cut short.
+Checked: API types and tests (globe 4, admin console 14, integration suite 27, which now asserts the security summary),
+web types and tests (383). In the browser at 1440px and 375px with no sideways scroll; the local API container
+predates this change, so the figures were checked with sample summaries patched into the tab only.
+
 ## 2026-12-21: charts on the admin data pages
 
 The admin pages listed their figures as numbers only. Now each shows the shape of them, from data the APIs already

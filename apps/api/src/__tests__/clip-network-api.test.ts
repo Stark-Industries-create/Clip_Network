@@ -1048,6 +1048,11 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     expect(sec.statusCode).toBe(200);
     expect(sec.json().data.auditLogs.length).toBeGreaterThanOrEqual(1);
     expect(sec.json().data.sessions.length).toBeGreaterThanOrEqual(1);
+    const secSummary = sec.json().data.summary;
+    expect(secSummary.signedIn).toBeGreaterThanOrEqual(sec.json().data.sessions.length);
+    expect(secSummary.adminsSignedIn).toBeGreaterThanOrEqual(1);
+    expect(secSummary.activityByDay).toHaveLength(14);
+    expect(secSummary.activityByDay.at(-1).count).toBeGreaterThanOrEqual(1);
 
     const tickets = await app.inject({
       method: 'GET',

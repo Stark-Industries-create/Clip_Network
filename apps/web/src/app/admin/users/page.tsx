@@ -6,8 +6,8 @@ import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { accountLabel, planLabel, priorityLabel, roleLabel, subscriptionLabel, ticketStatusLabel } from '@/components/admin/admin-labels';
 import {
-  AdminPage, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, FactList, Frame, LoadingPanel, Pagination,
-  RefreshControl, RowButton, SearchBox, Section, Segmented, SelectFilter, Td, Th, Toolbar, queryString, useAdminData, useDebounced,
+  AdminPage, CHART, DailyBars, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, FactList, Frame, LoadingPanel, Pagination,
+  Panel, RefreshControl, RowButton, SearchBox, Section, Segmented, SelectFilter, StatStrip, Td, Th, Toolbar, queryString, toStats, useAdminData, useDebounced,
 } from '@/components/admin/console/kit';
 import { countryName, formatDate, formatDateTime, formatNumber, timeAgo } from '@/components/admin/console/format';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -31,11 +31,51 @@ interface PersonRow {
   deletionScheduledAt: string | null;
 }
 
+interface PeopleSummary {
+  everyone: number;
+  confirmed: number;
+  twoFactor: number;
+  suspended: number;
+  onboarded: number;
+  signupsByDay: Array<{ start: string; count: number }>;
+}
+
 interface PeoplePage {
   total: number;
   page: number;
   pageSize: number;
   items: PersonRow[];
+  /** Figures for everyone, whatever the filters. Missing from an API older than this page. */
+  summary?: PeopleSummary;
+}
+
+function share(part: number, whole: number) {
+  return whole > 0 ? `${Math.round((part / whole) * 100)}% of everyone` : undefined;
+}
+
+/** The at-a-glance strip and 30 days of sign-ups. Describes everyone, so it stays put while filtering. */
+function PeopleOverview({ summary }: { summary: PeopleSummary }) {
+  const signups = summary.signupsByDay.reduce((sum, d) => sum + d.count, 0);
+  return (
+    <Section title="At a glance">
+      <StatStrip
+        stats={toStats([
+          { label: 'Everyone', value: formatNumber(summary.everyone), note: `${formatNumber(summary.onboarded)} finished setup` },
+          { label: 'Email confirmed', value: formatNumber(summary.confirmed), note: share(summary.confirmed, summary.everyone) },
+          { label: 'Two-step sign-in', value: formatNumber(summary.twoFactor), note: share(summary.twoFactor, summary.everyone) },
+          { label: 'Suspended', value: formatNumber(summary.suspended), tone: summary.suspended ? 'warning' : 'default' },
+        ])}
+      />
+      <Panel as="h3" title="New accounts per day" meta={`${formatNumber(signups)} in the last 30 days, UTC`}>
+        <DailyBars
+          points={summary.signupsByDay}
+          unit={['new account', 'new accounts']}
+          color={CHART.ink}
+          label={`New accounts per day over the last 30 days: ${formatNumber(signups)} in all.`}
+        />
+      </Panel>
+    </Section>
+  );
 }
 
 interface PersonDetail {
@@ -101,6 +141,10 @@ export default function AdminUsersPage() {
     `/api/v1/admin/console/users${queryString({ q: search, status, role, verified, page, pageSize: PAGE_SIZE })}`,
   );
   const filtered = Boolean(search || status || role || verified);
+  // The figures describe everyone, so the last ones stay on screen while a new filter loads.
+  const [summary, setSummary] = useState<PeopleSummary | null>(null);
+  const latestSummary = list.data?.summary;
+  useEffect(() => { if (latestSummary) setSummary(latestSummary); }, [latestSummary]);
 
   function clearFilters() {
     setQ(''); setStatus(''); setRole(''); setVerified('');
@@ -112,6 +156,7 @@ export default function AdminUsersPage() {
       description="Everyone with an account. Check whether they confirmed their email, see where they sign in from, and suspend or reactivate sign-in."
       actions={<RefreshControl updatedAt={list.updatedAt} refreshing={list.refreshing} onRefresh={list.reload} />}
     >
+      {summary && <PeopleOverview summary={summary} />}
       <Section
         title="Accounts"
         count={list.data ? `${formatNumber(list.data.total)} ${list.data.total === 1 ? 'person' : 'people'}` : undefined}

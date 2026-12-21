@@ -18,6 +18,7 @@ import { queueMetrics } from './services/queue-metrics.js';
 import { summarizeAnalysisCosts } from './engines/discovery/cascade.js';
 import { evaluatePolicies } from './services/policy-eval.js';
 import { postingPaused } from './services/posting-pause.js';
+import { countPerDay } from './admin-globe.js';
 
 const ESTIMATED_COGS_PER_CLIP_USD = 0.013;
 
@@ -470,7 +471,28 @@ export function registerSuperAdminControlCenterRoutes(
         take: 50,
       }),
     ]);
-    return { success: true, data: { auditLogs, sessions, apiKeys } };
+    // True totals for the page's figures and bars; the lists above are capped.
+    const ACTIVITY_DAYS = 14;
+    const ACTIVITY_CAP = 50_000;
+    const activitySince = new Date(Math.floor(now.getTime() / 86_400_000) * 86_400_000 - (ACTIVITY_DAYS - 1) * 86_400_000);
+    const [signedIn, adminsSignedIn, keysInUse, keysTurnedOff, keysUsedLast30Days, recentActivity] = await Promise.all([
+      prisma.session.count({ where: { expiresAt: { gt: now } } }),
+      prisma.session.count({ where: { expiresAt: { gt: now }, user: { systemRole: 'SUPER_ADMIN' } } }),
+      prisma.apiKey.count({ where: { revokedAt: null } }),
+      prisma.apiKey.count({ where: { revokedAt: { not: null } } }),
+      prisma.apiKey.count({ where: { revokedAt: null, lastUsedAt: { gte: new Date(now.getTime() - 30 * 86_400_000) } } }),
+      prisma.auditLog.findMany({ where: { createdAt: { gte: activitySince } }, select: { createdAt: true }, take: ACTIVITY_CAP }),
+    ]);
+    const summary = {
+      signedIn,
+      adminsSignedIn,
+      keysInUse,
+      keysTurnedOff,
+      keysUsedLast30Days,
+      activityByDay: countPerDay(recentActivity.map((r) => r.createdAt), now, ACTIVITY_DAYS),
+      activityCapped: recentActivity.length >= ACTIVITY_CAP,
+    };
+    return { success: true, data: { auditLogs, sessions, apiKeys, summary } };
   });
 
   app.post('/api/v1/admin/sessions/:sessionId/revoke', async (request, reply) => {

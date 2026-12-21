@@ -174,6 +174,11 @@ describe('Admin console API', () => {
     const all = await get('/api/v1/admin/console/users');
     expect(all.total).toBe(3);
     expect(all.items[0]).toHaveProperty('lastSignInAt');
+    expect(all.summary).toMatchObject({ everyone: 3, suspended: 0 });
+    expect(all.summary.signupsByDay).toHaveLength(30);
+    expect(all.summary.signupsByDay.at(-1).count).toBe(3);
+    // The figures describe everyone, not the filtered list.
+    expect((await get('/api/v1/admin/console/users?q=Second')).summary.everyone).toBe(3);
     expect((await get('/api/v1/admin/console/users?q=Second')).items.map((u: { id: string }) => u.id)).toEqual([secondId]);
     expect((await get('/api/v1/admin/console/users?q=OWNER%40console')).items.map((u: { id: string }) => u.id)).toEqual([ownerId]);
     expect((await get('/api/v1/admin/console/users?role=SUPER_ADMIN')).items.map((u: { id: string }) => u.id)).toEqual([adminId]);
