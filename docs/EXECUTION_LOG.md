@@ -3,6 +3,29 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: Progress bar, pending buttons, kit tests and an accessibility pass
+
+Four hand-made progress bars (usage limits, creator setup, first-clip wait) move onto a new `Progress` in the kit:
+the same role, value and label every time, and an unknown amount shows as a pulsing bar (with motion reduced, a faint
+full bar, so it never reads as a third done). Four buttons that drew their own spinner (pause posting, take series
+apart, group into series, fix automatically on phones) use `Button pending`, which also disables them while running.
+The web tests can now render kit components (`vitest.config.ts` maps `@/` and compiles JSX; `kit.test.tsx`).
+The first run caught a bug: an `Alert` with no variant was announced as an interruption, not a status. No page used one
+that way, so nothing users saw changed.
+
+An accessibility review of the new kit parts found, and this fixes:
+- ToggleGroup could leave two Tab stops when its value loaded after the first render; the tab stop is now set from the
+  DOM on every render.
+- A pick-one set is announced as radios (`radiogroup` / `radio` / `aria-checked`), as Radix does, not as toggles
+  that could be switched off.
+- Only errors interrupt a screen reader; warnings are read in turn. Errors and warnings now say "Error:" or
+  "Warning:" to screen readers, since their colour and icon do not.
+Not changed: `pending` keeps `disabled` (with only `aria-disabled`, Enter in a form would still submit twice); its
+comment no longer claims the label change is announced.
+Checked: web types and tests (383); on the local web server the reset-password error is role=alert and reads
+"Error: We couldn't send...", with the same look. The Docker stack was down, so the signed-in pages were not
+rechecked in the browser this round.
+
 ## 2026-12-21: one ToggleGroup for every pick-one choice
 
 The shadcn rules say option sets use ToggleGroup, not a loop of buttons with a hand-kept pressed state. Of 34

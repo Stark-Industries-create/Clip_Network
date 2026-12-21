@@ -37,15 +37,20 @@ export function Alert({ className, variant, action, plain = false, children, ...
   return (
     <div
       data-slot="alert"
-      // Problems interrupt; plain notices are read in turn.
-      role={variant === 'default' ? 'status' : 'alert'}
+      // Only errors interrupt; warnings and notices are read in turn.
+      role={variant === 'destructive' ? 'alert' : 'status'}
       className={cn(alertVariants({ variant }), className)}
       {...props}
     >
       {!plain && (
         <Icon aria-hidden className={cn('size-4 shrink-0', variant === 'destructive' ? 'text-destructive' : variant === 'warning' ? 'text-warning' : 'text-muted-foreground')} />
       )}
-      <div className="min-w-0 flex-1">{children}</div>
+      <div className="min-w-0 flex-1">
+        {/* The colour and icon say how serious it is; this says it to screen readers too. */}
+        {variant === 'destructive' && <span className="sr-only">Error: </span>}
+        {variant === 'warning' && <span className="sr-only">Warning: </span>}
+        {children}
+      </div>
       {action && <div data-slot="alert-action" className="flex shrink-0 items-center gap-2">{action}</div>}
     </div>
   );

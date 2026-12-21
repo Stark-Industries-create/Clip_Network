@@ -37,8 +37,10 @@ export interface ButtonProps
     VariantProps<typeof buttonVariants> {
   asChild?: boolean;
   /**
-   * The action is running: the button is disabled (so it cannot be sent twice), says so to screen readers
-   * and shows a spinner before its label. Pass the label for the running state as children, e.g. "Saving...".
+   * The action is running: the button is disabled (so it cannot be sent twice, Enter in a form included), marked
+   * aria-busy and shows a spinner before its label. Pass the label for the running state as children, e.g.
+   * "Saving...". A label change on a button is not announced: say the outcome with notify() or a status line.
+   * Ignored with asChild.
    */
   pending?: boolean;
 }

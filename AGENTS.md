@@ -15,8 +15,8 @@ Use the skill for component APIs, composition and the shadcn CLI's read-only com
   use `components/ui/status-badge.tsx`, page sections use `components/ui/section.tsx`, loading uses `Skeleton` from
   `components/ui/skeleton.tsx`, callouts and errors use `Alert` / `LoadError` from `components/ui/alert.tsx`,
   confirmations use `useConfirm` from `components/ui/dialog.tsx`, option sets use `ToggleGroup` from
-  `components/ui/toggle-group.tsx`, tables use `components/ui/table.tsx`, inputs use `components/ui/input.tsx`.
-  `Button` has its own `pending` prop.
+  `components/ui/toggle-group.tsx`, progress bars use `Progress` from `components/ui/progress.tsx`, tables use `components/ui/table.tsx`, inputs use `components/ui/input.tsx`.
+  `Button` has its own `pending` prop. Kit components can be rendered in tests: `src/components/ui/kit.test.tsx`.
 - Never run `shadcn init`, `apply`, a preset, or `add --overwrite` here: they rewrite `globals.css` and the kit.
   Add a new component only after `add --dry-run` and `--diff`, then restyle it to the kit (6px radius, warm
   near-black, lime only for the main action) and check it in the browser.

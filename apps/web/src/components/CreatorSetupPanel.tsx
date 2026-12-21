@@ -11,6 +11,7 @@ import { usePolling } from '@/lib/use-polling';
 import type { EditingStyleSpec } from '@/lib/editing-style';
 import { friendlyError } from '@/lib/humanize';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Progress } from '@/components/ui/progress';
 
 export interface SetupCreator {
   id: string;
@@ -145,11 +146,8 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
           {now.share !== null && now.busy && <span className="ml-auto shrink-0 tabular-nums text-xs text-muted-foreground">{Math.round(now.share * 100)}%</span>}
         </p>
         {now.busy && (
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Progress"
-            aria-valuemin={0} aria-valuemax={100} aria-valuenow={now.share === null ? undefined : Math.round(now.share * 100)}>
-            <div className={`h-full rounded-full bg-foreground/75 transition-[width] duration-700 ${now.share === null ? 'w-1/3 animate-pulse' : ''}`}
-              style={now.share === null ? undefined : { width: `${Math.max(4, now.share * 100)}%` }} />
-          </div>
+          <Progress className="mt-2 bg-muted" label="Progress" barClassName="duration-700"
+            value={now.share === null ? null : Math.max(4, now.share * 100)} />
         )}
         {finished && (
           recording.detectionStatus === 'MOMENTS_READY'

@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 /*
  * shadcn/ui's ToggleGroup API (single choice) built on the kit's Button, without another dependency: one choice of a
  * few (a view, a filter, a mode). The group is one Tab stop; the arrow keys, Home and End move between choices and
- * Space or Enter picks one, as in Radix's ToggleGroup. `chips` sets the choices apart (filters with counts);
+ * Space or Enter picks one, as in Radix's ToggleGroup, which also announces a single-choice group as radios. `chips` sets the choices apart (filters with counts);
  * `segmented` joins them into one control (a view switch).
  */
 type Variant = 'chips' | 'segmented';
@@ -30,9 +30,11 @@ export function ToggleGroup({ type: _type = 'single', value, onValueChange, vari
   const ref = React.useRef<HTMLDivElement>(null);
   const ctx = React.useMemo(() => ({ value, onValueChange, variant, size, quiet }), [value, onValueChange, variant, size, quiet]);
 
-  // One Tab stop: the chosen item, or the first when nothing in the group is chosen.
+  // One Tab stop: the chosen item, or the first when nothing in the group is chosen. Set on every render from the
+  // DOM, so an item made tabbable as the fallback is reset once something is chosen (or loads later).
   React.useLayoutEffect(() => {
     const items = Array.from(ref.current?.querySelectorAll<HTMLElement>(ITEM) ?? []);
+    for (const item of items) item.tabIndex = item.getAttribute('aria-checked') === 'true' ? 0 : -1;
     if (items.length && !items.some((item) => item.tabIndex === 0)) items[0].tabIndex = 0;
   });
 
@@ -53,7 +55,7 @@ export function ToggleGroup({ type: _type = 'single', value, onValueChange, vari
     <ToggleGroupContext.Provider value={ctx}>
       <div
         ref={ref}
-        role="group"
+        role="radiogroup"
         data-slot="toggle-group"
         data-variant={variant}
         onKeyDown={move}
@@ -77,7 +79,8 @@ export function ToggleGroupItem({ value, className, size, children, ...props }: 
       type="button"
       data-slot="toggle-group-item"
       data-state={on ? 'on' : 'off'}
-      aria-pressed={on}
+      role="radio"
+      aria-checked={on}
       tabIndex={on ? 0 : -1}
       size={size ?? group.size}
       variant={on ? 'selected' : group.variant === 'chips' && !group.quiet ? 'outline' : 'ghost'}

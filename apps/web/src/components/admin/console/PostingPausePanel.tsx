@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Loader2, PauseCircle, PlayCircle } from 'lucide-react';
+import { PauseCircle, PlayCircle } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/dialog';
@@ -104,10 +104,9 @@ export function PostingPausePanel() {
       )}
       <Button
         variant={data.paused ? 'outline' : 'destructive'}
-        disabled={busy}
+        pending={busy}
         onClick={() => void change(!data.paused)}
       >
-        {busy && <Loader2 aria-hidden className="h-4 w-4 animate-spin" />}
         {data.paused ? 'Resume posting' : 'Pause all posting'}
       </Button>
       {dialog}

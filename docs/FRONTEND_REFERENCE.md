@@ -214,6 +214,8 @@ answers "what needs me here, and what is the one step forward?" before anything 
    Problems and notices use `Alert` from `components/ui/alert.tsx` (card surface, hairline border tinted by the variant, icon in colour, the fix
    button in `action`); a section that failed to load uses `LoadError` (message plus Try again). Never a
    hand-styled error box or a bare red line, and never `window.confirm`: use `useConfirm` from `dialog.tsx`.
+   Progress bars use `Progress` from `components/ui/progress.tsx` (`value` 0-100, `null` while how far is not
+   known). A button whose action is running uses `pending`, not its own spinner.
    A choice of one among a few (a view, a filter, a mode) is a `ToggleGroup` from `components/ui/toggle-group.tsx`
    (`chips` for filters, `segmented` for a view switch, `quiet` for borderless): one Tab stop, arrow keys between
    choices. A single on/off button keeps `aria-pressed` on a plain `Button`.

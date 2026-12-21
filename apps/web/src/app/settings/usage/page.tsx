@@ -8,6 +8,7 @@ import { SettingsFrame } from '@/components/layout/SettingsTabs';
 import { PageStack, Section, StatStrip, type Stat } from '@/components/ui/section';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { Progress } from '@/components/ui/progress';
 
 export default function SettingsUsagePage() {
   const { token, workspace, plans } = useAuth();
@@ -122,15 +123,7 @@ function toStat(m: { label: string; href: string; used: number; limit: number })
     ),
     sub: (
       <>
-        <span
-          className="mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-secondary"
-          role="progressbar" aria-label={m.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
-        >
-          <span
-            className={`block h-full transition-[width] duration-150 ease-out motion-reduce:transition-none ${pct >= 100 ? 'bg-destructive' : pct >= 80 ? 'bg-warning' : 'bg-primary'}`}
-            style={{ width: `${pct}%` }}
-          />
-        </span>
+        <Progress className="mt-1.5" label={m.label} value={pct} tone={pct >= 100 ? 'destructive' : pct >= 80 ? 'warning' : 'primary'} />
         {status && <span className={`mt-1 block ${pct >= 100 ? 'text-destructive' : 'text-warning'}`}>{status}</span>}
       </>
     ),

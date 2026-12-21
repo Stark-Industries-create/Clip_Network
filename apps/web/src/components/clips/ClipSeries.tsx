@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/dialog';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -91,8 +90,8 @@ export function SeriesPanel({ clip, onChanged }: { clip: ClipJob; onChanged: () 
       )}
       <p className="text-xs text-muted-foreground">Parts post in order on each account, spaced apart, so viewers meet them in this order.</p>
       {permissions.includes('clip.edit') && (
-        <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" disabled={busy} onClick={() => void takeApart()}>
-          {busy && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />} Take series apart
+        <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" pending={busy} onClick={() => void takeApart()}>
+          Take series apart
         </Button>
       )}
       {dialog}
@@ -130,10 +129,9 @@ export function GroupSeriesButton({ videoId, onChanged, className }: { videoId: 
   }
 
   return (
-    <button type="button" onClick={() => void group()} disabled={busy}
-      title="Group clips that continue the same story into Part 1, 2, 3"
-      className={cn('inline-flex h-8 items-center gap-1.5 rounded-lg bg-secondary px-3 text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/70 disabled:opacity-40', className)}>
-      {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Group into series
-    </button>
+    <Button variant="secondary" size="sm" pending={busy} onClick={() => void group()}
+      title="Group clips that continue the same story into Part 1, 2, 3" className={cn('gap-1.5', className)}>
+      Group into series
+    </Button>
   );
 }

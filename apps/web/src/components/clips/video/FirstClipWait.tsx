@@ -13,6 +13,7 @@ import { timeLeftLabel, WAIT_STEPS, waitState } from '@/lib/wait-estimate';
 import { upgradeHref } from '@/lib/upgrade';
 import type { ReplayStatus, Wait } from '@/lib/replay-page';
 import { beingMade } from '@/lib/video-flow';
+import { Progress } from '@/components/ui/progress';
 
 /**
  * The wait for the first clip of a recording: the three steps it really goes through, an honest estimate of the time
@@ -77,11 +78,9 @@ export function FirstClipWait({ status, wait: now, loadedAt, canMake, planTier, 
       >
         {now.steps ? (
           <>
-            <div className="h-1.5 w-full overflow-hidden rounded bg-muted" role="progressbar" aria-label="Progress towards the first clip"
-              aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(wait.share * 100)}>
-              {/* Eases over the poll interval, so it creeps forward instead of jumping every few seconds. */}
-              <div className="h-full bg-foreground transition-[width] duration-[4000ms] ease-linear motion-reduce:transition-none" style={{ width: `${Math.round(wait.share * 1000) / 10}%` }} />
-            </div>
+            {/* Eases over the poll interval, so it creeps forward instead of jumping every few seconds. */}
+            <Progress className="rounded bg-muted" label="Progress towards the first clip" value={wait.share * 100}
+              barClassName="rounded-none bg-foreground duration-[4000ms] ease-linear" />
             <ol className="space-y-2.5" aria-label="Steps">
               {WAIT_STEPS.map((label, index) => {
                 const done = index < wait.step;

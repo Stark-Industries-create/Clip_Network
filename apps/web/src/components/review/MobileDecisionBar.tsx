@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Loader2, Pencil } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { warmEditor } from '@/components/clips/ClipPreviewActions';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -57,8 +57,8 @@ export function MobileDecisionBar({
           </Button>
         )}
         {primary === 'fix' && (
-          <Button className="h-12 flex-1" variant={primaryLime ? 'default' : 'outline'} disabled={busy || fixing} aria-keyshortcuts="F" onClick={onFix}>
-            {fixing && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}Fix automatically
+          <Button className="h-12 flex-1" variant={primaryLime ? 'default' : 'outline'} disabled={busy} pending={fixing} aria-keyshortcuts="F" onClick={onFix}>
+            Fix automatically
           </Button>
         )}
       </div>
