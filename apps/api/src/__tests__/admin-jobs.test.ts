@@ -26,7 +26,7 @@ describe('Admin job dashboard', () => {
   const list = async (query = '') => {
     const res = await app.inject({ method: 'GET', url: `/api/v1/admin/jobs${query}`, headers: admin });
     expect(res.statusCode).toBe(200);
-    return res.json().data as { jobs: Job[]; counts: Record<string, number> };
+    return res.json().data as { jobs: Job[]; counts: Record<string, number>; byKind: Record<string, Record<string, number>> };
   };
   const find = async (id: string) => (await list()).jobs.find((job) => job.id === id)!;
   const act = (kind: string, id: string, action: string) =>
@@ -194,5 +194,9 @@ describe('Admin job dashboard', () => {
     expect(cancelled.jobs.length).toBeGreaterThanOrEqual(2);
     expect(cancelled.jobs.every((job) => job.state === 'CANCELLED')).toBe(true);
     expect(cancelled.counts.CANCELLED).toBe(cancelled.jobs.length);
+    // Per kind, the counts add up to the overall counts, and a kind filter keeps only that kind.
+    const sum = Object.values(cancelled.byKind).reduce((n, states) => n + (states.CANCELLED ?? 0), 0);
+    expect(sum).toBe(cancelled.counts.CANCELLED);
+    expect(Object.keys(posts.byKind)).toEqual(['POST']);
   });
 });

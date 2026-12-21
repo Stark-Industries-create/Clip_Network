@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, ServerCog } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
-  AdminPage, DataBoundary, DataTable, EmptyState, LoadingPanel, LoadingSheet, Panel, RefreshControl, Section, StatStrip, Td, Th,
+  AdminPage, DataBoundary, DataTable, RangeBar, ShareBar, EmptyState, LoadingPanel, LoadingSheet, Panel, RefreshControl, Section, StatStrip, Td, Th,
   EmptyValue, toStats, useAdminData,
 } from '@/components/admin/console/kit';
 import { NOT_APPLICABLE, formatDuration, formatNumber, timeAgo } from '@/components/admin/console/format';
@@ -234,6 +234,7 @@ function HealthBody({ data }: { data: HealthData }) {
                 <Th align="right">Waiting</Th>
                 <Th align="right">Oldest wait</Th>
                 <Th align="right">Running</Th>
+                <Th className="w-[28%]"><span className="sr-only">Share of waiting work</span></Th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -243,6 +244,7 @@ function HealthBody({ data }: { data: HealthData }) {
                   <Td align="right" className="font-mono text-[13px]">{formatNumber(row.kind.count)}</Td>
                   <Td align="right" className="font-mono text-[13px]">{row.kind.count ? formatDuration(row.kind.oldestWaitSec) : <EmptyValue />}</Td>
                   <Td align="right" className="font-mono text-[13px]">{row.running === null ? <EmptyValue>{NOT_APPLICABLE}</EmptyValue> : formatNumber(row.running)}</Td>
+                  <Td><ShareBar value={row.kind.count} total={totalWaiting} /></Td>
                 </tr>
               ))}
             </tbody>
@@ -332,6 +334,9 @@ function SpeedSection({ data }: { data: HealthData }) {
     .filter(([, stat]) => stat.n > 0)
     .sort(([, a], [, b]) => (b.p95 ?? 0) - (a.p95 ?? 0))
     .slice(0, 20);
+  // One scale per table, so the bars compare rows.
+  const routeMax = Math.max(0, ...routes.map((row) => row.p95Ms));
+  const stageMax = Math.max(0, ...stages.map(([, stat]) => stat.p95 ?? stat.p50 ?? 0));
   return (
     <Section title="Speed">
       <div className="grid gap-6 xl:grid-cols-2">
@@ -350,6 +355,7 @@ function SpeedSection({ data }: { data: HealthData }) {
                   <Th align="right">Count</Th>
                   <Th align="right">Typical</Th>
                   <Th align="right">Slowest 5%</Th>
+                  <Th className="w-[18%]"><span className="sr-only">Typical against slowest 5%</span></Th>
                   <Th align="right">Size</Th>
                   <Th align="right">Errors</Th>
                 </tr>
@@ -361,6 +367,7 @@ function SpeedSection({ data }: { data: HealthData }) {
                     <Td align="right" className="font-mono text-[13px]">{formatNumber(row.count)}</Td>
                     <Td align="right" className="font-mono text-[13px]">{quick(row.p50Ms)}</Td>
                     <Td align="right" className={cn('font-mono text-[13px]', row.p95Ms >= SLOW_ROUTE_MS && 'text-warning')}>{quick(row.p95Ms)}</Td>
+                    <Td><RangeBar typical={row.p50Ms} slow={row.p95Ms} max={routeMax} warn={row.p95Ms >= SLOW_ROUTE_MS} /></Td>
                     <Td align="right" className="font-mono text-[13px]">{bytes(row.p95Bytes) || <EmptyValue />}</Td>
                     <Td align="right" className={cn('font-mono text-[13px]', row.errorPct > 0 && 'text-destructive')}>{row.errorPct ? `${row.errorPct}%` : <EmptyValue />}</Td>
                   </tr>
@@ -381,6 +388,7 @@ function SpeedSection({ data }: { data: HealthData }) {
                   <Th align="right">Count</Th>
                   <Th align="right">Typical</Th>
                   <Th align="right">Slowest 5%</Th>
+                  <Th className="w-[28%]"><span className="sr-only">Typical against slowest 5%</span></Th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -390,6 +398,7 @@ function SpeedSection({ data }: { data: HealthData }) {
                     <Td align="right" className="font-mono text-[13px]">{formatNumber(stat.n)}</Td>
                     <Td align="right" className="font-mono text-[13px]">{quick(stat.p50)}</Td>
                     <Td align="right" className="font-mono text-[13px]">{quick(stat.p95)}</Td>
+                    <Td><RangeBar typical={stat.p50 ?? 0} slow={stat.p95 ?? stat.p50 ?? 0} max={stageMax} /></Td>
                   </tr>
                 ))}
               </tbody>

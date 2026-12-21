@@ -9,7 +9,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Input, Textarea } from '@/components/ui/input';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
-  AdminPage, DataBoundary, DataTable, EmptyState, EmptyValue, Frame, LoadingPanel, LoadingSheet, Panel, RefreshControl, Section, Segmented,
+  AdminPage, DataBoundary, DataTable, EmptyState, EmptyValue, Frame, LoadingPanel, LoadingSheet, Panel, RefreshControl, Section, Segmented, ShareBar,
   StatStrip, Td, Th, toStats, useAdminData, useDebounced,
 } from '@/components/admin/console/kit';
 import { JourneyPanel, type Journey } from '@/components/admin/console/journey';
@@ -438,6 +438,7 @@ function EmailFrame({ html, title }: { html: string | null; title: string }) {
 // Automatic emails
 
 function AutomaticSection({ rows, onPreview }: { rows: AutomaticEmail[]; onPreview: (id: string) => void }) {
+  const sent30 = rows.reduce((sum, row) => sum + row.sent30, 0);
   return (
     <Section
       title="Automatic emails"
@@ -446,7 +447,7 @@ function AutomaticSection({ rows, onPreview }: { rows: AutomaticEmail[]; onPrevi
     >
       <Frame>
         <DataTable label="Automatic emails">
-          <thead><tr><Th>Email</Th><Th>When it goes</Th><Th align="right">7 days</Th><Th align="right">30 days</Th><Th>Last sent</Th><Th><span className="sr-only">Preview</span></Th></tr></thead>
+          <thead><tr><Th>Email</Th><Th>When it goes</Th><Th align="right">7 days</Th><Th align="right">30 days</Th><Th className="w-[14%]">Share, 30 days</Th><Th>Last sent</Th><Th><span className="sr-only">Preview</span></Th></tr></thead>
           <tbody className="divide-y divide-border">
             {rows.map((row) => (
               <tr key={row.id}>
@@ -454,6 +455,7 @@ function AutomaticSection({ rows, onPreview }: { rows: AutomaticEmail[]; onPrevi
                 <Td className="min-w-[16rem] text-muted-foreground">{row.trigger}</Td>
                 <Td align="right" className="font-mono text-[13px]">{row.sent7 ? formatNumber(row.sent7) : <EmptyValue>0</EmptyValue>}</Td>
                 <Td align="right" className="font-mono text-[13px]">{row.sent30 ? formatNumber(row.sent30) : <EmptyValue>0</EmptyValue>}</Td>
+                <Td><ShareBar value={row.sent30} total={sent30} showPct /></Td>
                 <Td className="whitespace-nowrap text-muted-foreground">
                   {row.lastSentAt ? <span title={formatDateTime(row.lastSentAt)}>{timeAgo(row.lastSentAt)}</span> : <EmptyValue>Never</EmptyValue>}
                 </Td>

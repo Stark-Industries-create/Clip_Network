@@ -12,6 +12,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { Select } from '@/components/ui/select';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
+import { SplitBar, type SplitPart, type Tone } from '@/components/ui/viz';
 
 type Kind = 'ANALYSIS' | 'RENDER' | 'VERSION' | 'POST';
 type State = 'WAITING' | 'RUNNING' | 'RETRYING' | 'FAILED' | 'HELD' | 'DONE' | 'CANCELLED';
@@ -40,7 +41,50 @@ interface JobSpeed {
   allClipsMinutes: number | null;
   firstClipAfterScanMinutes: number | null;
 }
-interface JobsPayload { jobs: Job[]; counts: Record<State, number> }
+interface JobsPayload {
+  jobs: Job[];
+  counts: Record<State, number>;
+  /** The same counts per type. Missing from older API builds. */
+  byKind?: Partial<Record<Kind, Record<State, number>>>;
+}
+
+const STATE_FILL: Record<State, Tone> = {
+  WAITING: 'soft', RUNNING: 'strong', RETRYING: 'warning', HELD: 'warning', FAILED: 'danger', DONE: 'success', CANCELLED: 'faint',
+};
+const MIX_ORDER: State[] = ['FAILED', 'RETRYING', 'HELD', 'RUNNING', 'WAITING', 'DONE', 'CANCELLED'];
+
+function stateParts(counts: Record<State, number>): SplitPart[] {
+  return MIX_ORDER.map((id) => ({
+    key: id, label: STATES.find((option) => option.id === id)?.label ?? id, value: counts[id] ?? 0, tone: STATE_FILL[id],
+  }));
+}
+
+/** Every status at once: one bar for everything, then one per type, so a pile-up in one type stands out. */
+function JobMix({ data }: { data: JobsPayload }) {
+  const kinds = (Object.keys(KIND_LABEL) as Kind[]).filter((k) => data.byKind?.[k]);
+  const total = Object.values(data.counts).reduce((n, v) => n + v, 0);
+  if (total === 0) return null;
+  return (
+    <Frame className="space-y-4 p-4">
+      <SplitBar label="Items by status" parts={stateParts(data.counts)} />
+      {kinds.length > 1 && (
+        <ul className="space-y-2.5" aria-label="Items by type and status">
+          {kinds.map((k) => {
+            const counts = data.byKind![k]!;
+            const sum = Object.values(counts).reduce((n, v) => n + v, 0);
+            return (
+              <li key={k} className="grid grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-3 text-sm">
+                <span className="truncate text-muted-foreground">{KIND_LABEL[k]}</span>
+                <SplitBar legend={false} label={`${KIND_LABEL[k]} by status`} parts={stateParts(counts)} />
+                <span className="w-10 text-right font-mono text-xs tabular-nums text-muted-foreground">{sum}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Frame>
+  );
+}
 
 /** "Scanned 12.4x faster than real time in 4.8 min · first clip after 9 min · all clips after 15 min" */
 function speedText(speed: JobSpeed) {
@@ -220,6 +264,8 @@ function OperationsConsole() {
 
         <DataBoundary state={jobs} loading={<LoadingPanel label="Loading clip processing" rows={8} />}>
         {(data) => (
+          <div className="space-y-4">
+          <JobMix data={data} />
           <Frame>
             {data.jobs.length === 0 ? (
               state === 'FAILED' && !kind ? (
@@ -310,6 +356,7 @@ function OperationsConsole() {
               </div>
             )}
           </Frame>
+          </div>
         )}
         </DataBoundary>
       </Section>

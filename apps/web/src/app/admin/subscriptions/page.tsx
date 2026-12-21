@@ -6,8 +6,8 @@ import { Plug, Receipt, SearchX, Wallet } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { billingSourceLabel, invoiceLabel, planLabel, subscriptionLabel } from '@/components/admin/admin-labels';
 import {
-  AdminPage, DataBoundary, DataTable, EmptyState, Frame, LoadingPanel, LoadingSheet, Pagination, RefreshControl, Section,
-  Segmented, SelectFilter, StatStrip, Td, Th, Toolbar, queryString, toStats, useAdminData,
+  AdminPage, CHART, DataBoundary, DataTable, EmptyState, Frame, LoadingPanel, LoadingSheet, Pagination, RefreshControl, Section,
+  Segmented, SelectFilter, ShareBar, StatStrip, Td, Th, Toolbar, queryString, toStats, useAdminData,
 } from '@/components/admin/console/kit';
 import { countryName, formatDate, formatMoney, formatNumber, formatUsd } from '@/components/admin/console/format';
 
@@ -205,6 +205,7 @@ function Summary({ summary }: { summary: BillingData['summary'] }) {
 }
 
 function PlansSection({ byPlan }: { byPlan: BillingData['summary']['byPlan'] }) {
+  const mrr = byPlan.reduce((sum, row) => sum + row.mrrUsd, 0);
   return (
     <Section title="Plans" count={formatNumber(byPlan.length)} description="List prices, paid-up workspaces only.">
       <Frame>
@@ -215,6 +216,7 @@ function PlansSection({ byPlan }: { byPlan: BillingData['summary']['byPlan'] }) 
               <Th align="right">Price a month</Th>
               <Th align="right">Paid up</Th>
               <Th align="right">Monthly value</Th>
+              <Th className="w-[24%]">Share of revenue</Th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -224,6 +226,7 @@ function PlansSection({ byPlan }: { byPlan: BillingData['summary']['byPlan'] }) 
                 <Td align="right" className="font-mono text-xs">{formatUsd(row.priceMonthlyUsd)}</Td>
                 <Td align="right" className="font-mono text-xs">{formatNumber(row.active)}</Td>
                 <Td align="right" className="font-mono text-xs">{formatUsd(row.mrrUsd)}</Td>
+                <Td><ShareBar value={row.mrrUsd} total={mrr} color={CHART.good} showPct /></Td>
               </tr>
             ))}
           </tbody>

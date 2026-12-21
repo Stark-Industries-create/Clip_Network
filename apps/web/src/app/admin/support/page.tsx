@@ -4,8 +4,10 @@ import React, { useState } from 'react';
 import { Inbox } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
-  AdminPage, DataBoundary, EmptyState, Frame, LoadingPanel, RefreshControl, Section, useAdminData,
+  AdminPage, DataBoundary, EmptyState, Frame, LoadingPanel, RefreshControl, Section, StatStrip, toStats, useAdminData,
 } from '@/components/admin/console/kit';
+import { formatNumber, timeAgo } from '@/components/admin/console/format';
+import { SplitBar } from '@/components/ui/viz';
 import { planLabel, priorityLabel, ticketStatusLabel } from '@/components/admin/admin-labels';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
@@ -117,8 +119,34 @@ export default function AdminSupportPage() {
           </article>
           );
         };
+        const waiting = open.filter((t) => t.status === 'OPEN');
+        const urgent = open.filter((t) => t.priority === 'HIGH').length;
+        const oldest = waiting.reduce<string | null>((min, t) => (!min || t.createdAt < min ? t.createdAt : min), null);
         return (
           <>
+            <Section title="At a glance" description={`The latest ${formatNumber(tickets.length)} requests.`}>
+              <div className="space-y-4">
+                <StatStrip
+                  stats={toStats([
+                    { label: ticketStatusLabel('OPEN').label, value: formatNumber(waiting.length), tone: waiting.length ? 'warning' : 'default', note: oldest ? `oldest sent ${timeAgo(oldest)}` : 'nothing waiting' },
+                    { label: ticketStatusLabel('IN_PROGRESS').label, value: formatNumber(open.length - waiting.length) },
+                    { label: 'Urgent and open', value: formatNumber(urgent), tone: urgent ? 'danger' : 'default' },
+                    { label: 'Resolved', value: formatNumber(resolved.length) },
+                  ])}
+                />
+                <Frame className="p-4">
+                  <SplitBar
+                    label="Requests by status"
+                    parts={[
+                      { key: 'OPEN', label: ticketStatusLabel('OPEN').label, value: waiting.length, tone: 'warning' },
+                      { key: 'IN_PROGRESS', label: ticketStatusLabel('IN_PROGRESS').label, value: open.length - waiting.length, tone: 'strong' },
+                      { key: 'RESOLVED', label: ticketStatusLabel('RESOLVED').label, value: resolved.length, tone: 'success' },
+                    ]}
+                  />
+                </Frame>
+              </div>
+            </Section>
+
             <Section title="Needs a reply" count={open.length}>
               {open.length ? (
                 <Frame className="divide-y divide-border">{open.map(renderTicket)}</Frame>

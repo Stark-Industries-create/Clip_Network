@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { Activity, Building2, CreditCard, Gauge, LifeBuoy, SearchX, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { StatusBadge, statusTone } from '@/components/ui/status-badge';
+import { StatusBadge, statusTone, type StatusTone } from '@/components/ui/status-badge';
+import { SplitBar, type Tone } from '@/components/ui/viz';
 import {
   billingSourceLabel, invoiceLabel, planLabel, priorityLabel, subscriptionLabel, ticketStatusLabel, accountLabel,
 } from '@/components/admin/admin-labels';
@@ -213,17 +214,17 @@ export default function AdminWorkspacesPage() {
   );
 }
 
-function StateCounts({ states, empty }: { states: Record<string, number>; empty: string }) {
+const BAR_TONE: Record<StatusTone, Tone> = { success: 'success', danger: 'danger', warning: 'warning', info: 'strong', neutral: 'soft' };
+
+/** How the workspace's clips or posts split by state: one bar, with the counts in its legend. */
+function StateCounts({ states, empty, label }: { states: Record<string, number>; empty: string; label: string }) {
   const entries = Object.entries(states).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   if (!entries.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {entries.map(([state, n]) => (
-        <StatusBadge key={state} tone={statusTone(state)} size="sm">
-          {humanize(state)} <span className="font-mono tabular-nums">{formatNumber(n)}</span>
-        </StatusBadge>
-      ))}
-    </div>
+    <SplitBar
+      label={label}
+      parts={entries.map(([state, n]) => ({ key: state, label: humanize(state), value: n, tone: BAR_TONE[statusTone(state)] }))}
+    />
   );
 }
 
@@ -317,10 +318,10 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
               </DrawerSection>
 
               <DrawerSection title="Clips by state" icon={Activity}>
-                <StateCounts states={d.clipStates} empty="No clips yet." />
+                <StateCounts states={d.clipStates} empty="No clips yet." label="Clips by state" />
               </DrawerSection>
               <DrawerSection title="Posts by state">
-                <StateCounts states={d.postStates} empty="No posts yet." />
+                <StateCounts states={d.postStates} empty="No posts yet." label="Posts by state" />
               </DrawerSection>
 
               <DrawerSection title="Members" count={d.members.length} icon={Users}>

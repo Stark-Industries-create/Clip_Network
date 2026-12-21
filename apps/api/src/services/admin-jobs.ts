@@ -231,11 +231,15 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
   }
 
   const counts = Object.fromEntries(JOB_STATES.map((state) => [state, jobs.filter((job) => job.state === state).length])) as Record<JobState, number>;
+  // The same counts per kind, for the page's chart. Same window: the latest of each kind, before the state filter.
+  const byKind = Object.fromEntries(JOB_KINDS.filter(want).map((kind) => [kind, Object.fromEntries(
+    JOB_STATES.map((state) => [state, jobs.filter((job) => job.kind === kind && job.state === state).length]),
+  )])) as Partial<Record<JobKind, Record<JobState, number>>>;
   const shown = jobs
     .filter((job) => !filter.state || job.state === filter.state)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, 150);
-  return { jobs: shown, counts };
+  return { jobs: shown, counts, byKind };
 }
 
 export type JobActionResult = { ok: true; workspaceId: string; detail: string } | { ok: false; status: number; error: string };

@@ -5,8 +5,8 @@ import { History, SearchX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import {
-  AdminPage, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, EmptyValue, FactList, Frame, LoadingPanel,
-  RefreshControl, Section, SearchBox, Segmented, SelectFilter, Td, Th, Toolbar, queryString, useAdminData, useDebounced,
+  AdminPage, BarList, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, EmptyValue, FactList, Frame, LoadingPanel,
+  Panel, RefreshControl, Section, SearchBox, Segmented, SelectFilter, Td, Th, Toolbar, queryString, useAdminData, useDebounced,
 } from '@/components/admin/console/kit';
 import { formatDateTime, formatNumber, timeAgo } from '@/components/admin/console/format';
 import { roleLabel } from '@/components/admin/admin-labels';
@@ -143,6 +143,29 @@ export default function AdminAuditPage() {
       description="Every important change, newest first: who did it, to what, and in which workspace. Entries cannot be edited or removed."
       actions={<RefreshControl updatedAt={state.updatedAt} refreshing={state.refreshing} onRefresh={() => void state.reload()} />}
     >
+      {state.data && (state.data.actions.length > 1 || state.data.entityTypes.length > 1) && (
+        <Section title="Most common" description="Across the whole log, not only the filters below. Choose one to filter by it.">
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Panel as="h3" title="Actions" meta={`Top ${Math.min(8, state.data.actions.length)} of ${formatNumber(state.data.actions.length)}`}>
+              <BarList
+                label="Most common actions"
+                rows={[...state.data.actions].sort((a, b) => b.count - a.count).slice(0, 8).map((row) => ({ key: row.action, label: plain(row.action), value: row.count }))}
+                selected={action}
+                onSelect={(key) => setAction(action === key ? '' : key)}
+              />
+            </Panel>
+            <Panel as="h3" title="Records" meta={`Top ${Math.min(8, state.data.entityTypes.length)} of ${formatNumber(state.data.entityTypes.length)}`}>
+              <BarList
+                label="Most changed records"
+                rows={[...state.data.entityTypes].sort((a, b) => b.count - a.count).slice(0, 8).map((row) => ({ key: row.entityType, label: plain(row.entityType), value: row.count }))}
+                selected={entityType}
+                onSelect={(key) => setEntityType(entityType === key ? '' : key)}
+              />
+            </Panel>
+          </div>
+        </Section>
+      )}
+
       <Section
         title="Entries"
         count={shownCount ? `${formatNumber(shownCount)} shown${moreAvailable ? ', more available' : ''}` : undefined}

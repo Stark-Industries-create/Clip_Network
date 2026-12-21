@@ -3,6 +3,25 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: charts on the admin data pages
+
+The admin pages listed their figures as numbers only. Now each shows the shape of them, from data the APIs already
+returned (one addition: the jobs list now also returns its counts per type, tested):
+- Clip processing: one bar of every status, then one per type, so a pile-up in one type stands out.
+- System health: waiting work shows each queue's share; slowest requests and worker steps show typical against
+  slowest-5% time on one scale per table (`RangeBar`).
+- Billing: each plan's share of monthly revenue (`ShareBar`).
+- Audit log: the most common actions and records as bar lists; choosing one filters the log (`BarList` gained
+  `onSelect`). These counts cover the whole log, and the section says so.
+- Support: figures for new, being worked on, urgent and resolved requests, the oldest waiting request, and a status
+  bar, all labelled as the latest requests (the API returns up to 100).
+- Workspaces: a workspace's clips and posts by state are a split bar with counts in its legend, in place of badges.
+- Email: each automatic email's share of the last 30 days' sends.
+Checked: API types and tests (jobs 5, globe 3, admin console 14), web types and tests (383). In the browser at 1440px
+and 375px, every page above renders with no sideways scroll; the audit bar list filters the log. Support had no
+requests locally, so its figures were checked with sample requests added to the response in the browser tab only.
+The running local API predates the per-type counts, so that part of Clip processing was not seen in the browser.
+
 ## 2026-12-21: live map: more figures, marker measures, timeline charts
 
 The live map showed one globe, one table and a feed. Now, all from data the server already had:

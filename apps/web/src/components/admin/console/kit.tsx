@@ -513,13 +513,27 @@ export const CHART = {
 
 /** A legend row of coloured keys (Recharts' own legend is hard to style in both themes). */
 /** Horizontal bars as plain rows: label, bar, mono count. */
-export function BarList({ rows, label, color = CHART.soft }: { rows: Array<{ key: string; label: string; value: number; display?: string }>; label: string; color?: string }) {
+export function BarList({ rows, label, color = CHART.soft, onSelect, selected }: {
+  rows: Array<{ key: string; label: string; value: number; display?: string }>; label: string; color?: string;
+  /** Makes each label a button, for a list that filters the page. Choosing the selected row again clears it. */
+  onSelect?: (key: string) => void;
+  selected?: string;
+}) {
   const max = Math.max(1, ...rows.map((row) => row.value));
   return (
     <ul aria-label={label} className="divide-y divide-border">
       {rows.map((row) => (
-        <li key={row.key} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3 px-4 py-2 text-sm">
-          <span className="truncate">{row.label}</span>
+        <li key={row.key} className={cn('grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3 px-4 py-2 text-sm', selected === row.key && 'bg-secondary/60')}>
+          {onSelect ? (
+            <button
+              type="button"
+              onClick={() => onSelect(row.key)}
+              aria-pressed={selected === row.key}
+              className="truncate text-left outline-none hover:underline focus-visible:rounded focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {row.label}
+            </button>
+          ) : <span className="truncate">{row.label}</span>}
           <span aria-hidden className="h-1.5 overflow-hidden rounded-full bg-secondary">
             <span className="block h-full rounded-full" style={{ width: `${Math.max(2, (row.value / max) * 100)}%`, background: color }} />
           </span>
@@ -527,6 +541,34 @@ export function BarList({ rows, label, color = CHART.soft }: { rows: Array<{ key
         </li>
       ))}
     </ul>
+  );
+}
+
+/** A row's share of a column total, as a thin bar and an optional percent. For table cells beside the number. */
+export function ShareBar({ value, total, color = CHART.soft, showPct = false }: { value: number; total: number; color?: string; showPct?: boolean }) {
+  const pct = total > 0 ? Math.max(0, (value / total) * 100) : 0;
+  return (
+    <span className="flex min-w-[5rem] items-center gap-2">
+      <span aria-hidden className="block h-1.5 flex-1 overflow-hidden rounded-full bg-secondary">
+        <span className="block h-full rounded-full" style={{ width: `${Math.min(100, pct)}%`, background: color }} />
+      </span>
+      {showPct && <span className="w-9 text-right font-mono text-xs tabular-nums text-muted-foreground">{Math.round(pct)}%</span>}
+    </span>
+  );
+}
+
+/**
+ * Typical against slowest-5% time on one shared scale: a solid bar to the typical time, a faint one on to the slow
+ * tail. Rows in a table share `max`, so a long tail stands out down the column. Decorative: the cells beside it
+ * carry the numbers.
+ */
+export function RangeBar({ typical, slow, max, warn = false }: { typical: number; slow: number; max: number; warn?: boolean }) {
+  const pct = (v: number) => `${max > 0 ? Math.min(100, Math.max(0, (v / max) * 100)) : 0}%`;
+  return (
+    <span aria-hidden className="relative block h-1.5 w-full min-w-[5rem] overflow-hidden rounded-full bg-secondary">
+      <span className="absolute inset-y-0 left-0 rounded-full opacity-40" style={{ width: pct(Math.max(typical, slow)), background: warn ? CHART.warn : CHART.soft }} />
+      <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: pct(typical), background: CHART.ink }} />
+    </span>
   );
 }
 
