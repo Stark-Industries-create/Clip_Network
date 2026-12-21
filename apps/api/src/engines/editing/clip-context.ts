@@ -1,5 +1,5 @@
 import { SENTENCE_END, type TimedSpeechCue } from '@clip-network/clip-engine';
-import { ptWord } from '@clip-network/shared';
+import { PORTUGUESE_STOP_WORDS, ptWord } from '@clip-network/shared';
 import type { SelectedHighlight } from './source-automation.js';
 import { topicSegments } from '../discovery/topic-segments.js';
 
@@ -13,9 +13,24 @@ const DEPENDENT_OPENER = /^(?:and|but|so|because|'?cause|which|then|also|or|plus
 /**
  * Portuguese openings that lean back the same way: e, mas, então, porque, por isso, aí/daí, pronouns, sim/não.
  * Accented letters are letters here, so the word end is checked with \p{L} instead of \b. Words that are also
- * English or romanised Nepali are left out or need their accent ("AI is…", "dai", "E-commerce" are not openers).
+ * English or romanised Nepali are left out or need their accent ("AI is…", "dai" are not openers), and an opener
+ * without an accent counts only when the rest of the line reads Portuguese ("E. coli…", "Ela founded…" do not).
  */
-const DEPENDENT_OPENER_PT = /^(?:e|mas|ent[aã]o|porque|por isso|aí|daí|isso|isto|ele|ela|eles|elas|tamb[eé]m|ou|n[aã]o|exato|exatamente|né|pois [eé]|depois disso)(?![\p{L}\p{M}'-])/iu;
+const DEPENDENT_OPENER_PT = /^(?:e|mas|ent[aã]o|porque|por isso|aí|daí|isso|isto|ele|ela|eles|elas|tamb[eé]m|ou|n[aã]o|exato|exatamente|né|pois [eé]|depois disso)(?![\p{L}\p{M}\p{N}'_-])/iu;
+/** Common English words that are not Portuguese, weighed against Portuguese function words after an opener. */
+const ENGLISH_COMMON = new Set(['the', 'is', 'are', 'was', 'were', 'of', 'to', 'in', 'and', 'it', 'this', 'that', 'with', 'for', 'on',
+  'you', 'i', 'we', 'they', 'he', 'she', 'have', 'has', 'be', 'not', 'what', 'so', 'an', 'at', 'by', 'from']);
+
+/** Whether the words after a Portuguese opener read as Portuguese: more of its function words than English ones. */
+function restReadsPortuguese(rest: string) {
+  let pt = 0;
+  let en = 0;
+  for (const word of rest.toLowerCase().match(/[\p{L}\p{M}']+/gu) ?? []) {
+    if (PORTUGUESE_STOP_WORDS.has(word)) pt += 1;
+    else if (ENGLISH_COMMON.has(word)) en += 1;
+  }
+  return pt >= 1 && pt > en;
+}
 /**
  * Nepali and Hindi first words that lean on what came before: and/then (र, अनि, और, फिर), but (तर, लेकिन), so (त्यसैले,
  * तो, इसलिए), because (किनभने, किनकि, क्योंकि), after that (त्यसपछि), that/he/she/they (त्यो, उनी, उ, उहाँ, उनीहरू, वो,
@@ -23,8 +38,17 @@ const DEPENDENT_OPENER_PT = /^(?:e|mas|ent[aã]o|porque|por isso|aí|daí|isso|i
  */
 const DEPENDENT_OPENER_DEVANAGARI = new Set(['र', 'अनि', 'अनी', 'तर', 'त्यसैले', 'किनभने', 'किनकि', 'त्यसपछि', 'त्यो', 'त्यसो', 'उनी', 'उ',
   'उहाँ', 'उनीहरू', 'हो', 'होइन', 'हजुर', 'फेरि', 'और', 'लेकिन', 'तो', 'इसलिए', 'क्योंकि', 'फिर', 'वो', 'वह', 'हाँ', 'नहीं']);
-/** Short reactions worth keeping after the payoff (Portuguese laughter is kkkk or rsrs; Devanagari has no \b). */
-const REACTION = /\b(?:ha(?:ha)+|lol|lmao|oh my god|omg|no way|what\??|wow|bro|dude|let'?s go|yes+|no+|holy|insane|crazy|k{3,}|(?:rs){2,}|nossa|caramba|meu deus|s[eé]rio)(?![\p{L}\p{M}])|हाहा/iu;
+/** Short reactions worth keeping after the payoff. */
+const REACTION = /\b(?:ha(?:ha)+|lol|lmao|oh my god|omg|no way|what\??|wow|bro|dude|let'?s go|yes+|no+|holy|insane|crazy)\b/i;
+/** Portuguese laughter, written in lowercase ("kkkk", "rsrs"; the acronym KKK is not laughter). */
+const LAUGHTER_PT = /(?<![\p{L}\p{N}_])(?:k{3,}|(?:rs){2,})(?![\p{L}\p{N}_])/u;
+/** Portuguese surprise said as an exclamation: "Nossa!" and "Sério?", not "nossa empresa". */
+const SURPRISE_PT = /(?<![\p{L}\p{N}_])(?:caramba|meu deus|nossa(?=\s*(?:[!?.,…]|$))|s[eé]rio(?=\s*[!?]))(?![\p{L}\p{N}_])/iu;
+
+/** Whether a line is a reaction (laughter, surprise) in English, Portuguese or Devanagari script. Pure. */
+export function isReaction(text: string) {
+  return REACTION.test(text) || LAUGHTER_PT.test(text) || SURPRISE_PT.test(text) || text.includes('हाहा');
+}
 const QUESTION = /\?["')\]]?$/;
 /** A pause this long breaks the thread: context is not pulled across it. */
 const THREAD_GAP_SEC = 1.5;
@@ -75,9 +99,21 @@ export function shiftCue<T extends TimedSpeechCue>(cue: T, deltaSec: number): T 
   };
 }
 
+/** A line cut to a window: its times, and any timed words, clamped to the window's edges. Pure. */
+function cueWithin<T extends TimedSpeechCue>(cue: T, fromSec: number, toSec: number): T {
+  const clamp = (sec: number) => Math.min(toSec, Math.max(fromSec, sec));
+  return {
+    ...cue, startSec: clamp(cue.startSec), endSec: clamp(cue.endSec),
+    ...(cue.words ? { words: cue.words.filter((word) => word.endSec > fromSec && word.startSec < toSec)
+      .map((word) => ({ ...word, startSec: clamp(word.startSec), endSec: clamp(word.endSec) })) } : {}),
+  };
+}
+
 export function opensDependent(text: string) {
   const start = opening(text);
-  if (DEPENDENT_OPENER.test(start) || DEPENDENT_OPENER_PT.test(start)) return true;
+  if (DEPENDENT_OPENER.test(start)) return true;
+  const pt = DEPENDENT_OPENER_PT.exec(start);
+  if (pt && (/[^\x00-\x7f]/.test(pt[0]) || restReadsPortuguese(start.slice(pt[0].length)))) return true;
   const first = /^[\p{L}\p{M}]+/u.exec(start)?.[0];
   return first !== undefined && DEPENDENT_OPENER_DEVANAGARI.has(first);
 }
@@ -123,7 +159,9 @@ export function extendForContext(highlight: SelectedHighlight, cues: readonly Ti
   const notBefore = Math.max(0, limits.notBefore ?? 0);
   const notAfter = Math.min(durationSec, limits.notAfter ?? durationSec);
   let { first, last } = range;
-  const fits = (from: number, to: number) => cues[to]!.endSec - cues[from]!.startSec <= limits.maxSec &&
+  // Measured on the cut that would be returned, which keeps the moment's own padding around the cues.
+  const fits = (from: number, to: number) =>
+    Math.max(highlight.endSec, cues[to]!.endSec) - Math.min(highlight.startSec, cues[from]!.startSec) <= limits.maxSec &&
     cues[from]!.startSec >= notBefore && cues[to]!.endSec <= notAfter;
 
   // The setup: up to three steps back, each a whole earlier sentence spoken without a long pause.
@@ -153,7 +191,7 @@ export function extendForContext(highlight: SelectedHighlight, cues: readonly Ti
   }
   const next = cues[last + 1];
   if (next && next.startSec - cues[last]!.endSec < 1.2 && (next.text.trim().match(/\S+/g) ?? []).length <= 4 &&
-    REACTION.test(next.text) && canAdd(last + 1)) last++;
+    isReaction(next.text) && canAdd(last + 1)) last++;
 
   // The end: never into the start of the next segment. The cut ends on the line before it, when what stays is still
   // at least half the moment.
@@ -213,7 +251,9 @@ export function completeStory(highlight: SelectedHighlight, cues: readonly Timed
   if (endSec - startSec > limits.maxSec) return highlight;
   if ((limits.notBefore !== undefined && startSec < limits.notBefore) || (limits.notAfter !== undefined && endSec > limits.notAfter)) return highlight;
   if (startSec === highlight.startSec && endSec === highlight.endSec) return highlight;
-  const inside = cues.filter((cue) => cue.startSec >= startSec - 0.05 && cue.endSec <= endSec + 0.05);
+  // Every line the cut plays, even in part, trimmed to the cut's edges (a line it starts inside is still heard).
+  const inside = cues.filter((cue) => cue.endSec > startSec + 0.05 && cue.startSec < endSec - 0.05)
+    .map((cue) => cueWithin(cue, startSec, endSec));
   if (!inside.length) return highlight;
   return {
     ...highlight, startSec, endSec,
@@ -302,7 +342,8 @@ export function usableModelTitle(title: string | undefined) {
   const text = title?.replace(/\s+/g, ' ').trim().replace(/^["'“]+|["'”]+$/g, '');
   if (!text || text.length < 8 || text.length > 60 || BAIT.test(text) || isSloppyTitle(text)) return undefined;
   const letters = text.replace(/[^\p{L}]/gu, '');
-  if (letters.length >= 8 && letters === letters.toUpperCase()) return undefined;
+  // All capitals is shouting; scripts without capitals (Devanagari) have nothing to shout with.
+  if (letters.length >= 8 && letters === letters.toUpperCase() && letters !== letters.toLowerCase()) return undefined;
   return text.replace(/\.$/, '');
 }
 
@@ -316,7 +357,7 @@ const tokens = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}'-]+/gu) ?
 
 /** Whether a line says nothing but filler ("Yeah.", "Um, okay so", "All right. Yeah."). A laugh or a reaction is not filler. */
 export function isFillerLine(text: string) {
-  if (REACTION.test(text)) return false;
+  if (isReaction(text)) return false;
   const words = tokens(text);
   if (!words.length) return true;
   for (let i = 0; i < words.length; i++) {
@@ -350,7 +391,11 @@ export function trimFillerEdges(highlight: SelectedHighlight, minSec = 8): Selec
   const sameClock = words.length > 1 && words[0]!.startSec >= opening.startSec - 0.5 && words.at(-1)!.endSec <= opening.endSec + 0.5;
   if (sameClock) {
     let skip = 0;
-    while (skip < Math.min(3, words.length - 2) && LEADING_FILLER_WORD.test(tokens(words[skip]!.text).join(' '))) skip++;
+    // "Um" is also Portuguese for "a" or "one" ("Um milhão…"): a hesitation only when set off or followed by English.
+    const hesitation = (i: number) => LEADING_FILLER_WORD.test(tokens(words[i]!.text).join(' ')) && !(
+      /^um$/i.test(words[i]!.text.trim()) &&
+      restReadsPortuguese(words.slice(i + 1).map((w) => w.text).join(' ')));
+    while (skip < Math.min(3, words.length - 2) && hesitation(skip)) skip++;
     const rest = words.slice(skip);
     if (skip && length(first, last) - (rest[0]!.startSec - opening.startSec) >= minSec) {
       const text = rest.map((w) => w.text.trim()).join(' ').replace(/\s+([,.!?;:])/g, '$1');

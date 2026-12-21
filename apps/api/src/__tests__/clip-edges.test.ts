@@ -62,6 +62,19 @@ describe('Filler at the edges of a clip', () => {
   });
 });
 
+describe('Portuguese "um" is a word, not a hesitation', () => {
+  const timed = (text: string, at = 100): TimedSpeechCue => {
+    const words = text.split(' ').map((w, i) => ({ startSec: at + i * 0.4, endSec: at + i * 0.4 + 0.35, text: w }));
+    return { startSec: at, endSec: words.at(-1)!.endSec, text, words };
+  };
+  it('keeps "Um milhão" whole and still drops an English "Um,"', () => {
+    const pt = [timed('Um milhão de pessoas perdeu tudo'), ...speech(['naquele dia.', 'Ninguém avisou.', 'Foi assim que tudo começou.'], 103.3)];
+    expect(trimFillerEdges(moment(pt), 8).transcript.startsWith('Um milhão')).toBe(true);
+    const en = [timed('Um the reason I quit was'), ...speech(['the night shift.', 'Nobody should work like that.', 'I mean it.'], 103.3)];
+    expect(trimFillerEdges(moment(en), 8).transcript.startsWith('The reason I quit')).toBe(true);
+  });
+});
+
 describe('Hook strength of the opening seconds', () => {
   it('ranks a question, a stake or a number above throat-clearing', () => {
     const strong = [

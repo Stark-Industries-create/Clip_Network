@@ -1,15 +1,46 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SPOKEN_LANGUAGE_CHOICES, SpokenLanguageSchema, spokenLanguageList } from '@clip-network/shared';
 import { groupWordsIntoCues } from '@clip-network/clip-engine';
-import { planIntervalLanguages, resolveWhisperLanguage, SHORT_INTERVAL_SEC } from '../engines/editing/speech-timing.js';
+import { planIntervalLanguages, resolveWhisperLanguage, SHORT_INTERVAL_SEC, transcribeSpeech } from '../engines/editing/speech-timing.js';
 import { captionLanguages } from '../engines/editing/recording-analysis.js';
 import { transcribeWithApi } from '../integrations/hosted-transcription.js';
 
 // Code-switched speech (Nepali with English, Portuguese with English): a recording set to a mix is recognised
 // stretch by stretch in whichever language each stretch is in, instead of forcing one language on all of it.
+
+/**
+ * A stand-in for ffmpeg and whisper-cli at the process boundary. The voice detector reports three speech stretches;
+ * whisper with `-l auto` detects Nepali, Hindi and English for them, and with a forced language reports that one.
+ * Each decode writes the JSON whisper-cli writes, with a word naming the file and the language it was decoded in.
+ */
+const whisper = vi.hoisted(() => ({ calls: [] as { command: string; args: string[] }[], autoDetects: ['ne', 'hi', 'en'] }));
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  const { promisify } = await import('node:util');
+  const { writeFileSync: write } = await import('node:fs');
+  const { join: joinPath } = await import('node:path');
+  const fake = async (command: string, args: string[], options: { cwd: string }) => {
+    whisper.calls.push({ command, args });
+    if (command !== 'fake-whisper-cli') return { stdout: '', stderr: '' };
+    if (args.includes('-d')) {
+      return { stdout: '', stderr: [0, 1, 2].map(i => `VAD segment ${i}: start = ${i * 3}.00, end = ${i * 3 + 2}.50`).join('\n')
+        + '\nFinal speech segments after filtering: 3\n' };
+    }
+    const code = args[args.indexOf('-l') + 1]!;
+    for (const file of args.slice(args.indexOf('-np') + 1)) {
+      const index = Number(/speech-(\d+)\.wav/.exec(file)![1]);
+      const language = code === 'auto' ? whisper.autoDetects[index]! : code;
+      write(joinPath(options.cwd, file + '.json'), JSON.stringify({
+        result: { language }, transcription: [{ offsets: { from: 0, to: 600 }, text: ` ${file}:${language}` }],
+      }));
+    }
+    return { stdout: '', stderr: '' };
+  };
+  return { ...actual, execFile: Object.assign(() => { throw new Error('only the promise form is used'); }, { [promisify.custom]: fake }) };
+});
 
 describe('spoken language settings', () => {
   it('reads one language, a mix (main one first) and nothing for auto or bad values', () => {
@@ -71,6 +102,42 @@ describe('caption lines for mixed speech', () => {
     const cues = groupWordsIntoCues([{ startSec: 0, endSec: 0.4, text: 'olá' }, { startSec: 0.4, endSec: 0.8, text: 'pessoal' }]);
     expect(cues).toEqual([{ startSec: 0, endSec: 0.8, text: 'olá pessoal', words: [
       { startSec: 0, endSec: 0.4, text: 'olá' }, { startSec: 0.4, endSec: 0.8, text: 'pessoal' }] }]);
+  });
+});
+
+describe('transcribing a mix, at the process boundary', () => {
+  const saved = { ...process.env };
+  let dir = '';
+  beforeEach(() => {
+    whisper.calls.length = 0;
+    dir = mkdtempSync(join(tmpdir(), 'mix-'));
+    Object.assign(process.env, { YOUTUBE_WHISPER_CLI: 'fake-whisper-cli', YOUTUBE_WHISPER_VAD_MODEL: '/models/vad.bin',
+      WHISPER_THREADS: '4', WHISPER_THREADS_PER_PROCESS: '2', WHISPER_AUDIO_CTX: '' });
+  });
+  afterEach(() => {
+    process.env = { ...saved };
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const decodes = () => whisper.calls.filter(c => c.command === 'fake-whisper-cli' && !c.args.includes('-d'))
+    .map(c => ({ language: c.args[c.args.indexOf('-l') + 1], files: c.args.slice(c.args.indexOf('-np') + 1) }));
+
+  it('detects per stretch, decodes again only the stretch outside the mix, and labels every line', async () => {
+    const cues = await transcribeSpeech(dir, 'clip.wav', '/models/base.bin', 9, undefined, 'ne+en', true, { silences: [] });
+    // First pass: every stretch with whisper's detection, shared between at most two processes.
+    const all = decodes();
+    expect(all.slice(0, 2).every(d => d.language === 'auto')).toBe(true);
+    expect(all.slice(0, 2).flatMap(d => d.files).sort()).toEqual(['speech-0.wav', 'speech-1.wav', 'speech-2.wav']);
+    // Second pass: only the stretch heard as Hindi, in the main language.
+    expect(all.slice(2)).toEqual([{ language: 'ne', files: ['speech-1.wav'] }]);
+    expect(cues.map(c => [c.text, c.language, c.startSec])).toEqual([
+      ['speech-0.wav:ne', 'ne', 0], ['speech-1.wav:ne', 'ne', 3], ['speech-2.wav:en', 'en', 6]]);
+  });
+
+  it('decodes a single language exactly as before: one pass, forced language, no labels', async () => {
+    const cues = await transcribeSpeech(dir, 'clip.wav', '/models/base.bin', 9, undefined, 'pt', true, { silences: [] });
+    expect(decodes().map(d => d.language)).toEqual(['pt', 'pt']);
+    expect(decodes().flatMap(d => d.files).sort()).toEqual(['speech-0.wav', 'speech-1.wav', 'speech-2.wav']);
+    expect(cues.every(c => c.language === undefined)).toBe(true);
   });
 });
 

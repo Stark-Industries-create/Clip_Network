@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
 import { clipsForRun, recordingLanguage } from '@clip-network/shared';
 import { chapterList } from '../engines/discovery/topic-segments.js';
-import { completeStory, continuesSentence, dropNearDuplicates, spokenText, storySpans, extendForContext, startsNextSegment, flowCheck, opensDependent, usableModelTitle, withFlow } from '../engines/editing/clip-context.js';
+import { completeStory, continuesSentence, dropNearDuplicates, spokenText, storySpans, extendForContext, startsNextSegment, flowCheck, isReaction, opensDependent, usableModelTitle, withFlow } from '../engines/editing/clip-context.js';
 import type { SelectedHighlight } from '../engines/editing/source-automation.js';
 import { parseLlmPicks } from '../integrations/llm-highlights.js';
 
@@ -32,6 +32,14 @@ describe('Clips that make sense on their own', () => {
     'haha',                                         // 8 reaction
     'Anyway, back to the stream.',                  // 9
   ]);
+
+  it('keeps the whole cut, padding included, within the longest clip', () => {
+    const lines = [{ startSec: 10, endSec: 13, text: 'A complete thought.' }, { startSec: 13.3, endSec: 16.3, text: 'and another.' }];
+    // The moment starts 10 s before its first line: adding the second line would make a 16.3 s cut.
+    const padded = { ...pick(lines, 0, 0), startSec: 0 };
+    expect(extendForContext(padded, lines, 600, { maxSec: 15 }).endSec).toBe(13);
+    expect(extendForContext(padded, lines, 600, { maxSec: 17 }).endSec).toBe(16.3);
+  });
 
   it('reaches back to the question an answer depends on', () => {
     const extended = extendForContext(pick(talk, 2, 3), talk, 600, { maxSec: 60 });
@@ -87,6 +95,8 @@ describe('Clips that make sense on their own', () => {
   it('keeps plain model titles and refuses bait', () => {
     expect(usableModelTitle('  "Engine explodes on the pad, nobody hurt."  ')).toBe('Engine explodes on the pad, nobody hurt');
     expect(usableModelTitle('YOU WILL NOT BELIEVE THIS')).toBeUndefined();
+    expect(usableModelTitle('हमने नया चैनल शुरू किया')).toBe('हमने नया चैनल शुरू किया');
+    expect(usableModelTitle('हामीले नयाँ च्यानल सुरु गर्यौं')).toBe('हामीले नयाँ च्यानल सुरु गर्यौं');
     expect(usableModelTitle("You won't believe what happened")).toBeUndefined();
     expect(usableModelTitle('Wow!!')).toBeUndefined();
     expect(usableModelTitle('x'.repeat(61))).toBeUndefined();
@@ -162,6 +172,16 @@ describe('Whole stories', () => {
     expect(grown.startSec).toBe(wishes[2]!.startSec);
     expect(grown.endSec).toBe(wishes[6]!.endSec);
     expect(grown.reasons?.story).toBeDefined();
+  });
+
+  it('keeps the line a moment starts inside, trimmed to the cut, when it grows the story', () => {
+    // The moment starts a second into a strong opening line: the cut still plays the rest of that line.
+    const inLine = { ...pick(wishes, 2, 3), startSec: wishes[2]!.startSec + 1 };
+    const grown = completeStory(inLine, wishes, storySpans(wishes), { maxSec: 150 });
+    expect(grown.startSec).toBe(inLine.startSec);
+    expect(grown.transcript.startsWith('That button is hot.')).toBe(true);
+    expect(grown.cues[0]).toMatchObject({ startSec: 0, text: 'That button is hot.' });
+    expect(grown.cues[0]!.endSec).toBeCloseTo(2);
   });
 
   it('reaches back to the story start when the moment opens leaning on it', () => {
@@ -244,7 +264,14 @@ describe('openings that lean on what came before, in every offered language', ()
 
   it('does not take English or romanised words that look like them for openers', () => {
     for (const line of ['AI is changing how we edit.', 'Dai ko kura sunnus.', 'E-commerce grew fast.', 'Nossa empresa cresceu.',
+      'E. coli causes food poisoning.', 'E = mc² describes mass-energy equivalence.', 'Ela founded the company.', 'MAS is a protocol.',
       'मैले पहिलो पटक भिडियो बनाएँ।', 'हमने पहला वीडियो बनाया।']) expect(opensDependent(line), line).toBe(false);
+  });
+
+  it('keeps English reactions as they were and adds Portuguese and Devanagari laughter and surprise', () => {
+    for (const line of ['hahaha', 'No way!', 'kkkkk', 'rsrsrs', 'Nossa!', 'Sério?', 'Meu Deus, olha isso', 'हाहाहा']) expect(isReaction(line), line).toBe(true);
+    for (const line of ['WOW64 runs 32-bit applications.', 'The KKK was founded in 1865.', 'Nossa empresa cresceu.', 'Sério que você veio cedo', 'The lesson was simple.'])
+      expect(isReaction(line), line).toBe(false);
   });
 
   it('flags a Nepali clip that opens on "but" right after its setup, and passes the cut that keeps the setup', () => {
