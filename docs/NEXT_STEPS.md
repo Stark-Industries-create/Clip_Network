@@ -5,6 +5,9 @@ it into a whole content operation (highlights, sequential episodes, educational 
 assets, versions for each platform, scheduled posts) and learns from how the posts did. What is done is in
 `docs/EXECUTION_LOG.md`.
 
+Captions, languages and clip edges were audited again on 2026-12-21: `docs/ENGINEERING_REPORT_2026-12-21.md` ranks the
+issues found and says what is fixed and what needs a decision.
+
 ## Where the pipeline stands (audited 2026-12-19)
 
 | Capability | State | Where |
