@@ -52,16 +52,22 @@ function cutsSpeech(cues: readonly TimedSpeechCue[], pauses: readonly Pause[], a
   return !pauses.some((p) => p.startSec <= at + 0.02 && p.endSec >= at - 0.02);
 }
 
-function measure(cues: readonly TimedSpeechCue[], pauses: readonly Pause[], startSec: number, endSec: number): ClipRow {
-  const inside = cues.filter((c) => c.endSec > startSec + 0.05 && c.startSec < endSec - 0.05);
-  const last = inside.at(-1);
-  const next = last ? cues[cues.indexOf(last) + 1] : undefined;
-  const text = inside.map((c) => c.text).join(' ');
+/**
+ * Openings and endings are read from the clip's own lines (what its captions show). Line times are coarser than the
+ * audio, so the recording's lines around a cut are only used to ask whether the speaker carries on right after.
+ */
+function measure(cues: readonly TimedSpeechCue[], pauses: readonly Pause[], clip: { startSec: number; endSec: number; cues: readonly TimedSpeechCue[] }): ClipRow {
+  const { startSec, endSec } = clip;
+  const own = clip.cues;
+  const last = own.at(-1);
+  const lastEnd = last ? startSec + last.endSec : endSec;
+  const next = cues.find((c) => c.startSec >= lastEnd - 0.05);
+  const text = own.map((c) => c.text).join(' ');
   return {
     durationSec: endSec - startSec,
-    opensMidThought: inside.length ? opensDependent(text) : false,
+    opensMidThought: own.length ? opensDependent(text) : false,
     // Mid-sentence only when the speaker carries on within 1.5 s; a thought left hanging before a long pause is not cut.
-    endsMidSentence: last && next ? !SENTENCE_END.test(last.text.trim()) && next.startSec - last.endSec < 1.5 : false,
+    endsMidSentence: last && next ? !SENTENCE_END.test(last.text.trim()) && next.startSec - lastEnd < 1.5 : false,
     startCutsSpeech: cutsSpeech(cues, pauses, startSec),
     endCutsSpeech: cutsSpeech(cues, pauses, endSec),
     flow: flowCheck(cues, startSec, endSec)?.score ?? null,
@@ -99,7 +105,7 @@ for (const name of (await readdir(folder)).filter((f) => f.endsWith('.json')).so
   const clips = engine.chooseForWorkspace(manifest, passAll, engine.DEFAULT_CHOICE);
   if (!clips.length) empty++;
   duplicatePairs += overlappingPairs(clips);
-  for (const clip of clips) rows.push(measure(manifest.cues, manifest.pauses ?? [], clip.startSec, clip.endSec));
+  for (const clip of clips) rows.push(measure(manifest.cues, manifest.pauses ?? [], clip));
 }
 
 const n = rows.length;

@@ -38,8 +38,8 @@ measured pauses) from the local test database. The clips are the ones a workspac
 | Clips per hour | 9.0 | 8.3 | 8.3 |
 | Recordings with no clip | 0 | 0 | 0 |
 | Length p10 / median / p90 (s) | 21 / 25 / 34 | 18 / 44 / 85 | 18 / 43 / 84 |
-| Opens mid-thought | 5.7% | 7.9% | 7.9% |
-| Ends mid-sentence (speaker carries on within 1.5 s) | 2.7% | 6.8% | 5.4% |
+| Opens mid-thought | 6.3% | 6.6% | 6.6% |
+| Ends mid-sentence (speaker carries on within 1.5 s) | 0.2% | 3.7% | 1.5% |
 | Start edge cuts through speech | 1.2% | 0.1% | 0.1% |
 | End edge cuts through speech | 1.8% | 0% | 0% |
 | Flow below 70 | 3.9% | 6.7% | 6.7% |
@@ -49,6 +49,9 @@ How to read it:
 
 - The stored clips went through precise re-transcription, which the "picked again" columns do not, so the two are
   not a like-for-like comparison of engines. The picked-again columns compare code with code.
+- Openings and endings are read from each clip's own caption lines. An earlier version read the recording's lines
+  around the cut and overcounted, because a clip's padding overlaps the next line by a few tenths of measured silence
+  (it reported 6.8% and 5.4% for the ending row).
 - A first version of the metric counted edges that fall inside a caption line. 183 of 184 such edges were inside a
   measured silence: caption line times are coarser than the audio. The metric now counts only edges inside a line
   and outside a measured pause, which are cuts a viewer hears.
@@ -62,8 +65,9 @@ one showed the extension was stopped by a neighbouring moment (10), the longest-
 limit (7), with others stopped by how the stages combine. Nothing then pulled the end back, so the clip ended on
 lines like "I never really had a dad growing". `trimFillerEdges`, which every discovery path runs, now ends such a
 clip on its last line that finishes a sentence, when that keeps the minimum length and two thirds of the clip.
-Reactions and unpunctuated speech are left alone. Measured: mid-sentence endings 6.8% to 5.4%, with no fewer clips,
-no new cuts through speech and the same lengths. Tests: `clip-edges.test.ts`.
+Reactions and unpunctuated speech are left alone. Measured: mid-sentence endings 3.7% to 1.5%, with no fewer clips,
+no new cuts through speech and the same lengths. Of the 13 clips still ending mid-sentence, 8 have no punctuation
+to end on, 4 would lose more than a third of the clip and 1 ends on a reaction. Tests: `clip-edges.test.ts`.
 
 ## Gaps, ranked by impact on clips that make sense and get published
 
@@ -79,9 +83,10 @@ no new cuts through speech and the same lengths. Tests: `clip-edges.test.ts`.
 3. **No standalone gate.** A clip that fails the flow check is ranked lower but can still be delivered to fill the
    clip budget. The brief requires zero clips when nothing qualifies. This changes what creators receive, so it needs
    the publishability number (2) first to set the threshold without losing good clips.
-4. **Neighbouring moments start mid-sentence.** After a pick, the picker splits the rest of the speech at the
-   pick's exact end, so the next pick can open on the continuation of the same sentence (16 picks in this corpus) and
-   stop the first one finishing. Fix: start the remaining region at the next sentence.
+4. **Neighbouring moments that start mid-sentence: tried, no effect, dropped.** 16 of 884 picks (1.8%) open on
+   the continuation of a neighbour's sentence. Starting the speech left after a pick at the next sentence changed no
+   number on the corpus: these picks come from story growth, extensions pushing picks together and repeated caption
+   lines, not from where the remaining speech starts. Not worth more rules at this size.
 5. **Visual and audio signals do not reach discovery** outside the cascade, which is off.
 6. **Long-range links** (a question early, its answer later) are not represented.
 7. **Natural-language editing** changes style only.
@@ -89,9 +94,8 @@ no new cuts through speech and the same lengths. Tests: `clip-edges.test.ts`.
 ## Next, in order
 
 1. The first-pass publishability and correction report (gap 2), with an admin view, run on production.
-2. Neighbour regions start at a sentence (gap 4), measured with `quality-baseline.ts`.
-3. With 1 in hand, a standalone gate with a threshold chosen from real decisions (gap 3).
-4. Labels from viewer clips and review history, then the first real discovery baseline (gap 1).
+2. With 1 in hand, a standalone gate with a threshold chosen from real decisions (gap 3).
+3. Labels from viewer clips and review history, then the first real discovery baseline (gap 1).
 
 Re-run the baseline after any change to discovery or edges:
 
