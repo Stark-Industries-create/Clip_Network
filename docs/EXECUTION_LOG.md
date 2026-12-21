@@ -3,7 +3,25 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
-## 2026-12-21: Portuguese in the engine's text rules
+## 2026-12-21: genre presets and "Match each clip"
+
+The built-in styles never used several tools the renderer already had: none of the six colour grades (LUTs),
+no flash, slide, zoom or cross-fade transitions, no cold opens, no Permanent Marker captions, no lower thirds and
+no end cards. And every clip of a creator got the one style picked for them, whatever the clip was.
+
+- Twelve genre presets in `packages/shared/src/editing-style.ts`: Sports hype, Motivation, Money talk, Storytime
+  noir, Tech review, Food and vlog, Street interview, Reaction stream, Calm teacher, Hot take, Fitness coach and
+  Marker notes. Together the built-ins now use every LUT and every transition (checked by a test).
+- "Match each clip" (`builtin:match`): as a creator's or workspace's style, or a run's pick, each clip renders
+  with the preset for its highlight category (funny: Comedy, hot take: Hot take, story: Story headline, tutorial:
+  Marker notes, emotional: Motivation, reaction: Reaction stream, insight: Editorial italic, announcement: Bold
+  creator); gameplay recordings get Gaming, and a clip with no category gets Studio talk. The look is resolved at
+  the first render and kept on the clip like any other style, so later changes never restyle it.
+- Checked: every built-in parses against the style schema; one frame of each new preset rendered with libass in
+  the worker container, with Anton, Instrument Serif and Permanent Marker drawn and the grades applied.
+- Not checked: how the new presets look on real footage beyond that test frame, and whether matching by category
+  gets more views than one style per creator. That needs published clips and their numbers, not a claim.
+
 
 Portuguese could already be picked for transcription, but every rule that reads the words was English-only:
 filler cuts, the caption key word, stat cards, emoji stickers, hook scoring and the rules ranker's payoff and

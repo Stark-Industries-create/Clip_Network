@@ -1,7 +1,8 @@
 import type { ClipJob, PrismaClient } from '@prisma/client';
 import {
   applyStylePatch, BUILT_IN_EDITING_STYLES, BUILT_IN_STYLE_PREFIX, builtInEditingStyle, CAPTION_FONTS, CAPTION_ANIMATIONS,
-  COLOR_PROFILES, LUT_IDS, DEFAULT_EDITING_STYLE_SPEC, EditingStylePatchSchema, EditingStyleSpecSchema, OUTPUT_FORMATS, PLAIN_STYLE_ID, SFX_PROFILES,
+  COLOR_PROFILES, LUT_IDS, DEFAULT_EDITING_STYLE_SPEC, EditingStylePatchSchema, EditingStyleSpecSchema, MATCH_STYLE_ID, matchedStyle, OUTPUT_FORMATS,
+  PLAIN_STYLE_ID, SFX_PROFILES,
   type EditingStylePatch, type EditingStyleSpec,
 } from '@clip-network/shared';
 import { getHighlightLlmConfig } from '../../integrations/llm-highlights.js';
@@ -30,16 +31,25 @@ export async function resolveStyle(prisma: PrismaClient, workspaceId: string, id
 /**
  * The style a clip renders with. A clip keeps the style it was first rendered or edited with; otherwise
  * the creator's style applies, then the workspace default. A null spec means the plain caption preset.
+ * "Match each clip" becomes the preset for what this clip is (matchedStyle), and the clip keeps that one.
  */
 export async function styleForClip(
-  prisma: PrismaClient, clip: Pick<ClipJob, 'workspaceId' | 'editingStyleId' | 'styleJson'>, creatorStyleId: string | null | undefined,
+  prisma: PrismaClient, clip: Pick<ClipJob, 'workspaceId' | 'editingStyleId' | 'styleJson'> & Partial<Pick<ClipJob, 'id' | 'contentType'>>,
+  creatorStyleId: string | null | undefined,
 ): Promise<{ id: string | null; spec: EditingStyleSpec | null }> {
   if (clip.editingStyleId === PLAIN_STYLE_ID) return { id: PLAIN_STYLE_ID, spec: null };
   if (clip.styleJson) return { id: clip.editingStyleId, spec: parseStyleSpec(clip.styleJson) };
-  const workspace = creatorStyleId ? null : await prisma.workspace.findUnique({
+  // A run that picked "Match each clip" leaves the clip on the Match id until its first render.
+  const runMatch = clip.editingStyleId === MATCH_STYLE_ID;
+  const workspace = runMatch || creatorStyleId ? null : await prisma.workspace.findUnique({
     where: { id: clip.workspaceId }, select: { defaultEditingStyleId: true },
   });
-  const style = await resolveStyle(prisma, clip.workspaceId, creatorStyleId ?? workspace?.defaultEditingStyleId);
+  const style = await resolveStyle(prisma, clip.workspaceId, runMatch ? MATCH_STYLE_ID : creatorStyleId ?? workspace?.defaultEditingStyleId);
+  if (style?.id === MATCH_STYLE_ID) {
+    const highlight = clip.id ? await prisma.highlight.findUnique({ where: { clipId: clip.id }, select: { category: true } }) : null;
+    const matched = matchedStyle(highlight?.category, clip.contentType);
+    return { id: matched.id, spec: matched.spec };
+  }
   return style ? { id: style.id, spec: style.spec } : { id: null, spec: null };
 }
 

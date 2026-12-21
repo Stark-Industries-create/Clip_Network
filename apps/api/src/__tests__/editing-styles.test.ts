@@ -13,7 +13,10 @@ import {
 } from '@clip-network/clip-engine';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { LUT_IDS, BUILT_IN_EDITING_STYLES, builtInEditingStyle, DEFAULT_EDITING_STYLE_SPEC, type CaptionLook } from '@clip-network/shared';
+import {
+  LUT_IDS, BUILT_IN_EDITING_STYLES, builtInEditingStyle, DEFAULT_EDITING_STYLE_ID, DEFAULT_EDITING_STYLE_SPEC, EditingStyleSpecSchema, HIGHLIGHT_CATEGORIES,
+  MATCH_STYLE_ID, matchedStyle, TRANSITIONS, type CaptionLook,
+} from '@clip-network/shared';
 import { buildServer } from '../server.js';
 import { clipForVersion, parseSpec } from '../engines/editing/clip-versions.js';
 import { parseModelPlan, planStyle, planWithRules, styleForClip } from '../engines/editing/editing-styles.js';
@@ -237,7 +240,7 @@ describe('Editing styles API', () => {
 
   it('lists the built-ins and lets only admins save, default and delete styles', async () => {
     const list = await app.inject({ method: 'GET', url: '/api/v1/editing-styles', headers: owner });
-    expect(list.json().data.builtIn).toHaveLength(25);
+    expect(list.json().data.builtIn).toHaveLength(38);
     expect(list.json().data.builtIn.slice(-4).map((style: { id: string }) => style.id)).toEqual([
       'builtin:studio-red', 'builtin:studio-ink', 'builtin:studio-pulse', 'builtin:studio-air',
     ]);
@@ -270,6 +273,31 @@ describe('Editing styles API', () => {
     expect((await prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } })).defaultEditingStyleId).toBeNull();
     expect((await prisma.creatorAccount.findUniqueOrThrow({ where: { id: creatorId } })).editingStyleId).toBeNull();
     expect(await prisma.auditLog.count({ where: { workspaceId, action: { startsWith: 'EDITING_STYLE_' } } })).toBe(2);
+  });
+
+  it('built-in styles are valid, together use every grade and transition, and Match picks one per clip', async () => {
+    const ids = BUILT_IN_EDITING_STYLES.map((style) => style.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const style of BUILT_IN_EDITING_STYLES) expect(EditingStyleSpecSchema.safeParse(style.spec).success, style.id).toBe(true);
+    expect(DEFAULT_EDITING_STYLE_ID).toBe('builtin:high-energy');
+    const luts = new Set(BUILT_IN_EDITING_STYLES.map((style) => style.spec.color.lut).filter(Boolean));
+    expect([...LUT_IDS].filter((id) => !luts.has(id))).toEqual([]);
+    const transitions = new Set(BUILT_IN_EDITING_STYLES.map((style) => style.spec.motion.transition ?? 'CUT'));
+    expect([...TRANSITIONS].filter((id) => !transitions.has(id))).toEqual([]);
+
+    expect(matchedStyle('FUNNY').id).toBe('builtin:comedy');
+    expect(matchedStyle('HOT_TAKE').id).toBe('builtin:hot-take');
+    expect(matchedStyle('FUNNY', 'GAMEPLAY').id).toBe('builtin:gaming');
+    expect(matchedStyle(null).id).toBe('builtin:studio-talk');
+    for (const category of HIGHLIGHT_CATEGORIES) expect(matchedStyle(category).id).not.toBe(MATCH_STYLE_ID);
+
+    // As the workspace default, and as a run's pick kept on the clip until its first render.
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { defaultEditingStyleId: MATCH_STYLE_ID } });
+    const fresh = { workspaceId, editingStyleId: null, styleJson: null, id: 'no-such-clip', contentType: 'GAMEPLAY' };
+    expect((await styleForClip(prisma, fresh, null)).id).toBe('builtin:gaming');
+    expect((await styleForClip(prisma, { ...fresh, contentType: 'CONVERSATION' }, null)).id).toBe('builtin:studio-talk');
+    expect((await styleForClip(prisma, { ...fresh, editingStyleId: MATCH_STYLE_ID }, 'builtin:cinematic')).id).toBe('builtin:gaming');
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { defaultEditingStyleId: null } });
   });
 
   it('resolves a clip style from the clip, then the creator, then the workspace', async () => {

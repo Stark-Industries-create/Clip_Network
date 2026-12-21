@@ -355,6 +355,84 @@ export const BUILT_IN_EDITING_STYLES: readonly BuiltInEditingStyle[] = [
     { denoise: true, sfx: 'SUBTLE' }, { profile: 'FILM', intensity: 35 },
     { punchIns: 2, punchInZoomPct: 112, removePauses: true, removeFillers: true, zoomRhythm: 'STEADY' },
     { hookTitle: false, lowerThird: false, endCard: null, statCards: true }),
+  style('sports-hype', 'Sports hype', 'Fast cuts with a white flash, the key word in huge yellow condensed capitals, numbers on cards and a cold open on the big moment.',
+    { font: 'Noto Sans', sizePx: 48, uppercase: true, outlinePx: 4, shadowPx: 3, position: 'MIDDLE', wordsPerLine: 3, lines: 1,
+      animation: 'POP', highlightColor: '#FFD400', accent: { font: 'Anton', italic: false, scalePct: 200, glow: false, ownLine: true, uppercase: true } },
+    { sfx: 'PUNCHY' }, { profile: 'VIVID', intensity: 45, lut: 'BLEACH_BYPASS', lutStrength: 45 },
+    { punchIns: 3, punchInZoomPct: 118, removePauses: true, removeFillers: true, transition: 'FLASH', zoomRhythm: 'FAST', coldOpen: true },
+    { hookTitle: false, lowerThird: false, endCard: null, statCards: true }),
+  style('motivation', 'Motivation', 'A slow, warm teal-and-orange grade, the line that lands in a large gold italic serif, dips to black between thoughts.',
+    { font: 'Noto Sans', sizePx: 54, uppercase: false, outlinePx: 0, shadowPx: 4, position: 'MIDDLE', wordsPerLine: 3, lines: 1,
+      animation: 'REVEAL', highlightColor: '#E9C46A', accent: { font: 'Instrument Serif', italic: true, scalePct: 160, glow: false, ownLine: true } },
+    { denoise: true, sfx: 'SUBTLE', pulseScore: true, musicVolumeDb: -14, duckMusic: true }, { profile: 'FILM', intensity: 30, lut: 'TEAL_ORANGE', lutStrength: 55 },
+    { punchIns: 1, punchInZoomPct: 110, removePauses: true, removeFillers: true, transition: 'FADE_BLACK', zoomRhythm: 'STEADY', coldOpen: true },
+    { hookTitle: false, lowerThird: false, endCard: null }),
+  style('money-talk', 'Money talk', 'Business and finance: clean captions with every amount on a card, the speaker named on a lower third and cutaways on the concrete parts.',
+    { font: 'Noto Sans', sizePx: 52, uppercase: false, outlinePx: 4, shadowPx: 2, position: 'BOTTOM', wordsPerLine: 4, lines: 1,
+      animation: 'HIGHLIGHT', highlightColor: '#4ADE80', keywordHighlight: true, emoji: true },
+    { denoise: true, sfx: 'SUBTLE' }, { profile: 'NATURAL', intensity: 40 },
+    { punchIns: 2, punchInZoomPct: 112, removePauses: true, removeFillers: true, broll: 2, zoomRhythm: 'STEADY' },
+    { hookTitle: false, lowerThird: true, endCard: null, statCards: true }),
+  style('true-crime', 'Storytime noir', 'True crime and storytime: a dark noir grade, words that brighten as they are told, black and white on the reveals, a story title and a cold open.',
+    { font: 'Noto Sans', sizePx: 50, uppercase: false, outlinePx: 0, shadowPx: 4, position: 'MIDDLE', wordsPerLine: 3, lines: 1,
+      animation: 'REVEAL', highlightColor: '#E63946', accent: { font: 'Instrument Serif', italic: true, scalePct: 150, glow: false, ownLine: false } },
+    { denoise: true, sfx: 'SUBTLE' }, { profile: 'FILM', intensity: 35, lut: 'NOIR', lutStrength: 40 },
+    { punchIns: 2, punchInZoomPct: 114, removePauses: true, removeFillers: true, transition: 'FADE_BLACK', zoomRhythm: 'STEADY', monoPunchIns: true, coldOpen: true },
+    { hookTitle: true, headline: 'STORY', lowerThird: false, endCard: null }),
+  style('tech-review', 'Tech review', 'Tech and product talk: a cool grade, each phrase in its own colour, cutaways on what is named, slides between parts and specs on cards.',
+    { font: 'Noto Sans', sizePx: 50, uppercase: false, outlinePx: 4, shadowPx: 2, position: 'BOTTOM', wordsPerLine: 4, lines: 1,
+      animation: 'HIGHLIGHT', highlightColor: '#38BDF8', keywordHighlight: true },
+    { denoise: true, sfx: 'SUBTLE' }, { profile: 'COOL', intensity: 35 },
+    { punchIns: 2, punchInZoomPct: 112, removePauses: true, removeFillers: true, transition: 'SLIDE', broll: 2, zoomRhythm: 'STEADY' },
+    { hookTitle: false, lowerThird: false, endCard: null, statCards: true }),
+  style('food-vlog', 'Food and vlog', 'Cooking, travel and lifestyle: a golden-hour grade, bouncy marker captions with emoji and soft cross-fades.',
+    { font: 'Permanent Marker', sizePx: 60, bold: false, uppercase: false, outlinePx: 4, shadowPx: 2, position: 'BOTTOM', wordsPerLine: 3, lines: 1,
+      animation: 'BOUNCE', highlightColor: '#FFB703', emoji: true },
+    { denoise: true, sfx: 'SUBTLE' }, { profile: 'WARM', intensity: 30, lut: 'GOLDEN_HOUR', lutStrength: 50 },
+    { punchIns: 1, punchInZoomPct: 110, removePauses: true, removeFillers: true, transition: 'FADE', zoomRhythm: 'STEADY' },
+    { hookTitle: false, lowerThird: false, endCard: null }),
+  style('street-interview', 'Street interview', 'Vox pops and interviews: big yellow karaoke captions, the guest on a lower third, fast reframes and a quick flash between answers.',
+    { font: 'Anton', sizePx: 64, bold: false, uppercase: true, outlinePx: 5, shadowPx: 2, position: 'MIDDLE', wordsPerLine: 3, lines: 1,
+      animation: 'KARAOKE', highlightColor: '#FFE600' },
+    { sfx: 'PUNCHY' }, { profile: 'VIVID', intensity: 35 },
+    { punchIns: 2, punchInZoomPct: 115, removePauses: true, removeFillers: true, transition: 'FLASH', zoomRhythm: 'FAST' },
+    { hookTitle: false, lowerThird: true, endCard: null }),
+  style('reaction-stream', 'Reaction stream', 'Streamers and reactions: popping captions with emoji stickers, punchy sounds, zoom cuts and a cold open on the loudest moment.',
+    { font: 'DejaVu Sans', sizePx: 62, uppercase: true, outlinePx: 6, shadowPx: 3, position: 'MIDDLE', wordsPerLine: 2, lines: 1,
+      animation: 'POP', highlightColor: '#FF4FD8', emoji: true, starWord: true },
+    { sfx: 'PUNCHY' }, { profile: 'VIVID', intensity: 50, lut: 'CROSS_PROCESS', lutStrength: 30 },
+    { punchIns: 3, punchInZoomPct: 120, removePauses: true, removeFillers: true, transition: 'ZOOM', zoomRhythm: 'FAST', coldOpen: true },
+    { hookTitle: false, lowerThird: false, endCard: null }),
+  style('calm-teacher', 'Calm teacher', 'Sermons, meditation and slow teaching: a faded matte grade, a quiet serif line at a time, no sound effects and soft fades.',
+    { font: 'Instrument Serif', sizePx: 66, bold: false, uppercase: false, outlinePx: 0, shadowPx: 3, position: 'BOTTOM', wordsPerLine: 5, lines: 1,
+      animation: 'REVEAL', textColor: '#FFFFFF', highlightColor: '#F4EEE2' },
+    { denoise: true, sfx: 'OFF' }, { profile: 'NATURAL', intensity: 25, lut: 'FADED_MATTE', lutStrength: 45 },
+    { punchIns: 0, punchInZoomPct: 108, removePauses: true, removeFillers: true, transition: 'FADE' },
+    { hookTitle: false, lowerThird: false, endCard: null }),
+  style('hot-take', 'Hot take', 'Debates and opinions: the claim first, one red word in huge condensed capitals per line, flashes and black and white on the punch-ins.',
+    { font: 'Noto Sans', sizePx: 46, uppercase: false, outlinePx: 4, shadowPx: 3, position: 'MIDDLE', wordsPerLine: 4, lines: 1,
+      animation: 'SCALE', highlightColor: '#FF3B30', accent: { font: 'Anton', italic: false, scalePct: 210, glow: false, ownLine: true, uppercase: true } },
+    { sfx: 'PUNCHY' }, { profile: 'FILM', intensity: 40 },
+    { punchIns: 3, punchInZoomPct: 118, removePauses: true, removeFillers: true, transition: 'FLASH', zoomRhythm: 'FAST', monoPunchIns: true, coldOpen: true },
+    { hookTitle: false, lowerThird: false, endCard: null, statCards: true }),
+  style('fitness-coach', 'Fitness coach', 'Workouts and coaching: loud condensed captions, reps and weights on cards, a progress bar and fast reframes.',
+    { font: 'Anton', sizePx: 70, bold: false, uppercase: true, outlinePx: 5, shadowPx: 3, position: 'MIDDLE', wordsPerLine: 2, lines: 1,
+      animation: 'POP', highlightColor: '#A3E635' },
+    { sfx: 'PUNCHY' }, { profile: 'VIVID', intensity: 45 },
+    { punchIns: 3, punchInZoomPct: 116, removePauses: true, removeFillers: true, transition: 'ZOOM', zoomRhythm: 'FAST' },
+    { hookTitle: false, lowerThird: false, endCard: null, progressBar: 'TOP', statCards: true }),
+  style('marker-notes', 'Marker notes', 'Teaching and explainers by hand: marker captions on a soft box, key words highlighted, a progress bar and a follow card at the end.',
+    { font: 'Permanent Marker', sizePx: 56, bold: false, uppercase: false, outlinePx: 0, shadowPx: 0, position: 'BOTTOM', wordsPerLine: 4, lines: 1,
+      animation: 'WORD_BY_WORD', textColor: '#111111', highlightColor: '#E63946', background: true, backgroundColor: '#FFFFFF', backgroundOpacity: 90, keywordHighlight: true },
+    { denoise: true, sfx: 'SUBTLE' }, { profile: 'NATURAL', intensity: 35 },
+    { punchIns: 1, punchInZoomPct: 110, removePauses: true, removeFillers: true, transition: 'SLIDE', broll: 1, zoomRhythm: 'STEADY' },
+    { hookTitle: false, lowerThird: false, endCard: 'Follow for part 2', progressBar: 'BOTTOM' }),
+  // Resolved per clip by matchedStyle; its own look below is only what a clip gets when nothing is known about it.
+  style('match', 'Match each clip', 'Picks the look for what each clip is: funny, story, hot take, tutorial, gameplay, emotional, reaction or insight.',
+    { font: 'Noto Sans', sizePx: 54, uppercase: false, outlinePx: 4, shadowPx: 3, position: 'MIDDLE', wordsPerLine: 3, lines: 1,
+      animation: 'HIGHLIGHT', highlightColor: '#FFD400' },
+    { denoise: true, sfx: 'SUBTLE' }, { profile: 'FILM', intensity: 30 },
+    { punchIns: 2, punchInZoomPct: 114, removePauses: true, removeFillers: true, zoomRhythm: 'STEADY' }),
   style('studio-red', 'Studio Red', 'Podcast edit with a glowing red hook, wide opening, close-ups and low impacts.',
     { font: 'Noto Sans', uppercase: false, sizePx: 46, outlinePx: 2, shadowPx: 2, wordsPerLine: 3, lines: 1,
       animation: 'NONE', highlightColor: '#FF2140' },
@@ -380,6 +458,24 @@ export const DEFAULT_EDITING_STYLE_ID = BUILT_IN_EDITING_STYLES[0]!.id;
 
 export function builtInEditingStyle(id: string | null | undefined) {
   return id ? BUILT_IN_EDITING_STYLES.find((style) => style.id === id) ?? null : null;
+}
+
+/** The built-in style that picks a look for each clip from what the clip is (matchedStyle). */
+export const MATCH_STYLE_ID = `${BUILT_IN_STYLE_PREFIX}match`;
+
+/** The preset for each highlight category (HIGHLIGHT_CATEGORIES); anything else gets the studio podcast look. */
+const MATCH_BY_CATEGORY: Readonly<Record<string, string>> = {
+  FUNNY: 'comedy', REACTION: 'reaction-stream', INSIGHT: 'editorial-italic', STORY: 'story-headline', HOT_TAKE: 'hot-take',
+  EMOTIONAL: 'motivation', TUTORIAL: 'marker-notes', GAMEPLAY: 'gaming', ANNOUNCEMENT: 'bold-creator',
+};
+
+/**
+ * The style "Match each clip" renders a clip with: gameplay recordings get the gaming look, otherwise the clip's
+ * highlight category picks one, and a clip with neither gets the studio talk look. Pure.
+ */
+export function matchedStyle(category: string | null | undefined, contentType?: string | null): BuiltInEditingStyle {
+  const id = contentType === 'GAMEPLAY' ? 'gaming' : MATCH_BY_CATEGORY[category ?? ''] ?? 'studio-talk';
+  return builtInEditingStyle(`${BUILT_IN_STYLE_PREFIX}${id}`)!;
 }
 
 /** A partial change to a style, as typed by a person or proposed by the edit planner. */
