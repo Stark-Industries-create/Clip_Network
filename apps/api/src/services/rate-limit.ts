@@ -102,6 +102,9 @@ export const COSTLY_ROUTE_LIMITS: Record<string, { name: string; max: number; wi
   'GET /api/v1/analytics/export': { name: 'export', max: 30, windowMs: 10 * 60_000 },
   'GET /api/v1/campaigns/:id/report': { name: 'export', max: 30, windowMs: 10 * 60_000 },
   'POST /api/v1/editing-styles/plan': { name: 'style-plan', max: 30, windowMs: 10 * 60_000 },
+  // Each signs a reference upload of up to 150 MB, or reads one with FFmpeg.
+  'POST /api/v1/editing-styles/reference': { name: 'style-reference', max: 20, windowMs: 60 * 60_000 },
+  'POST /api/v1/editing-styles/reference/:referenceId/plan': { name: 'style-reference', max: 20, windowMs: 60 * 60_000 },
   'POST /api/v1/clips/:clipId/versions': { name: 'clip-render', max: 60, windowMs: 60 * 60_000 },
   'POST /api/v1/clips/:clipId/regenerate': { name: 'clip-render', max: 60, windowMs: 60 * 60_000 },
   'POST /api/v1/clips/bulk': { name: 'clip-bulk', max: 30, windowMs: 10 * 60_000 },

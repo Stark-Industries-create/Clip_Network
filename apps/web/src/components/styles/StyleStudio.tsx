@@ -154,6 +154,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
  */
 export function StyleStudio({
   styles, sourceId, onSource, draft, onChange, history, onSave, saving, error, onDescribe, describing, planned,
+  onReference, matching = false, referenceNote = '',
   canEdit, music, stockFootage, aspect, onAspect,
 }: {
   styles: { custom: EditingStyle[]; builtIn: EditingStyle[] };
@@ -168,6 +169,10 @@ export function StyleStudio({
   onDescribe: (text: string) => Promise<boolean>;
   describing: boolean;
   planned: string[] | null;
+  /** A reference video to take the pace and colour from; it is measured and deleted, never kept. */
+  onReference?: (file: File) => void;
+  matching?: boolean;
+  referenceNote?: string;
   canEdit: boolean;
   music: { id: string; name: string }[];
   stockFootage: boolean;
@@ -176,6 +181,7 @@ export function StyleStudio({
 }) {
   const [open, setOpen] = useState<string | null>('captions');
   const [describe, setDescribe] = useState('');
+  const referenceInput = useRef<HTMLInputElement>(null);
   const toggle = (id: string) => () => setOpen((current) => (current === id ? null : id));
   const spec = draft.spec;
   const c = spec.captions;
@@ -255,7 +261,17 @@ export function StyleStudio({
                 <Wand2 className="h-4 w-4" />
               </Button>
             </div>
+            {onReference && (
+              <>
+                <input ref={referenceInput} type="file" accept="video/mp4,video/quicktime,video/webm" className="sr-only" tabIndex={-1} aria-hidden
+                  onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onReference(file); }} />
+                <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={matching} onClick={() => referenceInput.current?.click()}>
+                  <Film className="mr-1.5 h-3.5 w-3.5" aria-hidden />{matching ? 'Measuring the video…' : 'Match a video you like'}
+                </Button>
+              </>
+            )}
             {planned && planned.length > 0 && <p role="status" className="text-xs text-muted-foreground">Changed: {planned.join(', ')}.</p>}
+            {referenceNote && <p className="text-xs text-muted-foreground">{referenceNote}</p>}
             {planned && planned.length === 0 && (
               <p role="status" className="text-xs text-warning">Nothing changed. Try words like &ldquo;bigger captions&rdquo; or &ldquo;black and white&rdquo;.</p>
             )}

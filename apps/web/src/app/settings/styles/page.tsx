@@ -75,6 +75,8 @@ export default function EditingStylesPage() {
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [describing, setDescribing] = useState(false);
+  const [matching, setMatching] = useState(false);
+  const [referenceNote, setReferenceNote] = useState('');
   const [error, setError] = useState('');
 
   const [music, setMusic] = useState<{ id: string; name: string }[]>([]);
@@ -186,7 +188,31 @@ export default function EditingStylesPage() {
     const instructions = [draft.instructions, text].filter(Boolean).join('\n');
     history.change({ ...draft, spec: res.json.data.spec, instructions });
     setPlanned(res.json.data.changes);
+    setReferenceNote('');
     return true;
+  }
+
+  /** "Edit mine like this one": uploads a short video, which is measured and then deleted, and takes on its pace and colour. */
+  async function matchReference(file: File) {
+    if (!token || !draft) return;
+    setMatching(true);
+    setError('');
+    try {
+      const started = await apiRequest<{ referenceId: string; uploadUrl: string }>('/api/v1/editing-styles/reference', {
+        method: 'POST', token, body: { bytes: file.size, contentType: file.type },
+      });
+      if (!started.ok || !started.json.data) return setError(errorText(started.json, 'Could not upload that video. Try again.'));
+      const put = await fetch(started.json.data.uploadUrl, { method: 'PUT', body: file }).catch(() => null);
+      if (!put?.ok) return setError('Upload failed. Check your connection and try again.');
+      const res = await apiRequest<{ spec: EditingStyleSpec; changes: string[]; notMeasured: string }>(
+        `/api/v1/editing-styles/reference/${started.json.data.referenceId}/plan`, { method: 'POST', token, body: { baseSpec: draft.spec } });
+      if (!res.ok || !res.json.data) return setError(errorText(res.json, 'Could not read that video. Try an MP4 under 3 minutes.'));
+      history.change({ ...draft, spec: res.json.data.spec });
+      setPlanned(res.json.data.changes);
+      setReferenceNote(`Matched to ${file.name}. ${res.json.data.notMeasured}`);
+    } finally {
+      setMatching(false);
+    }
   }
 
   async function save() {
@@ -311,6 +337,7 @@ export default function EditingStylesPage() {
                 history={{ undo: history.undo, redo: history.redo, canUndo: history.canUndo, canRedo: history.canRedo }}
                 onSave={() => void save()} saving={saving} error={error}
                 onDescribe={describe} describing={describing} planned={planned}
+                onReference={(file) => void matchReference(file)} matching={matching} referenceNote={referenceNote}
                 canEdit={canEdit} music={music} stockFootage={stockFootage} aspect={aspectOfFormat(draft.spec.format)}
                 onAspect={(shape) => history.change({ ...draft, spec: { ...draft.spec, format: formatOfAspect(shape) } })}
               />

@@ -3,6 +3,40 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: Match a video you like (style from a reference clip)
+
+AI Producer's "edit mine like this one" was the second open gap in `docs/research/opusclip-producer-styles-2026-12.md`.
+Its signed-in catalogue was re-read first (still 82 presets, version 2026-12-19.4); nothing of theirs is copied.
+
+- Style Studio has a "Match a video you like" button under "Describe a change". The person picks an MP4, MOV or WebM
+  of up to 150 MB and 3 minutes; the browser uploads it straight to storage with a signed URL
+  (`POST /api/v1/editing-styles/reference`), then `POST .../reference/:id/plan` measures it with FFmpeg in the API and
+  deletes it whatever happens. Only files a person chooses to upload are read; there is no "paste a link" path.
+- `apps/api/src/engines/editing/reference-style.ts` measures cuts (a frame change well above the change in the half
+  second either side, so jump cuts in a still shot count and steady motion does not), one- and two-frame white
+  flashes, the share of black-and-white frames, median saturation and warmth, and loudness. It maps them onto
+  punch-ins and reframe rhythm (the way a one-camera clip gets the pace), the flash transition, black-and-white
+  punch-ins or a black-and-white grade, and a warm, cool, vivid or film grade. The changes are applied to the draft
+  in the studio, listed, and undoable, and the person saves the style as usual.
+- Captions, fonts, music and sound effects are not read (there is no text recognition in the image), and the studio
+  says so after every match; those settings stay as in the style the person started from.
+- FFmpeg reads the upload with a protocol whitelist (the signed storage address only) and a container whitelist (MP4,
+  MOV, Matroska, WebM), so a playlist or concat file renamed to .mp4 cannot make it open other files or addresses.
+  Both routes are rate limited (20 an hour per caller).
+
+Calibration and checks: an ungraded talking-head clip and its own graded copies (more saturated, less saturated,
+warmer, cooler, black and white, cut every 0.8 s) each map to the expected setting; frame pairs either side of every
+cut found in the ungraded clip were looked at, and all were real changes of shot. A synthetic clip (two cuts, two
+flashes, a third in black and white) measures as built. 10 new unit tests including a real FFmpeg run and the
+renamed-playlist refusal; API 1134 and web 370 tests pass; tsc clean in both. On the local Docker stack the routes
+worked end to end (signed upload, measurement in the API container, the object deleted, a repeat request answered
+"gone"). The stack's image predates `motion.monoPunchIns`, so a reference with partly black-and-white footage was
+refused there by the older schema; the current schema accepts it.
+
+Not checked: the studio button in a browser (the local web stack needs credentials not read here). Uploads that are
+never measured stay in `workspaces/<id>/style-references/` until removed; nothing sweeps them yet. Thresholds come
+from one source clip and its graded copies, so pace and colour on very different footage may land one step off.
+
 ## 2026-12-21: WARP reconnects by itself; admins see why a clip failed
 
 After a deploy, 50 clips failed in production with "Could not download this section of the recording". The admin

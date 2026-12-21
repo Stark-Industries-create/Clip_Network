@@ -120,8 +120,10 @@ What was built from this (2026-12-21):
 
 1. **Named-thing cards.** A photo, logo or screenshot card when the speaker names a person, product or brand
    (the biggest share of the 53 overlay presets). Needs an image source per entity and licence care.
-2. **Style from a reference clip.** AI Producer's "edit mine like this video". We could measure a reference's
-   caption position, size, case, colours and cut rate from its frames and map them onto an editing style.
+2. **Style from a reference clip.** AI Producer's "edit mine like this video". Partly built (2026-12-21): Style
+   Studio's "Match a video you like" measures an uploaded reference's cut rate, flashes, black and white, colour
+   and loudness and maps them onto punch-ins, transitions and the grade (see `docs/EXECUTION_LOG.md`). Still open:
+   caption position, size, case and colours, which need text recognition on its frames.
 3. **Comment-on-frame edits.** We have plain-language style changes; tying a change to a moment on the timeline
    ("zoom in on his face here") would match their editing loop.
 4. **Split-screen layouts** with a graphic panel above the speaker (we already have stream layouts for face
