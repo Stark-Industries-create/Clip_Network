@@ -17,12 +17,20 @@ const STORY = /\b(?:true story|one time|so i was|i never told|never told anyone|
 /** Concrete stakes: money and big numbers. */
 const STAKES = /[$€£]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:k|grand|thousand|million|billion|percent|%)(?![a-z])/i;
 
+/** The same moments in Portuguese: rsrs laughter, surprise, a story, reais and big numbers. */
+// Every keyword starts with an ASCII letter, so \b works in front; the end check covers accented letters.
+const LAUGHTER_PT = /\b(?:rs){2,}(?![a-zà-ÿ])|\[(?:risos?|rindo)[^\]]*\]|\((?:risos?|rindo)\)/i;
+const SURPRISE_PT = /\b(?:meu deus|nossa senhora|não acredito|tá de brincadeira|caramba|caraca|que isso|mano do céu|socorro|bora+)(?![a-zà-ÿ])/i;
+const STORY_PT = /\b(?:história real|uma vez eu|aí eu|nunca contei|o mais louco|você não vai acreditar|acabou que|resumindo|o que aconteceu foi)(?![a-zà-ÿ])/i;
+const STAKES_PT = /R\$\s?\d|\b\d+(?:[.,]\d+)?\s?(?:mil|milh[õo]es|milh[ãa]o|bilh[õo]es|por cento)(?![a-zà-ÿ])/i;
+
 export const CONTENT_SPARK_MAX = 12;
 
 /** 0 to CONTENT_SPARK_MAX: laughter 4, surprise 3, story 3, stakes 2. */
 export function contentSpark(text: string): number {
   if (!text) return 0;
-  const spark = (LAUGHTER.test(text) ? 4 : 0) + (SURPRISE.test(text) ? 3 : 0) + (STORY.test(text) ? 3 : 0) + (STAKES.test(text) ? 2 : 0);
+  const spark = (LAUGHTER.test(text) || LAUGHTER_PT.test(text) ? 4 : 0) + (SURPRISE.test(text) || SURPRISE_PT.test(text) ? 3 : 0) +
+    (STORY.test(text) || STORY_PT.test(text) ? 3 : 0) + (STAKES.test(text) || STAKES_PT.test(text) ? 2 : 0);
   return Math.min(CONTENT_SPARK_MAX, spark);
 }
 

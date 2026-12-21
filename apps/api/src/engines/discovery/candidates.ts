@@ -43,9 +43,9 @@ export interface Candidate {
   prior: number;
 }
 
-const PAYOFF = /\b(because|finally|turns out|instead|realized|realised|the reason|that's why|which is why|so that's|never again|the answer)\b|[!?]/i;
-/** Intros, thank-yous, sign-offs and sponsor reads. */
-export const BOILERPLATE = /\b(subscribe|like and share|thanks? (so much )?for (watching|joining)|welcome (back|to)|see you (next|soon)|stay tuned|link in (the )?(bio|description)|sponsor)/i;
+const PAYOFF = /\b(because|finally|turns out|instead|realized|realised|the reason|that's why|which is why|so that's|never again|the answer)\b|[!?]|\b(?:porque|finalmente|acabou que|em vez disso|percebi|o motivo|por isso|nunca mais|a resposta)(?![a-zà-ÿ])/i;
+/** Intros, thank-yous, sign-offs and sponsor reads, in English and Portuguese. */
+export const BOILERPLATE = /\b(subscribe|like and share|thanks? (so much )?for (watching|joining)|welcome (back|to)|see you (next|soon)|stay tuned|link in (the )?(bio|description)|sponsor)|\b(?:se inscreve|se inscreva|inscreva-se|deixa (?:o )?(?:seu )?like|ativa(?:r)? o sininho|obrigad[oa] por assistir|bem-vindos? (?:de volta|ao)|até o próximo|link na (?:bio|descrição)|patrocin)/i;
 
 /** Sentences as cue ranges: a sentence ends at end punctuation or a pause of 0.7 s or more. */
 export function sentenceRanges(cues: readonly TimedSpeechCue[]): [number, number][] {

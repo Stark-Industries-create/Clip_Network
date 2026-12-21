@@ -1,3 +1,4 @@
+import { PORTUGUESE_STOP_WORDS } from '@clip-network/shared';
 import type { TimedSpeechCue } from '@clip-network/clip-engine';
 
 /**
@@ -33,7 +34,7 @@ const STOPWORDS = new Set(('the and that this with have from they them then than
 
 /** Content words of a text: letter runs of 3+ characters, lowercased, without common filler. */
 export function contentWords(text: string): string[] {
-  return (text.toLowerCase().replace(/[’']/g, '').match(/[\p{L}\p{M}]{3,}/gu) ?? []).filter((w) => !STOPWORDS.has(w));
+  return (text.toLowerCase().replace(/[’']/g, '').match(/[\p{L}\p{M}]{3,}/gu) ?? []).filter((w) => !STOPWORDS.has(w) && !PORTUGUESE_STOP_WORDS.has(w));
 }
 
 function counts(words: readonly string[]) {

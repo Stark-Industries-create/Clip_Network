@@ -1,5 +1,6 @@
 import type { TemplateLook, Transition } from '@clip-network/shared';
 import { studioEvents, type StudioBeat } from './studio-scenes.js';
+import { looksPortuguese, PORTUGUESE_STOP_WORDS } from '@clip-network/shared';
 import { timedWords, type TimedSpeechCue } from './caption-engine.js';
 import { atHeight, VERTICAL_FRAME, type FrameSize } from './frame.js';
 import { isStopWord, starIndex } from './styled-edit.js';
@@ -81,11 +82,19 @@ export function planJumpCuts(silences: readonly TimeRange[], clipDurationSec: nu
 
 /** Hesitation sounds cut by `removeFillers`. Only sounds that are never real words: "like" or "so" stay. */
 const FILLER = /^(u+m+|u+h+m*|e+r+m*|a+h+|h+m+|m+h*m+)$/i;
+/**
+ * Portuguese hesitations: "hum", "ahn", "hã", "eh" and a drawn-out "éé". A single "é" is the verb ("it is") and
+ * stays. Only cut in speech that reads as Portuguese, where "hum" is never the English verb.
+ */
+const PORTUGUESE_FILLER = /^(h+u+m+|a+h+n+|h+ã+|ã+h+|e+h+|é{2,}|e{3,})$/i;
 const bare = (text: string) => text.trim().replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
-/** Whether a recognised word is a hesitation sound. */
-export function isFillerWord(text: string) {
-  return FILLER.test(bare(text));
+/** Whether a recognised word is a hesitation sound; with `portuguese`, Portuguese ones count too. */
+export function isFillerWord(text: string, portuguese?: unknown) {
+  const word = bare(text);
+  return FILLER.test(word) || (portuguese === true && PORTUGUESE_FILLER.test(word));
 }
+/** Whether a clip's words read as Portuguese, so its hesitations are cut too. */
+const portugueseSpeech = (cues: readonly TimedSpeechCue[]) => looksPortuguese(cues.map((cue) => cue.text).join(' '));
 
 /**
  * The stretches to cut for filler words, from the caption word timings: each filler and the short gap after it
@@ -93,9 +102,10 @@ export function isFillerWord(text: string) {
  */
 export function fillerRanges(cues: readonly TimedSpeechCue[]): TimeRange[] {
   const words = cues.flatMap((cue) => cue.words ?? []);
+  const portuguese = portugueseSpeech(cues);
   const ranges: TimeRange[] = [];
   words.forEach((word, index) => {
-    if (!isFillerWord(word.text) || word.endSec <= word.startSec) return;
+    if (!isFillerWord(word.text, portuguese) || word.endSec <= word.startSec) return;
     const next = words[index + 1];
     const endSec = next && next.startSec > word.endSec ? Math.min(next.startSec, word.endSec + 0.3) : word.endSec;
     ranges.push({ startSec: round(Math.max(0, word.startSec - 0.02)), endSec: round(endSec) });
@@ -105,15 +115,17 @@ export function fillerRanges(cues: readonly TimedSpeechCue[]): TimeRange[] {
 
 /** The cues with filler words taken out of their words and text; cues left empty are dropped. */
 export function withoutFillers(cues: readonly TimedSpeechCue[]): TimedSpeechCue[] {
+  const portuguese = portugueseSpeech(cues);
+  const isFiller = (text: string) => isFillerWord(text, portuguese);
   return cues.flatMap((cue) => {
     const tokens = cue.text.split(/\s+/).filter(Boolean);
-    const kept = tokens.filter((token) => !isFillerWord(token));
+    const kept = tokens.filter((token) => !isFiller(token));
     if (kept.length === tokens.length) return [cue];
     let text = kept.join(' ').replace(/^[,.\s]+/, '');
     if (!text) return [];
     // A sentence that opened with "Um," opens with its next word, capitalised like the filler was.
-    if (tokens[0] && isFillerWord(tokens[0]) && /^\p{Lu}/u.test(tokens[0])) text = text.charAt(0).toUpperCase() + text.slice(1);
-    const words = cue.words?.filter((word) => !isFillerWord(word.text));
+    if (tokens[0] && isFiller(tokens[0]) && /^\p{Lu}/u.test(tokens[0])) text = text.charAt(0).toUpperCase() + text.slice(1);
+    const words = cue.words?.filter((word) => !isFiller(word.text));
     return [{ ...cue, text, ...(words ? { words } : {}) }];
   });
 }
@@ -222,7 +234,7 @@ const STOP_WORDS = new Set(('a an and are as at be but by for from has have he h
 export function keywordsOf(text: string): string[] {
   return [...new Set(text.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}\s'-]/gu, ' ').split(/\s+/)
     .map((word) => word.replace(/^['-]+|['-]+$/g, ''))
-    .filter((word) => word.length >= 4 && !STOP_WORDS.has(word.replace(/'/g, ''))))];
+    .filter((word) => word.length >= 4 && !STOP_WORDS.has(word.replace(/'/g, '')) && !PORTUGUESE_STOP_WORDS.has(word)))];
 }
 
 export interface BrollMoment { atSec: number; durationSec: number; keywords: string[] }
@@ -272,7 +284,7 @@ function assTime(sec: number) {
 export interface StatCard { text: string; atSec: number; durationSec: number }
 
 /** Words that make a number worth a card when they follow it ("3 years", "70 percent", "10 million"). */
-const STAT_UNITS = /^(percent|years?|months?|weeks?|days?|hours?|minutes?|seconds?|millions?|billions?|thousand|k|x|times|dollars?|pounds?|euros?|followers|subscribers|views|people|customers|clients|students|kg|kilos?|miles|steps|reps)$/;
+const STAT_UNITS = /^(percent|years?|months?|weeks?|days?|hours?|minutes?|seconds?|millions?|billions?|thousand|k|x|times|dollars?|pounds?|euros?|followers|subscribers|views|people|customers|clients|students|kg|kilos?|miles|steps|reps|anos?|m[eê]s|meses|semanas?|dias?|horas?|minutos?|segundos?|milh[ãa]o|milh[õo]es|bilh[ãa]o|bilh[õo]es|mil|vezes|reais|d[óo]lares|seguidores|inscritos|visualiza[çc][õo]es|pessoas|clientes|alunos|quilos?|km|passos)$/;
 const STAT_SEC = 1.8;
 const STAT_GAP_SEC = 4;
 const STAT_MAX = 3;
@@ -288,16 +300,20 @@ export function chooseStatCards(cues: readonly TimedSpeechCue[], durationSec: nu
   const cards: StatCard[] = [];
   words.forEach((word, index) => {
     if (cards.length >= STAT_MAX || !/\d/.test(word.text)) return;
+    // Brazilian reais, written "R$50" or "R$ 50": the sign is kept whole, never shown as a dollar.
+    const reais = /^r\$/i.test(word.text.trim()) || /^r\$$/i.test(words[index - 1]?.text.trim() ?? '');
     const number = word.text.replace(/^[^\p{N}$£€]+/u, '').replace(/[^\p{N}\p{L}%+]+$/u, '');
     // Only a plain amount: digits with an optional currency sign, separators, %, a single k/m/b/x and a plus. Times
     // and durations written as one word ("10am", "10mins") are not.
     if (!/^[$£€]?\d[\d,.]*(%|[kmbx])?\+?$/i.test(number)) return;
     const next = words[index + 1]?.text.toLowerCase().replace(/[^\p{L}%]/gu, '') ?? '';
-    const unit = !/[%kmbx]$/i.test(number) && STAT_UNITS.test(next) ? next : '';
-    if (!/[$£€%,]/.test(number) && !/\d{2,}/.test(number) && !unit && !/\d[kmbx]$/i.test(number)) return;
+    const porCento = next === 'por' && words[index + 2]?.text.toLowerCase().replace(/[^\p{L}]/gu, '') === 'cento';
+    const unit = /[%kmbx]$/i.test(number) ? '' : porCento ? 'percent' : STAT_UNITS.test(next) ? next : '';
+    if (!reais && !/[$£€%,]/.test(number) && !/\d{2,}/.test(number) && !unit && !/\d[kmbx]$/i.test(number)) return;
     // A bare year ("back in 2019") is a date, not a stat.
-    if (/^(19|20)\d{2}$/.test(number) && !unit) return;
-    const text = assText(`${number}${unit === 'percent' ? '%' : unit ? ` ${unit}` : ''}`).toUpperCase();
+    if (/^(19|20)\d{2}$/.test(number) && !unit && !reais) return;
+    const amount = reais ? `R$${number.replace(/^\$/, '')}` : number;
+    const text = assText(`${amount}${unit === 'percent' ? '%' : unit ? ` ${unit}` : ''}`).toUpperCase();
     // Longer than this would not fit across a 9:16 frame at the card's type size.
     if (text.length > 11) return;
     const atSec = Math.round(Math.max(0, word.startSec - 0.05) * 100) / 100;

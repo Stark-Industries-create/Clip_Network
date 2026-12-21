@@ -1,4 +1,5 @@
 import { SENTENCE_END, type TimedSpeechCue } from '@clip-network/clip-engine';
+import { ptWord } from '@clip-network/shared';
 import type { SelectedHighlight } from './source-automation.js';
 import { topicSegments } from '../discovery/topic-segments.js';
 
@@ -290,9 +291,10 @@ export function usableModelTitle(title: string | undefined) {
 }
 
 /** Words that carry nothing on their own: hesitations, backchannel and starters. */
-const FILLER_WORD = /^(?:um+|uh+|uhm+|erm+|er+|ah+|hm+|mm+|mhm+|uh-huh|yeah|yep|yup|okay|ok|alright|so|well|like|right|anyway|cool|and|but|oh)$/i;
+// With Portuguese hesitations, backchannel and starters after "oh" ("né", "tá", "então", "tipo", "beleza").
+const FILLER_WORD = /^(?:um+|uh+|uhm+|erm+|er+|ah+|hm+|mm+|mhm+|uh-huh|yeah|yep|yup|okay|ok|alright|so|well|like|right|anyway|cool|and|but|oh|h+u+m+|a+h+n+|eh+|aham|uhum|né|tá|então|tipo|bom|beleza|pois|enfim|e|mas|é)$/i;
 /** Two-word fillers, checked before single words. */
-const FILLER_PAIR = /^(?:you know|i mean|all right|kind of|sort of)$/i;
+const FILLER_PAIR = /^(?:you know|i mean|all right|kind of|sort of|tipo assim|quer dizer|pois é|tá bom|e aí|sabe né)$/i;
 
 const tokens = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}'-]+/gu) ?? [];
 
@@ -309,7 +311,8 @@ export function isFillerLine(text: string) {
 }
 
 /** Leading hesitations dropped from the first line's words ("Um, so, the reason..." starts at "the reason"). */
-const LEADING_FILLER_WORD = /^(?:um+|uh+|uhm+|erm+|er+|ah+|hm+|mm+|so|well|okay|ok|yeah|like|alright)$/i;
+// Portuguese "é" is the verb ("É muito difícil"), so it is never dropped from the front of a line.
+const LEADING_FILLER_WORD = /^(?:um+|uh+|uhm+|erm+|er+|ah+|hm+|mm+|so|well|okay|ok|yeah|like|alright|h+u+m+|a+h+n+|eh+|então|bom|tipo|né|tá)$/i;
 
 /**
  * Tighten a moment's edges so the first second is speech that matters and the last line is the payoff:
@@ -358,9 +361,19 @@ const HOOK_SIGNALS: [RegExp, number][] = [
   [/\b(?:but|until|except|instead|turns out|the problem|the truth|the reason|the mistake|the moment)\b/i, 0.15],
   [/\b(?:quit|fired|lost|broke|died|crashed|banned|cried|failed|won|stole|lied|scared|hate|love)\b/i, 0.2],
   [/^(?:i|you|we|my|your)\b/i, 0.1],
+  // Portuguese, with the same weights.
+  [/^(?:por ?que|porquê|como|o que|quem|quando|você já|vocês já|será que|já pensou)(?![\p{L}\p{N}])[^.!]*\?/iu, 0.35],
+  [ptWord('\\d[\\d,.]*\\s*(?:%|por cento|mil|milh[õo]es|milh[ãa]o|bilh[õo]es|reais|anos|horas|dias)'), 0.25],
+  [/R\$\s?\d/i, 0.25],
+  [ptWord('nunca|ninguém|todo mundo|pior|melhor|maior|primeira vez|última vez|só|quase'), 0.2],
+  [ptWord('mas|até que|em vez de|acabou que|o problema|a verdade|o motivo|o erro|o momento'), 0.15],
+  [ptWord('pedi demissão|demitido|demitida|perdi|quebrei|faliu|morreu|bati|banido|banida|chorei|falhei|ganhei|roubou|mentiu|odeio|amo'), 0.2],
+  [/^(?:eu|você|vocês|a gente|nós|meu|minha|seu|sua)(?![\p{L}\p{N}])/iu, 0.1],
 ];
 /** Openings that make a viewer wait: meta talk about the video or the show instead of the moment. */
 const HOOK_DRAG = /^(?:so )?(?:let me|let's|i'?m (?:gonna|going to)|we'?re (?:gonna|going to)|today|in this (?:video|episode)|before (?:we|i) (?:start|begin)|first of all|um|uh|okay|alright|all right|yeah|hi|hey|hello|welcome)\b/i;
+/** The same in Portuguese ("então, hoje eu vou", "fala galera", "nesse vídeo"). */
+const HOOK_DRAG_PT = /^(?:então,? |bom,? )?(?:deixa eu|vou te|vou mostrar|vamos|hoje|neste vídeo|nesse vídeo|neste episódio|nesse episódio|antes de começar|primeiro de tudo|hum|ahn|beleza|olá|oi|fala,? galera|e aí|salve|bem-vindos?|sejam bem-vindos)(?![\p{L}\p{N}])/iu;
 
 /**
  * How strongly the first seconds of a moment hook a viewer, from -0.5 to 1, read from its opening words (about
@@ -372,7 +385,7 @@ export function hookStrength(text: string) {
   if (!opening) return 0;
   let score = 0;
   for (const [pattern, weight] of HOOK_SIGNALS) if (pattern.test(opening)) score += weight;
-  if (HOOK_DRAG.test(opening)) score -= 0.4;
+  if (HOOK_DRAG.test(opening) || HOOK_DRAG_PT.test(opening)) score -= 0.4;
   if (isFillerLine(opening.split(/(?<=[.!?])\s/)[0] ?? '')) score -= 0.1;
   return Math.max(-0.5, Math.min(1, Math.round(score * 100) / 100));
 }

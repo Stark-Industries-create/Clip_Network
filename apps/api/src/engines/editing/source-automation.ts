@@ -18,7 +18,7 @@ const WORD = /[\p{L}\p{M}\p{N}]+/gu;
  * Payoff cues. `\b` does not work around Devanagari, so Hindi and Nepali terms are matched as plain
  * substrings: because (क्योंकि, किनभने, किनकि), finally (आखिरकार, अन्ततः, अन्त्यमा), realised (एहसास, थाहा पायो).
  */
-const PAYOFF = /\b(because|finally|turns out|instead|realized|won|discovered|solved)\b|क्योंकि|किनभने|किनकि|आखिरकार|अन्ततः|अन्त्यमा|एहसास|थाहा पायो/i;
+const PAYOFF = /\b(because|finally|turns out|instead|realized|won|discovered|solved)\b|क्योंकि|किनभने|किनकि|आखिरकार|अन्ततः|अन्त्यमा|एहसास|थाहा पायो|\b(?:porque|finalmente|acabou que|em vez disso|percebi|ganhei|ganhou|descobri|resolvi)(?![a-zà-ÿ])/i;
 import {
   AUTO_CLIP_LENGTHS, CLIP_LENGTH_CEILING_SEC, clipLengthsFor, longestClipSec, creativeSignalsFor, ruleCategory, ruleReactionScore, ruleReason, DEFAULT_SCORE_WEIGHTS, durationFitScore, engagementFromLearned, evaluateClipCompliance,
   EXPLORATION_LEVELS, EXPLORATION_SD, fatigueOf, HIGHLIGHT_CATEGORIES, parseCreativeSignals, parseRunStyle, planPriorityBoost, SAAS_PLANS, thompsonOrder, TOTAL_VALUE_WEIGHTS, totalValue,
@@ -146,7 +146,7 @@ export function speakerTurns(cues: readonly TimedSpeechCue[], originSec = 0): Sp
  * Show furniture, not moments: greetings, guest introductions, thank-yous, sign-offs and calls to
  * subscribe. They read as tidy self-contained exchanges, so without a penalty they win on structure.
  */
-const BOILERPLATE = /\b(thanks? (so much |again |you )?(for (joining|watching|having|coming)|everyone)|welcome (back|to)|joining (me|us) (today|now)|pleasure to be here|subscribe|that'?s all (for|we)|see you (next|soon)|until next time|stay tuned|like and share)\b/i;
+const BOILERPLATE = /\b(thanks? (so much |again |you )?(for (joining|watching|having|coming)|everyone)|welcome (back|to)|joining (me|us) (today|now)|pleasure to be here|subscribe|that'?s all (for|we)|see you (next|soon)|until next time|stay tuned|like and share)\b|\b(?:obrigad[oa] (?:por (?:assistir|participar|vir)|a todos|gente)|bem-vindos? (?:de volta|ao)|um prazer estar aqui|se inscreve|se inscreva|inscreva-se|por hoje [ée] s[óo]|até o próximo|até a próxima|deixa (?:o )?(?:seu )?like)(?![a-zà-ÿ])/i;
 
 /** A pause at least this long after a finished sentence ends the thought (automatic length only). */
 export const NATURAL_END_PAUSE_SEC = 1.2;

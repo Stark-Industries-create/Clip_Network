@@ -3,6 +3,30 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: Portuguese in the engine's text rules
+
+Portuguese could already be picked for transcription, but every rule that reads the words was English-only:
+filler cuts, the caption key word, stat cards, emoji stickers, hook scoring and the rules ranker's payoff and
+show-furniture words. A Portuguese clip got no stat cards, starred words like "você" and ranked "fala galera,
+hoje eu vou" openings like any other.
+
+- `packages/shared/src/portuguese.ts`: Portuguese function words, `looksPortuguese` (read from the words, so
+  the render, the editor preview and the timeline export agree) and `ptWord` (word edges that know accents).
+- Filler cuts: "hum", "ahn", "hã", "eh" and a drawn-out "éé" are cut only in speech that reads as Portuguese. A
+  single "é" (the verb) is never cut, and "hum" in English speech stays.
+- Stat cards read "3 anos", "10 milhões", "70 por cento" and "R$50" / "R$ 50" (shown as R$50, never as a dollar).
+- Key words, cutaway search words and repeated-topic words skip Portuguese function words; Portuguese emoji and
+  caption symbols (dinheiro, kkkk, parabéns...).
+- Hook type, hook strength (questions, numbers, stakes; "fala galera", "nesse vídeo" count against), filler lines
+  at clip edges ("tá bom", "tipo assim"), content spark (rsrs, "meu deus", reais) and the ranker's payoff and
+  boilerplate words. The ranker's patterns use a plain `\b` in front (every Portuguese keyword starts with an
+  ASCII letter) instead of a Unicode lookbehind, which made the payoff check about five times slower.
+- Checked: a new Portuguese test file (8 tests), engine and API suites, typechecks; every caption font has the
+  Portuguese accents (checked with fontTools), and the three type-led styles rendered a Portuguese line through
+  libass with the accents drawn.
+- Open: the rules are hand-written lists, so they cover common speech, not every regional form. Not checked:
+  whether model-written titles come out in Portuguese for Portuguese speech.
+
 ## 2026-12-21: display caption fonts, three styles, black-and-white punch-ins
 
 Goal: cover the looks measured across AI Producer's 82 preset previews

@@ -1,4 +1,4 @@
-import type { AudioLook, CaptionLook, ColorLook, MotionLook } from '@clip-network/shared';
+import { PORTUGUESE_STOP_WORDS, type AudioLook, type CaptionLook, type ColorLook, type MotionLook } from '@clip-network/shared';
 import { LUT_FILE_NAME } from './luts.js';
 import { atHeight, BOTTOM_CAPTION_MARGIN_V, VERTICAL_FRAME, type FrameSize } from './frame.js';
 import { containsDevanagari, DEVANAGARI_CAPTION_FONT, SENTENCE_END, timedWords, type TimedSpeechCue } from './caption-engine.js';
@@ -41,7 +41,7 @@ const STOP_WORDS = new Set(('the a an and or but so to of in on at for with from
   'gonna like yeah okay well also because some any all more most other such only own same too everything something anything ' +
   // Contractions carry no meaning of their own, so they never take the star or a highlight.
   "don't won't can't isn't aren't wasn't weren't didn't doesn't couldn't wouldn't shouldn't it's i'm i've i'll i'd you're you've " +
-  "we're we've they're they've he's she's that's there's what's let's").split(' '));
+  "we're we've they're they've he's she's that's there's what's let's").split(' ').concat([...PORTUGUESE_STOP_WORDS]));
 
 /**
  * Symbols after certain words. Only glyphs the caption fonts draw: the subtitle renderer cannot show
@@ -53,6 +53,12 @@ const SYMBOLS: readonly [RegExp, string][] = [
   [/^(fast|quick|speed|power|energy|electric)$/, '⚡'], [/^(sun|sunny|summer|morning)$/, '☀'],
   [/^(music|song|sing|beat)$/, '♪'], [/^(happy|funny|laugh|lol|haha)$/, '☺'], [/^(yes|correct|right|done|exactly)$/, '✔'],
   [/^(warning|careful|danger|dangerous)$/, '⚠'], [/^(flight|plane|fly|travel)$/, '✈'],
+  // Portuguese.
+  [/^(fogo|incrível|insano|louco|loucura)$/, '★'], [/^(dinheiro|grana|rico|reais|preço|pago)$/, '$'],
+  [/^(amor|amo|coração)$/, '♥'], [/^(ganhar|ganhei|ganhou|venceu|vitória|campeão)$/, '★'],
+  [/^(rápido|velocidade|energia)$/, '⚡'], [/^(sol|verão)$/, '☀'], [/^(música|canção|cantar)$/, '♪'],
+  [/^(engraçado|rindo|kkk+|rsrs+)$/, '☺'], [/^(exatamente|correto|pronto)$/, '✔'],
+  [/^(cuidado|perigo|perigoso)$/, '⚠'], [/^(avião|voo|viagem|viajar)$/, '✈'],
 ];
 
 /** True for small common words ("the", "from", "and") that should not end a headline. */
@@ -119,6 +125,13 @@ const EMOJI: readonly [RegExp, string][] = [
   [/^(look|watch|see|seen)$/, '1f440'], [/^(perfect|hundred|100)$/, '1f4af'], [/^(rocket|launch|launched|moon)$/, '1f680'],
   [/^(party|celebrate|celebration|congrats|congratulations|birthday)$/, '1f389'], [/^(think|thinking|wonder|hmm)$/, '1f914'],
   [/^(yes|correct|done|exactly)$/, '2705'],
+  // Portuguese.
+  [/^(fogo)$/, '1f525'], [/^(dinheiro|grana|rico|reais|preço|milhão|milhões)$/, '1f4b0'], [/^(amor|amo|coração)$/, '2764'],
+  [/^(ganhar|ganhei|ganhou|venceu|vitória|campeão|campeões)$/, '1f3c6'], [/^(rápido|velocidade|energia)$/, '26a1'],
+  [/^(sol|verão)$/, '2600'], [/^(engraçado|rindo|kkk+|rsrs+)$/, '1f602'], [/^(medo|assustado|chocado|chocante)$/, '1f631'],
+  [/^(insano|louco|loucura|inacreditável|absurdo)$/, '1f92f'], [/^(morto|morri|morrendo)$/, '1f480'],
+  [/^(olha|olhem|veja|vejam)$/, '1f440'], [/^(perfeito|perfeita|cem)$/, '1f4af'], [/^(foguete|lançamento|lançou|lua)$/, '1f680'],
+  [/^(festa|comemorar|parabéns|aniversário)$/, '1f389'], [/^(pensando|pensa|imagina)$/, '1f914'], [/^(exatamente|correto|pronto)$/, '2705'],
 ];
 
 /** Every emoji code point a sticker can use: the files bundled in the worker image. */

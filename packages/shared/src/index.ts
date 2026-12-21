@@ -14,6 +14,7 @@ export * from './total-value.js';
 export * from './edit-plan.js';
 export * from './plans.js';
 export * from './frames.js';
+export * from './portuguese.js';
 
 // Validation messages reach end users (the web app shows the first one per field), so the
 // defaults ("Too small: expected string to have >=2 characters") are replaced with plain English.

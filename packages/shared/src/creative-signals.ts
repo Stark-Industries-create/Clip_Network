@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ptWord, PORTUGUESE_STOP_WORDS } from './portuguese.js';
 
 /**
  * "Creative DNA" of a clip candidate: what kind of opening it has, how fast and loud it is, what it is
@@ -50,9 +51,17 @@ const HOOK_RULES: readonly [HookType, RegExp][] = [
   ['REVEAL', /\b(secret|turns out|truth|nobody knows|no one knows|reveal(ed)?|actually|here'?s (why|how|what)|the real reason|found out)\b/i],
   ['STORY_OPEN', /^\W*(so|one (time|day)|when i|i was|i remember|yesterday|last (week|night|year|month)|back when|the other day)\b/i],
   ['BOLD_CLAIM', /!|\b(best|always|everyone|everybody|nobody|biggest|greatest|most|guarantee|literally|insane|crazy|changed my life)\b/i],
+  // Portuguese, checked after the English rules in the same order of types.
+  ['QUESTION', /^\W*(?:por ?que|porquê|como|quando|onde|quem|qual|quais|o que|você já|vocês já|será que)(?![\p{L}\p{N}])/iu],
+  ['NUMBER', ptWord('\\d+(?:[.,]\\d+)?\\s?(?:%|por cento|mil|milh[õo]es|milh[ãa]o|bilh[õo]es|reais|anos|horas|dias)|um|dois|duas|três|quatro|cinco|seis|sete|oito|nove|dez|primeir[oa]')],
+  ['NUMBER', /R\$\s?\d/i],
+  ['CONFLICT', ptWord('errado|errada|nunca|pare|pior|odeio|mentira|mentiu|briga|contra|problema com|erro')],
+  ['REVEAL', ptWord('segredo|na verdade|a verdade|ninguém sabe|descobri|o verdadeiro motivo|o motivo real|acabou que')],
+  ['STORY_OPEN', /^\W*(?:então|uma vez|um dia|quando eu|eu estava|eu tava|lembro|ontem|semana passada|ano passado|outro dia)(?![\p{L}\p{N}])/iu],
+  ['BOLD_CLAIM', ptWord('melhor|sempre|todo mundo|ninguém|maior|garanto|literalmente|insano|louco|mudou minha vida')],
 ];
 
-/** Hook type of a clip's opening words (English cues; other languages fall back to NONE). */
+/** Hook type of a clip's opening words (English and Portuguese cues; other languages fall back to NONE). */
 export function classifyHook(opening: string): HookType {
   const text = opening.trim();
   if (!text) return 'NONE';
@@ -67,7 +76,7 @@ const STOPWORDS = new Set(('about after again also because been before being cou
 export function topKeywords(transcript: string, limit = 5): string[] {
   const counts = new Map<string, number>();
   for (const word of transcript.toLowerCase().replace(/[’']/g, '').match(/\p{L}{5,}/gu) ?? []) {
-    if (!STOPWORDS.has(word)) counts.set(word, (counts.get(word) ?? 0) + 1);
+    if (!STOPWORDS.has(word) && !PORTUGUESE_STOP_WORDS.has(word)) counts.set(word, (counts.get(word) ?? 0) + 1);
   }
   return [...counts].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit).map(([word]) => word);
 }
