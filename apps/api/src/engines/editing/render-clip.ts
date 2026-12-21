@@ -66,7 +66,10 @@ import { downloadHlsSection, downloadMp4Section, hlsCutArgs, isHlsMediaUrl, isYo
 import { recordStages } from '../../services/stage-stats.js';
 import { retitleFromSpeech } from './clip-titles.js';
 import { failureSummary, isOutOfResources, isTemporaryDownloadFailure, isTemporaryRenderFailure, renderRetryWaitMs } from './render-failures.js';
-import { isYouTubeBlocked, noteYouTubeBlocked, YOUTUBE_RETRY_AFTER_BLOCK_MS, youTubeAccessArgs, youTubeProxied } from './yt-dlp-access.js';
+import {
+  isProxyConnectionFailure, isYouTubeBlocked, noteProxyConnectionFailure, noteYouTubeBlocked, YOUTUBE_RETRY_AFTER_BLOCK_MS, youTubeAccessArgs,
+  youTubeProxied,
+} from './yt-dlp-access.js';
 import { fetchLiveSection, NotLiveError } from './live-fetch.js';
 
 export const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
@@ -602,11 +605,16 @@ async function downloadPublishedSection(url: string, fromSec: number, toSec: num
   try {
     await ytDlp(access);
   } catch (error) {
-    // YouTube refused this address (a 403 or a bot check): ask WARP for a new one and try once more now, instead
-    // of failing the clip (a section that cannot be downloaded is not retried).
-    if (!youtube || !isYouTubeBlocked(error instanceof Error ? error.message : '')) throw error;
-    noteYouTubeBlocked(access);
-    console.warn('YouTube refused the section download; retrying through a new proxy address');
+    // YouTube refused this address (a 403 or a bot check): ask WARP for a new one and try once more now. Or the
+    // proxy itself dropped the connection (WARP not connected behind its relay): ask it to reconnect, then the same.
+    const said = error instanceof Error ? error.message : '';
+    const blocked = youtube && isYouTubeBlocked(said);
+    const dropped = youtube && !blocked && access.includes('--proxy') && isProxyConnectionFailure(said);
+    if (!blocked && !dropped) throw error;
+    if (blocked) noteYouTubeBlocked(access);
+    else noteProxyConnectionFailure(access);
+    console.warn(blocked ? 'YouTube refused the section download; retrying through a new proxy address'
+      : 'The proxy dropped the section download; retrying once it reconnects');
     await new Promise(resolve => setTimeout(resolve, sectionBlockedRetryMs()));
     for (const name of await readdir(directory)) if (name.startsWith('section.')) await rm(join(directory, name), { force: true });
     await ytDlp(['--js-runtimes', 'node', ...youTubeAccessArgs()]);

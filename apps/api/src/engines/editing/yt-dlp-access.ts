@@ -80,7 +80,25 @@ export function noteYouTubeBlocked(args: readonly string[], now = Date.now()) {
   benched.set(proxy, now + PROXY_BENCH_MS);
   const pool = proxyPool();
   console.warn(`YouTube bot-checked YTDLP_PROXY entry ${pool.indexOf(proxy) + 1} of ${pool.length}; it rests for 15 minutes`);
-  if (isWarpProxy(proxy)) requestWarpRotation(now);
+  if (isWarpProxy(proxy)) writeWarpControl('rotate', now);
+}
+
+/**
+ * yt-dlp's words for the proxy itself dropping or refusing the connection before YouTube answered (WARP not
+ * connected behind its relay), as opposed to YouTube refusing this address.
+ */
+export function isProxyConnectionFailure(stderr: string): boolean {
+  return /RemoteDisconnected|Remote end closed connection|Connection aborted|ProxyError|Tunnel connection failed|Unable to connect to proxy|Connection refused|Connection reset by peer/i.test(stderr);
+}
+
+/** The proxy in these yt-dlp arguments dropped the connection: asks the warp service to reconnect (it does so at most once a minute). */
+export function noteProxyConnectionFailure(args: readonly string[], now = Date.now()) {
+  const at = args.indexOf('--proxy');
+  const proxy = at >= 0 ? args[at + 1] : undefined;
+  if (!proxy) return;
+  const pool = proxyPool();
+  console.warn('YTDLP_PROXY entry ' + (pool.indexOf(proxy) + 1) + ' of ' + pool.length + ' dropped the connection; asking it to reconnect');
+  if (isWarpProxy(proxy)) writeWarpControl('reconnect', now);
 }
 
 function isWarpProxy(proxy: string) {
@@ -92,14 +110,14 @@ function isWarpProxy(proxy: string) {
 }
 
 /**
- * Asks the warp service for a new WARP registration, which usually leaves from another Cloudflare address: it watches
- * WARP_CONTROL_DIR (a volume both share) for a "rotate" file, and rotates at most every 15 minutes itself.
+ * Asks the warp service, through WARP_CONTROL_DIR (a volume both share), for a new WARP registration ("rotate",
+ * which usually leaves from another Cloudflare address; at most every 15 minutes) or a reconnect ("reconnect").
  */
-function requestWarpRotation(now: number) {
+function writeWarpControl(request: 'rotate' | 'reconnect', now: number) {
   const dir = process.env['WARP_CONTROL_DIR']?.trim();
   if (!dir) return;
   try {
-    writeFileSync(join(dir, 'rotate'), String(now));
+    writeFileSync(join(dir, request), String(now));
   } catch (error) {
     warnOnce('warp-control', `Cannot ask the warp service for a new address: ${(error as NodeJS.ErrnoException).code ?? 'error'}`);
   }

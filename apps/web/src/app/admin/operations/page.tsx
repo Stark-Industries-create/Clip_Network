@@ -23,6 +23,7 @@ interface Job {
   state: State;
   progress: string;
   error: string | null;
+  detail: string | null;
   attempts: number | null;
   maxAttempts: number | null;
   updatedAt: string;
@@ -268,6 +269,7 @@ function OperationsConsole() {
                             <div>{job.progress}{job.attempts !== null && job.maxAttempts !== null && job.state !== 'RUNNING' && job.attempts > 0
                               ? ` · ${job.attempts} of ${job.maxAttempts} tries used` : ''}</div>
                             {job.error && <div className="mt-1 text-xs text-destructive">{job.error}</div>}
+                            {job.detail && <div className="mt-1 break-words font-mono text-[11px] text-muted-foreground" title="What the program said">{job.detail}</div>}
                             {job.note && <div className="mt-1 text-xs text-muted-foreground">{job.note}</div>}
                             {job.speed && speedText(job.speed) && <div className="mt-1 text-xs text-muted-foreground tabular-nums">{speedText(job.speed)}</div>}
                           </td>

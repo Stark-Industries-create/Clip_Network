@@ -3,7 +3,29 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
-## 2026-12-21: genre presets and "Match each clip"
+## 2026-12-21: WARP reconnects by itself; admins see why a clip failed
+
+After a deploy, 50 clips failed in production with "Could not download this section of the recording". The admin
+page showed only that sentence; the clips' logs had the real error, for every one the same:
+`Unable to download API page: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without
+response'))`, each attempt failing in about half a second, three attempts over about 25 minutes.
+
+Reproduced on the local stack: with WARP disconnected behind its relay, socat accepts the connection on :1080 and
+drops it (`Proxy CONNECT aborted`), which Python reports as RemoteDisconnected. And the warp container's own
+check could not recover once its registration was gone (a rotation whose new registration failed): it ran
+`disconnect` and `connect` without one, forever, until someone restarted the container.
+
+- `deploy/warp/entrypoint.sh`: every reconnect registers again first when the registration is gone; a
+  "reconnect" request from the worker reconnects at once (at most once a minute). Checked on the local stack:
+  disconnected and unregistered, it came back to `warp=on` from a worker request in under 35 s, and by itself
+  from its own check in under a minute.
+- `yt-dlp-access.ts` / `render-clip.ts`: a section download the proxy dropped asks WARP to reconnect and tries
+  once more after 30 s, as a bot check already did, instead of failing the attempt.
+- Admin operations: a failed clip shows what the program said (from its log, signed link parameters removed)
+  under the plain message, for every workspace.
+- Not checked: the production warp container's own logs; the cause above is the one reproduced here, not read
+  from the server. Failed clips are not retried by this change: use "Try again" on the operations page.
+
 
 The built-in styles never used several tools the renderer already had: none of the six colour grades (LUTs),
 no flash, slide, zoom or cross-fade transitions, no cold opens, no Permanent Marker captions, no lower thirds and

@@ -29,6 +29,8 @@ export interface AdminJob {
   /** Where it is, in plain words. */
   progress: string;
   error: string | null;
+  /** What the program itself said when it failed (a clip's last failure in its log), for support; null when unknown. */
+  detail: string | null;
   attempts: number | null;
   maxAttempts: number | null;
   updatedAt: string;
@@ -49,6 +51,25 @@ export interface JobSpeed {
   allClipsMinutes: number | null;
   /** From the end of the scan to the first rendered clip: what the pipeline itself took after scanning. */
   firstClipAfterScanMinutes: number | null;
+}
+
+/**
+ * The program's own reason for a clip's last failure, from its log: render-clip.ts writes
+ * "<plain message> (<what the program said>)" after "Rendering failed: ", "First attempt failed: " or "Attempt N failed: ".
+ * Query strings are dropped from any address in it (signed storage links), and it is kept short.
+ */
+export function failureDetail(logsJson: string, message: string | null): string | null {
+  let logs: unknown;
+  try { logs = JSON.parse(logsJson); } catch { return null; }
+  if (!Array.isArray(logs)) return null;
+  const line = [...logs].reverse().find((entry): entry is string =>
+    typeof entry === 'string' && /^(Rendering failed|First attempt failed|Attempt \d+ failed): /.test(entry));
+  if (!line) return null;
+  let said = line.slice(line.indexOf(': ') + 2).replace(/\. Trying again in \d+ minutes?\.$/, '');
+  if (message && said.startsWith(message)) said = said.slice(message.length).trim().replace(/^\(([\s\S]*)\)$/, '$1');
+  said = said.replace(/(https?:\/\/[^\s?#'")]+)[?#][^\s'")]*/g, '$1').trim();
+  if (!said || said === message) return null;
+  return said.length > 400 ? said.slice(0, 399) + '…' : said;
 }
 
 const minutesBetween = (from: Date, to: Date | null) => (to ? Math.max(0, Math.round((to.getTime() - from.getTime()) / 6_000) / 10) : null);
@@ -141,7 +162,7 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
     }
     jobs.push({
       kind: 'ANALYSIS', id: v.id, workspaceId: v.workspaceId, workspaceName: v.workspace.name, title: v.title, state, progress,
-      error: state === 'DONE' ? null : v.automationError, attempts: null, maxAttempts: null, updatedAt: (v.analysisStartedAt ?? v.detectedAt).toISOString(),
+      error: state === 'DONE' ? null : v.automationError, detail: null, attempts: null, maxAttempts: null, updatedAt: (v.analysisStartedAt ?? v.detectedAt).toISOString(),
       canRetry: state === 'FAILED' || state === 'RETRYING',
       // A live broadcast is not queued work: it starts by itself once the replay is up.
       canCancel: v.detectionStatus === 'DETECTED' && (state === 'WAITING' || state === 'RETRYING'),
@@ -167,7 +188,8 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
         : state === 'RETRYING' ? (retryWait && c.renderLeaseAt ? `Failed; tries again at ${at(new Date(c.renderLeaseAt.getTime() + RENDER_LEASE_MS))}` : 'Stopped responding; another try starts shortly')
           : awaitingReplay ? 'Made live; waiting for the platform to finish the replay'
             : state === 'WAITING' ? 'Waiting for a free job slot' : state === 'DONE' ? 'Rendered' : state === 'CANCELLED' ? 'Cancelled' : 'Gave up',
-      error: c.errorMessage ?? (retryWait ? lastLog : null), attempts: c.renderAttempts, maxAttempts: MAX_RENDER_ATTEMPTS, updatedAt: c.updatedAt.toISOString(),
+      error: c.errorMessage ?? (retryWait ? lastLog : null),
+      detail: state === 'FAILED' ? failureDetail(c.executionLogsJson, c.errorMessage) : null, attempts: c.renderAttempts, maxAttempts: MAX_RENDER_ATTEMPTS, updatedAt: c.updatedAt.toISOString(),
       canRetry: automatic && (state === 'FAILED' || state === 'CANCELLED'), canCancel: state === 'WAITING' && !awaitingReplay,
       note: !automatic && (state === 'FAILED' || state === 'CANCELLED') ? 'A clip made by hand is retried from its clip page.' : null,
       speed: null,
@@ -184,7 +206,7 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
       progress: state === 'RUNNING' ? `Rendering (try ${v.renderAttempts} of ${MAX_RENDER_ATTEMPTS})`
         : state === 'RETRYING' ? 'Stopped responding; another try starts shortly'
           : state === 'WAITING' ? 'Waiting for a free job slot' : state === 'DONE' ? 'Rendered' : state === 'CANCELLED' ? 'Cancelled' : 'Gave up',
-      error: v.errorMessage, attempts: v.renderAttempts, maxAttempts: MAX_RENDER_ATTEMPTS, updatedAt: v.updatedAt.toISOString(),
+      error: v.errorMessage, detail: null, attempts: v.renderAttempts, maxAttempts: MAX_RENDER_ATTEMPTS, updatedAt: v.updatedAt.toISOString(),
       canRetry: state === 'FAILED' || state === 'CANCELLED', canCancel: state === 'WAITING', note: null, speed: null,
     });
   }
@@ -202,7 +224,7 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
         : status === 'PUBLISHING' ? 'Uploading' : status === 'SUBMITTED' ? 'Platform is finishing the upload'
           : state === 'DONE' ? (status === 'PUBLISHED_LIVE' ? 'Posted' : 'Posted (test account)')
             : state === 'CANCELLED' ? (status === 'BLOCKED' ? 'Blocked' : 'Cancelled') : unconfirmed ? 'Not confirmed; it may be live' : 'Did not go out',
-      error: p.errorMessage, attempts: p.publishAttempts, maxAttempts: null, updatedAt: p.updatedAt.toISOString(),
+      error: p.errorMessage, detail: null, attempts: p.publishAttempts, maxAttempts: null, updatedAt: p.updatedAt.toISOString(),
       canRetry: state === 'FAILED', canCancel: (status === 'SCHEDULED' || status === 'FAILED') && !p.externalPostId,
       note: unconfirmed ? 'Look at the account first. If the clip is there, cancel this; trying again would post it twice.' : null, speed: null,
     });

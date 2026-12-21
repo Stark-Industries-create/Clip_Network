@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
+import { failureDetail } from '../services/admin-jobs.js';
 
 const DB_PATH = join(process.cwd(), 'data', 'test-admin-jobs.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
@@ -74,6 +75,18 @@ describe('Admin job dashboard', () => {
     await app?.close();
     await prisma?.$disconnect();
     rmSync(DB_PATH, { force: true });
+  });
+
+  it('shows what the program said when a clip failed, without signed link parameters', () => {
+    const plain = 'Could not download this section of the recording. Check that it is still available.';
+    const said = "yt-dlp: ERROR: [youtube] AITUq3aW_8w: Unable to download API page: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))";
+    const logs = JSON.stringify(['Rendering clip', 'Attempt 1 failed: ' + plain + ' (' + said + '). Trying again in 5 minutes.',
+      'Rendering failed: ' + plain + ' (' + said + ')']);
+    expect(failureDetail(logs, plain)).toBe(said);
+    expect(failureDetail(JSON.stringify(['Rendering failed: x (ffmpeg: https://s3.example/a.mp4?X-Amz-Signature=abc not found)']), 'x'))
+      .toBe('ffmpeg: https://s3.example/a.mp4 not found');
+    expect(failureDetail(JSON.stringify(['Rendered']), plain)).toBeNull();
+    expect(failureDetail('not json', plain)).toBeNull();
   });
 
   it('is for support staff only and checks its filters', async () => {

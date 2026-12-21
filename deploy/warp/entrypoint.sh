@@ -25,14 +25,24 @@ echo 'WARP proxy is up on :1080'
 # - a "rotate" file in the control directory (written by the worker when YouTube bot-checks a run through WARP)
 #   replaces the registration, which usually leaves from another Cloudflare address; at most every 15 minutes, so a
 #   burst of blocked runs gives one new address, not one per run;
+# - a "reconnect" file (written when the proxy dropped a download's connection) reconnects it now, at most once a
+#   minute;
 # - three failed checks in a row (WARP not reaching Cloudflare) reconnect it.
+# A reconnect registers again first when the registration is gone (a rotation whose new registration failed), so
+# WARP never stays down until someone restarts the container.
 CONTROL=/run/warp-control
 mkdir -p "$CONTROL"
 chmod 1777 "$CONTROL"
 (
   set +e
   rotated=0
+  reconnected=0
   failed=0
+  reconnect() {
+    cli disconnect >/dev/null 2>&1
+    cli registration show >/dev/null 2>&1 || cli registration new >/dev/null 2>&1
+    up >/dev/null 2>&1
+  }
   while sleep 10; do
     now=$(date +%s)
     if [ -f "$CONTROL/rotate" ]; then
@@ -47,14 +57,24 @@ chmod 1777 "$CONTROL"
         continue
       fi
     fi
+    if [ -f "$CONTROL/reconnect" ]; then
+      find "$CONTROL" -maxdepth 1 -name reconnect -delete
+      if [ $((now - reconnected)) -ge 60 ]; then
+        echo 'The proxy dropped a download: reconnecting'
+        reconnect
+        reconnected=$now
+        failed=0
+        continue
+      fi
+    fi
     if curl -fsS -m 8 -x http://127.0.0.1:40000 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | grep -q '^warp=on'; then
       failed=0
     else
       failed=$((failed + 1))
       if [ "$failed" -ge 3 ]; then
         echo 'WARP is not reaching Cloudflare: reconnecting'
-        cli disconnect >/dev/null 2>&1
-        up >/dev/null 2>&1
+        reconnect
+        reconnected=$now
         failed=0
       fi
     fi

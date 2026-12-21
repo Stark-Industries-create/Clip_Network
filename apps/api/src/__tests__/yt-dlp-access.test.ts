@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
-import { isYouTubeBlocked, noteYouTubeBlocked, youTubeAccessArgs, youTubeFetch, youTubeProxied } from '../engines/editing/yt-dlp-access.js';
+import {
+  isProxyConnectionFailure, isYouTubeBlocked, noteProxyConnectionFailure, noteYouTubeBlocked, youTubeAccessArgs, youTubeFetch, youTubeProxied,
+} from '../engines/editing/yt-dlp-access.js';
 
 describe('reaching YouTube from a blocked server', () => {
   beforeEach(() => {
@@ -75,6 +77,26 @@ describe('reaching YouTube from a blocked server', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('asks the warp service to reconnect when the proxy itself drops the connection', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'warp-control-'));
+    try {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      vi.stubEnv('WARP_CONTROL_DIR', dir);
+      noteProxyConnectionFailure(['--proxy', 'http://paid:1@proxy.example:8080']);
+      expect(existsSync(join(dir, 'reconnect'))).toBe(false);
+      noteProxyConnectionFailure(['--proxy', 'http://warp:1080']);
+      expect(existsSync(join(dir, 'reconnect'))).toBe(true);
+      expect(existsSync(join(dir, 'rotate'))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    // The production failure of 2026-12-21, word for word, is a dropped proxy connection and not a bot check.
+    const seen = "ERROR: [youtube] AITUq3aW_8w: Unable to download API page: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))";
+    expect(isProxyConnectionFailure(seen)).toBe(true);
+    expect(isYouTubeBlocked(seen)).toBe(false);
+    expect(isProxyConnectionFailure('ERROR: [youtube] x: Video unavailable. This video has been removed by the uploader')).toBe(false);
   });
 
   it('gives yt-dlp a writable copy of the cookies file, refreshed when it changes', () => {
