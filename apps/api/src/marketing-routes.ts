@@ -13,7 +13,11 @@ import { requireAuth, requireSuperAdmin } from './auth.js';
 
 type AuditFn = (action: string, entityType: string, entityId: string, details: unknown, workspaceId?: string, userId?: string) => Promise<void>;
 
-export const AUDIENCES = ['EVERYONE', 'FREE', 'PAID', 'NO_CLIP', 'HIT_LIMIT'] as const;
+/**
+ * Who a message reaches: everyone, one plan (FREE, STARTER, PRO, ENTERPRISE), any paid plan, or a stage of the funnel
+ * (no finished clip yet, or hit a limit).
+ */
+export const AUDIENCES = ['EVERYONE', 'FREE', 'STARTER', 'PRO', 'ENTERPRISE', 'PAID', 'NO_CLIP', 'HIT_LIMIT'] as const;
 export const GOALS = ['CLICK', 'UPGRADE', 'FIRST_CLIP', 'AUTOCLIP'] as const;
 export type Audience = typeof AUDIENCES[number];
 export type Goal = typeof GOALS[number];
@@ -29,7 +33,11 @@ export const GOAL_WINDOW_DAYS = 14;
 /** Workspaces a message with this audience reaches. */
 export function audienceWhere(audience: Audience): Prisma.WorkspaceWhereInput {
   switch (audience) {
-    case 'FREE': return { planTier: 'FREE' };
+    case 'FREE':
+    case 'STARTER':
+    case 'PRO':
+    case 'ENTERPRISE':
+      return { planTier: audience };
     case 'PAID': return { planTier: { not: 'FREE' } };
     case 'NO_CLIP': return { clips: { none: { executionStatus: 'COMPLETED' } } };
     case 'HIT_LIMIT': return { conversionEvents: { some: { eventName: 'LIMIT_REACHED' } } };

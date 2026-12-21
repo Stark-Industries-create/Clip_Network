@@ -4,19 +4,22 @@ import React, { useState } from 'react';
 import { Megaphone, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
 import { Alert } from '@/components/ui/alert';
 import { useConfirm } from '@/components/ui/dialog';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
-  AdminPage, DataBoundary, DataTable, EmptyState, Frame, LoadingPanel, LoadingSheet, RefreshControl, Section, Segmented, StatStrip, Td, Th,
+  AdminPage, DataBoundary, DataTable, EmptyState, Frame, LoadingPanel, LoadingSheet, RefreshControl, Section, StatStrip, Td, Th,
   toStats, useAdminData,
 } from '@/components/admin/console/kit';
 import { formatDateTime, formatNumber } from '@/components/admin/console/format';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { SAAS_PLANS } from '@clip-network/shared/client';
 
 // Shapes from apps/api/src/marketing-routes.ts.
-type Audience = 'EVERYONE' | 'FREE' | 'PAID' | 'NO_CLIP' | 'HIT_LIMIT';
+type Audience = 'EVERYONE' | 'FREE' | 'STARTER' | 'PRO' | 'ENTERPRISE' | 'PAID' | 'NO_CLIP' | 'HIT_LIMIT';
 type Goal = 'CLICK' | 'UPGRADE' | 'FIRST_CLIP' | 'AUTOCLIP';
 interface Funnel { seen: number; clicked: number; dismissed: number; goalReached: number }
 interface Message {
@@ -30,22 +33,37 @@ interface MarketingData {
   referralCard: { seen: number; shared: number; dismissed: number; friendsJoined: number; friendsRewarded: number };
 }
 
-const AUDIENCES: Array<{ value: Audience; label: string }> = [
-  { value: 'EVERYONE', label: 'Everyone' },
-  { value: 'FREE', label: 'Free plan' },
-  { value: 'PAID', label: 'Paid plans' },
-  { value: 'NO_CLIP', label: 'No clip yet' },
-  { value: 'HIT_LIMIT', label: 'Hit the limit' },
+const AUDIENCE_GROUPS: Array<{ group: string; options: Array<{ value: Audience; label: string }> }> = [
+  { group: 'Everyone', options: [{ value: 'EVERYONE', label: 'Everyone' }] },
+  {
+    group: 'By plan',
+    options: [
+      { value: 'FREE', label: `${SAAS_PLANS.FREE.name} plan` },
+      { value: 'STARTER', label: `${SAAS_PLANS.STARTER.name} plan` },
+      { value: 'PRO', label: `${SAAS_PLANS.PRO.name} plan` },
+      { value: 'ENTERPRISE', label: `${SAAS_PLANS.ENTERPRISE.name} plan` },
+      { value: 'PAID', label: 'Any paid plan' },
+    ],
+  },
+  {
+    group: 'By stage',
+    options: [
+      { value: 'NO_CLIP', label: 'No clip yet' },
+      { value: 'HIT_LIMIT', label: 'Hit the limit' },
+    ],
+  },
 ];
-const GOALS: Array<{ value: Goal; label: string }> = [
-  { value: 'CLICK', label: 'Click' },
-  { value: 'UPGRADE', label: 'Upgrade' },
-  { value: 'FIRST_CLIP', label: 'First clip' },
-  { value: 'AUTOCLIP', label: 'Auto-clip on' },
+const AUDIENCES = AUDIENCE_GROUPS.flatMap((g) => g.options);
+const GOALS: Array<{ value: Goal; label: string; sentence: string }> = [
+  { value: 'CLICK', label: 'Click', sentence: 'Click the button' },
+  { value: 'UPGRADE', label: 'Upgrade', sentence: 'Upgrade to a paid plan' },
+  { value: 'FIRST_CLIP', label: 'First clip', sentence: 'Make their first clip' },
+  { value: 'AUTOCLIP', label: 'Auto-clip on', sentence: 'Turn on auto-clip for a channel' },
 ];
 const audienceLabel = (a: Audience) => AUDIENCES.find((x) => x.value === a)?.label ?? a;
 const AUDIENCE_PHRASE: Record<Audience, string> = {
-  EVERYONE: 'everyone', FREE: 'people on the Free plan', PAID: 'people on a paid plan',
+  EVERYONE: 'everyone', FREE: 'people on the Free plan', STARTER: 'people on the Starter plan', PRO: 'people on the Pro plan',
+  ENTERPRISE: 'people on the Enterprise plan', PAID: 'people on a paid plan',
   NO_CLIP: 'workspaces with no clip yet', HIT_LIMIT: 'workspaces that hit their clip limit',
 };
 const goalLabel = (g: Goal) => GOALS.find((x) => x.value === g)?.label ?? g;
@@ -122,34 +140,42 @@ function Composer({ reach, onSaved }: { reach: Record<Audience, number>; onSaved
           <div className="min-w-0 space-y-4">
             <div className="space-y-1.5">
               <div className="flex items-baseline justify-between gap-2">
-                <label htmlFor="msg-text" className="text-sm font-medium">Message</label>
+                <Label htmlFor="msg-text">Message</Label>
                 <span className="font-mono text-xs text-muted-foreground">{message.length}/{MESSAGE_MAX}</span>
               </div>
               <Textarea id="msg-text" rows={2} maxLength={MESSAGE_MAX} value={message} onChange={(e) => setMessage(e.target.value)}
-                placeholder="Your free month is nearly used. Starter gives you 4x the clips." />
+                placeholder={`Starter checks ${SAAS_PLANS.STARTER.monthlyAnalysisHours} hours of streams a month, ${SAAS_PLANS.FREE.monthlyAnalysisHours} on Free.`} />
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <label htmlFor="msg-label" className="text-sm font-medium">Button</label>
+                <Label htmlFor="msg-label">Button</Label>
                 <Input id="msg-label" maxLength={28} value={actionLabel} onChange={(e) => setActionLabel(e.target.value)} placeholder="See plans" />
               </div>
               <div className="space-y-1.5">
-                <label htmlFor="msg-path" className="text-sm font-medium">Opens</label>
+                <Label htmlFor="msg-path">Opens</Label>
                 <Input id="msg-path" value={actionPath} onChange={(e) => setActionPath(e.target.value)} placeholder="/settings/billing" className="font-mono" />
               </div>
             </div>
             <div className="space-y-1.5">
-              <p className="text-sm font-medium">Who sees it</p>
-              <Segmented label="Who sees it" value={audience} options={AUDIENCES} onChange={setAudience} />
-              <p className="font-mono text-xs text-muted-foreground">{formatNumber(reach[audience] ?? 0)} workspaces today</p>
+              <Label htmlFor="msg-audience">Who sees it</Label>
+              <Select id="msg-audience" value={audience} onChange={(e) => setAudience(e.target.value as Audience)} className="sm:w-72">
+                {AUDIENCE_GROUPS.map((g) => (
+                  <optgroup key={g.group} label={g.group}>
+                    {g.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </optgroup>
+                ))}
+              </Select>
+              <p className="font-mono text-xs text-muted-foreground">{formatNumber(reach[audience] ?? 0)} {(reach[audience] ?? 0) === 1 ? 'workspace' : 'workspaces'} today</p>
             </div>
             <div className="space-y-1.5">
-              <p className="text-sm font-medium">It worked when they</p>
-              <Segmented label="It worked when they" value={goal} options={GOALS} onChange={setGoal} />
+              <Label htmlFor="msg-goal">It worked when they</Label>
+              <Select id="msg-goal" value={goal} onChange={(e) => setGoal(e.target.value as Goal)} className="sm:w-72">
+                {GOALS.map((o) => <option key={o.value} value={o.value}>{o.sentence}</option>)}
+              </Select>
             </div>
           </div>
           <div className="min-w-0 space-y-3">
-            <p className="text-sm font-medium">Preview</p>
+            <p className="text-xs font-medium leading-none text-muted-foreground">Preview</p>
             <Preview message={message.trim()} actionLabel={actionLabel.trim()} />
             {error && <Alert variant="destructive">{error}</Alert>}
             {saved && !error && <p role="status" className="text-sm text-muted-foreground">Saved as a draft below.</p>}
