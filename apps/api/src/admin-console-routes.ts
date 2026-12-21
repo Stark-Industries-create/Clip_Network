@@ -13,6 +13,7 @@ import { hostname } from 'node:os';
 import { geoSourceStatus } from './services/geo-country.js';
 import { computeJourney } from './services/journey-funnel.js';
 import { groupCancelReasons } from './services/cancel-reasons.js';
+import { globeTimeline, type GlobeEvent } from './admin-globe.js';
 
 /**
  * The admin console's read models (apps/web/src/app/admin). Every route is for company admins only
@@ -219,6 +220,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
       return row;
     };
     const feed: FeedItem[] = [];
+    const events: GlobeEvent[] = [];
     let located = 0;
     let total = 0;
 
@@ -226,6 +228,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
       total += 1;
       if (user.signupCountry) { located += 1; bucket(user.signupCountry).signups += 1; }
       feed.push({ id: `u_${user.id}`, kind: 'signup', country: user.signupCountry, at: user.createdAt.toISOString() });
+      events.push({ at: user.createdAt, kind: 'signup' });
     }
     // Signing up opens a session too; that first session counts as the sign-up only.
     const newUsers = new Set(signups.map((u) => u.id));
@@ -235,6 +238,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
       total += 1;
       if (session.country) { located += 1; bucket(session.country).signIns += 1; }
       feed.push({ id: `s_${session.id}`, kind: 'signin', country: session.country, at: session.createdAt.toISOString() });
+      events.push({ at: session.createdAt, kind: 'signin' });
     }
     for (const inv of payments) {
       total += 1;
@@ -247,6 +251,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
         if (kind === 'refund' && inv.currency === 'USD') row.revenueCents -= inv.amountCents;
       }
       feed.push({ id: `p_${inv.id}`, kind, country, at: inv.createdAt.toISOString(), amountCents: inv.amountCents, currency: inv.currency, plan: inv.planTier });
+      events.push({ at: inv.createdAt, kind, amountCents: inv.amountCents, currency: inv.currency });
     }
     feed.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
     const weight = (row: CountryRow) => row.payments + row.signups + row.signIns;
@@ -258,6 +263,8 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
         countries: [...countries.values()].sort((a, b) => weight(b) - weight(a)),
         recent: feed.slice(0, 40),
         coverage: { events: total, located },
+        // Every event in the period, located or not, per UTC hour (24 hours) or day.
+        timeline: globeTimeline(events, new Date(), hours),
         sources: geoSourceStatus(),
         paymentsConfigured: isDodoConfigured(),
       },

@@ -16,6 +16,11 @@ export type GlobeData = {
     amountCents?: number; currency?: string; plan?: string;
   }>;
   coverage: { events: number; located: number };
+  /** Every event in the period, located or not, per UTC hour (24 hours) or day. Missing from older API builds. */
+  timeline?: {
+    stepHours: number;
+    points: Array<{ start: string; signups: number; signIns: number; payments: number; failed: number; refunds: number; revenueCents: number }>;
+  };
   sources: { proxyHeader: boolean; rangeFile: boolean; rangeFileLoaded: boolean; rangeCount: number };
   paymentsConfigured: boolean;
 };

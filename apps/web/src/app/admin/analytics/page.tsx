@@ -6,7 +6,7 @@ import { BarChart3, CreditCard, Globe2, MousePointerClick, Repeat, Scissors, Sen
 import type { LucideIcon } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
-  AdminPage, CHART, ChartKey, DataBoundary, DataTable, EmptyState, Frame, LoadingPanel, LoadingSheet, Panel, RefreshControl,
+  AdminPage, BarList, CHART, ChartKey, DataBoundary, DataTable, EmptyState, Frame, LoadingPanel, LoadingSheet, Panel, RefreshControl,
   Section, Segmented, StatStrip, Td, Th, toStats, useAdminData,
 } from '@/components/admin/console/kit';
 import { NOT_APPLICABLE, countryName, dayLabel, formatDate, formatMoney, formatMoneyList, formatNumber, formatUsd } from '@/components/admin/console/format';
@@ -138,23 +138,6 @@ const tooltipProps = {
   labelFormatter: (label: unknown) => dayLabel(String(label)),
 };
 
-/** Horizontal bars as plain rows: label, bar, mono count. */
-function BarList({ rows, label }: { rows: Array<{ key: string; label: string; value: number; display?: string }>; label: string }) {
-  const max = Math.max(1, ...rows.map((row) => row.value));
-  return (
-    <ul aria-label={label} className="divide-y divide-border">
-      {rows.map((row) => (
-        <li key={row.key} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3 px-4 py-2 text-sm">
-          <span className="truncate">{row.label}</span>
-          <span aria-hidden className="h-1.5 overflow-hidden rounded-full bg-secondary">
-            <span className="block h-full rounded-full" style={{ width: `${Math.max(2, (row.value / max) * 100)}%`, background: CHART.soft }} />
-          </span>
-          <span className="font-mono text-xs tabular-nums text-muted-foreground">{row.display ?? formatNumber(row.value)}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 function UsageBar({ used, limit, pct }: { used: number; limit: number; pct: number }) {
   if (limit <= 0) return <span className="font-mono text-xs text-muted-foreground">No limit set</span>;

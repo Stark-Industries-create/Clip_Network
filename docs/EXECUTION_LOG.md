@@ -3,6 +3,27 @@
 What was built toward the engine plan (`docs/ENGINE_SOTA_PLAN.md`), newest first. Each entry says what changed,
 how it was checked, and what is still open. The next steps are in `docs/NEXT_STEPS.md`.
 
+## 2026-12-21: live map: more figures, marker measures, timeline charts
+
+The live map showed one globe, one table and a feed. Now, all from data the server already had:
+- The API returns a timeline (`apps/api/src/admin-globe.ts`, tested): every event in the period, located or not,
+  per UTC hour for 24 hours or per UTC day for 7 and 30 days, with failed payments, refunds and US dollars after
+  refunds.
+- "In this period" figures: new accounts, sign-ins, payments (with failed and refunded), US dollars and the share of
+  events with a country. They count every event; the old line under "By country" counted located events only.
+- Marker size can show all activity, new accounts, sign-ins, payments or US dollars, sized against the biggest
+  country for that measure.
+- Choosing a country (on the globe or in the table, again to clear) shows its figures and its share of the located
+  total.
+- Two charts over time (new accounts and sign-ins; paid, failed and refunded) and a top-countries bar list. The bar
+  list moved from admin Analytics into the admin kit so both pages share it.
+- The globe's turn and pause controls are kit Buttons.
+Checked: API types and tests (globe timeline 3, admin console 14), web types and tests (383). On the local stack the
+page works against the running API (which predates the timeline, so those sections stay hidden). With sample
+countries and a timeline added to the response in the browser tab only (nothing stored), the figures, both charts,
+the marker measures, the country panel with its shares and the top list render at 1440px and 375px with no
+sideways scroll.
+
 ## 2026-12-21: admin console on the app kit, phone fixes
 
 The admin console kept its own versions of a few kit parts. Now:

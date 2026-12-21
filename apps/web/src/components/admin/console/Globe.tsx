@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { COUNTRY_CENTERS, landDots } from './geo-data';
 import { countryName, formatMoney, formatNumber } from './format';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 
 export type GlobeCountry = { code: string; signups: number; signIns: number; payments: number; revenueCents: number };
 export type GlobePulse = { id: string; country: string; kind: 'payment' | 'signup' | 'signin' | 'other' };
@@ -32,8 +33,34 @@ function cssColor(name: string, alpha = 1) {
   return value ? `hsl(${value} / ${alpha})` : 'transparent';
 }
 
-function markerRadius(total: number) {
-  return Math.min(15, 3.5 + Math.sqrt(total) * 1.8);
+/** What the markers measure. Size is relative to the biggest country for that measure, so every measure uses the range. */
+export type GlobeMetric = 'activity' | 'signups' | 'signIns' | 'payments' | 'revenue';
+
+export const GLOBE_METRICS: Array<{ value: GlobeMetric; label: string }> = [
+  { value: 'activity', label: 'All activity' },
+  { value: 'signups', label: 'New accounts' },
+  { value: 'signIns', label: 'Sign-ins' },
+  { value: 'payments', label: 'Payments' },
+  { value: 'revenue', label: 'US dollars' },
+];
+
+export function metricValue(country: GlobeCountry, metric: GlobeMetric): number {
+  if (metric === 'signups') return country.signups;
+  if (metric === 'signIns') return country.signIns;
+  if (metric === 'payments') return country.payments;
+  if (metric === 'revenue') return Math.max(0, country.revenueCents);
+  return country.signups + country.signIns + country.payments;
+}
+
+function markerRadius(value: number, max: number) {
+  return 3.5 + 11.5 * Math.sqrt(max > 0 ? value / max : 0);
+}
+
+function markerColor(marker: Marker, metric: GlobeMetric) {
+  if (metric === 'payments' || metric === 'revenue') return '--success';
+  if (metric === 'signups') return '--foreground';
+  if (metric === 'signIns') return '--muted-foreground';
+  return marker.payments > 0 ? '--success' : marker.signups > 0 ? '--foreground' : '--muted-foreground';
 }
 
 /**
@@ -42,9 +69,10 @@ function markerRadius(total: number) {
  * paused. The country list beside it (the page's) is the accessible equivalent of the markers.
  */
 export function Globe({
-  countries, pulses, focus, onSelect, className, compact = false,
+  countries, pulses, focus, onSelect, className, compact = false, metric = 'activity',
 }: {
   countries: GlobeCountry[];
+  metric?: GlobeMetric;
   pulses: GlobePulse[];
   focus?: string | null;
   onSelect?: (code: string) => void;
@@ -69,8 +97,10 @@ export function Globe({
   const markers = useMemo<Marker[]>(() => countries.flatMap((c) => {
     const center = COUNTRY_CENTERS[c.code];
     if (!center) return [];
-    return [{ ...c, lat: center[0], lng: center[1], total: c.signups + c.signIns + c.payments }];
-  }).sort((a, b) => a.total - b.total), [countries]);
+    const total = metricValue(c, metric);
+    return total > 0 ? [{ ...c, lat: center[0], lng: center[1], total }] : [];
+  }).sort((a, b) => a.total - b.total), [countries, metric]);
+  const maxTotal = markers.at(-1)?.total ?? 0;
 
   const dots = useMemo(() => landDots(), []);
 
@@ -191,8 +221,8 @@ export function Globe({
       if (z <= 0.05) continue;
       const sx = cx + x * r;
       const sy = cy - y * r;
-      const mr = markerRadius(m.total) * dpr * (compact ? 0.8 : 1);
-      const color = m.payments > 0 ? '--success' : m.signups > 0 ? '--foreground' : '--muted-foreground';
+      const mr = markerRadius(m.total, maxTotal) * dpr * (compact ? 0.8 : 1);
+      const color = markerColor(m, metric);
       ctx.beginPath();
       ctx.arc(sx, sy, mr, 0, Math.PI * 2);
       ctx.fillStyle = cssColor(color, 0.25 + z * 0.25);
@@ -230,7 +260,7 @@ export function Globe({
       ctx.strokeStyle = cssColor('--primary', reducedMotion ? 0.9 : Math.max(0, 1 - progress));
       ctx.stroke();
     }
-  }, [compact, dots, focus, markers, paused, reducedMotion, size]);
+  }, [compact, dots, focus, markers, maxTotal, metric, paused, reducedMotion, size]);
 
   useEffect(() => {
     let running = true;
@@ -323,14 +353,14 @@ export function Globe({
       </div>
       {!compact && (
         <div className="mt-2 flex items-center justify-center gap-1.5">
-          <button type="button" onClick={() => turn(40)} aria-label="Turn the globe west" className="grid h-8 w-8 place-items-center rounded-md border border-border text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><ChevronLeft aria-hidden className="h-4 w-4" /></button>
+          <Button type="button" variant="outline" size="icon" className="h-8 w-8 text-muted-foreground" onClick={() => turn(40)} aria-label="Turn the globe west"><ChevronLeft aria-hidden className="h-4 w-4" /></Button>
           {!reducedMotion && (
-            <button type="button" onClick={() => setPaused((p) => !p)} aria-pressed={paused} className="flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 font-mono text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+            <Button type="button" variant="outline" size="sm" className="font-mono text-muted-foreground" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
               {paused ? <Play aria-hidden className="h-3.5 w-3.5" /> : <Pause aria-hidden className="h-3.5 w-3.5" />}
               {paused ? 'Turn' : 'Hold still'}
-            </button>
+            </Button>
           )}
-          <button type="button" onClick={() => turn(-40)} aria-label="Turn the globe east" className="grid h-8 w-8 place-items-center rounded-md border border-border text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><ChevronRight aria-hidden className="h-4 w-4" /></button>
+          <Button type="button" variant="outline" size="icon" className="h-8 w-8 text-muted-foreground" onClick={() => turn(-40)} aria-label="Turn the globe east"><ChevronRight aria-hidden className="h-4 w-4" /></Button>
         </div>
       )}
     </div>

@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { PosterTitle, Timecode } from '@/components/brand/Poster';
 import { PageStack, Panel as SectionPanel, Section, SectionTitle, StatStrip, type Stat } from '@/components/ui/section';
 import { adminPlace } from './nav';
-import { EMPTY_VALUE, timeAgo } from './format';
+import { EMPTY_VALUE, formatNumber, timeAgo } from './format';
 import { Alert, LoadError } from '@/components/ui/alert';
 import { NativeSelect } from '@/components/ui/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -512,6 +512,24 @@ export const CHART = {
 } as const;
 
 /** A legend row of coloured keys (Recharts' own legend is hard to style in both themes). */
+/** Horizontal bars as plain rows: label, bar, mono count. */
+export function BarList({ rows, label, color = CHART.soft }: { rows: Array<{ key: string; label: string; value: number; display?: string }>; label: string; color?: string }) {
+  const max = Math.max(1, ...rows.map((row) => row.value));
+  return (
+    <ul aria-label={label} className="divide-y divide-border">
+      {rows.map((row) => (
+        <li key={row.key} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3 px-4 py-2 text-sm">
+          <span className="truncate">{row.label}</span>
+          <span aria-hidden className="h-1.5 overflow-hidden rounded-full bg-secondary">
+            <span className="block h-full rounded-full" style={{ width: `${Math.max(2, (row.value / max) * 100)}%`, background: color }} />
+          </span>
+          <span className="font-mono text-xs tabular-nums text-muted-foreground">{row.display ?? formatNumber(row.value)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function ChartKey({ items }: { items: Array<{ label: string; color: string; dashed?: boolean }> }) {
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 px-4 pt-3 text-xs text-muted-foreground">
