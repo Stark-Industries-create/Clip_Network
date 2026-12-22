@@ -13,6 +13,7 @@ import { activeWorkspaceId } from '@/lib/active-workspace';
 import { Textarea } from '@/components/ui/input';
 import { LoadError } from '@/components/ui/alert';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { VideoPlayer } from '@/components/ui/video-player';
 
 interface ClientCampaign { id: string; name: string; brand: string; status: string }
 interface ClientClip {
@@ -233,7 +234,7 @@ function ClipCard({ clip, campaignName, onDecided, notify }: {
       <div className="relative aspect-[9/16] max-h-[420px] w-full bg-black">
         {videoUrl ? (
           // The clip's captions are burned into the video.
-          <video src={videoUrl} controls autoPlay playsInline className="h-full w-full object-contain" />
+          <VideoPlayer src={videoUrl} autoPlay playsInline className="h-full w-full" />
         ) : (
           <button
             type="button"

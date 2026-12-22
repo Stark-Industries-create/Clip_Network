@@ -53,9 +53,9 @@ export function SourcePanel({ source, trim, original, editable, onTrim, onSeek }
           const startProblem = why(asStart);
           const endProblem = why(asEnd);
           return (
-            <li key={`${line.startSec}`} className={`group rounded-md px-2 py-1.5 ${inside ? 'bg-primary/10' : 'text-muted-foreground'}`}>
+            <li key={`${line.startSec}`} className={`group rounded-md px-2 py-1.5 ${inside ? 'bg-secondary/60' : 'text-muted-foreground'}`}>
               <button type="button" disabled={!inside} onClick={() => onSeek(line.startSec)} className="block w-full text-left disabled:cursor-default">
-                <span className="mr-2 font-mono text-xs tabular-nums">{stamp(line.startSec)}</span>{line.text}
+                <span className="mr-2 text-xs tabular-nums">{stamp(line.startSec)}</span>{line.text}
                 {!playable && <span className="ml-1 text-xs opacity-70">after export</span>}
               </button>
               {editable && (

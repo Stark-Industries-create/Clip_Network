@@ -333,6 +333,53 @@ input[type='range']:active::-webkit-slider-thumb {
   transform: scale(1.15);
 }
 
+/* The two ends of a part on a video's timeline (PartTimeline): only the handles take the pointer, not the track. */
+input[type='range'].cn-part {
+  position: absolute;
+  inset: -1px -0.5rem;
+  z-index: 1;
+  width: calc(100% + 1rem);
+  height: calc(100% + 2px);
+  pointer-events: none;
+}
+
+input[type='range'].cn-part::-webkit-slider-runnable-track {
+  height: 100%;
+  background: transparent;
+}
+
+input[type='range'].cn-part::-moz-range-track,
+input[type='range'].cn-part::-moz-range-progress {
+  height: 100%;
+  background: transparent;
+}
+
+input[type='range'].cn-part::-webkit-slider-thumb {
+  width: 1rem;
+  height: 100%;
+  margin-top: 0;
+  border: 0;
+  border-radius: 0.25rem;
+  background: hsl(var(--foreground));
+  box-shadow: none;
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+
+input[type='range'].cn-part::-moz-range-thumb {
+  width: 1rem;
+  height: 100%;
+  border: 0;
+  border-radius: 0.25rem;
+  background: hsl(var(--foreground));
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+
+input[type='range'].cn-part:active::-webkit-slider-thumb {
+  transform: none;
+}
+
 /* File pickers: the browse button looks like an outline Button. */
 input[type='file'] {
   font-size: 0.875rem;
@@ -581,4 +628,67 @@ html[data-motion-paused] .animate-wall-down,
 html[data-motion-paused] .animate-flow,
 html[data-motion-paused] .animate-flow-down {
   animation-play-state: paused !important;
+}
+
+/* A player's progress and volume bars: white, not lime, with the loaded part behind (`--fill`, `--buffer`). */
+input[type='range'].cn-scrub {
+  height: 1.25rem;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].cn-scrub::-webkit-slider-runnable-track {
+  height: 0.25rem;
+  border-radius: 9999px;
+  background: linear-gradient(to right, currentColor var(--fill, 0%), transparent var(--fill, 0%)),
+    linear-gradient(to right, color-mix(in srgb, currentColor 45%, transparent) var(--buffer, 0%), color-mix(in srgb, currentColor 22%, transparent) var(--buffer, 0%));
+  transition: height 120ms;
+}
+
+input[type='range'].cn-scrub::-moz-range-track {
+  height: 0.25rem;
+  border-radius: 9999px;
+  background: color-mix(in srgb, currentColor 25%, transparent);
+}
+
+input[type='range'].cn-scrub::-moz-range-progress {
+  height: 0.25rem;
+  background: currentColor;
+}
+
+input[type='range'].cn-scrub::-webkit-slider-thumb {
+  width: 0.8rem;
+  height: 0.8rem;
+  margin-top: -0.275rem;
+  border: 0;
+  background: currentColor;
+  box-shadow: none;
+}
+
+input[type='range'].cn-scrub::-moz-range-thumb {
+  width: 0.8rem;
+  height: 0.8rem;
+  border: 0;
+  background: currentColor;
+}
+
+@keyframes cn-appear {
+  from { opacity: 0; }
+}
+
+.cn-appear {
+  animation: cn-appear 200ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cn-appear { animation: none; }
+}
+
+/*
+ * A playing picture with something drawn over it. On some Windows graphics drivers the browser hands such a layer
+ * straight to the screen, which shows it black when it has rounded corners and another layer on top (page screenshots
+ * look fine). A blend mode keeps it in the page's own drawing; over the black box behind it, "lighten" changes nothing.
+ */
+.cn-composited {
+  mix-blend-mode: lighten;
 }

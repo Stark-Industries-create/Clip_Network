@@ -535,9 +535,9 @@ export function ClipLibraryV2() {
                   const all = ids.length > 0 && ids.every((id) => selection.selected.has(id));
                   return (
                     <button type="button" onClick={() => selection.setGroup(ids, !all)} aria-pressed={all}
-                      className={cn('ml-auto shrink-0 rounded-md border border-border px-2.5 py-1 text-sm transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
+                      className={cn('ml-auto shrink-0 rounded-md px-2.5 py-1 text-sm transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
                         all ? 'bg-foreground text-background hover:bg-foreground/90 hover:text-background' : 'text-muted-foreground')}>
-                      {all ? `All ${ids.length} selected` : `Select all ${ids.length}`}
+                      {all ? `All ${ids.length} selected` : 'Select all'}
                     </button>
                   );
                 })()}

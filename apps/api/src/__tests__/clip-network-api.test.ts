@@ -575,6 +575,30 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     }
   });
 
+  it('starts only the newest long video of a channel just added', async () => {
+    const added = await prisma.creatorAccount.create({
+      data: { workspaceId: tenantAWorkspaceId, handle: 'feedstart', displayName: 'Feed start', platform: 'YOUTUBE', channelUrl: 'https://www.youtube.com/channel/UCfeedstart', tagsJson: '[]' },
+    });
+    const entry = (id: string, path = `watch?v=${id}`) => `<entry><yt:videoId>${id}</yt:videoId><title>Talk</title><link rel="alternate" href="https://www.youtube.com/${path}"/><published>2026-11-22T10:00:00Z</published></entry>`;
+    let feed = `<feed>${entry('sssssssssss', 'shorts/sssssssssss')}${entry('ccccccccccc')}${entry('ddddddddddd')}</feed>`;
+    const fetchFeed = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(feed));
+    const scan = () => scanWorkspaceChannels({ prisma, workspaceId: tenantAWorkspaceId, creatorId: added.id });
+    const states = async () => Object.fromEntries((await prisma.channelVideo.findMany({ where: { creatorId: added.id } }))
+      .map((video) => [video.externalVideoId[0], video.detectionStatus]));
+    try {
+      await scan();
+      expect(await states()).toEqual({ s: 'SKIPPED', c: 'DETECTED', d: 'SKIPPED' });
+      // A video published after that starts by itself.
+      feed = `<feed>${entry('eeeeeeeeeee')}${entry('ccccccccccc')}</feed>`;
+      await scan();
+      expect(await states()).toEqual({ s: 'SKIPPED', c: 'DETECTED', d: 'SKIPPED', e: 'DETECTED' });
+    } finally {
+      fetchFeed.mockRestore();
+      await prisma.channelVideo.deleteMany({ where: { creatorId: added.id } });
+      await prisma.creatorAccount.delete({ where: { id: added.id } });
+    }
+  });
+
   it('processes one source once and confirms each destination independently', async () => {
     const source = await prisma.channelVideo.findFirstOrThrow({ where: { creatorId, externalVideoId: 'aaaaaaaaaaa' } });
     const weak = await prisma.channelVideo.findFirstOrThrow({ where: { creatorId, externalVideoId: 'bbbbbbbbbbb' } });

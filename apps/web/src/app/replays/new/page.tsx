@@ -2,12 +2,12 @@
 
 import React, { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { ChevronDown } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { ReplayStart } from '@/components/ReplayStart';
-import { RunStyleSelect } from '@/components/styles/RunStyleSelect';
-import { LookCard, LookPicture } from '@/components/styles/LookPicture';
-import { PageStack, Section } from '@/components/ui/section';
-import { RECIPES, pillsFromRunStyle, recipeFor, runStyleFromPills, type RunStyle, type StylePills } from '@/lib/run-style';
+import { StylePicker } from '@/components/styles/StylePicker';
+import { PageStack } from '@/components/ui/section';
+import { pillsForStyle, pillsFromRunStyle, runStyleFromPills, type RunStyle, type StylePills } from '@/lib/run-style';
 
 /** The look chosen in the paste box, carried in the address; anything unreadable is left out (the API checks the rest). */
 function readStyle(raw: string | null): RunStyle | null {
@@ -16,13 +16,13 @@ function readStyle(raw: string | null): RunStyle | null {
 
 const SWITCHES: { key: keyof StylePills; label: string }[] = [
   { key: 'wordPop', label: 'Word-pop captions' },
-  { key: 'facecamSplit', label: 'Facecam split' },
+  { key: 'facecamSplit', label: 'Split screen for gameplay with a facecam' },
   { key: 'autoSfx', label: 'Sound effects' },
 ];
 
 /**
- * Clip one finished replay. Two columns, like a render setup: on the left the link, the part to clip and the cost;
- * on the right a picture of how the clips will look, with the style cards under it. The style chosen in the paste
+ * Clip one finished replay. Two columns: on the left the video, the part to clip, what to look for and the styles with
+ * their examples playing; on the right what it costs, the button and the smaller choices. The style chosen in the paste
  * box arrives in the address and can be changed here. With no style in the address and nothing changed here, no
  * style is sent, so the channel's own saved look still applies.
  */
@@ -36,49 +36,36 @@ function NewReplay() {
   const [changed, setChanged] = useState(false);
   const choose = (next: StylePills) => { setPills(next); setChanged(true); };
   const style = fromAddress || changed || styleId ? runStyleFromPills(pills, styleId) : null;
-  const picked = recipeFor(pills);
-  const recipe = RECIPES.find((r) => r.key === picked);
   return (
-    <AppShell title="Clip a video" subtitle="Pick a part, then get clips.">
+    <AppShell title="Clip a video">
       <PageStack>
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
-          {/* No box around the form: the replay preview ReplayStart shows is its own box, and a box in a box is banned. */}
-          <Section title="Video link" className="min-w-0">
-            <ReplayStart initialUrl={initialUrl} style={style} onSubmitted={({ videoId }) => router.push(`/replays/${videoId}`)}
-              onImported={(videoId) => router.push(`/replays/${videoId}`)} submitLabel="Get clips" />
-          </Section>
-
-          <aside aria-label="How the clips will look" className="space-y-4 lg:sticky lg:top-20">
-            <RunStyleSelect value={styleId} onChange={(id, studio, sound) => {
+        <ReplayStart initialUrl={initialUrl} style={style} onSubmitted={({ videoId }) => router.push(`/replays/${videoId}`)}
+          onImported={(videoId) => router.push(`/replays/${videoId}`)} submitLabel="Get clips"
+          look={(
+            <StylePicker value={styleId} onChange={(id, picked) => {
               setStyleId(id);
-              if (id) setPills(p => ({ ...p, autoSfx: sound, facecamSplit: studio ? false : p.facecamSplit }));
+              setPills((p) => (picked ? pillsForStyle(p, picked) : pillsFromRunStyle(fromAddress)));
             }} />
-            <div className="flex items-end gap-4">
-              <LookPicture pills={pills} size="lg" className="w-40 shrink-0 shadow-lg" />
-              <div className="min-w-0 pb-1 text-sm">
-                <p className="font-medium">{style ? recipe?.label ?? 'Your own mix' : "The channel's saved look"}</p>
-                {!style && <p className="mt-0.5 text-xs text-muted-foreground">Pick a style to use another one for this video.</p>}
-                <ul className="mt-2 space-y-1.5">
-                  {SWITCHES.map((item) => (
-                    <li key={item.key}>
-                      <label className="flex min-h-8 cursor-pointer items-center gap-2 text-xs">
-                        <input type="checkbox" className="accent-primary" checked={pills[item.key]}
-                          onChange={(e) => choose({ ...pills, [item.key]: e.target.checked })} />
-                        <span className={pills[item.key] ? 'text-foreground' : 'text-muted-foreground'}>{item.label}</span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-            <div role="group" aria-label="Style" className="grid gap-2">
-              {RECIPES.map((r) => (
-                <LookCard key={r.key} pills={r.pills} label={r.label} hint={r.hint} selected={Boolean(style) && picked === r.key}
-                  onSelect={() => choose({ ...r.pills })} />
-              ))}
-            </div>
-          </aside>
-        </div>
+          )}
+          aside={(
+            <details className="group border-t border-border pt-2">
+              <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                <ChevronDown aria-hidden className="h-4 w-4 -rotate-90 transition-transform group-open:rotate-0 motion-reduce:transition-none" />
+                More options
+              </summary>
+              <ul>
+                {SWITCHES.filter((item) => !styleId || item.key !== 'wordPop').map((item) => (
+                  <li key={item.key}>
+                    <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
+                      <input type="checkbox" className="accent-primary" checked={pills[item.key]}
+                        onChange={(e) => choose({ ...pills, [item.key]: e.target.checked })} />
+                      {item.label}
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )} />
       </PageStack>
     </AppShell>
   );

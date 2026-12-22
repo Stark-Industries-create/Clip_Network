@@ -1,16 +1,14 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { Check, Loader2, Radio } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { StylePreview } from '@/components/styles/StylePreview';
+import { StylePicker } from '@/components/styles/StylePicker';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
-import type { EditingStyleSpec } from '@/lib/editing-style';
 import { friendlyError } from '@/lib/humanize';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Progress } from '@/components/ui/progress';
 
 export interface SetupCreator {
@@ -21,9 +19,6 @@ export interface SetupCreator {
   clipLengthPreset: string | null;
   enableSfx: boolean;
 }
-
-interface StyleOption { id: string; name: string; spec: EditingStyleSpec }
-interface StyleList { builtIn: StyleOption[]; custom: StyleOption[]; defaultStyleId: string | null }
 
 interface Recording {
   id: string;
@@ -87,20 +82,9 @@ function status(r: Recording | null, name: string): { text: string; share: numbe
 export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; onDone: () => void }) {
   const { token, notify } = useAuth();
   const [settings, setSettings] = useState(creator);
-  const [styles, setStyles] = useState<StyleList | null>(null);
-  const [stylesFailed, setStylesFailed] = useState(false);
   const [recordings, setRecordings] = useState<Recording[] | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
-
-  const loadStyles = useCallback(async () => {
-    if (!token) return;
-    setStylesFailed(false);
-    const res = await apiRequest<StyleList>('/api/v1/editing-styles', { token });
-    if (res.ok && res.json.data) setStyles(res.json.data);
-    else setStylesFailed(true);
-  }, [token]);
-  useEffect(() => { void loadStyles(); }, [loadStyles]);
 
   const recording = recordings ? current(recordings) : null;
   const finished = !!recording && DONE.has(recording.detectionStatus);
@@ -127,8 +111,6 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
   }
 
   const now = status(recording, creator.displayName);
-  const styleOptions = styles ? [...styles.builtIn, ...styles.custom] : [];
-  const workspaceStyle = styles?.defaultStyleId ? styleOptions.find((s) => s.id === styles.defaultStyleId)?.name : null;
   const savedNote = (key: string) => (saving === key
     ? <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> Saving</span>
     : saved === key ? <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Check className="h-3 w-3" /> Saved</span> : null);
@@ -164,30 +146,8 @@ export function CreatorSetupPanel({ creator, onDone }: { creator: SetupCreator; 
       </p>
 
       <div className="mt-4">
-        <div className="flex items-center justify-between"><p className="text-xs font-medium">Style</p>{savedNote('editingStyleId')}</div>
-        {stylesFailed ? (
-          <p className="mt-2 text-xs text-muted-foreground">Styles could not be loaded. <button type="button" className="underline" onClick={() => void loadStyles()}>Try again</button></p>
-        ) : !styles ? (
-          <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="aspect-[9/16] bg-muted" />)}</div>
-        ) : (
-          <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6" role="radiogroup" aria-label="Style">
-            <button type="button" role="radio" aria-checked={settings.editingStyleId === null} disabled={!!saving}
-              onClick={() => void save('editingStyleId', null)}
-              className={`flex aspect-[9/16] flex-col items-center justify-center rounded-lg border p-2 text-center text-xs transition-colors disabled:opacity-60 ${settings.editingStyleId === null ? 'border-foreground/70 ring-2 ring-foreground/25' : 'border-border hover:border-foreground/30'}`}>
-              <span className="font-medium">Workspace default</span>
-              <span className="mt-1 text-muted-foreground">{workspaceStyle ?? 'Plain captions'}</span>
-            </button>
-            {styleOptions.map((style) => (
-              <button key={style.id} type="button" role="radio" aria-checked={settings.editingStyleId === style.id} disabled={!!saving}
-                onClick={() => void save('editingStyleId', style.id)} className="group text-left disabled:opacity-60">
-                <div className={`overflow-hidden rounded-lg border transition-colors ${settings.editingStyleId === style.id ? 'border-foreground/70 ring-2 ring-foreground/25' : 'border-border group-hover:border-foreground/30'}`}>
-                  <StylePreview spec={style.spec} className="aspect-[9/16] w-full" />
-                </div>
-                <span className="mt-1 block truncate text-xs text-muted-foreground group-hover:text-foreground">{style.name}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        <StylePicker value={settings.editingStyleId ?? ''} onChange={(id) => void save('editingStyleId', id || null)} disabled={!!saving} />
+        {savedNote('editingStyleId')}
       </div>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-2">

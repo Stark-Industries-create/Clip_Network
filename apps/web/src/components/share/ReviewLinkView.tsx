@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiRequest } from '@/lib/saas-types';
 import { Input, Textarea } from '@/components/ui/input';
+import { VideoPlayer } from '@/components/ui/video-player';
 
 // GET /api/v1/review/:token (apps/api/src/engines/editing/routes.ts, approval links).
 interface ReviewClip {
@@ -92,10 +93,9 @@ export function ReviewLinkView({ token }: { token: string }) {
           <div className="space-y-5">
             <p className="font-mono text-xs uppercase tracking-wide text-muted-foreground">For approval · {clip.workspaceName}</p>
             {clip.videoUrl ? (
-              <video
+              <VideoPlayer
                 src={clip.videoUrl}
                 poster={clip.thumbnailUrl ?? undefined}
-                controls
                 playsInline
                 preload="metadata"
                 className="mx-auto aspect-[9/16] w-full max-w-[360px] rounded-lg bg-black"

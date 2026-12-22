@@ -187,6 +187,6 @@ export async function deleteObject(config: S3StorageConfig, objectKey: string, f
   if (!res.ok && res.status !== 404) throw new Error(`Storage delete failed with HTTP ${res.status}`);
 }
 
-function decodeXml(value: string) {
+export function decodeXml(value: string) {
   return value.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 }

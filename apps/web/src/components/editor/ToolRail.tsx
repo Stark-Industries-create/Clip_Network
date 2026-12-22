@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import { Captions as CaptionsIcon, Crop, Music, Palette, Sparkles, Type, type LucideIcon } from 'lucide-react';
 import {
   CAPTION_ANIMATION_LABELS, CAPTION_ANIMATIONS, CAPTION_FONTS, CAPTION_POSITION_LABELS, CAPTION_POSITIONS, COLOR_PROFILE_LABELS,
   COLOR_PROFILES, LUT_IDS, LUT_LABELS, NO_TEMPLATES, SFX_PROFILE_LABELS, SFX_PROFILES, TRANSITION_LABELS,
@@ -11,13 +12,21 @@ import { Select as UiSelect } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
 import { FineTune } from './FineTune';
 import { StylePresetGrid } from './StylePresetGrid';
+import { cn } from '@/lib/utils';
 import { Checkbox } from '@/components/ui/checkbox';
 
 export interface StyleChoice { id: string | null; spec: EditingStyleSpec | null }
 export interface StyleOption { id: string; name: string; description?: string | null; spec: EditingStyleSpec }
 
 type Tab = 'captions' | 'elements' | 'text' | 'crop' | 'colour' | 'audio';
-const TABS: Tab[] = ['captions', 'elements', 'text', 'crop', 'colour', 'audio'];
+const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
+  { id: 'captions', label: 'Captions', icon: CaptionsIcon },
+  { id: 'text', label: 'Text', icon: Type },
+  { id: 'elements', label: 'Effects', icon: Sparkles },
+  { id: 'crop', label: 'Frame', icon: Crop },
+  { id: 'colour', label: 'Colour', icon: Palette },
+  { id: 'audio', label: 'Sound', icon: Music },
+];
 
 /**
  * The editor's tools for the clip's look: caption presets and type, graphics and motion, colour and sound. Every
@@ -45,17 +54,21 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
   const templates = spec?.templates ?? NO_TEMPLATES;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col text-xs">
-      <div className="grid grid-cols-3 border-b border-border text-xs font-semibold" role="tablist">
-        {TABS.map((name) => (
-          <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}
-            className={`px-1 py-2 capitalize ${tab === name ? 'border-b-2 border-foreground' : 'text-muted-foreground hover:text-foreground'}`}>{name}</button>
+    <div className="flex min-h-0 flex-1 flex-col text-xs lg:flex-row-reverse">
+      <div className="flex shrink-0 overflow-x-auto border-b border-border lg:w-[4.5rem] lg:flex-col lg:gap-1 lg:border-b-0 lg:border-l lg:p-1.5" role="tablist" aria-label="Tools">
+        {TABS.map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+            className={cn('flex min-w-16 flex-1 flex-col items-center gap-1 rounded-md px-1 py-2 text-[11px] font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:min-w-0 lg:flex-none lg:py-2.5',
+              tab === id ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+            <Icon className="h-[18px] w-[18px]" aria-hidden />{label}
+          </button>
         ))}
       </div>
-      <fieldset disabled={!editable} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 disabled:opacity-60">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <fieldset disabled={!editable} className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto p-4 disabled:opacity-60">
         {tab === 'captions' && (
           <>
-            <Section title="Style">
+            <Section title="Caption style">
               <StylePresetGrid presets={presets} selectedId={style.id} plainSelected={!spec}
                 onPick={(option) => onChange({ id: option.id, spec: option.spec }, `preset.${option.id}`)}
                 onPlain={() => onChange({ id: 'plain', spec: null }, 'preset.plain')} />
@@ -168,9 +181,9 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
         )}
         {tab === 'text' && text}
         {tab === 'crop' && crop}
-        {tab !== 'captions' && tab !== 'text' && tab !== 'crop' && !spec && <p className="text-muted-foreground">Pick a style on Captions first.</p>}
+        {tab !== 'captions' && tab !== 'text' && tab !== 'crop' && !spec && <div className="space-y-3"><p className="text-muted-foreground">These settings belong to a style.</p><Button size="sm" variant="secondary" onClick={() => setTab('captions')}>Choose a style</Button></div>}
       </fieldset>
-      {editable && spec && (
+      {editable && spec && tab === 'captions' && (
         <form className="space-y-1.5 border-t border-border p-3" onSubmit={(e) => {
           e.preventDefault();
           if (saveName.trim().length < 2) return;
@@ -186,12 +199,13 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
           {saveState && <p className="text-muted-foreground" aria-live="polite">{saveState}</p>}
         </form>
       )}
+      </div>
     </div>
   );
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="space-y-2"><h3 className="font-mono text-[11px] text-muted-foreground">{title}</h3>{children}</section>;
+  return <section className="space-y-2"><h3 className="text-[13px] font-semibold">{title}</h3>{children}</section>;
 }
 
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { remapCues, subtractRanges, type TimedSpeechCue } from '@clip-network/clip-engine';
 import { DEFAULT_EDITING_STYLE_SPEC, type EditingStyleSpec } from '@clip-network/shared';
-import { buildEditorCaptionAss, type EditorCaptionInput } from '../engines/editing/editor-captions.js';
-import { captionAss, manualShot, pauseCacheKey, textsOnTimeline, placeCaptionsAtSeam, placeCaptionsOutsideScene, sectionCacheFolder } from '../engines/editing/render-clip.js';
+import { buildEditorCaptionAss, previewScene, type EditorCaptionInput } from '../engines/editing/editor-captions.js';
+import { captionAss, manualShot, soloFraming, pauseCacheKey, textsOnTimeline, placeCaptionsAtSeam, placeCaptionsOutsideScene, sectionCacheFolder } from '../engines/editing/render-clip.js';
 
 const cues: TimedSpeechCue[] = [
   { startSec: 0.4, endSec: 2.1, text: 'this is the first line', words: [
@@ -124,5 +124,28 @@ describe('Editor preview captions', () => {
     // With 4-5 s removed, the second box (inside the cut) is left out and nothing after moves.
     expect(textsOnTimeline(boxes, [{ startSec: 0, endSec: 4 }, { startSec: 5, endSec: 10 }], 0))
       .toEqual([{ text: 'Hello', startSec: 1, endSec: 3, x: 540, y: 300, preset: 'CARD', sizePx: undefined }]);
+  });
+});
+
+describe('Editor preview scene', () => {
+  const base = {
+    landscape: false, cropBox: null, facecam: null, pip: false, split: false, faces: [], letterboxed: false, fills: false,
+    wideScale: 1, people: undefined, steady: false,
+  };
+  it('fills the frame when the export does, so the preview is not a strip on black', () => {
+    expect(previewScene({ ...base, fills: true, letterboxed: true })).toEqual({ kind: 'fill', centerX: 0.5 });
+    expect(previewScene({ ...base, fills: true, steady: true, people: [0.2, 0.4] })).toEqual({ kind: 'fill', centerX: expect.closeTo(0.3) });
+  });
+  it('follows the export through every layout', () => {
+    expect(previewScene({ ...base, landscape: true, letterboxed: true })).toEqual({ kind: 'whole' });
+    expect(previewScene({ ...base, cropBox: { x: 0.1, y: 0, width: 0.5, height: 1 } })).toEqual({ kind: 'box', x: 0.1, y: 0, width: 0.5, height: 1 });
+    expect(previewScene({ ...base, facecam: { x: 10, y: 20, width: 300, height: 200 }, pip: true })).toEqual({ kind: 'facecam', pip: true, x: 10, y: 20, width: 300, height: 200 });
+    expect(previewScene({ ...base, split: true, faces: [0.8, 0.2] })).toEqual({ kind: 'split', faces: [0.2, 0.8] });
+    expect(previewScene({ ...base, letterboxed: true, wideScale: 1.2, people: null })).toEqual({ kind: 'wide', scale: 1.2, focusX: 0.5 });
+  });
+  it('knows which looks keep their framing under the solo name', () => {
+    expect(soloFraming(DEFAULT_EDITING_STYLE_SPEC)).toBe(false);
+    expect(soloFraming(null)).toBe(false);
+    expect(soloFraming({ motion: { sourceStory: true }, templates: { studio: 'RED' } } as unknown as EditingStyleSpec)).toBe(true);
   });
 });

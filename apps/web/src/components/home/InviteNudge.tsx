@@ -19,10 +19,10 @@ interface Referrals {
 const DISMISSED_KEY = 'cn-invite-nudge-dismissed';
 
 /**
- * The invite offer on Home, shown once the workspace has posted its first clip (the high point): what both sides get,
- * the most a month can earn, what has been earned so far, and the link with one button that copies it (and a native
- * share where the device has one). Closing it hides it for good on every device (stored on the server, and on this
- * device so it never flashes back while loading); the link stays under Settings, Invite. Seen, link copied or shared,
+ * The invite offer on Home, one quiet row shown once the workspace has posted its first clip (the high point): what both
+ * sides get or what has been earned, the most a month can earn, and a button that copies the link (and a native share
+ * where the device has one). Closing it hides it for good on every device (stored on the server, and on this
+ * device so it never flashes back while loading); the offer stays in the account menu and under Settings, Invite. Seen, link copied or shared,
  * and closed are recorded once each: the card's funnel in admin, Marketing, In-app messages.
  */
 function remember() {
@@ -97,49 +97,32 @@ export function InviteNudge({ posted }: { posted: number }) {
   const postOnX = `https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(data.link)}`;
 
   return (
-    <section aria-labelledby="invite-offer-title"
-      className="relative overflow-hidden rounded-xl border border-border bg-card">
-      <Button type="button" variant="ghost" size="icon" onClick={dismiss} aria-label="Close the invite offer"
-        className="absolute right-3 top-3 h-8 w-8 text-muted-foreground">
-        <X className="h-4 w-4" aria-hidden="true" />
-      </Button>
-      <div className="grid gap-4 p-5 pr-12 md:grid-cols-[1fr_auto] md:items-center md:gap-8">
-        <div className="min-w-0 pr-8 md:pr-0">
-          <h2 id="invite-offer-title" className="font-display text-base font-semibold">
-            Give {bonus} clips. Get {bonus} clips.
-          </h2>
-          <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-            When a friend makes their first clip, you both get {bonus} extra. Up to {monthMax} a month.
-          </p>
-          {earned > 0 && (
-            <p className="mt-3 text-sm">
-              <span className="font-semibold text-foreground">{earned} clips earned so far</span>
-              <span className="text-muted-foreground"> from {data.rewarded} {data.rewarded === 1 ? 'friend' : 'friends'}.</span>
-            </p>
-          )}
-        </div>
-        <div className="flex min-w-0 flex-col gap-2 md:w-80">
-          <div className="flex min-w-0 items-center rounded-lg border border-border bg-background pl-3">
-            <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground" title={data.link}>{data.link}</span>
-            <Button size="lg" variant="selected" onClick={() => void copy()} className="m-1 shrink-0">
-              {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
-              {copied ? 'Copied' : 'Copy link'}
-            </Button>
-          </div>
-          {canShare ? (
-            <Button variant="outline" onClick={() => void share()}>
-              <Share2 className="h-4 w-4" aria-hidden="true" />
-              Share
-            </Button>
-          ) : (
-            <Button asChild variant="outline">
-              <a href={postOnX} target="_blank" rel="noopener noreferrer" onClick={() => trackPlacement(token, REFERRAL_CARD, 'CLICKED')}>
-                <Share2 className="h-4 w-4" aria-hidden="true" />
-                Post on X
-              </a>
-            </Button>
-          )}
-        </div>
+    <section aria-labelledby="invite-offer-title" className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-border pt-4">
+      <div className="min-w-0 flex-1 basis-72">
+        <h2 id="invite-offer-title" className="text-sm font-medium">Give {bonus} clips, get {bonus} clips</h2>
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          {earned > 0
+            ? `${earned} clips earned from ${data.rewarded} ${data.rewarded === 1 ? 'friend' : 'friends'}. Up to ${monthMax} a month.`
+            : `When a friend makes their first clip, you both get ${bonus} extra. Up to ${monthMax} a month.`}
+        </p>
+      </div>
+      <div className="flex items-center gap-1">
+        <Button variant="outline" onClick={() => void copy()}>
+          {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+          {copied ? 'Copied' : 'Copy invite link'}
+        </Button>
+        {canShare ? (
+          <Button variant="ghost" onClick={() => void share()}><Share2 className="h-4 w-4" aria-hidden="true" /> Share</Button>
+        ) : (
+          <Button asChild variant="ghost">
+            <a href={postOnX} target="_blank" rel="noopener noreferrer" onClick={() => trackPlacement(token, REFERRAL_CARD, 'CLICKED')}>
+              <Share2 className="h-4 w-4" aria-hidden="true" /> Post on X
+            </a>
+          </Button>
+        )}
+        <Button type="button" variant="ghost" size="icon" onClick={dismiss} aria-label="Close the invite offer" className="text-muted-foreground">
+          <X className="h-4 w-4" aria-hidden="true" />
+        </Button>
       </div>
       <span className="sr-only" aria-live="polite">{copied ? 'Invite link copied' : ''}</span>
     </section>

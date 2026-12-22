@@ -68,14 +68,14 @@ export function dateBucket(iso: string | undefined, now = new Date()): { key: st
 }
 
 /**
- * Score bands, strongest first; clips made by hand have no score. The labels are short because the section header
- * already sits under "Group by: Score"; only the words changed, the keys and order are the same.
+ * Score bands, strongest first; clips made by hand have no score. Each label says "Score", because the
+ * grouping choice sits in the Filters dialog and is not in view beside the heading.
  */
 export function scoreBucket(score: number | null | undefined): { key: string; label: string; order: number } {
   if (score === null || score === undefined) return { key: 'none', label: 'Made by hand', order: -1 };
-  if (score >= 80) return { key: 'top', label: '80 and up', order: 3 };
-  if (score >= 60) return { key: 'good', label: '60 to 79', order: 2 };
-  return { key: 'low', label: 'Under 60', order: 1 };
+  if (score >= 80) return { key: 'top', label: 'Score 80 and up', order: 3 };
+  if (score >= 60) return { key: 'good', label: 'Score 60 to 79', order: 2 };
+  return { key: 'low', label: 'Score under 60', order: 1 };
 }
 
 const madeAt = (clip: GroupableClip) => (clip.createdAt ? new Date(clip.createdAt).getTime() || 0 : 0);

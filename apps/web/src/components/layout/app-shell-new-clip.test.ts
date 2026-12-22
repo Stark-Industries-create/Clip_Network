@@ -5,7 +5,7 @@ const maker = ['clip.review', 'clip.edit'];
 
 describe('the header New clip button', () => {
   it('shows on every app page for people who can make clips', () => {
-    for (const path of ['/clips', '/approvals', '/calendar', '/analytics', '/creators/abc', '/settings/styles', '/clips/abc']) {
+    for (const path of ['/clips', '/approvals', '/calendar', '/analytics', '/creators/abc', '/styles', '/clips/abc']) {
       expect(showsNewClip(path, maker)).toBe(true);
     }
   });

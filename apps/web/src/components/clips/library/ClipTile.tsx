@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Check, MoreHorizontal } from 'lucide-react';
 import { PlatformIcon, Thumbnail } from '@/components/ui/profile-photo';
 import { Tooltip } from '@/components/ui/tooltip';
+import { VideoPlayer } from '@/components/ui/video-player';
 import type { ClipListItem } from '@/lib/saas-types';
 import { clock, scoreTone } from '@/lib/clip-scores';
 import { friendlyError, humanize } from '@/lib/humanize';
@@ -183,8 +184,8 @@ export const ClipTile = React.memo(function ClipTile(props: ClipTileProps) {
       onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave} onFocus={() => api.current.activate(clip.id)} onBlur={onBlur}>
       <div className="group relative">
         {playingUrl ? (
-          <video src={playingUrl} controls autoPlay playsInline aria-label={`Playing ${clip.title}`}
-            className="block aspect-[9/16] w-full rounded-lg bg-black object-contain" />
+          <VideoPlayer src={playingUrl} autoPlay playsInline aria-label={`Playing ${clip.title}`}
+            className="block aspect-[9/16] w-full rounded-lg bg-black" />
         ) : (
           <button type="button" data-tile aria-label={tileLabel} aria-disabled={!ready || undefined} aria-busy={busyPlay || undefined}
             onClick={onTileClick} onPointerDown={onPointerDown} onPointerUp={endPress} onPointerCancel={endPress} onPointerMove={(e) => { if (e.pointerType !== 'mouse' && Math.abs(e.movementY) > 4) endPress(); }}

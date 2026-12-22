@@ -3,14 +3,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, FileText, Loader2, Pause, Play, Redo2, RotateCcw, SlidersHorizontal, Undo2, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowLeft, FileText, Loader2, Redo2, RotateCcw, SlidersHorizontal, Undo2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { CaptionLayer, type ProgressBar, type Sticker } from '@/components/editor/CaptionLayer';
 import { ExactFrame } from '@/components/editor/ExactFrame';
-import { GradedVideo, Vignette } from '@/components/editor/GradedVideo';
-import { WideBackdrop } from '@/components/editor/WideBackdrop';
+import { AtPlayhead, Stage, TextHandles } from '@/components/editor/Stage';
+import { StageCanvas, type StageView } from '@/components/editor/StageCanvas';
+import { createClock } from '@/lib/play-clock';
+import type { PreviewScene } from '@/lib/stage-scene';
 import { TranscriptPanel } from '@/components/editor/TranscriptPanel';
 import { SourcePanel, type SourceInfo } from '@/components/editor/SourcePanel';
 import { ToolRail, type StyleChoice, type StyleOption } from '@/components/editor/ToolRail';
@@ -77,9 +79,9 @@ interface EditorCaptions {
   frame?: { width: number; height: number };
   /** The wide picture between blurred bands, as the export draws it (absent from an older API, null otherwise). */
   wideScene?: { scale: number; focusX: number } | null;
+  /** Where the recording sits in the frame (absent from an older API). */
+  scene?: PreviewScene;
 }
-
-const clock = (sec: number) => `${Math.floor(Math.max(0, sec) / 60)}:${(Math.max(0, sec) % 60).toFixed(1).padStart(4, '0')}`;
 
 /** The close-up centre (0-1 of the source width) at clip time `t`, or null for the wide shot. Same as the render. */
 function shotCenter(shots: readonly Shot[], t: number) {
@@ -185,23 +187,26 @@ export default function ClipEditorPage() {
   const [comparing, setComparing] = useState<number | null>(null);
   // A drag in the preview: moving the framing window, or a text box.
   const drag = useRef<{ kind: 'frame' | 'text'; id?: string; x0: number; y0: number; from: [number, number] } | null>(null);
-  const [time, setTime] = useState(0);
+  // The playhead, outside React state: only what draws it follows it.
+  const [clock] = useState(() => createClock());
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   // Colour needs the video shared with WebGL (CORS); storage that refuses gets plain playback instead.
   const [corsVideo, setCorsVideo] = useState(true);
-  const [colourOff, setColourOff] = useState(false);
-  const stopColour = useCallback(() => setColourOff(true), []);
+  const [slow, setSlow] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  // Dragging the playhead or a trim handle; playback goes on afterwards if it was running.
+  const [scrubbing, setScrubbing] = useState(false);
+  const resume = useRef(false);
+  // While a seek is on its way the newest wanted moment waits here, so dragging never queues up seeks.
+  const wanted = useRef<number | null>(null);
   // Parts of the clip the export keeps when it removes pauses; playback skips the rest.
   const keptParts = useRef<{ startSec: number; endSec: number }[] | null>(null);
   // The export's cold open, and whether playback is inside it (it plays first from the start, then the clip).
   const coldOpen = useRef<ColdOpen | null>(null);
   const inColdOpen = useRef(false);
-  const [playingColdOpen, setPlayingColdOpen] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const frame = useRef<HTMLDivElement>(null);
-  const [frameHeight, setFrameHeight] = useState(640);
-  const [frameBoxWidth, setFrameBoxWidth] = useState(360);
 
   const load = useCallback(async function run(wait = false, quiet = false): Promise<void> {
     if (!token) return;
@@ -278,14 +283,6 @@ export default function ClipEditorPage() {
     return () => { cancelled = true; clearInterval(timer); };
   }, [mediaPending, id, token]);
 
-  useEffect(() => {
-    const element = frame.current;
-    if (!element) return;
-    const observer = new ResizeObserver(() => { setFrameHeight(element.clientHeight); setFrameBoxWidth(element.clientWidth); });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [state]);
-
   const clip = data?.clip;
   const media = data?.media ?? null;
   // Where the clip starts and ends in the recording: the draft's new length, or the current version's.
@@ -307,21 +304,39 @@ export default function ClipEditorPage() {
           // As the export plays: any cold open, then each kept part once (skipping removed pauses), then again.
           const next = nextPlayback(t, { parts: keptParts.current, coldOpen: coldOpen.current, inColdOpen: inColdOpen.current, durationSec: duration });
           if (next.seekTo !== null) element.currentTime = offset + next.seekTo;
-          if (next.inColdOpen !== inColdOpen.current) { inColdOpen.current = next.inColdOpen; setPlayingColdOpen(next.inColdOpen); }
+          inColdOpen.current = next.inColdOpen;
         }
-        setTime(Math.max(0, Math.min(duration, t)));
+        clock.set(Math.max(0, Math.min(duration, wanted.current === null ? t : wanted.current - offset)));
       }
       frameId = requestAnimationFrame(tick);
     };
     frameId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frameId);
-  }, [offset, duration]);
+  }, [offset, duration, clock]);
 
-  const leaveColdOpen = () => { inColdOpen.current = false; setPlayingColdOpen(false); };
-  const seek = (t: number) => {
+  /** Shows a moment of the video (its own time), one seek at a time; the newest wins. */
+  const show = useCallback((at: number) => {
     const element = video.current;
-    leaveColdOpen();
-    if (element) element.currentTime = offset + Math.max(0, Math.min(duration - 0.05, t));
+    if (!element) return;
+    if (element.seeking) { wanted.current = at; return; }
+    element.currentTime = at;
+  }, []);
+  const onSeeked = () => {
+    const at = wanted.current;
+    wanted.current = null;
+    if (at !== null && video.current) video.current.currentTime = at;
+  };
+  const seek = (t: number) => {
+    inColdOpen.current = false;
+    const at = Math.max(0, Math.min(duration - 0.05, t));
+    clock.set(at);
+    show(offset + at);
+  };
+  const scrub = (active: boolean) => {
+    const element = video.current;
+    setScrubbing(active);
+    if (active) { resume.current = !!element && !element.paused; element?.pause(); }
+    else if (resume.current) { resume.current = false; void element?.play().catch(() => undefined); }
   };
   const toggle = () => {
     const element = video.current;
@@ -333,7 +348,6 @@ export default function ClipEditorPage() {
       if (open?.parts.length && !inColdOpen.current && element.currentTime - offset <= start + 0.05) {
         element.currentTime = offset + open.parts[0]!.startSec;
         inColdOpen.current = true;
-        setPlayingColdOpen(true);
       }
       void element.play().catch(() => undefined);
     } else element.pause();
@@ -341,7 +355,6 @@ export default function ClipEditorPage() {
 
   const edits = history?.present ?? null;
   const words = useMemo(() => flatWords(edits?.captions ?? []), [edits]);
-  const activeWord = words.findIndex((w) => time >= w.startSec && time < w.endSec);
   const canEdit = permissions.includes('clip.edit') && !locked;
   const editable = canEdit && words.length > 0;
   // With a new length the words are only timed when it is exported, so caption fixes wait until then.
@@ -383,21 +396,16 @@ export default function ClipEditorPage() {
       captions: back ? data?.captions ?? [] : linesAsCaptions(source?.lines ?? [], next),
     };
   }, key);
-  // Dragging a trim handle: the edge moves by `deltaSec`, within the recording the editor can reach and the
-  // lengths clips allow.
-  const trimBy = (edge: 'start' | 'end', deltaSec: number, key: string) => setTrim((p) => {
-    const min = source?.minSec ?? 3;
-    const max = source?.maxSec ?? 180;
-    const earliest = Math.min(source?.earliestSec ?? p.trim.startSec, p.trim.startSec);
-    const latest = Math.max(source?.latestSec ?? p.trim.endSec, p.trim.endSec);
+  // How far the trim handles reach, in clip time: within the recording the editor has and the lengths clips allow.
+  const limits = useMemo(() => ({
+    earliestSec: Math.min(0, (source?.earliestSec ?? trim.startSec) - trim.startSec),
+    latestSec: Math.max(duration, (source?.latestSec ?? trim.endSec) - trim.startSec),
+    minSec: source?.minSec ?? 3, maxSec: source?.maxSec ?? 180,
+  }), [source, trim.startSec, trim.endSec, duration]);
+  const trimBy = (edge: 'start' | 'end', deltaSec: number, key: string) => {
     const r = (v: number) => Math.round(v * 100) / 100;
-    if (edge === 'start') {
-      const startSec = Math.min(p.trim.endSec - min, Math.max(earliest, p.trim.endSec - max, p.trim.startSec + deltaSec));
-      return { startSec: r(startSec), endSec: p.trim.endSec };
-    }
-    const endSec = Math.max(p.trim.startSec + min, Math.min(latest, p.trim.startSec + max, p.trim.endSec + deltaSec));
-    return { startSec: p.trim.startSec, endSec: r(endSec) };
-  }, key);
+    setTrim((p) => (edge === 'start' ? { startSec: r(p.trim.startSec + deltaSec), endSec: p.trim.endSec } : { startSec: p.trim.startSec, endSec: r(p.trim.endSec + deltaSec) }), key);
+  };
   const draftKey = draftBody ? JSON.stringify(draftBody) : '';
 
   // Changes to the same setting within a moment (dragging a slider) count as one change for undo.
@@ -428,6 +436,10 @@ export default function ClipEditorPage() {
     ? { past: h.past.slice(0, -1), present: h.past.at(-1)!, future: [h.present, ...h.future] } : h)); }, []);
   const redo = useCallback(() => { if (!lockedRef.current) setHistory((h) => (h && h.future.length
     ? { past: [...h.past, h.present], present: h.future[0]!, future: h.future.slice(1) } : h)); }, []);
+  const seekRef = useRef(seek);
+  seekRef.current = seek;
+  const toggleRef = useRef(toggle);
+  toggleRef.current = toggle;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -438,10 +450,16 @@ export default function ClipEditorPage() {
       if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const element = video.current;
         const key = e.key.toLowerCase();
-        if (e.key === ' ') { e.preventDefault(); if (element) { if (element.paused) void element.play().catch(() => undefined); else element.pause(); } }
+        if (e.key === ' ') { e.preventDefault(); toggleRef.current(); }
         if (key === 'k') element?.pause();
         if (key === 'l') void element?.play().catch(() => undefined);
-        if (key === 'j' && element) element.currentTime = Math.max(0, element.currentTime - 2);
+        if (key === 'j') seekRef.current(clock.get() - 2);
+        // Arrows go frame by frame; with Shift, a second.
+        if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !target?.closest?.('[role="tablist"]')) {
+          e.preventDefault();
+          element?.pause();
+          seekRef.current(clock.get() + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30));
+        }
       }
       if (!(e.ctrlKey || e.metaKey) || typing) return;
       if (e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
@@ -449,7 +467,7 @@ export default function ClipEditorPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo]);
+  }, [undo, redo, clock]);
 
   // The preview's layers for these edits, built by the server like the export (debounced while editing).
   const previewed = useRef(false);
@@ -458,7 +476,7 @@ export default function ClipEditorPage() {
     let cancelled = false;
     const timer = setTimeout(() => {
       void apiRequest<EditorCaptions>(`/api/v1/clips/${id}/editor/preview`, { token, method: 'POST', body: draftBody })
-        .then((caps) => { if (!cancelled && caps.ok && caps.json.data) { previewed.current = true; setCaptions(caps.json.data); } });
+        .then((caps) => { if (cancelled) return; if (caps.ok && caps.json.data) { previewed.current = true; setCaptions(caps.json.data); setPreviewFailed(false); } else setPreviewFailed(true); });
     }, previewed.current ? 300 : 0);
     return () => { cancelled = true; clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refetch when the edits change, not when the result arrives
@@ -620,22 +638,28 @@ export default function ClipEditorPage() {
   const shots = useMemo(() => (manual ? [manualShot(manual.points, duration)] : (data?.shots ?? []).map((s) => ({
     ...s, start: s.start + shift, end: s.end + shift, ...(s.path ? { path: s.path.map(([t, c]) => [t + shift, c] as [number, number]) } : {}),
   }))), [data, shift, manual, duration]);
-  const center = media && !landscape ? shotCenter(shots, time) : null;
-  const frameWidth = frameBoxWidth;
-  const sourceWidth = (frameHeight * 16) / 9;
   keptParts.current = captions?.keptParts ?? null;
   coldOpen.current = captions?.coldOpen ?? null;
-  const layerTime = layerClock(time, captions?.keptParts ?? null, captions?.blendSec ?? 0, captions?.coldOpen ?? null, playingColdOpen);
+  const layerTime = useCallback((t: number) => layerClock(t, captions?.keptParts ?? null, captions?.blendSec ?? 0, captions?.coldOpen ?? null, inColdOpen.current), [captions]);
   // Timeline markers sit at their place in the clip; those inside the cold open's repeat are left off.
   const markerTime = (finishedSec: number) => clipTimeAfterColdOpen(finishedSec, captions?.keptParts ?? null, captions?.blendSec ?? 0, captions?.coldOpen ?? null);
-  const shot = captions?.zoomShots?.find((s) => layerTime >= s.startSec && layerTime < s.endSec);
-  const zoom = shot ? shot.zoom
-    : captions?.punchIns.some((p) => layerTime >= p.startSec && layerTime <= p.endSec) ? captions.zoom : 1;
-  const left = center === null ? 0 : Math.min(0, Math.max(frameWidth - sourceWidth, frameWidth / 2 - center * sourceWidth));
-  // Between close-ups the export shows the whole recording, enlarged by its wide scale and cut at its focus, over a
-  // blurred copy of itself. Without this the preview showed black bands while playing.
-  const wide = media && !landscape && center === null ? captions?.wideScene ?? null : null;
-  const wideWidth = wide ? frameWidth * Math.max(1, wide.scale) : 0;
+  const closeUp = useCallback((t: number) => (landscape ? null : shotCenter(shots, t)), [shots, landscape]);
+  // The picture as the export frames it: nothing until the server has answered, the whole recording if it cannot.
+  const view = useMemo<StageView | null>(() => {
+    if (!captions && !previewFailed) return null;
+    const wide = { kind: 'wide', scale: captions?.wideScene?.scale ?? 1, focusX: captions?.wideScene?.focusX ?? 0.5 } as const;
+    return {
+      scene: landscape ? { kind: 'whole' } : captions?.scene && captions.scene.kind !== 'whole' ? captions.scene : wide,
+      closeUp,
+      zoom: (t) => {
+        const at = layerTime(t);
+        const shot = captions?.zoomShots?.find((s) => at >= s.startSec && at < s.endSec);
+        if (shot) return { scale: shot.zoom, originY: rhythmOriginY(shot.zoom, shot.focusY) };
+        return { scale: captions?.punchIns.some((p) => at >= p.startSec && at <= p.endSec) ? captions.zoom : 1, originY: 0.5 };
+      },
+      vignetteAngle: captions?.colour?.vignetteAngle ?? null,
+    };
+  }, [captions, previewFailed, landscape, closeUp, layerTime]);
 
   if (state === 'loading') {
     return <div className="flex h-screen items-center justify-center bg-background text-sm text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Preparing the editor…</div>;
@@ -668,7 +692,7 @@ export default function ClipEditorPage() {
           <Link href={returnTo ?? `/clips/${clip.id}`} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground" aria-label={returnTo ? 'Back to the review queue' : 'Back to the clip'}>
             <ArrowLeft className="h-4 w-4" />
           </Link>
-          <h1 className="truncate font-display text-sm font-semibold">{data.spec.title ?? clip.title}</h1>
+          <h1 className="truncate text-sm font-semibold">{data.spec.title ?? clip.title}</h1>
           <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">Version {clip.currentVersion}</span>
         </div>
         {permissions.includes('clip.edit') ? (
@@ -696,8 +720,8 @@ export default function ClipEditorPage() {
               <Button className="h-10" asChild><Link href={back.href}>{back.label}</Link></Button>
             ) : <Button className="h-10" disabled={!changed || locked} onClick={() => void exportClip()}>
               {locked
-                ? <><Loader2 className="mr-1 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />Exporting <span className="ml-1 font-mono tabular-nums">{Math.floor(exportSec / 60)}:{String(exportSec % 60).padStart(2, '0')}</span></>
-                : <>Export<span className="hidden sm:inline">&nbsp;clip</span></>}
+                ? <><Loader2 className="mr-1 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />Exporting <span className="ml-1 tabular-nums">{Math.floor(exportSec / 60)}:{String(exportSec % 60).padStart(2, '0')}</span></>
+                : 'Export'}
             </Button>}
           </div>
         ) : (
@@ -720,13 +744,13 @@ export default function ClipEditorPage() {
       ))}
 
       {sheet && <button type="button" aria-label="Close the panel" onClick={() => setSheet(null)} className="fixed inset-0 z-30 bg-black/50 lg:hidden" />}
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[18rem_minmax(0,1fr)_16rem]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[17rem_minmax(0,1fr)_20rem] xl:grid-cols-[20rem_minmax(0,1fr)_23rem]">
         <aside aria-label="Transcript and source" className={`${sheet === 'transcript' ? 'fixed inset-x-0 bottom-0 z-40 flex h-[65vh] rounded-t-2xl border-t border-border bg-card shadow-2xl' : 'hidden'} min-h-0 flex-col lg:border-r lg:border-border lg:static lg:z-auto lg:flex lg:h-auto lg:rounded-none lg:border-t-0 lg:bg-transparent lg:shadow-none`}>
           <SheetHeader title="Transcript" onClose={() => setSheet(null)} />
-          <div className="flex border-b border-border text-sm font-semibold" role="tablist">
+          <div className="flex border-b border-border text-[13px] font-medium" role="tablist">
             {(['transcript', 'source'] as const).map((name) => (
               <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}
-                className={`flex-1 px-4 py-3 ${tab === name ? 'border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}>
+                className={`flex-1 px-4 py-3 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${tab === name ? 'border-b-2 border-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
                 {name === 'transcript' ? 'Transcript' : 'Full source'}
               </button>
             ))}
@@ -741,7 +765,7 @@ export default function ClipEditorPage() {
             </p>
           )}
           {tab === 'source' ? null : words.length ? (
-            <TranscriptPanel words={words} cuts={edits?.cuts ?? []} active={activeWord} editable={editable} fixable={fixable} onSeek={seek}
+            <TranscriptPanel words={words} cuts={edits?.cuts ?? []} clock={clock} editable={editable} fixable={fixable} onSeek={seek}
               onCut={cut} onRestore={restore} onHide={hide} onEditText={fixWord} />
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-sm leading-7">
@@ -751,96 +775,80 @@ export default function ClipEditorPage() {
           )}
         </aside>
 
-        <main className="flex min-h-0 flex-col items-center justify-center gap-3 p-4">
-          <div ref={frame} className={`relative touch-none select-none overflow-hidden rounded-xl bg-black ${landscape ? 'w-full' : 'h-full min-h-[320px]'} ${manual && canEdit ? 'cursor-ew-resize' : ''}`}
-            // The box takes the export's shape and fits the space: by height for tall shapes, by width for 16:9.
-            style={{ aspectRatio: `${shape.width} / ${shape.height}`, maxHeight: '70vh', maxWidth: `min(100%, ${(70 * shape.width) / shape.height}vh)` }}
-            onPointerDown={(e) => {
-              if (!canEdit || !edits) return;
-              const handle = (e.target as HTMLElement).closest<HTMLElement>('[data-text-id]');
-              const box = handle ? edits.texts.find((b) => b.id === handle.dataset.textId) : undefined;
-              if (box) {
-                setSelectedText(box.id);
-                drag.current = { kind: 'text', id: box.id, x0: e.clientX, y0: e.clientY, from: [box.x, box.y] };
-              } else if (manual) {
-                drag.current = { kind: 'frame', x0: e.clientX, y0: e.clientY, from: [center ?? 0.5, 0] };
-              } else return;
-              e.currentTarget.setPointerCapture(e.pointerId);
-            }}
-            onPointerMove={(e) => {
-              const d = drag.current;
-              if (!d) return;
-              const dx = e.clientX - d.x0;
-              const dy = e.clientY - d.y0;
-              if (d.kind === 'frame') {
-                // Dragging the picture right moves the window left over the recording.
-                const centerX = Math.round(Math.min(1, Math.max(0, d.from[0] - dx / sourceWidth)) * 1000) / 1000;
-                apply((p) => ({ ...p, reframe: withPoint(p.reframe ?? { points: [] }, { t: Math.round(time * 10) / 10, centerX }) }), 'reframe.drag');
-              } else {
-                const x = Math.round(Math.min(shape.width, Math.max(0, d.from[0] + (dx * shape.width) / frameWidth)));
-                const y = Math.round(Math.min(shape.height, Math.max(0, d.from[1] + (dy * shape.height) / frameHeight)));
-                apply((p) => ({ ...p, texts: p.texts.map((b) => (b.id === d.id ? { ...b, x, y } : b)) }), `text.${d.id}.drag`);
-              }
-            }}
-            onPointerUp={() => { drag.current = null; }}
-            onPointerCancel={() => { drag.current = null; }}>
-            {media ? (
-              // The style's punch-ins zoom the framed picture from its centre, under the captions (zoompan in the render).
-              <div className="absolute inset-0" style={zoom === 1 ? undefined : { transform: `scale(${zoom})`, ...(shot ? { transformOrigin: `50% ${rhythmOriginY(zoom, shot.focusY) * 100}%` } : {}) }}>
-                {wide && <WideBackdrop video={video} frame={shape} />}
-                <video ref={video} src={media.proxyUrl} muted={muted} playsInline preload="auto" crossOrigin={corsVideo ? 'anonymous' : undefined}
-                  onError={() => { if (corsVideo) { setCorsVideo(false); setColourOff(true); } }}
-                  onLoadedMetadata={() => seek(0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
-                  className={wide ? 'absolute top-0 h-full max-w-none object-contain' : center === null ? 'absolute inset-0 h-full w-full object-contain' : 'absolute top-0 h-full max-w-none'}
-                  style={wide ? { width: wideWidth, left: (frameWidth - wideWidth) * wide.focusX } : center === null ? undefined : { width: sourceWidth, left }} />
-                {/* The style's colour (before the zoom, under the captions, as in the render). */}
-                {captions?.colour && !colourOff && corsVideo && <GradedVideo video={video} clipId={clip.id} token={token} color={edits?.style.spec?.color ?? null} onUnavailable={stopColour} />}
-                {captions?.colour?.vignetteAngle ? <Vignette angle={captions.colour.vignetteAngle} /> : null}
-              </div>
-            ) : fallbackUrl ? (
-              <video ref={video} src={fallbackUrl} muted={muted} playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover"
-                onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
-            ) : (
-              <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-white/70">No video for this clip yet.</p>
-            )}
-            {/* The fallback video is the current version, which already has its captions burnt in. */}
-            {media && captions && <CaptionLayer ass={captions.ass} overlayAss={captions.overlayAss} exact={captions.exact} time={layerTime} cueTime={time} cues={edits ? exportCaptions(edits.captions) : []}
-              stickers={captions.stickers} progressBar={captions.progressBar} frame={captions.frame ?? shape} />}
-            {/* Paused: the export's own frame at this moment, made on the server. */}
-            {media && <ExactFrame clipId={clip.id} token={token} time={time} playing={playing} draft={changed ? draftBody : null} />}
-            {/* Text boxes showing now, as handles to drag into place (libass draws the words themselves). */}
-            {media && canEdit && edits?.texts.filter((box) => !box.hidden && time >= box.startSec && time <= box.endSec).map((box) => (
-              <div key={box.id} data-text-id={box.id} title="Drag to move"
-                className={`absolute h-[7%] w-[40%] -translate-x-1/2 -translate-y-1/2 cursor-move rounded border-2 border-dashed ${selectedText === box.id ? 'border-primary' : 'border-white/50'}`}
-                style={{ left: `${(Math.min(box.x, shape.width) / shape.width) * 100}%`, top: `${(Math.min(box.y, shape.height) / shape.height) * 100}%` }} />
-            ))}
-          </div>
-          {media && captions?.notes.map((note) => <p key={note} className="max-w-sm text-center text-xs text-muted-foreground">{note}</p>)}
-          {!media && fallbackUrl && (data?.mediaPending
-            ? <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> Loading the full recording for trimming and the live preview. The first time takes about a minute.</p>
-            : <p className="text-xs text-muted-foreground">Showing the current version. The original recording is not available.</p>)}
-          <div className="flex items-center gap-3">
-            <Button size="icon" variant="secondary" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}>
-              {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-            </Button>
-            <span className="font-mono text-xs tabular-nums text-muted-foreground">{clock(time)} / {clock(duration)}</span>
-            <Button size="icon" variant="ghost" onClick={() => setMuted(!muted)} aria-label={muted ? 'Sound on' : 'Sound off'}>
-              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-            </Button>
-          </div>
-        </main>
+        <Stage video={video} clock={clock} duration={duration} shape={shape} playing={playing} slow={slow && !!media} muted={muted} onMuted={setMuted}
+          onToggle={toggle} onSeek={seek} notes={media ? captions?.notes ?? [] : []} box={frame} className={manual && canEdit ? 'cursor-ew-resize' : undefined}
+          caption={!media && fallbackUrl ? (
+            <p className="flex items-center justify-center gap-1.5 px-4 pb-2 text-center text-xs text-muted-foreground">
+              {data?.mediaPending ? <><Loader2 className="h-3 w-3 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Getting the full recording ready. You can watch this version meanwhile.</>
+                : 'Showing the current version. The original recording is not available.'}
+            </p>
+          ) : null}
+          onPointerDown={(e) => {
+            if (!canEdit || !edits || e.button !== 0) return;
+            const handle = (e.target as HTMLElement).closest<HTMLElement>('[data-text-id]');
+            const box = handle ? edits.texts.find((b) => b.id === handle.dataset.textId) : undefined;
+            if (box) {
+              setSelectedText(box.id);
+              drag.current = { kind: 'text', id: box.id, x0: e.clientX, y0: e.clientY, from: [box.x, box.y] };
+            } else if (manual) {
+              drag.current = { kind: 'frame', x0: e.clientX, y0: e.clientY, from: [closeUp(clock.get()) ?? 0.5, 0] };
+            } else return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            const d = drag.current;
+            if (!d) return;
+            const { clientWidth, clientHeight } = e.currentTarget;
+            const dx = e.clientX - d.x0;
+            const dy = e.clientY - d.y0;
+            if (d.kind === 'frame') {
+              // Dragging the picture right moves the window left over the recording.
+              const aspect = video.current?.videoWidth ? video.current.videoWidth / video.current.videoHeight : 16 / 9;
+              const centerX = Math.round(Math.min(1, Math.max(0, d.from[0] - dx / (clientHeight * aspect))) * 1000) / 1000;
+              const t = Math.round(clock.get() * 10) / 10;
+              apply((p) => ({ ...p, reframe: withPoint(p.reframe ?? { points: [] }, { t, centerX }) }), 'reframe.drag');
+            } else {
+              const x = Math.round(Math.min(shape.width, Math.max(0, d.from[0] + (dx * shape.width) / clientWidth)));
+              const y = Math.round(Math.min(shape.height, Math.max(0, d.from[1] + (dy * shape.height) / clientHeight)));
+              apply((p) => ({ ...p, texts: p.texts.map((b) => (b.id === d.id ? { ...b, x, y } : b)) }), `text.${d.id}.drag`);
+            }
+          }}
+          onPointerUp={() => { drag.current = null; }}
+          onPointerCancel={() => { drag.current = null; }}>
+          {media ? (
+            <>
+              {/* Only decodes and plays the sound: the canvas over it draws the framed, coloured picture. */}
+              <video ref={video} key={corsVideo ? 'cors' : 'plain'} src={media.proxyUrl} muted={muted} playsInline preload="auto" crossOrigin={corsVideo ? 'anonymous' : undefined}
+                onError={() => { if (corsVideo) setCorsVideo(false); }}
+                onLoadedMetadata={() => { wanted.current = null; if (!clock.get()) seek(0); }} onSeeked={onSeeked} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+                className="absolute inset-0 h-full w-full object-cover opacity-0" />
+              <StageCanvas video={video} clock={clock} offset={offset} frame={shape} view={view} onSlow={setSlow}
+                colour={captions?.colour && corsVideo ? { clipId: clip.id, token, color: edits?.style.spec?.color ?? null } : null} />
+              {captions && <CaptionLayer ass={captions.ass} overlayAss={captions.overlayAss} clock={clock} layerTime={layerTime} cues={edits ? exportCaptions(edits.captions) : []}
+                stickers={captions.stickers} progressBar={captions.progressBar} frame={captions.frame ?? shape} />}
+              {/* Paused: the export's own frame at this moment, made on the server, fades in over the preview. */}
+              <ExactFrame clipId={clip.id} token={token} clock={clock} playing={playing || scrubbing} draft={changed ? draftBody : null} />
+              {canEdit && edits && <TextHandles clock={clock} texts={edits.texts} selected={selectedText} shape={shape} />}
+            </>
+          ) : fallbackUrl ? (
+            // The current version, which already has its captions burnt in.
+            <video ref={video} src={fallbackUrl} muted={muted} playsInline preload="auto" className="cn-composited absolute inset-0 h-full w-full object-cover"
+              onSeeked={onSeeked} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
+          ) : (
+            <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-white/70">No video for this clip yet.</p>
+          )}
+        </Stage>
 
         <aside aria-label="Style, layout and text" className={`${sheet === 'tools' ? 'fixed inset-x-0 bottom-0 z-40 flex h-[65vh] rounded-t-2xl border-t border-border bg-card shadow-2xl' : 'hidden'} min-h-0 flex-col lg:border-l lg:border-border lg:static lg:z-auto lg:flex lg:h-auto lg:rounded-none lg:border-t-0 lg:bg-transparent lg:shadow-none`}>
           <SheetHeader title="Style, layout and text" onClose={() => setSheet(null)} />
-          <p className="border-b border-border px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">{duration.toFixed(1)} s</p>
           {edits && (
             <ToolRail style={edits.style} presets={presets} editable={canEdit} onChange={tryStyle} onSave={saveStyle} music={music}
-              crop={<CropPanel format={edits.format} onFormat={(format) => apply((p) => ({ ...p, format }), 'format')}
+              crop={<AtPlayhead clock={clock}>{(time) => <CropPanel format={edits.format} onFormat={(format) => apply((p) => ({ ...p, format }), 'format')}
                 layout={edits.layout} onLayout={(layout) => apply((p) => ({ ...p, layout }), 'layout')}
                 reframe={edits.reframe} onReframe={(reframe, key) => apply((p) => ({ ...p, reframe }), key)}
-                time={time} center={center ?? 0.5} editable={canEdit} />}
-              text={<TextPanel texts={edits.texts} onTexts={(texts, key) => apply((p) => ({ ...p, texts }), key)} selected={selectedText}
-                onSelect={setSelectedText} time={time} durationSec={duration} editable={canEdit} />} />
+                time={time} center={closeUp(time) ?? 0.5} editable={canEdit} />}</AtPlayhead>}
+              text={<AtPlayhead clock={clock}>{(time) => <TextPanel texts={edits.texts} onTexts={(texts, key) => apply((p) => ({ ...p, texts }), key)} selected={selectedText}
+                onSelect={setSelectedText} time={time} durationSec={duration} editable={canEdit} />}</AtPlayhead>} />
           )}
         </aside>
       </div>
@@ -858,11 +866,13 @@ export default function ClipEditorPage() {
       </nav>
 
       <footer className="shrink-0 border-t border-border px-4 py-2">
-        <Timeline duration={duration} time={time} onSeek={seek} media={media} offset={offset}
-          words={words} activeWord={activeWord} cuts={edits?.cuts ?? []} splits={edits?.splits ?? []}
-          onSplit={() => apply((p) => ({ ...p, splits: [...p.splits, snapToPause(time, words)].sort((a, b) => a - b) }))}
+        <Timeline duration={duration} clock={clock} playing={playing} onSeek={seek} onScrub={scrub} limits={limits} media={media}
+          onPeek={(t) => show(Math.max(0, offset + t))} offset={offset}
+          words={words} cuts={edits?.cuts ?? []} splits={edits?.splits ?? []}
+          onSplit={() => apply((p) => ({ ...p, splits: [...p.splits, snapToPause(clock.get(), words)].sort((a, b) => a - b) }))}
           onSegment={(segment) => apply((p) => (segment.cut ? { ...p, cuts: removeCut(p.cuts, segment) } : withCut(p, segment)))}
           texts={edits?.texts ?? []} selectedText={selectedText} onSelectText={setSelectedText}
+          onDeleteText={(textId) => { setSelectedText(null); apply((p) => ({ ...p, texts: p.texts.filter((b) => b.id !== textId) }), `text.delete.${textId}`); }}
           onTextTime={(textId, startSec, endSec, key) => apply((p) => ({ ...p, texts: p.texts.map((b) => (b.id === textId ? { ...b, startSec, endSec } : b)) }), key)}
           stickers={(captions?.stickers ?? []).flatMap((st) => markerTime(st.atSec) ?? [])}
           zooms={[...(captions?.punchIns ?? []), ...(captions?.zoomShots ?? []).filter((z) => z.zoom > 1)].flatMap((z) => {

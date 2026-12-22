@@ -1,9 +1,7 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import { PlatformIcon } from '@/components/ui/profile-photo';
-import { SplitBar, type SplitPart } from '@/components/ui/viz';
 import { humanize } from '@/lib/humanize';
 import { compactNumber } from '@/lib/chart-colors';
 import { HEATMAP_BLOCKS, HEATMAP_DAYS, blockLabel, postingHeatmap } from '@/lib/posting-heatmap';
@@ -15,83 +13,30 @@ export interface AccountRow {
   likes: number | null; comments: number | null; weekChangePct: number | null;
 }
 
-const panel = 'min-w-0 rounded-xl border border-border surface';
-const num = (value: number | null) => (value === null ? '–' : compactNumber(value));
-
-/** Views of the last 7 days against the 7 before, as a small green or red chip; nothing when there is no trend. */
-function Trend({ pct }: { pct: number | null }) {
-  if (pct === null) return null;
-  const up = pct >= 0;
-  const Icon = up ? ArrowUpRight : ArrowDownRight;
+/** Posting accounts by views, each with its share of all views. */
+export function AccountList({ accounts }: { accounts: AccountRow[] }) {
+  const total = accounts.reduce((sum, account) => sum + account.views, 0);
   return (
-    <span className={cn('inline-flex items-center gap-0.5 font-mono text-xs tabular-nums', up ? 'text-success' : 'text-destructive')}
-      title="Views this week against last week">
-      <Icon className="h-3.5 w-3.5" aria-hidden />{up ? '+' : ''}{pct}%
-      <span className="sr-only"> views against last week</span>
-    </span>
-  );
-}
-
-/** One card per posting account with its platform numbers, most views first. */
-export function AccountCards({ accounts }: { accounts: AccountRow[] }) {
-  return (
-    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {accounts.slice(0, 8).map((a) => (
-        <li key={`${a.platform}|${a.accountHandle}`} className={cn(panel, 'space-y-4 p-4')}>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <PlatformIcon platform={a.platform} className="h-5 w-5 shrink-0" />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">{a.accountHandle}</p>
-                <p className="text-xs text-muted-foreground">{humanize(a.platform)}</p>
+    <ul className="divide-y divide-border">
+      {accounts.map((account) => {
+        const share = total ? Math.round((account.views / total) * 100) : 0;
+        return (
+          <li key={`${account.platform}|${account.accountHandle}`} className="py-3">
+            <div className="flex items-center gap-3">
+              <PlatformIcon platform={account.platform} className="h-5 w-5 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{account.accountHandle}</p>
+                <p className="text-xs text-muted-foreground">{humanize(account.platform)} · {account.posts} {account.posts === 1 ? 'post' : 'posts'}</p>
               </div>
+              <p className="w-16 text-right text-sm font-medium tabular-nums" title={`${account.views.toLocaleString()} views, ${share}% of all`}>{compactNumber(account.views)}</p>
             </div>
-            <Trend pct={a.weekChangePct} />
-          </div>
-          <dl className="grid grid-cols-3 gap-2">
-            {[['Views', a.views], ['Likes', a.likes], ['Posts', a.posts]].map(([label, value]) => (
-              <div key={label as string} className="min-w-0">
-                <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd className="font-display text-xl font-semibold tabular-nums">{num(value as number | null)}</dd>
-              </div>
-            ))}
-          </dl>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-const TONES: SplitPart['tone'][] = ['strong', 'soft', 'faint', 'success', 'warning', 'danger'];
-
-/** How the views split across platforms: one bar, then each platform with its views and share. */
-export function PlatformShare({ rows }: { rows: { platform: string; views: number; posts: number }[] }) {
-  const sorted = [...rows].sort((a, b) => b.views - a.views);
-  const total = sorted.reduce((sum, r) => sum + r.views, 0);
-  return (
-    <div className={cn(panel, 'space-y-5 p-5')}>
-      <div>
-        <p className="text-xs text-muted-foreground">Total views</p>
-        <p className="font-display text-3xl font-bold tabular-nums">{total.toLocaleString()}</p>
-      </div>
-      <SplitBar label="Views by platform" legend={false}
-        parts={sorted.map((r, i) => ({ key: r.platform, label: humanize(r.platform), value: r.views, tone: TONES[i % TONES.length]! }))} />
-      <ul className="divide-y divide-border">
-        {sorted.map((r) => (
-          <li key={r.platform} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-            <span className="flex min-w-0 items-center gap-2">
-              <PlatformIcon platform={r.platform} className="h-4 w-4 shrink-0" />
-              <span className="truncate">{humanize(r.platform)}</span>
-              <span className="text-xs text-muted-foreground">{r.posts} {r.posts === 1 ? 'post' : 'posts'}</span>
-            </span>
-            <span className="flex items-center gap-3 font-mono tabular-nums">
-              {r.views.toLocaleString()}
-              <span className="w-10 text-right text-xs text-muted-foreground">{total ? Math.round((r.views / total) * 100) : 0}%</span>
+            <span aria-hidden className="mt-2 block h-1 overflow-hidden rounded-full bg-secondary">
+              <span className="block h-full rounded-full bg-foreground/70" style={{ width: `${share}%` }} />
             </span>
           </li>
-        ))}
-      </ul>
-    </div>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -103,7 +48,7 @@ export function PostingTimes({ times }: { times: { publishedAt: string; views: n
   const map = useMemo(() => postingHeatmap(times), [times]);
   const best = map.rows.flatMap((row, r) => row.map((cell, c) => ({ cell, r, c }))).sort((a, b) => b.cell.avgViews - a.cell.avgViews)[0];
   return (
-    <div className={cn(panel, 'space-y-4 p-5')}>
+    <div className="min-w-0 space-y-4">
       <p className="text-sm text-muted-foreground">
         {best && best.cell.posts
           ? <>Best so far: <span className="font-medium text-foreground">{HEATMAP_DAYS[best.r]!.label} {blockLabel(HEATMAP_BLOCKS[best.c]!)}</span>, {compactNumber(best.cell.avgViews)} views a post.</>

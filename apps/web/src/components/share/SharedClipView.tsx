@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { VideoPlayer } from '@/components/ui/video-player';
 import { apiRequest } from '@/lib/saas-types';
 import { siteHref } from '@/lib/hosts';
 
@@ -85,10 +86,9 @@ export function SharedClipView({ token }: { token: string }) {
             <div className="relative mx-auto w-full max-w-[360px] overflow-hidden rounded-lg border border-border bg-black" style={{ aspectRatio: '9 / 16' }}>
               {state.clip.mediaUrl ? (
                 <>
-                  <video
+                  <VideoPlayer
                     className="absolute inset-0 h-full w-full"
                     src={state.clip.mediaUrl}
-                    controls
                     playsInline
                     preload="metadata"
                     onLoadedData={() => setVideoReady(true)}

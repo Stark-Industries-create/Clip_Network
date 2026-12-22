@@ -14,6 +14,8 @@ import { upgradeHref } from '@/lib/upgrade';
 import type { ReplayStatus, Wait } from '@/lib/replay-page';
 import { beingMade } from '@/lib/video-flow';
 import { Progress } from '@/components/ui/progress';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Thumbnail } from '@/components/ui/profile-photo';
 
 /**
  * The wait for the first clip of a recording: the three steps it really goes through, an honest estimate of the time
@@ -69,13 +71,16 @@ export function FirstClipWait({ status, wait: now, loadedAt, canMake, planTier, 
       words: moment.transcript, status: 'Found in the captions' }));
 
   return (
-    <PageStack className="max-w-3xl">
+    <PageStack className="max-w-5xl">
       <Panel
         live
         title={now.stuck ? 'This recording is waiting' : 'Making your first clip'}
         action={now.steps && leftLabel ? <span aria-live="off" className="font-mono text-xs tabular-nums text-muted-foreground">{leftLabel}</span> : undefined}
-        bodyClassName="space-y-4 p-6"
+        bodyClassName="grid gap-6 p-6 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] md:gap-8"
       >
+        {/* The video itself, so it is plain which one this is about. */}
+        <Thumbnail src={video.thumbnailUrl} className="aspect-video h-auto w-full rounded-lg object-cover" />
+        <div className="min-w-0 space-y-4">
         {now.steps ? (
           <>
             {/* Eases over the poll interval, so it creeps forward instead of jumping every few seconds. */}
@@ -119,11 +124,23 @@ export function FirstClipWait({ status, wait: now, loadedAt, canMake, planTier, 
         {!now.stuck && <VerifyEmailNudge when="waiting" />}
         {!now.stuck && (
           <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4 text-xs text-muted-foreground">
-            <span>{alerts === 'granted' ? 'You can leave this page. This browser tells you when the clip is ready.' : 'You can leave this page. Your alert links straight to the clip.'}</span>
-            {alerts === 'default' && <Button variant="outline" onClick={onAskForAlerts}><Bell aria-hidden className="h-4 w-4" /> Also tell me in this browser</Button>}
+            <span>{alerts === 'granted' ? 'You can close this page. This browser tells you when the clip is ready.' : 'You can close this page. We send you an alert when the clip is ready.'}</span>
+            <span className="flex flex-wrap gap-2">
+              {alerts === 'default' && <Button variant="outline" onClick={onAskForAlerts}><Bell aria-hidden className="h-4 w-4" /> Also tell me in this browser</Button>}
+              {canMake && <Button variant="ghost" asChild><Link href="/dashboard">Clip another video</Link></Button>}
+            </span>
           </div>
         )}
+        </div>
       </Panel>
+      {/* The places the moments will take, so the page already has its shape while the first ones are looked for. */}
+      {now.steps && moments.length === 0 && (
+        <Section title="Moments" description="They appear here as they are found.">
+          <div aria-hidden className="grid gap-2 sm:grid-cols-3">
+            {[0, 1, 2].map((n) => <Skeleton key={n} className="h-32 rounded-lg" />)}
+          </div>
+        </Section>
+      )}
       {moments.length > 0 && (
         <Section id="moments" title="Moments found so far" count={moments.length}
           description={!status.clips.length ? 'Picked from what is said. Exact edges and the vertical clips come next.' : undefined}>

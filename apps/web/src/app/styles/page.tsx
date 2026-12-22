@@ -2,14 +2,14 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
-import { SettingsFrame } from '@/components/layout/SettingsTabs';
 import Link from 'next/link';
 import { ImageIcon, Plus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { StylePreview } from '@/components/styles/StylePreview';
+import { StylePicture } from '@/components/styles/StylePicture';
+import { StyleField } from '@/components/styles/StylePicker';
 import { StyleStudio, useDraftHistory, type Draft } from '@/components/styles/StyleStudio';
 import { BrandStyleWizard, type WizardResult } from '@/components/styles/BrandStyleWizard';
 import { aspectOfFormat, formatOfAspect, type PreviewAspect } from '@/components/styles/studio-data';
@@ -55,7 +55,7 @@ function StudioSkeleton() {
 
 /**
  * Editing styles: the look and sound of clips. The studio at the top edits one style with a live preview;
- * below are the workspace's styles and the built-in presets, with the workspace default. A three-step guide
+ * below are the workspace's own styles. Built-in ones are picked in the style dialog. A three-step guide
  * sets up a first brand style when the workspace has none. Clips keep the style they were made with.
  */
 export default function EditingStylesPage() {
@@ -266,7 +266,7 @@ export default function EditingStylesPage() {
     return (
       <li key={style.id} className={`flex gap-3 rounded-lg border surface p-3 transition-all duration-150 ease-out motion-reduce:transition-none ${
         isDefault ? 'border-primary' : inStudio ? 'border-foreground/30' : 'border-border'}`}>
-        <StylePreview spec={style.spec} />
+        <StylePicture style={style} autoPlay className="w-28 shrink-0 self-start rounded-md sm:w-32" />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-display text-sm font-semibold">{style.name}</h3>
@@ -293,7 +293,7 @@ export default function EditingStylesPage() {
   return (
     <AppShell
       title="Editing styles"
-      subtitle="How clips look and sound: captions, colour, sound effects and zooms."
+      subtitle="Make your own look: captions, colour, sound and zooms."
       actions={
         <div className="flex items-center gap-2">
           <Button size="sm" variant="ghost" asChild>
@@ -307,7 +307,7 @@ export default function EditingStylesPage() {
         </div>
       }
     >
-      <SettingsFrame>
+      <>
       {state === 'loading' && <StudioSkeleton />}
       {state === 'error' && (
         <LoadError message="Could not load editing styles." onRetry={() => void load()} />
@@ -319,11 +319,11 @@ export default function EditingStylesPage() {
             action={canEdit && list.defaultStyleId && (
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => void makeDefault(null)}>Use plain captions instead</Button>
             )}
-            bodyClassName="px-5 py-3.5 text-sm"
+            bodyClassName="space-y-3 px-5 py-4 text-sm"
           >
-            New clips use{' '}
-            <strong>{list.defaultStyleId ? [...list.builtIn, ...list.custom].find((s) => s.id === list.defaultStyleId)?.name ?? 'a deleted style' : 'plain captions (no style)'}</strong>
-            {' '}unless a creator has their own style. Clips already made keep their look.
+            <StyleField value={list.defaultStyleId ?? ''} disabled={!canEdit || busy} label="New clips use" emptyLabel="Plain captions"
+              onChange={(id) => { if (id && id !== list.defaultStyleId) void makeDefault(id); }} />
+            <p className="text-muted-foreground">A creator can have their own style. Clips already made keep their look.</p>
             {!canEdit && <span className="block text-xs text-muted-foreground">Only owners and admins can change styles.</span>}
           </Panel>
 
@@ -347,9 +347,6 @@ export default function EditingStylesPage() {
               <ul className="grid gap-3 xl:grid-cols-2">{list.custom.map(card)}</ul>
             </Section>
           )}
-          <Section id="built-in-presets" title="Built-in presets" count={list.builtIn.length}>
-            <ul className="grid gap-3 xl:grid-cols-2">{list.builtIn.map(card)}</ul>
-          </Section>
         </PageStack>
       )}
       {list && canEdit && (
@@ -359,7 +356,7 @@ export default function EditingStylesPage() {
         />
       )}
       {confirmDialog}
-      </SettingsFrame>
+      </>
     </AppShell>
   );
 }

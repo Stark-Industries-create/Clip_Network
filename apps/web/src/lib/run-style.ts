@@ -30,27 +30,6 @@ export function creatorDefaultsFromPills(pills: StylePills) {
   return { defaultCaptionStyle: style.captionStyle, defaultLayout: style.layout, enableSfx: style.enableSfx };
 }
 
-/**
- * One-tap starting points for the kind of video being clipped. Each sets the pills; changing a pill afterwards
- * makes it a custom mix, and no recipe shows as picked.
- */
-export const RECIPES = [
-  { key: 'gaming', label: 'Gaming stream', hint: 'Facecam on top, gameplay below, word-pop captions and sound effects on the big plays.',
-    pills: { wordPop: true, facecamSplit: true, autoSfx: true } },
-  { key: 'irl', label: 'IRL or just chatting', hint: 'The streamer fills the frame, with word-pop captions and sound effects.',
-    pills: { wordPop: true, facecamSplit: false, autoSfx: true } },
-  { key: 'talk', label: 'Podcast or talk', hint: 'The speaker fills the frame, with clean captions and no sound effects.',
-    pills: { wordPop: false, facecamSplit: false, autoSfx: false } },
-] as const satisfies ReadonlyArray<{ key: string; label: string; hint: string; pills: StylePills }>;
-
-export type RecipeKey = (typeof RECIPES)[number]['key'];
-
-/** The recipe these pills match exactly, or null for a custom mix. */
-export function recipeFor(pills: StylePills): RecipeKey | null {
-  return RECIPES.find((r) => r.pills.wordPop === pills.wordPop && r.pills.facecamSplit === pills.facecamSplit
-    && r.pills.autoSfx === pills.autoSfx)?.key ?? null;
-}
-
 /** The pills a run style came from, so a style carried in the address can be shown and changed again. */
 export function pillsFromRunStyle(style: RunStyle | null | undefined): StylePills {
   if (!style) return { ...DEFAULT_PILLS };
@@ -75,6 +54,25 @@ export const STYLE_GROUPS: readonly { label: string; ids: readonly string[] }[] 
   { label: 'Clean captions', ids: ['clean-minimal', 'serif-accent', 'grey-reveal', 'handwritten', 'editorial-italic'] },
   { label: 'Bold captions', ids: ['bold-creator', 'story-headline', 'glow-keywords', 'stacked-statement', 'one-word', 'condensed-caps'] },
 ];
+
+const STREAM_STYLES: ReadonlySet<string> = new Set(STYLE_GROUPS.find((group) => group.label === 'Streams and gaming')!.ids);
+
+/**
+ * The pills a style starts from: its own sound setting, and the framing its kind of video needs. Stream styles keep the
+ * facecam over the game and every other built-in style fills the frame with the speaker. "Match" and the workspace's
+ * own styles do not say, so they keep the framing already picked, unless their graphics need the whole frame.
+ */
+export function pillsForStyle(pills: StylePills, style: {
+  id: string; spec: { audio: { sfx: string }; templates?: { studio?: unknown; sequence?: unknown } | null };
+}): StylePills {
+  const slug = style.id.replace(/^builtin:/, '');
+  const wholeFrame = Boolean(style.spec.templates?.studio || style.spec.templates?.sequence);
+  const undecided = slug === 'match' || !style.id.startsWith('builtin:');
+  return {
+    ...pills, autoSfx: style.spec.audio.sfx !== 'OFF',
+    facecamSplit: !wholeFrame && (undecided ? pills.facecamSplit : STREAM_STYLES.has(slug)),
+  };
+}
 
 export function groupStyles<T extends { id: string }>(styles: readonly T[]): { label: string; styles: T[] }[] {
   const byId = new Map(styles.map((s) => [s.id.replace(/^builtin:/, ''), s]));

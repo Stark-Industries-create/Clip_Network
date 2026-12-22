@@ -162,6 +162,47 @@ export interface EditingStyleList {
   defaultStyleId: string | null;
 }
 
+/**
+ * A built-in style's description reads "who it is for: what it does". The two halves, so a picker can show the first
+ * under the name and the second beside the large example. A description without that shape is all "does".
+ */
+export function styleStory(description: string | null | undefined): { bestFor: string | null; does: string | null } {
+  const text = (description ?? '').trim();
+  const at = text.indexOf(': ');
+  if (at < 1 || at > 60) return { bestFor: null, does: text || null };
+  const rest = text.slice(at + 2);
+  return { bestFor: text.slice(0, at), does: rest.charAt(0).toUpperCase() + rest.slice(1) };
+}
+
+/** What a style does to a clip, as short labelled lines. Only what the style really changes is listed. */
+export function styleFacts(spec: EditingStyleSpec): { label: string; value: string }[] {
+  const { captions, color, motion, audio, templates } = spec;
+  const cards = [
+    templates?.hookTitle && (templates.headline === 'STORY' ? 'story headline' : 'title at the start'),
+    templates?.lowerThird && 'name tag',
+    templates?.statCards && 'number cards',
+    templates?.studio && 'studio graphics',
+    templates?.sequence && 'animated steps',
+    templates?.progressBar && 'progress bar',
+    templates?.endCard && 'end card',
+  ].filter((card): card is string => Boolean(card));
+  const cuts = [motion.removePauses && 'pauses', motion.removeFillers && 'filler words'].filter((cut): cut is string => Boolean(cut));
+  const sentence = (parts: string[]) => { const text = parts.join(', '); return text.charAt(0).toUpperCase() + text.slice(1); };
+  const look = [
+    ...(color.profile !== 'NONE' ? [COLOR_PROFILE_LABELS[color.profile].toLowerCase()] : []),
+    ...(color.lut ? [`${LUT_LABELS[color.lut].toLowerCase()} grade`] : []),
+  ];
+  return [
+    { label: 'Captions', value: captions.enabled ? CAPTION_ANIMATION_LABELS[captions.animation] : 'None' },
+    { label: 'Picture', value: look.length ? sentence(look) : 'As recorded' },
+    { label: 'Camera', value: motion.zoomRhythm && motion.zoomRhythm !== 'OFF' ? ZOOM_RHYTHM_LABELS[motion.zoomRhythm]
+      : motion.punchIns ? `Up to ${motion.punchIns} ${motion.punchIns === 1 ? 'zoom' : 'zooms'}` : 'Still framing' },
+    { label: 'Sound', value: SFX_PROFILE_LABELS[audio.sfx] },
+    ...(cards.length ? [{ label: 'Graphics', value: sentence(cards) }] : []),
+    ...(cuts.length ? [{ label: 'Cuts out', value: sentence(cuts) }] : []),
+  ];
+}
+
 /** One line describing a style's settings, for lists and the clip page. */
 export function summarizeStyle(spec: EditingStyleSpec) {
   const parts = [

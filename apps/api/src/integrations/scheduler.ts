@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { logSafeError } from '../engines/distribution/pipeline.js';
+import { decodeXml } from './storage.js';
 import { youTubeFetch } from '../engines/editing/yt-dlp-access.js';
 
 export interface ParsedFeedVideo {
@@ -28,9 +29,11 @@ export function parseYouTubeAtomVideos(xml: string): ParsedFeedVideo[] {
     if (!videoId || !title || Number.isNaN(publishedAt.getTime()) || videos.has(videoId)) continue;
     videos.set(videoId, {
       externalVideoId: videoId,
-      title,
+      title: decodeXml(title),
       videoUrl: `https://www.youtube.com/watch?v=${videoId}`,
       publishedAt,
+      // The feed gives no length, but it links a Short to its own /shorts/ address.
+      ...(entry.includes(`youtube.com/shorts/${videoId}`) ? { kind: 'SHORT' as const } : {}),
     });
   }
   return [...videos.values()];

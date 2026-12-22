@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { EyeOff, Pencil, RotateCcw, Scissors } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useClock, wordAt, type PlayClock } from '@/lib/play-clock';
 import { isCut, type FlatWord, type TimeRange } from '@/lib/transcript-edits';
 
 /**
@@ -10,10 +11,10 @@ import { isCut, type FlatWord, type TimeRange } from '@/lib/transcript-edits';
  * (Delete), restore it, hide it from the captions or fix its spelling (Enter or double-click). Cut words stay
  * visible, struck through, so they can be restored.
  */
-export function TranscriptPanel({ words, cuts, active, editable, fixable = editable, onSeek, onCut, onRestore, onHide, onEditText }: {
+export function TranscriptPanel({ words, cuts, clock, editable, fixable = editable, onSeek, onCut, onRestore, onHide, onEditText }: {
   words: readonly FlatWord[];
   cuts: readonly TimeRange[];
-  active: number;
+  clock: PlayClock;
   editable: boolean;
   /** Whether words may be fixed or hidden (not while a new length waits for its word timings). */
   fixable?: boolean;
@@ -23,6 +24,10 @@ export function TranscriptPanel({ words, cuts, active, editable, fixable = edita
   onHide: (indices: number[]) => void;
   onEditText: (index: number, text: string) => void;
 }) {
+  const active = useClock(clock, (t) => wordAt(words, t));
+  const text = useRef<HTMLParagraphElement>(null);
+  // While the clip plays on, the word being said stays in view.
+  useEffect(() => { if (active >= 0) text.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' }); }, [active]);
   const [anchor, setAnchor] = useState<number | null>(null);
   const [focus, setFocus] = useState<number | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
@@ -58,15 +63,15 @@ export function TranscriptPanel({ words, cuts, active, editable, fixable = edita
     <div className="flex min-h-0 flex-1 flex-col">
       {editable && (
         <div className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-2">
-          <Button size="sm" variant="secondary" disabled={!selected.length} onClick={cutOrRestore}>
+          <Button size="sm" variant="secondary" disabled={!selected.length} title="Cut the chosen words from the clip (Delete)" onClick={cutOrRestore}>
             {allCut ? <RotateCcw className="mr-1 h-3.5 w-3.5" /> : <Scissors className="mr-1 h-3.5 w-3.5" />}{allCut ? 'Restore' : 'Cut'}
           </Button>
           <Button size="sm" variant="ghost" disabled={!fixable || !selected.length || selected.some((w) => w.word === null)}
-            onClick={() => from !== null && to !== null && onHide(Array.from({ length: to - from + 1 }, (_, i) => from + i))}>
-            <EyeOff className="mr-1 h-3.5 w-3.5" />{allHidden ? 'Show in captions' : 'Hide from captions'}
+            title="Keep the words but leave them out of the captions" onClick={() => from !== null && to !== null && onHide(Array.from({ length: to - from + 1 }, (_, i) => from + i))}>
+            <EyeOff className="mr-1 h-3.5 w-3.5" />{allHidden ? 'Show' : 'Hide'}
           </Button>
-          <Button size="sm" variant="ghost" disabled={!fixable || selected.length !== 1} onClick={() => from !== null && startEditing(from)}>
-            <Pencil className="mr-1 h-3.5 w-3.5" />Fix word
+          <Button size="sm" variant="ghost" disabled={!fixable || selected.length !== 1} title="Correct the spelling (Enter)" onClick={() => from !== null && startEditing(from)}>
+            <Pencil className="mr-1 h-3.5 w-3.5" />Fix
           </Button>
         </div>
       )}
@@ -78,7 +83,7 @@ export function TranscriptPanel({ words, cuts, active, editable, fixable = edita
           if (e.key === 'Enter' && selected.length === 1 && from !== null) { e.preventDefault(); startEditing(from); }
           if (e.key === 'Escape') { setAnchor(null); setFocus(null); }
         }}>
-        <p>
+        <p ref={text}>
           {words.map((w, i) => {
             const cut = isCut(cuts, w);
             const inSelection = from !== null && to !== null && i >= from && i <= to;
@@ -87,21 +92,21 @@ export function TranscriptPanel({ words, cuts, active, editable, fixable = edita
                 <React.Fragment key={i}>
                   <input ref={input} value={draft} aria-label="Fix this word" onChange={(e) => setDraft(e.target.value)} onBlur={commit}
                     onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEditing(null); e.stopPropagation(); }}
-                    className="w-28 rounded border border-primary bg-background px-1 text-sm" />{' '}
+                    className="w-28 rounded border border-foreground bg-background px-1 text-sm" />{' '}
                 </React.Fragment>
               );
             }
             return (
               <React.Fragment key={i}>
-                <button type="button" title={cut ? 'Cut from the clip' : w.hidden ? 'Hidden from the captions' : undefined}
+                <button type="button" data-active={i === active || undefined} title={cut ? 'Cut from the clip' : w.hidden ? 'Hidden from the captions' : undefined}
                   onClick={(e) => {
                     if (e.shiftKey && anchor !== null) setFocus(i); else { setAnchor(i); setFocus(i); }
                     onSeek(w.startSec);
                   }}
                   onDoubleClick={() => startEditing(i)}
                   className={[
-                    'rounded px-0.5 transition-colors',
-                    i === active && !cut ? 'bg-primary text-primary-foreground' : inSelection ? 'bg-primary/25' : 'hover:bg-secondary',
+                    'rounded px-0.5',
+                    i === active && !cut ? 'bg-foreground text-background' : inSelection ? 'bg-foreground/20' : 'hover:bg-secondary',
                     cut ? 'text-muted-foreground line-through decoration-2' : '',
                     w.hidden && !cut ? 'italic text-muted-foreground underline decoration-dotted' : '',
                   ].join(' ')}>

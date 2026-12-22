@@ -56,7 +56,6 @@ export function CropPanel({ format, onFormat, layout, onLayout, reframe, onRefra
           {Object.entries(LAYOUT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </Select>
       </label>}
-      {!following && !landscape && <p className="text-muted-foreground">This layout shows in paused frames; while playing, the preview keeps the speaker framing.</p>}
       {following && (
         <div className="space-y-2">
           <p className="font-semibold">Framing</p>
@@ -75,7 +74,7 @@ export function CropPanel({ format, onFormat, layout, onLayout, reframe, onRefra
               <ol className="space-y-1.5">
                 {reframe.points.map((point, i) => (
                   <li key={`${point.t}`} className="flex items-center gap-2">
-                    <span className="w-10 font-mono tabular-nums">{stamp(point.t)}</span>
+                    <span className="w-10 tabular-nums">{stamp(point.t)}</span>
                     <Slider min={0} max={1} step={0.01} value={point.centerX} aria-label={`Window position at ${stamp(point.t)}`}
                       onChange={(e) => onReframe({ points: reframe.points.map((p, j) => (j === i ? { ...p, centerX: Number(e.target.value) } : p)) }, `reframe.${i}`)}
                       className="min-w-0 flex-1 accent-[hsl(var(--primary))]" />

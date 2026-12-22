@@ -10,7 +10,7 @@ import { cachedCutJson, editorMediaState } from './editor-assets.js';
 import { currentEdits, editorCaptions, sourceLines, type EditorDraft } from './editor-captions.js';
 import { CLIP_EDIT_MAX_SEC, CLIP_EDIT_MIN_SEC, EditorColourRequestSchema, EditorDraftSchema } from '@clip-network/shared';
 import { readEditorFrame, requestEditorFrame } from './editor-frames.js';
-import { stickerDirectory } from './render-clip.js';
+import { soloFraming, stickerDirectory } from './render-clip.js';
 import { colourLookupPng } from './editor-colour.js';
 import { styleForClip } from './editing-styles.js';
 import { timelineExport } from './timeline-export.js';
@@ -45,6 +45,8 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
     const draft = await prisma.clipDraft.findUnique({ where: { clipId: clip.id } });
     const edits = await currentEdits(prisma, clip);
+    const creatorStyle = await prisma.creatorAccount.findUnique({ where: { id: clip.creatorId }, select: { editingStyleId: true } });
+    const currentStyle = await styleForClip(prisma, clip, creatorStyle?.editingStyleId);
     const storage = getS3StorageConfig();
     const browserStorage = getS3StorageConfig(true);
     let media = null;
@@ -62,15 +64,13 @@ export function registerEditorRoutes(app: FastifyInstance, prisma: PrismaClient,
         ]);
         media = state.media;
         mediaPending = state.pending;
-        const framing = await cachedCutJson<{ stdout: string }>(storage, clip, 'framing');
+        const framing = await cachedCutJson<{ stdout: string }>(storage, clip, 'framing', '', soloFraming(currentStyle.spec));
         if (framing) shots = (JSON.parse(framing.stdout) as { shots?: unknown[] }).shots ?? [];
       } catch (error) {
         request.log.warn({ err: error }, 'Editor data partly unavailable');
       }
     }
     // Captions typed or edited in the current version win over the words heard in the audio.
-    const creatorStyle = await prisma.creatorAccount.findUnique({ where: { id: clip.creatorId }, select: { editingStyleId: true } });
-    const currentStyle = await styleForClip(prisma, clip, creatorStyle?.editingStyleId);
     cues = edits.captions ?? edits.timing?.speech ?? cues;
     const current = {
       baseVersion: clip.currentVersion, trim: { startSec: clip.startSec, endSec: clip.endSec }, cuts: edits.cuts,

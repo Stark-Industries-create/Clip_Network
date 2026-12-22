@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/dialog';
 import { Thumbnail } from '@/components/ui/profile-photo';
 import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
+import { VideoPlayer } from '@/components/ui/video-player';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { BrandCheckPanel } from '@/components/campaigns/BrandCheckPanel';
@@ -693,13 +694,13 @@ function OneClip({ id }: { id: string }) {
               judged against the picture. */}
           <div className={cn('min-w-0 space-y-3 [--player-h:46svh] lg:sticky lg:top-20 lg:self-start lg:[--player-h:calc(100vh-13rem)]', wide ? 'lg:col-span-7' : 'lg:col-span-5')}>
             {signedUrl ? (
-              <video ref={playerRef} className="mx-auto block w-full rounded-lg bg-black" style={playerBox} controls playsInline src={signedUrl} poster={shown.thumbnailUrl ?? undefined}
+              <VideoPlayer ref={playerRef} className="mx-auto block w-full rounded-lg bg-black" style={playerBox} playsInline src={signedUrl} poster={shown.thumbnailUrl ?? undefined}
                 onPlay={() => recordClipEvent(token, id, 'PLAYED')}
                 onError={() => renewLink(false)} onPlaying={() => { link.current.renewed = false; }}>
                 {/* Off by default: captions are already burned into the video. The track gives screen
                     readers, transcript tools and viewers who prefer player-styled captions the same text. */}
                 {captionTrack && <track kind="captions" src={captionTrack.url} srcLang={captionTrack.lang} label="Captions (text)" />}
-              </video>
+              </VideoPlayer>
             ) : (
               <div className="relative mx-auto w-full overflow-hidden rounded-lg border border-border bg-black" style={playerBox}>
                 <Thumbnail src={shown.sourceVideo?.thumbnailUrl ?? null} className="h-full w-full rounded-none object-cover opacity-30" />

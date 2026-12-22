@@ -3,7 +3,7 @@ import { assertSafeExternalUrl } from '../auth.js';
 import { validatePostForPlatform } from '../integrations/publishing.js';
 import { buildTenantClipObjectKey, createPresignedS3Url } from '../integrations/storage.js';
 import { renderBrandedEmail } from '../integrations/email.js';
-import { parseYouTubeAtomLatestVideo } from '../integrations/scheduler.js';
+import { parseYouTubeAtomLatestVideo, parseYouTubeAtomVideos } from '../integrations/scheduler.js';
 import { getUtcBillingMonthStart, isBillingPeriodExpired } from '../billing-period.js';
 import { placeSpeechPhrase, readSpeechIntervals } from '../engines/editing/speech-timing.js';
 
@@ -115,6 +115,15 @@ describe('Production Security & External Integration Adapters', () => {
     expect(parsed?.externalVideoId).toBe('dQw4w9WgXcQ');
     expect(parsed?.title).toBe('Latest Creator Stream Highlight');
     expect(parsed?.videoUrl).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  });
+
+  it('reads a Short from its feed address and decodes the title', () => {
+    const entry = (id: string, title: string, path: string) => `<entry><yt:videoId>${id}</yt:videoId><title>${title}</title>
+      <link rel="alternate" href="https://www.youtube.com/${path}"/><published>2026-12-22T10:00:00Z</published></entry>`;
+    const [talk, short] = parseYouTubeAtomVideos(`<feed>${entry('EOikDa1Yuho', 'Money &amp; India', 'watch?v=EOikDa1Yuho')}${entry('5B6dX3pR8Hk', 'Tonight', 'shorts/5B6dX3pR8Hk')}</feed>`);
+    expect(talk).toMatchObject({ title: 'Money & India' });
+    expect(talk?.kind).toBeUndefined();
+    expect(short?.kind).toBe('SHORT');
   });
 
   it('6. UTC monthly billing period rollover detects expired periods cleanly without timezone drift', () => {

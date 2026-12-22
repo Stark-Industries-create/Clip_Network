@@ -14,6 +14,7 @@ import { Slider } from '@/components/ui/slider';
 import { PageStack, Panel } from '@/components/ui/section';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
+import { VideoPlayer } from '@/components/ui/video-player';
 
 type DemoClip = {
   id: string; title: string; startSec: number; endSec: number; durationSec: number | null; transcript: string | null;
@@ -95,9 +96,9 @@ export default function DemoProjectPage() {
               <div className="aspect-[9/16] overflow-hidden rounded-xl bg-black">
                 {clip.mediaUrl
                   ? (
-                    <video
-                      ref={video} key={clip.id} src={clip.mediaUrl} poster={clip.thumbnailUrl ?? undefined} controls playsInline
-                      onTimeUpdate={keepInsideTrim} onPlay={keepInsideTrim} className="h-full w-full object-contain"
+                    <VideoPlayer
+                      ref={video} key={clip.id} src={clip.mediaUrl} poster={clip.thumbnailUrl ?? undefined} playsInline
+                      onTimeUpdate={keepInsideTrim} onPlay={keepInsideTrim} className="h-full w-full"
                     />
                   )
                   : <p className="p-6 text-sm text-white/80">This clip cannot be played right now.</p>}

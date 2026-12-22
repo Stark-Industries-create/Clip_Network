@@ -1,6 +1,8 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_EDITING_STYLES } from '@clip-network/shared';
-import { DEFAULT_PILLS, RECIPES, creatorDefaultsFromPills, groupStyles, pillsFromRunStyle, recipeFor, runStyleFromPills } from './run-style';
+import { DEFAULT_PILLS, creatorDefaultsFromPills, groupStyles, pillsForStyle, pillsFromRunStyle, runStyleFromPills } from './run-style';
 
 describe('run style pills', () => {
   it('carries a full style only when selected', () => {
@@ -21,16 +23,13 @@ describe('run style pills', () => {
       .toEqual({ defaultCaptionStyle: 'HIGH_ENERGY', defaultLayout: 'CENTER_CROP_9_16', enableSfx: false });
   });
 
-  it('names the recipe the pills match, and none for a custom mix', () => {
-    expect(recipeFor(DEFAULT_PILLS)).toBe('gaming');
-    for (const recipe of RECIPES) expect(recipeFor(recipe.pills)).toBe(recipe.key);
-    expect(recipeFor({ wordPop: false, facecamSplit: true, autoSfx: true })).toBeNull();
-  });
 });
 
 describe('pillsFromRunStyle', () => {
-  it('turns every recipe back into its own pills', () => {
-    for (const recipe of RECIPES) expect(pillsFromRunStyle(runStyleFromPills(recipe.pills))).toEqual(recipe.pills);
+  it('turns every mix back into its own pills', () => {
+    for (const wordPop of [true, false]) for (const facecamSplit of [true, false]) for (const autoSfx of [true, false]) {
+      expect(pillsFromRunStyle(runStyleFromPills({ wordPop, facecamSplit, autoSfx }))).toEqual({ wordPop, facecamSplit, autoSfx });
+    }
   });
   it('falls back to the default look', () => {
     expect(pillsFromRunStyle(null)).toEqual(DEFAULT_PILLS);
@@ -43,6 +42,19 @@ describe('style groups', () => {
     expect(groups.flatMap((g) => g.styles.map((s) => s.id)).sort()).toEqual(BUILT_IN_EDITING_STYLES.map((s) => s.id).sort());
     expect(groups.map((g) => g.label)).not.toContain('More');
     expect(Math.max(...groups.map((g) => g.styles.length))).toBeLessThanOrEqual(7);
+  });
+  it('has an example video and still for every built-in style', () => {
+    const looks = join(__dirname, '../../public/media/looks');
+    const missing = BUILT_IN_EDITING_STYLES.map((s) => s.id.replace('builtin:', ''))
+      .filter((id) => !existsSync(join(looks, `${id}.mp4`)) || !existsSync(join(looks, `${id}.jpg`)));
+    expect(missing).toEqual([]);
+  });
+  it('starts each style from its own sound and the framing of its kind of video', () => {
+    const start = (id: string) => pillsForStyle(DEFAULT_PILLS, BUILT_IN_EDITING_STYLES.find((s) => s.id === `builtin:${id}`)!);
+    expect(start('gaming').facecamSplit).toBe(true);
+    expect(start('podcast-premium').facecamSplit).toBe(false);
+    expect(start('studio-red').facecamSplit).toBe(false);
+    expect(start('match').facecamSplit).toBe(true);
   });
   it('keeps a style nobody has grouped yet under More', () => {
     expect(groupStyles([{ id: 'builtin:new-one' }])).toEqual([{ label: 'More', styles: [{ id: 'builtin:new-one' }] }]);

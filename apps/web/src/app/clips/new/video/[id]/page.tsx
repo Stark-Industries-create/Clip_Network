@@ -27,6 +27,7 @@ import { QueueList, type Starting } from '@/components/clips/video/QueueList';
 import { bringIntoView, useClipUrl, useQueueActions } from '@/components/clips/video/useVideoPlayer';
 import { Section, StatStrip } from '@/components/ui/section';
 import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
+import { VideoPlayer } from '@/components/ui/video-player';
 
 type Details = {
   video: {
@@ -239,7 +240,7 @@ export default function VideoDetailPage() {
             <div ref={playerRef} className="mx-auto aspect-video w-full scroll-mt-32 overflow-hidden rounded-lg border border-border bg-black lg:max-w-[calc((100vh-18rem)*16/9)]">
               {clip ? (
                 loaded?.url ? (
-                  <video key={loaded.url} src={loaded.url} poster={clip.thumbnailUrl ?? undefined} controls playsInline autoPlay={playing} onError={() => refreshClipUrl(clip.id)} className="h-full w-full object-contain" />
+                  <VideoPlayer key={loaded.url} src={loaded.url} poster={clip.thumbnailUrl ?? undefined} playsInline autoPlay={playing} onError={() => refreshClipUrl(clip.id)} className="h-full w-full" />
                 ) : (
                   <div className="relative h-full w-full">
                     <Thumbnail src={clip.thumbnailUrl ?? data.video.thumbnailUrl} className="h-full w-full rounded-none object-contain opacity-40" />

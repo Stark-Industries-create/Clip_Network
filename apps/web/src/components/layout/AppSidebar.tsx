@@ -21,7 +21,7 @@ import {
   Sun,
   UserPlus,
   Users,
-  type LucideIcon,
+  type LucideIcon, Gift,
 } from 'lucide-react';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -296,6 +296,9 @@ function AccountMenu({ expanded, onNavigate, onHint, active }: { expanded: boole
           </Link>
           <Link href="/settings/team" onClick={go} className={menuRow}>
             <UserPlus aria-hidden className="h-4 w-4" /> Invite teammates
+          </Link>
+          <Link href="/settings/invite" onClick={go} className={menuRow}>
+            <Gift aria-hidden className="h-4 w-4" /> Invite a friend, get clips
           </Link>
           <Link href={siteHref('/docs')} onClick={go} className={menuRow}>
             <BookOpen aria-hidden className="h-4 w-4" /> Documentation

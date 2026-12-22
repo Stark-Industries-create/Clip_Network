@@ -41,3 +41,17 @@ export function parseChannelLink(raw: string): ParsedLink {
   }
   return { kind: 'unknown' };
 }
+
+/** Where one pasted video plays in the page, known from its link alone; null for platforms without such a player. */
+export function linkEmbed(raw: string): { kind: 'YOUTUBE' | 'TWITCH'; id: string } | null {
+  const parsed = parseChannelLink(raw);
+  if (parsed.kind !== 'recording' || parsed.platform === 'KICK') return null;
+  const url = new URL(/^https?:\/\//i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`);
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (parsed.platform === 'TWITCH') {
+    const id = parts[parts.indexOf('videos') + 1];
+    return parts.includes('videos') && id && /^\d+$/.test(id) ? { kind: 'TWITCH', id } : null;
+  }
+  const id = url.hostname.endsWith('youtu.be') ? parts[0] : parts[0] === 'watch' ? url.searchParams.get('v') : parts[1];
+  return id && /^[\w-]{11}$/.test(id) ? { kind: 'YOUTUBE', id } : null;
+}

@@ -13,6 +13,7 @@ import { aspectOf, isLandscapeFormat, ratioLabel } from '@/lib/formats';
 import { clock, grade, headlines, scoreTone } from '@/lib/clip-scores';
 import { cn } from '@/lib/utils';
 import { Checkbox } from '@/components/ui/checkbox';
+import { VideoPlayer } from '@/components/ui/video-player';
 
 /** Where a clip can post (`GET /api/v1/clips/destinations`), with its milestones. */
 export interface ClipDestinations {
@@ -57,7 +58,7 @@ export function ClipPreview({ clip, token, className }: { clip: ClipListItem; to
   return (
     <div className={cn('relative shrink-0 overflow-hidden rounded-lg bg-black', className)} style={{ aspectRatio: aspectOf(clip.outputFormat) }}>
       {url ? (
-        <video src={url} controls autoPlay playsInline className="h-full w-full object-contain" />
+        <VideoPlayer src={url} autoPlay playsInline className="h-full w-full" />
       ) : (
         <button type="button" onClick={() => void play()} disabled={!playable} aria-label={`Play ${clip.title}`} className="group block h-full w-full">
           <Thumbnail src={clip.thumbnailUrl ?? clip.sourceVideo?.thumbnailUrl} className="h-full w-full rounded-none object-cover" />

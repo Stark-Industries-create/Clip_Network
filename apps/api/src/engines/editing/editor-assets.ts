@@ -114,11 +114,12 @@ async function buildEditorMedia(storage: S3StorageConfig, sectionKey: string, ba
 
 /**
  * A cached JSON result for this clip's own cut (its captions, framing or kept parts), when a render stored one.
- * `variant` narrows it to one kind of result, such as the pause plan for one transition length (`t300`).
+ * `variant` narrows it to one kind of result, such as the pause plan for one transition length (`t300`);
+ * `solo` reads the framing of a look that follows one speaker at a time (soloFraming), kept under its own name.
  */
-export async function cachedCutJson<T>(storage: S3StorageConfig, clip: ClipJob, kind: 'captions' | 'framing' | 'pauses', variant = ''): Promise<T | null> {
+export async function cachedCutJson<T>(storage: S3StorageConfig, clip: ClipJob, kind: 'captions' | 'framing' | 'pauses', variant = '', solo = false): Promise<T | null> {
   if (!clip.sourceSectionUrl) return null;
-  const version = kind === 'framing' ? FRAMING_CACHE_VERSION : 'v1';
+  const version = kind === 'framing' ? `${solo ? 'solo-' : ''}${FRAMING_CACHE_VERSION}` : 'v1';
   const prefix = `${sectionCacheFolder(clip.sourceSectionUrl)}${kind}/${version}-${Math.round(clip.startSec * 1000)}-${Math.round(clip.endSec * 1000)}-${variant}`;
   const key = (await listObjectKeys(storage, prefix)).sort().at(-1);
   if (!key) return null;

@@ -16,7 +16,7 @@ import { promisify } from 'node:util';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
-  containsDevanagari, coordinateEmphasis, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, impactShakeFilter, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, thumbnailSeekSec, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
+  containsDevanagari, coordinateEmphasis, withScriptFonts, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, impactShakeFilter, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, thumbnailSeekSec, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, mapTime, partOffsets, remapShots, statCardsFor, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
   redPodcastShots, redPodcastSound, contextSound, planSequence, sequenceShots, sequenceSound, monoPunchFilter, punchShotRanges,
   chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type EditTimeline, type OverlayText, type RetentionRisk, type SfxCue, type SoundEvent, type StatCard, type StickerOverlay, type TimedSpeechCue, type TimeRange,
@@ -404,10 +404,10 @@ export function placeClipCaptions(ass: string, scene: Pick<CaptionScene, 'look' 
   const middle = scene.look?.captions.position === 'MIDDLE';
   // A captions file kept from an earlier render may be written for another frame.
   const fitted = refitAss(ass, scene.frame ?? VERTICAL_FRAME);
-  return scene.split && bottom ? placeCaptionsAtSeam(fitted, scene.frame)
+  return withScriptFonts(scene.split && bottom ? placeCaptionsAtSeam(fitted, scene.frame)
     : scene.letterboxed && (bottom || middle)
       ? placeCaptionsOutsideScene(fitted, scene.speakerShots, scene.frame, { wideScale: scene.wideScale ?? 1, realign: middle })
-      : fitted;
+      : fitted);
 }
 
 /** Whether a stretch (finished seconds) lies inside one speaker close-up, give or take a frame or two. */
@@ -470,6 +470,11 @@ function cleanShot(raw: FramingShot): FramingShot {
 
 /** Cache version of speaker framing results: v2 adds `extent`, so older results are worked out again once. */
 export const FRAMING_CACHE_VERSION = 'v2';
+
+/** Whether a look follows one speaker at a time (`--solo`), which has its own cached framing (`solo-`). */
+export function soloFraming(look: EditingStyleSpec | null | undefined) {
+  return !!look?.motion.sourceStory && look.templates?.studio === 'RED';
+}
 
 export function parseSpeakerFraming(stdout: string): {
   shots: FramingShot[]; faces: number[]; extent?: readonly [number, number] | null;
@@ -1165,7 +1170,7 @@ export async function produceClipMedia(
   const language = clipLanguage(recordingLanguage(recording?.spokenLanguage, creator?.spokenLanguage), recording?.analysisCostJson);
   const style = await styleForClip(prisma, clip, creator?.editingStyleId);
   const look = style.spec;
-  const signal = !!look?.motion.sourceStory && look.templates?.studio === 'RED';
+  const signal = soloFraming(look);
   const keywords = creator ? JSON.parse(creator.requiredTopicsJson) as string[] : [];
   // A person's crop box replaces automatic framing: the boxed area fills the vertical frame.
   const cropBox = cropOf(clip);

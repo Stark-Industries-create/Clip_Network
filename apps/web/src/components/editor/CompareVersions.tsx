@@ -74,11 +74,11 @@ export function CompareVersions({ clipId, token, current, onClose, done }: {
         {version === null && <option value="">No earlier version</option>}
         {versions.map((v) => <option key={v.version} value={v.version}>Version {v.version}{v.version === current ? ' (current)' : ''} · {v.durationSec.toFixed(1)} s</option>)}
       </Select>
-      <div className={`relative w-full overflow-hidden rounded-lg bg-black ${landscape ? 'max-w-full' : 'max-w-[min(42vh,100%)]'}`}
+      <div className={`relative isolate w-full overflow-hidden rounded-lg bg-black ${landscape ? 'max-w-full' : 'max-w-[min(42vh,100%)]'}`}
         style={{ aspectRatio: `${shape.width} / ${shape.height}`, ...(landscape ? {} : { maxWidth: `min(${Math.round((75 * shape.width) / shape.height)}vh, 100%)` }) }}>
         {version !== null && urls[version] ? (
           <video ref={(el) => { players.current[index] = el; }} src={urls[version] ?? undefined} playsInline muted={index === 0} preload="auto"
-            onEnded={() => setPlaying(false)} className="absolute inset-0 h-full w-full object-contain" />
+            onEnded={() => setPlaying(false)} className="cn-composited absolute inset-0 h-full w-full object-contain" />
         ) : (
           <p className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs text-white/70">
             {version === null ? 'This is the first version.' : 'Loading…'}

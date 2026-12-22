@@ -17,7 +17,7 @@ export const DESTINATIONS: Destination[] = [
   { group: 'Go to', label: 'Campaigns', href: '/campaigns', words: 'brief brand rules' },
   { group: 'Go to', label: 'Help', href: '/support', words: 'support contact docs' },
   { group: 'Settings', label: 'Workspace', href: '/settings/workspace', words: 'autopilot name' },
-  { group: 'Settings', label: 'Editing styles', href: '/settings/styles', words: 'captions look font' },
+  { group: 'Go to', label: 'Editing styles', href: '/styles', words: 'captions look font' },
   { group: 'Settings', label: 'Team', href: '/settings/team', words: 'members invite roles' },
   { group: 'Settings', label: 'Plan & billing', href: '/settings/billing', words: 'upgrade price subscription' },
   { group: 'Settings', label: 'Usage', href: '/settings/usage', words: 'hours clips left limit' },

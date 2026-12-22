@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ChevronDown, ChevronUp, Download, Pencil, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
+import { VideoPlayer } from '@/components/ui/video-player';
 import { headlines, scoreTone } from '@/lib/clip-scores';
 import { awaitingApproval } from '@/lib/clip-stages';
 import type { ClipListItem } from '@/lib/saas-types';
@@ -77,7 +78,7 @@ export function ClipPreviewDialog({ clip, position, total, api, canReview, onMov
         <div className="grid gap-5 md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
           <div className="relative mx-auto aspect-[9/16] w-full max-w-[18rem] overflow-hidden rounded-md border border-border bg-black">
             {src ? (
-              <video key={src} src={src} controls autoPlay playsInline aria-label={`Playing ${clip.title}`} className="h-full w-full object-contain" />
+              <VideoPlayer key={src} src={src} autoPlay playsInline aria-label={`Playing ${clip.title}`} className="h-full w-full" />
             ) : (
               <p role="status" className="flex h-full items-center justify-center px-4 text-center font-mono text-xs text-white/80">
                 {!ready ? 'This clip is still being made.' : failed ? 'Could not load the video. Open the clip to try again.' : 'Loading the video…'}

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { useClock, type PlayClock } from '@/lib/play-clock';
 import { API_BASE } from '@/lib/saas-types';
 import { friendlyError } from '@/lib/humanize';
 import { workspaceHeader } from '@/lib/active-workspace';
@@ -17,15 +17,17 @@ type State = { kind: 'idle' } | { kind: 'making' } | { kind: 'shown'; url: strin
  * export's own pipeline (`POST /clips/:id/editor/frame`), with the unsaved edits when there are any. It covers the live preview until playback resumes
  * or the time changes.
  */
-export function ExactFrame({ clipId, token, time, playing, draft = null }: {
-  clipId: string; token: string | null; time: number; playing: boolean;
+export function ExactFrame({ clipId, token, clock, playing, draft = null }: {
+  clipId: string; token: string | null; clock: PlayClock;
+  /** Playing or being scrubbed: no frame is asked for. */
+  playing: boolean;
   /** Unsaved edits (cuts, edited captions) to make the frame with; null for the clip as it is. */
   draft?: unknown;
 }) {
   const draftJson = draft ? JSON.stringify(draft) : null;
   const [state, setState] = useState<State>({ kind: 'idle' });
   // Asked for at the frame the playhead rests on (30 fps), so tiny clock jitter does not ask again.
-  const frame = Math.round(time * 30);
+  const frame = useClock(clock, (t) => (playing ? -1 : Math.round(t * 30)));
 
   useEffect(() => {
     if (playing || !token) return;
@@ -116,18 +118,11 @@ export function ExactFrame({ clipId, token, time, playing, draft = null }: {
     };
   }, [clipId, token, frame, playing, draftJson]);
 
-  if (state.kind === 'idle') return null;
+  // The live preview is already there, so the wait and a failure are not announced over the picture: the exact frame
+  // only fades in on top once it is made.
+  if (state.kind !== 'shown') return null;
   return (
-    <>
-      {state.kind === 'shown' && (
-        // eslint-disable-next-line @next/next/no-img-element -- a blob URL from our own API, already the right size
-        <img src={state.url} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
-      )}
-      <span className="pointer-events-none absolute right-2 top-2 flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white">
-        {state.kind === 'making' && <><Loader2 className="h-3 w-3 animate-spin" aria-hidden /> Making the exact frame…</>}
-        {state.kind === 'shown' && 'Exact frame, as exported'}
-        {state.kind === 'failed' && state.message}
-      </span>
-    </>
+    // eslint-disable-next-line @next/next/no-img-element -- a blob URL from our own API, already the right size
+    <img src={state.url} alt="" title="This frame, as exported" className="cn-appear pointer-events-none absolute inset-0 h-full w-full object-cover" />
   );
 }

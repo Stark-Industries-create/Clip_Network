@@ -13,9 +13,43 @@ import { cachedCutJson } from './editor-assets.js';
 import { readTranscript } from './source-automation.js';
 import { styleForClip } from './editing-styles.js';
 import {
-  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, reframeWideScale, shotsOnTimeline, spreadSentences, stickersForScene, zoomsForScene, stickerDirectory, textsOnTimeline, wideFocusX, wideRetryCrops,
+  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, reframeWideScale, shotsOnTimeline, soloFraming, spreadSentences, stickersForScene, zoomsForScene, stickerDirectory, textsOnTimeline, wideFocusX, wideRetryCrops,
   type CaptionScene, type PlacedSticker,
 } from './render-clip.js';
+
+/**
+ * How the export places the recording in the frame, so the playing preview shows the same picture:
+ * - `whole`: the recording as it is (16:9)
+ * - `fill`: one steady window the frame's shape, centred on `centerX` (0-1 of the width)
+ * - `box`: the area a person boxed (0-1 of the recording), filling the frame
+ * - `split`: two faces stacked, left on top
+ * - `facecam`: the scene with the facecam below it, or above it with `pip` (pixels of the recording fitted to 1920x1080)
+ * - `wide`: the whole recording over a blurred copy of itself, with speaker close-ups cut in
+ */
+export type PreviewScene =
+  | { kind: 'whole' }
+  | { kind: 'fill'; centerX: number }
+  | { kind: 'box'; x: number; y: number; width: number; height: number }
+  | { kind: 'split'; faces: [number, number] }
+  | { kind: 'facecam'; pip: boolean; x: number; y: number; width: number; height: number }
+  | { kind: 'wide'; scale: number; focusX: number };
+
+/** The preview's scene from the render's own decisions (`captionFrame` and what fills the frame). Pure, for tests. */
+export function previewScene(input: {
+  landscape: boolean; cropBox: { x: number; y: number; width: number; height: number } | null;
+  facecam: { x: number; y: number; width: number; height: number } | null; pip: boolean;
+  split: boolean; faces: readonly number[]; letterboxed: boolean; fills: boolean;
+  wideScale: number; people: readonly [number, number] | null | undefined; steady: boolean;
+}): PreviewScene {
+  if (input.landscape) return { kind: 'whole' };
+  if (input.cropBox) return { kind: 'box', x: input.cropBox.x, y: input.cropBox.y, width: input.cropBox.width, height: input.cropBox.height };
+  if (input.facecam) return { kind: 'facecam', pip: input.pip, x: input.facecam.x, y: input.facecam.y, width: input.facecam.width, height: input.facecam.height };
+  if (input.split) return { kind: 'split', faces: [...input.faces].sort((a, b) => a - b).slice(0, 2) as [number, number] };
+  if (input.fills || !input.letterboxed) {
+    return { kind: 'fill', centerX: input.steady && input.people ? (input.people[0] + input.people[1]) / 2 : 0.5 };
+  }
+  return { kind: 'wide', scale: input.wideScale, focusX: wideFocusX(input.wideScale, input.people) };
+}
 
 export interface EditorCaptions {
   /** The ASS file the export burns in, in clip seconds on the uncut clip, on the clip's frame. */
@@ -29,6 +63,8 @@ export interface EditorCaptions {
    * shown and where its sides are cut, so the preview draws the same picture and fills the bands, not black.
    */
   wideScene: { scale: number; focusX: number } | null;
+  /** Where the recording sits in the frame, for the playing preview. */
+  scene: PreviewScene;
   format: OutputFormat;
   /** False when something the export decides only while rendering could change the captions. */
   exact: boolean;
@@ -192,6 +228,8 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   // Manual framing replaces speaker framing, as in the render.
   const manual = reframe?.points.length && !cropBox && !facecam ? manualShot(reframe.points, Math.round((clip.endSec - clip.startSec) * 1000) / 1000) : null;
   const framingRuns = !manual && Boolean(clip.automationSourceKey || twoSpeaker) && !wide && !cropBox && clip.contentType !== 'GAMEPLAY' && !facecam;
+  const steady = !cropBox && wideRetryCrops(clip, { framedOtherwise: Boolean(facecam || manual || twoSpeaker), frame });
+  let people: readonly [number, number] | null | undefined;
   if (!sourceCues && storage && clip.automationSourceKey) {
     sourceCues = await cachedCutJson<TimedSpeechCue[]>(storage, clip, 'captions');
   }
@@ -207,8 +245,29 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
       }
     }
     if (framingRuns) {
-      const cached = await cachedCutJson<{ stdout: string }>(storage, clip, 'framing');
+      const cached = await cachedCutJson<{ stdout: string }>(storage, clip, 'framing', '', soloFraming(look));
       if (cached) framing = parseSpeakerFraming(cached.stdout);
+      // A new length has no framing of its own until it is exported: the framing of the clip as it is now, moved to
+      // the new start, stands in, so the picture does not jump while a handle is dragged.
+      else if (retrimmed) {
+        const before = await cachedCutJson<{ stdout: string }>(storage, original, 'framing', '', soloFraming(look));
+        if (before) {
+          const known = parseSpeakerFraming(before.stdout);
+          const shift = original.startSec - clip.startSec;
+          framing = {
+            ...known,
+            shots: known.shots.map((shot) => ({ ...shot, start: Math.max(0, shot.start + shift), end: Math.min(clip.endSec - clip.startSec, shot.end + shift) }))
+              .filter((shot) => shot.end > shot.start),
+          };
+          exact = false;
+          notes.push('Speaker framing for the new length is worked out again when the clip is exported.');
+        }
+      }
+    }
+    // A wide retry looks for the people too, only to centre its steady crop.
+    if (steady) {
+      const cached = await cachedCutJson<{ stdout: string }>(storage, clip, 'framing', '', soloFraming(look));
+      if (cached) people = parseSpeakerFraming(cached.stdout).extent;
     }
   }
   if (!cues && clip.automationSourceKey) {
@@ -266,15 +325,16 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   const timedCues = timeline.finishedCues;
   const timedFraming = framing && parts ? { ...framing, shots: shotsOnTimeline(framing.shots, timeline) } : framing;
   if (timeline.coldOpen) notes.push('Playing from the start shows the cold open first: a repeat of the peak line, then the clip in order.');
+  // Framing that is not known yet either follows a speaker or fills the frame; the whole picture is never shown.
+  const fills = (framingRuns && !twoSpeaker && !framing?.shots.length) || steady || reframeFillsFrame({
+    rhythm, contentType: clip.contentType, frame,
+    framedOtherwise: Boolean(cropBox || facecam || manual || twoSpeaker || (framing && framing.shots.length)),
+  });
   const captionInput: EditorCaptionInput = {
     clip, look, keywords, stickers, cues: timedCues,
     // As in the render: an automatic talk clip with nobody to follow fills the frame from the centre, and a wide
     // retry of one keeps a steady crop on the people (wideRetryCrops).
-    cropped: cropBox !== null || (framingRuns && framing !== null && framing.shots.length === 0)
-      || wideRetryCrops(clip, { framedOtherwise: Boolean(facecam || manual || twoSpeaker), frame }) || reframeFillsFrame({
-      rhythm, contentType: clip.contentType, frame,
-      framedOtherwise: Boolean(facecam || manual || twoSpeaker || (framing && framing.shots.length)),
-    }), facecam, framing: timedFraming, finishedSec: durationSec, frame,
+    cropped: cropBox !== null || fills, facecam, framing: timedFraming, finishedSec: durationSec, frame,
   };
   const ass = buildEditorCaptionAss(captionInput);
   const captionScene = editorCaptionScene(captionInput);
@@ -309,6 +369,13 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     // Picture-in-picture with a facecam draws its own scene; every other letterboxed frame is the wide picture.
     wideScene: captionScene.letterboxed && !(clip.layout === 'PIP_FACECAM' && facecam)
       ? { scale: captionScene.wideScale ?? 1, focusX: wideFocusX(captionScene.wideScale ?? 1, framing?.extent) } : null,
+    scene: previewScene({
+      landscape: frame.width > frame.height, cropBox,
+      facecam: !cropBox && useConfigured && facecamLayout ? configuredCrop : null, pip: clip.layout === 'PIP_FACECAM',
+      split: captionScene.split, faces: framing?.faces ?? [], // A facecam that is only found while exporting is not known yet: the whole picture, never an empty frame.
+      letterboxed: captionScene.letterboxed || (facecam && facecamLayout), fills,
+      wideScale: captionScene.wideScale ?? 1, people: people ?? framing?.extent, steady,
+    }),
     overlayAss: buildTemplateAss(look?.templates, {
       title: clip.title, creatorName: creator?.displayName ?? '', durationSec, highlightColor: look?.captions.highlightColor, texts: textsOnTimeline(texts, parts, blendSec, frame, bodyOffsetSec),
       // As in the render: numbers on cards, clear of cutaways and the stickers shown.

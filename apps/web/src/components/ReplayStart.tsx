@@ -2,23 +2,28 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Link2, Loader2 } from 'lucide-react';
+import { Link2, Loader2, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { PlatformIcon } from '@/components/ui/profile-photo';
 import { humanize } from '@/lib/humanize';
 import { apiRequest } from '@/lib/saas-types';
-import { parseChannelLink } from '@/lib/channel-link';
+import { linkEmbed, parseChannelLink } from '@/lib/channel-link';
 import type { RunStyle } from '@/lib/run-style';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { upgradeHref } from '@/lib/upgrade';
 import { clipsForRun, SPOKEN_LANGUAGE_CHOICES } from '@clip-network/shared';
 import { importFromLink, isFileLink } from '@/lib/upload-recording';
-import { Slider } from '@/components/ui/slider';
-import { length } from './replay-length';
+import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
+import { originalSrc } from '@/lib/replay-page';
+import { cn } from '@/lib/utils';
+import { PartTimeline } from './PartTimeline';
+import { clock, length, type Part } from './replay-length';
 
-type Segment = { startSec: number; endSec: number };
+export { clock };
+
+type Segment = Part;
 
 /** What the API says about a pasted replay (`POST /api/v1/replays/preview`). */
 interface ReplayPreview {
@@ -41,27 +46,23 @@ const MIN_PART_SEC = 60;
 /** Parts move in quarter minutes: fine enough to skip an intro, coarse enough to drag. */
 const PART_STEP_SEC = 15;
 
-/** 1:05:00, 12:30. */
-export function clock(sec: number) {
-  const s = Math.max(0, Math.round(sec));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const r = s % 60;
-  return h ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`;
-}
-
-
 /** True when the text looks like a single replay link rather than a channel. */
 export function looksLikeReplay(raw: string) {
   return /twitch\.tv\/(?:[\w-]+\/)?videos\/\d+|youtu\.be\/[\w-]{11}|youtube\.com\/(?:watch\?.*v=|live\/)[\w-]{11}|kick\.com\/[\w-]+\/videos\/[0-9a-f-]{36}/i.test(raw);
 }
 
 /**
- * Paste one replay and clip it. The platform and channel come from the link; a replay longer than the
- * plan allows asks which part to clip (the first allowed stretch is chosen to start with). "Also clip this
- * channel's future streams" watches the channel too (the same switch as "Auto-clip my next stream").
+ * Paste one replay and clip it. The platform and channel come from the link. The timeline starts on the whole video, or
+ * on the first stretch the plan allows, and either end can be dragged. "Also clip this channel's future streams"
+ * watches the channel too (the same switch as "Auto-clip my next stream").
+ *
+ * With an `aside` (on /replays/new) it lays itself out in two columns: the video, its options and the `look` on the left;
+ * what the run costs, the button and the smaller choices on the right, where they stay in view.
  */
-export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, onChannel, submitLabel = 'Clip this replay' }: {
+export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, onChannel, submitLabel = 'Clip this replay', aside, look }: {
+  aside?: React.ReactNode;
+  /** The style choice, shown from the first moment: it can be made while the video is still being read. */
+  look?: React.ReactNode;
   /** The look picked where the link was pasted; without one the channel's own is used. */
   style?: RunStyle | null;
   /** A link the person already gave somewhere else: it is checked at once, without pressing Continue again. */
@@ -83,12 +84,15 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
   const [segment, setSegment] = useState<Segment | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<'checking' | 'clipping' | null>(null);
-  // The person chose to clip only part of a video that fits the plan anyway, to keep hours for later.
-  const [partOnly, setPartOnly] = useState(false);
   // What to find, in the creator's words ("the ten funniest moments"); empty means the best moments.
   const [wanted, setWanted] = useState('');
   // The spoken language of this video; "auto" leaves the channel's setting (which detects it by default).
   const [language, setLanguage] = useState('auto');
+
+  // The player's address, fixed when Play is pressed, so moving the handles does not reload it.
+  const [playing, setPlaying] = useState<string | null>(null);
+  const [host, setHost] = useState('');
+  useEffect(() => { setHost(window.location.hostname); }, []);
 
   const checkedOnArrival = useRef('');
   useEffect(() => {
@@ -126,7 +130,6 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
     }
     setPreview(res.json.data);
     setSegment(res.json.data.suggestedSegment);
-    setPartOnly(false);
   }
 
   async function clip() {
@@ -159,164 +162,171 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
   const blocked = preview && ['NO_CLIPS_LEFT', 'NOT_ENOUGH_HOURS'].includes(preview.verdict) && !segment;
   // The plan picked a part because the whole video does not fit; otherwise a part is the person's own choice.
   const planLimited = Boolean(preview?.suggestedSegment);
-  // Worth offering a part only when the video is long enough to leave something out (two minimum parts).
-  const canTrim = Boolean(preview && !planLimited && preview.verdict === 'OK' && preview.durationSec >= 2 * MIN_PART_SEC);
-  function choosePartOnly(on: boolean) {
-    setPartOnly(on);
-    if (!preview) return;
-    setSegment(on ? { startSec: 0, endSec: Math.min(preview.durationSec, preview.maxSegmentSec) } : null);
-  }
   const partLength = segment ? segment.endSec - segment.startSec : 0;
   // What this run makes and counts, before anything starts (the same rule the engine uses, clipSlots).
   const runLength = segment ? partLength : preview?.durationSec ?? 0;
   const cost = preview && runLength > 0 && preview.clipsLeft > 0 && !blocked ? clipsForRun(runLength, preview.clipsPerRun ?? null, preview.clipsLeft) : null;
-  const maxPart = preview ? Math.min(preview.maxSegmentSec, preview.durationSec) : 0;
-  return (
-    <div className="space-y-4">
+  // The whole video is sent without a part, so the server clips it to its very end.
+  const whole = preview ? { startSec: 0, endSec: preview.durationSec } : null;
+  const maxPart = preview ? Math.min(preview.maxSegmentSec || preview.durationSec, preview.durationSec) : 0;
+  function choosePart(part: Part) {
+    setSegment(preview && !planLimited && part.startSec === 0 && part.endSec >= preview.durationSec ? null : part);
+  }
+  // Worth choosing a part only when the video is long enough to leave something out (two minimum parts).
+  const showTimeline = Boolean(preview && preview.durationSec > 0 && (planLimited || (preview.verdict === 'OK' && preview.durationSec >= 2 * MIN_PART_SEC)));
+  const uses = segment ? partLength : preview?.verdict === 'OK' ? preview.durationSec : 0;
+  // A link that came from the paste box is being read: its video is on the way, so the box is not shown again.
+  const arriving = Boolean(initialUrl) && link === initialUrl && !preview && !error && !isFileLink(initialUrl);
+
+  const linkForm = (
+    <div className="space-y-2">
       <form onSubmit={(e) => void check(e)} className="flex flex-col gap-2 sm:flex-row">
         <label htmlFor="replay-link" className="sr-only">Replay link</label>
         <div className="relative flex-1">
           <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <input id="replay-link" value={link} autoFocus autoComplete="off" spellCheck={false}
             onChange={(e) => { setLink(e.target.value); setError(''); setPreview(null); setSegment(null); }}
-            placeholder={onImported ? 'A Twitch, YouTube or Kick replay, or a Google Drive, Dropbox or MP4 link' : 'twitch.tv/videos/…, youtube.com/watch?v=… or kick.com/name/videos/…'}
-            aria-describedby={error ? 'replay-error' : 'replay-help'} aria-invalid={Boolean(error)}
+            placeholder={onImported ? 'Paste a video link' : 'Paste a Twitch, YouTube or Kick replay link'}
+            aria-describedby={error ? 'replay-error' : onImported ? 'replay-help' : undefined} aria-invalid={Boolean(error)}
             className="h-11 w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary" />
         </div>
-        {!preview && (
-          <Button type="submit" className="h-11 px-5" disabled={!link.trim() || busy !== null}>
-            {busy === 'checking' ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> Checking…</> : 'Check link'}
-          </Button>
-        )}
+        <Button type="submit" className="h-11 px-5" disabled={!link.trim() || busy !== null}>
+          {busy === 'checking' ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin motion-reduce:animate-none" /> Reading…</> : 'Continue'}
+        </Button>
       </form>
-      {error ? (
-        <p id="replay-error" role="alert" className="text-xs text-destructive">
-          {error}
-          {overLimit && <> <Link href={upgrade} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade</Link></>}
-        </p>
-      ) : !preview && (
+      {!error && onImported && (
         <p id="replay-help" className="text-xs text-muted-foreground">
-          {onImported
-            ? 'A Twitch, YouTube or Kick replay, or a Drive or Dropbox link anyone can open, up to 2 GB. Importing a file confirms you own it or may clip it.'
-            : 'A finished Twitch, YouTube or Kick broadcast.'}
+          Twitch, YouTube, Kick, Google Drive or Dropbox. Importing a file confirms you own it or may clip it.
         </p>
       )}
+    </div>
+  );
 
-      {preview && (
-        <div className="space-y-4 rounded-lg border border-border bg-background p-4">
-          <div className="flex gap-3">
-            {preview.thumbnailUrl ? (
+  const problem = error && (
+    <p id="replay-error" role="alert" className="text-sm text-destructive">
+      {error}
+      {overLimit && <> <Link href={upgrade} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade</Link></>}
+    </p>
+  );
+
+  // Known from the link alone, so the right picture is there before the platform has answered.
+  const embed = linkEmbed(link);
+  const still = preview?.thumbnailUrl ?? (embed?.kind === 'YOUTUBE' ? `https://i.ytimg.com/vi/${embed.id}/hqdefault.jpg` : null);
+  // YouTube keeps three stills of every video, from about a quarter, half and three quarters of the way in.
+  const frames = embed?.kind === 'YOUTUBE' ? [1, 2, 3].map((n) => `https://i.ytimg.com/vi/${embed.id}/mq${n}.jpg`) : [];
+  const player = originalSrc(embed, { startSec: segment?.startSec ?? 0, endSec: segment?.endSec ?? preview?.durationSec ?? 0, host, autoplay: true });
+
+  const loading = (
+    <SkeletonRegion label="Reading the video" className="grid gap-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+        {still ? (
+          // eslint-disable-next-line @next/next/no-img-element -- platform thumbnails come from several hosts
+          <img src={still} alt="" className="aspect-video w-full shrink-0 rounded-lg bg-muted object-cover sm:w-64" />
+        ) : <Skeleton className="aspect-video w-full rounded-lg sm:w-64" />}
+        <div className="flex-1 space-y-2">
+          <p className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden /> Reading the video…</p>
+          <Skeleton className="h-5 w-4/5" />
+        </div>
+      </div>
+      <Skeleton className="h-16 w-full rounded-md" />
+      <Skeleton className="h-10 w-full rounded-md" />
+    </SkeletonRegion>
+  );
+
+  const details = preview && (
+    <div className="space-y-6">
+      <div className={cn('flex flex-col gap-4', !playing && 'sm:flex-row sm:items-center')}>
+        {playing ? (
+          <iframe title={preview.title} src={playing} className="aspect-video w-full rounded-lg bg-black"
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
+        ) : (
+          <button type="button" disabled={!player} onClick={() => setPlaying(player)} aria-label={player ? `Play ${preview.title}` : preview.title}
+            className={cn('group relative aspect-video w-full shrink-0 overflow-hidden rounded-lg bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring', aside ? 'sm:w-64' : 'sm:w-40')}>
+            {still ? (
               // eslint-disable-next-line @next/next/no-img-element -- platform thumbnails come from several hosts
-              <img src={preview.thumbnailUrl} alt="" className="h-16 w-28 shrink-0 rounded object-cover" />
-            ) : (
-              <div className="flex h-16 w-28 shrink-0 items-center justify-center rounded bg-muted"><PlatformIcon platform={preview.platform} className="h-5 w-5" /></div>
-            )}
-            <div className="min-w-0 text-sm">
-              <p className="line-clamp-2 font-medium">{preview.title}</p>
-              <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                <PlatformIcon platform={preview.platform} className="h-3.5 w-3.5" /> {preview.channel.displayName} · {humanize(preview.platform)}
-                {preview.durationSec > 0 && <> · {length(preview.durationSec)}</>}
-              </p>
-            </div>
-          </div>
-
-          <label className="block space-y-1 text-xs">
-            <span className="font-medium">What to find <span className="font-normal text-muted-foreground">(optional)</span></span>
-            <Input value={wanted} maxLength={300} onChange={(event) => setWanted(event.target.value)} className="h-10 text-sm"
-              placeholder="The ten funniest moments, or every talk about AI" />
-            <span className="block text-muted-foreground">Leave it empty for the best moments.</span>
-          </label>
-
-          <label className="block space-y-1 text-xs">
-            <span className="font-medium">Spoken language</span>
-            <Select value={language} onChange={(event) => setLanguage(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
-              {SPOKEN_LANGUAGE_CHOICES.map((choice) => <option key={choice.code} value={choice.code}>{choice.label}</option>)}
-            </Select>
-            <span className="block text-muted-foreground">Captions and clip picks use this language. Pick it when detection gets it wrong.</span>
-          </label>
-
-          {canTrim && (
-            <label className="flex cursor-pointer items-start gap-2 text-xs">
-              <input type="checkbox" className="mt-0.5 accent-primary" checked={partOnly} onChange={(e) => choosePartOnly(e.target.checked)} />
-              <span>
-                <span className="font-medium">Clip only part of it</span>
-                <span className="block text-muted-foreground">Skip the intro or the end and use fewer hours.</span>
+              <img src={still} alt="" className="h-full w-full object-cover" />
+            ) : <span className="flex h-full items-center justify-center"><PlatformIcon platform={preview.platform} className="h-6 w-6" /></span>}
+            {player && (
+              <span aria-hidden className="absolute bottom-2 left-2 flex h-10 w-10 items-center justify-center rounded-full bg-black/70 text-white transition-colors duration-150 group-hover:bg-black/90 motion-reduce:transition-none">
+                <Play className="ml-0.5 h-4 w-4 fill-current" />
               </span>
-            </label>
-          )}
+            )}
+          </button>
+        )}
+        <div className="min-w-0">
+          <h2 className="line-clamp-2 font-display text-base font-semibold leading-snug">{preview.title}</h2>
+          <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+            <PlatformIcon platform={preview.platform} className="h-3.5 w-3.5" /> {preview.channel.displayName}
+            {preview.durationSec > 0 && <> · {length(preview.durationSec)}</>}
+          </p>
+          <Button variant="ghost" size="sm" className="-ml-3 mt-1 text-muted-foreground" disabled={busy !== null}
+            onClick={() => { setPreview(null); setSegment(null); setLink(''); setError(''); setPlaying(null); }}>Change video</Button>
+        </div>
+      </div>
 
-          {segment && preview.durationSec > 0 && (
-            <fieldset className="space-y-3">
-              <legend className="text-sm font-medium">Which part should we clip?</legend>
-              {planLimited && (
-                <p className="text-xs text-muted-foreground">
-                  This replay is {length(preview.durationSec)}. Your plan clips up to {length(preview.maxSegmentSec)} at a time.{' '}
-                  <Link href={upgrade} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade to clip all of it</Link>
-                </p>
-              )}
-              <div className="space-y-1">
-                <label htmlFor="part-start" className="flex justify-between text-xs">
-                  <span>Starts at</span><span className="font-mono tabular-nums">{clock(segment.startSec)}</span>
-                </label>
-                <Slider id="part-start" className="w-full" min={0} step={PART_STEP_SEC}
-                  max={Math.max(0, preview.durationSec - partLength)} value={segment.startSec}
-                  onChange={(e) => { const startSec = Number(e.target.value); setSegment({ startSec, endSec: startSec + partLength }); }} />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="part-length" className="flex justify-between text-xs">
-                  <span>Length</span><span className="font-mono tabular-nums">{length(partLength)}</span>
-                </label>
-                <Slider id="part-length" className="w-full" step={PART_STEP_SEC}
-                  min={Math.min(MIN_PART_SEC, maxPart)} max={maxPart} value={partLength}
-                  onChange={(e) => {
-                    const len = Number(e.target.value);
-                    const startSec = Math.min(segment.startSec, Math.max(0, preview.durationSec - len));
-                    setSegment({ startSec, endSec: startSec + len });
-                  }} />
-              </div>
-              {/* The replay as one bar with the chosen part lit, so where the part sits is seen at a glance. */}
-              <div aria-hidden>
-                <div className="relative h-5 overflow-hidden rounded-md border border-border bg-secondary">
-                  <div className="absolute inset-y-0 bg-foreground/70"
-                    style={{ left: `${(segment.startSec / preview.durationSec) * 100}%`, width: `${(partLength / preview.durationSec) * 100}%` }} />
-                </div>
-                <div className="mt-1 flex justify-between font-mono text-[10px] text-muted-foreground"><span>0:00</span><span>{clock(preview.durationSec)}</span></div>
-              </div>
-              <p className="text-xs">Clipping {clock(segment.startSec)} to {clock(segment.endSec)}.</p>
-            </fieldset>
-          )}
-
-          {cost && (
-            <p className="text-sm">
-              Makes up to <span className="font-medium">{cost.most} {cost.most === 1 ? 'clip' : 'clips'}</span>
-              {cost.setBy === 'PLAN' ? ' (your plan\'s clips per video; more moments it finds can be clipped after)'
-                : cost.setBy === 'MONTH' ? ' (what is left this month; other moments it finds are kept for later)' : ''}.
-              {' '}Each clip counts toward your monthly clips.
+      {showTimeline && whole && (
+        <div className="space-y-2">
+          <PartTimeline part={segment ?? whole} duration={preview.durationSec} min={MIN_PART_SEC} max={maxPart} step={PART_STEP_SEC} onChange={choosePart} frames={frames} />
+          {planLimited && (
+            <p className="text-xs text-muted-foreground">
+              Your plan clips up to {length(preview.maxSegmentSec)} at a time.{' '}
+              <Link href={upgrade} className="whitespace-nowrap font-medium text-foreground underline underline-offset-2">Upgrade to clip all of it</Link>
             </p>
           )}
-          <p className={blocked ? 'text-xs text-warning' : 'text-xs text-muted-foreground'}>
-            {segment
-              ? `Uses about ${length(partLength)} of your monthly hours.`
-              : preview.verdict === 'OK' && preview.durationSec > 0 ? `Uses about ${length(preview.durationSec)} of your monthly hours.` : preview.message}{' '}
-            {preview.clipsLeft} clips left this month.
-            {blocked && <> <Link href={upgrade} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade</Link></>}
-          </p>
-          <label className="flex cursor-pointer items-start gap-2 text-xs">
-            <input type="checkbox" className="mt-0.5 accent-primary" checked={watch} onChange={(e) => setWatch(e.target.checked)} />
-            <span>
-              <span className="font-medium">Also clip {preview.channel.displayName}&apos;s future streams</span>
-              <span className="block text-muted-foreground">Clips each new broadcast after it ends.</span>
-            </span>
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void clip()} disabled={busy !== null || Boolean(blocked)}>
-              {busy === 'clipping' ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> Starting…</> : submitLabel}
-            </Button>
-            <Button variant="ghost" disabled={busy !== null} onClick={() => { setPreview(null); setSegment(null); }}>Use another link</Button>
-          </div>
-          <p className="text-xs text-muted-foreground">By clicking {submitLabel}, you confirm you own this video or have permission to clip and repost it.</p>
         </div>
       )}
+
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+        <label className="block space-y-1.5 text-sm">
+          <span className="font-medium">What to find <span className="font-normal text-muted-foreground">(optional)</span></span>
+          <Input value={wanted} maxLength={300} onChange={(event) => setWanted(event.target.value)} className="h-10 text-sm"
+            placeholder="The funniest moments" />
+        </label>
+        <label className="block space-y-1.5 text-sm">
+          <span className="font-medium">Spoken language</span>
+          <Select value={language} onChange={(event) => setLanguage(event.target.value)} className="h-10">
+            {SPOKEN_LANGUAGE_CHOICES.map((choice) => <option key={choice.code} value={choice.code}>{choice.label}</option>)}
+          </Select>
+        </label>
+      </div>
+
+      <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
+        <input type="checkbox" className="accent-primary" checked={watch} onChange={(e) => setWatch(e.target.checked)} />
+        Also clip {preview.channel.displayName}&apos;s future {preview.platform === 'YOUTUBE' ? 'videos' : 'streams'}
+      </label>
+    </div>
+  );
+
+  const go = preview && (
+    <div className="space-y-3">
+      <div className="text-sm">
+        {cost && <p className="font-medium">Up to {cost.most} {cost.most === 1 ? 'clip' : 'clips'}</p>}
+        <p className={blocked ? 'text-warning' : 'text-muted-foreground'}>
+          {uses > 0 ? `Uses ${length(uses)} of your monthly hours.` : preview.message}{' '}
+          {preview.clipsLeft} {preview.clipsLeft === 1 ? 'clip' : 'clips'} left this month.
+          {blocked && <> <Link href={upgrade} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade</Link></>}
+        </p>
+      </div>
+      <Button size="lg" className="w-full" onClick={() => void clip()} disabled={busy !== null || Boolean(blocked)}>
+        {busy === 'clipping' ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin motion-reduce:animate-none" /> Starting…</> : submitLabel}
+      </Button>
+      <p className="text-xs text-muted-foreground">By continuing, you confirm you own this video or may clip and repost it.</p>
+    </div>
+  );
+
+  const waiting = arriving && !preview && (
+    <Button size="lg" className="w-full" disabled>{submitLabel}</Button>
+  );
+  const main = preview ? details : arriving ? loading : linkForm;
+  if (!aside) return <div className="space-y-6">{main}{problem}{go}</div>;
+  return (
+    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-12">
+      <div className="min-w-0 space-y-4">{main}{!preview && problem}{(preview || arriving) && look && <div className="pt-4">{look}</div>}</div>
+      <aside aria-label="Start" className="space-y-4 lg:sticky lg:top-20">
+        {preview && problem}
+        {go}{waiting}
+        {(preview || arriving) && aside}
+      </aside>
     </div>
   );
 }

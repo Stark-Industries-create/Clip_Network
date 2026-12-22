@@ -119,7 +119,7 @@ export function waitFor(status: ReplayStatus): Wait {
   if (status.draftMoments.length) return going(`${count(status.draftMoments.length, 'moment')} found. Checking their exact edges, then making the clips`, true);
   if (video.analysisProgress != null) return going('Finding the best moments', true);
   if (video.automationError) return going(friendlyError(video.automationError, 'Hit a problem. Trying again automatically.'));
-  return going('Starting: the replay is in line', true);
+  return going('Your video is next in line', true);
 }
 
 /** New clips still come by themselves: asked for, the rest of a quick first pass, or a broadcast clipped live. */

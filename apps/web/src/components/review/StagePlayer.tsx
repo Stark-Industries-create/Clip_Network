@@ -161,7 +161,7 @@ export const StagePlayer = React.forwardRef<StagePlayerHandle, StagePlayerProps>
 
   return (
     <div className={cn('flex min-w-0 flex-col', landscape && size === 'stage' && 'justify-center')}>
-      <div className={cn('relative overflow-hidden rounded-lg border border-border bg-black', box)}
+      <div className={cn('relative isolate overflow-hidden rounded-lg border border-border bg-black', box)}
         style={size === 'mobile' ? undefined : { aspectRatio: aspectOf(clip.outputFormat) }}>
         <video
           ref={videoRef}
@@ -170,7 +170,7 @@ export const StagePlayer = React.forwardRef<StagePlayerHandle, StagePlayerProps>
           loop={false}
           preload="auto"
           poster={poster}
-          className="h-full w-full object-contain"
+          className="cn-composited h-full w-full object-contain"
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
           onEnded={() => setPlaying(false)}

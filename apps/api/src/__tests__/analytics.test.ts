@@ -123,8 +123,8 @@ describe('Analytics filters, honest totals and CSV', () => {
     expect(data.platformBreakdown.map((row: { platform: string }) => row.platform).sort()).toEqual(['FACEBOOK_REELS', 'YOUTUBE_SHORTS']);
     expect(data.platformBreakdown.find((row: { platform: string }) => row.platform === 'YOUTUBE_SHORTS').shares).toBeNull();
     expect(data.timeSeries).toEqual([
-      { label: '2026-11-10', posts: 1, views: 1000, likes: 100 },
-      { label: '2026-11-20', posts: 1, views: 500, likes: 50 },
+      { label: '2026-11-10', posts: 1, views: 1000, likes: 100, comments: expect.any(Number), shares: 10 },
+      { label: '2026-11-20', posts: 1, views: 500, likes: 50, comments: expect.any(Number), shares: 0 },
     ]);
     expect(data.filterOptions.campaigns).toContainEqual({ id: campaignId, name: 'Launch week' });
   });

@@ -170,7 +170,7 @@ export function AppShell({
               <div className="min-w-0">
                 <div className="flex min-w-0 items-center gap-1.5">
                   {crumbs.length > 0 && (
-                    <nav aria-label="Breadcrumb" className="hidden min-w-0 shrink items-center gap-1.5 sm:flex">
+                    <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 sm:flex lg:shrink-0">
                       {crumbs.map((step, index) => (
                         <React.Fragment key={`${step.label}-${index}`}>
                           {step.href ? (

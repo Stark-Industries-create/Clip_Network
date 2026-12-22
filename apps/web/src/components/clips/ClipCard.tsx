@@ -6,6 +6,7 @@ import { CalendarClock, Download, Loader2, Pencil, Play, Send, ThumbsDown, Thumb
 import { Button } from '@/components/ui/button';
 import { ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
 import { Tooltip } from '@/components/ui/tooltip';
+import { VideoPlayer } from '@/components/ui/video-player';
 import { type ClipListItem } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { aspectOf } from '@/lib/formats';
@@ -55,7 +56,7 @@ export function ClipMedia({ clip, actions, className, showPlay = false, showDura
       onMouseLeave={stopPreview}
     >
       {playing ? (
-        <video src={actions.playing!.url} controls autoPlay playsInline className="h-full w-full bg-black object-contain" />
+        <VideoPlayer src={actions.playing!.url} autoPlay playsInline className="h-full w-full bg-black" />
       ) : (
         <button
           type="button"

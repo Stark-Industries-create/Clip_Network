@@ -201,6 +201,10 @@ export async function scanWorkspaceChannels(params: {
       select: { id: true, externalVideoId: true, detectionStatus: true, durationSec: true, kind: true, analysisStartedAt: true, thumbnailUrl: true, requestedAt: true },
     });
     const known = new Map(existing.map((video) => [video.externalVideoId, video]));
+    // A channel just added is read from the upload feed first. Only its newest video starts by itself there too: the
+    // older ones wait for "Find moments", so adding a channel does not spend the month's hours on its back catalogue.
+    const firstFeedScan = !replayDiscoverySucceeded && !creator.discoveryCursor && existing.length === 0
+      && await prisma.channelVideo.count({ where: { creatorId: creator.id } }) === 0;
 
     for (const video of videos) {
       const { streamStatus, discoveryTab: _tab, kind: _kind, ...metadata } = video;
@@ -260,7 +264,7 @@ export async function scanWorkspaceChannels(params: {
           durationSec: video.durationSec ?? 0,
           detectionSource: !replayDiscoverySucceeded ? 'YOUTUBE_ATOM_FEED' : `${creator.platform}_REPLAY_MONITOR`,
           detectionStatus: detectionStatus === 'DETECTED' && (shortForm ||
-            (firstWorkerScan && (baselineOnly || video !== newestReplay)) || publishedBeforeWatching(creator.watchStartedAt, video.publishedAt)
+            (firstWorkerScan && (baselineOnly || video !== newestReplay)) || (firstFeedScan && video !== newestReplay) || publishedBeforeWatching(creator.watchStartedAt, video.publishedAt)
           ) ? 'SKIPPED' : detectionStatus,
           kind,
           ...(shortForm ? { automationError: shortFormMessage(video.durationSec) } : {}),

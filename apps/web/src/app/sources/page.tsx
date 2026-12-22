@@ -9,7 +9,7 @@ import { ClipsTabs } from '@/components/layout/PublishTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { LibraryStatusBar, type LibraryCreator, type LibraryUsage } from '@/components/library/LibraryStatusBar';
 import { ProjectCard, ProjectCardSkeleton, type LibraryRecording } from '@/components/library/ProjectCard';
-import { RunStyleSelect } from '@/components/styles/RunStyleSelect';
+import { StyleField } from '@/components/styles/StylePicker';
 import { PageDrop, UploadDropzone } from '@/components/library/UploadDropzone';
 import { useRecordings } from '@/components/library/useRecordings';
 import { Button } from '@/components/ui/button';
@@ -160,7 +160,7 @@ function Recordings() {
   return (
     <AppShell wide
       title="Recordings"
-      subtitle={canClip ? `Your recordings and their best moments. ${UPLOAD_RIGHTS_NOTE}` : 'Your recordings and their best moments.'}
+      subtitle="Your recordings and their best moments."
       actions={canClip && !nothing ? (
         <Button className="h-10" variant={state === 'loading' || lead || asking ? 'outline' : 'default'} onClick={chooseFile} disabled={uploading}>
           {uploading
@@ -170,7 +170,6 @@ function Recordings() {
       ) : undefined}
     >
       <ClipsTabs />
-      {canClip && <div className="max-w-md"><RunStyleSelect label="Editing style for uploads" value={uploadStyle} onChange={setUploadStyle} disabled={uploading} /></div>}
       <input
         ref={fileInput} type="file" accept={UPLOAD_ACCEPT} className="sr-only" tabIndex={-1} aria-hidden="true"
         onChange={(event) => {
@@ -244,6 +243,12 @@ function Recordings() {
           )}
           <LibraryStatusBar usage={usage} clips={workspace ? { used: workspace.clipsUsedThisPeriod, limit: workspace.monthlyClipLimit } : null} />
         </div>
+      )}
+      {canClip && (
+        <section aria-label="Uploads" className="mt-10 flex flex-wrap items-center justify-between gap-x-8 gap-y-4 border-t border-border pt-5">
+          <StyleField label="Style for uploads" value={uploadStyle} onChange={(id) => setUploadStyle(id)} disabled={uploading} />
+          <p className="max-w-md text-xs text-muted-foreground">{UPLOAD_RIGHTS_NOTE}</p>
+        </section>
       )}
     </AppShell>
   );

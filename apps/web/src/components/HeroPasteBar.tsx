@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ChevronDown, Link2, Loader2, PlayCircle, Rows2, Type, Upload, Volume2, type LucideIcon } from 'lucide-react';
@@ -9,9 +9,8 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { upgradeHref } from '@/lib/upgrade';
 import { isFileLink } from '@/lib/upload-recording';
-import { RunStyleSelect } from '@/components/styles/RunStyleSelect';
-import { LookCard } from '@/components/styles/LookPicture';
-import { DEFAULT_PILLS, RECIPES, creatorDefaultsFromPills, recipeFor, runStyleFromPills, type StylePills } from '@/lib/run-style';
+import { StylePicker } from '@/components/styles/StylePicker';
+import { DEFAULT_PILLS, creatorDefaultsFromPills, pillsForStyle, runStyleFromPills, type StylePills } from '@/lib/run-style';
 import { cn } from '@/lib/utils';
 import { parseChannelLink, type ParsedLink } from '@/lib/channel-link';
 import { CreatorSetupPanel, type SetupCreator } from '@/components/CreatorSetupPanel';
@@ -23,7 +22,7 @@ type Pill = { key: keyof StylePills; label: string; hint: string; icon: LucideIc
 
 const STYLE_PILLS: Pill[] = [
   { key: 'wordPop', label: 'Word-pop captions', hint: 'Big captions that pop in word by word. Off: clean, minimal captions.', icon: Type },
-  { key: 'facecamSplit', label: 'Facecam split', hint: 'Facecam on top, gameplay below. Off: one centred 9:16 crop.', icon: Rows2 },
+  { key: 'facecamSplit', label: 'Split gameplay and facecam', hint: 'For gameplay with a facecam. Talk and podcasts always fill the frame with the speaker.', icon: Rows2 },
   { key: 'autoSfx', label: 'Sound effects', hint: 'Adds sound effects on the big moments.', icon: Volume2 },
 ];
 
@@ -63,10 +62,22 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
   }, [user?.onboardingCompleted]);
   const [styleId, setStyleId] = useState('');
   const [pills, setPills] = useState<StylePills>(DEFAULT_PILLS);
-  const [busy, setBusy] = useState(false);
+  // A look nobody touched is not sent, so a channel already in the workspace keeps its own.
+  const [touched, setTouched] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [opening, startOpening] = useTransition();
+  const busy = adding || opening;
+  // The next page is fetched as soon as there is a link, so the press opens it at once.
+  const hasLink = Boolean(link.trim());
+  useEffect(() => { if (hasLink) router.prefetch('/replays/new'); }, [hasLink, router]);
   const [error, setError] = useState('');
   const [overLimit, setOverLimit] = useState(false);
   const [added, setAdded] = useState<SetupCreator | null>(null);
+  // The new channel's setup opens under the styles, often below the screen: bring it into view.
+  const setup = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (added) setup.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }, [added]);
 
   function fail(message: string, limit = false) {
     setError(message);
@@ -79,8 +90,9 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
    * Nothing is spent before that press.
    */
   function clipReplay(url: string) {
-    const style = runStyleFromPills(pills, styleId);
-    router.push(`/replays/new?${new URLSearchParams({ url, style: JSON.stringify(style) }).toString()}`);
+    const query = new URLSearchParams({ url });
+    if (touched || styleId) query.set('style', JSON.stringify(runStyleFromPills(pills, styleId)));
+    startOpening(() => router.push(`/replays/new?${query.toString()}`));
   }
 
   async function watchChannel(parsed: Extract<ParsedLink, { kind: 'channel' }>) {
@@ -136,16 +148,17 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
       return;
     }
     fail('');
-    setBusy(true);
+    setAdding(true);
     try {
       if (parsed.kind === 'recording') clipReplay(url);
       else await watchChannel(parsed);
     } finally {
-      setBusy(false);
+      setAdding(false);
     }
   }
 
   function toggle(key: keyof StylePills) {
+    setTouched(true);
     setPills((p) => ({ ...p, [key]: !p[key] }));
   }
 
@@ -181,7 +194,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
         {/* The link drop: a single pill on wider screens, stacked on phones so the button never squeezes the input. */}
         <form
           onSubmit={(e) => void start(e)}
-          className="flex flex-col gap-2 rounded-lg border border-input bg-background p-2 transition-colors duration-150 ease-out focus-within:border-foreground/40 motion-reduce:transition-none sm:flex-row sm:items-center sm:p-1.5"
+          className="flex flex-col gap-2 rounded-lg border border-input bg-background p-2 transition-colors duration-150 ease-out has-[input:focus-visible]:border-foreground has-[input:focus-visible]:ring-1 has-[input:focus-visible]:ring-foreground motion-reduce:transition-none sm:flex-row sm:items-center sm:p-1.5"
         >
           <label htmlFor="hero-paste-link" className="sr-only">Replay or channel link</label>
           <div className="relative min-w-0 flex-1">
@@ -192,7 +205,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
               placeholder="Paste a Twitch, Kick or YouTube link"
               aria-describedby={error ? 'hero-paste-error' : undefined}
               aria-invalid={error ? true : undefined}
-              className="h-12 w-full rounded-md bg-transparent pl-11 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring sm:text-[15px]"
+              className="h-12 w-full rounded-md bg-transparent pl-11 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground sm:text-[15px]"
             />
           </div>
           <Button
@@ -200,8 +213,8 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
             className="h-12 shrink-0 rounded-md px-7 text-sm font-semibold"
           >
             {busy
-              ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> Starting…</>
-              : parseChannelLink(link.trim()).kind === 'channel' ? 'Automate channel' : 'Get clips'}
+              ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> {adding ? 'Adding…' : 'Opening…'}</>
+              : parseChannelLink(link.trim()).kind === 'channel' ? 'Add channel' : 'Get clips'}
           </Button>
         </form>
         {error && (
@@ -225,31 +238,24 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
           </>)}
         </p>
 
-        {/* The look as pictures: each recipe shows its phone frame, so the choice is seen, not read. A saved
-            editing style and one-off changes stay folded under it. */}
         </div>
-        <div className="mx-auto mt-6 max-w-2xl">
-          <div role="group" aria-label="What kind of video is it?" className="grid gap-2 sm:grid-cols-3">
-            {RECIPES.map((recipe) => (
-              <LookCard key={recipe.key} pills={recipe.pills} label={recipe.label} hint={recipe.hint}
-                selected={recipeFor(pills) === recipe.key} onSelect={() => setPills({ ...recipe.pills })} />
-            ))}
-          </div>
+        <div className="mx-auto mt-6 max-w-3xl">
+          <StylePicker value={styleId} onChange={(id, style) => {
+            setStyleId(id);
+            setPills((p) => (style ? pillsForStyle(p, style) : { ...DEFAULT_PILLS }));
+          }} />
           <details className="group mt-2">
             <summary className="mx-auto flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
               <ChevronDown aria-hidden className="h-4 w-4 -rotate-90 transition-transform group-open:rotate-0 motion-reduce:transition-none" />
               More options
             </summary>
-            <RunStyleSelect value={styleId} onChange={(id, studio, sound) => {
-              setStyleId(id);
-              if (id) setPills(p => ({ ...p, autoSfx: sound, facecamSplit: studio ? false : p.facecamSplit }));
-            }} />
             <div role="group" aria-label="Look details" className="flex flex-wrap items-center gap-2 pb-1 pt-1">
-              {STYLE_PILLS.map(renderPill)}
+              {/* A picked style brings its own captions. */}
+              {STYLE_PILLS.filter((pill) => !styleId || pill.key !== 'wordPop').map(renderPill)}
             </div>
           </details>
         </div>
-      {added && <CreatorSetupPanel key={added.id} creator={added} onDone={() => { setAdded(null); onAdded?.(); }} />}
+      {added && <div ref={setup} className="scroll-mt-20"><CreatorSetupPanel key={added.id} creator={added} onDone={() => { setAdded(null); onAdded?.(); }} /></div>}
     </section>
   );
 }

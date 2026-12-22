@@ -1,3 +1,4 @@
+import { withScriptFonts } from './script-fonts.js';
 import type { TemplateLook, Transition } from '@clip-network/shared';
 import { sequenceEvents, studioEvents, type StudioBeat } from './studio-scenes.js';
 import { looksPortuguese, PORTUGUESE_STOP_WORDS } from '@clip-network/shared';
@@ -460,7 +461,7 @@ export function buildTemplateAss(
     events.push(`Dialogue: 2,${assTime(duration - 2.2)},${assTime(duration)},TemplateEnd,,0,0,0,,{\\an5\\pos(${midX},${Math.round(frame.height / 2)})\\fad(250,0)\\fscx70\\fscy70\\t(0,300,\\fscx100\\fscy100)}${assText(templates.endCard).slice(0, 60)}`);
   }
   if (!events.length) return null;
-  return [
+  return withScriptFonts([
     '[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${frame.width}`, `PlayResY: ${frame.height}`, 'WrapStyle: 0', 'ScaledBorderAndShadow: yes', '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
@@ -475,5 +476,5 @@ export function buildTemplateAss(
     'Style: TextLabel,DejaVu Sans,52,&H00111111,&H00111111,&H00FFFFFF,&H00FFFFFF,-1,0,0,0,100,100,0,0,3,14,0,5,40,40,0,1',
     '', '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
     ...events, '',
-  ].join('\n');
+  ].join('\n'));
 }

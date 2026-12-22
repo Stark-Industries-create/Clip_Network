@@ -15,6 +15,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { Select } from '@/components/ui/select';
 import { useConfirm } from '@/components/ui/dialog';
+import { VideoPlayer } from '@/components/ui/video-player';
 import { friendlyError } from '@/lib/humanize';
 
 type Kind = 'MUSIC' | 'SFX' | 'BROLL';
@@ -120,7 +121,7 @@ export default function MediaLibraryPage() {
       actions={
         <div className="flex items-center gap-2">
           <Button size="sm" variant="ghost" asChild>
-            <Link href="/settings/styles"><Palette className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Editing styles</Link>
+            <Link href="/styles"><Palette className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Editing styles</Link>
           </Button>
           {canUpload && (
             // Outlined: the form's Upload button is the page's one lime button.
@@ -177,7 +178,7 @@ export default function MediaLibraryPage() {
                       {asset.previewUrl && (asset.contentType?.startsWith('image/')
                         ? <img src={asset.previewUrl} alt={asset.name} className="h-24 rounded object-contain" />
                         : asset.kind === 'BROLL'
-                        ? <video src={asset.previewUrl} controls preload="metadata" className="h-24 rounded" />
+                        ? <VideoPlayer src={asset.previewUrl} preload="metadata" className="h-24 rounded" />
                         : <audio src={asset.previewUrl} controls preload="none" className="h-9 max-w-full" />)}
                       {canEdit && (
                         <Button size="sm" variant="ghost" aria-label={`Remove ${asset.name}`} onClick={() => void remove(asset)} disabled={busy}>

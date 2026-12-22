@@ -37,6 +37,7 @@ import { beingMade, flowState, queueOf, unsettled, type VideoClip } from '@/lib/
 import { Skeleton, SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
 import { Section } from '@/components/ui/section';
 import { LoadError } from '@/components/ui/alert';
+import { VideoPlayer } from '@/components/ui/video-player';
 
 /** A post due this soon is watched closely, so the page shows it going out. */
 const SOON_MS = 120_000;
@@ -288,8 +289,8 @@ function Replay() {
             {/* As wide as its column, but never so tall that the main action falls off a laptop screen. */}
             <div ref={playerRef} className="mx-auto aspect-video w-full scroll-mt-32 overflow-hidden rounded-lg border border-border bg-black lg:max-w-[calc((100vh-18rem)*16/9)]">
               {loaded?.url ? (
-                <video key={loaded.url} src={loaded.url} poster={clip.thumbnailUrl ?? undefined} aria-label={clip.title} controls playsInline autoPlay={playing}
-                  onPlay={() => recordClipEvent(token, clip.id, 'PLAYED')} onError={() => refresh(clip.id)} className="h-full w-full object-contain" />
+                <VideoPlayer key={loaded.url} src={loaded.url} poster={clip.thumbnailUrl ?? undefined} aria-label={clip.title} playsInline autoPlay={playing}
+                  onPlay={() => recordClipEvent(token, clip.id, 'PLAYED')} onError={() => refresh(clip.id)} className="h-full w-full" />
               ) : original ? (
                 <iframe key={original} title={`The original moment: ${clip.title}`} src={original} className="h-full w-full"
                   allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />

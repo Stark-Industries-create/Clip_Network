@@ -30,10 +30,18 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname, '../..'),
   async redirects() {
     // /opus-clip-alternative was a redirect to /vs-opusclip; it is now its own alternatives page.
-    return [{ source: '/settings', destination: '/settings/workspace', permanent: false }];
+    return [
+      { source: '/settings', destination: '/settings/workspace', permanent: false },
+      // Styles moved out of Settings: they are picked where clips are made.
+      { source: '/settings/styles', destination: '/styles', permanent: false },
+    ];
   },
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      // The editor's caption fonts are large (Chinese, Japanese and Korean are 19 MB) and change only with the image.
+      { source: '/caption-fonts/:file*', headers: [{ key: 'Cache-Control', value: 'public, max-age=2592000' }] },
+    ];
   },
 };
 

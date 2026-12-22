@@ -55,16 +55,16 @@ describe('clip groups', () => {
       { id: 'top2', highlight: { totalScore: 97 } },
     ], 'score', NOW);
     expect(groups.map((g) => g.key)).toEqual(['top', 'low', 'none']);
-    expect(groups.map((g) => g.label)).toEqual(['80 and up', 'Under 60', 'Made by hand']);
+    expect(groups.map((g) => g.label)).toEqual(['Score 80 and up', 'Score under 60', 'Made by hand']);
     expect(groups[0].clips.map((c) => c.id)).toEqual(['top2', 'top1']);
   });
 
   it('labels each score band in plain words, keys and order unchanged', () => {
-    expect(scoreBucket(97)).toEqual({ key: 'top', label: '80 and up', order: 3 });
-    expect(scoreBucket(80)).toEqual({ key: 'top', label: '80 and up', order: 3 });
-    expect(scoreBucket(79)).toEqual({ key: 'good', label: '60 to 79', order: 2 });
-    expect(scoreBucket(60)).toEqual({ key: 'good', label: '60 to 79', order: 2 });
-    expect(scoreBucket(59)).toEqual({ key: 'low', label: 'Under 60', order: 1 });
+    expect(scoreBucket(97)).toEqual({ key: 'top', label: 'Score 80 and up', order: 3 });
+    expect(scoreBucket(80)).toEqual({ key: 'top', label: 'Score 80 and up', order: 3 });
+    expect(scoreBucket(79)).toEqual({ key: 'good', label: 'Score 60 to 79', order: 2 });
+    expect(scoreBucket(60)).toEqual({ key: 'good', label: 'Score 60 to 79', order: 2 });
+    expect(scoreBucket(59)).toEqual({ key: 'low', label: 'Score under 60', order: 1 });
     expect(scoreBucket(null)).toEqual({ key: 'none', label: 'Made by hand', order: -1 });
     expect(scoreBucket(undefined)).toEqual({ key: 'none', label: 'Made by hand', order: -1 });
   });

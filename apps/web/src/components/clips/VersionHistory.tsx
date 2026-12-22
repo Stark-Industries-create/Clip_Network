@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { VideoPlayer } from '@/components/ui/video-player';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { humanize, friendlyError } from '@/lib/humanize';
@@ -83,7 +84,7 @@ export function VersionHistory({ clipId, currentVersion, versions }: {
             <Button size="sm" variant="ghost" className="h-10 px-2" onClick={() => setCompare(null)}>Close</Button>
           </div>
           {compare.url
-            ? <video className="mx-auto block w-full rounded bg-black" controls playsInline src={compare.url}
+            ? <VideoPlayer className="mx-auto block w-full rounded bg-black" playsInline src={compare.url}
               style={playerStyle(versions.find((v) => v.version === compare.version)?.spec.format, 50)} />
             : <p className="text-xs text-muted-foreground">This version's video is not available.</p>}
         </div>

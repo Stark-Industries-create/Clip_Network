@@ -67,7 +67,7 @@ export default function CampaignsPage() {
           <LoadError message={loadError} onRetry={() => void load()} />
         )}
         {loadState === 'loading' ? (
-          <Section id="campaigns" title="Campaigns">
+          <Section id="campaigns" title="Brand deals">
             <SkeletonRegion label="Loading campaigns" className="divide-y divide-border overflow-hidden rounded-xl border border-border surface">
               {Array.from({ length: 3 }, (_, i) => (
                 <div key={i} className="flex items-center justify-between gap-4 p-4">
@@ -79,7 +79,7 @@ export default function CampaignsPage() {
           </Section>
         ) : loadState === 'ready' && (
           <>
-            <Section id="campaigns" title="Campaigns" count={custom.length}>
+            <Section id="campaigns" title="Brand deals" count={custom.length}>
               {custom.length === 0 ? (
                 <EmptyState
                   compact
@@ -137,10 +137,12 @@ function CampaignList({ campaigns }: { campaigns: CampaignSummary[] }) {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <CountBadge tone="success" label="Passed" count={c.results.passed} />
-            <CountBadge tone="warning" label="Needs review" count={c.results.needsReview} />
-            <CountBadge tone="danger" label="Failed" count={c.results.failed} />
-            <span className="ml-1 inline-flex items-center gap-0.5 font-medium text-primary">
+            {/* A row of zeros says nothing: only counts with clips behind them show. */}
+            {c.results.passed > 0 && <CountBadge tone="success" label="Passed" count={c.results.passed} />}
+            {c.results.needsReview > 0 && <CountBadge tone="warning" label="Needs review" count={c.results.needsReview} />}
+            {c.results.failed > 0 && <CountBadge tone="danger" label="Failed" count={c.results.failed} />}
+            {c.results.passed + c.results.needsReview + c.results.failed === 0 && <span className="text-muted-foreground">No clips checked yet</span>}
+            <span className="ml-1 inline-flex items-center gap-0.5 font-medium text-muted-foreground group-hover:text-foreground">
               {c.results.needsReview > 0 ? 'Review clips' : 'Open'}
               <ChevronRight aria-hidden className="h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none group-hover:translate-x-0.5" />
             </span>

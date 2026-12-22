@@ -1,7 +1,5 @@
 'use client';
 
-import { LookPicture } from '@/components/styles/LookPicture';
-import { pillsFromRunStyle, type RunStyle } from '@/lib/run-style';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight, Plus, Scissors, Search, Trash2, Users } from 'lucide-react';
@@ -20,7 +18,7 @@ import { humanize } from '@/lib/humanize';
 import { SPOKEN_LANGUAGE_CHOICES } from '@clip-network/shared';
 import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
-import { PageStack, Panel, Section } from '@/components/ui/section';
+import { PageStack, Panel } from '@/components/ui/section';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { RemoveCreatorDialog, useCanRemoveCreators } from '@/components/creators/RemoveCreatorDialog';
 import { LoadError } from '@/components/ui/alert';
@@ -150,6 +148,7 @@ export default function CreatorsPage() {
     return matchPlatform && matchSearch;
   });
 
+  const platforms = ['TWITCH', 'YOUTUBE', 'KICK'].filter((p) => creators.some((c) => c.platform === p));
   const platformCount = (p: string) => (p === 'ALL' ? creators.length : creators.filter((c) => c.platform === p).length);
   const failingCount = creators.filter((c) => c.autoMonitorEnabled && c.watchNewRecordings !== false && c.sourceAccessError).length;
 
@@ -246,7 +245,7 @@ export default function CreatorsPage() {
           </Panel>
         )}
 
-        <Section id="creators" title="Creators" count={loadState === 'ready' ? creators.length : undefined}>
+        <section id="creators" aria-label="Your creators" className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-full sm:w-64">
               <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -258,14 +257,15 @@ export default function CreatorsPage() {
                 className="h-9 pl-9 text-xs"
               />
             </div>
-            <ToggleGroup aria-label="Filter by platform" value={platformFilter} onValueChange={setPlatformFilter}>
-              {['ALL', 'TWITCH', 'YOUTUBE', 'KICK'].map((p) => (
+            {/* Only platforms in use, and only when there is more than one to choose between. */}
+            {platforms.length > 1 && <ToggleGroup aria-label="Filter by platform" value={platformFilter} onValueChange={setPlatformFilter}>
+              {['ALL', ...platforms].map((p) => (
                 <ToggleGroupItem key={p} value={p} className="h-8 text-xs">
                   {PLATFORM_LABELS[p]}
                   {loadState === 'ready' && <span className="ml-1.5 tabular-nums opacity-70">{platformCount(p)}</span>}
                 </ToggleGroupItem>
               ))}
-            </ToggleGroup>
+            </ToggleGroup>}
             {failingCount > 0 && (
               <span className="text-xs text-destructive sm:ml-auto">
                 {failingCount} {failingCount === 1 ? 'channel' : 'channels'} could not be checked
@@ -309,7 +309,7 @@ export default function CreatorsPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead scope="col">Creator</TableHead>
-                    <TableHead scope="col" className="hidden xl:table-cell">Look</TableHead>
+                    <TableHead scope="col" className="hidden xl:table-cell">Style</TableHead>
                     <TableHead scope="col" className="w-20 sm:w-64">Auto<span className="hidden sm:inline"> clipping</span></TableHead>
                     <TableHead scope="col" className="w-28 sm:w-56"><span className="sr-only">Actions</span></TableHead>
                   </TableRow>
@@ -334,15 +334,10 @@ export default function CreatorsPage() {
                           </Link>
                         </TableCell>
                         <TableCell className="hidden text-xs text-muted-foreground xl:table-cell">
-                          <span className="flex items-center gap-2.5">
-                            <LookPicture className="w-7 shrink-0" pills={pillsFromRunStyle({ captionStyle: c.defaultCaptionStyle, layout: c.defaultLayout, enableSfx: c.enableSfx } as RunStyle)} />
-                            <span className="min-w-0">
-                              <span className="block">{humanize(c.defaultCaptionStyle)}</span>
-                              {/* Rules show only where someone set them; "any" and "none" on every row say nothing. */}
-                              {c.requiredTopics.length > 0 && <span className="block truncate">Only: {c.requiredTopics.join(', ')}</span>}
-                              {c.bannedKeywords.length > 0 && <span className="block truncate">Never: {c.bannedKeywords.join(', ')}</span>}
-                            </span>
-                          </span>
+                          <span className="block">{humanize(c.defaultCaptionStyle)}</span>
+                          {/* Rules show only where someone set them; "any" and "none" on every row say nothing. */}
+                          {c.requiredTopics.length > 0 && <span className="block truncate">Only: {c.requiredTopics.join(', ')}</span>}
+                          {c.bannedKeywords.length > 0 && <span className="block truncate">Never: {c.bannedKeywords.join(', ')}</span>}
                         </TableCell>
                         <TableCell>
                           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
@@ -388,7 +383,7 @@ export default function CreatorsPage() {
               </Table>
             </div>
           )}
-        </Section>
+        </section>
       </PageStack>
       <RemoveCreatorDialog creator={removing} onClose={() => setRemoving(null)} onRemoved={() => { setRemoving(null); void load(); }} />
     </AppShell>

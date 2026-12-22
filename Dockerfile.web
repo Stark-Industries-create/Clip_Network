@@ -30,10 +30,19 @@ COPY apps/web ./apps/web
 RUN pnpm --filter @clip-network/shared build \
  && pnpm --filter @clip-network/web build
 
-# The caption fonts the renderer uses (Dockerfile.api: Debian bookworm fonts-dejavu-core and fonts-noto-core),
+# The caption fonts the renderer uses (Dockerfile.api: Debian bookworm fonts-dejavu-core, fonts-noto-core and fonts-noto-cjk),
 # served to the editor's in-browser caption renderer so its preview uses the very same font files.
 FROM debian:bookworm-slim AS caption-fonts
-RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-noto-core  && mkdir /caption-fonts  && cp /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf        /usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf /usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf        /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf /usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf        /usr/share/fonts/truetype/noto/NotoSans-Regular.ttf /usr/share/fonts/truetype/noto/NotoSans-Bold.ttf        /usr/share/fonts/truetype/noto/NotoSerif-Regular.ttf /usr/share/fonts/truetype/noto/NotoSerif-Bold.ttf        /usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf /usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf        /caption-fonts/  && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-noto-core fonts-noto-cjk \
+ && mkdir /caption-fonts \
+ && cd /usr/share/fonts/truetype/dejavu \
+ && cp DejaVuSans.ttf DejaVuSans-Bold.ttf DejaVuSerif.ttf DejaVuSerif-Bold.ttf DejaVuSansMono.ttf DejaVuSansMono-Bold.ttf /caption-fonts/ \
+ && cd /usr/share/fonts/truetype/noto \
+ && for family in NotoSans NotoSerif NotoSansDevanagari NotoSansBengali NotoSansGurmukhi NotoSansGujarati NotoSansTamil \
+      NotoSansTelugu NotoSansKannada NotoSansMalayalam NotoSansSinhala NotoSansThai; do \
+      cp "$family-Regular.ttf" "$family-Bold.ttf" /caption-fonts/ || exit 1; done \
+ && cp /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc /usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc /caption-fonts/ \
+ && rm -rf /var/lib/apt/lists/*
 
 FROM node:22-alpine AS runner
 RUN addgroup -S app && adduser -S app -G app

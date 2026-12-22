@@ -3,6 +3,7 @@ import type { AnalyticsQuery } from '@clip-network/shared';
 import { SOCIAL_PLATFORM_NAMES } from '../../integrations/publishing.js';
 import { csvCell } from '../campaign/service.js';
 import { withEffectiveLimits } from '../../billing-period.js';
+import { signedThumbnail } from '../editing/video-clip-view.js';
 
 /**
  * Workspace analytics with filters. Rules that keep the numbers honest:
@@ -105,7 +106,7 @@ async function loadFiltered(prisma: PrismaClient, workspaceId: string, query: An
       select: {
         id: true, clipJobId: true, platform: true, status: true, publishedAt: true, createdAt: true,
         metricsCheckedAt: true, metricsError: true,
-        clipJob: { select: { title: true, creator: { select: { displayName: true } } } },
+        clipJob: { select: { title: true, thumbnailKey: true, creator: { select: { displayName: true } } } },
         socialAccount: { select: { accountHandle: true } },
         metricSnapshots: { orderBy: { capturedAt: 'desc' }, take: 20 },
       },
@@ -240,13 +241,14 @@ export async function buildAnalytics(prisma: PrismaClient, workspaceId: string, 
     .slice(0, 2000)
     .map((row) => ({ publishedAt: row.publishedAt!, views: row.views ?? 0 }));
 
-  // Views and likes by the day each post went out (UTC), from platform numbers only.
-  const byDay = new Map<string, { label: string; posts: number; views: number; likes: number }>();
+  // Numbers by the day each post went out (UTC), from platform numbers only.
+  const byDay = new Map<string, { label: string; posts: number; views: number; likes: number; comments: number; shares: number }>();
   for (const row of counted) {
     const label = (row.publishedAt ?? '').slice(0, 10);
     if (!label) continue;
-    const day = byDay.get(label) ?? { label, posts: 0, views: 0, likes: 0 };
+    const day = byDay.get(label) ?? { label, posts: 0, views: 0, likes: 0, comments: 0, shares: 0 };
     day.posts += 1; day.views += row.views ?? 0; day.likes += row.likes ?? 0;
+    day.comments += row.comments ?? 0; day.shares += row.shares ?? 0;
     byDay.set(label, day);
   }
   const timeSeries = [...byDay.values()].sort((a, b) => a.label.localeCompare(b.label));
@@ -254,6 +256,8 @@ export async function buildAnalytics(prisma: PrismaClient, workspaceId: string, 
   // Platform numbers first (by views), then waiting posts, then sample rows.
   const order: Record<MetricSource, number> = { PLATFORM: 0, WAITING: 1, SAMPLE: 2 };
   const sorted = [...rows].sort((a, b) => order[a.source] - order[b.source] || (b.views ?? -1) - (a.views ?? -1));
+
+  const thumbnails = new Map(published.map((post) => [post.id, post.clipJob.thumbnailKey]));
 
   const insights: { title: string; detail: string; category: string }[] = [];
   const bestPlatform = [...platformBreakdown].sort((a, b) => b.views - a.views)[0];
@@ -330,7 +334,7 @@ export async function buildAnalytics(prisma: PrismaClient, workspaceId: string, 
     platformBreakdown,
     accountBreakdown,
     postTimes,
-    topPosts: sorted.slice(0, 50),
+    topPosts: sorted.slice(0, 50).map((row) => ({ ...row, thumbnailUrl: signedThumbnail(thumbnails.get(row.postId) ?? null) })),
     insights,
     byCreator: creators.map((c) => ({
       id: c.id, displayName: c.displayName, handle: c.handle, platform: c.platform,

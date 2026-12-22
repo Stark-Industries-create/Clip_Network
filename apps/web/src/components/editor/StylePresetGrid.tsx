@@ -4,6 +4,8 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { CaptionLook } from '@clip-network/shared';
 import { Button } from '@/components/ui/button';
+import { StylePicture, styleExample } from '@/components/styles/StylePicture';
+import { cn } from '@/lib/utils';
 import type { StyleOption } from './ToolRail';
 
 /** How many looks show before "More styles". */
@@ -22,7 +24,7 @@ const FALLBACK: Record<CaptionLook['font'], string> = {
   'Instrument Serif': 'serif',
 };
 
-interface Tile { id: string; name: string; description?: string | null; captions: CaptionLook | null; pick: () => void }
+interface Tile { id: string; name: string; description?: string | null; captions: CaptionLook | null; option?: StyleOption; pick: () => void }
 
 /**
  * The caption looks as a grid of small previews: the first six, with "More styles" for the rest. The chosen
@@ -36,8 +38,9 @@ export function StylePresetGrid({ presets, selectedId, plainSelected, onPick, on
   onPlain: () => void;
 }) {
   const [showAll, setShowAll] = useState(false);
+  const [pointed, setPointed] = useState<string | null>(null);
   const tiles: Tile[] = [
-    ...presets.map((option) => ({ id: option.id, name: option.name, description: option.description, captions: option.spec.captions, pick: () => onPick(option) })),
+    ...presets.map((option) => ({ id: option.id, name: option.name, description: option.description, captions: option.spec.captions, option, pick: () => onPick(option) })),
     { id: 'plain', name: 'Plain captions', description: 'The clip’s own caption preset, with no style.', captions: null, pick: onPlain },
   ];
   const isSelected = (tile: Tile) => (tile.captions ? !plainSelected && selectedId === tile.id : plainSelected);
@@ -48,14 +51,19 @@ export function StylePresetGrid({ presets, selectedId, plainSelected, onPick, on
 
   return (
     <div className="space-y-2">
-      <div className="grid grid-cols-2 gap-1.5" id="style-tiles">
+      <div className="grid grid-cols-3 gap-2" id="style-tiles">
         {visible.map((tile) => {
           const on = isSelected(tile);
           return (
             <button key={tile.id} type="button" aria-pressed={on} title={tile.description ?? undefined} onClick={tile.pick}
-              className={`overflow-hidden rounded-md border text-left transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${on ? 'border-foreground' : 'border-border hover:border-foreground/40'}`}>
-              <CaptionPreview captions={tile.captions} />
-              <span className={`block truncate px-1.5 py-1 ${on ? 'bg-foreground text-background' : ''}`}>{tile.name}</span>
+              onPointerEnter={() => setPointed(tile.id)} onPointerLeave={() => setPointed(null)} onFocus={() => setPointed(tile.id)} onBlur={() => setPointed(null)}
+              className="group min-w-0 text-left focus-visible:outline-hidden">
+              <span className={cn('block overflow-hidden rounded-md ring-offset-2 ring-offset-background group-focus-visible:ring-2 group-focus-visible:ring-ring', on && 'ring-2 ring-foreground')}>
+                {tile.option && styleExample(tile.option.id)
+                  ? <StylePicture style={tile.option} active={pointed === tile.id} />
+                  : <span className="flex aspect-[9/16] items-end bg-[#111110] [&>*]:w-full"><CaptionPreview captions={tile.captions} /></span>}
+              </span>
+              <span className={cn('mt-1.5 block truncate text-xs', on ? 'font-medium text-foreground' : 'text-muted-foreground')}>{tile.name}</span>
             </button>
           );
         })}
