@@ -185,7 +185,7 @@ export default function DashboardPage() {
           <YourTurn rows={rows.filter((row) => row.key !== 'pick')} />
         )}
         {canMake && (
-          <HeroPasteBar quiet={!loaded || rows.length > 0} onAdded={() => void load()}
+          <HeroPasteBar quiet={!loaded || rows.length > 0} compact={!untouchedWorkspace} onAdded={() => void load()}
             onTrySample={untouchedWorkspace && demoCount > 0 ? showSamples : undefined} />
         )}
         {untouchedWorkspace && <DemoProjects onLoaded={setDemoCount} />}

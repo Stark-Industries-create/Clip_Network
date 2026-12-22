@@ -16,7 +16,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import {
   CAPTION_ANIMATION_LABELS, CAPTION_ANIMATIONS, CAPTION_FONTS, CAPTION_POSITION_LABELS, CAPTION_POSITIONS, COLOR_PROFILE_LABELS, COLOR_PROFILES,
   KEY_WORD_LOOKS, keyWordLook, LUT_IDS, LUT_LABELS, NO_TEMPLATES, SFX_PROFILE_LABELS, TRANSITION_LABELS, TRANSITIONS,
-  type CaptionLook, type EditingStyle, type EditingStyleSpec, type LutId, type Transition,
+  type CaptionLook, type EditingStyleSpec, type LutId, type Transition,
 } from '@/lib/editing-style';
 import { StudioStage } from './StudioStage';
 import type { PreviewAspect } from './studio-data';
@@ -114,7 +114,7 @@ function StudioRow({ icon: Icon, title, summary, open, onToggle, on, onSwitch, s
         <Header {...headerProps}
           className="group flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
           <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-all duration-150 ease-out motion-reduce:transition-none ${
-            on === false ? 'border-border bg-muted text-muted-foreground' : 'border-primary/30 bg-primary/10 text-foreground'}`}>
+            on === false ? 'border-border bg-transparent text-muted-foreground' : 'border-border bg-muted text-foreground'}`}>
             <Icon className="h-4 w-4" />
           </span>
           <span className="min-w-0 flex-1">
@@ -141,25 +141,22 @@ function StudioRow({ icon: Icon, title, summary, open, onToggle, on, onSwitch, s
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section aria-label={title}>
-      <h3 className="bg-muted/50 px-3 pb-1.5 pt-3 font-display text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{title}</h3>
+      <h3 className="px-3 pb-1 pt-5 font-display text-sm font-semibold">{title}</h3>
       {children}
     </section>
   );
 }
 
 /**
- * The split-screen style studio: a top bar to switch, undo and save; the settings panel on the left
+ * The split-screen style studio: a top bar to name, undo and save; the settings panel on the left
  * (style, brand and automatic edits, each row opening its details); and the live preview on the right.
  * Every setting here is a field of the saved style (EditingStyleSpec); nothing is preview-only except the shape.
  */
 export function StyleStudio({
-  styles, sourceId, onSource, draft, onChange, history, onSave, saving, error, onDescribe, describing, planned,
+  draft, onChange, history, onSave, saving, error, onDescribe, describing, planned,
   onReference, matching = false, referenceNote = '',
   canEdit, music, stockFootage, aspect, onAspect,
 }: {
-  styles: { custom: EditingStyle[]; builtIn: EditingStyle[] };
-  sourceId: string;
-  onSource: (id: string) => void;
   draft: Draft;
   onChange: (draft: Draft) => void;
   history: { undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean };
@@ -213,18 +210,9 @@ export function StyleStudio({
 
   return (
     <section aria-label="Style studio" onKeyDown={onKeyDown} className="overflow-hidden rounded-xl border border-border bg-card">
-      {/* Top bar: which style, its name, undo/redo, and saving. */}
+      {/* Top bar: its name, undo/redo, and saving. */}
       <div className="flex flex-wrap items-end gap-3 border-b border-border p-3 sm:p-4">
-        <div className="w-full min-w-0 space-y-1 sm:w-56">
-          <Label htmlFor="studio-source" className="text-xs text-muted-foreground">Start from</Label>
-          <Select id="studio-source" value={sourceId} onChange={(e) => onSource(e.target.value)}>
-            {styles.custom.length > 0 && (
-              <optgroup label="Your styles">{styles.custom.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup>
-            )}
-            <optgroup label="Presets">{styles.builtIn.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup>
-          </Select>
-        </div>
-        <div className="w-full min-w-0 flex-1 space-y-1 sm:w-auto sm:min-w-[12rem]">
+        <div className="w-full min-w-0 flex-1 space-y-1 sm:w-auto sm:min-w-[12rem] sm:max-w-md">
           <Label htmlFor="studio-name" className="text-xs text-muted-foreground">{draft.id ? 'Style name' : 'Name for your new style'}</Label>
           <Input id="studio-name" value={draft.name} maxLength={60} disabled={!canEdit} onChange={(e) => onChange({ ...draft, name: e.target.value })} />
         </div>
@@ -249,7 +237,7 @@ export function StyleStudio({
         )}
       </div>
 
-      <div className="grid lg:grid-cols-[320px_minmax(0,1fr)]">
+      <div className="grid lg:grid-cols-[360px_minmax(0,1fr)]">
         {/* Settings panel. On phones it sits above the preview. */}
         <fieldset disabled={!canEdit} className="min-w-0 border-b border-border lg:border-b-0 lg:border-r">
           <legend className="sr-only">Style settings</legend>

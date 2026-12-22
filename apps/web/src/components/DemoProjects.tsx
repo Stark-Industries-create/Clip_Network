@@ -16,10 +16,10 @@ export type DemoProject = {
 
 /** The project's cover frame, or a film icon when there is none or it fails to load (an expired or missing file). */
 function DemoCover({ src: original }: { src: string | null }) {
-  const { src, failed, onError, onLoad } = useSharpImage(original);
-  if (!src || failed) return <Film className="absolute inset-0 m-auto h-7 w-7 text-muted-foreground" aria-hidden />;
+  const { ref, src, failed, onError, onLoad } = useSharpImage(original);
+  if (!original || failed) return <Film className="absolute inset-0 m-auto h-7 w-7 text-muted-foreground" aria-hidden />;
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt="" loading="lazy" onError={onError} onLoad={onLoad} className="h-full w-full object-cover" />;
+  return <img ref={ref} src={src ?? undefined} alt="" loading="lazy" onError={onError} onLoad={onLoad} className="h-full w-full object-cover" />;
 }
 
 // Phones: a sideways row that snaps card by card. Wider screens: three even columns.

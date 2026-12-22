@@ -12,12 +12,12 @@ const PROBLEM_ICON: Partial<Record<TurnRow['key'], LucideIcon>> = { posts: Alert
 
 /**
  * The first thing on Home: what waits on the person, each with the one button that does it. The first row is the next
- * thing to do and has Home's only lime button. Not shown at all when nothing waits.
+ * thing to do and has Home's only lime button. One thing says itself, so the heading shows only over several. Not shown
+ * at all when nothing waits.
  */
 export function YourTurn({ rows }: { rows: TurnRow[] }) {
   if (!rows.length) return null;
-  return (
-    <Section id="your-turn" title="Waiting for you" count={rows.length}>
+  const list = (
       <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
         {rows.map((row, index) => {
           const Icon = PROBLEM_ICON[row.key];
@@ -26,7 +26,7 @@ export function YourTurn({ rows }: { rows: TurnRow[] }) {
             <li key={row.key} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 {/* One picture slot for every row, so the text of each row starts at the same place. */}
-                <span className="flex h-12 w-20 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted">
+                <span className="flex aspect-video w-24 shrink-0 items-center sm:w-28 justify-center overflow-hidden rounded-md bg-muted">
                   {Icon
                     ? <Icon aria-hidden className={cn('h-4 w-4', row.problem ? 'text-destructive' : 'text-muted-foreground')} />
                     : row.thumbnailUrl && <Thumbnail src={row.thumbnailUrl} className="h-full w-full rounded-none object-cover" />}
@@ -44,6 +44,7 @@ export function YourTurn({ rows }: { rows: TurnRow[] }) {
           );
         })}
       </ul>
-    </Section>
   );
+  if (rows.length === 1) return <section id="your-turn" aria-label="Waiting for you" className="scroll-mt-20">{list}</section>;
+  return <Section id="your-turn" title="Waiting for you" count={rows.length}>{list}</Section>;
 }

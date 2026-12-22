@@ -39,7 +39,7 @@ function useStyles() {
   return { list, all, failed, retry: () => setAttempt((n) => n + 1) };
 }
 
-function StyleTile({ style, label = style.name, selected, onSelect, disabled, autoPlay }: {
+export function StyleTile({ style, label = style.name, selected, onSelect, disabled, autoPlay }: {
   style: EditingStyle; label?: string; selected: boolean; onSelect: () => void; disabled?: boolean; autoPlay?: boolean;
 }) {
   const [active, setActive] = useState(false);
@@ -66,16 +66,19 @@ function StyleTile({ style, label = style.name, selected, onSelect, disabled, au
 }
 
 /** The style being looked at: a large example, who it is for, and everything it does to a clip. */
-function StyleDetail({ style, children }: { style: EditingStyle; children: React.ReactNode }) {
+export function StyleDetail({ style, children, pictureClassName }: { style: EditingStyle; children: React.ReactNode; pictureClassName?: string }) {
   const { bestFor, does } = styleStory(style.description);
   return (
-    <section aria-live="polite" aria-label={style.name} className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-4 md:block">
-      <StylePicture key={style.id} style={style} active autoPlay className="w-full self-start rounded-lg" />
-      <div className="min-w-0 md:mt-4">
-        <h3 className="font-display text-base font-semibold">{style.name}</h3>
-        {bestFor && <p className="text-sm text-muted-foreground">{bestFor}</p>}
-        {does && <p className="mt-1.5 text-sm">{does}</p>}
-        <dl className="mt-3 space-y-1.5 text-xs">
+    <section aria-live="polite" aria-label={style.name} className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-4 md:flex md:flex-col">
+      <StylePicture key={style.id} style={style} active autoPlay className={cn('w-full self-start rounded-lg', pictureClassName)} />
+      {/* Beside the picture on a phone; on wide screens the button comes before the facts, so it stays in view. */}
+      <div className="min-w-0 md:contents">
+        <div>
+          <h3 className="font-display text-base font-semibold">{style.name}</h3>
+          {bestFor && <p className="text-sm text-muted-foreground">{bestFor}</p>}
+          {does && <p className="mt-1.5 text-sm">{does}</p>}
+        </div>
+        <dl className="mt-3 space-y-1.5 text-xs md:order-last md:mt-0">
           {styleFacts(style.spec).map((fact) => (
             <div key={fact.label} className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-2">
               <dt className="text-muted-foreground">{fact.label}</dt><dd>{fact.value}</dd>
@@ -83,7 +86,7 @@ function StyleDetail({ style, children }: { style: EditingStyle; children: React
           ))}
         </dl>
       </div>
-      <div className="col-span-2 md:mt-4">{children}</div>
+      <div className="col-span-2">{children}</div>
     </section>
   );
 }
@@ -170,6 +173,25 @@ export function StylePicker({ value, onChange, disabled }: StyleChoice) {
           })}
       </ul>
       {list && <StyleDialog list={list} value={value} onChange={onChange} open={open} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}
+
+/** The style of the next clips as one centred line under the paste box: its name, and every example one press away. */
+export function StyleLine({ value, onChange, disabled, className }: StyleChoice & { className?: string }) {
+  const { list, all, failed } = useStyles();
+  const [open, setOpen] = useState(false);
+  // The setup page after pasting offers the same choice, so a failed list is left out here.
+  if (failed) return null;
+  const shown = all.find((style) => style.id === (value || list?.defaultStyleId));
+  return (
+    <div className={cn('flex min-h-10 items-center justify-center gap-2 text-sm', className)}>
+      {!list ? <Skeleton className="h-4 w-48" /> : <>
+        {shown && <StylePicture style={shown} className="w-6 shrink-0 rounded" />}
+        <span className="min-w-0 truncate"><span className="text-muted-foreground">Style </span>{shown?.name ?? 'Plain captions'}</span>
+        <Button type="button" size="sm" variant="ghost" className="pointer-coarse:min-h-11" disabled={disabled} onClick={() => setOpen(true)}>Change</Button>
+        <StyleDialog list={list} value={value} onChange={onChange} open={open} onClose={() => setOpen(false)} />
+      </>}
     </div>
   );
 }

@@ -31,11 +31,8 @@ export function sampleFor(styleId: string): { video: string; poster: string } | 
   return (SAMPLE_CLIPS as readonly string[]).includes(slug) ? { video: `/media/styles/${slug}.mp4`, poster: `/media/styles/${slug}.jpg` } : null;
 }
 
-/**
- * The studio's background clip. Its own captions sit in the lower quarter, so the stage shows the upper part
- * of the picture and draws the style being edited on top.
- */
-export const STUDIO_CLIP = { video: '/media/styles/high-energy.mp4', poster: '/media/styles/high-energy.jpg' };
+/** The studio's background clip: a podcast host with no captions of its own (Pexels 6948555), so only the style being edited shows. */
+export const STUDIO_CLIP = { video: '/media/looks/studio-stage.mp4', poster: '/media/looks/studio-stage.jpg' };
 
 /** Fonts the renderer has, with the nearest fonts most browsers have. */
 export function fontStack(font: EditingStyleSpec['captions']['font']) {

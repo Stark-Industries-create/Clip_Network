@@ -9,8 +9,9 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { upgradeHref } from '@/lib/upgrade';
 import { isFileLink } from '@/lib/upload-recording';
-import { StylePicker } from '@/components/styles/StylePicker';
+import { StyleLine, StylePicker } from '@/components/styles/StylePicker';
 import { DEFAULT_PILLS, creatorDefaultsFromPills, pillsForStyle, runStyleFromPills, type StylePills } from '@/lib/run-style';
+import type { EditingStyle } from '@/lib/editing-style';
 import { cn } from '@/lib/utils';
 import { parseChannelLink, type ParsedLink } from '@/lib/channel-link';
 import { CreatorSetupPanel, type SetupCreator } from '@/components/CreatorSetupPanel';
@@ -39,10 +40,12 @@ const CHIP = 'inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-x
  * `onTrySample` is optional: when the page has sample projects to show, it adds a "Try a sample project"
  * trigger that hands control back to the page (the dashboard scrolls to its demo row).
  */
-export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
+export function HeroPasteBar({ onAdded, onTrySample, quiet = false, compact = false }: {
   onAdded?: () => void; onTrySample?: () => void;
   /** Outline the submit button: the page has a more urgent lime action (Home with clips waiting for review). */
   quiet?: boolean;
+  /** One line for the style instead of the row of examples: the workspace already has its own videos and clips to show. */
+  compact?: boolean;
 }) {
   const { token, notify, workspace, user } = useAuth();
   const router = useRouter();
@@ -162,6 +165,11 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
     setPills((p) => ({ ...p, [key]: !p[key] }));
   }
 
+  function pickStyle(id: string, style?: EditingStyle) {
+    setStyleId(id);
+    setPills((p) => (style ? pillsForStyle(p, style) : { ...DEFAULT_PILLS }));
+  }
+
   // One toggle chip: bright neutral when on, quiet when off (lime stays for the paste button). aria-pressed carries the state for screen readers.
   function renderPill(pill: Pill) {
     const on = pills[pill.key];
@@ -185,7 +193,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
 
   return (
     <section aria-labelledby="hero-paste-title"
-      className="relative isolate overflow-hidden rounded-xl border border-border bg-card px-5 py-8 sm:px-10 sm:py-10">
+      className={cn('relative isolate overflow-hidden rounded-xl border border-border bg-card px-5 sm:px-10', compact ? 'py-6 sm:py-8' : 'py-8 sm:py-10')}>
         <h2 id="hero-paste-title" className="text-balance text-center font-display text-2xl font-bold leading-tight tracking-[-0.02em] sm:text-[28px]">
           Get clips from a video or channel
         </h2>
@@ -239,11 +247,9 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
         </p>
 
         </div>
+        {compact ? <StyleLine value={styleId} onChange={pickStyle} className="mt-3" /> : (
         <div className="mx-auto mt-6 max-w-3xl">
-          <StylePicker value={styleId} onChange={(id, style) => {
-            setStyleId(id);
-            setPills((p) => (style ? pillsForStyle(p, style) : { ...DEFAULT_PILLS }));
-          }} />
+          <StylePicker value={styleId} onChange={pickStyle} />
           <details className="group mt-2">
             <summary className="mx-auto flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
               <ChevronDown aria-hidden className="h-4 w-4 -rotate-90 transition-transform group-open:rotate-0 motion-reduce:transition-none" />
@@ -254,7 +260,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
               {STYLE_PILLS.filter((pill) => !styleId || pill.key !== 'wordPop').map(renderPill)}
             </div>
           </details>
-        </div>
+        </div>)}
       {added && <div ref={setup} className="scroll-mt-20"><CreatorSetupPanel key={added.id} creator={added} onDone={() => { setAdded(null); onAdded?.(); }} /></div>}
     </section>
   );

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Loader2, Lock } from 'lucide-react';
+import { AlertTriangle, Bell, Loader2, Lock } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { ProfilePhoto, Thumbnail } from '@/components/ui/profile-photo';
 import { apiRequest } from '@/lib/saas-types';
@@ -208,7 +208,7 @@ function SkipButton({ videoId }: { videoId: string }) {
   return (
     <div className="shrink-0 self-center text-right">
       <button type="button" onClick={() => void skip()} disabled={busy} aria-label="Skip this recording"
-        className="min-h-9 rounded-md border border-border px-3 text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-50">
+        className="min-h-9 rounded-md px-3 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50 pointer-coarse:min-h-11">
         {busy ? 'Skipping…' : 'Skip'}
       </button>
       {error && <p role="alert" className="mt-1 max-w-40 text-xs text-destructive">{error}</p>}
@@ -216,26 +216,31 @@ function SkipButton({ videoId }: { videoId: string }) {
   );
 }
 
-function ItemRow({ item, workerOnline, reviewLink }: { item: PipelineItem; workerOnline: boolean; reviewLink?: boolean }) {
+function ItemRow({ item, workerOnline, reviewLink, shared }: {
+  item: PipelineItem; workerOnline: boolean; reviewLink?: boolean;
+  /** The reason the list already gives above its rows. */
+  shared?: string | null;
+}) {
   const ready = item.clipsReady ?? 0;
   const href = recordingHref({ id: item.videoId, detectionSource: item.detectionSource });
+  const says = describeStage(item, workerOnline);
   return (
-    <li className="flex gap-3 p-3">
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3 sm:flex-nowrap">
       <Link href={href} className="shrink-0">
-        <Thumbnail src={item.thumbnailUrl} className="h-12 w-20" />
+        <Thumbnail src={item.thumbnailUrl} className="aspect-video w-24 sm:w-32" />
       </Link>
       <div className="min-w-0 flex-1">
-        <Link href={href} className="line-clamp-1 text-xs font-medium hover:text-primary">{item.title}</Link>
+        <Link href={href} className="line-clamp-1 text-sm font-medium underline-offset-4 hover:underline">{item.title}</Link>
         <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <ProfilePhoto src={item.creator.avatarUrl} name={item.creator.displayName} size={14} />
+          <ProfilePhoto src={item.creator.avatarUrl} name={item.creator.displayName} size={16} />
           <span className="truncate">{item.creator.displayName}</span>
         </div>
-        <p className={cn('mt-1 text-xs', item.stage === 'HELD_BY_PLAN' ? 'text-warning' : item.stage === 'RETRYING' && !isPlannedWait(item) && workerOnline ? 'text-destructive' : 'text-muted-foreground')}>
-          {describeStage(item, workerOnline)}
+        <p className={cn('mt-1 text-xs', item.stage === 'HELD_BY_PLAN' ? 'text-warning' : 'text-muted-foreground')}>
+          {says === shared ? 'Waiting to try again.' : says}
           {item.stage === 'HELD_BY_PLAN' && <> <Link href="/settings/billing" className="underline">Upgrade</Link></>}
         </p>
-        {/* Nothing moves while clip making is paused or a step is being retried, so the bar does not pulse. */}
-        {item.stage !== 'HELD_BY_PLAN' && item.stage !== 'PAUSED' && <Steps stage={item.stage} moving={workerOnline && item.stage !== 'RETRYING'} />}
+        {/* The steps show only while something moves along them. */}
+        {item.stage !== 'HELD_BY_PLAN' && item.stage !== 'PAUSED' && item.stage !== 'RETRYING' && <Steps stage={item.stage} moving={workerOnline} />}
       </div>
       {reviewLink && ready > 0 && (
         <Link href={`/approvals?recording=${encodeURIComponent(item.videoId)}`}
@@ -266,7 +271,7 @@ function QueueControls({ paused, canClear }: { paused: boolean; canClear: boolea
     notify(done(res.json.data ?? {}), 'success');
     void poll();
   };
-  const button = 'rounded-md border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-50';
+  const button = 'min-h-8 rounded-md px-3 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50 pointer-coarse:min-h-11';
   const cleared = (data: Record<string, number | boolean>) => {
     const skipped = Number(data.skipped ?? 0);
     const running = Number(data.running ?? 0);
@@ -280,7 +285,7 @@ function QueueControls({ paused, canClear }: { paused: boolean; canClear: boolea
         {paused ? 'Resume' : 'Pause'}
       </button>
       {canClear && (confirmClear ? (
-        <button type="button" disabled={busy} className={cn(button, 'border-destructive/50 text-destructive hover:text-destructive')}
+        <button type="button" disabled={busy} className={cn(button, 'text-destructive hover:text-destructive')}
           onClick={() => void act('/api/v1/monitor/clear-queue', undefined, cleared)}>
           Yes, clear queue
         </button>
@@ -300,12 +305,21 @@ function NotifyOptIn() {
   useEffect(() => { setPermission(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission); }, []);
   if (permission !== 'default') return null;
   return (
-    <button type="button" className="text-xs text-foreground underline underline-offset-2"
+    <Button type="button" size="sm" variant="ghost" className="text-muted-foreground pointer-coarse:min-h-11"
       onClick={() => void Notification.requestPermission().then(setPermission)}>
-      Notify me when clips are ready
-    </button>
+      <Bell className="h-3.5 w-3.5" aria-hidden="true" /> Notify me when ready
+    </Button>
   );
 }
+
+/** Recordings that failed a step and are tried again by themselves, all for the same reason: said once, above them. */
+function sharedRetry(items: PipelineItem[], workerOnline: boolean): string | null {
+  const failed = items.filter((item) => item.stage === 'RETRYING' && !isPlannedWait(item)).map((item) => describeStage(item, workerOnline));
+  return workerOnline && failed.length > 1 && new Set(failed).size === 1 ? failed[0]! : null;
+}
+
+/** Nothing is being worked on: every recording waits to be tried again. */
+const onlyRetrying = (items: PipelineItem[]) => items.length > 0 && items.every((item) => item.stage === 'RETRYING');
 
 /** Everything between "found on the channel" and "ready for review", for the Approval queue and Dashboard. */
 export function PipelineList({ className, reviewLinks, hideHint }: {
@@ -332,33 +346,37 @@ export function PipelineList({ className, reviewLinks, hideHint }: {
       </section>
     );
   }
+  const shared = sharedRetry(working, status.workerOnline);
+  const retrying = onlyRetrying(working);
   const partable = held.some((item) => item.hold === 'RECORDING_LENGTH');
   return (
     <section className={cn('rounded-lg border border-border bg-card', className)} aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
         <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
-          {working.length > 0 && status.workerOnline && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />}
-          {working.length ? `Working on ${working.length} ${working.length === 1 ? 'video' : 'videos'}` : status.paused ? 'Auto clipping is paused' : 'Waiting on your plan'}
+          {working.length > 0 && !retrying && status.workerOnline && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />}
+          {working.length ? `${retrying ? 'Waiting to try again:' : 'Working on'} ${working.length} ${working.length === 1 ? 'video' : 'videos'}` : status.paused ? 'Auto clipping is paused' : 'Waiting on your plan'}
         </h2>
         {/* Nothing runs while the plan holds everything: the way on is an upgrade, not a pause. Resume always shows. */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1">
+          {!hideHint && working.length > 0 && <NotifyOptIn />}
           {(working.length > 0 || status.paused) && <QueueControls paused={Boolean(status.paused)} canClear={working.length > 0 || pausedItems.length > 0} />}
           {!working.length && <Button variant="outline" asChild><Link href="/settings/billing">Upgrade</Link></Button>}
         </div>
-        {!hideHint && working.length > 0 && (
-          <p className="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <NotifyOptIn />
-          </p>
-        )}
       </div>
       {!status.workerOnline && working.length > 0 && (
         <p className="flex items-center gap-2 border-b border-border bg-warning/10 px-4 py-2 text-xs text-warning">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Clip making is paused on our side. These continue on their own; you don't need to do anything.
         </p>
       )}
+      {shared && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-muted/40 px-4 py-3">
+          <p className="min-w-0 flex-1 basis-72 text-sm text-muted-foreground">{shared}</p>
+          {/upload the video/i.test(shared) && <Button variant="outline" asChild><Link href="/sources?upload=1">Upload a video</Link></Button>}
+        </div>
+      )}
       {working.length > 0 && (
         <ul className="divide-y divide-border">
-          {working.map((item) => <ItemRow key={item.videoId} item={item} workerOnline={status.workerOnline} reviewLink={reviewLinks} />)}
+          {working.map((item) => <ItemRow key={item.videoId} item={item} workerOnline={status.workerOnline} reviewLink={reviewLinks} shared={shared} />)}
         </ul>
       )}
       {held.length > 0 && (
@@ -446,8 +464,9 @@ export function PipelineIndicator() {
 
   if (!status || (!status.working && !status.held)) return null;
   const working = status.working;
+  const retrying = onlyRetrying(status.items.filter((item) => item.stage !== 'HELD_BY_PLAN' && item.stage !== 'PAUSED'));
   const label = working
-    ? (status.workerOnline ? `Making clips · ${working}` : `Clipping paused · ${working}`)
+    ? (status.workerOnline ? `${retrying ? 'Trying again' : 'Making clips'} · ${working}` : `Clipping paused · ${working}`)
     : `${status.held} paused by plan limit`;
 
   return (

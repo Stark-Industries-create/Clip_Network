@@ -45,14 +45,14 @@ export function PlatformIcon({ platform, className }: { platform: string; classN
  * or fails to load. Callers that leave it out get the same placeholder as before.
  */
 export function Thumbnail({ src: original, className, fallback }: { src?: string | null; className?: string; fallback?: React.ReactNode }) {
-  // The sharpest size the platform has (useSharpImage steps down when it is missing).
-  const { src, failed, onError, onLoad } = useSharpImage(original);
-  if (!src || failed) {
+  // The platform's size that fits this box (useSharpImage steps down when it is missing).
+  const { ref, src, failed, onError, onLoad } = useSharpImage(original);
+  if (!original || failed) {
     if (fallback !== undefined) return <>{fallback}</>;
     return <span aria-hidden="true" className={cn('block shrink-0 rounded-md bg-muted', className)} />;
   }
   // Lazy and decoded off the main thread: the clip lists show many of these at once and most start off screen.
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={onError} onLoad={onLoad}
+  return <img ref={ref} src={src ?? undefined} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={onError} onLoad={onLoad}
     className={cn('block shrink-0 rounded-md bg-muted object-cover', className)} />;
 }

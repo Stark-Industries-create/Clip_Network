@@ -420,3 +420,12 @@ No layout package was added: the kit already covers these.
 - **Stable targets.** Buttons used repeatedly keep their place from one item to the next (the review rail reserves
   height for the facts above them).
 - **Admin looks like the app.** Same titles, spacing and tone; no timecodes or poster type.
+
+### Pictures and pickers (2026-12-23)
+
+- Thumbnails: use `Thumbnail` or `useSharpImage` (`lib/thumbnails.ts`). They load the platform's picture that fits the
+  box; a 1280 px picture squeezed into a list row looks jagged. List thumbnails are 16:9 and at least 96 px wide.
+- A page for choosing something opens on the choices with real examples, and opens its editor only when asked
+  (`/styles`: `StyleGallery`, then `StyleStudio`).
+- When several rows wait for the same reason, say the reason once above them, with the action that solves it.
+- A status label marks what needs an answer. The normal state (an approved clip) has none.

@@ -80,9 +80,7 @@ export function StudioStage({ spec, aspect, onAspect, onPosition, editable }: {
     if (index >= 0 && index < CAPTION_POSITIONS.length) onPosition(CAPTION_POSITIONS[index]!);
   };
 
-  // Tall shapes show the upper part of the sample (its own captions sit low); wide ones show the middle.
   const zoom = zoomed ? spec.motion.punchInZoomPct / 100 : 1;
-  const base = ratio < 1 ? 1.32 : 1;
 
   return (
     <div className="flex min-w-0 flex-col items-center gap-3">
@@ -130,8 +128,8 @@ export function StudioStage({ spec, aspect, onAspect, onPosition, editable }: {
           muted loop playsInline preload="metadata" aria-hidden
           className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out motion-reduce:transition-none"
           style={{
-            objectPosition: ratio < 1 ? '50% 0%' : '50% 32%', filter: colorFilter(spec.color),
-            transform: `scale(${base * zoom})`, transformOrigin: ratio < 1 ? '50% 0%' : '50% 40%',
+            objectPosition: ratio < 1 ? '50% 50%' : '50% 34%', filter: colorFilter(spec.color),
+            transform: `scale(${zoom})`, transformOrigin: '50% 40%',
           }}
         />
         {spec.color.profile === 'FILM' && <div aria-hidden className="absolute inset-0" style={{ boxShadow: 'inset 0 0 60px rgba(0,0,0,0.55)' }} />}
@@ -212,8 +210,7 @@ export function StudioStage({ spec, aspect, onAspect, onPosition, editable }: {
         ))}
       </div>
       <p className="max-w-sm text-center text-xs text-muted-foreground">
-        {editable && c.enabled ? 'Drag the captions, or focus them and use the arrow keys, to move them. ' : ''}
-        A close preview of the look. New clips are made in the shape chosen above; one clip can still be changed in the editor.
+        {editable && c.enabled ? 'Drag the captions to move them. ' : ''}New clips are made in this shape.
       </p>
     </div>
   );

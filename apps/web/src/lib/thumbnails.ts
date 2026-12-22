@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type SyntheticEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react';
 
 const YOUTUBE_THUMB = /^(https:\/\/i\d?\.ytimg\.com\/vi(?:_webp)?\/[\w-]{6,}\/)(default|mqdefault|hqdefault|sddefault)(\.(?:jpg|webp))(\?.*)?$/;
 const YOUTUBE_SHARP = /^(https:\/\/i\d?\.ytimg\.com\/vi(?:_webp)?\/[\w-]{6,}\/)(hq720|maxresdefault)(\.(?:jpg|webp))(\?.*)?$/;
@@ -18,6 +18,28 @@ export function sharpThumbnail(url: string): string {
   return url;
 }
 
+const YOUTUBE_ANY = /^(https:\/\/i\d?\.ytimg\.com\/vi(?:_webp)?\/[\w-]{6,}\/)(?:default|mqdefault|hqdefault|sddefault|hq720|maxresdefault)(\.(?:jpg|webp))(\?.*)?$/;
+const TWITCH_ANY = /^(https:\/\/static-cdn\.jtvnw\.net\/.+-)\d+x\d+(\.(?:jpg|png|jpeg))$/;
+
+/**
+ * The thumbnail that suits a box `width` device pixels wide. A 1280 px picture squeezed into a small list row looks
+ * jagged, because browsers drop pixels when they shrink a picture that far, so small boxes get the platform's 320 px one.
+ */
+export function thumbnailForWidth(url: string, width: number): string {
+  if (width <= 0) return sharpThumbnail(url);
+  const youtube = YOUTUBE_ANY.exec(url);
+  if (youtube) return width <= 320 ? `${youtube[1]}mqdefault${youtube[2]}` : sharpThumbnail(url);
+  const twitch = TWITCH_ANY.exec(url);
+  if (twitch) return `${twitch[1]}${width <= 320 ? '320x180' : width <= 640 ? '640x360' : '1280x720'}${twitch[2]}`;
+  return url;
+}
+
+/** How wide a 16:9 picture is drawn to cover the image's box, in device pixels (0 before it has a size). */
+function drawnWidth(image: HTMLImageElement | null) {
+  if (!image) return 0;
+  return Math.ceil(Math.max(image.offsetWidth, (image.offsetHeight * 16) / 9) * (window.devicePixelRatio || 1));
+}
+
 /** What to show when the sharp version does not exist: YouTube's 480x360 that every video has, or the original. */
 export function thumbnailFallback(sharp: string, original: string): string | null {
   const youtube = YOUTUBE_SHARP.exec(sharp);
@@ -26,15 +48,17 @@ export function thumbnailFallback(sharp: string, original: string): string | nul
 }
 
 /**
- * An image source that starts at the sharpest thumbnail and steps down when it is missing. YouTube can answer a
+ * An image source in the size its box needs (put `ref` on the image), stepping down when that size is missing. YouTube can answer a
  * missing size with a 120x90 grey placeholder instead of an error, so a tiny result steps down too.
  * `failed` is true once nothing is left to try.
  */
 export function useSharpImage(original: string | null | undefined) {
-  const [src, setSrc] = useState(() => (original ? sharpThumbnail(original) : null));
+  const ref = useRef<HTMLImageElement>(null);
+  // Chosen once the box is measured, before the first paint, so only the size in use is downloaded.
+  const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    setSrc(original ? sharpThumbnail(original) : null);
+  useLayoutEffect(() => {
+    setSrc(original ? thumbnailForWidth(original, drawnWidth(ref.current)) : null);
     setFailed(false);
   }, [original]);
   const stepDown = () => {
@@ -43,7 +67,7 @@ export function useSharpImage(original: string | null | undefined) {
     else setFailed(true);
   };
   return {
-    src, failed,
+    ref, src, failed,
     onError: stepDown,
     onLoad: (event: SyntheticEvent<HTMLImageElement>) => {
       const image = event.currentTarget;

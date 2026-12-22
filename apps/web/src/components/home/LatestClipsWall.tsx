@@ -12,11 +12,10 @@ import { cn } from '@/lib/utils';
 
 const AWAITING_REVIEW = ['AWAITING_APPROVAL', 'NEEDS_REVIEW'];
 
-/** One word and a small square of colour for where the clip stands, the way a list says it at a glance. */
+/** One word and a small square of colour when the clip still needs an answer; an approved clip needs no label. */
 function standing(clip: ClipListItem): { label: string; tone: string } | null {
   if (AWAITING_REVIEW.includes(clip.approvalStatus)) return { label: 'Waiting', tone: 'bg-warning' };
   if (clip.approvalStatus === 'REJECTED') return { label: 'Rejected', tone: 'bg-muted-foreground' };
-  if (clip.approvalStatus === 'APPROVED') return { label: 'Approved', tone: 'bg-success' };
   return null;
 }
 

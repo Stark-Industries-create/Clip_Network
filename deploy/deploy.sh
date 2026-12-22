@@ -119,13 +119,24 @@ if ! "${COMPOSE[@]}" run --rm --no-deps -T api "${MIGRATE[@]}"; then
   exit 1
 fi
 
-step "Restarting on the new images (the worker finishes its current job first, up to 10 minutes)"
-# `up` fails when the new api never turns healthy (its dependants refuse to start). Under set -e
-# that would exit before the rollback below, so its result is left to the readiness check.
+# The site first, by itself: replacing everything in one go kept it down for as long as the worker took to finish its
+# current job (up to nine minutes of 502 on 2026-12-23). Skipped on a first install, where the full `up` below also
+# starts what the api needs.
+# `up` fails when the new api never turns healthy. Under set -e that would exit before the rollback below, so its result
+# is left to the readiness check.
 started=1
-"${COMPOSE[@]}" up -d --no-build --remove-orphans || started=0
-# nginx resolves api/web once at start; recreated containers may have new addresses.
-"${COMPOSE[@]}" restart nginx || true
+if [[ -n "$("${COMPOSE[@]}" ps -q --status running api)" ]]; then
+  step "Switching the site to the new images"
+  "${COMPOSE[@]}" up -d --no-build --no-deps --wait --wait-timeout 300 api || started=0
+  if [[ $started -eq 1 ]]; then "${COMPOSE[@]}" up -d --no-build --no-deps --wait --wait-timeout 300 web || started=0; fi
+  # nginx resolves api/web once at start; recreated containers may have new addresses.
+  "${COMPOSE[@]}" restart nginx || true
+fi
+if [[ $started -eq 1 ]]; then
+  step "Restarting the rest (the worker finishes its current job first, up to 10 minutes; the site stays up)"
+  "${COMPOSE[@]}" up -d --no-build --remove-orphans || started=0
+  "${COMPOSE[@]}" restart nginx || true
+fi
 
 step "Waiting for the API"
 if [[ $started -eq 1 ]] && wait_until_ready; then
