@@ -53,6 +53,18 @@ describe('seo-content', () => {
     }
   });
 
+  it('links the pages Google left out of its index from the text of other pages', () => {
+    const prose = LANDING_PAGES.flatMap((p) => p.blocks.flatMap((b) => [...b.paragraphs, ...(b.after ?? [])])).join(' ');
+    for (const path of ['/moment-finder', '/eklipse-alternative']) expect(prose, path).toContain(`](${path})`);
+  });
+
+  it('writes every monthly price with its currency', () => {
+    for (const p of LANDING_PAGES) {
+      const cells = p.blocks.flatMap((b) => b.table?.rows.flat() ?? []);
+      for (const cell of cells) expect(cell, p.path).not.toMatch(/(?<![$\d.,])\d[\d.,]*\/month/);
+    }
+  });
+
   it('keeps every landing page and guide <title> to 70 characters, dropping the brand suffix when needed', () => {
     for (const t of [...LANDING_PAGES.map((p) => p.title), ...GUIDES.map((g) => g.title)]) {
       expect(docTitle(t).absolute.length, t).toBeLessThanOrEqual(70);
