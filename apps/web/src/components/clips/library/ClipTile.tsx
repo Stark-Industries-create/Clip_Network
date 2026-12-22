@@ -29,6 +29,8 @@ export interface TileApi {
   post: (clip: ClipListItem) => void;
   approve: (clip: ClipListItem) => void;
   archive: (clip: ClipListItem) => void;
+  /** Asks, then deletes the clip; absent for people who cannot delete. */
+  remove?: (clip: ClipListItem) => void;
   copyLink: (clip: ClipListItem) => void;
   rate: (clip: ClipListItem, value: 'UP' | 'DOWN') => void;
 }

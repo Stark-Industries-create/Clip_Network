@@ -2,21 +2,19 @@
 
 import React, { useId, useRef, useState } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { STATUS_PARAMS, type StageCounts, type StatusParam } from '@/lib/clip-stages';
-import { CLIP_GROUPINGS, type ClipGrouping } from '@/lib/clip-groups';
+import type { ClipGrouping } from '@/lib/clip-groups';
 import type { LibrarySort } from './useLibraryUrlState';
 
-/** Order choices, in the rail and the phone's Filters sheet. */
+/** Order choices in the Filters panel. */
 export const SORT_OPTIONS: { value: LibrarySort; label: string }[] = [
   { value: 'score', label: 'Best score first' },
   { value: 'recent', label: 'Newest first' },
 ];
 
-// One row style for every choice list in the rail: the chosen row gets a soft fill and a bar on its left edge, never
+// One row style for every choice list in the Filters panel: the chosen row gets a soft fill and a bar on its left edge, never
 // lime (lime is kept for New clip). Rows grow to 40 px on touch screens.
 const rowClass = (on: boolean) => cn(
   'flex h-8 w-full items-center justify-between gap-2 rounded-md px-2 text-left text-sm outline-none transition-colors',
@@ -24,7 +22,7 @@ const rowClass = (on: boolean) => cn(
   on ? 'bg-foreground/[0.08] font-medium text-foreground shadow-[inset_2px_0_0_hsl(var(--foreground))]' : 'text-muted-foreground',
 );
 
-export const railLabel = 'text-xs font-medium text-muted-foreground';
+export const filterLabel = 'text-xs font-medium text-muted-foreground';
 
 /**
  * A single-choice list drawn as rows (role radiogroup): click a row, or move with the arrow keys. `trailing` puts
@@ -98,10 +96,10 @@ export function StatusList({ value, onChange, counts }: {
   );
 }
 
-/** The search box of the rail (and, larger, of the phone's bar). "/" jumps to it from anywhere on the page. */
+/** The library's search box: taller with 16 px text on touch screens, so iOS does not zoom. "/" jumps to it from anywhere on the page. */
 export const SearchBox = React.forwardRef<HTMLInputElement, {
-  value: string; onChange: (value: string) => void; large?: boolean; className?: string;
-}>(function SearchBox({ value, onChange, large = false, className }, ref) {
+  value: string; onChange: (value: string) => void; className?: string;
+}>(function SearchBox({ value, onChange, className }, ref) {
   // Esc clears the search; a second Esc (with nothing left to clear) leaves the box.
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key !== 'Escape') return;
@@ -116,17 +114,14 @@ export const SearchBox = React.forwardRef<HTMLInputElement, {
       <Input ref={ref} type="text" value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown}
         placeholder="Search clips" aria-label="Search clips" aria-keyshortcuts="/ Control+K Meta+K"
         autoComplete="off" spellCheck={false}
-        className={cn('rounded-md pl-8 pr-8', large ? 'h-11 text-base' : 'h-9 text-sm')} />
-      {!large && (
-        <kbd aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-mono text-[12px] text-muted-foreground">/</kbd>
-      )}
+        className={"h-9 rounded-md pl-8 pr-8 text-sm"} />
+      <kbd aria-hidden className="pointer-coarse:hidden pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-mono text-[12px] text-muted-foreground">/</kbd>
     </div>
   );
 });
 
-export interface RailProps {
-  qInput: string;
-  setQInput: (value: string) => void;
+/** What the Filters panel shows and changes. */
+export interface FilterProps {
   status: StatusParam;
   setStatus: (value: StatusParam) => void;
   counts: StageCounts | null;
@@ -136,37 +131,5 @@ export interface RailProps {
   setSort: (value: LibrarySort) => void;
   canClear: boolean;
   onClear: () => void;
-  searchRef?: React.Ref<HTMLInputElement>;
 }
 
-/**
- * The left rail on tablets and up: search, Status with counts, Group by, Order and
- * Clear filters. It sticks under the header while the clips scroll (the header is 56 px tall, plus 16 px of air).
- */
-export function FilterRail({ qInput, setQInput, status, setStatus, counts, group, setGroup, sort, setSort, canClear, onClear, searchRef }: RailProps) {
-  return (
-    <aside aria-label="Filters"
-      className="sticky top-[72px] hidden max-h-[calc(100vh-88px)] space-y-6 self-start overflow-y-auto border-r border-border pr-4 md:block">
-      <SearchBox ref={searchRef} value={qInput} onChange={setQInput} />
-      <div className="space-y-2">
-        <p className={railLabel}>Status</p>
-        <StatusList value={status} onChange={setStatus} counts={counts} />
-      </div>
-      <div className="space-y-3">
-        <label className="block space-y-1.5">
-          <span className={railLabel}>Group by</span>
-          <Select value={group} onChange={(e) => setGroup(e.target.value as ClipGrouping)}>
-            {CLIP_GROUPINGS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-          </Select>
-        </label>
-        <label className="block space-y-1.5">
-          <span className={railLabel}>Order</span>
-          <Select value={sort} onChange={(e) => setSort(e.target.value as LibrarySort)}>
-            {SORT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-          </Select>
-        </label>
-      </div>
-      {canClear && <Button variant="ghost" size="sm" onClick={onClear}>Clear filters</Button>}
-    </aside>
-  );
-}

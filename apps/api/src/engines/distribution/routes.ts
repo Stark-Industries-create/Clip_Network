@@ -339,7 +339,7 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
     }
     const d = parsed.data;
     const [creator, account] = await Promise.all([
-      prisma.creatorAccount.findFirst({ where: { id: d.creatorId, workspaceId: ctx.workspaceId } }),
+      prisma.creatorAccount.findFirst({ where: { id: d.creatorId, workspaceId: ctx.workspaceId, removedAt: null } }),
       prisma.socialAccount.findFirst({ where: { id: d.socialAccountId, workspaceId: ctx.workspaceId } }),
     ]);
     if (!creator || !account) {

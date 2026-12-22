@@ -290,6 +290,7 @@ model CreatorAccount {
   clipShorts            Boolean   @default(false) // true: Shorts found by watching are clipped like any recording, not skipped
   facecamCropJson       String?
   editingStyleId        String? // overrides the workspace default style for this creator's clips
+  removedAt             DateTime? // removed by a person who kept its clips: hidden everywhere but on those clips; adding the channel again brings it back
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 

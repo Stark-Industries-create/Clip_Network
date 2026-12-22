@@ -95,7 +95,7 @@ export async function syncCreatorDefaultCampaign(prisma: PrismaClient, creator: 
 export async function ensureDefaultCampaigns(prisma: PrismaClient) {
   const covered = await prisma.campaign.findMany({ where: { defaultForCreatorId: { not: null } }, select: { defaultForCreatorId: true } });
   const creators = await prisma.creatorAccount.findMany({
-    where: { id: { notIn: covered.map((c) => c.defaultForCreatorId!) } },
+    where: { id: { notIn: covered.map((c) => c.defaultForCreatorId!) }, removedAt: null },
     select: { id: true, workspaceId: true, displayName: true, requiredTopicsJson: true, bannedKeywordsJson: true, disallowLogos: true },
   });
   // Their clips already carry the verdict from these same rules (migration backfill), so no re-check.

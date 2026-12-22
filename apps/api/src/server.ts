@@ -953,7 +953,7 @@ export function buildServer(prisma: PrismaClient, options: {
           where: { workspaceId: ctx.workspaceId },
           select: { executionStatus: true, approvalStatus: true, compliancePassed: true, durationMs: true },
         }),
-        prisma.creatorAccount.count({ where: { workspaceId: ctx.workspaceId } }),
+        prisma.creatorAccount.count({ where: { workspaceId: ctx.workspaceId, removedAt: null } }),
         prisma.socialAccount.count({ where: { workspaceId: ctx.workspaceId } }),
         prisma.publishPost.count({ where: { workspaceId: ctx.workspaceId } }),
         prisma.auditLog.findMany({

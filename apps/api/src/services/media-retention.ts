@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import { SAAS_PLANS } from '@clip-network/shared';
 import { deleteObject, listObjects, type S3StorageConfig, type StoredObject } from '../integrations/storage.js';
+import { removeDeletedMedia } from './clip-deletion.js';
 
 /**
  * Media retention: storage otherwise only shrinks when a workspace is deleted. Once a day an upkeep worker
@@ -302,6 +303,8 @@ export function startMediaRetention(params: {
   const tick = () => {
     if (running) return;
     running = (async () => {
+      // Files of clips people deleted, whatever the daily pass is up to.
+      await removeDeletedMedia(params.prisma, store, 200);
       if (!await claimRetentionRun(params.prisma, new Date(), DAY - 5 * 60_000)) return;
       const result = await runMediaRetentionPass(params.prisma, store, { log: params.log });
       if (result.more) await releaseRetentionRun(params.prisma);

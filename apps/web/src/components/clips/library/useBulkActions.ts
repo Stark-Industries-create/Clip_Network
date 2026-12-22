@@ -103,6 +103,23 @@ export function archiveMessage(
   return { text: succeeded === 1 ? `Clip ${verb}.` : `${succeeded} clips ${verb}.`, tone: 'success' };
 }
 
+/** The question before clips are deleted, for one clip or many. */
+export function deleteQuestion(count: number, title?: string) {
+  return {
+    title: count === 1 ? 'Delete this clip?' : `Delete ${count} clips?`,
+    description: `${count === 1 && title ? `"${title}" and its video are` : 'The videos are'} removed for good. Posts already published stay on your accounts.`,
+    confirmLabel: 'Delete', destructive: true,
+  };
+}
+
+/** The toast after deleting, from what the server deleted and why it refused the rest. */
+export function deleteMessage(succeeded: number, failed: number, reasons: readonly string[] = []): { text: string; tone: 'success' | 'error' } {
+  const why = refusal(failed, reasons);
+  if (succeeded === 0) return { text: `Could not delete ${failed === 1 ? 'this clip' : `these ${failed} clips`}. ${why ?? 'Try again.'}`, tone: 'error' };
+  if (failed > 0) return { text: `${succeeded} deleted. ${failed} could not be deleted.${why ? ` ${why}` : ''}`, tone: 'error' };
+  return { text: succeeded === 1 ? 'Clip deleted.' : `${succeeded} clips deleted.`, tone: 'success' };
+}
+
 /**
  * The shape the library keeps for one clip, from the full clip GET /api/v1/clips/:id sends. Only the list's fields
  * are kept, so a refreshed clip weighs the same as the others; the thumbnail link, which only the list signs, is

@@ -74,6 +74,8 @@ export interface Creator {
   /** Why the last channel check failed, when it did. */
   sourceAccessError?: string | null;
   lastPolledAt?: string | null;
+  /** How many clips and recordings this creator has; sent with the creator list. */
+  _count?: { clips: number; channelVideos: number };
 }
 
 export interface SocialAccount {

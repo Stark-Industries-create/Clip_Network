@@ -129,6 +129,9 @@ export function ClipTileActions({ clip, api, busyDownload, busyApprove, rating, 
             </button>
           )}
           <button type="button" role="menuitem" className={menuItem} onClick={run(() => api.current.toggleSelect(clip.id, false))}>Select</button>
+          {api.current.remove && (
+            <button type="button" role="menuitem" className={cn(menuItem, 'border-t border-border text-destructive')} onClick={run(() => api.current.remove?.(clip))}>Delete</button>
+          )}
         </div>
       )}
     </>

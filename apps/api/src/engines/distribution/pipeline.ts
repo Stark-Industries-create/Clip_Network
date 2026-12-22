@@ -154,8 +154,8 @@ export async function getPipelineStatus(prisma: PrismaClient, workspaceId: strin
   const workerOnline = Boolean(heartbeat && now - heartbeat.seenAt.getTime() < WORKER_STALE_MS);
   // Paused: every channel's automatic clipping is off (the workspace-wide pause, or each one by hand).
   const [channels, watched] = await Promise.all([
-    prisma.creatorAccount.count({ where: { workspaceId, platform: { not: 'UPLOAD' } } }),
-    prisma.creatorAccount.count({ where: { workspaceId, platform: { not: 'UPLOAD' }, autoMonitorEnabled: true } }),
+    prisma.creatorAccount.count({ where: { workspaceId, platform: { not: 'UPLOAD' }, removedAt: null } }),
+    prisma.creatorAccount.count({ where: { workspaceId, platform: { not: 'UPLOAD' }, autoMonitorEnabled: true, removedAt: null } }),
   ]);
   const working = items.filter((item) => !['HELD_BY_PLAN', 'PAUSED'].includes(item.stage)).length;
   return {

@@ -14,7 +14,7 @@ export const DEFAULT_ROUTE = { minComplianceScore: 75, captionTemplate: '{hook} 
 
 /** Rules for a newly connected account; returns how many were made. */
 export async function linkNewAccount(prisma: PrismaClient, workspaceId: string, socialAccountId: string) {
-  const creators = await prisma.creatorAccount.findMany({ where: { workspaceId }, select: { id: true }, take: 2 });
+  const creators = await prisma.creatorAccount.findMany({ where: { workspaceId, removedAt: null }, select: { id: true }, take: 2 });
   if (creators.length !== 1) return 0;
   return createMissing(prisma, workspaceId, [[creators[0]!.id, socialAccountId]]);
 }

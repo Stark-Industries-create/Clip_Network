@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Archive, ArchiveRestore, CheckCircle2, Download, Send, X } from 'lucide-react';
+import { Archive, ArchiveRestore, CheckCircle2, Download, Send, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 /**
@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
  * outline or ghost: lime stays on New clip. It sticks to the bottom of the grid on wide screens and spans the
  * bottom of the screen on phones, above the home bar.
  */
-export function SelectionBar({ count, matching, everyMatching, onSelectAll, onPost, onDownload, reviewHref, canReview, unarchive, onArchive, onClear }: {
+export function SelectionBar({ count, matching, everyMatching, onSelectAll, onPost, onDownload, reviewHref, canReview, unarchive, onArchive, onDelete, onClear }: {
   count: number;
   /** How many clips match the filters now. */
   matching: number;
@@ -26,6 +26,8 @@ export function SelectionBar({ count, matching, everyMatching, onSelectAll, onPo
   /** Under the Archived filter the bar unarchives instead. */
   unarchive: boolean;
   onArchive: () => void;
+  /** Deletes the selected clips after a question; absent for people who cannot delete. */
+  onDelete?: () => void;
   onClear: () => void;
 }) {
   if (count === 0) return null;
@@ -54,6 +56,7 @@ export function SelectionBar({ count, matching, everyMatching, onSelectAll, onPo
           {unarchive ? 'Unarchive' : 'Archive'}
         </Button>
       )}
+      {onDelete && <Button variant="outline" className={button} onClick={onDelete}><Trash2 aria-hidden className="h-4 w-4" /> Delete</Button>}
       <Button variant="ghost" className={button} onClick={onClear}><X aria-hidden className="h-4 w-4" /> Clear</Button>
     </div>
   );

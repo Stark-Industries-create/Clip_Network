@@ -2,8 +2,8 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { Archive, ArchiveRestore, Download, Loader2 } from 'lucide-react';
+import { useParams, useRouter } from 'next/navigation';
+import { Archive, ArchiveRestore, Download, Loader2, Trash2 } from 'lucide-react';
 import { frameSizeOf } from '@clip-network/shared/client';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/dialog';
@@ -29,6 +29,7 @@ import { readRetentionRisk } from '@/components/clips/retention-risk';
 import { ReviewHistory, ReviewOptions } from '@/components/clips/ReviewPanel';
 import { readStoryBeats } from '@/components/clips/story-beats';
 import { useClipActions } from '@/components/clips/useClipActions';
+import { deleteQuestion } from '@/components/clips/library/useBulkActions';
 import { UNDO_WINDOW_MS, useUndoWindow } from '@/components/clips/undo-window';
 import { SeriesPanel } from '@/components/clips/ClipSeries';
 import { VersionHistory, type ClipVersionRow } from '@/components/clips/VersionHistory';
@@ -98,6 +99,7 @@ export default function ClipPage() {
 /** One clip: watch it, do the one next thing, go on to the next clip. Everything else is a closed line. */
 function OneClip({ id }: { id: string }) {
   const { token, notify, permissions, workspace } = useAuth();
+  const router = useRouter();
   const { confirm, dialog: confirmDialog } = useConfirm();
   const [clip, setClip] = useState<ClipDetail | null>(null);
   const [versions, setVersions] = useState<ClipVersionRow[]>([]);
@@ -108,7 +110,7 @@ function OneClip({ id }: { id: string }) {
   // A change on its way to the server is already shown (withChange); it is taken back if the server refuses.
   const [change, setChange] = useState<Change | null>(null);
   // What the page is busy with when the result cannot be shown ahead.
-  const [working, setWorking] = useState<'stop' | 'cancel-posts' | 'archive' | 'fix' | 'upload' | null>(null);
+  const [working, setWorking] = useState<'stop' | 'cancel-posts' | 'archive' | 'fix' | 'upload' | 'delete' | null>(null);
   // An approval held for its undo seconds (approveWithUndo).
   const [holding, setHolding] = useState(false);
   const { hold: holdApproval, undo: undoApproval } = useUndoWindow();
@@ -355,6 +357,7 @@ function OneClip({ id }: { id: string }) {
     archive: 'Could not change the archive. Try again.',
     fix: 'Could not make the fixed version. Try again.',
     upload: 'Could not upload the video. Try again.',
+    delete: 'Could not delete this clip. Try again.',
   };
 
   /** For work whose result cannot be shown ahead: the button says what it does until the page has the answer. */
@@ -401,6 +404,16 @@ function OneClip({ id }: { id: string }) {
     if (!res.ok || !result?.ok) notify(result?.error ?? errorText(res.json.error, 'Could not change the archive. Try again.'), 'error');
     else if (archive) notify('Clip archived.', 'success');
   });
+
+  const deleteClip = async () => {
+    if (!await confirm(deleteQuestion(1, clip?.title))) return;
+    await work('delete', async () => {
+      const res = await apiRequest<{ results: { ok: boolean; error?: string }[] }>('/api/v1/clips/bulk', { method: 'POST', token, body: { action: 'DELETE', clipIds: [id] } });
+      const result = res.json.data?.results[0];
+      if (!res.ok || !result?.ok) notify(result?.error ?? errorText(res.json.error, 'Could not delete this clip. Try again.'), 'error');
+      else { notify('Clip deleted.', 'success'); router.push('/clips'); }
+    });
+  };
 
   const uploadAndRender = () => work('upload', async () => {
     if (!sourceFile) return;
@@ -646,6 +659,11 @@ function OneClip({ id }: { id: string }) {
           {canReview && !shown.archivedAt && !waits && !['PENDING', 'QUEUED', 'RUNNING'].includes(shown.executionStatus) && (
             <Button size="sm" variant="ghost" onClick={() => void setArchived(true)} disabled={busy}>
               <Archive aria-hidden className="h-3.5 w-3.5" /> {working === 'archive' ? 'Archiving…' : 'Archive'}
+            </Button>
+          )}
+          {canReview && canEdit && !['PENDING', 'QUEUED', 'RUNNING'].includes(shown.executionStatus) && (
+            <Button size="sm" variant="ghost" onClick={() => void deleteClip()} disabled={busy}>
+              <Trash2 aria-hidden className="h-3.5 w-3.5" /> {working === 'delete' ? 'Deleting…' : 'Delete'}
             </Button>
           )}
         </div>

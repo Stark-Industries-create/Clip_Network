@@ -1,6 +1,8 @@
 import { recordingLanguage } from '@clip-network/shared';
 import { createHash, randomBytes } from 'node:crypto';
 import { createCreatorWithinPlan } from './creator-limit.js';
+import { deleteClip, removeCreator, removeDeletedMedia } from '../../services/clip-deletion.js';
+import { s3RetentionStorage } from '../../services/media-retention.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
@@ -205,7 +207,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     // count over every workspace's clips. Same _count shape as before; Home asks for this on every poll.
     const [creators, clipCounts, videoCounts] = await Promise.all([
       prisma.creatorAccount.findMany({
-        where: { workspaceId: ctx.workspaceId },
+        where: { workspaceId: ctx.workspaceId, removedAt: null },
         include: { routes: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT } } },
         orderBy: { createdAt: 'desc' },
       }),
@@ -237,7 +239,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const effective = await effectivePlan(prisma, workspace);
     const { plan } = effective;
     // The workspace's own "Uploads" creator (UPLOAD_PLATFORM) is not a channel and does not count.
-    const currentCount = await prisma.creatorAccount.count({ where: { workspaceId: ctx.workspaceId, platform: { not: 'UPLOAD' } } });
+    const currentCount = await prisma.creatorAccount.count({ where: { workspaceId: ctx.workspaceId, platform: { not: 'UPLOAD' }, removedAt: null } });
     if (currentCount >= plan.maxCreators) {
       return reply.status(402).send({
         success: false,
@@ -262,7 +264,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       return reply.status(400).send({ success: false, errorCode: 'CHANNEL_URL_PLATFORM', error: `Use a ${PLATFORM_NAMES[d.platform] ?? d.platform} channel link for this creator.` });
     }
     const duplicate = await prisma.creatorAccount.findFirst({
-      where: { workspaceId: ctx.workspaceId, platform: d.platform, handle: d.handle.toLowerCase() }, select: { id: true, displayName: true },
+      where: { workspaceId: ctx.workspaceId, platform: d.platform, handle: d.handle.toLowerCase(), removedAt: null }, select: { id: true, displayName: true },
     });
     if (duplicate) {
       return reply.status(409).send({ success: false, errorCode: 'CREATOR_EXISTS', error: 'This channel is already in your workspace.', data: duplicate });
@@ -320,7 +322,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (!ctx) return;
     const { id } = request.params as { id: string };
     const creator = await prisma.creatorAccount.findFirst({
-      where: { id, workspaceId: ctx.workspaceId },
+      where: { id, workspaceId: ctx.workspaceId, removedAt: null },
       include: {
         routes: { include: { socialAccount: SAFE_SOCIAL_ACCOUNT } },
         clips: { orderBy: { createdAt: 'desc' }, take: 20 },
@@ -333,6 +335,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       success: true,
       data: {
         ...creator,
+        clipCount: await prisma.clipJob.count({ where: { creatorId: creator.id, workspaceId: ctx.workspaceId } }),
         tags: JSON.parse(creator.tagsJson) as string[],
         requiredTopics: JSON.parse(creator.requiredTopicsJson) as string[],
         bannedKeywords: JSON.parse(creator.bannedKeywordsJson) as string[],
@@ -348,7 +351,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (!ctx) return;
     const { id } = request.params as { id: string };
     const existing = await prisma.creatorAccount.findFirst({
-      where: { id, workspaceId: ctx.workspaceId },
+      where: { id, workspaceId: ctx.workspaceId, removedAt: null },
     });
     if (!existing) {
       return reply.status(404).send({ success: false, error: 'That creator no longer exists.' });
@@ -437,19 +440,36 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     };
   });
 
+  /** Removes the files of what was just deleted, without keeping the person waiting; the hourly upkeep retries. */
+  function sweepDeletedFiles() {
+    const storage = getS3StorageConfig();
+    if (!storage) return;
+    void removeDeletedMedia(prisma, s3RetentionStorage(storage)).catch((error: unknown) => {
+      app.log.warn({ error: error instanceof Error ? error.message : 'UnknownError' }, 'Deleted files will be removed later');
+    });
+  }
+
+  /** `?clips=delete` takes its clips too. Anything else keeps them, so nobody loses clips without asking for it. */
   app.delete('/api/v1/creators/:id', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'ADMIN');
     if (!ctx) return;
     const { id } = request.params as { id: string };
     const existing = await prisma.creatorAccount.findFirst({
-      where: { id, workspaceId: ctx.workspaceId },
+      where: { id, workspaceId: ctx.workspaceId, removedAt: null },
     });
     if (!existing) {
       return reply.status(404).send({ success: false, error: 'That creator no longer exists.' });
     }
-    await prisma.creatorAccount.delete({ where: { id: existing.id } });
-    await logAudit('CREATOR_DELETED', 'CreatorAccount', existing.id, { handle: existing.handle }, ctx.workspaceId, ctx.userId);
-    return { success: true };
+    if (existing.platform === 'UPLOAD') {
+      return reply.status(409).send({ success: false, error: 'Uploads holds the videos you upload, so it stays. Delete its clips instead.' });
+    }
+    const deleteClips = (request.query as { clips?: unknown }).clips === 'delete';
+    const result = await removeCreator(prisma, existing, { deleteClips, actor: ctx.email });
+    if (!result.ok) return reply.status(409).send({ success: false, error: result.error });
+    const { clipsDeleted, clipsKept } = result;
+    await logAudit('CREATOR_DELETED', 'CreatorAccount', existing.id, { handle: existing.handle, clipsDeleted, clipsKept }, ctx.workspaceId, ctx.userId);
+    sweepDeletedFiles();
+    return { success: true, data: { clipsDeleted, clipsKept } };
   });
 
   // ============================================================================
@@ -701,7 +721,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       });
     }
     const creator = await prisma.creatorAccount.findFirst({
-      where: { id: d.creatorId, workspaceId: ctx.workspaceId },
+      where: { id: d.creatorId, workspaceId: ctx.workspaceId, removedAt: null },
       include: { routes: { where: { enabled: true }, include: { socialAccount: true } } },
     });
     if (!creator) {
@@ -1405,10 +1425,19 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const parsed = BulkClipActionRequestSchema.safeParse(request.body);
     if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.flatten() });
     const { action } = parsed.data;
+    if (action === 'DELETE' && !roleCan(ctx.workspaceRole, 'clip.edit')) {
+      return reply.status(403).send({ success: false, error: 'Your role can not delete clips. Ask an admin.' });
+    }
     const results: { clipId: string; ok: boolean; error?: string }[] = [];
     // What each approval posted, kept apart from `results` so that list stays exactly as older clients read it.
     const outcomes: BulkDecisionOutcome[] = [];
     for (const clipId of [...new Set(parsed.data.clipIds)]) {
+      if (action === 'DELETE') {
+        const gone = await deleteClip(prisma, ctx.workspaceId, clipId);
+        results.push(gone.ok ? { clipId, ok: true } : { clipId, ok: false, error: gone.error });
+        if (gone.ok) await logAudit('CLIP_DELETED', 'ClipJob', clipId, { title: gone.title }, ctx.workspaceId, ctx.userId);
+        continue;
+      }
       const result = action === 'ARCHIVE' || action === 'UNARCHIVE'
         ? await setArchived(ctx, clipId, action === 'ARCHIVE')
         : await decideClip(ctx, clipId, action === 'APPROVE' ? 'APPROVED' : 'REJECTED', parsed.data.notes, undefined, 'queue');
@@ -1416,6 +1445,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       outcomes.push(result);
     }
     const succeeded = results.filter((r) => r.ok).length;
+    if (action === 'DELETE' && succeeded) sweepDeletedFiles();
     // Only an approval posts anything, so only an approval says how many posts it made (an additive field).
     const totals = action === 'APPROVE' ? { totals: bulkTotals(outcomes) } : {};
     return { success: true, data: { succeeded, failed: results.length - succeeded, results, ...totals } };
@@ -2118,7 +2148,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
     if (!ctx) return;
     const { id } = request.params as { id: string };
-    const creator = await prisma.creatorAccount.findFirst({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true } });
+    const creator = await prisma.creatorAccount.findFirst({ where: { id, workspaceId: ctx.workspaceId, removedAt: null }, select: { id: true } });
     if (!creator) return reply.status(404).send({ success: false, error: 'That creator no longer exists.' });
     const now = new Date();
     const skipped = await prisma.channelVideo.updateMany({
@@ -2158,7 +2188,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const paused = (request.body as { paused?: unknown } | null)?.paused;
     if (typeof paused !== 'boolean') return reply.status(400).send({ success: false, error: 'Choose pause or resume.' });
     const changed = await prisma.creatorAccount.updateMany({
-      where: { workspaceId: ctx.workspaceId, platform: { not: 'UPLOAD' } },
+      where: { workspaceId: ctx.workspaceId, platform: { not: 'UPLOAD' }, removedAt: null },
       data: { autoMonitorEnabled: !paused },
     });
     await logAudit(paused ? 'WORKSPACE_CLIPPING_PAUSED' : 'WORKSPACE_CLIPPING_RESUMED', 'Workspace', ctx.workspaceId, { creators: changed.count }, ctx.workspaceId, ctx.userId);
@@ -2207,7 +2237,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const { creatorId, externalVideoId, videoUrl, title, publishedAt } = parsed.data;
     const connector = request.headers['x-source-connector-token'] !== undefined;
     const creator = await prisma.creatorAccount.findFirst({
-      where: { id: creatorId, workspaceId, ...(connector ? { autoMonitorEnabled: true } : {}) },
+      where: { id: creatorId, workspaceId, removedAt: null, ...(connector ? { autoMonitorEnabled: true } : {}) },
       select: { platform: true },
     });
     if (!creator) return reply.status(404).send({ success: false, error: 'That creator no longer exists.' });

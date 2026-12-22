@@ -70,7 +70,7 @@ export function registerCampaignRoutes(app: FastifyInstance, prisma: PrismaClien
 
   async function ownCreators(workspaceId: string, creatorIds: string[]) {
     const unique = [...new Set(creatorIds)];
-    const found = await prisma.creatorAccount.count({ where: { workspaceId, id: { in: unique } } });
+    const found = await prisma.creatorAccount.count({ where: { workspaceId, id: { in: unique }, removedAt: null } });
     return found === unique.length ? unique : null;
   }
 

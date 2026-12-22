@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Grid2x2, History, List, Plus, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, useConfirm } from '@/components/ui/dialog';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Section } from '@/components/ui/section';
 import { Thumbnail } from '@/components/ui/profile-photo';
@@ -31,12 +31,10 @@ import { ClipActionSheet } from './ClipActionSheet';
 import { ClipPreviewDialog } from './ClipPreviewDialog';
 import { ClipTile, type TileApi } from './ClipTile';
 import { reviewHref } from './ClipTileActions';
-import { FilterRail } from './FilterRail';
 import { FilterSheet } from './FilterSheet';
-import { MobileFilterBar } from './MobileFilterBar';
-import { RecordingRailCard } from './RecordingRailCard';
+import { LibraryToolbar } from './LibraryToolbar';
 import { SelectionBar } from './SelectionBar';
-import { useBulkActions } from './useBulkActions';
+import { deleteQuestion, useBulkActions } from './useBulkActions';
 import { useClipSelection } from './useClipSelection';
 import { activeFilterCount, useLibraryUrlState, type LibrarySort, type LibraryView } from './useLibraryUrlState';
 import { scrollKey, useScrollRestore } from './useScrollRestore';
@@ -168,6 +166,7 @@ export function ClipLibraryV2() {
   useEffect(() => { if (loadState !== 'loading') setLoadingMore(false); }, [clips, loadState]);
 
   const actions = useClipActions(load, { clips, setClips });
+  const { confirm, dialog: confirmDialog } = useConfirm();
   mergeRef.current = actions.mergeFresh;
   const bulk = useBulkActions({ archive: actions.archive, download: actions.download, notify });
 
@@ -266,7 +265,6 @@ export function ClipLibraryV2() {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
-  const railSearch = useRef<HTMLInputElement>(null);
   const barSearch = useRef<HTMLInputElement>(null);
 
   const setStatus = useCallback((status: StatusParam) => url.update({ status }), [url]);
@@ -298,6 +296,7 @@ export function ClipLibraryV2() {
     // With nowhere set to post, approving alone would send it nowhere: the post dialog picks accounts first.
     approve: (clip) => { if ((clip.publishPosts?.length ?? 0) === 0) { setPreviewId(null); setPostingId(clip.id); } else void actions.approve(clip); },
     archive: (clip) => { void actions.archive([clip.id], clip.archivedAt ? 'UNARCHIVE' : 'ARCHIVE'); },
+    ...(actions.canDelete ? { remove: (clip) => { void removeClips([clip]); } } : {}),
     copyLink: (clip) => { void copyLink(clip); },
     rate: (clip, value) => { void actions.rate(clip, value); },
   };
@@ -307,9 +306,8 @@ export function ClipLibraryV2() {
   keyState.current = { playing: actions.playing, selected: selection.selected.size, recordingMode };
   useEffect(() => {
     function focusSearch() {
-      const box = [railSearch.current, barSearch.current].find((el) => el && el.offsetParent !== null);
-      box?.focus();
-      box?.select();
+      barSearch.current?.focus();
+      barSearch.current?.select();
     }
     function onKey(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
@@ -400,6 +398,13 @@ export function ClipLibraryV2() {
   const allSelectedAwait = selectedClips.length > 0 && selectedClips.every(awaitingApproval);
   const recordingQuery = recording ? `?recording=${encodeURIComponent(recording)}` : '';
   const source = scoped[0]?.sourceVideo ?? null;
+
+  async function removeClips(which: ClipListItem[]) {
+    if (!await confirm(deleteQuestion(which.length, which[0]?.title))) return;
+    setPreviewId(null);
+    selection.clear();
+    await actions.remove(which.map((clip) => clip.id));
+  }
 
   function archiveSelected() {
     const unarchive = url.status === 'archived';
@@ -569,8 +574,8 @@ export function ClipLibraryV2() {
     );
   }
 
-  const railProps = {
-    qInput: url.qInput, setQInput: url.setQInput, status: url.status, setStatus,
+  const filters = {
+    status: url.status, setStatus,
     counts: loadState === 'ready' ? counts : null,
     group: url.group, setGroup: (group: ClipGrouping) => url.update({ group }),
     sort: url.sort, setSort: (sort: LibrarySort) => url.update({ sort }),
@@ -592,52 +597,45 @@ export function ClipLibraryV2() {
             {viewButton('history', 'History view', History)}
           </ToggleGroup>}
         >
-          <MobileFilterBar qInput={url.qInput} setQInput={url.setQInput} status={url.status} setStatus={setStatus}
-            activeCount={activeFilterCount({ status: url.status, q: url.qInput, sort: url.sort, group: url.group })}
-            onOpenFilters={() => setFiltersOpen(true)} showSearch={!recordingMode} searchRef={barSearch} top={headerH} />
           {recordingMode && (
-            <p className="text-sm md:hidden"><Link href="/clips" className="underline underline-offset-2">Show all clips</Link></p>
+            <p className="text-sm"><Link href="/clips" className="underline underline-offset-2">Show all clips</Link></p>
           )}
-          <div className="grid gap-6 md:grid-cols-[200px_minmax(0,1fr)] xl:grid-cols-[216px_minmax(0,1fr)]">
-            {recordingMode ? (
-              <RecordingRailCard title={source?.title ?? null} thumbnailUrl={source?.thumbnailUrl ?? null}
-                creator={scoped[0]?.creator?.displayName ?? null} status={url.status} setStatus={setStatus} counts={railProps.counts} />
-            ) : (
-              <FilterRail {...railProps} searchRef={railSearch} />
+          <LibraryToolbar qInput={url.qInput} setQInput={url.setQInput} status={url.status} setStatus={setStatus} counts={filters.counts}
+            activeCount={activeFilterCount({ status: 'all', q: '', sort: url.sort, group: url.group })}
+            onOpenFilters={() => setFiltersOpen(true)} showSearch={!recordingMode} searchRef={barSearch} top={headerH} />
+          <div className="min-w-0 space-y-4">
+            {refreshFailed && clips.length > 0 && (
+              <p className="flex flex-wrap items-center gap-3 font-mono text-[12px] text-muted-foreground">
+                <span>Could not refresh. Showing clips from {loadedAt ? loadedAt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false }) : 'earlier'}.</span>
+                <Button variant="ghost" size="sm" onClick={() => void load()}>Try again</Button>
+              </p>
             )}
-            <div className="min-w-0 space-y-4">
-              {refreshFailed && clips.length > 0 && (
-                <p className="flex flex-wrap items-center gap-3 font-mono text-[12px] text-muted-foreground">
-                  <span>Could not refresh. Showing clips from {loadedAt ? loadedAt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false }) : 'earlier'}.</span>
-                  <Button variant="ghost" size="sm" onClick={() => void load()}>Try again</Button>
-                </p>
-              )}
-              {url.status === 'review' && counts.review > 0 && loadState === 'ready' && (
-                <div className="flex flex-wrap items-center gap-3 rounded-md border border-border px-4 py-3 text-sm">
-                  <span className="mr-auto">{counts.review} {counts.review === 1 ? 'clip is' : 'clips are'} waiting. Review them one at a time.</span>
-                  <Button variant="outline" size="sm" asChild><Link href={`/approvals${recordingQuery}`}>Open review</Link></Button>
-                </div>
-              )}
-              {body()}
-              <SelectionBar
-                count={selectedClips.length}
-                matching={filtered.length}
-                everyMatching={selection.everyMatching}
-                onSelectAll={selection.selectAllMatching}
-                {...(canPost ? { onPost: () => setBulkPosting(true) } : {})}
-                onDownload={() => void bulk.downloadMany(selectedClips)}
-                reviewHref={allSelectedAwait ? reviewHref(selectedClips[0]!.id, recording) : null}
-                canReview={actions.canReview}
-                unarchive={url.status === 'archived'}
-                onArchive={archiveSelected}
-                onClear={selection.clear}
-              />
-            </div>
+            {url.status === 'review' && counts.review > 0 && loadState === 'ready' && (
+              <div className="flex flex-wrap items-center gap-3 rounded-md border border-border px-4 py-3 text-sm">
+                <span className="mr-auto">{counts.review} {counts.review === 1 ? 'clip is' : 'clips are'} waiting. Review them one at a time.</span>
+                <Button variant="outline" size="sm" asChild><Link href={`/approvals${recordingQuery}`}>Open review</Link></Button>
+              </div>
+            )}
+            {body()}
+            <SelectionBar
+              count={selectedClips.length}
+              matching={filtered.length}
+              everyMatching={selection.everyMatching}
+              onSelectAll={selection.selectAllMatching}
+              {...(canPost ? { onPost: () => setBulkPosting(true) } : {})}
+              onDownload={() => void bulk.downloadMany(selectedClips)}
+              reviewHref={allSelectedAwait ? reviewHref(selectedClips[0]!.id, recording) : null}
+              canReview={actions.canReview}
+              unarchive={url.status === 'archived'}
+              onArchive={archiveSelected}
+              {...(actions.canDelete ? { onDelete: () => void removeClips(selectedClips) } : {})}
+              onClear={selection.clear}
+            />
           </div>
         </Section>
       </PageStack>
 
-      <FilterSheet open={filtersOpen} onClose={() => setFiltersOpen(false)} recordingMode={recordingMode} {...railProps} />
+      <FilterSheet open={filtersOpen} onClose={() => setFiltersOpen(false)} recordingMode={recordingMode} {...filters} />
       <ClipPreviewDialog clip={previewClip} position={previewIndex + 1} total={shownIds.length} api={api}
         canReview={actions.canReview} onMove={movePreview} onClose={closePreview} />
       <ClipActionSheet clip={sheetClip} onClose={() => setSheetId(null)} api={api} canReview={actions.canReview}
@@ -660,6 +658,7 @@ export function ClipLibraryV2() {
         </dl>
       </Dialog>
       <DislikeReasonBar actions={actions} />
+      {confirmDialog}
     </AppShell>
   );
 }

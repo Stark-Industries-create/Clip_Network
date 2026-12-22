@@ -20,6 +20,7 @@ import type { EditingStyle, EditingStyleList } from '@/lib/editing-style';
 import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Section } from '@/components/ui/section';
+import { RemoveCreatorDialog, useCanRemoveCreators } from '@/components/creators/RemoveCreatorDialog';
 import { LoadError } from '@/components/ui/alert';
 import { SPOKEN_LANGUAGE_CHOICES } from '@clip-network/shared';
 
@@ -29,6 +30,8 @@ interface CreatorDetail extends Creator {
   editingStyleId?: string | null;
   routes: RouteRule[];
   clips: ClipJob[];
+  /** Every clip of this creator; `clips` is only the newest 20. */
+  clipCount?: number;
 }
 
 export default function CreatorDetailPage() {
@@ -47,10 +50,10 @@ export default function CreatorDetailPage() {
   const [disallowLogos, setDisallowLogos] = useState(true);
   const [autoMonitorEnabled, setAutoMonitorEnabled] = useState(true);
   const [clipShorts, setClipShorts] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const canRemove = useCanRemoveCreators();
+  const [removing, setRemoving] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [rules, setRules] = useState<RouteRule[] | null>(null);
   const [accounts, setAccounts] = useState<SocialAccount[] | null>(null);
@@ -174,19 +177,6 @@ export default function CreatorDetailPage() {
     notify(`${skipped ? `${skipped} recording${skipped === 1 ? '' : 's'} taken out of the queue.` : 'Nothing was waiting in the queue.'}${
       running ? ` ${running} being checked right now will finish.` : ''}`, 'success');
     await load();
-  }
-
-  async function handleDelete() {
-    if (!token || !id || deleting) return;
-    setDeleting(true);
-    const res = await apiRequest(`/api/v1/creators/${id}`, { method: 'DELETE', token });
-    if (res.ok) {
-      notify('Creator deleted.', 'success');
-      router.push('/creators');
-      return;
-    }
-    setDeleting(false);
-    notify(typeof res.json.error === 'string' ? res.json.error : 'Could not delete the creator. Only owners and admins can delete creators.', 'error');
   }
 
 
@@ -377,17 +367,10 @@ export default function CreatorDetailPage() {
                       {clearing ? 'Clearing…' : 'Clear queue'}
                     </Button>
                   </span>
-                  {!confirmDelete ? (
-                    <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>
-                      <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Delete creator
+                  {canRemove && (
+                    <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setRemoving(true)}>
+                      <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Remove creator
                     </Button>
-                  ) : (
-                    <span className="flex items-center gap-2">
-                      <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>Cancel</Button>
-                      <Button type="button" size="sm" variant="destructive" disabled={deleting} onClick={handleDelete}>
-                        {deleting ? 'Deleting…' : 'Yes, delete creator'}
-                      </Button>
-                    </span>
                   )}
                 </div>
               </form>
@@ -395,6 +378,8 @@ export default function CreatorDetailPage() {
           </div>
         </PageStack>
       )}
+      <RemoveCreatorDialog onClose={() => setRemoving(false)} onRemoved={() => router.push('/creators')}
+        creator={removing && creator ? { id: creator.id, displayName: creator.displayName, clips: creator.clipCount ?? creator.clips.length } : null} />
     </AppShell>
   );
 }

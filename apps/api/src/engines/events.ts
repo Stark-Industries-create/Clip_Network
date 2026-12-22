@@ -10,7 +10,9 @@ export type EngineEventType =
   /** Editing engine: a clip finished rendering (or was created ready) and can be evaluated. */
   | 'clip.ready'
   /** Campaign engine: a campaign's rules, creators, dates or status changed; re-check its clips. */
-  | 'campaign.rules_changed';
+  | 'campaign.rules_changed'
+  /** Clips were deleted; their stored files (payload.prefixes) are still to be removed (services/clip-deletion.ts). */
+  | 'media.deleted';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 

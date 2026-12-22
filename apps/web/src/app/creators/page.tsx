@@ -4,7 +4,7 @@ import { LookPicture } from '@/components/styles/LookPicture';
 import { pillsFromRunStyle, type RunStyle } from '@/lib/run-style';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ChevronRight, Plus, Scissors, Search, Users } from 'lucide-react';
+import { ChevronRight, Plus, Scissors, Search, Trash2, Users } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,6 +22,7 @@ import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { PageStack, Panel, Section } from '@/components/ui/section';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
+import { RemoveCreatorDialog, useCanRemoveCreators } from '@/components/creators/RemoveCreatorDialog';
 import { LoadError } from '@/components/ui/alert';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
@@ -39,6 +40,8 @@ export default function CreatorsPage() {
   const [busy, setBusy] = useState(false);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [retrying, setRetrying] = useState<string | null>(null);
+  const canRemove = useCanRemoveCreators();
+  const [removing, setRemoving] = useState<{ id: string; displayName: string; clips: number } | null>(null);
   const [handleError, setHandleError] = useState<string | null>(null);
 
   const [handle, setHandle] = useState('');
@@ -307,8 +310,8 @@ export default function CreatorsPage() {
                   <TableRow>
                     <TableHead scope="col">Creator</TableHead>
                     <TableHead scope="col" className="hidden xl:table-cell">Look</TableHead>
-                    <TableHead scope="col" className="w-28 sm:w-64">Auto<span className="hidden sm:inline"> clipping</span></TableHead>
-                    <TableHead scope="col" className="w-16 sm:w-44"><span className="sr-only">Actions</span></TableHead>
+                    <TableHead scope="col" className="w-20 sm:w-64">Auto<span className="hidden sm:inline"> clipping</span></TableHead>
+                    <TableHead scope="col" className="w-28 sm:w-56"><span className="sr-only">Actions</span></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -371,6 +374,12 @@ export default function CreatorsPage() {
                               <span className="hidden sm:inline">Browse videos</span>
                             </Link>
                           </Button>
+                          {canRemove && (
+                            <Button size="sm" variant="ghost" className="ml-1 h-8 w-8 p-0 text-muted-foreground hover:text-destructive" aria-label={`Remove ${c.displayName}`} title="Remove creator"
+                              onClick={() => setRemoving({ id: c.id, displayName: c.displayName, clips: c._count?.clips ?? 0 })}>
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                          )}
                         </TableCell>
                       </TableRow>
                     );
@@ -381,6 +390,7 @@ export default function CreatorsPage() {
           )}
         </Section>
       </PageStack>
+      <RemoveCreatorDialog creator={removing} onClose={() => setRemoving(null)} onRemoved={() => { setRemoving(null); void load(); }} />
     </AppShell>
   );
 }

@@ -8,7 +8,7 @@ import { apiRequest, type ClipListItem } from '@/lib/saas-types';
 import type { ClipDislikeReason } from '@clip-network/shared';
 import { recordClipEvent } from './ClipPreviewActions';
 import { UNDO_WINDOW_MS, useUndoWindow } from './undo-window';
-import { archiveInChunks, archiveMessage, mergePending, toListItem, withArchived, type ArchiveAction } from './library/useBulkActions';
+import { deleteMessage, archiveInChunks, archiveMessage, mergePending, toListItem, withArchived, type ArchiveAction } from './library/useBulkActions';
 
 // The review queue's definition now lives with the other clip stages; it is re-exported here so the pages that
 // already import it from this file (/approvals, Home, the clip cards) keep working unchanged.
@@ -36,6 +36,7 @@ export function useClipActions(onChanged?: () => Promise<void> | void, list?: Cl
   const busyRef = useRef(new Set<string>());
   const [playing, setPlaying] = useState<{ id: string; url: string } | null>(null);
   const canReview = permissions.includes('clip.review');
+  const canDelete = canReview && permissions.includes('clip.edit');
   const pendingIds = useRef(new Set<string>());
   // The clips as last rendered, so archive can remember each clip's state before it changes it.
   const clipsRef = useRef<ClipListItem[]>(list?.clips ?? []);
@@ -261,12 +262,32 @@ export function useClipActions(onChanged?: () => Promise<void> | void, list?: Cl
   const archiveRef = useRef(archive);
   archiveRef.current = archive;
 
+  /** Deletes clips for good (the page asks first). They leave the screen when the server says they are gone. */
+  const remove = useCallback(async (ids: string[]) => {
+    if (!token || !setClips || !canDelete || !ids.length) return;
+    const { succeeded, failed, reasons } = await archiveInChunks(ids, async (chunk) => {
+      const res = await apiRequest<{ results: { clipId: string; ok: boolean; error?: string }[] }>('/api/v1/clips/bulk', {
+        method: 'POST', token, body: { clipIds: chunk, action: 'DELETE' },
+      });
+      if (!res.ok || !res.json.data) return null;
+      const refused = res.json.data.results.filter((r) => !r.ok);
+      return {
+        ok: res.json.data.results.filter((r) => r.ok).map((r) => r.clipId),
+        failed: refused.map((r) => r.clipId), reasons: refused.flatMap((r) => (r.error ? [r.error] : [])),
+      };
+    });
+    const gone = new Set(succeeded);
+    setClips((prev) => prev.filter((clip) => !gone.has(clip.id)));
+    const message = deleteMessage(succeeded.length, failed.length, reasons);
+    notify(message.text, message.tone);
+  }, [token, setClips, canDelete, notify]);
+
   /** The list from the server with clips that have a change on its way kept as they are on screen. */
   const mergeFresh = useCallback((fresh: ClipListItem[], current: ClipListItem[]) => mergePending(fresh, current, pendingIds.current), []);
 
   return {
     busy, busyIds, playing, canReview, mediaUrl, download, play, stop, approve, refresh, refreshOne, afterChange,
-    rate, ratingOf, archive, mergeFresh, pendingIds, askingWhy, explain, skipWhy,
+    rate, ratingOf, archive, remove, canDelete, mergeFresh, pendingIds, askingWhy, explain, skipWhy,
   };
 }
 

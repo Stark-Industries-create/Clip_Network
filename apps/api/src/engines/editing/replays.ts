@@ -296,7 +296,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
 
     // The channel: the one already in the workspace, or a new creator that is not watched for new broadcasts.
     let creator = await prisma.creatorAccount.findFirst({
-      where: { workspaceId: ctx.workspaceId, handle: info.channel.handle.toLowerCase() },
+      where: { workspaceId: ctx.workspaceId, handle: info.channel.handle.toLowerCase(), removedAt: null },
       select: { id: true, displayName: true, platform: true },
     });
     let newCreator = false;
@@ -307,7 +307,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
       const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId }, select: { id: true, planTier: true, subscriptionStatus: true } });
       const effective = await effectivePlan(prisma, workspace);
       const { plan } = effective;
-      if (await prisma.creatorAccount.count({ where: { workspaceId: ctx.workspaceId, platform: { not: UPLOAD_PLATFORM } } }) >= plan.maxCreators) {
+      if (await prisma.creatorAccount.count({ where: { workspaceId: ctx.workspaceId, platform: { not: UPLOAD_PLATFORM }, removedAt: null } }) >= plan.maxCreators) {
         return reply.status(402).send({
           success: false, errorCode: 'PLAN_LIMIT_REACHED',
           error: planLimitError(effective, `Your ${plan.name} plan allows up to ${plan.maxCreators} creators. Upgrade to clip another channel.`),
@@ -707,7 +707,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const { creatorId } = request.params as { creatorId: string };
     const enabled = (request.body as { enabled?: unknown } | null)?.enabled !== false;
     const creator = await prisma.creatorAccount.findFirst({
-      where: { id: creatorId, workspaceId: ctx.workspaceId },
+      where: { id: creatorId, workspaceId: ctx.workspaceId, removedAt: null },
       select: { id: true, watchNewRecordings: true, discoveryCursor: true },
     });
     if (!creator) return reply.status(404).send({ success: false, error: 'That creator no longer exists.' });

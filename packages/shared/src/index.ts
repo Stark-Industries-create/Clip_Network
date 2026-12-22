@@ -667,7 +667,8 @@ export const RegenerateClipRequestSchema = z.object({
 export const BulkClipActionRequestSchema = z.object({
   clipIds: z.array(z.string().min(1)).min(1).max(100),
   /** ARCHIVE puts settled clips away from the library and approval queue; UNARCHIVE brings them back. */
-  action: z.enum(['APPROVE', 'REJECT', 'ARCHIVE', 'UNARCHIVE']),
+  /** DELETE removes clips and their files for good; it needs clip.review and clip.edit. */
+  action: z.enum(['APPROVE', 'REJECT', 'ARCHIVE', 'UNARCHIVE', 'DELETE']),
   notes: z.string().trim().max(500).optional(),
 }).strict();
 

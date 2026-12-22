@@ -53,6 +53,9 @@ export function ClipActionSheet({ clip, onClose, api, canReview, rating, recordi
             <button type="button" className={row} onClick={act(() => api.current.archive(clip))}>{clip.archivedAt ? 'Unarchive' : 'Archive'}</button>
           )}
           <button type="button" className={row} onClick={act(() => api.current.toggleSelect(clip.id, false))}>Select</button>
+          {api.current.remove && (
+            <button type="button" className={cn(row, 'text-destructive')} onClick={act(() => api.current.remove?.(clip))}>Delete</button>
+          )}
           {canReview && ready && (
             <div className="grid grid-cols-2 gap-2 pt-2">
               {(['UP', 'DOWN'] as const).map((value) => {
