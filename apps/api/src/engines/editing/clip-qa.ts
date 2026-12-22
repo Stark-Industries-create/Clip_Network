@@ -269,7 +269,8 @@ export async function runClipQa(filePath: string, options: RunClipQaOptions): Pr
     const reason = failure.killed ? 'timed out' : (last.split(filePath).join(name).slice(0, 200) || `exit code ${String(failure.code ?? 'unknown')}`);
     throw new Error(`Clip QA could not measure ${name}: ${reason}`);
   }
-  const captionWer = options.referenceText !== undefined && options.captionText !== undefined
+  // A moment picked for its loud reactions has no transcript until its captions are made: nothing to compare with.
+  const captionWer = options.referenceText !== undefined && options.captionText !== undefined && words(options.referenceText).length > 0
     ? wordErrorRate(options.referenceText, options.captionText) : null;
   const measurements: ClipQaMeasurements = {
     durationSec: options.durationSec,

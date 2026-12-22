@@ -155,6 +155,13 @@ describe('Clip QA on a real file', () => {
       expect(issues.map((issue) => issue.code)).toEqual(expect.arrayContaining(['BLACK_START', 'SILENT_START']));
       expect(issues.map((issue) => issue.code)).not.toContain('CLIPPING');
 
+      // A moment picked for its loud reactions has no transcript yet, so there is nothing to compare captions with.
+      const noTranscript = await runClipQa(file, { durationSec: 4, referenceText: ' ', captionText: 'she said it', ffmpegPath: 'ffmpeg' });
+      expect(noTranscript.measurements.captionWer).toBeNull();
+      expect(noTranscript.issues.map((issue) => issue.code)).not.toContain('CAPTION_MISMATCH');
+      const wrongWords = await runClipQa(file, { durationSec: 4, referenceText: 'one two three four', captionText: 'she said it', ffmpegPath: 'ffmpeg' });
+      expect(wrongWords.issues.map((issue) => issue.code)).toContain('CAPTION_MISMATCH');
+
       await expect(runClipQa(join(directory, 'missing.mp4'), { durationSec: 4 })).rejects.toThrow(/missing\.mp4/);
       await expect(runClipQa(join(directory, 'missing.mp4'), { durationSec: 4 })).rejects.not.toThrow(directory);
     } finally {
