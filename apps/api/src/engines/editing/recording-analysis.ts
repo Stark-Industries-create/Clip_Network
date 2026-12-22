@@ -19,6 +19,7 @@ import { AUDIO_SOURCE_PRINTS, downloadAudioRanges, fallbackAudioArgs, parseAudio
 import { downloadHlsMedia, hlsAudioPlaylist } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
 import { bestPerStretch, captionFirstPassRefines, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt, refinedCacheName } from './first-pass.js';
+import { replaySlices, type ReplaySlice } from './viewer-interest.js';
 import { shareableMedia, shareScan, type ScanPlan } from './shared-scan.js';
 import { audioEventPeaks, audioEventsConfig, detectAudioEvents } from './audio-events.js';
 import { cascadeEnabled, discoverHighlights, discoveryTierFor, modelPrices, type CascadeCost } from '../discovery/cascade.js';
@@ -209,7 +210,7 @@ export function audioDownloadTimeoutMs(recordingSec: number) {
 /** Times in an analysis of a segment, moved to count from the recording's start. Pure, for tests. */
 export function shiftManifestToRecording<M extends {
   durationSec: number; cues: TimedSpeechCue[]; beats: number[]; peaks: number[]; scenes: number[];
-  pauses: { startSec: number; endSec: number }[];
+  pauses: { startSec: number; endSec: number }[]; replay?: ReplaySlice[]; reactions?: number[];
 }, H extends { startSec: number; endSec: number }>(manifest: M, highlights: H[], offsetSec: number, recordingSec: number) {
   const at = (t: number) => t + offsetSec;
   return {
@@ -222,6 +223,8 @@ export function shiftManifestToRecording<M extends {
       })),
       beats: manifest.beats.map(at), peaks: manifest.peaks.map(at), scenes: manifest.scenes.map(at),
       pauses: manifest.pauses.map((pause) => ({ startSec: at(pause.startSec), endSec: at(pause.endSec) })),
+      ...(manifest.replay ? { replay: manifest.replay.map((s) => ({ ...s, startSec: at(s.startSec), endSec: at(s.endSec) })) } : {}),
+      ...(manifest.reactions ? { reactions: manifest.reactions.map(at) } : {}),
     },
     // A highlight's own cues count from the highlight's start, so only its edges move; its precise words (absolute) move too.
     highlights: highlights.map((highlight) => {
@@ -724,6 +727,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       Number.isFinite(point.start_time) && point.start_time - offsetSec >= 0 && point.start_time - offsetSec <= durationSec &&
       point.value > 0.7 && point.value > (heatmap[i - 1]?.value ?? 0) && point.value >= (heatmap[i + 1]?.value ?? 0),
     ).map(point => point.start_time - offsetSec) : [];
+    const replay = replaySlices(heatmap, offsetSec, durationSec);
     // Chat bursts and viewer clips come in recording seconds; the analysis of a part runs in part seconds.
     const chatPeaks = toPartSeconds(request.chatPeaks, offsetSec, durationSec);
     const clipPeaks = toPartSeconds(request.viewerClipPeaks, offsetSec, durationSec);
@@ -1063,7 +1067,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
 
       // 4. Pick moments: the LLM when configured; the rules otherwise, or if the LLM fails or finds nothing.
       // Measured pauses travel with the manifest so every clip edge lands in real silence (padToPauses).
-      const manifest = { durationSec, cues: labelled, beats: beats.sort((a, b) => a - b), peaks, scenes: [] as number[], pauses: silences };
+      const manifest = { durationSec, cues: labelled, beats: beats.sort((a, b) => a - b), peaks, scenes: [] as number[], pauses: silences,
+        ...(replay.length ? { replay } : {}), ...(chatPeaks.length || clipPeaks.length ? { reactions: [...chatPeaks, ...clipPeaks].sort((a, b) => a - b) } : {}) };
       const pool = Math.max(1, Math.min(5, request.candidatePool ?? 1));
       const poolLimit = clipSlots(durationSec) * pool;
       let candidates: SelectedHighlight[] = [];

@@ -39,6 +39,7 @@ import { clipTrends, creatorTrends, postCaption, type ClipTrends } from '../tren
 import { autoPublishAllowed, publishClipPost, rankPostsForPublishing } from '../distribution/publish-clip.js';
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
 import { withoutMadeOverlaps } from './first-pass.js';
+import { validReplay, viewerInterest, type ReplaySlice } from './viewer-interest.js';
 import { finalPassChargeSec } from './live-windows.js';
 import { clipCaptionCacheKey, clipLanguage, clipSpeechCues, finalCaptionModel, MAX_RENDER_ATTEMPTS, MAX_SOURCE_BYTES, MAX_UPLOAD_BYTES, refreshSourceStatus, RENDER_LEASE_MS, renderStoredClip, seedClipCaptions } from './render-clip.js';
 
@@ -58,6 +59,9 @@ export interface SourceTranscript {
   highlights?: SelectedHighlight[];
   /** Silences measured on the audio, so clip edges land in real pauses (padToPauses). */
   pauses?: AudioPause[];
+  /** How often viewers replayed each stretch (YouTube), and where they reacted (chat bursts, clips they made). */
+  replay?: ReplaySlice[];
+  reactions?: number[];
   /** Only this part of the recording was analysed (a pasted replay longer than the plan allows). */
   segment?: { startSec: number; endSec: number };
 }
@@ -77,7 +81,7 @@ export function clipBudget(manifest: Pick<SourceTranscript, 'durationSec' | 'seg
 }
 
 export function parseTranscript(raw: unknown): SourceTranscript {
-  const { durationSec, cues, highlight, chunkSeconds, beats, peaks, scenes, mediaUrl, highlights, pauses, segment } = (raw ?? {}) as Partial<SourceTranscript>;
+  const { durationSec, cues, highlight, chunkSeconds, beats, peaks, scenes, mediaUrl, highlights, pauses, replay, reactions, segment } = (raw ?? {}) as Partial<SourceTranscript>;
   if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec <= 0 ||
     !Array.isArray(cues) || cues.length > 100000) {
     throw new Error('Invalid source transcript');
@@ -124,6 +128,9 @@ export function parseTranscript(raw: unknown): SourceTranscript {
     durationSec, cues, ...(beats ? { beats } : {}), ...(peaks ? { peaks } : {}), ...(scenes ? { scenes } : {}),
     ...(chunkSeconds ? { chunkSeconds } : {}), ...(highlight ? { highlight } : {}),
     ...(mediaUrl ? { mediaUrl } : {}), ...(highlights ? { highlights } : {}), ...(pauses ? { pauses } : {}),
+    // Helpful, never required: a damaged signal is left out rather than failing the recording.
+    ...(validReplay(replay, durationSec) && replay.length ? { replay } : {}),
+    ...(reactions !== undefined && times(reactions) && reactions.length ? { reactions } : {}),
     ...(segment && Number.isFinite(segment.startSec) && Number.isFinite(segment.endSec) && segment.endSec > segment.startSec &&
       segment.startSec >= 0 && segment.endSec <= durationSec + 1 ? { segment: { startSec: segment.startSec, endSec: segment.endSec } } : {}),
   };
@@ -159,6 +166,8 @@ export const PUNCH_PAUSE_SEC = 1.8;
 export interface MomentSignals {
   peaks?: readonly number[] | undefined;
   pauses?: readonly AudioPause[] | undefined;
+  /** Rank a stretch earns from what the recording's own viewers did (viewer-interest.ts). */
+  interest?: ((startSec: number, endSec: number) => number) | undefined;
 }
 
 /**
@@ -330,7 +339,8 @@ export function selectHighlight(cues: readonly TimedSpeechCue[], score: (transcr
         const lengthCost = (naturalEnd ? 0 : (natural ? 8 : 0) + Math.abs(duration - target)) + crossedEnds * 10;
         const rank = (opensThought ? 6 : -8) + (closesThought ? 8 : -12) +
           (questionAnswer ? 5 : 0) + (exchange ? 4 : 0) - (answerCutShort ? 12 : 0) - (midTurn ? 10 : 0) + (payoff ? 5 : 0) + (beat ? 5 : 0) +
-          quality + Math.min(24, distinctWords) - lengthCost - (boilerplate ? 20 : 0) - (atEdge ? 8 : 0) + hook;
+          quality + Math.min(24, distinctWords) - lengthCost - (boilerplate ? 20 : 0) - (atEdge ? 8 : 0) + hook +
+          (signals.interest?.(first.startSec, cue.endSec) ?? 0);
         if (!best || rank > best.rank) {
           best = {
             startSec: first.startSec, endSec: cue.endSec, transcript, rank,
@@ -408,7 +418,7 @@ function relativeCues(cues: readonly TimedSpeechCue[], startSec: number, endSec:
  * Cuts never land inside a spoken phrase, and prefer a nearby scene change.
  */
 export function selectActionMoments(manifest: Pick<SourceTranscript, 'durationSec' | 'cues' | 'peaks' | 'scenes'>,
-  score: (text: string) => number, lengths: ClipLengths = AUTO_CLIP_LENGTHS): SelectedHighlight[] {
+  score: (text: string) => number, lengths: ClipLengths = AUTO_CLIP_LENGTHS, interest?: MomentSignals['interest']): SelectedHighlight[] {
   // Setup before the loud moment and reaction after it; longer clips keep more of both.
   const lead = lengths.targetSec <= AUTO_CLIP_LENGTHS.targetSec ? 10 : lengths.targetSec * 0.55;
   const tail = lengths.targetSec <= AUTO_CLIP_LENGTHS.targetSec ? 8 : lengths.targetSec * 0.45;
@@ -437,7 +447,8 @@ export function selectActionMoments(manifest: Pick<SourceTranscript, 'durationSe
     const reaction = cues.some(cue => cue.startSec >= peak && cue.startSec <= endSec);
     moments.push({
       startSec, endSec, transcript, cues: windowCues, contentType: 'GAMEPLAY',
-      rank: 10 + Math.min(5, density) * 3 + (reaction ? 6 : 0) + Math.min(10, quality / 10) - Math.abs(endSec - startSec - lengths.targetSec) / 2,
+      rank: 10 + Math.min(5, density) * 3 + (reaction ? 6 : 0) + Math.min(10, quality / 10) - Math.abs(endSec - startSec - lengths.targetSec) / 2 +
+        (interest?.(startSec, endSec) ?? 0),
     });
   }
   return moments;
@@ -531,15 +542,15 @@ export const CROWD_MAX = 2;
  * weak, overlapping and repeated moments are dropped.
  */
 export function selectHighlights(manifest: SourceTranscript, score: (text: string) => number,
-  limit = clipBudget(manifest), lengths: ClipLengths = AUTO_CLIP_LENGTHS): SelectedHighlight[] {
+  limit = clipBudget(manifest), lengths: ClipLengths = AUTO_CLIP_LENGTHS, interest = viewerInterest(manifest)): SelectedHighlight[] {
   const peaks = manifest.peaks ?? [];
-  const signals: MomentSignals = { peaks, pauses: manifest.pauses };
+  const signals: MomentSignals = { peaks, pauses: manifest.pauses, interest };
   const label = (candidate: NonNullable<ReturnType<typeof selectHighlight>>): SelectedHighlight => ({
     ...candidate, contentType: classifySegment(manifest.cues, candidate.startSec, candidate.endSec, peaks),
   });
   // Search the full timeline. After each pick, search the remaining spans on either side of it.
   const regions: TimedSpeechCue[][] = manifest.cues.length ? [[...manifest.cues]] : [];
-  const candidates: SelectedHighlight[] = selectActionMoments(manifest, score, lengths);
+  const candidates: SelectedHighlight[] = selectActionMoments(manifest, score, lengths, signals.interest);
   const speechPicks = new Set<SelectedHighlight>();
   const addSpeech = (pick: ReturnType<typeof selectHighlight>) => {
     if (!pick) return;
