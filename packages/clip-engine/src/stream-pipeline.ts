@@ -247,7 +247,10 @@ export async function renderVerticalShortWithSfx(
     const fadeOut = Math.min(blend ? 0.05 : 0.2, length / 4);
     // xfade needs every input at the same frame rate, format and time base.
     // 30 fps straight after the cut: a 60 fps recording otherwise goes through every scale and overlay at 60.
-    filterParts.push(`[vsrc${idx}]trim=start=${seg.startSec}:end=${seg.endSec},setpts=PTS-STARTPTS,fps=30${blend ? ',format=yuv420p,settb=AVTB' : ''}[v${idx}]`);
+    // Counted from the cut, not from the first picture found after it: a source whose picture starts late (a stream
+    // copy cut between keyframes) otherwise comes out short and ahead of its sound. The first picture fills the gap,
+    // and the second trim ends a picture that is held past the cut.
+    filterParts.push(`[vsrc${idx}]trim=start=${seg.startSec}:end=${seg.endSec},setpts=PTS-${seg.startSec}/TB,fps=30:start_time=0,trim=duration=${length}${blend ? ',format=yuv420p,settb=AVTB' : ''}[v${idx}]`);
     filterParts.push(`[audio${idx}]atrim=start=${seg.startSec}:end=${seg.endSec},asetpts=PTS-STARTPTS,` +
       `afade=t=in:st=0:d=${fadeIn},afade=t=out:st=${(length - fadeOut).toFixed(3)}:d=${fadeOut}[a${idx}]`);
     concatInputs.push(`[v${idx}][a${idx}]`);
@@ -443,11 +446,12 @@ export async function renderVerticalShortWithSfx(
   const durationSec = Number(video?.duration);
   if (video?.width !== frame.width || video.height !== frame.height || !Number.isFinite(durationSec) ||
     durationSec <= 0 || Math.abs(durationSec - totalDur) > 0.25) {
-    throw new Error('Rendered video does not match the requested clip');
+    throw new Error(`Rendered video does not match the requested clip: got ${video?.width}x${video?.height}, ${durationSec.toFixed(2)} s; ` +
+      `expected ${frame.width}x${frame.height}, ${totalDur.toFixed(2)} s`);
   }
   // The audio must run the whole clip: a truncated track plays as silence after the cut-off.
   if (!audio || !(Math.abs(Number(audio.duration) - durationSec) <= 0.25)) {
-    throw new Error('Rendered audio does not cover the whole clip');
+    throw new Error(`Rendered audio does not cover the whole clip: ${Number(audio?.duration).toFixed(2)} s of ${durationSec.toFixed(2)} s`);
   }
 
   return {

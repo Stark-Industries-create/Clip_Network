@@ -132,5 +132,26 @@ describe('Layouts', () => {
       });
       expect(result.durationSec).toBeCloseTo(3, 0);
     }, 120_000);
+
+    it('keeps the length and the sync of a source whose picture starts after the cut', async () => {
+      // As cut from a Twitch recording: the sound starts at 0, the first picture 1.6 s later.
+      const late = join(directory, 'late.mp4');
+      execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=red:size=640x360:rate=60:duration=1.4',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:duration=5', '-f', 'lavfi', '-i', 'color=blue:size=640x360:rate=60:duration=2',
+        '-filter_complex', '[0:v][2:v]concat=n=2:v=1,setpts=PTS+1.6/TB[v]', '-map', '[v]', '-map', '1:a', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', late]);
+      const output = join(directory, 'late-out.mp4');
+      const result = await renderVerticalShortWithSfx({
+        sourceVideoPath: late, outputMp4Path: output, segments: [{ startSec: 1.1, endSec: 4.6 }],
+        cues: [], layout: 'CENTER_CROP_9_16', captionStyle: 'HIGH_ENERGY', enableSfx: false,
+      });
+      expect(result.durationSec).toBeCloseTo(3.5, 1);
+      // Blue comes in at 3 s of the source, so 1.9 s into the clip (1.4 s when counted from the first picture).
+      const colourAt = (sec: number) => [...execFileSync('ffmpeg', ['-v', 'error', '-ss', String(sec), '-i', output,
+        '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])];
+      const [red, , notBlue] = colourAt(1.7);
+      expect(red).toBeGreaterThan(notBlue!);
+      const [notRed, , blue] = colourAt(2.1);
+      expect(blue).toBeGreaterThan(notRed!);
+    }, 120_000);
   });
 });

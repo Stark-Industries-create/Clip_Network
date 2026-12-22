@@ -37,12 +37,20 @@ export function isOutOfResources(error: unknown) {
 const GONE = /Video unavailable|Private video|has been removed|members.only|account (?:associated with this video )?has been terminated|not available in your country|does not exist/i;
 const ASKED_TO_WAIT = /try again later/i;
 
+/** What a clip says when its recording can no longer be fetched by anyone. */
+export const RECORDING_GONE_MESSAGE = 'The recording was deleted or is no longer public, so this clip cannot be made.';
+
+/** True when the platform says the recording itself is gone or closed. */
+export function isRecordingGone(error: unknown) {
+  const said = words(error);
+  // YouTube's rate limit also starts with "Video unavailable".
+  return !ASKED_TO_WAIT.test(said) && GONE.test(said);
+}
+
 /** True when the same section may well download in a few minutes. */
 export function isTemporaryDownloadFailure(error: unknown) {
   if (error instanceof Error && error.message === 'Recording section is too large') return false;
-  const said = words(error);
-  // YouTube's rate limit also starts with "Video unavailable".
-  return ASKED_TO_WAIT.test(said) || !GONE.test(said);
+  return !isRecordingGone(error);
 }
 
 /**

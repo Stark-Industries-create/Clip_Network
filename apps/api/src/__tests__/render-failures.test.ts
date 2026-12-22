@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  failureSummary, isOutOfResources, isTemporaryDownloadFailure, isTemporaryRenderFailure, RENDER_RETRY_WAITS_MS, renderRetryWaitMs,
+  failureSummary, isOutOfResources, isRecordingGone, isTemporaryDownloadFailure, isTemporaryRenderFailure, RENDER_RETRY_WAITS_MS, renderRetryWaitMs,
 } from '../engines/editing/render-failures.js';
 
 const failed = (cmd: string, stderr: string, extra: object = {}) =>
@@ -44,6 +44,12 @@ describe('render failures', () => {
     expect(isTemporaryRenderFailure(failed(LONG, 'x'))).toBe(true);
     expect(isTemporaryRenderFailure(new TypeError('fetch failed'))).toBe(true);
     expect(isTemporaryRenderFailure(new Error('No timed speech in the clip'))).toBe(false);
+  });
+
+  it('knows a deleted recording from one the platform only refused for now', () => {
+    expect(isRecordingGone(failed('python3 -m yt_dlp', 'ERROR: [twitch:vod] 1: Video v1 does not exist'))).toBe(true);
+    expect(isRecordingGone(failed('python3 -m yt_dlp', 'ERROR: Video unavailable. This content is not available, try again later.'))).toBe(false);
+    expect(isRecordingGone(failed('python3 -m yt_dlp', 'HTTP Error 403: Forbidden'))).toBe(false);
   });
 
   it('waits longer after the second try', () => {

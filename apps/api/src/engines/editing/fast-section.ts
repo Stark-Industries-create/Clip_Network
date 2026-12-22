@@ -349,11 +349,14 @@ function initUrl(segments: readonly HlsSegment[], playlistUrl: string) {
   return new URL(map, playlistUrl).href;
 }
 
-/** ffmpeg arguments that cut [fromSec, toSec] from joined segments starting at `startSec` into `out`. Pure. */
-export function hlsCutArgs(input: { path: string; startSec: number }, fromSec: number, toSec: number, out: string) {
-  return ['-hide_banner', '-loglevel', 'error',
-    '-ss', Math.max(0, fromSec - input.startSec).toFixed(3), '-i', input.path,
-    '-t', (toSec - fromSec).toFixed(3), '-map', '0:v:0', '-map', '0:a:0',
+/**
+ * ffmpeg arguments that write joined segments starting at `startSec` into `out`, up to `toSec`. The file keeps the
+ * whole first segment, which starts on a keyframe: seeking into MPEG-TS while copying drops the picture up to the
+ * next keyframe but not the sound, so clips opened on a frozen picture or came out short. Pure.
+ */
+export function hlsCutArgs(input: { path: string; startSec: number }, toSec: number, out: string) {
+  return ['-hide_banner', '-loglevel', 'error', '-i', input.path,
+    '-t', (toSec - input.startSec).toFixed(3), '-map', '0:v:0', '-map', '0:a:0',
     '-c:v', 'copy', '-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', out];
 }
 

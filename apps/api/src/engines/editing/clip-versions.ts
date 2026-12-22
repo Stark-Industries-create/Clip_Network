@@ -8,7 +8,7 @@ import { ensureOriginalVersion, readVersionSpec, renderStatusOf, specOfClip, ver
 import { editQualitySnapshot } from './edit-quality.js';
 export { ensureOriginalVersion, specOfClip, versionSignalsJson } from './version-spec.js';
 import { emitEngineEvent } from '../events.js';
-import { isTemporaryDownloadFailure, isTemporaryRenderFailure, renderRetryWaitMs } from './render-failures.js';
+import { isRecordingGone, isTemporaryDownloadFailure, isTemporaryRenderFailure, RECORDING_GONE_MESSAGE, renderRetryWaitMs } from './render-failures.js';
 import type { S3StorageConfig } from '../../integrations/storage.js';
 import {
   DEFAULT_RENDER_FAILURE, MAX_RENDER_ATTEMPTS, produceClipMedia, RENDER_HEARTBEAT_MS, RENDER_LEASE_MS, SECTION_DOWNLOAD_FAILURE, type RenderStage,
@@ -326,14 +326,15 @@ export async function renderClipVersion(prisma: PrismaClient, versionId: string,
     console.error('Clip version rendering failed', versionId, error);
     await stopHeartbeat();
     const held = { id: versionId, renderStatus: 'RUNNING', updatedAt: lease };
-    const temporary = stage.message === SECTION_DOWNLOAD_FAILURE ? isTemporaryDownloadFailure(error) : isTemporaryRenderFailure(error);
+    const downloading = stage.message === SECTION_DOWNLOAD_FAILURE;
+    const temporary = downloading ? isTemporaryDownloadFailure(error) : isTemporaryRenderFailure(error);
     if (temporary && version.renderAttempts < MAX_RENDER_ATTEMPTS) {
       // Tried again after a wait, through the stale-lease path (see renderStoredClip).
       await prisma.clipVersion.updateMany({
         where: held, data: { updatedAt: new Date(Date.now() + renderRetryWaitMs(version.renderAttempts) - RENDER_LEASE_MS) },
       });
     } else {
-      await prisma.clipVersion.updateMany({ where: held, data: { renderStatus: 'FAILED', errorMessage: stage.message } });
+      await prisma.clipVersion.updateMany({ where: held, data: { renderStatus: 'FAILED', errorMessage: downloading && isRecordingGone(error) ? RECORDING_GONE_MESSAGE : stage.message } });
     }
   } finally {
     clearInterval(heartbeat);

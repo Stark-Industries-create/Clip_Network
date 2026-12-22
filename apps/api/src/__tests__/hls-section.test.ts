@@ -103,7 +103,10 @@ describe('HLS sections (Twitch, Kick)', () => {
       const startSec = await downloadHlsSection(`${base}index.m3u8`, 12, 25, path, { fetchImpl, connections: 4 });
       expect(startSec).toBe(10);
       expect(await readFile(path, 'utf8')).toBe('[1-muted.ts][2.ts]');
-      expect(hlsCutArgs({ path, startSec }, 12, 25, 'source.mp4')).toEqual(expect.arrayContaining(['-ss', '2.000', '-t', '13.000']));
+      // Kept from the segment's start: a seek while copying would lose the picture up to the next keyframe.
+      const args = hlsCutArgs({ path, startSec }, 25, 'source.mp4');
+      expect(args).toEqual(expect.arrayContaining(['-t', '15.000']));
+      expect(args).not.toContain('-ss');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -191,8 +194,8 @@ describe('HLS section properties', () => {
         const first = segments.indexOf(chosen[0]!);
         chosen.forEach((s, i) => expect(s).toBe(segments[first + i]));
         expect(picked!.startSec).toBe(chosen[0]!.startSec);
-        const args = hlsCutArgs({ path: 'j', startSec: picked!.startSec }, from, to, 'o');
-        expect(Number(args[args.indexOf('-ss') + 1])).toBeGreaterThanOrEqual(0);
+        const args = hlsCutArgs({ path: 'j', startSec: picked!.startSec }, to, 'o');
+        expect(Number(args[args.indexOf('-t') + 1])).toBeGreaterThan(0);
       }));
   });
 });

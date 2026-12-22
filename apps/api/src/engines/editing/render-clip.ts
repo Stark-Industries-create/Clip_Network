@@ -69,7 +69,7 @@ export function shiftClipTimings(json: string, leadSec: number, durationSec: num
 import { downloadHlsSection, downloadMp4Section, hlsCutArgs, isHlsMediaUrl, isYouTubeMediaUrl, sectionMuxArgs } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
 import { retitleFromSpeech } from './clip-titles.js';
-import { failureSummary, isOutOfResources, isTemporaryDownloadFailure, isTemporaryRenderFailure, renderRetryWaitMs } from './render-failures.js';
+import { failureSummary, isOutOfResources, isRecordingGone, isTemporaryDownloadFailure, isTemporaryRenderFailure, RECORDING_GONE_MESSAGE, renderRetryWaitMs } from './render-failures.js';
 import {
   isProxyConnectionFailure, isYouTubeBlocked, noteProxyConnectionFailure, noteYouTubeBlocked, YOUTUBE_RETRY_AFTER_BLOCK_MS, youTubeAccessArgs,
   youTubeProxied,
@@ -503,7 +503,7 @@ const SECTION_FORMAT = 'bv*[height<=1080][ext=mp4][vcodec^=avc1][protocol^=http]
 
 /**
  * A YouTube section from only the fragments it needs, in parallel ranges (fast-section.ts): about 6 s where
- * yt-dlp took 37 s. Returns false when the formats are not indexed MP4 on YouTube's CDN; yt-dlp is used then.
+ * yt-dlp took 37 s. Returns where source.mp4 starts, or null when the formats are not indexed MP4 on YouTube's CDN; yt-dlp is used then.
  */
 async function downloadSectionRanges(url: string, fromSec: number, toSec: number, directory: string) {
   const { stdout } = await promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
@@ -511,7 +511,7 @@ async function downloadSectionRanges(url: string, fromSec: number, toSec: number
     ...youTubeAccessArgs(), '-f', SECTION_FORMAT, '-g', url,
   ], { timeout: 60_000, maxBuffer: 1024 * 1024 });
   const [videoUrl, audioUrl, extra] = stdout.trim().split(/\r?\n/);
-  if (!videoUrl || !audioUrl || extra || !isYouTubeMediaUrl(videoUrl) || !isYouTubeMediaUrl(audioUrl)) return false;
+  if (!videoUrl || !audioUrl || extra || !isYouTubeMediaUrl(videoUrl) || !isYouTubeMediaUrl(audioUrl)) return null;
   const video = { path: join(directory, 'section.video.mp4'), startSec: 0 };
   const audio = { path: join(directory, 'section.audio.m4a'), startSec: 0 };
   [video.startSec, audio.startSec] = await Promise.all([
@@ -521,12 +521,13 @@ async function downloadSectionRanges(url: string, fromSec: number, toSec: number
   await promisify(execFile)('ffmpeg', sectionMuxArgs(video, audio, fromSec, toSec, 'source.mp4'),
     { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
   await Promise.all([rm(video.path, { force: true }), rm(audio.path, { force: true })]);
-  return true;
+  return fromSec;
 }
 
 /**
  * A Twitch or Kick section from only the HLS segments it needs, fetched in parallel (fast-section.ts): 4.0 s
- * where yt-dlp took 9.4 s. Returns false when the recording is not one plain HLS stream on their CDN.
+ * where yt-dlp took 9.4 s. Returns where source.mp4 starts (the segment holding `fromSec`), or null when the
+ * recording is not one plain HLS stream on their CDN.
  */
 async function downloadSectionSegments(url: string, fromSec: number, toSec: number, directory: string) {
   const { stdout } = await promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
@@ -534,16 +535,16 @@ async function downloadSectionSegments(url: string, fromSec: number, toSec: numb
     '-f', SECTION_FORMAT, '-g', url,
   ], { timeout: 60_000, maxBuffer: 1024 * 1024 });
   const [playlistUrl, extra] = stdout.trim().split(/\r?\n/);
-  if (!playlistUrl || extra || !isHlsMediaUrl(playlistUrl) || !new URL(playlistUrl).pathname.endsWith('.m3u8')) return false;
+  if (!playlistUrl || extra || !isHlsMediaUrl(playlistUrl) || !new URL(playlistUrl).pathname.endsWith('.m3u8')) return null;
   const joined = { path: join(directory, 'section.segments.ts'), startSec: 0 };
   try {
     joined.startSec = await downloadHlsSection(playlistUrl, fromSec, toSec, joined.path);
-    await promisify(execFile)('ffmpeg', hlsCutArgs(joined, fromSec, toSec, 'source.mp4'),
+    await promisify(execFile)('ffmpeg', hlsCutArgs(joined, toSec, 'source.mp4'),
       { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
   } finally {
     await rm(joined.path, { force: true });
   }
-  return true;
+  return joined.startSec;
 }
 
 async function downloadSection(url: string, fromSec: number, toSec: number, directory: string, live = false): Promise<number> {
@@ -582,9 +583,11 @@ function sectionBlockedRetryMs() {
 async function downloadPublishedSection(url: string, fromSec: number, toSec: number, directory: string, youtube: boolean): Promise<number> {
   try {
     // Through a proxy, YouTube's media URLs only work from the proxy's address: yt-dlp downloads the section instead.
-    if (!(youtube && youTubeProxied()) && await (youtube ? downloadSectionRanges : downloadSectionSegments)(url, fromSec, toSec, directory)) {
+    const startSec = youtube && youTubeProxied() ? null
+      : await (youtube ? downloadSectionRanges : downloadSectionSegments)(url, fromSec, toSec, directory);
+    if (startSec !== null) {
       if ((await stat(join(directory, 'source.mp4'))).size > MAX_SOURCE_BYTES) throw new Error('Recording section is too large');
-      return fromSec;
+      return startSec;
     }
   } catch (error) {
     if (error instanceof Error && error.message === 'Recording section is too large') throw error;
@@ -738,7 +741,7 @@ async function fetchSection(storage: S3StorageConfig, url: string, fromSec: numb
   } catch (error) {
     warnOnce('Section cache read', error);
   }
-  // A live section starts on a segment boundary, at most one segment before fromSec.
+  // An HLS section (live, Twitch, Kick) starts on a segment boundary, at most one segment before fromSec.
   const startSec = await downloadSection(url, fromSec, toSec, directory, live);
   try {
     await putFile(storage, sectionCacheKey(url, startSec, toSec), join(directory, 'source.mp4'), 'video/mp4');
@@ -1844,7 +1847,8 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
     const downloading = stage.message === SECTION_DOWNLOAD_FAILURE;
     const automatic = Boolean(clip.automationSourceKey);
     const retryWide = automatic && clip.framingMode !== 'WIDE' && !downloading && !isOutOfResources(error);
-    const reason = `${stage.message} (${failureSummary(error)})`;
+    const message = downloading && isRecordingGone(error) ? RECORDING_GONE_MESSAGE : stage.message;
+    const reason = `${message} (${failureSummary(error)})`;
     const { renderAttempts } = await prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id }, select: { renderAttempts: true } });
     if (!retryWide && automatic && renderAttempts < MAX_RENDER_ATTEMPTS
       && (downloading ? isTemporaryDownloadFailure(error) : isTemporaryRenderFailure(error))) {
@@ -1871,7 +1875,7 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
           ? {
             executionStatus: 'QUEUED', framingMode: 'WIDE', errorMessage: null, qualityIssue: stage.message, executionLogsJson,
           }
-          : { executionStatus: 'FAILED', errorMessage: stage.message, qualityIssue: stage.message, executionLogsJson },
+          : { executionStatus: 'FAILED', errorMessage: message, qualityIssue: message, executionLogsJson },
       });
       if (failed.count && !retryWide) {
         // A clip that never produced media gives its monthly clip back.
