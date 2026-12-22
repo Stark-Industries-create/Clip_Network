@@ -4,6 +4,7 @@ import { SOCIAL_PLATFORM_NAMES } from '../../integrations/publishing.js';
 import { csvCell } from '../campaign/service.js';
 import { withEffectiveLimits } from '../../billing-period.js';
 import { signedThumbnail } from '../editing/video-clip-view.js';
+import { RECENT_POSTS, usualFor } from './recent-posts.js';
 
 /**
  * Workspace analytics with filters. Rules that keep the numbers honest:
@@ -42,6 +43,8 @@ export interface PostRow {
   completionRatePct: number | null;
   /** Average share of the clip watched, 0-100; null when the platform did not report it. */
   avgViewPct: number | null;
+  /** Share of viewers still watching about 3 seconds in, 0-100; only YouTube reports it. */
+  hookHoldPct: number | null;
   /** Instagram: share of viewers who swiped away in the first seconds, 0-100. */
   skipRatePct: number | null;
   source: MetricSource;
@@ -145,6 +148,7 @@ export function postRow(post: LoadedPost): PostRow {
     // No platform API reports how many viewers watched to the end; sample posts keep their sample value.
     completionRatePct: snap && !live ? snap.completionRatePct : null,
     avgViewPct: snap?.avgViewPct ?? null,
+    hookHoldPct: snap?.hookHoldPct ?? null,
     skipRatePct: snap?.skipRatePct ?? null,
     source,
     sourceMode: source === 'PLATFORM' ? 'LIVE_PLATFORM_API' : source === 'SAMPLE' ? 'SANDBOX_SIMULATED' : 'AWAITING_PLATFORM_METRICS',
@@ -259,6 +263,15 @@ export async function buildAnalytics(prisma: PrismaClient, workspaceId: string, 
 
   const thumbnails = new Map(published.map((post) => [post.id, post.clipJob.thumbnailKey]));
 
+  // The newest counted posts, each against the account's usual at the same age.
+  const newest = [...counted].filter((row) => row.publishedAt).sort((a, b) => b.publishedAt!.localeCompare(a.publishedAt!)).slice(0, RECENT_POSTS);
+  const usual = await usualFor(prisma, workspaceId, newest.map((row) => row.postId));
+  const recentPosts = newest.map((row) => ({
+    postId: row.postId, clipId: row.clipId, title: row.title, platform: row.platform, accountHandle: row.accountHandle,
+    publishedAt: row.publishedAt, views: row.views, thumbnailUrl: signedThumbnail(thumbnails.get(row.postId) ?? null),
+    usual: usual.get(row.postId) ?? null,
+  }));
+
   const insights: { title: string; detail: string; category: string }[] = [];
   const bestPlatform = [...platformBreakdown].sort((a, b) => b.views - a.views)[0];
   if (bestPlatform && bestPlatform.views > 0) {
@@ -325,6 +338,8 @@ export async function buildAnalytics(prisma: PrismaClient, workspaceId: string, 
       totalLikes: sum(counted.map((r) => r.likes)),
       totalComments: sum(counted.map((r) => r.comments)),
       totalShares: sum(counted.map((r) => r.shares)),
+      avgViewPct: average(counted.map((r) => r.avgViewPct)),
+      avgHookHoldPct: average(counted.map((r) => r.hookHoldPct)),
       avgWatchTimeSec: average(counted.map((r) => r.watchTimeAvgSec)),
       avgCompletionRatePct: average(counted.map((r) => r.completionRatePct)),
       clipsUsedThisPeriod: workspace?.clipsUsedThisPeriod ?? 0,
@@ -334,6 +349,7 @@ export async function buildAnalytics(prisma: PrismaClient, workspaceId: string, 
     platformBreakdown,
     accountBreakdown,
     postTimes,
+    recentPosts,
     topPosts: sorted.slice(0, 50).map((row) => ({ ...row, thumbnailUrl: signedThumbnail(thumbnails.get(row.postId) ?? null) })),
     insights,
     byCreator: creators.map((c) => ({

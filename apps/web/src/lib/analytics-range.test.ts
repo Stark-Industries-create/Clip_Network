@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chartBars, rangeDates, rangeOf } from './analytics-range';
+import { usualText, chartBars, rangeDates, rangeOf } from './analytics-range';
 
 const NOW = Date.parse('2026-12-22T15:00:00Z');
 
@@ -31,5 +31,16 @@ describe('chart bars', () => {
   it('reads a number an older server does not send as zero, and nothing at all as no bars', () => {
     expect(chartBars(days, 'shares', '', '').bars.every((bar) => bar.value === 0)).toBe(true);
     expect(chartBars([], 'views', '', '').bars).toEqual([]);
+  });
+});
+
+describe('usualText', () => {
+  const at = (views: number, hours = 24) => usualText({ hours, views, usualViews: 100, changePct: views - 100, comparedWith: 5 });
+  it('says how a clip compares, and calls a small gap usual', () => {
+    expect(at(240)).toBe('2.4x your usual first day');
+    expect(at(200, 72)).toBe('2x your usual first 3 days');
+    expect(at(135, 168)).toBe('35% above your usual first week');
+    expect(at(60)).toBe('40% below your usual first day');
+    expect(at(95)).toBe('About your usual first day');
   });
 });

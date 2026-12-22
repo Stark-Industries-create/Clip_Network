@@ -106,6 +106,13 @@ describe('Analytics filters, honest totals and CSV', () => {
     rmSync(DB_PATH, { force: true });
   });
 
+  it('lists the newest counted posts, and leaves out a comparison it cannot make', async () => {
+    const data = await get();
+    expect(data.recentPosts.map((post: { views: number }) => post.views)).toEqual([500, 1000]);
+    expect(data.recentPosts.every((post: { usual: unknown }) => post.usual === null)).toBe(true);
+    expect(data.totals.avgHookHoldPct).toBeNull();
+  });
+
   it('counts only platform numbers and shows unreported ones as missing, not zero', async () => {
     const data = await get();
     expect(data.totals).toMatchObject({
@@ -178,6 +185,24 @@ describe('Analytics filters, honest totals and CSV', () => {
     expect(sample).toContain(',,,,,,,Test post (sample numbers left out)');
     const shortsOnly = await app.inject({ method: 'GET', url: '/api/v1/analytics/export?platform=YOUTUBE_SHORTS', headers: owner });
     expect(shortsOnly.body.split('\r\n')).toHaveLength(3);
+  });
+
+  it('compares a new post with the account at the same age, whatever the date filter', async () => {
+    const stage = (publishPostId: string, views: number) => prisma.postMetricSnapshot.create({ data: {
+      workspaceId, publishPostId, sourceMode: 'LIVE_PLATFORM_API', stage: 1, views, hookHoldPct: 70,
+    } });
+    const ids: string[] = [];
+    for (const [i, views] of [100, 200, 300, 500].entries()) {
+      const { posts } = await routedPosts('alpha', `Usual ${i}`);
+      const id = posts.find((p) => p.platform === 'YOUTUBE_SHORTS')!.id;
+      await posted(id, `2026-12-0${i + 1}`, null);
+      await stage(id, views);
+      ids.push(id);
+    }
+    const data = await get('?from=2026-12-04&to=2026-12-04');
+    expect(data.recentPosts).toHaveLength(1);
+    expect(data.recentPosts[0]).toMatchObject({ postId: ids[3], usual: { hours: 24, views: 500, usualViews: 200, changePct: 150, comparedWith: 3 } });
+    expect(data.totals.avgHookHoldPct).toBe(70);
   });
 });
 

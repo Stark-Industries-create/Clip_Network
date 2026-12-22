@@ -6,6 +6,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { AccountList, PostingTimes, type AccountRow } from '@/components/analytics/AnalyticsVisuals';
 import { FilterDialog, type FilterOptions, type Filters } from '@/components/analytics/FilterDialog';
 import { MetricChart } from '@/components/analytics/MetricChart';
+import { RecentPosts, type RecentPost } from '@/components/analytics/RecentPosts';
 import { TopClips, type PostRow } from '@/components/analytics/TopClips';
 import { LoadError } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -25,11 +26,14 @@ interface AnalyticsPayload {
   totals: {
     totalPosts: number; publishedCount: number; postsWithPlatformNumbers: number; samplePostsCount: number; waitingForNumbersCount: number;
     totalViews: number | null; totalLikes: number | null; totalComments: number | null; totalShares: number | null;
+    /** Missing from older API builds. */
+    avgViewPct?: number | null; avgHookHoldPct?: number | null;
   };
   timeSeries: DayPoint[];
   /** Missing from older API builds. */
   accountBreakdown?: AccountRow[];
   postTimes?: { publishedAt: string; views: number }[];
+  recentPosts?: RecentPost[];
   topPosts: PostRow[];
 }
 
@@ -179,9 +183,10 @@ export default function AnalyticsPage() {
                   <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Filters{picked ? ` (${picked})` : ''}
                 </Button>
               </div>
-              <div aria-busy={loading} className={`transition-opacity motion-reduce:transition-none ${loading ? 'opacity-60' : ''}`}>
+              <div aria-busy={loading} className={`grid grid-cols-1 gap-4 transition-opacity motion-reduce:transition-none ${data.recentPosts?.length ? 'xl:grid-cols-[minmax(0,1fr)_20rem]' : ''} ${loading ? 'opacity-60' : ''}`}>
                 <MetricChart metric={metric} onMetric={setMetric} days={data.timeSeries} from={applied.from} to={applied.to} empty={chartEmpty}
                   totals={{ views: data.totals.totalViews, likes: data.totals.totalLikes, comments: data.totals.totalComments, shares: data.totals.totalShares }} />
+                {!!data.recentPosts?.length && <RecentPosts posts={data.recentPosts} watchedPct={data.totals.avgViewPct ?? null} holdPct={data.totals.avgHookHoldPct ?? null} />}
               </div>
               <p className="text-xs text-muted-foreground" title={data.disclaimer}>
                 Numbers from {data.totals.postsWithPlatformNumbers} of {data.totals.publishedCount} {data.totals.publishedCount === 1 ? 'post' : 'posts'}, as the platforms report them.

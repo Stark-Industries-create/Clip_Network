@@ -40,3 +40,14 @@ export function chartBars(days: readonly DayPoint[], metric: Metric, from: strin
   }
   return { byWeek, bars };
 }
+
+/** A post's views some hours after posting, against the account's usual at that age (the server's recent-posts.ts). */
+export interface Usual { hours: number; views: number; usualViews: number; changePct: number; comparedWith: number }
+
+/** "2.4x your usual first day". Within a tenth of the usual is called usual: smaller gaps are noise. */
+export function usualText({ hours, views, usualViews, changePct }: Usual) {
+  const span = hours <= 24 ? 'first day' : hours <= 72 ? 'first 3 days' : 'first week';
+  if (Math.abs(changePct) < 10) return `About your usual ${span}`;
+  if (changePct >= 100) return `${(views / usualViews).toFixed(1).replace(/\.0$/, '')}x your usual ${span}`;
+  return `${Math.abs(changePct)}% ${changePct > 0 ? 'above' : 'below'} your usual ${span}`;
+}
