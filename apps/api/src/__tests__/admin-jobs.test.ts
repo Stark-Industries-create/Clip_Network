@@ -127,6 +127,11 @@ describe('Admin job dashboard', () => {
     await prisma.clipJob.update({ where: { id }, data: { renderLeaseAt: new Date(Date.now() + 7 * 60_000) } });
     expect(await find(id)).toMatchObject({ state: 'WAITING', progress: 'Made live; waiting for the platform to finish the replay', canCancel: false });
 
+    // A clip whose recording was deleted would fail the same way again, so no retry is offered.
+    await prisma.clipJob.update({ where: { id }, data: { executionStatus: 'FAILED', renderLeaseAt: null, errorMessage: 'Could not download this section of the recording.',
+      executionLogsJson: JSON.stringify(['Rendering failed: Could not download this section of the recording. (yt-dlp: ERROR: [twitch:vod] 1: Video 1 does not exist)']) } });
+    expect(await find(id)).toMatchObject({ state: 'FAILED', canRetry: false, error: 'The recording was deleted or is no longer public, so this clip cannot be made.' });
+
     // A clip made by hand is retried from its own page.
     const manual = await clip('Hand made');
     await prisma.clipJob.update({ where: { id: manual }, data: { executionStatus: 'FAILED', errorMessage: 'Bad source' } });

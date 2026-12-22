@@ -157,7 +157,7 @@ function Composer({ reach, onSaved }: { reach: Record<Audience, number>; onSaved
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="msg-audience">Who sees it</Label>
+              <Label htmlFor="msg-audience" className="block">Who sees it</Label>
               <Select id="msg-audience" value={audience} onChange={(e) => setAudience(e.target.value as Audience)} className="sm:w-72">
                 {AUDIENCE_GROUPS.map((g) => (
                   <optgroup key={g.group} label={g.group}>
@@ -168,7 +168,7 @@ function Composer({ reach, onSaved }: { reach: Record<Audience, number>; onSaved
               <p className="font-mono text-xs text-muted-foreground">{formatNumber(reach[audience] ?? 0)} {(reach[audience] ?? 0) === 1 ? 'workspace' : 'workspaces'} today</p>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="msg-goal">It worked when they</Label>
+              <Label htmlFor="msg-goal" className="block">It worked when they</Label>
               <Select id="msg-goal" value={goal} onChange={(e) => setGoal(e.target.value as Goal)} className="sm:w-72">
                 {GOALS.map((o) => <option key={o.value} value={o.value}>{o.sentence}</option>)}
               </Select>

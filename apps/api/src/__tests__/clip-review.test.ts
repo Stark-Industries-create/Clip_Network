@@ -146,7 +146,7 @@ describe('Clip review and versions', () => {
     await prisma.clipVersion.update({ where: { id: queued.json().data.version.id }, data: { updatedAt: new Date(Date.now() - 10 * 60_000) } });
     media.mockRejectedValueOnce(new Error('ffmpeg exploded'));
     const failed = await renderClipVersion(prisma, queued.json().data.version.id, storage);
-    expect(failed).toMatchObject({ renderStatus: 'FAILED', errorMessage: 'Could not render the supplied MP4. Check its format and selected timestamps.' });
+    expect(failed).toMatchObject({ renderStatus: 'FAILED', errorMessage: 'Could not make this clip. Try again.' });
     expect(await prisma.clipJob.findUniqueOrThrow({ where: { id: clipId } }))
       .toMatchObject({ currentVersion: 1, approvalStatus: 'APPROVED', startSec: 10, executionStatus: 'COMPLETED' });
 

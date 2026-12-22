@@ -401,3 +401,22 @@ Audit of the signed-in app and sign-in pages against nine UX laws, and what chan
   - *Hick's law:* Home has one paste box and one primary button.
   - *Peak-end rule:* the queue ends on the "queue clear" slate and milestone toasts.
   - *Aesthetic-usability effect:* the control-room layouts in section 15.
+
+## 17. Layout rules (2026-12-22)
+
+Checked against [Laws of UX](https://lawsofux.com/), [Primer layout](https://primer.style/foundations/layout),
+[Atlassian grid](https://atlassian.design/foundations/grid) and [Carbon buttons](https://www.carbondesignsystem.com/building-blocks/core/components/button/guidelines).
+No layout package was added: the kit already covers these.
+
+- **Page width.** Pages stop at 1280 px of content, so a row's button stays near the words it acts on (Fitts, proximity).
+  Boards and grids that use the space pass `wide` to `AppShell`: Clips, Recordings, Review, Calendar, a clip, a recording.
+- **Order.** What waits on the person, then the place to start something, then work in progress, then results. Offers and
+  tips come last.
+- **One main action per view.** One lime button; everything else is outline or ghost.
+- **Say it once.** A count, a warning or a status shows in one place on a page. A normal state (passed, waiting for
+  review) carries no badge; only an exception does.
+- **Nothing empty.** A side panel, a filter or a section appears only when it has something to show or choose between.
+- **Two levels.** The common choice is visible; rarer ones sit under "More options", "Score details" or "Speed details".
+- **Stable targets.** Buttons used repeatedly keep their place from one item to the next (the review rail reserves
+  height for the facts above them).
+- **Admin looks like the app.** Same titles, spacing and tone; no timecodes or poster type.

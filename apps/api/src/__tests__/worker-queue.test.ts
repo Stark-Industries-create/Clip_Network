@@ -191,7 +191,7 @@ describe('Worker queue across replicas', () => {
     expect(metrics.waiting.render.oldestWaitSec).toBeGreaterThanOrEqual(1);
     expect(metrics.workers.replicas).toBeGreaterThanOrEqual(1);
     expect(queueAdvice(0, 0, 0)).toMatch(/stopped/);
-    expect(queueAdvice(20 * 60, 5, 2)).toMatch(/add worker replicas/);
+    expect(queueAdvice(20 * 60, 5, 2)).toMatch(/Check the server CPU first/);
     expect(queueAdvice(30, 5, 2)).toBe('Healthy.');
     resetStageSamples();
     recordStages('render', { download: 100, transcribe: 300 });

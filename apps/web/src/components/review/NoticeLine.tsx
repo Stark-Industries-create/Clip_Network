@@ -22,7 +22,7 @@ export interface NoticeLineProps {
  */
 export function NoticeLine({ text, link, onDismiss, className }: NoticeLineProps) {
   return (
-    <div role="status" className={cn('flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border border-l-2 border-l-warning bg-card px-3 py-2 text-sm', className)}>
+    <div role="status" className={cn('flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-warning/40 bg-card px-3 py-2 text-sm', className)}>
       <span>{text}</span>
       {(link || onDismiss) && (
         <span className="ml-auto flex items-center gap-2">
@@ -49,7 +49,7 @@ export interface RefreshErrorLineProps {
  */
 export function RefreshErrorLine({ onRetry, className }: RefreshErrorLineProps) {
   return (
-    <div role="alert" className={cn('flex flex-wrap items-center gap-3 rounded-lg border border-border border-l-2 border-l-destructive bg-card px-3 py-2 text-sm', className)}>
+    <div role="alert" className={cn('flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-card px-3 py-2 text-sm', className)}>
       <span>Could not refresh the list. Showing what was loaded.</span>
       <Button variant="outline" size="sm" className="ml-auto" onClick={onRetry}>Try again</Button>
     </div>

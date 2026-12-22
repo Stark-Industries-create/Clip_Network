@@ -54,7 +54,6 @@ const WATCH_SIGNAL: Record<string, { label: string; tone: StatusTone }> = {
   QUOTA_PRESSURE: { label: 'Near clip limit', tone: 'warning' },
 };
 
-const usd = (list: Array<{ currency: string; cents: number }>) => list.find((row) => row.currency === 'USD')?.cents ?? 0;
 const plural = (n: number, one: string, many: string) => `${formatNumber(n)} ${n === 1 ? one : many}`;
 
 /**
@@ -82,7 +81,7 @@ function OverviewLoading() {
     <>
       <Section title="Needs attention"><LoadingPanel rows={2} /></Section>
       <Section title="This period">
-        <div className="space-y-3"><LoadingSheet count={4} /><LoadingSheet count={4} /></div>
+        <LoadingSheet count={4} />
       </Section>
       <Section title="Workspaces to watch"><LoadingPanel rows={3} /></Section>
       <Section title="Activity">
@@ -103,7 +102,7 @@ export default function AdminOverviewPage() {
   return (
     <AdminPage
       title="Overview"
-      description="How Clip Network is doing: money, people, clips, and anything that needs a person."
+      description="What needs a person, then how the business is doing."
       actions={(
         <>
           <Segmented label="Period" value={days} options={RANGES} onChange={setDays} />
@@ -114,7 +113,6 @@ export default function AdminOverviewPage() {
       <DataBoundary state={overview} loading={<OverviewLoading />}>
         {(data) => {
           const attention = attentionItems(data, failedNow.data?.counts.FAILED ?? null);
-          const failed = data.failures.clips + data.failures.posts + data.failures.versions;
           const hasMoneyOrSignups = data.series.some((p) => p.revenueCents !== 0 || p.signups > 0);
           const hasClips = data.series.some((p) => p.clips > 0 || p.failed > 0);
           return (
@@ -142,55 +140,34 @@ export default function AdminOverviewPage() {
                 </Frame>
               </Section>
 
-              <Section title="This period" description="Money and people on the first row, work on the second. Each figure opens the page that moves it.">
-                <div className="space-y-3">
-                  <StatStrip
-                    stats={toStats([
-                      { label: 'Monthly recurring revenue', value: formatUsd(data.revenue.mrrUsd), note: `${plural(data.revenue.payingWorkspaces, 'workspace', 'workspaces')} paying, at plan prices`, href: '/admin/subscriptions' },
-                      {
-                        label: 'Collected', value: formatMoneyList(data.revenue.collected),
-                        change: data.revenue.paymentsConfigured || usd(data.revenue.collected) ? percentChange(usd(data.revenue.collected), usd(data.revenue.collectedBefore)) : undefined,
-                        note: !data.revenue.paymentsConfigured ? 'Dodo Payments not connected' : usd(data.revenue.collectedBefore) ? 'against the previous period' : 'none in the period before',
-                        href: '/admin/analytics',
-                      },
-                      { label: 'Sign-ups', value: formatNumber(data.signups.current), change: percentChange(data.signups.current, data.signups.previous), note: `${formatNumber(data.signups.totalUsers)} accounts in all`, href: '/admin/users' },
-                      { label: 'Signed in, last 30 days', value: formatNumber(data.activeUsers.last30d), note: `${formatNumber(data.activeUsers.last24h)} today · ${formatNumber(data.activeUsers.last7d)} this week` },
-                    ])}
-                  />
-                  <StatStrip
-                    stats={toStats([
-                      { label: 'Workspaces', value: formatNumber(data.workspaces.total), note: `${formatNumber(data.workspaces.newInRange)} new in this period`, href: '/admin/workspaces' },
-                      {
-                        label: 'Clips made', value: formatNumber(data.clips.rendered), change: percentChange(data.clips.rendered, data.clips.renderedBefore),
-                        note: data.clips.renderedBefore ? 'against the previous period' : 'none in the period before',
-                      },
-                      {
-                        // The period's failures include ones retried since, so the red is kept for failures still open.
-                        label: 'Failed in this period', value: formatNumber(failed), tone: failedNow.data?.counts.FAILED ? 'danger' : 'default',
-                        note: `${formatNumber(data.failures.clips)} clips · ${formatNumber(data.failures.posts)} posts · ${formatNumber(data.failures.versions)} edits`, href: '/admin/operations?state=FAILED',
-                      },
-                      {
-                        label: 'Waiting work', value: formatNumber(data.queue.waiting), tone: data.queue.workers === 0 && data.queue.waiting ? 'danger' : 'default',
-                        note: `${plural(data.queue.workers, 'worker', 'workers')} · oldest ${formatDuration(data.queue.oldestWaitSec)}`, href: '/admin/health',
-                      },
-                    ])}
-                  />
-                </div>
+              <Section title="This period">
+                <StatStrip
+                  stats={toStats([
+                    { label: 'Monthly recurring revenue', value: formatUsd(data.revenue.mrrUsd), note: `${plural(data.revenue.payingWorkspaces, 'workspace', 'workspaces')} paying · ${formatMoneyList(data.revenue.collected)} collected`, href: '/admin/subscriptions' },
+                    { label: 'Sign-ups', value: formatNumber(data.signups.current), change: percentChange(data.signups.current, data.signups.previous), note: `${formatNumber(data.activeUsers.last24h)} people signed in today`, href: '/admin/users' },
+                    { label: 'Clips made', value: formatNumber(data.clips.rendered), change: percentChange(data.clips.rendered, data.clips.renderedBefore), note: `${formatNumber(data.failures.clips)} failed`, href: '/admin/operations' },
+                    {
+                      label: 'Waiting work', value: formatNumber(data.queue.waiting), tone: data.queue.workers === 0 && data.queue.waiting ? 'danger' : 'default',
+                      note: data.queue.waiting ? `Oldest ${formatDuration(data.queue.oldestWaitSec)}` : 'Nothing is waiting', href: '/admin/health',
+                    },
+                  ])}
+                />
               </Section>
 
-              {overview.status === 'ready' && (
+              {/* Shown only when there is someone to watch: an empty list needs no section of its own. */}
+              {overview.status === 'ready' && (!watch.data || watch.data.watchlist.length > 0) && (
                 <Section
                   title="Workspaces to watch"
                   count={watch.data ? formatNumber(watch.data.watchlist.length) : undefined}
                   description="Overdue, cancelled or near their clip limit."
                 >
                   <DataBoundary state={watch} loading={<LoadingPanel rows={3} />}>
-                    {(w) => w.watchlist.length ? (
+                    {(w) => (
                       <Frame>
                         <DataTable label="Workspaces to watch">
                           <thead><tr><Th>Workspace</Th><Th>Plan</Th><Th>Why</Th><Th align="right">Clip limit used</Th></tr></thead>
                           <tbody className="divide-y divide-border">
-                            {w.watchlist.slice(0, 8).map((row) => {
+                            {w.watchlist.slice(0, 5).map((row) => {
                               const signal = WATCH_SIGNAL[row.signal] ?? { label: row.signal, tone: 'neutral' as StatusTone };
                               return (
                                 <tr key={row.workspaceId}>
@@ -204,8 +181,6 @@ export default function AdminOverviewPage() {
                           </tbody>
                         </DataTable>
                       </Frame>
-                    ) : (
-                      <EmptyState compact icon={Users} title="No workspace needs watching" description="Workspaces with an overdue payment, a cancellation or a nearly used-up clip limit show here." />
                     )}
                   </DataBoundary>
                 </Section>

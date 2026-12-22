@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
+import { BrandLogo } from '@/components/home/BrandLogo';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip } from '@/components/ui/tooltip';
 import type { ClipDestinations } from '@/components/clips/ReviewCard';
@@ -86,6 +86,11 @@ export function PostsTo({ dest, destState, creatorName, noAccounts, className }:
             {canPost.length} {canPost.length === 1 ? 'account' : 'accounts'}
           </span>
         </div>
+      )}
+      {canPost.length + scheduled.length + blocked.length + warnings.length === 0 && (
+        <p className="text-[13px] text-foreground">
+          {dest.destinations.some((d) => d.state === 'POSTED') ? 'Already posted.' : 'No account will get this clip.'}
+        </p>
       )}
       {blocked.map((d) => (
         <p key={d.socialAccountId} className="text-[13px] text-warning">

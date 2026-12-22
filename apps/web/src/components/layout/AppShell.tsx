@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
+import { cn } from '@/lib/utils';
 import { usePathname, useRouter } from 'next/navigation';
 import { Menu, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -43,6 +44,11 @@ interface AppShellProps {
   breadcrumb?: BreadcrumbStep[];
   actions?: React.ReactNode;
   requireSuperAdmin?: boolean;
+  /**
+   * Boards and grids that use every pixel (the library, the calendar, the review stage). Other pages stop at 1280 px
+   * of content, so a row's button stays near the words it acts on.
+   */
+  wide?: boolean;
   children: React.ReactNode;
 }
 
@@ -52,6 +58,7 @@ export function AppShell({
   breadcrumb,
   actions,
   requireSuperAdmin = false,
+  wide = false,
   children,
 }: AppShellProps) {
   const pathname = usePathname();
@@ -146,7 +153,7 @@ export function AppShell({
         <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur-md">
           {/* The header row and the page below share one width, so their left and right edges line up on every screen.
               One row on every screen: menu, title, quota and alerts. On smaller screens the page's own actions sit in a row below. */}
-          <div className="mx-auto flex h-14 w-full max-w-[1760px] items-center justify-between gap-2 px-4 sm:gap-4 sm:px-8">
+          <div className={cn('mx-auto flex h-14 w-full items-center', wide ? 'max-w-[1760px]' : 'max-w-[1344px]', 'justify-between gap-2 px-4 sm:gap-4 sm:px-8')}>
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
               {/* Phones and tablets only: opens the menu drawer. On wide screens the rail is always there and opens
                   its labels on hover or with its own pin button. */}
@@ -242,7 +249,7 @@ export function AppShell({
           </div>
         )}
 
-        <main className="flex-1 px-4 sm:px-8 py-6 max-w-[1760px] w-full mx-auto">
+        <main className={cn('mx-auto w-full flex-1 px-4 py-6 sm:px-8', wide ? 'max-w-[1760px]' : 'max-w-[1344px]')}>
           <AnnouncementBar />
           <div className="mb-6 space-y-1">
             <div ref={setMasthead}>

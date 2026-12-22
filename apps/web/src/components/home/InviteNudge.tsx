@@ -103,15 +103,13 @@ export function InviteNudge({ posted }: { posted: number }) {
         className="absolute right-3 top-3 h-8 w-8 text-muted-foreground">
         <X className="h-4 w-4" aria-hidden="true" />
       </Button>
-      <div className="grid gap-6 p-6 sm:p-8 md:grid-cols-[1fr_auto] md:items-center md:gap-8">
+      <div className="grid gap-4 p-5 pr-12 md:grid-cols-[1fr_auto] md:items-center md:gap-8">
         <div className="min-w-0 pr-8 md:pr-0">
-          <p className="font-mono text-xs text-muted-foreground">+{bonus} clips for you · +{bonus} for them</p>
-          <h2 id="invite-offer-title" className="mt-2 text-balance font-display text-2xl font-bold leading-[1.1] tracking-[-0.02em] sm:text-[30px]">
+          <h2 id="invite-offer-title" className="font-display text-base font-semibold">
             Give {bonus} clips. Get {bonus} clips.
           </h2>
-          <p className="mt-2 max-w-xl text-sm text-muted-foreground">
-            Send your link to a streamer. When they make their first clip, you both get {bonus} extra clips, free.
-            Invite up to {data.maxRewardsPerMonth} a month for {monthMax} extra clips.
+          <p className="mt-1 max-w-xl text-sm text-muted-foreground">
+            When a friend makes their first clip, you both get {bonus} extra. Up to {monthMax} a month.
           </p>
           {earned > 0 && (
             <p className="mt-3 text-sm">

@@ -63,10 +63,11 @@ export function primaryAction(clip: ClipListItem, canEdit: boolean): 'approve' |
 /** The problems block's lines, in the order a reviewer should read them. Silent when all is well. */
 export function problemLines(clip: ClipListItem): { key: string; text: string; seeWhy?: boolean }[] {
   const lines: { key: string; text: string; seeWhy?: boolean }[] = [];
-  if (clip.qualityIssue) lines.push({ key: 'quality', text: `Check before approving: ${clip.qualityIssue}` });
+  if (clip.qualityIssue) lines.push({ key: 'quality', text: clip.qualityIssue });
   // The brand check score is only worth reading when it failed.
   if (!clip.compliancePassed) lines.push({ key: 'brand', text: `Brand check failed (${clip.complianceScore}/100).`, seeWhy: true });
-  if (clip.approvalStatus === 'NEEDS_REVIEW') lines.push({ key: 'flagged', text: 'Flagged for a second look' });
+  // Only when nothing above says why: next to a reason it repeats that reason.
+  if (clip.approvalStatus === 'NEEDS_REVIEW' && lines.length === 0) lines.push({ key: 'flagged', text: 'Flagged for a second look' });
   if (clip.executionStatus !== 'COMPLETED') lines.push({ key: 'making', text: 'Still being made' });
   return lines;
 }

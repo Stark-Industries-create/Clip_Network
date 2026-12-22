@@ -632,7 +632,7 @@ function OneClip({ id }: { id: string }) {
   ];
 
   return (
-    <AppShell
+    <AppShell wide
       title={clip?.title ?? 'Clip'}
       subtitle={clip ? `${clip.creator?.displayName ?? 'Creator'} · ${clock(clip.durationSec)}` : undefined}
       breadcrumb={[{ label: 'Create' }, { label: 'Clips', href: '/clips' }]}

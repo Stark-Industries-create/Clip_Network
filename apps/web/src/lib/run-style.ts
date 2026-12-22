@@ -60,3 +60,25 @@ export function pillsFromRunStyle(style: RunStyle | null | undefined): StylePill
     autoSfx: style.enableSfx !== false,
   };
 }
+
+/**
+ * The built-in styles by what someone is making, so the picker is a few short groups instead of one list of forty.
+ * Ids without their "builtin:" prefix. A style missing here still shows, under "More".
+ */
+export const STYLE_GROUPS: readonly { label: string; ids: readonly string[] }[] = [
+  { label: 'Automatic', ids: ['match'] },
+  { label: 'Streams and gaming', ids: ['gaming', 'reaction-stream', 'high-energy', 'viral-pace', 'comedy', 'sports-hype'] },
+  { label: 'Podcasts and interviews', ids: ['podcast-premium', 'interview-cut', 'street-interview', 'hot-take', 'studio-talk'] },
+  { label: 'Studio', ids: ['studio-signal', 'studio-context', 'studio-red', 'studio-ink', 'studio-pulse', 'studio-air'] },
+  { label: 'Teaching and business', ids: ['educational', 'news-explainer', 'money-talk', 'tech-review', 'step-guide', 'number-focus', 'marker-notes'] },
+  { label: 'Stories and lifestyle', ids: ['documentary', 'cinematic', 'true-crime', 'food-vlog', 'motivation', 'fitness-coach', 'calm-teacher'] },
+  { label: 'Clean captions', ids: ['clean-minimal', 'serif-accent', 'grey-reveal', 'handwritten', 'editorial-italic'] },
+  { label: 'Bold captions', ids: ['bold-creator', 'story-headline', 'glow-keywords', 'stacked-statement', 'one-word', 'condensed-caps'] },
+];
+
+export function groupStyles<T extends { id: string }>(styles: readonly T[]): { label: string; styles: T[] }[] {
+  const byId = new Map(styles.map((s) => [s.id.replace(/^builtin:/, ''), s]));
+  const groups = STYLE_GROUPS.map((g) => ({ label: g.label, styles: g.ids.flatMap((id) => byId.get(id) ?? []) }));
+  const placed = new Set(groups.flatMap((g) => g.styles));
+  return [...groups, { label: 'More', styles: styles.filter((s) => !placed.has(s)) }].filter((g) => g.styles.length > 0);
+}

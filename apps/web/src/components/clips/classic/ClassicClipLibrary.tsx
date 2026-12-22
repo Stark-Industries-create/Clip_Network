@@ -132,7 +132,7 @@ export function ClassicClipLibrary() {
   );
 
   return (
-    <AppShell
+    <AppShell wide
       title="Clips"
       subtitle="Every clip you have made."
       actions={

@@ -4,6 +4,7 @@ import { rechargeClipQuota, refundClipQuota } from '../billing-period.js';
 import { isSkippedShort } from '../engines/editing/channel-monitor.js';
 import { UNCONFIRMED_MESSAGE } from '../engines/distribution/publish-clip.js';
 import { reclaimMoment } from '../engines/editing/source-automation.js';
+import { isRecordingGone, RECORDING_GONE_MESSAGE } from '../engines/editing/render-failures.js';
 import { postingPaused } from './posting-pause.js';
 
 /**
@@ -182,15 +183,18 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
         : status === 'FAILED' || status === 'TIMED_OUT' ? 'FAILED'
           : status === 'CANCELLED' ? 'CANCELLED' : 'DONE';
     const automatic = Boolean(c.automationSourceKey);
+    const detail = state === 'FAILED' ? failureDetail(c.executionLogsJson, c.errorMessage) : null;
+    // A deleted recording fails the same way every time, so no retry is offered (nor counted by the bulk button).
+    const recordingGone = state === 'FAILED' && (c.errorMessage === RECORDING_GONE_MESSAGE || (detail !== null && isRecordingGone(new Error(detail))));
     jobs.push({
       kind: 'RENDER', id: c.id, workspaceId: c.workspaceId, workspaceName: c.workspace.name, title: c.title, state,
       progress: state === 'RUNNING' ? `Rendering (try ${c.renderAttempts} of ${MAX_RENDER_ATTEMPTS})`
         : state === 'RETRYING' ? (retryWait && c.renderLeaseAt ? `Failed; tries again at ${at(new Date(c.renderLeaseAt.getTime() + RENDER_LEASE_MS))}` : 'Stopped responding; another try starts shortly')
           : awaitingReplay ? 'Made live; waiting for the platform to finish the replay'
             : state === 'WAITING' ? 'Waiting for a free job slot' : state === 'DONE' ? 'Rendered' : state === 'CANCELLED' ? 'Cancelled' : 'Gave up',
-      error: c.errorMessage ?? (retryWait ? lastLog : null),
-      detail: state === 'FAILED' ? failureDetail(c.executionLogsJson, c.errorMessage) : null, attempts: c.renderAttempts, maxAttempts: MAX_RENDER_ATTEMPTS, updatedAt: c.updatedAt.toISOString(),
-      canRetry: automatic && (state === 'FAILED' || state === 'CANCELLED'), canCancel: state === 'WAITING' && !awaitingReplay,
+      error: recordingGone ? RECORDING_GONE_MESSAGE : c.errorMessage ?? (retryWait ? lastLog : null),
+      detail, attempts: c.renderAttempts, maxAttempts: MAX_RENDER_ATTEMPTS, updatedAt: c.updatedAt.toISOString(),
+      canRetry: automatic && !recordingGone && (state === 'FAILED' || state === 'CANCELLED'), canCancel: state === 'WAITING' && !awaitingReplay,
       note: !automatic && (state === 'FAILED' || state === 'CANCELLED') ? 'A clip made by hand is retried from its clip page.' : null,
       speed: null,
     });

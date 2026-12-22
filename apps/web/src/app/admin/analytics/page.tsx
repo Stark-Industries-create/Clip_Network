@@ -219,11 +219,6 @@ function AnalyticsBody({ data, days, rangeLabel }: { data: AnalyticsData; days: 
               { label: 'Sign-ups', value: formatNumber(totals.signups), note: 'New accounts' },
               { label: 'People who signed in', value: formatNumber(totals.activeUsers), note: 'At least once' },
               { label: 'Clips made', value: formatNumber(totals.clips), note: 'Finished clips' },
-            ])}
-          />
-          <StatStrip
-            stats={toStats([
-              { label: 'Clip minutes', value: `${formatNumber(totals.clipMinutes)} min`, note: 'Length of finished clips' },
               {
                 label: 'Failed clips',
                 value: formatNumber(totals.failed),
@@ -232,7 +227,6 @@ function AnalyticsBody({ data, days, rangeLabel }: { data: AnalyticsData; days: 
                 href: '/admin/operations',
               },
               { label: 'Posts published', value: formatNumber(totals.posts), note: 'Including practice posts' },
-              { label: 'Period', value: rangeLabel, note: `${dayLabel(data.range.from.slice(0, 10))} to ${dayLabel(data.range.to.slice(0, 10))}` },
             ])}
           />
         </div>

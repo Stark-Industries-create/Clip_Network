@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 import { AlertTriangle, ArrowLeft, Menu, X } from 'lucide-react';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { cn } from '@/lib/utils';
-import { ADMIN_NAV, adminCode, adminPlace, isAdminActive } from './nav';
+import { ADMIN_NAV, isAdminActive } from './nav';
 import { useAdminData } from './kit';
 import { formatDuration, formatNumber } from './format';
 
@@ -34,7 +34,7 @@ const LONG_WAIT_SEC = 15 * 60;
 const SIGNAL_REFRESH_MS = 30_000;
 
 /**
- * What is wrong right now, from two reads the console already serves. The strip and the rail stay quiet
+ * What is wrong right now, from two reads the console already serves. The line and the rail stay quiet
  * when this is empty, so colour in the frame always means something needs a person.
  */
 function useConsoleSignals() {
@@ -61,17 +61,12 @@ function useConsoleSignals() {
 
 function NavList({ pathname, onNavigate, counts = {} }: { pathname: string; onNavigate?: () => void; counts?: Record<string, NavCount> }) {
   return (
-    <nav aria-label="Admin" className="space-y-6">
-      {ADMIN_NAV.map((section, g) => (
+    <nav aria-label="Admin" className="space-y-4">
+      {ADMIN_NAV.map((section) => (
         <div key={section.group}>
-          {/* Group headers are the landing page's timecode markers. */}
-          <p className="flex items-center gap-2.5 px-3 pb-2 font-mono text-xs text-muted-foreground">
-            <span>{String(g + 1).padStart(2, '0')}</span>
-            <span aria-hidden className="h-px w-4 bg-border" />
-            <span>{section.group}</span>
-          </p>
+          <p className="px-3 pb-1.5 text-xs font-medium text-muted-foreground">{section.group}</p>
           <ul className="space-y-0.5">
-            {section.items.map((item, i) => {
+            {section.items.map((item) => {
               const active = isAdminActive(pathname, item.href);
               const Icon = item.icon;
               const waiting = counts[item.href];
@@ -82,7 +77,7 @@ function NavList({ pathname, onNavigate, counts = {} }: { pathname: string; onNa
                     onClick={onNavigate}
                     aria-current={active ? 'page' : undefined}
                     className={cn(
-                      'group relative flex h-9 items-center gap-2.5 rounded-md px-3 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+                      'group relative flex h-8 items-center gap-2.5 rounded-md px-3 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11',
                       active ? 'bg-secondary font-medium text-foreground' : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
                     )}
                   >
@@ -90,18 +85,11 @@ function NavList({ pathname, onNavigate, counts = {} }: { pathname: string; onNa
                     {active && <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-sm bg-foreground" />}
                     <Icon aria-hidden className={cn('h-4 w-4 shrink-0', active && 'text-foreground')} />
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    {/* Work waiting on a page replaces its timecode, so the rail says where a person is needed. */}
-                    {waiting ? (
-                      <span className={cn('font-mono text-[11px] font-medium tabular-nums', waiting.tone === 'danger' ? 'text-destructive' : 'text-warning')}>
+                    {/* A count shows only where work needs a person. */}
+                    {waiting && (
+                      <span className={cn('text-xs font-medium tabular-nums', waiting.tone === 'danger' ? 'text-destructive' : 'text-warning')}>
                         {formatNumber(waiting.count)}
                         <span className="sr-only"> need a look</span>
-                      </span>
-                    ) : (
-                      <span
-                        aria-hidden
-                        className={cn('font-mono text-[11px] tabular-nums', active ? 'text-foreground/70' : 'text-muted-foreground group-hover:text-foreground')}
-                      >
-                        {adminCode(g, i)}
                       </span>
                     )}
                   </Link>
@@ -120,59 +108,34 @@ function Brand() {
     <Link href="/admin" className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <BrandMark size={32} />
       <span className="leading-none">
-        <span className="keep-poster block font-poster text-[19px]">Clip Network</span>
-        <span className="mt-1 block font-mono text-xs text-muted-foreground">Admin console</span>
+        <span className="block font-display text-[15px] font-semibold">Clip Network</span>
+        <span className="mt-1 block text-xs text-muted-foreground">Admin</span>
       </span>
     </Link>
   );
 }
 
-/**
- * A slim strip naming where you are and the UTC time. It is quiet while everything runs, and takes the
- * destructive or warning tint only when something needs a person: a band that is always bright stops
- * being noticed, and then real trouble looks the same as a normal day.
- */
-function StatusStrip({ pathname, troubles }: { pathname: string; troubles: Trouble[] }) {
-  const place = adminPlace(pathname);
-  const page = ADMIN_NAV.flatMap((section) => section.items).find((item) => isAdminActive(pathname, item.href));
-  const [now, setNow] = useState<Date | null>(null);
-  useEffect(() => {
-    setNow(new Date());
-    const timer = window.setInterval(() => setNow(new Date()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const clock = now ? `${String(now.getUTCHours()).padStart(2, '0')}:${String(now.getUTCMinutes()).padStart(2, '0')} UTC` : '';
-  const tone: Tone | null = troubles.some((t) => t.tone === 'danger') ? 'danger' : troubles.length ? 'warning' : null;
+/** Pages that already open with what is wrong, so the strip would only repeat it. */
+const SAYS_IT_ITSELF = ['/admin', '/admin/health', '/admin/operations'];
+
+/** One line over the page while something needs a person. Nothing at all on a normal day. */
+function TroubleStrip({ pathname, troubles }: { pathname: string; troubles: Trouble[] }) {
+  const shown = troubles.length > 0 && !SAYS_IT_ITSELF.includes(pathname);
+  const danger = troubles.some((t) => t.tone === 'danger');
   return (
-    <div
-      className={cn(
-        'flex min-h-8 shrink-0 items-center justify-between gap-4 overflow-hidden border-b px-4 py-1 sm:px-6 lg:px-8',
-        tone === 'danger' && 'border-destructive/30 bg-destructive/10 text-destructive',
-        tone === 'warning' && 'border-warning/30 bg-warning/10 text-warning',
-        !tone && 'border-border bg-card text-muted-foreground',
-      )}
-    >
-      <div role="status" className="flex min-w-0 items-center gap-3 text-xs">
-        {troubles.length ? (
-          <ul className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
-            {troubles.map((t) => (
-              <li key={t.text} className="flex items-center gap-1.5">
-                <AlertTriangle aria-hidden className="h-3.5 w-3.5 shrink-0" />
-                <Link href={t.href} className="font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
-                  {t.text}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <span className="truncate font-mono">{place && page ? `${place.group} · ${page.label}` : 'Admin console'}</span>
-        )}
-      </div>
-      {clock && (
-        <span className="shrink-0 font-mono text-xs tabular-nums">
-          {place ? <span className="hidden sm:inline">{place.code} · </span> : null}
-          {clock}
-        </span>
+    <div role="status">
+      {shown && (
+        <ul className={cn('flex min-h-9 flex-wrap items-center gap-x-4 gap-y-0.5 border-b px-4 py-1.5 text-[13px] sm:px-6 lg:px-8',
+          danger ? 'border-destructive/30 bg-destructive/10 text-destructive' : 'border-warning/30 bg-warning/10 text-warning')}>
+          {troubles.map((t) => (
+            <li key={t.text} className="flex items-center gap-1.5">
+              <AlertTriangle aria-hidden className="h-3.5 w-3.5 shrink-0" />
+              <Link href={t.href} className="font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+                {t.text}
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
@@ -193,8 +156,7 @@ function BackLink({ onNavigate }: { onNavigate?: () => void }) {
 
 /**
  * The admin console frame: a grouped navigation rail on desktop, a top bar with a drawer on phones, and the
- * status strip over every page. Pages render their own masthead (AdminPage) inside.
- * `keep-poster` keeps the landing page's Archivo type even after the signed-in app switched headings to its calm face.
+ * trouble line when something needs a person. Pages render their own title (AdminPage) inside.
  */
 export function AdminShell({ userName, children }: { userName: string; children: React.ReactNode }) {
   const pathname = usePathname() ?? '/admin';
@@ -210,16 +172,16 @@ export function AdminShell({ userName, children }: { userName: string; children:
   }, [open]);
 
   return (
-    <div className="keep-poster flex min-h-screen bg-background text-foreground">
+    <div className="flex min-h-screen bg-background text-foreground">
       <a href="#admin-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm">
         Skip to content
       </a>
 
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-border bg-card/40 lg:flex">
-        <div className="flex h-[72px] items-center border-b border-border px-4"><Brand /></div>
+        <div className="flex h-14 items-center border-b border-border px-4"><Brand /></div>
         <div className="flex-1 overflow-y-auto px-2 py-5"><NavList pathname={pathname} counts={navCounts} /></div>
         <div className="space-y-1 border-t border-border px-2 py-3">
-          <p className="truncate px-3 font-mono text-xs text-muted-foreground">Signed in as {userName}</p>
+          <p className="truncate px-3 text-xs text-muted-foreground">Signed in as {userName}</p>
           <BackLink />
         </div>
       </aside>
@@ -249,7 +211,7 @@ export function AdminShell({ userName, children }: { userName: string; children:
           </div>
         )}
 
-        <StatusStrip pathname={pathname} troubles={troubles} />
+        <TroubleStrip pathname={pathname} troubles={troubles} />
         <main id="admin-main" className="min-w-0 flex-1">{children}</main>
       </div>
     </div>
@@ -258,5 +220,5 @@ export function AdminShell({ userName, children }: { userName: string; children:
 
 /** Full-screen notice inside the console frame's look, for states before the shell can render. */
 export function AdminScreen({ children }: { children: React.ReactNode }) {
-  return <div className="keep-poster grid min-h-screen place-items-center bg-background px-4 text-foreground"><div className="w-full max-w-lg">{children}</div></div>;
+  return <div className="grid min-h-screen place-items-center bg-background px-4 text-foreground"><div className="w-full max-w-lg">{children}</div></div>;
 }

@@ -170,15 +170,14 @@ export default function DashboardPage() {
 
   return (
     <AppShell title="Home">
-      <PageStack className="space-y-14">
+      <PageStack className="space-y-10">
         {loadFailed && (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3 text-sm">
             <span>Part of this page could not load.</span>
             <Button variant="outline" pending={retrying} onClick={() => { setRetrying(true); void load().finally(() => setRetrying(false)); }}>Try again</Button>
           </div>
         )}
-        {/* The stage: what waits on the person first, then one framed hero to start something, then the invite
-            offer, then the footage itself. */}
+        {/* What waits on the person first, then one place to start something, then the footage itself. */}
         {!loaded ? (
           <SkeletonRegion label="Loading what needs you"><Skeleton className="h-[120px] w-full rounded-xl" /></SkeletonRegion>
         ) : (
@@ -189,8 +188,6 @@ export default function DashboardPage() {
           <HeroPasteBar quiet={!loaded || rows.length > 0} onAdded={() => void load()}
             onTrySample={untouchedWorkspace && demoCount > 0 ? showSamples : undefined} />
         )}
-        {/* The invite offer after the first post (growth plan, referral loop). */}
-        {loaded && <InviteNudge posted={summary?.posted ?? 0} />}
         {untouchedWorkspace && <DemoProjects onLoaded={setDemoCount} />}
         {loaded && !untouchedWorkspace && canMake && (
           <SetupChecklist clipsReady={completed} approved={approved} toPick={untouched(recordings).length > 0} making={(summary?.inProgress ?? 0) > 0} />
@@ -199,6 +196,8 @@ export default function DashboardPage() {
         <GoingOutList rows={queue} busy={cancelling} canCancel={canSchedule} onCancel={(row) => void cancelPosts(row)} />
         <LatestClipsWall clips={latest} />
         <RecordingsToPick recordings={recordings} />
+        {/* The invite offer after the first post (growth plan, referral loop): last, so it never sits above work. */}
+        {loaded && <InviteNudge posted={summary?.posted ?? 0} />}
       </PageStack>
     </AppShell>
   );

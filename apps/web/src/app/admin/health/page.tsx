@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CheckCircle2, ServerCog } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronRight, ServerCog } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
   AdminPage, DataBoundary, DataTable, RangeBar, ShareBar, EmptyState, LoadingPanel, LoadingSheet, Panel, RefreshControl, Section, StatStrip, Td, Th,
@@ -97,7 +97,7 @@ export default function AdminHealthPage() {
   return (
     <AdminPage
       title="System health"
-      description="Whether clips are being made right now: the database, workers, waiting work and connected services. Updates every 30 seconds."
+      description="Whether clips are being made right now."
       actions={<RefreshControl updatedAt={state.updatedAt} refreshing={state.refreshing} onRefresh={() => void state.reload()} />}
     >
       <DataBoundary state={state} loading={<HealthLoading />}>
@@ -150,40 +150,30 @@ function HealthBody({ data }: { data: HealthData }) {
       <StatStrip
         stats={toStats([
           {
-            label: 'Database response',
-            value: data.database.ok ? `${data.database.latencyMs} ms` : 'Not answering',
-            tone: data.database.ok ? 'default' : 'danger',
-            note: data.database.ok ? 'One small read' : 'Check the database server',
-          },
-          {
             label: 'Workers online',
             value: formatNumber(data.workers.online),
             tone: data.workers.online === 0 ? 'danger' : 'default',
-            note: `Seen in the last 5 min · ${formatNumber(data.workers.list.length)} known`,
+            note: 'Seen in the last 5 min',
           },
-          { label: 'Waiting work', value: formatNumber(totalWaiting), note: 'Checks, clips, versions, posts', href: '/admin/operations' },
-        ])}
-      />
-      <StatStrip
-        stats={toStats([
           {
-            label: 'Oldest wait',
-            value: totalWaiting ? formatDuration(data.queue.oldestWaitSec) : <EmptyValue />,
-            tone: data.queue.oldestWaitSec >= OLDEST_WAIT_WARN_SEC ? 'warning' : 'default',
-            note: totalWaiting ? 'Longest anything has waited' : 'Nothing is waiting',
+            label: 'Waiting work',
+            value: formatNumber(totalWaiting),
+            tone: totalWaiting && data.queue.oldestWaitSec >= OLDEST_WAIT_WARN_SEC ? 'warning' : 'default',
+            note: totalWaiting ? `Oldest has waited ${formatDuration(data.queue.oldestWaitSec)}` : 'Nothing is waiting',
+            href: '/admin/operations',
           },
           {
             label: 'Failed clips, 24 h',
             value: formatNumber(data.lastDay.failedClips),
-            tone: data.lastDay.failedClips > 0 ? 'danger' : 'default',
-            note: `${formatNumber(data.lastDay.completedClips)} finished · ${formatNumber(data.lastDay.failedPosts)} posts failed`,
-            href: '/admin/operations',
+            tone: data.lastDay.failureRatePct >= FAILURE_RATE_WARN_PCT ? 'danger' : 'default',
+            note: data.lastDay.completedClips + data.lastDay.failedClips ? `${data.lastDay.failureRatePct}% of clips finished` : 'No clips finished in 24 h',
+            href: '/admin/operations?state=FAILED',
           },
           {
-            label: 'Failure rate',
-            value: data.lastDay.completedClips + data.lastDay.failedClips ? `${data.lastDay.failureRatePct}%` : <EmptyValue>{NOT_APPLICABLE}</EmptyValue>,
-            tone: data.lastDay.failureRatePct >= FAILURE_RATE_WARN_PCT ? 'warning' : 'default',
-            note: data.lastDay.completedClips + data.lastDay.failedClips ? 'Of clips finished in 24 h' : 'No clips finished in 24 h',
+            label: 'Database response',
+            value: data.database.ok ? `${data.database.latencyMs} ms` : 'Not answering',
+            tone: data.database.ok ? 'default' : 'danger',
+            note: data.database.ok ? 'One small read' : 'Check the database server',
           },
         ])}
       />
@@ -212,8 +202,9 @@ function HealthBody({ data }: { data: HealthData }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {/* Every online worker, then the most recently seen offline ones; old containers pile up otherwise. */}
-                {[...data.workers.list.filter((worker) => worker.online), ...data.workers.list.filter((worker) => !worker.online).slice(0, 6)].map((worker) => (
+                {/* Online workers only: every deploy leaves an old container behind, which says nothing about today. With
+                    none online, the last one seen tells when clipping stopped. */}
+                {(data.workers.online ? data.workers.list.filter((worker) => worker.online) : data.workers.list.slice(0, 1)).map((worker) => (
                   <tr key={worker.id}>
                     <Td className="max-w-[9rem] truncate font-mono text-[12px]">{worker.id}</Td>
                     <Td className="whitespace-nowrap text-muted-foreground"><span title={new Date(worker.seenAt).toLocaleString('en-GB')}>{timeAgo(worker.seenAt)}</span></Td>
@@ -315,9 +306,7 @@ function HealthBody({ data }: { data: HealthData }) {
             </li>
           </ul>
           <p className="border-t border-border px-4 py-3 text-[13px] leading-relaxed text-muted-foreground">
-            When someone signs up or signs in, the country comes from the connection itself: first from the country header your CDN or
-            proxy adds, otherwise by matching the address against the range file stored on this server. Only the two-letter country is
-            kept. Addresses are not stored for this, and nothing is sent to an outside service.
+            Only the two-letter country is kept, never the address.
             {!loc.proxyHeader && !loc.rangeFileLoaded && ' With neither source on, locations show as unknown.'}
           </p>
         </Panel>
@@ -338,8 +327,12 @@ function SpeedSection({ data }: { data: HealthData }) {
   const routeMax = Math.max(0, ...routes.map((row) => row.p95Ms));
   const stageMax = Math.max(0, ...stages.map(([, stat]) => stat.p95 ?? stat.p50 ?? 0));
   return (
-    <Section title="Speed">
-      <div className="grid gap-6 xl:grid-cols-2">
+    <details className="group">
+      <summary className="flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight aria-hidden className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" />
+        Speed details
+      </summary>
+      <div className="mt-3 grid gap-6 xl:grid-cols-2">
         <Panel
           as="h3"
           title="Slowest requests"
@@ -406,6 +399,6 @@ function SpeedSection({ data }: { data: HealthData }) {
           )}
         </Panel>
       </div>
-    </Section>
+    </details>
   );
 }

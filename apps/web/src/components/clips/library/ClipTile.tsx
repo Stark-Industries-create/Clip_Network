@@ -68,44 +68,29 @@ export function shortWhen(iso: string): string {
   return `${day} ${time}`;
 }
 
-// Mark glyphs are plain CSS shapes (no icons), 10 px, so a mark costs one or two elements per tile.
-const square = 'block h-2.5 w-2.5 shrink-0';
-const triangle = 'block h-0 w-0 shrink-0 border-x-[5px] border-b-[9px] border-x-transparent border-b-destructive';
-// A clock: a square face with two hands drawn by ::before and ::after.
-const clockGlyph = cn(square, 'relative border border-white',
-  "before:absolute before:left-[3px] before:top-px before:h-[4px] before:w-px before:bg-white before:content-['']",
-  "after:absolute after:left-[3px] after:top-[4px] after:h-px after:w-[3px] after:bg-white after:content-['']");
-
-/** One quiet mark in the tile's top-left corner: where the clip stands, as a glyph with its word for screen readers. */
+/**
+ * One mark in the tile's top-left corner, in words, and only when the clip needs something or is on its way. Waiting,
+ * approved and posted clips carry none: they are the normal case, the Status list filters them, and a posted clip
+ * shows its platforms under the title. The word for every stage stays in the tile's label for screen readers.
+ */
 function StatusMark({ clip }: { clip: ClipListItem }) {
-  const stage = clipStage(clip);
-  const word = stageWord(clip);
-  if (!word) return null;
   const posts = postState(clip.publishPosts);
-  let glyph: React.ReactNode = null;
-  let visible: string | null = null;
-  let title = word;
-  switch (stage) {
-    case 'review': glyph = <span aria-hidden className={cn(square, 'border border-warning')} />; break;
-    case 'ready': glyph = <span aria-hidden className={cn(square, 'border border-white')} />; break;
-    case 'scheduled':
-      glyph = <span aria-hidden className={clockGlyph} />;
-      visible = posts.nextScheduledFor ? shortWhen(posts.nextScheduledFor) || null : null;
-      if (visible) title = `Scheduled ${visible}`;
-      break;
-    case 'posted': glyph = <span aria-hidden className={cn(square, posts.testOnly ? 'bg-white/50' : 'bg-success')} />; break;
+  let text: string | null = null;
+  let title: string | undefined;
+  switch (clipStage(clip)) {
+    case 'scheduled': text = (posts.nextScheduledFor && shortWhen(posts.nextScheduledFor)) || 'Scheduled'; title = `Scheduled ${text}`; break;
     case 'fix':
-      glyph = <span aria-hidden className={triangle} />;
+      text = stageWord(clip);
       if (fixReason(clip) === 'post-failed') title = friendlyError(posts.failedMessage, 'Post failed');
       break;
-    case 'making': visible = 'Making'; break;
-    case 'archived': visible = 'Archived'; break;
+    case 'making': text = 'Making'; break;
+    case 'archived': text = 'Archived'; break;
     default: break;
   }
+  if (!text) return null;
   return (
-    <span title={title} className="pointer-events-none absolute left-1.5 top-1.5 inline-flex h-5 items-center gap-1 rounded-md bg-black/75 px-1.5 font-mono text-[12px] text-white">
-      {glyph}
-      {visible ? <span>{visible}</span> : <span className="sr-only">{word}</span>}
+    <span title={title} className="pointer-events-none absolute left-1.5 top-1.5 inline-flex h-5 items-center rounded-md bg-black/75 px-1.5 text-[12px] font-medium text-white">
+      {text}
     </span>
   );
 }

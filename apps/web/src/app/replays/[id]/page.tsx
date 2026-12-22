@@ -260,7 +260,7 @@ function Replay() {
   const saving = Boolean(clip && busyIds.has(`dl:${clip.id}`));
 
   return (
-    <AppShell
+    <AppShell wide
       title={status?.video.title ?? 'Recording'}
       subtitle={status ? `${uploaded ? 'Uploaded video' : `${status.creator.displayName} · ${humanize(status.creator.platform)}`}${segment ? ` · ${clock(segment.startSec)} to ${clock(segment.endSec)}` : ''}` : undefined}
       breadcrumb={[{ label: 'Create' }, { label: 'Recordings', href: '/sources' }]}

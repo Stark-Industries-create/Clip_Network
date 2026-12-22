@@ -172,14 +172,11 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
 
   return (
     <section aria-labelledby="hero-paste-title"
-      className="relative isolate overflow-hidden rounded-xl border border-border bg-card px-5 py-12 sm:px-10 sm:py-16">
-        <h2 id="hero-paste-title" className="text-balance text-center font-display text-[28px] font-bold leading-[1.1] tracking-[-0.02em] sm:text-[36px]">
-          Clip one video or automate a channel
+      className="relative isolate overflow-hidden rounded-xl border border-border bg-card px-5 py-8 sm:px-10 sm:py-10">
+        <h2 id="hero-paste-title" className="text-balance text-center font-display text-2xl font-bold leading-tight tracking-[-0.02em] sm:text-[28px]">
+          Get clips from a video or channel
         </h2>
-        <p className="mx-auto mt-3 max-w-xl text-center text-[15px] leading-relaxed text-muted-foreground">
-          Paste a video for one batch, or a Twitch, Kick or YouTube channel to clip new recordings automatically.
-        </p>
-        <div className="mx-auto mt-8 max-w-2xl">
+        <div className="mx-auto mt-6 max-w-2xl">
 
         {/* The link drop: a single pill on wider screens, stacked on phones so the button never squeezes the input. */}
         <form
@@ -192,7 +189,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
             <input
               id="hero-paste-link" value={link} autoComplete="off" spellCheck={false}
               onChange={(e) => { setLink(e.target.value); fail(''); }}
-              placeholder="Paste a Twitch, Kick or YouTube channel or replay link"
+              placeholder="Paste a Twitch, Kick or YouTube link"
               aria-describedby={error ? 'hero-paste-error' : undefined}
               aria-invalid={error ? true : undefined}
               className="h-12 w-full rounded-md bg-transparent pl-11 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring sm:text-[15px]"
@@ -228,27 +225,26 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false }: {
           </>)}
         </p>
 
-        {/* The look as pictures: each recipe shows its phone frame, so the choice is seen, not read. One-off
-            changes stay folded under it. */}
+        {/* The look as pictures: each recipe shows its phone frame, so the choice is seen, not read. A saved
+            editing style and one-off changes stay folded under it. */}
         </div>
-        <div className="mx-auto mt-10 max-w-3xl">
-          <p className="mb-2 text-center text-xs text-muted-foreground">Pick the look</p>
+        <div className="mx-auto mt-6 max-w-2xl">
           <div role="group" aria-label="What kind of video is it?" className="grid gap-2 sm:grid-cols-3">
             {RECIPES.map((recipe) => (
               <LookCard key={recipe.key} pills={recipe.pills} label={recipe.label} hint={recipe.hint}
                 selected={recipeFor(pills) === recipe.key} onSelect={() => setPills({ ...recipe.pills })} />
             ))}
           </div>
-          <RunStyleSelect value={styleId} onChange={(id, studio, sound) => {
-              setStyleId(id);
-              if (id) setPills(p => ({ ...p, autoSfx: sound, facecamSplit: studio ? false : p.facecamSplit }));
-            }} />
           <details className="group mt-2">
             <summary className="mx-auto flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
               <ChevronDown aria-hidden className="h-4 w-4 -rotate-90 transition-transform group-open:rotate-0 motion-reduce:transition-none" />
-              Change one thing
+              More options
             </summary>
-            <div role="group" aria-label="Change one thing" className="flex flex-wrap items-center justify-center gap-2 pb-1 pt-1">
+            <RunStyleSelect value={styleId} onChange={(id, studio, sound) => {
+              setStyleId(id);
+              if (id) setPills(p => ({ ...p, autoSfx: sound, facecamSplit: studio ? false : p.facecamSplit }));
+            }} />
+            <div role="group" aria-label="Look details" className="flex flex-wrap items-center gap-2 pb-1 pt-1">
               {STYLE_PILLS.map(renderPill)}
             </div>
           </details>

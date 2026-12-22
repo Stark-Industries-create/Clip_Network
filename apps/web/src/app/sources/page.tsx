@@ -158,7 +158,7 @@ function Recordings() {
     : creatorId ? { label: 'Show all creators', onClick: () => setParam('creator', null) } : undefined;
 
   return (
-    <AppShell
+    <AppShell wide
       title="Recordings"
       subtitle={canClip ? `Your recordings and their best moments. ${UPLOAD_RIGHTS_NOTE}` : 'Your recordings and their best moments.'}
       actions={canClip && !nothing ? (

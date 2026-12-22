@@ -578,9 +578,8 @@ export function ClipLibraryV2() {
   };
 
   return (
-    <AppShell
+    <AppShell wide
       title="Clips"
-      subtitle="Every clip you have made."
     >
       {!recordingMode && <ClipsTabs />}
       <PageStack>

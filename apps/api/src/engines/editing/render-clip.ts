@@ -1094,7 +1094,7 @@ export function cropOf(clip: Pick<ClipJob, 'cropJson'>): CropBox | null {
 }
 
 
-export const DEFAULT_RENDER_FAILURE = 'Could not render the supplied MP4. Check its format and selected timestamps.';
+export const DEFAULT_RENDER_FAILURE = 'Could not make this clip. Try again.';
 
 /**
  * Download the clip's source, render it with captions, verify the result and store the MP4 and a still
@@ -1134,7 +1134,7 @@ export async function produceClipMedia(
       clip.liveWindowIndex !== null && clip.liveWindowIndex !== undefined);
     offset = section.startSec;
     sectionCache = section.cached ? 'HIT' : 'MISS';
-    stage.message = 'Could not render the supplied MP4. Check its format and selected timestamps.';
+    stage.message = DEFAULT_RENDER_FAILURE;
   }
   let downloaded = 0;
   // A large upload is one stored file: only this clip's part of it is fetched.

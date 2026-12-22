@@ -127,8 +127,9 @@ export function NotificationBell() {
         className="relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-background text-muted-foreground hover:text-foreground">
         <Bell className="h-4 w-4" aria-hidden="true" />
         {unread > 0 && (
-          <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-center text-[11px] font-semibold leading-4 text-primary-foreground">
-            {unread > 99 ? '99+' : unread}
+          // Past nine the exact number helps nobody; the list and the spoken label still have it.
+          <span aria-hidden="true" className="absolute -right-1 -top-1 min-w-4 rounded-full bg-foreground px-1 text-center text-[11px] font-semibold leading-4 text-background">
+            {unread > 9 ? '9+' : unread}
           </span>
         )}
         {unread === 0 && updates > 0 && (

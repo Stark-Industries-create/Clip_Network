@@ -58,21 +58,18 @@ export function LookPicture({ pills, size = 'sm', caption = 'THAT WAS INSANE', c
 }
 
 /**
- * A picked-or-not choice card with the drawn phone on the left and its name and one line on the right, the way a
+ * A picked-or-not choice card with the drawn phone on the left and its name on the right, the way a
  * recipe or style is chosen. The whole card is the button.
  */
 export function LookCard({ pills, label, hint, selected, onSelect }: {
   pills: StylePills; label: string; hint: string; selected: boolean; onSelect: () => void;
 }) {
   return (
-    <button type="button" aria-pressed={selected} onClick={onSelect}
-      className={cn('group flex min-h-[5.5rem] w-full items-center gap-3 rounded-xl border p-2 pr-3 text-left transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
-        selected ? 'border-primary bg-primary/[0.08] ring-1 ring-primary/50' : 'border-border bg-card hover:border-foreground/30')}>
+    <button type="button" aria-pressed={selected} onClick={onSelect} title={hint}
+      className={cn('group flex w-full items-center gap-3 rounded-xl border p-2 pr-3 text-left transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+        selected ? 'border-foreground bg-foreground/[0.04] ring-1 ring-foreground' : 'border-border bg-card hover:border-foreground/30')}>
       <LookPicture pills={pills} className="w-12 shrink-0" />
-      <span className="min-w-0">
-        <span className="block text-sm font-medium">{label}</span>
-        <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{hint}</span>
-      </span>
+      <span className="min-w-0 text-sm font-medium">{label}<span className="sr-only">. {hint}</span></span>
     </button>
   );
 }

@@ -4,6 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import type { EditingStyleList } from '@/lib/editing-style';
+import { groupStyles } from '@/lib/run-style';
+import { Select } from '@/components/ui/select';
 import { StylePreview } from './StylePreview';
 
 export function RunStyleSelect({ value, onChange, disabled, label = 'Editing style' }: {
@@ -31,7 +33,7 @@ export function RunStyleSelect({ value, onChange, disabled, label = 'Editing sty
       {selected && <StylePreview spec={selected.spec} className="aspect-[9/16] w-16 shrink-0 overflow-hidden rounded-md" />}
       <div className="min-w-0 flex-1">
         <label className="block text-xs font-medium">{label}
-          <select className="mt-1 block h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+          <Select className="mt-1.5 h-10"
             value={value} disabled={disabled || (!styles && !value)}
             onChange={e => {
               const id = e.target.value;
@@ -40,9 +42,11 @@ export function RunStyleSelect({ value, onChange, disabled, label = 'Editing sty
             }}>
             <option value="">Use saved defaults</option>
             {value && !selected && <option value={value}>{styles ? 'Style unavailable' : 'Selected style'}</option>}
-            {styles?.custom.length ? <optgroup label="Workspace">{styles.custom.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup> : null}
-            {styles && <optgroup label="Built-in">{styles.builtIn.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup>}
-          </select>
+            {styles?.custom.length ? <optgroup label="Your styles">{styles.custom.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup> : null}
+            {styles && groupStyles(styles.builtIn).map(g => (
+              <optgroup key={g.label} label={g.label}>{g.styles.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup>
+            ))}
+          </Select>
         </label>
         {selected?.description && <p className="mt-1 text-xs text-muted-foreground">{selected.description}</p>}
         {failed && <button type="button" className="text-xs underline" onClick={() => retry(n => n + 1)}>Retry loading styles</button>}

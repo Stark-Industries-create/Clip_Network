@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PILLS, RECIPES, creatorDefaultsFromPills, pillsFromRunStyle, recipeFor, runStyleFromPills } from './run-style';
+import { BUILT_IN_EDITING_STYLES } from '@clip-network/shared';
+import { DEFAULT_PILLS, RECIPES, creatorDefaultsFromPills, groupStyles, pillsFromRunStyle, recipeFor, runStyleFromPills } from './run-style';
 
 describe('run style pills', () => {
   it('carries a full style only when selected', () => {
@@ -33,5 +34,17 @@ describe('pillsFromRunStyle', () => {
   });
   it('falls back to the default look', () => {
     expect(pillsFromRunStyle(null)).toEqual(DEFAULT_PILLS);
+  });
+});
+
+describe('style groups', () => {
+  it('shows every built-in style once, in groups of at most seven', () => {
+    const groups = groupStyles(BUILT_IN_EDITING_STYLES);
+    expect(groups.flatMap((g) => g.styles.map((s) => s.id)).sort()).toEqual(BUILT_IN_EDITING_STYLES.map((s) => s.id).sort());
+    expect(groups.map((g) => g.label)).not.toContain('More');
+    expect(Math.max(...groups.map((g) => g.styles.length))).toBeLessThanOrEqual(7);
+  });
+  it('keeps a style nobody has grouped yet under More', () => {
+    expect(groupStyles([{ id: 'builtin:new-one' }])).toEqual([{ label: 'More', styles: [{ id: 'builtin:new-one' }] }]);
   });
 });

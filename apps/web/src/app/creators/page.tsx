@@ -1,7 +1,6 @@
 'use client';
 
 import { LookPicture } from '@/components/styles/LookPicture';
-import { SplitBar } from '@/components/ui/viz';
 import { pillsFromRunStyle, type RunStyle } from '@/lib/run-style';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -271,15 +270,6 @@ export default function CreatorsPage() {
             )}
           </div>
 
-          {loadState === 'ready' && creators.length > 0 && (
-            <SplitBar label="Automatic clipping across your channels" parts={[
-              { key: 'on', label: 'Watching', value: creators.filter((c) => c.autoMonitorEnabled && c.watchNewRecordings !== false && !c.sourceAccessError).length, tone: 'success' },
-              { key: 'failing', label: 'Check failed', value: failingCount, tone: 'danger' },
-              { key: 'replays', label: 'Pasted replays only', value: creators.filter((c) => c.autoMonitorEnabled && c.watchNewRecordings === false).length, tone: 'soft' },
-              { key: 'paused', label: 'Paused', value: creators.filter((c) => !c.autoMonitorEnabled).length, tone: 'faint' },
-            ]} />
-          )}
-
           {loadState === 'error' && (
             <LoadError message="Could not load your creators." onRetry={() => void load()} />
           )}
@@ -316,9 +306,8 @@ export default function CreatorsPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead scope="col">Creator</TableHead>
-                    <TableHead scope="col" className="hidden lg:table-cell">Clip rules</TableHead>
-                    <TableHead scope="col" className="hidden w-48 xl:table-cell">Defaults</TableHead>
-                    <TableHead scope="col" className="w-[45%] sm:w-64">Auto clipping</TableHead>
+                    <TableHead scope="col" className="hidden xl:table-cell">Look</TableHead>
+                    <TableHead scope="col" className="w-28 sm:w-64">Auto<span className="hidden sm:inline"> clipping</span></TableHead>
                     <TableHead scope="col" className="w-16 sm:w-44"><span className="sr-only">Actions</span></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -341,14 +330,15 @@ export default function CreatorsPage() {
                             </div>
                           </Link>
                         </TableCell>
-                        <TableCell className="hidden text-muted-foreground lg:table-cell">
-                          <div className="truncate" title={c.requiredTopics.join(', ') || undefined}>Topics: {c.requiredTopics.join(', ') || 'Any'}</div>
-                          <div className="truncate" title={c.bannedKeywords.join(', ') || undefined}>Banned: {c.bannedKeywords.join(', ') || 'None'}</div>
-                        </TableCell>
                         <TableCell className="hidden text-xs text-muted-foreground xl:table-cell">
                           <span className="flex items-center gap-2.5">
                             <LookPicture className="w-7 shrink-0" pills={pillsFromRunStyle({ captionStyle: c.defaultCaptionStyle, layout: c.defaultLayout, enableSfx: c.enableSfx } as RunStyle)} />
-                            <span>{humanize(c.defaultCaptionStyle)} · {c.enableSfx ? 'Sound effects on' : 'Sound effects off'}</span>
+                            <span className="min-w-0">
+                              <span className="block">{humanize(c.defaultCaptionStyle)}</span>
+                              {/* Rules show only where someone set them; "any" and "none" on every row say nothing. */}
+                              {c.requiredTopics.length > 0 && <span className="block truncate">Only: {c.requiredTopics.join(', ')}</span>}
+                              {c.bannedKeywords.length > 0 && <span className="block truncate">Never: {c.bannedKeywords.join(', ')}</span>}
+                            </span>
                           </span>
                         </TableCell>
                         <TableCell>
@@ -359,9 +349,9 @@ export default function CreatorsPage() {
                               onCheckedChange={(v) => void toggleMonitoring(c, v)}
                             />
                             {!c.autoMonitorEnabled ? (
-                              <span className="text-muted-foreground">Paused</span>
+                              <span className="hidden text-muted-foreground sm:inline">Paused</span>
                             ) : c.watchNewRecordings === false ? (
-                              <span className="text-muted-foreground">Off: pasted replays only</span>
+                              <span className="text-muted-foreground">Off</span>
                             ) : c.sourceAccessError ? (
                               <span className="flex flex-wrap items-center gap-2">
                                 <span className="text-destructive" title={c.sourceAccessError}>Channel check failed</span>
@@ -370,7 +360,7 @@ export default function CreatorsPage() {
                                 </Button>
                               </span>
                             ) : (
-                              <span className="text-muted-foreground">{c.lastPolledAt ? 'On' : 'On, first check soon'}</span>
+                              <span className="hidden text-muted-foreground sm:inline">{c.lastPolledAt ? 'On' : 'On, first check soon'}</span>
                             )}
                           </div>
                         </TableCell>

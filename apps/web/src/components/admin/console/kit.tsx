@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { usePathname } from 'next/navigation';
 import { ChevronLeft, ChevronRight, Lock, RefreshCw, Search, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -10,9 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
-import { PosterTitle, Timecode } from '@/components/brand/Poster';
 import { PageStack, Panel as SectionPanel, Section, SectionTitle, StatStrip, type Stat } from '@/components/ui/section';
-import { adminPlace } from './nav';
 import { EMPTY_VALUE, formatNumber, timeAgo } from './format';
 import { Alert, LoadError } from '@/components/ui/alert';
 import { NativeSelect } from '@/components/ui/input';
@@ -25,7 +22,7 @@ export type { Stat };
 
 /*
  * Building blocks every admin console page uses, so loading, empty, error and permission states look and read
- * the same everywhere. Broadcast control room: ruled panels, mono figures, lime only for the primary action and
+ * the same everywhere, and the same as the app: plain titles, quiet panels, lime only for the primary action and
  * the live marker.
  */
 
@@ -116,16 +113,12 @@ export function AdminPage({
   title, description, actions, children,
 }: { title: string; description?: string; actions?: React.ReactNode; children: React.ReactNode }) {
   useEffect(() => { document.title = `${title} · Admin · Clip Network`; }, [title]);
-  const pathname = usePathname() ?? '/admin';
-  const place = adminPlace(pathname);
   return (
     <div className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-      {/* The landing page's masthead: a timecode section marker over a poster headline. */}
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4 border-b border-border pb-5">
+      <div className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div className="min-w-0 max-w-3xl">
-          {place && <Timecode code={place.code} label={place.group} className="mb-3" />}
-          <PosterTitle text={title} className="keep-poster text-balance text-[34px] sm:text-[44px]" />
-          {description && <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-muted-foreground">{description}</p>}
+          <h1 className="text-balance font-display text-2xl font-bold leading-tight">{title}</h1>
+          {description && <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">{description}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>

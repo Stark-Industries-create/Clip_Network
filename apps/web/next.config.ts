@@ -30,7 +30,7 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname, '../..'),
   async redirects() {
     // /opus-clip-alternative was a redirect to /vs-opusclip; it is now its own alternatives page.
-    return [];
+    return [{ source: '/settings', destination: '/settings/workspace', permanent: false }];
   },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];

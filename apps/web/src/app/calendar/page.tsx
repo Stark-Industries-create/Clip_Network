@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { AppShell } from '@/components/layout/AppShell';
 import { PublishTabs } from '@/components/layout/PublishTabs';
 import { AutopilotButton } from '@/components/AutopilotButton';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { StatusBadge, statusTone, TONE_CLASSES, type StatusTone } from '@/components/ui/status-badge';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -294,6 +295,8 @@ function PublishingCalendar() {
     .filter((i) => !i.publishedAt && !needsFix.includes(i) && (i.status === 'PUBLISHING' || new Date(i.at).getTime() >= Date.now()))
     .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())
     .slice(0, 5);
+  // The panel appears only when it has something to say, so a quiet calendar gets the full width.
+  const sidePanel = Boolean(selected) || needsFix.length > 0 || upNext.length > 0 || (state === 'ready' && items.length === 0);
   const shortWhen = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   // A failed post of an approved clip can go out again as it is; one whose clip changed has to be approved first.
   const canRetry = canPublish && selected?.status === 'FAILED' && selected.clip.approvalStatus === 'APPROVED';
@@ -319,7 +322,7 @@ function PublishingCalendar() {
   );
 
   return (
-    <AppShell
+    <AppShell wide
       title="Calendar"
       subtitle="When each post goes out, and what happened."
       actions={
@@ -352,16 +355,17 @@ function PublishingCalendar() {
               <Button size="sm" variant="outline" onClick={() => setAnchor(new Date())}>Today</Button>
               <Button size="sm" variant="outline" aria-label="Next" onClick={() => step(1)}><ChevronRight className="h-4 w-4" /></Button>
               <div className="ml-auto flex flex-wrap items-center gap-2">
-                <Select aria-label="Account" className="h-9 rounded-md border border-border bg-background px-2 text-xs" value={accountId}
+                {/* A filter shows only when there is something to choose between. */}
+                {accounts.length > 1 && <Select aria-label="Account" size="sm" className="w-auto max-w-56" value={accountId}
                   onChange={(e) => setAccountId(e.target.value)}>
                   <option value="">All accounts</option>
                   {accounts.map((a) => <option key={a.id} value={a.id}>{a.accountName} ({humanize(a.platform)})</option>)}
-                </Select>
-                <Select aria-label="Campaign" className="h-9 rounded-md border border-border bg-background px-2 text-xs" value={campaignId}
+                </Select>}
+                {campaigns.length > 0 && <Select aria-label="Campaign" size="sm" className="w-auto max-w-56" value={campaignId}
                   onChange={(e) => setCampaignId(e.target.value)}>
                   <option value="">All campaigns</option>
                   {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </Select>
+                </Select>}
               </div>
             </div>
           )}
@@ -372,7 +376,7 @@ function PublishingCalendar() {
           {state === 'error' && (
             <LoadError message="Could not load the calendar." onRetry={() => void load()} />
           )}
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className={cn('grid gap-4', sidePanel && 'lg:grid-cols-[minmax(0,1fr)_20rem]')}>
             <div className="min-w-0 overflow-x-auto">
               {state === 'loading' && <p role="status" className="sr-only">Loading posts…</p>}
               {/* Phones: the seven-column grid would scroll sideways, so the same posts show as a list by day. */}
@@ -483,7 +487,7 @@ function PublishingCalendar() {
               </div>
             </div>
 
-            <aside ref={panel} className="scroll-mt-20 rounded-xl border border-border surface p-4" aria-live="polite">
+            {sidePanel && <aside ref={panel} className="scroll-mt-20 rounded-xl border border-border surface p-4" aria-live="polite">
               {!selected ? (
                 state === 'ready' && items.length === 0 ? (
                   <EmptyState
@@ -511,7 +515,6 @@ function PublishingCalendar() {
                         <ul className="-mx-2 space-y-0.5">{upNext.map((item) => postButton(item, true))}</ul>
                       </section>
                     )}
-                    <p className="text-xs text-muted-foreground">Select a post to see its details or change it.</p>
                   </div>
                 )
               ) : (
@@ -560,7 +563,7 @@ function PublishingCalendar() {
                   ) : <PostEditor post={selected} canSchedule={canSchedule} onSaved={() => latestLoad.current()} />}
                 </div>
               )}
-            </aside>
+            </aside>}
           </div>
           </>
           )}

@@ -159,14 +159,16 @@ export function DecisionRail({
   const editLabel = clip.compliancePassed ? 'Edit' : 'Fix in editor';
 
   return (
-    <div className={cn('flex min-w-0 flex-col gap-4',
-      !stacked && 'xl:h-[min(max(460px,calc(100vh-360px)),680px)] xl:overflow-y-auto')}>
+    <div className="flex min-w-0 flex-col gap-4">
+      {/* The facts keep a minimum height, so the buttons under them stay in one place from clip to clip (nobody
+          approves by clicking where Reject used to be) without a wide empty gap above them. */}
+      <div className={cn('flex min-w-0 flex-col gap-4', !stacked && 'xl:min-h-[17rem]')}>
       {/* 1. Score, kind of moment and the thumbs that teach the picks. */}
       <div className="flex items-baseline gap-2">
         {score !== null ? (
           <>
             <span className={cn('font-display text-4xl font-semibold tabular-nums', scoreTone(score))}>{score}</span>
-            <span className="font-mono text-xs text-muted-foreground">/100</span>
+            <span className="sr-only">out of 100</span>
             {category && <span className="text-sm text-muted-foreground">{category}</span>}
           </>
         ) : <span className="text-sm text-muted-foreground">Made by hand</span>}
@@ -239,7 +241,8 @@ export function DecisionRail({
           // The recording's own page lives at /replays/{id} (there is no /sources/{id} route).
           <span>· <Link href={`/replays/${sourceVideoId}`} onClick={onBeforeNavigate} className="text-foreground underline-offset-2 hover:underline">Open recording</Link></span>
         )}
-        {clip.campaignStatus && <ComplianceBadge status={clip.campaignStatus} className="ml-1 rounded-md px-1.5 py-0 font-mono text-xs" />}
+        {/* A pass is the normal case, and "Passed" beside a warning reads as a contradiction. */}
+        {clip.campaignStatus && clip.campaignStatus !== 'PASSED' && <ComplianceBadge status={clip.campaignStatus} className="ml-1 rounded-md px-1.5 py-0 font-mono text-xs" />}
       </p>
 
       {/* 6. Where it posts. */}
@@ -268,9 +271,11 @@ export function DecisionRail({
         </ul>
       )}
 
+      </div>
+
       {/* 8 and 9. The decision buttons and the undo strip (in the phone bar instead when stacked). */}
       {!stacked && (canReview ? (
-        <div className="mt-auto flex flex-col gap-2">
+        <div className="flex flex-col gap-2">
           {primary === 'approve' && (
             <Button className="h-14 w-full justify-between text-base" variant={primaryLime ? 'default' : 'outline'} disabled={busy}
               aria-keyshortcuts="A" onClick={onApprove}>
@@ -299,7 +304,7 @@ export function DecisionRail({
           <UndoStrip pending={pending} statusLine={statusLine} onUndo={onUndo} />
         </div>
       ) : (
-        <div className="mt-auto space-y-2">
+        <div className="space-y-2">
           <p className="font-mono text-xs text-muted-foreground">You need reviewer access to approve.</p>
           {canEdit && (
             <Button variant="outline" className="h-12 w-full justify-between" asChild>

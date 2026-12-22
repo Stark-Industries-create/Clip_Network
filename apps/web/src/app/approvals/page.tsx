@@ -858,7 +858,7 @@ function ApprovalsQueue() {
   );
 
   const loadError = loadState === 'error' && clips.length === 0 && (
-    <div role="alert" className="surface flex flex-wrap items-center gap-3 rounded-lg border border-border border-l-2 border-l-destructive p-4 text-sm">
+    <div role="alert" className="surface flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 p-4 text-sm">
       <span>Could not load clips waiting for review.</span>
       <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
     </div>
@@ -890,8 +890,7 @@ function ApprovalsQueue() {
       <PipelineList reviewLinks hideHint />
       <div className="space-y-1">
         {stage && (
-          <p className="font-mono text-xs text-muted-foreground">
-            Prefer the old list?{' '}
+          <p className="text-xs text-muted-foreground">
             <Link href={`/approvals?layout=list${recording ? `&recording=${encodeURIComponent(recording)}` : ''}`} className="text-foreground underline underline-offset-2">Open list view</Link>
           </p>
         )}
@@ -909,7 +908,7 @@ function ApprovalsQueue() {
 
   if (!stage) {
     return (
-      <AppShell title="Review" subtitle={subtitle} actions={<AutopilotButton />}>
+      <AppShell wide title="Review" subtitle={subtitle} actions={<AutopilotButton />}>
         <PageStack>
           <Section id="approval-queue" title="Waiting for you" count={waiting ?? undefined}>
             {lines}
@@ -1061,10 +1060,10 @@ function ApprovalsQueue() {
   ) : undefined;
 
   return (
-    <AppShell title="Review" subtitle={subtitle} actions={<AutopilotButton />}>
+    <AppShell wide title="Review" subtitle={subtitle} actions={<AutopilotButton />}>
       <PageStack className={cn(mobileBar || (selectMode && !isMd) ? 'pb-24' : undefined)}>
         {lines}
-        <Section id="approval-queue" title="Now reviewing" count={current && batchPos > 0 ? `${batchPos} of ${batchSize}` : undefined} action={sectionAction}>
+        <Section id="approval-queue" title="Now reviewing" action={sectionAction}>
           {loadError}
           {looseUndo}
           {clips.length === 0 && loadState === 'loading' ? (

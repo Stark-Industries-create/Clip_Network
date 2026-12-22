@@ -4,6 +4,7 @@ import React, { useId, useRef, useState } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { STATUS_PARAMS, type StageCounts, type StatusParam } from '@/lib/clip-stages';
 import { CLIP_GROUPINGS, type ClipGrouping } from '@/lib/clip-groups';
@@ -113,7 +114,7 @@ export const SearchBox = React.forwardRef<HTMLInputElement, {
     <div className={cn('relative', className)}>
       <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
       <Input ref={ref} type="text" value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown}
-        placeholder="Search titles, creators, what was said" aria-label="Search clips" aria-keyshortcuts="/ Control+K Meta+K"
+        placeholder="Search clips" aria-label="Search clips" aria-keyshortcuts="/ Control+K Meta+K"
         autoComplete="off" spellCheck={false}
         className={cn('rounded-md pl-8 pr-8', large ? 'h-11 text-base' : 'h-9 text-sm')} />
       {!large && (
@@ -139,11 +140,10 @@ export interface RailProps {
 }
 
 /**
- * The left rail on tablets and up: search, Status with counts, the Ready to post goal line, Group by, Order and
+ * The left rail on tablets and up: search, Status with counts, Group by, Order and
  * Clear filters. It sticks under the header while the clips scroll (the header is 56 px tall, plus 16 px of air).
  */
 export function FilterRail({ qInput, setQInput, status, setStatus, counts, group, setGroup, sort, setSort, canClear, onClear, searchRef }: RailProps) {
-  const ready = counts?.ready ?? 0;
   return (
     <aside aria-label="Filters"
       className="sticky top-[72px] hidden max-h-[calc(100vh-88px)] space-y-6 self-start overflow-y-auto border-r border-border pr-4 md:block">
@@ -152,19 +152,19 @@ export function FilterRail({ qInput, setQInput, status, setStatus, counts, group
         <p className={railLabel}>Status</p>
         <StatusList value={status} onChange={setStatus} counts={counts} />
       </div>
-      {ready > 0 && (
-        <p className="text-sm text-muted-foreground">
-          {ready} approved {ready === 1 ? 'clip' : 'clips'} not posted yet.{' '}
-          <button type="button" onClick={() => setStatus('ready')} className="text-foreground underline underline-offset-2 hover:no-underline">Show them</button>
-        </p>
-      )}
-      <div className="space-y-2">
-        <p className={railLabel}>Group by</p>
-        <ChoiceRows label="Group by" options={CLIP_GROUPINGS} value={group} onChange={setGroup} />
-      </div>
-      <div className="space-y-2">
-        <p className={railLabel}>Order</p>
-        <ChoiceRows label="Order" options={SORT_OPTIONS} value={sort} onChange={setSort} />
+      <div className="space-y-3">
+        <label className="block space-y-1.5">
+          <span className={railLabel}>Group by</span>
+          <Select value={group} onChange={(e) => setGroup(e.target.value as ClipGrouping)}>
+            {CLIP_GROUPINGS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </Select>
+        </label>
+        <label className="block space-y-1.5">
+          <span className={railLabel}>Order</span>
+          <Select value={sort} onChange={(e) => setSort(e.target.value as LibrarySort)}>
+            {SORT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </Select>
+        </label>
       </div>
       {canClear && <Button variant="ghost" size="sm" onClick={onClear}>Clear filters</Button>}
     </aside>

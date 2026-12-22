@@ -117,8 +117,8 @@ export function suggestedReplicas(input: {
 /** When to add workers. Pure, for tests. */
 export function queueAdvice(oldestWaitSec: number, waitingJobs: number, replicas: number) {
   if (!replicas) return 'No worker has reported in the last 5 minutes: clipping is stopped.';
-  if (waitingJobs && oldestWaitSec > 15 * 60) return 'Work has waited over 15 minutes: add worker replicas (or raise WORKER_CONCURRENCY if CPU allows).';
-  if (waitingJobs && oldestWaitSec > 5 * 60) return 'Queue is building up: watch it, and add a replica if it keeps growing.';
+  if (waitingJobs && oldestWaitSec > 15 * 60) return 'Work has waited over 15 minutes. Check the server CPU first: add a worker only if there is CPU to spare.';
+  if (waitingJobs && oldestWaitSec > 5 * 60) return 'Work is building up. Look again in a few minutes.';
   return 'Healthy.';
 }
 

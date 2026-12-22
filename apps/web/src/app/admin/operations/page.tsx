@@ -218,7 +218,7 @@ function OperationsConsole() {
   return (
     <AdminPage
       title="Clip processing"
-      description="Every recording check, clip being made, new version and post across all workspaces. Try again on anything that failed; cancel anything that has not started."
+      description="Every recording check, clip, new version and post, across all workspaces."
       actions={<RefreshControl updatedAt={jobs.updatedAt} refreshing={jobs.refreshing} onRefresh={() => void jobs.reload()} />}
     >
       <Section
@@ -228,7 +228,7 @@ function OperationsConsole() {
         action={retryable.length > 1 || bulk ? (
           <Button size="sm" disabled={Boolean(bulk)} onClick={() => void retryAll(retryable)} aria-live="polite">
             <RotateCcw aria-hidden className="mr-1.5 h-3 w-3" />
-            {bulk ? `Trying again: ${bulk.done} of ${bulk.total} done` : `Try again on ${retryable.length} failed (not posts)`}
+            {bulk ? `Trying again: ${bulk.done} of ${bulk.total} done` : `Try ${retryable.length} again`}
           </Button>
         ) : undefined}
       >
@@ -265,7 +265,7 @@ function OperationsConsole() {
         <DataBoundary state={jobs} loading={<LoadingPanel label="Loading clip processing" rows={8} />}>
         {(data) => (
           <div className="space-y-4">
-          <JobMix data={data} />
+          {!state && <JobMix data={data} />}
           <Frame>
             {data.jobs.length === 0 ? (
               state === 'FAILED' && !kind ? (
@@ -293,10 +293,10 @@ function OperationsConsole() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Item</TableHead>
-                      <TableHead>Workspace</TableHead>
-                      <TableHead>Status</TableHead>
+                      <TableHead className="hidden sm:table-cell">Workspace</TableHead>
+                      <TableHead className="hidden sm:table-cell">Status</TableHead>
                       <TableHead>Progress</TableHead>
-                      <TableHead>Last change</TableHead>
+                      <TableHead className="hidden lg:table-cell">Last change</TableHead>
                       <TableHead className="text-right"><span className="sr-only">Actions</span></TableHead>
                     </TableRow>
                   </TableHeader>
@@ -308,19 +308,24 @@ function OperationsConsole() {
                         <TableRow key={key}>
                           <TableCell>
                             <div className="font-medium">{job.title}</div>
-                            <div className="text-xs text-muted-foreground">{KIND_LABEL[job.kind]}</div>
+                            <div className="text-xs text-muted-foreground">{KIND_LABEL[job.kind]}<span className="sm:hidden"> · {job.workspaceName}</span></div>
                           </TableCell>
-                          <TableCell className="text-muted-foreground">{job.workspaceName}</TableCell>
-                          <TableCell><StatusBadge tone={STATE_TONE[job.state]} size="sm">{STATES.find((s) => s.id === job.state)?.label}</StatusBadge></TableCell>
+                          <TableCell className="hidden text-muted-foreground sm:table-cell">{job.workspaceName}</TableCell>
+                          <TableCell className="hidden sm:table-cell"><StatusBadge tone={STATE_TONE[job.state]} size="sm">{STATES.find((s) => s.id === job.state)?.label}</StatusBadge></TableCell>
                           <TableCell className="max-w-sm">
                             <div>{job.progress}{job.attempts !== null && job.maxAttempts !== null && job.state !== 'RUNNING' && job.attempts > 0
                               ? ` · ${job.attempts} of ${job.maxAttempts} tries used` : ''}</div>
                             {job.error && <div className="mt-1 text-xs text-destructive">{job.error}</div>}
-                            {job.detail && <div className="mt-1 break-words font-mono text-[11px] text-muted-foreground" title="What the program said">{job.detail}</div>}
+                            {job.detail && (
+                              <details className="mt-1 text-xs text-muted-foreground">
+                                <summary className="cursor-pointer hover:text-foreground">What the program said</summary>
+                                <p className="mt-1 break-words font-mono">{job.detail}</p>
+                              </details>
+                            )}
                             {job.note && <div className="mt-1 text-xs text-muted-foreground">{job.note}</div>}
                             {job.speed && speedText(job.speed) && <div className="mt-1 text-xs text-muted-foreground tabular-nums">{speedText(job.speed)}</div>}
                           </TableCell>
-                          <TableCell className="whitespace-nowrap text-muted-foreground" title={new Date(job.updatedAt).toLocaleString()}>{ago(job.updatedAt)}</TableCell>
+                          <TableCell className="hidden whitespace-nowrap text-muted-foreground lg:table-cell" title={new Date(job.updatedAt).toLocaleString()}>{ago(job.updatedAt)}</TableCell>
                           <TableCell>
                             <div className="flex flex-wrap justify-end gap-2">
                               {job.canRetry && confirming === `${key}:retry` ? (

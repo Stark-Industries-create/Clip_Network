@@ -46,12 +46,14 @@ describe('problemLines', () => {
       approvalStatus: 'NEEDS_REVIEW', executionStatus: 'PROCESSING' as ClipListItem['executionStatus'],
     }));
     expect(lines.map((l) => l.text)).toEqual([
-      'Check before approving: Audio is quiet',
+      'Audio is quiet',
       'Brand check failed (41/100).',
-      'Flagged for a second look',
       'Still being made',
     ]);
     expect(lines[1]?.seeWhy).toBe(true);
+  });
+  it('says a clip was flagged only when no other line gives the reason', () => {
+    expect(problemLines(clip({ approvalStatus: 'NEEDS_REVIEW' })).map((l) => l.text)).toEqual(['Flagged for a second look']);
   });
 });
 
