@@ -1250,7 +1250,10 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         highlights.push(refined && !collides && request.score(refined.transcript)
           // Refining moves only the edges: the moment keeps its rank (the rule pass scores on another scale, and refined
           // moments then lost to unrefined ones when a workspace picked its clips).
-          ? { ...refined, rank: candidate.rank, ...speechOf(absolute, refined.startSec, refined.endSec) } : coarse);
+          ? { ...refined, rank: candidate.rank, ...speechOf(absolute, refined.startSec, refined.endSec) }
+          // Rough edges, but the words around them are timed all the same: without them the render hears the clip again.
+          : { ...coarse, ...(coarse.startSec >= candidate.startSec - REFINE_CONTEXT_SEC && coarse.endSec <= candidate.endSec + REFINE_CONTEXT_SEC
+            ? speechOf(absolute, coarse.startSec, coarse.endSec) : {}) });
       }
       // Every moment's "makes sense alone" grade and its reason, from its final edges.
       highlights.splice(0, highlights.length, ...highlights.map((highlight) => withFlow(highlight, labelled)));

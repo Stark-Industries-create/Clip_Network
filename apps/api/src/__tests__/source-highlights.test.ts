@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { selectHighlights } from '../engines/editing/source-automation.js';
+import { clipCaptionCacheKey, clipLanguage, clipWordsFromCaptions } from '../engines/editing/render-clip.js';
+import { isPromotion, parseTranscript, selectHighlights } from '../engines/editing/source-automation.js';
 
 describe('recording-wide highlight selection', () => {
   it('selects distinct moments across a long recording and rejects a repeated passage', () => {
@@ -375,5 +376,71 @@ describe('Shared analyses made by an older engine', () => {
     expect(analysisIsCurrent(JSON.stringify({ engineVersion: ANALYSIS_ENGINE_VERSION - 1 }))).toBe(false);
     expect(analysisIsCurrent(JSON.stringify({ engineVersion: ANALYSIS_ENGINE_VERSION }))).toBe(true);
     expect(analysisIsCurrent('not json')).toBe(false);
+  });
+});
+
+describe('stretches that are never clips', () => {
+  it('recognises paid reads and requests to the audience, not ordinary talk', () => {
+    for (const text of ["And the styling partner for this episode is Levi's.", 'Click on the link in the description to get it.', 'Use code SPEED20 for ten percent off.',
+      'This video is sponsored by a bank.', 'Let me know in the comments how you found it.']) expect(isPromotion(text)).toBe(true);
+    for (const text of ['My business partner left the company.', 'I wrote the code myself.', 'He sent me the link.', 'We watch the game together every week.']) expect(isPromotion(text)).toBe(false);
+  });
+
+  it('does not pick a paid read even when viewers replayed it most', () => {
+    const line = (startSec: number, text: string) => ({ startSec, endSec: startSec + 5, text });
+    const cues = [
+      line(100, 'Watch this episode and tell your friends about our guest.'), line(105, 'The styling partner for this episode is a jeans brand from California.'),
+      line(110, 'Click on the link in the description to explore their latest collection.'),
+      line(300, 'My father sold his only car to pay for the first machine.'), line(305, 'Nobody in our village believed that we would ever pay it back.'),
+      line(310, 'Two years later the whole village worked in our factory.'),
+    ];
+    const replay = Array.from({ length: 100 }, (_, i) => ({ startSec: i * 10, endSec: (i + 1) * 10, value: i === 10 || i === 11 ? 1 : i / 200 }));
+    const picks = selectHighlights({ durationSec: 1000, cues, beats: [], replay }, () => 100, 3);
+    expect(picks.length).toBeGreaterThan(0);
+    expect(picks.every((pick) => pick.startSec >= 290)).toBe(true);
+  });
+});
+
+describe('what a stored analysis keeps', () => {
+  it('keeps the detected language, so the render finds the words analysis already timed', () => {
+    const manifest = parseTranscript({ durationSec: 60, cues: [{ startSec: 1, endSec: 4, text: 'I just got myself into WrestleMania.' }],
+      source: 'CAPTIONS', cost: { rankedBy: 'RULES', detectedLanguage: 'en', wallSec: 12 } });
+    expect(manifest.source).toBe('CAPTIONS');
+    expect(manifest.cost).toEqual({ rankedBy: 'RULES', detectedLanguage: 'en' });
+    const url = 'https://www.youtube.com/watch?v=abc';
+    // Analysis stores under the first key; the render reads the recording's saved cost for the second.
+    expect(clipCaptionCacheKey(url, 1, 4, 'base.bin', clipLanguage(null, manifest.cost)))
+      .toBe(clipCaptionCacheKey(url, 1, 4, 'base.bin', clipLanguage(null, JSON.stringify({ detectedLanguage: 'en', cacheHit: false }))));
+  });
+});
+
+describe('caption words of a clip the render hears itself', () => {
+  const words = (text: string, from: number) => text.split(' ').map((word, i) => ({ text: word, startSec: from + i * 0.4, endSec: from + i * 0.4 + 0.35 }));
+  const cue = (text: string, from: number) => { const w = words(text, from); return { startSec: from, endSec: w.at(-1)!.endSec, text, words: w }; };
+  const captions = [
+    { startSec: 96, endSec: 99.5, text: 'This was said before the clip.' },
+    { startSec: 100.4, endSec: 104, text: 'I just got myself into WrestleMania.' },
+  ];
+
+  it("writes the platform's words at the times they were heard, counted from the clip's start", () => {
+    const cues = clipWordsFromCaptions(captions, [cue('I just got myself into restamania', 0.5)], 100, 110)!;
+    expect(cues.map(({ text }) => text)).toEqual(['I just got myself into WrestleMania.']);
+    expect(cues[0]!.startSec).toBeCloseTo(0.5, 2);
+    expect(cues[0]!.words!.at(-1)!.startSec).toBeCloseTo(2.5, 2);
+  });
+
+  it('gives a word the recognizer skipped a time of its own, so it is still shown', () => {
+    const heard = { startSec: 0, endSec: 2, text: 'I need you to getting after it',
+      words: ['I', 'need', 'you', 'to', 'getting', 'after', 'it'].map((text, i) => ({ text, startSec: i * 0.3, endSec: (i + 1) * 0.3 })) };
+    const line = { startSec: 100, endSec: 102.2, text: 'I need you to start getting after it.' };
+    const words = clipWordsFromCaptions([line], [heard], 100, 110)!.flatMap((cue) => cue.words!);
+    expect(words.map(({ text }) => text).join(' ')).toBe(line.text);
+    expect(Math.min(...words.map((word) => word.endSec - word.startSec))).toBeGreaterThan(0.079);
+    expect(words.every((word, i) => i === 0 || word.startSec >= words[i - 1]!.endSec - 0.0011)).toBe(true);
+  });
+
+  it('keeps what was heard when the captions are of other speech or missing', () => {
+    expect(clipWordsFromCaptions(captions, [cue('nobody here talks about any of that today', 0.5)], 100, 110)).toBeNull();
+    expect(clipWordsFromCaptions([], [cue('I just got myself in', 0.5)], 100, 110)).toBeNull();
   });
 });

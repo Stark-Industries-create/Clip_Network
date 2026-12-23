@@ -32,6 +32,7 @@ import { styleForClip } from './editing-styles.js';
 import { emitEngineEvent } from '../events.js';
 import { refundClipQuota } from '../../billing-period.js';
 import { buildTenantClipObjectKey, createPresignedS3Url, listObjectKeys, type S3StorageConfig } from '../../integrations/storage.js';
+import { timeCaptionWords } from './caption-alignment.js';
 import { transcribeSpeech } from './speech-timing.js';
 import { CAPTION_SAMPLE_SEC, deadEdges, measureCaptionBoxes, runClipQa } from './clip-qa.js';
 
@@ -698,6 +699,19 @@ export function clipSpeechCues(speech: readonly TimedSpeechCue[], startSec: numb
   });
 }
 
+/**
+ * The platform's caption words for a clip, timed by what the recognizer heard in it (caption-alignment.ts): the small
+ * local model mishears names and speech over noise ("WrestleMania" as "rest of meaning"). Null when the recording has
+ * no platform captions there or the two are not the same speech; the clip then keeps the recognizer's words. Pure.
+ */
+export function clipWordsFromCaptions(captions: readonly TimedSpeechCue[], heard: readonly TimedSpeechCue[], startSec: number, endSec: number): TimedSpeechCue[] | null {
+  const onRecording = heard.map((cue) => ({ ...cue, startSec: cue.startSec + startSec, endSec: cue.endSec + startSec,
+    ...(cue.words ? { words: cue.words.map((word) => ({ ...word, startSec: word.startSec + startSec, endSec: word.endSec + startSec })) } : {}) }));
+  const timed = timeCaptionWords(captions, onRecording, startSec, endSec);
+  const cues = timed && clipSpeechCues(timed, startSec, endSec);
+  return cues?.length ? cues : null;
+}
+
 /** Stores a clip's caption words where the render looks first, so it does not transcribe the clip again. */
 export async function seedClipCaptions(storage: S3StorageConfig, key: string, cues: readonly TimedSpeechCue[]) {
   try {
@@ -1293,8 +1307,19 @@ export async function produceClipMedia(
     // Analysis seeds this with the words it already timed precisely when it refined the moment (source-automation.ts).
     const captionKey = clip.sourceSectionUrl
       ? clipCaptionCacheKey(clip.sourceSectionUrl, clip.startSec, clip.endSec, captionModel, language) : null;
-    const { value: cues, cached } = await cachedResult(storage, captionKey, () =>
-      transcribeSpeech(directory, 'clip-audio.wav', captionModel, clip.durationSec, undefined, language));
+    const { value: cues, cached } = await cachedResult(storage, captionKey, async () => {
+      const heard = await transcribeSpeech(directory, 'clip-audio.wav', captionModel, clip.durationSec, undefined, language);
+      if (!clip.sourceVideoId || clip.liveWindowIndex != null) return heard;
+      try {
+        const row = await prisma.transcript.findFirst({ where: { workspaceId: clip.workspaceId, channelVideoId: clip.sourceVideoId }, select: { objectKey: true } });
+        const { readTranscript } = await import('./source-automation.js');
+        const manifest = row ? await readTranscript(storage, row.objectKey) : null;
+        return (manifest?.source === 'CAPTIONS' ? clipWordsFromCaptions(manifest.cues, heard, clip.startSec, clip.endSec) : null) ?? heard;
+      } catch (error) {
+        warnOnce('Platform caption words', error);
+        return heard;
+      }
+    });
     if (cached) reused.push('captions');
     sourceCues = timedCues = cues;
     step('transcribe');

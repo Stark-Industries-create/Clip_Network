@@ -35,6 +35,9 @@ const STOPWORDS = new Set([
   'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'has', 'he', 'her', 'his', 'i', 'in', 'is', 'it',
   'its', 'me', 'my', 'of', 'on', 'or', 'she', 'so', 'that', 'the', 'their', 'them', 'they', 'this', 'to', 'was', 'we',
   'with', 'you', 'your', 'vs', 'ft', 'feat',
+  // Said in almost every clip, so they never show that a search is about this one ("speed up" for a creator named Speed).
+  'up', 'down', 'out', 'off', 'over', 'now', 'go', 'get', 'got', 'no', 'not', 'do', 'did', 'does', 'can', 'all', 'just', 'like', 'one',
+  'what', 'who', 'how', 'why', 'when', 'where', 'im', 'if', 'but', 'there', 'here', 'really',
 ]);
 
 /**

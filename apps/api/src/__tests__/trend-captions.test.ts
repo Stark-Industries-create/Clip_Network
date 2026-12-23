@@ -101,6 +101,7 @@ describe('trend scoring', () => {
     expect(usableQuery('steve lacy bad habit', ['Lacy', 'lacy'])).toBe(false);
     expect(usableQuery('need for speed most wanted', ['speed', 'speed'])).toBe(false);
     expect(usableQuery('speed robot', ['speed', 'speed'])).toBe(true);
+    expect(topicWords('speed up', new Set(['speed']))).toEqual([]);
     expect(usableQuery('world cup ishowspeed', ['IShowSpeed'])).toBe(true);
     expect(usableQuery('caseoh my dear the keys are almost here', ['CaseOh'])).toBe(false);
   });

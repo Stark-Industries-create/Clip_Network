@@ -19,6 +19,32 @@ const STUTTER = /(?<![\p{L}\p{N}'])((?:[\p{L}\p{N}']+ ){0,2}[\p{L}\p{N}']+)(?:,?
 const withoutLike = (sentence: string) => sentence
   .replace(/,\s*like,\s*/gi, ' ').replace(/\b([\p{L}']+) like \1\b/giu, '$1').replace(/\b(last|next|about|over|for|in) like (?=\d)/gi, '$1 ');
 
+/** Words a title can hold without saying what the clip is about. */
+const VAGUE = new Set(('a an and are as at be been being but by can could did do does doing done down else ever feel for from get getting go going gonna got had has '
+  + 'have having he her here hers him his how i if in interesting into is it its just kind know let like look lot made make maybe me mean mine more most much my '
+  + 'no not now of oh ok okay on one or our out over probably really right said same say see she should so some something sort stuff such thank thanks that the '
+  + 'their them then there these they thing things think this those to too up us use used very want wanna was way we well were what when where which who why will '
+  + 'with would yeah yes you your certain about any yourself myself himself herself listen take come came guys guy people first ones start watching time anything everything because cuz still even also only good great nice').split(' '));
+
+/** How many different words of a line tell what it is about ("Would you be down for it?" has none). */
+function tellingWords(sentence: string) {
+  // A name says most of all; it is written with a capital inside the line.
+  const names = (sentence.match(/(?<=[\p{L}\p{N},]\s)\p{Lu}[\p{L}\p{N}-]{2,}/gu) ?? []).filter((word) => !VAGUE.has(word.toLowerCase())).length;
+  return Math.min(2, names) + new Set((sentence.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? [])
+    .map((word) => word.replace(/['’](?:s|re|m|ve|ll|d|t)$/u, '').replace(/n$/u, (n, at: number, whole: string) => (/(?:do|does|did|is|was|ca|wo|have)n$/.test(whole) ? '' : n)))
+    .filter((word) => word.length > 1 && !VAGUE.has(word))).size;
+}
+
+/** Captions write shouting in capitals; inside a normal line ("I show him TRYING TO GET OUT") a title does not. */
+function calmCapitals(sentence: string) {
+  const letters = sentence.replace(/[^\p{L}]/gu, '');
+  if (!/\p{Ll}/u.test(letters)) return sentence;
+  return sentence.replace(/(?<![\p{L}\p{N}])\p{Lu}[\p{Lu}'’]+(?:[\s,]+\p{Lu}[\p{Lu}'’]*)+(?![\p{L}\p{N}])/gu, (run) => (
+    // Two short names side by side (NBA, GTA) are not shouting.
+    run.split(/[\s,]+/).every((word) => word.length <= 3) && run.split(/[\s,]+/).length <= 2 ? run
+      : run.toLowerCase().replace(/(?<![\p{L}'’])i(?![\p{L}])/gu, 'I')));
+}
+
 export function speechTitle(transcript: string): string | null {
   const sentences = transcript
     // Caption tracks mark speaker changes with ">>" and sounds with [brackets]; neither belongs in a title.
@@ -28,7 +54,7 @@ export function speechTitle(transcript: string): string | null {
     // Emoji never belong in a title, and a line of filler or one with generated-title vocabulary is not the clip's line.
     .map((sentence) => sentence.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').replace(/\s+/g, ' ').replace(/\s+([.,!?;:])/g, '$1').trim())
     // A stutter ("that was that was that was", "is is") is said once in a title; the clip's captions keep every word.
-    .map((sentence) => withoutLike(sentence).replace(STUTTER, '$1'))
+    .map((sentence) => calmCapitals(withoutLike(sentence).replace(STUTTER, '$1')))
     .filter((sentence) => sentence.replace(/[^\p{L}\p{N}]/gu, '').length >= 12 && !isFillerLine(sentence) && !isSloppyTitle(sentence));
   if (!sentences.length) return null;
   // Prefer a full, specific line; a question or exclamation only wins when it says something.
@@ -36,6 +62,8 @@ export function speechTitle(transcript: string): string | null {
     // Over 70 letters the title is cut off mid-thought, so a line that fits whole goes first.
     + (sentence.length > 71 ? -1 : sentence.length >= 30 ? 2 : sentence.length >= 20 ? 1 : 0)
     + (/\d/.test(sentence) ? 1 : 0)
+    // What it is about matters more than how it is punctuated.
+    + Math.min(4, tellingWords(sentence)) * 0.75 - (tellingWords(sentence) < 2 ? 2 : 0)
     - index * 0.1;
   const best = sentences.map((sentence, index) => ({ sentence, value: score(sentence, index) }))
     .sort((a, b) => b.value - a.value)[0]!.sentence;

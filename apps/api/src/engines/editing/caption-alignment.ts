@@ -93,6 +93,32 @@ export function agreement(caption: readonly string[], heard: readonly string[], 
   return same / caption.length;
 }
 
+/** Shorter than this, a word cannot be shown and the captions would leave it out. */
+const MIN_WORD_SEC = 0.08;
+
+/**
+ * A caption word the recognizer missed between two words it heard back to back ("need you to [start] getting") has no
+ * time of its own: it shares the span of its neighbours, so it is still written. Changes `times` in place.
+ */
+function shareTooShort(times: { startSec: number; endSec: number }[]) {
+  const length = (from: number, to: number) => times[to]!.endSec - times[from]!.startSec;
+  for (let i = 0; i < times.length; i++) {
+    if (length(i, i) >= MIN_WORD_SEC) continue;
+    let from = i;
+    let to = i;
+    // Widen over the nearest words until everyone in the span has room.
+    while (length(from, to) < (to - from + 1) * MIN_WORD_SEC && (from > 0 || to < times.length - 1) && to - from < 8) {
+      const before = from > 0 ? times[from]!.startSec - times[from - 1]!.endSec : Infinity;
+      const after = to < times.length - 1 ? times[to + 1]!.startSec - times[to]!.endSec : Infinity;
+      if (before <= after) from--; else to++;
+    }
+    const start = times[from]!.startSec;
+    const step = length(from, to) / (to - from + 1);
+    for (let x = from; x <= to; x++) times[x] = { startSec: start + (x - from) * step, endSec: start + (x - from + 1) * step };
+    i = to;
+  }
+}
+
 /** Below this share of agreeing words the two transcripts are not of the same speech (a wrong track, a dub). */
 export const MIN_AGREEMENT = 0.5;
 
@@ -128,6 +154,8 @@ export function timeCaptionWords(captions: readonly TimedSpeechCue[], heardCues:
     const time = times[i]!;
     if (time.startSec < previous.endSec) times[i] = { startSec: previous.endSec, endSec: Math.max(previous.endSec, time.endSec) };
   }
+
+  shareTooShort(times as { startSec: number; endSec: number }[]);
 
   let at = 0;
   return lines.map((cue) => {

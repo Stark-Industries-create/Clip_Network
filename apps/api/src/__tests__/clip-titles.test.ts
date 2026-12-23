@@ -18,6 +18,17 @@ describe('clip titles for moments without usable speech', () => {
       .toBe('He lost the whole house on one hand');
   });
 
+  it('takes the line that says what the clip is about', () => {
+    expect(speechTitle("Would you be down for it? For the past 2 years I've been getting beat in WWE. I just got myself into WrestleMania."))
+      .toMatch(/WWE|WrestleMania/);
+    expect(speechTitle('Do you ever think about certain things? He trained for the marathon without shoes.')).toBe('He trained for the marathon without shoes');
+  });
+
+  it('writes a shouted part of a line in normal letters and leaves names alone', () => {
+    expect(speechTitle('I saw Speed TRYING TO GET OUT of harm.')).toBe('I saw Speed trying to get out of harm');
+    expect(speechTitle('He played GTA for the NBA team in Texas.')).toBe('He played GTA for the NBA team in Texas');
+  });
+
   it('names a silent moment after its recording and its position, within 100 characters', () => {
     const title = momentTitle(STREAM, 6127.9);
     expect(title.endsWith(' · 1:42:07')).toBe(true);

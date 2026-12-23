@@ -64,6 +64,10 @@ export interface SourceTranscript {
   reactions?: number[];
   /** Only this part of the recording was analysed (a pasted replay longer than the plan allows). */
   segment?: { startSec: number; endSec: number };
+  /** Where the words came from: the platform's captions or a local transcription. */
+  source?: 'CAPTIONS' | 'WHISPER';
+  /** What later steps need from the analysis: who ranked the moments, and the recording's language (clipLanguage). */
+  cost?: { rankedBy?: string; detectedLanguage?: string };
 }
 
 /** Clip slots per seconds analysed; in @clip-network/shared so a run's preview counts the same. */
@@ -81,7 +85,7 @@ export function clipBudget(manifest: Pick<SourceTranscript, 'durationSec' | 'seg
 }
 
 export function parseTranscript(raw: unknown): SourceTranscript {
-  const { durationSec, cues, highlight, chunkSeconds, beats, peaks, scenes, mediaUrl, highlights, pauses, replay, reactions, segment } = (raw ?? {}) as Partial<SourceTranscript>;
+  const { durationSec, cues, highlight, chunkSeconds, beats, peaks, scenes, mediaUrl, highlights, pauses, replay, reactions, segment, source, cost } = (raw ?? {}) as Partial<SourceTranscript>;
   if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec <= 0 ||
     !Array.isArray(cues) || cues.length > 100000) {
     throw new Error('Invalid source transcript');
@@ -124,7 +128,10 @@ export function parseTranscript(raw: unknown): SourceTranscript {
     h.cues.some(c => !c || typeof c.text !== 'string' || !Number.isFinite(c.startSec) || !Number.isFinite(c.endSec))))) {
     throw new Error('Invalid selected highlights');
   }
+  // Kept, or the words analysis timed are stored under a language the render never looks for (prepareMoments).
+  const kept = { ...(typeof cost?.rankedBy === 'string' ? { rankedBy: cost.rankedBy } : {}), ...(typeof cost?.detectedLanguage === 'string' ? { detectedLanguage: cost.detectedLanguage } : {}) };
   return {
+    ...(source === 'CAPTIONS' || source === 'WHISPER' ? { source } : {}), ...(Object.keys(kept).length ? { cost: kept } : {}),
     durationSec, cues, ...(beats ? { beats } : {}), ...(peaks ? { peaks } : {}), ...(scenes ? { scenes } : {}),
     ...(chunkSeconds ? { chunkSeconds } : {}), ...(highlight ? { highlight } : {}),
     ...(mediaUrl ? { mediaUrl } : {}), ...(highlights ? { highlights } : {}), ...(pauses ? { pauses } : {}),
@@ -156,6 +163,16 @@ export function speakerTurns(cues: readonly TimedSpeechCue[], originSec = 0): Sp
  * subscribe. They read as tidy self-contained exchanges, so without a penalty they win on structure.
  */
 const BOILERPLATE = /\b(thanks? (so much |again |you )?(for (joining|watching|having|coming)|everyone)|welcome (back|to)|joining (me|us) (today|now)|pleasure to be here|subscribe|that'?s all (for|we)|see you (next|soon)|until next time|stay tuned|like and share)\b|\b(?:obrigad[oa] (?:por (?:assistir|participar|vir)|a todos|gente)|bem-vindos? (?:de volta|ao)|um prazer estar aqui|se inscreve|se inscreva|inscreva-se|por hoje [ée] s[óo]|até o próximo|até a próxima|deixa (?:o )?(?:seu )?like)(?![a-zà-ÿ])/i;
+
+/** Small talk between people meeting or parting: polite, and nothing happens in it. */
+const SMALL_TALK = /\b(?:(?:nice|good|great|pleasure) (?:to meet|meeting) (?:you|y'?all)|how'?s it going|how are you(?: doing)?|thank you[.,!\s>]+thank you|(?:thanks?|thank you)[.,!\s>]+(?:so much[.,!\s>]+)?(?:for )?having (?:me|us))\b/i;
+
+/**
+ * A paid read or a request to the audience. Viewers skip past these, and the replay graph is high right after them, so
+ * they must not win on it: such a stretch is never a clip.
+ */
+const PROMOTION = /\b(?:link (?:is )?in (?:the |my |our )?(?:description|bio)|links? (?:is |are )?(?:down )?below|(?:sponsored|brought to you|presented|powered) by|(?:today'?s|our|this (?:video|episode)'?s?|styling|title) (?:sponsor|partner)|partner for this (?:episode|video)|(?:use|with) (?:my |our |the |promo |discount )?code [A-Z0-9]{3,}|let (?:me|us) know in the comments|(?:watch|enjoy) (?:this|the) (?:full )?(?:episode|show|podcast)|(?:hit|press|smash) the (?:bell|like|subscribe))\b/i;
+export const isPromotion = (text: string) => PROMOTION.test(text);
 
 /** A pause at least this long after a finished sentence ends the thought (automatic length only). */
 export const NATURAL_END_PAUSE_SEC = 1.2;
@@ -249,6 +266,17 @@ function cachedPauseBetween(cue: TimedSpeechCue, next: TimedSpeechCue | undefine
   return sec;
 }
 
+/** Remembered per line: the same lines are searched again in every region left after a pick. */
+const furnitureCache = new WeakMap<TimedSpeechCue, { previous: TimedSpeechCue | undefined; promotion: boolean; promotionJoined: boolean; smallTalk: boolean; smallTalkJoined: boolean }>();
+function furnitureOf(cue: TimedSpeechCue, previous: TimedSpeechCue | undefined) {
+  const known = furnitureCache.get(cue);
+  if (known && known.previous === previous) return known;
+  const joined = previous ? `${previous.text.trim()} ${cue.text.trim()}` : cue.text;
+  const found = { previous, promotion: isPromotion(cue.text), promotionJoined: isPromotion(joined), smallTalk: SMALL_TALK.test(cue.text), smallTalkJoined: SMALL_TALK.test(joined) };
+  furnitureCache.set(cue, found);
+  return found;
+}
+
 export function selectHighlight(cues: readonly TimedSpeechCue[], score: (transcript: string) => number, beats: readonly number[] = [],
   durationSec?: number, lengths: ClipLengths = AUTO_CLIP_LENGTHS, signals: MomentSignals = {}) {
   // With the automatic preset the clip ends where its moment ends rather than near targetSec (see naturalLength).
@@ -263,6 +291,8 @@ export function selectHighlight(cues: readonly TimedSpeechCue[], score: (transcr
   // Longer clips need room for more transcript lines.
   const maxCues = Math.max(40, Math.ceil(Math.max(lengths.questionMaxSec, natural?.longestSec ?? 0) * 1.2));
   let best: { startSec: number; endSec: number; transcript: string; cues: TimedSpeechCue[]; rank: number } | undefined;
+  // Worked out once per line, alone and with the line before it (a phrase can run over a line break).
+  const furniture = cues.map((cue, i) => furnitureOf(cue, cues[i - 1]));
   const hasCapitalization = cues.some(part => /^[A-Z]/.test(part.text.trim()));
   for (const [index, first] of cues.entries()) {
     // Openings that can never make a clip: a lower-case start (mid-sentence) or an answer whose question is cut.
@@ -279,6 +309,7 @@ export function selectHighlight(cues: readonly TimedSpeechCue[], score: (transcr
     const distinct = new Set<string>();
     let turns = 0;
     let lastSpeaker: string | undefined;
+    let smallTalk = false;
     // End time of the last question asked in this window. Transcribers split speech into short
     // lines, so a question is rarely a single line that also opens the window.
     let questionEndSec: number | undefined;
@@ -293,6 +324,9 @@ export function selectHighlight(cues: readonly TimedSpeechCue[], score: (transcr
       const cap = natural ? natural.longestSec : earlyQuestion ? lengths.questionMaxSec : lengths.maxSec;
       target = earlyQuestion ? lengths.questionTargetSec : lengths.targetSec;
       if (duration > cap || window.length === maxCues || (previous && cue.startSec - previous.endSec > 4)) break;
+      // A window that reaches a paid read is no clip, and neither is any longer one from the same opening.
+      if (i === index ? furniture[i]!.promotion : furniture[i]!.promotionJoined) break;
+      smallTalk ||= i === index ? furniture[i]!.smallTalk : furniture[i]!.smallTalkJoined;
       window.push(cue);
       const text = cue.text.trim();
       transcript = transcript ? `${transcript} ${text}` : text;
@@ -333,14 +367,15 @@ export function selectHighlight(cues: readonly TimedSpeechCue[], score: (transcr
         const midTurn = continuesAtOnce && !!cue.speaker && next!.speaker === cue.speaker;
         const payoff = PAYOFF.test(transcript);
         const beat = beats.some(t => t >= first.startSec && t <= cue.endSec);
-        const boilerplate = BOILERPLATE.test(transcript);
+        const boilerplate = BOILERPLATE.test(transcript) || smallTalk;
         // Openings and closings of a recording are mostly intros and sign-offs.
         const atEdge = durationSec !== undefined && (first.startSec < durationSec * 0.05 || cue.endSec > durationSec * 0.95);
         const lengthCost = (naturalEnd ? 0 : (natural ? 8 : 0) + Math.abs(duration - target)) + crossedEnds * 10;
         const rank = (opensThought ? 6 : -8) + (closesThought ? 8 : -12) +
           (questionAnswer ? 5 : 0) + (exchange ? 4 : 0) - (answerCutShort ? 12 : 0) - (midTurn ? 10 : 0) + (payoff ? 5 : 0) + (beat ? 5 : 0) +
           quality + Math.min(24, distinctWords) - lengthCost - (boilerplate ? 20 : 0) - (atEdge ? 8 : 0) + hook +
-          (signals.interest?.(first.startSec, cue.endSec) ?? 0);
+          // People jump to the start of the talk and to the goodbyes; that says nothing for a greeting there.
+          (boilerplate ? Math.min(0, signals.interest?.(first.startSec, cue.endSec) ?? 0) : signals.interest?.(first.startSec, cue.endSec) ?? 0);
         if (!best || rank > best.rank) {
           best = {
             startSec: first.startSec, endSec: cue.endSec, transcript, rank,
@@ -1061,15 +1096,14 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
 
     await ensureCurrentBillingPeriod(prisma, workspaceId);
     // Which transcript the recording was analyzed with (the cues stay in object storage).
-    const extra = manifest as SourceTranscript & { source?: string; cost?: { rankedBy?: string } };
     await prisma.transcript.upsert({
       where: { channelVideoId: source.id },
       create: {
         workspaceId, channelVideoId: source.id, objectKey: manifestKey,
-        source: extra.source === 'CAPTIONS' || extra.source === 'WHISPER' ? extra.source : 'UPLOAD',
+        source: manifest.source ?? 'UPLOAD',
         language: creator.spokenLanguage, cueCount: manifest.cues.length, durationSec: manifest.durationSec,
       },
-      update: { objectKey: manifestKey, cueCount: manifest.cues.length, durationSec: manifest.durationSec },
+      update: { objectKey: manifestKey, source: manifest.source ?? 'UPLOAD', cueCount: manifest.cues.length, durationSec: manifest.durationSec },
     });
     const { ordered, stableIds, momentClips, decisionFor, highlightRow } = await prepareMoments(prisma, storage, {
       source, creator, manifest, highlights, evaluate, requiredTopics, choice, sectionUrl, prefix, sourceKey,
@@ -1255,8 +1289,7 @@ export async function prepareMoments(prisma: PrismaClient, storage: S3StorageCon
 }) {
   const { source, creator, manifest, highlights, evaluate, requiredTopics, choice, sectionUrl, prefix, sourceKey } = input;
   const workspaceId = source.workspaceId;
-  const extra = manifest as SourceTranscript & { source?: string; cost?: { rankedBy?: string } };
-  const rankedBy = extra.cost?.rankedBy === 'LLM' || extra.cost?.rankedBy === 'CASCADE' ? extra.cost.rankedBy : 'RULES';
+  const rankedBy = manifest.cost?.rankedBy === 'LLM' || manifest.cost?.rankedBy === 'CASCADE' ? manifest.cost.rankedBy : 'RULES';
   // Total Value (docs/RANKING_FUNNEL_RESEARCH.md, Phase 3): every candidate is valued up front, then clips are
   // made best first, so when the monthly quota cannot fit them all it goes to the most valuable ones.
   const learned = await loadLearnedModel(prisma, workspaceId, creator.id).catch(() => null);
@@ -1311,7 +1344,7 @@ export async function prepareMoments(prisma: PrismaClient, storage: S3StorageCon
       const cues = clipSpeechCues(highlight.speech, highlight.startSec, highlight.endSec);
       return cues.length
         ? seedClipCaptions(storage, clipCaptionCacheKey(sectionUrl, highlight.startSec, highlight.endSec, captionModel,
-          clipLanguage(creator.spokenLanguage, (manifest as { cost?: { detectedLanguage?: unknown } }).cost)), cues)
+          clipLanguage(creator.spokenLanguage, manifest.cost)), cues)
         : null;
     }));
   }
