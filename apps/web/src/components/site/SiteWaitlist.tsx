@@ -13,22 +13,19 @@ import { cn } from '@/lib/utils';
  * the admin waitlist breaks sign-ups down by.
  *
  * While sign-up is open to everyone (the API says the waitlist is off), it shows `fallback` instead, the page's
- * usual sign-up button. The form is drawn before the API answers, because production runs the beta, so the
- * page does not jump.
+ * usual action. That is also what the page is first drawn with, so visitors and search engines are never told
+ * sign-up is closed when it is open.
  */
 export function SiteWaitlist({
   source,
   fallback,
   tone = 'default',
-  glass = false,
   className,
 }: {
   source: string;
   fallback?: React.ReactNode;
   /** `lime` on the solid lime closing bands. */
   tone?: 'default' | 'lime';
-  /** See-through box over the home page's clip wall. */
-  glass?: boolean;
   className?: string;
 }) {
   const id = useId().replace(/:/g, '');
@@ -42,7 +39,7 @@ export function SiteWaitlist({
   // Keep a friend's invite code from this address for whichever form the visitor uses.
   useEffect(() => { rememberReferral(); }, []);
 
-  if (mode === false && fallback) return <>{fallback}</>;
+  if (mode !== true && fallback) return <>{fallback}</>;
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -64,7 +61,7 @@ export function SiteWaitlist({
   const lime = tone === 'lime';
   const box = cn(
     'w-full rounded-xl border p-2 text-left shadow-sm',
-    lime ? 'border-black/20 bg-card text-foreground' : glass ? 'border-foreground/10 bg-card/45 backdrop-blur-md' : 'border-border bg-card',
+    lime ? 'border-black/20 bg-card text-foreground' : 'border-border bg-card',
   );
 
   if (done) {
@@ -97,10 +94,7 @@ export function SiteWaitlist({
           placeholder="you@channel.com"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className={cn(
-            'h-11 w-full min-w-0 shrink-0 rounded-lg px-3 sm:w-auto sm:flex-1 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-primary',
-            glass ? 'bg-background/55' : 'bg-background',
-          )}
+          className={"h-11 w-full min-w-0 shrink-0 rounded-lg px-3 sm:w-auto sm:flex-1 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-primary bg-background"}
         />
         {/* Left empty by people; bots that fill every field are dropped quietly. */}
         <div aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
@@ -119,7 +113,7 @@ export function SiteWaitlist({
       {error ? (
         <p role="alert" className={cn('text-xs', lime ? 'font-medium text-black' : 'text-destructive')}>{error}</p>
       ) : (
-        <p id={`${id}-note`} className={cn('font-mono text-[11px]', lime ? 'text-black/70' : 'text-foreground/90 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))]')}>
+        <p id={`${id}-note`} className={cn('font-mono text-[11px]', lime ? 'text-black/70' : 'text-muted-foreground')}>
           Private beta. We email your place in line and an invite link that moves you up.
         </p>
       )}

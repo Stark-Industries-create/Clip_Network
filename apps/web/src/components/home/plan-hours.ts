@@ -9,6 +9,16 @@ export function streamHoursFor(planId: string): number {
   return plan ? Math.floor(plan.monthlyAnalysisHours) : 0;
 }
 
+/** The longest single recording a plan accepts, in hours. */
+export function recordingHoursFor(planId: string): number {
+  return SAAS_PLANS[planId as PlanTier]?.maxRecordingHours ?? 0;
+}
+
+/** How many clips a plan makes at the same time. */
+export function clipsAtOnceFor(planId: string): number {
+  return SAAS_PLANS[planId as PlanTier]?.workerConcurrency ?? 1;
+}
+
 /** "40 hours of streams" (or "1 hour of streams"). */
 export function streamHoursLabel(planId: string): string {
   const hours = streamHoursFor(planId);

@@ -2,26 +2,37 @@
 
 import { BILLING_FAQ } from '@/lib/site-content';
 import React, { useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 import { checkoutHref, type PaidPlan } from '@/lib/upgrade';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { apiRequest, type PlanDef } from '@/lib/saas-types';
+import { type PlanDef } from '@/lib/saas-types';
 import { ClosingBand, FaqList, PageHero, SectionHead } from '@/components/layout/PublicSections';
 import { appHref } from '@/lib/hosts';
 import { FALLBACK_PLANS } from '@/components/home/fallback-plans';
-import { creditComparisonLine, streamHoursFor, streamHoursLabel } from '@/components/home/plan-hours';
+import { clipsAtOnceFor, creditComparisonLine, recordingHoursFor, streamHoursFor } from '@/components/home/plan-hours';
+import { PlanCards } from '@/components/home/PlanCards';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 
+const included = () => <Check className="h-4 w-4" aria-label="Included" />;
 
+const COMPARED: { name: string; value: (plan: PlanDef) => React.ReactNode }[] = [
+  { name: 'Hours of streams a month', value: (p) => streamHoursFor(p.id).toLocaleString('en-US') },
+  { name: 'Longest recording', value: (p) => `${recordingHoursFor(p.id)} hours` },
+  { name: 'Clips a month', value: (p) => p.monthlyClipLimit.toLocaleString('en-US') },
+  { name: 'Creators', value: (p) => p.maxCreators },
+  { name: 'Social accounts', value: (p) => p.maxSocialAccounts },
+  { name: 'Clips made at a time', value: (p) => clipsAtOnceFor(p.id) },
+  { name: 'API keys', value: (p) => p.apiKeysAllowed },
+  { name: 'All editing styles', value: included },
+  { name: 'Brand checks and approval', value: included },
+];
 
 export default function PricingPage() {
   const router = useRouter();
-  const { plans: livePlans, user, workspace, token, notify } = useAuth();
+  const { plans: livePlans, user, workspace, token } = useAuth();
   // The plans the code defines show from the first paint (and if the live list cannot load), so the grid never
   // starts empty and jumps in.
   const plans = livePlans.length ? livePlans : FALLBACK_PLANS;
@@ -42,141 +53,49 @@ export default function PricingPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <PublicNavbar />
-      <PageHero
-        code="00:01"
-        label="Plans"
-        title="Pay for hours of streams, not credits."
-        extra={
-          <ul className="flex flex-wrap justify-center gap-x-5 gap-y-2 pt-1 text-xs text-muted-foreground">
-            {['No card for Free', 'Cancel any time'].map((t) => (
-              <li key={t} className="inline-flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-foreground" aria-hidden />{t}</li>
-            ))}
-          </ul>
-        }
-      >
-        {creditComparisonLine()}
+      <PageHero code="00:01" label="Plans" title="Pay for hours of streams, not credits.">
+        Start free, with no card. Cancel any time.
       </PageHero>
-      <main className="mx-auto max-w-[1280px] space-y-24 px-4 pb-24 sm:px-6">
-
-        <div className="relative -mt-10 grid items-start gap-5 md:grid-cols-2 lg:grid-cols-4">
-          {plans.map((p) => {
-            const isCurrent = workspace?.planTier === p.id;
-            return (
-              <div
-                key={p.id}
-                className={`flex flex-col justify-between space-y-6 rounded-2xl border p-6 shadow-xl shadow-black/10 ${
-                  p.highlighted ? 'border-foreground bg-card ring-1 ring-foreground lg:-translate-y-4' : 'border-border bg-card'
-                }`}
-              >
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="font-poster text-3xl">{p.name}</span>
-                    {isCurrent ? (
-                      <Badge variant="secondary">Current plan</Badge>
-                    ) : p.highlighted ? (
-                      <Badge className="border-transparent bg-foreground text-background">Recommended</Badge>
-                    ) : null}
-                  </div>
-                  <div className="tabular-nums">
-                    <span className="font-display text-5xl font-extrabold [font-stretch:80%]">${p.priceMonthlyUsd}</span>
-                    <span className="text-xs text-muted-foreground"> / month</span>
-                  </div>
-                  {/* The headline number: hours of streams, read from the plan's own limit. */}
-                  <p className="font-display text-xl font-semibold tabular-nums">
-                    {streamHoursLabel(p.id)} <span className="text-sm font-normal text-muted-foreground">a month</span>
-                  </p>
-                  <p className="text-xs text-muted-foreground">{p.tagline}</p>
-
-                  <div className="border-y border-border py-3 space-y-1.5 text-xs tabular-nums">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Monthly clips</span>
-                      <span>{p.monthlyClipLimit.toLocaleString()}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Creators</span>
-                      <span>{p.maxCreators}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Social accounts</span>
-                      <span>{p.maxSocialAccounts}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">API keys</span>
-                      <span>{p.apiKeysAllowed}</span>
-                    </div>
-                  </div>
-
-                  <ul className="space-y-2 text-xs text-muted-foreground">
-                    {/* The hours line is the headline above, so it is not repeated in the list. */}
-                    {p.features.filter((f) => !/hours of recordings checked a month/i.test(f)).map((f) => (
-                      <li key={f} className="flex items-start gap-2">
-                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground" aria-hidden />
-                        <span>{f}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <Button
-                  className="w-full"
-                  variant={p.highlighted ? 'default' : 'outline'}
-                  disabled={isCurrent || busyPlan === p.id}
-                  onClick={() => handleSelectPlan(p)}
-                >
-                  {isCurrent
-                    ? 'Current plan'
-                    : busyPlan === p.id
-                      ? 'Opening Checkout...'
-                      : user
-                        ? `Upgrade to ${p.name}`
-                        : `Start ${p.name}`}
+      <main className="mx-auto max-w-[1200px] space-y-20 px-4 pb-20 pt-10 sm:px-6 lg:space-y-24 lg:pb-24">
+        <div className="space-y-6">
+          <h2 className="sr-only">Plans</h2>
+          <PlanCards
+            plans={plans}
+            badge={(p) => (workspace?.planTier === p.id ? 'Current plan' : null)}
+            action={(p) => {
+              const isCurrent = workspace?.planTier === p.id;
+              return (
+                <Button className="h-11 w-full" variant={p.highlighted ? 'default' : 'outline'}
+                  disabled={isCurrent || busyPlan === p.id} onClick={() => handleSelectPlan(p)}>
+                  {isCurrent ? 'Current plan' : busyPlan === p.id ? 'Opening checkout…' : p.id === 'FREE' ? 'Start free' : `Choose ${p.name}`}
                 </Button>
-              </div>
-            );
-          })}
+              );
+            }}
+          />
+          <p className="mx-auto max-w-2xl text-center text-sm leading-relaxed text-muted-foreground">{creditComparisonLine()}</p>
         </div>
 
-        {/* Plan Comparison Table */}
+        {/* Everything the cards leave out, plus their limits side by side. */}
         <section className="space-y-8">
           <SectionHead code="00:02" label="Compare" title="Compare every plan." />
-          <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>What you get</TableHead>
-                  {plans.map((p) => (
-                    <TableHead key={p.id}>{p.name}</TableHead>
-                  ))}
+          <Table className="table-fixed text-xs tabular-nums sm:text-sm [&_td]:px-2 [&_td]:py-4 [&_th]:px-2 [&_th]:font-sans [&_th]:text-[11px] [&_th]:tracking-tight sm:[&_th]:font-mono sm:[&_th]:text-xs sm:[&_th]:tracking-normal sm:[&_td]:px-4 sm:[&_th]:px-4">
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-[27%] sm:w-[32%]"><span className="sr-only">Compared</span></TableHead>
+                {plans.map((p) => (
+                  <TableHead key={p.id} className={p.highlighted ? 'font-semibold text-foreground' : undefined}>{p.name}</TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {COMPARED.map((row) => (
+                <TableRow key={row.name}>
+                  <TableCell className="font-medium">{row.name}</TableCell>
+                  {plans.map((p) => <TableCell key={p.id}>{row.value(p)}</TableCell>)}
                 </TableRow>
-              </TableHeader>
-              <TableBody className="tabular-nums">
-                <TableRow>
-                  <TableCell className="font-medium">Hours of streams a month</TableCell>
-                  {plans.map((p) => <TableCell key={p.id} className="font-mono">{streamHoursFor(p.id).toLocaleString('en-US')}</TableCell>)}
-                </TableRow>
-                <TableRow>
-                  <TableCell className="font-medium">Clips per month</TableCell>
-                  {plans.map((p) => <TableCell key={p.id} className="font-mono">{p.monthlyClipLimit.toLocaleString()}</TableCell>)}
-                </TableRow>
-                <TableRow>
-                  <TableCell className="font-medium">Creator channels</TableCell>
-                  {plans.map((p) => <TableCell key={p.id} className="font-mono">{p.maxCreators}</TableCell>)}
-                </TableRow>
-                <TableRow>
-                  <TableCell className="font-medium">Connected social accounts</TableCell>
-                  {plans.map((p) => <TableCell key={p.id} className="font-mono">{p.maxSocialAccounts}</TableCell>)}
-                </TableRow>
-                <TableRow>
-                  <TableCell className="font-medium">API keys (connect other apps)</TableCell>
-                  {plans.map((p) => <TableCell key={p.id} className="font-mono">{p.apiKeysAllowed}</TableCell>)}
-                </TableRow>
-                <TableRow>
-                  <TableCell className="font-medium">Approval before posting &amp; brand rules</TableCell>
-                  {plans.map((p) => <TableCell key={p.id}><Check className="h-4 w-4 text-foreground" aria-label="Included" /></TableCell>)}
-                </TableRow>
-              </TableBody>
-            </Table>
-          </div>
+              ))}
+            </TableBody>
+          </Table>
         </section>
 
         <section className="space-y-8">
@@ -184,8 +103,8 @@ export default function PricingPage() {
           <FaqList items={BILLING_FAQ} />
         </section>
       </main>
-      <ClosingBand title={<>Start on <span className="italic">Free.</span></>} secondary={{ href: '/product', label: 'See how it works' }}>
-        10 clips a month, no card needed. Upgrade from Billing when you need more.
+      <ClosingBand title={<>Start on <span className="italic">Free.</span></>} source="/pricing#end">
+        Upgrade from Billing when you need more.
       </ClosingBand>
       <PublicFooter />
     </div>

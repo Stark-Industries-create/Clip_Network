@@ -98,8 +98,7 @@ export default function MomentFinderPage() {
           <Related paths={['/auto-clipper', '/free-clipping-tool', '/opus-clip-alternative', '/clipping-pay-calculator']} />
         </div>
       </main>
-      <ClosingBand title={<>Every moment, <span className="italic">clipped.</span></>} secondary={{ href: hrefFor('/product'), label: 'See how it works' }}
-        waitlistSource={`${PATH}#end`}>
+      <ClosingBand title={<>Every moment, <span className="italic">clipped.</span></>} source={`${PATH}#end`}>
         Clip Network finds the moments in your Twitch, YouTube and Kick streams, captions them and posts them for you.
       </ClosingBand>
       <PublicFooter />

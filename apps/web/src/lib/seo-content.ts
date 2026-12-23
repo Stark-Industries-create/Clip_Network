@@ -232,7 +232,7 @@ export const LANDING_PAGES: LandingPage[] = [
         ],
         bullets: [
           'Formats: vertical 9:16, square 1:1, portrait 4:5 and landscape 16:9',
-          'Captions timed to each spoken word, in one of 10 editing styles',
+          'Captions timed to each spoken word, in one of more than 40 editing styles',
           'Sound effects (whooshes, pops, risers, booms) on the cuts',
           'A hook title on the clip if you add one',
         ],
@@ -323,7 +323,7 @@ export const LANDING_PAGES: LandingPage[] = [
       {
         heading: 'Captions people can read with the sound off',
         paragraphs: [
-          'Many Shorts are watched muted at first. Captions appear in time with each spoken word, in one of 10 editing styles, and sound effects land on the cuts for viewers who turn the sound on.',
+          'Many Shorts are watched muted at first. Captions appear in time with each spoken word, in one of more than 40 editing styles, and sound effects land on the cuts for viewers who turn the sound on.',
           'The steps are the same as for any stream, and the [stream clipping guide](/guides/what-is-stream-clipping) walks through one recording from start to finish. Clipping on other platforms too? See the [Twitch clip maker](/twitch-clip-maker) or [how to clip Kick streams for TikTok](/guides/how-to-clip-kick-streams-for-tiktok).',
         ],
       },
@@ -523,7 +523,7 @@ export const LANDING_PAGES: LandingPage[] = [
         ],
         bullets: [
           'AI moment picking from the full stream recording',
-          'Captions timed to each spoken word, in one of 10 editing styles',
+          'Captions timed to each spoken word, in one of more than 40 editing styles',
           'Vertical 9:16, square 1:1, portrait 4:5 and landscape 16:9',
           'Brand rule checks before anything posts',
           `Posting to ${POSTS_TO}`,
@@ -567,7 +567,7 @@ export const LANDING_PAGES: LandingPage[] = [
           `${FREE.monthlyClipLimit} clips a month`,
           `${FREE.monthlyAnalysisHours} hours of recordings checked a month, up to ${FREE.maxRecordingHours} hours per recording`,
           `${FREE.maxCreators} creators and ${FREE.maxSocialAccounts} social accounts`,
-          'AI moment picking, word-by-word captions in 10 editing styles, sound effects',
+          'AI moment picking, word-by-word captions in more than 40 editing styles, sound effects',
           'Vertical 9:16, square 1:1, portrait 4:5 and landscape 16:9',
           'Brand rule checks, the approval queue and posting',
           'No watermark and no logo on any clip',
@@ -700,7 +700,7 @@ export const LANDING_PAGES: LandingPage[] = [
             ['Free exports', 'No Clip Network watermark. Download or publish.', 'Watermarked. Exports available for three days.'],
             ['Entry paid plan', `Starter, $${STARTER.priceMonthlyUsd}/month: ${STARTER.monthlyClipLimit} clips and ${STARTER.monthlyAnalysisHours} analysis hours. Recordings up to ${STARTER.maxRecordingHours} hours.`, 'Starter, $15/month: 150 credits, no watermark, posting to Shorts, TikTok and Instagram.'],
             ['Pro', `$${PRO.priceMonthlyUsd}/month: ${PRO.monthlyClipLimit} clips and ${PRO.monthlyAnalysisHours} analysis hours. Recordings up to ${PRO.maxRecordingHours} hours, ${PRO.maxCreators} creators.`, '$29/month: 300 credits, two seats (up to four with add-on packs), scheduler, prompt to clip, Premiere Pro and DaVinci Resolve export.'],
-            ['Editing', 'Word-by-word captions you can correct, 10 editing styles, four aspect ratios, sound effects, and an XML timeline for Premiere Pro or DaVinci Resolve.', 'AI captions and reframing on every plan. Pro lists prompt to clip, topic search, motion graphics and B-roll.'],
+            ['Editing', 'Word-by-word captions you can correct, more than 40 editing styles, four aspect ratios, sound effects, and an XML timeline for Premiere Pro or DaVinci Resolve.', 'AI captions and reframing on every plan. Pro lists prompt to clip, topic search, motion graphics and B-roll.'],
             ['Review and publishing', 'Manual approval by default. Optional Autopilot for clips that pass every check. Flagged clips wait for a person.', 'Starter posts to Shorts, TikTok and Instagram. Pro adds more destinations and a scheduler.'],
           ],
           note: `Checked ${COMPARISON_CHECKED_LABEL}. Prices are in US dollars on monthly billing; taxes may be added at checkout. OpusClip also lists annual billing and a custom Business plan. Plans change, so check both pricing pages before you buy.`,
@@ -835,7 +835,7 @@ export const LANDING_PAGES: LandingPage[] = [
   {
     path: '/live-clipping',
     title: 'AI live clipping: clips while the stream is still live',
-    description: 'Clip Network is testing AI live clipping: clips from a YouTube broadcast while it is still live. Today it clips each stream once the recording is ready. Join the beta for early access.',
+    description: 'Clip Network is testing AI live clipping: clips from a YouTube broadcast while it is still live. Today it clips each stream once the recording is ready.',
     label: 'Live clipping',
     h1: 'AI live clipping, in testing',
     answer: `Live clipping means making short clips from a stream while it is still being broadcast, instead of waiting for the recording. Clip Network is testing it for YouTube live broadcasts and it is not yet switched on for workspaces. Today Clip Network clips every Twitch, YouTube and Kick stream as soon as its recording is available: AI picks the moments, captions them, checks your brand rules and posts the clips you approve to ${POSTS_TO}.`,
@@ -853,7 +853,7 @@ export const LANDING_PAGES: LandingPage[] = [
           'Available now: clips from every finished Twitch, YouTube and Kick stream, made automatically once the recording is ready, with captions, sound effects, brand checks and posting',
           'In testing: clips from YouTube broadcasts while they are still live, made from the stream in short stretches so the first clips arrive during the broadcast',
         ],
-        after: ['Beta members get live clipping first when it is switched on. Until then, a live broadcast shows as waiting for its replay, and it is clipped as soon as the replay is ready.'],
+        after: ['Until live clipping is switched on, a live broadcast shows as waiting for its replay, and it is clipped as soon as the replay is ready.'],
       },
       {
         heading: 'Why clip a stream while it is live',
@@ -867,7 +867,7 @@ export const LANDING_PAGES: LandingPage[] = [
         paragraphs: [
           'Live clipping matters most for long broadcasts: events, launches, sports and news streams, and creators who stream for many hours. If you run [clipping campaigns](/clipping-campaigns), clips that post during the stream can count towards a campaign sooner.',
         ],
-        cta: 'Join the beta',
+        cta: 'Start free',
       },
     ],
     faqs: [
@@ -875,7 +875,7 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'Can Clip Network clip a stream while it is live?', a: 'Not yet for workspaces. It is being tested for YouTube live broadcasts. Today Clip Network clips each Twitch, YouTube and Kick stream as soon as its recording is available.' },
       { q: 'What is the difference between live clipping and clipping the recording?', a: 'Live clipping makes clips during the broadcast from the stream so far, so they post sooner. Clipping the recording waits until the stream ends and chooses from the whole broadcast, so it can pick the strongest moments.' },
       { q: 'Will live clipping work for Twitch and Kick?', a: 'Testing covers YouTube broadcasts first. Twitch and Kick streams are clipped once their recordings are available.' },
-      { q: 'How do I get early access?', a: 'Join the beta waitlist. Beta members get live clipping first when it is switched on.' },
+      { q: 'When will live clipping be available?', a: 'There is no date yet. This page is updated when it is switched on. Until then, a free account clips each stream as soon as its recording is ready.' },
     ],
     related: ['/auto-clipper', '/youtube-live-clips', '/ai-clipping-tool', '/guides/what-is-stream-clipping'],
     updated: RATES_CHECKED,
@@ -1787,7 +1787,7 @@ export const GUIDES: Guide[] = [
         paragraphs: [
           `Clip Network finds the strongest moments in Twitch, YouTube and Kick streams with AI, captions them, checks every clip against your rules (required topics, banned words, clickbait, logos) before it can post, and posts approved clips to ${POSTS_TO}. It does not connect to Whop or submit clips for you. The [free plan](/free-clipping-tool) includes ${FREE.monthlyClipLimit} clips a month with no watermark.`,
         ],
-        cta: 'Join the beta',
+        cta: 'Start free',
       },
     ],
     faqs: [
@@ -1885,7 +1885,7 @@ export const GUIDES: Guide[] = [
         ],
         figure: FIGURES.paste,
         after: ['Clip Network is not affiliated with Vyro, MrBeast, Beast GCP, Content Rewards or Whop.'],
-        cta: 'Join the beta',
+        cta: 'Start free',
       },
     ],
     faqs: [
@@ -1982,7 +1982,7 @@ export const GUIDES: Guide[] = [
           'Try your own numbers in the [clipping pay calculator](/clipping-pay-calculator). At around $1 per 1,000 views, earnings come from volume: more good clips, on every platform a campaign counts, that keep its rules. [How to make money clipping](/guides/how-to-make-money-clipping) covers where the work comes from, and [Whop clipping campaigns](/guides/whop-clipping-campaigns) explains how the biggest marketplace pays.',
           `Clip Network finds the moments with AI, captions them, checks each clip against the campaign’s rules before it posts, and posts approved clips to ${POSTS_TO}. The [free plan](/free-clipping-tool) includes ${FREE.monthlyClipLimit} clips a month with no watermark.`,
         ],
-        cta: 'Join the beta',
+        cta: 'Start free',
       },
     ],
     faqs: [
@@ -2055,7 +2055,7 @@ export const GUIDES: Guide[] = [
         paragraphs: [
           `If you would rather keep clipping in-house, or you are building an agency, Clip Network does the mechanical part: it watches Twitch, YouTube and Kick channels, cuts and captions the best moments with AI, checks every clip against each client’s rules before it can post, and posts approved clips to ${POSTS_TO}. [Clipping agency software](/clipping-agency-software) covers the team features, and [how to start a clipping agency](/guides/how-to-start-a-clipping-agency) the business side.`,
         ],
-        cta: 'Join the beta',
+        cta: 'Start free',
       },
     ],
     faqs: [
@@ -2131,7 +2131,7 @@ export const GUIDES: Guide[] = [
         paragraphs: [
           `Pay only once the free limits hold you back, for example when you need more than ${FREE.monthlyClipLimit} clips a month or longer recordings. Clip Network’s Starter plan is $${STARTER.priceMonthlyUsd} a month for ${STARTER.monthlyClipLimit} clips; at $1.00 per 1,000 views it pays for itself once your clips reach about 32,000 counted views a month after fees. [How to make money clipping](/guides/how-to-make-money-clipping) covers growing from there.`,
         ],
-        cta: 'Join the beta',
+        cta: 'Start free',
       },
     ],
     faqs: [

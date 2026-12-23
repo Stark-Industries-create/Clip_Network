@@ -7,7 +7,7 @@ import React, { useEffect, useRef } from 'react';
  * or focused, so three cards never decode video at once and touch screens keep the light still.
  * Stays still with reduced motion. Media from Pexels (free licence).
  */
-export function AudienceMedia({ src, poster, label, position = 'center' }: { src: string; poster: string; label: string; position?: string }) {
+export function AudienceMedia({ src, poster, position = 'center' }: { src: string; poster: string; position?: string }) {
   const frame = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
 
@@ -35,7 +35,7 @@ export function AudienceMedia({ src, poster, label, position = 'center' }: { src
   }, []);
 
   return (
-    <div ref={frame} className="relative -mx-5 -mt-5 aspect-[16/9] overflow-hidden rounded-t-lg bg-black sm:-mx-6 sm:-mt-6">
+    <div ref={frame} className="aspect-[16/10] overflow-hidden rounded-lg bg-black">
       <video
         ref={video}
         src={src}
@@ -45,15 +45,9 @@ export function AudienceMedia({ src, poster, label, position = 'center' }: { src
         playsInline
         preload="none"
         aria-hidden
-        className="h-full w-full object-cover opacity-80 transition-[transform,opacity] duration-500 ease-out group-hover:scale-[1.04] group-hover:opacity-100 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+        className="h-full w-full object-cover "
         style={{ objectPosition: position }}
       />
-      {/* Fade into the card, so the text below reads as part of the same piece. */}
-      <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-card via-card/10 to-transparent" />
-      <span className="absolute left-3 top-3 flex items-center gap-1.5 rounded-sm bg-black/70 px-2 py-1 font-mono text-[11px] text-white/80">
-        <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-white/50 transition-colors group-hover:bg-[hsl(75_95%_52%)]" />
-        {label}
-      </span>
     </div>
   );
 }

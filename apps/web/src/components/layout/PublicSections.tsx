@@ -1,14 +1,11 @@
 import React from 'react';
-import Link from 'next/link';
-import { ArrowRight, ChevronDown } from 'lucide-react';
-import { HeroClipWall, MotionToggle } from '@/components/home/HeroClip';
+import { ChevronDown } from 'lucide-react';
+import { PasteBox } from '@/components/home/PasteBox';
 import { PosterTitle, Timecode } from '@/components/brand/Poster';
-import { SiteWaitlist } from '@/components/site/SiteWaitlist';
-import { appHref } from '@/lib/hosts';
 
 /**
- * Building blocks for the public pages after the landing page, in its identity: a centred poster headline over
- * the softened clip wall, plain question lists, and the lime closing band.
+ * Building blocks for the public pages after the landing page, in its identity: a centred poster headline on the
+ * plain page, question lists, and the lime closing band with the paste box.
  */
 
 export function PageHero({
@@ -27,15 +24,12 @@ export function PageHero({
   extra?: React.ReactNode;
 }) {
   return (
-    <section className="relative overflow-hidden border-b border-border">
-      <HeroClipWall variant="page" />
-      <MotionToggle className="absolute bottom-3 left-3 z-10 sm:bottom-4 sm:left-4" />
-      <div className="relative mx-auto flex max-w-4xl flex-col items-center space-y-5 px-4 py-20 text-center sm:px-6 lg:py-28">
+    <section className="border-b border-border">
+      <div className="mx-auto flex max-w-4xl flex-col items-center space-y-5 px-4 py-12 text-center sm:px-6 lg:py-16">
         <Timecode code={code} label={label} />
-        <PosterTitle text={title} className="text-[44px] text-balance sm:text-[68px] lg:text-[84px]" />
-        {/* Same treatment as the home hero's line, so it reads over the moving clips. */}
+        <PosterTitle text={title} className="text-[40px] text-balance sm:text-6xl lg:text-7xl" />
         {children && (
-          <p className="max-w-xl text-base font-medium leading-relaxed text-foreground/85 [text-shadow:0_0_14px_hsl(var(--background)),0_0_4px_hsl(var(--background))] dark:font-normal dark:[text-shadow:none]">
+          <p className="max-w-xl text-lg leading-relaxed text-muted-foreground">
             {children}
           </p>
         )}
@@ -73,44 +67,19 @@ export function FaqList({ items }: { items: { q: string; a: string }[] }) {
   );
 }
 
-/** The landing page's closing band: solid lime, black poster type, one main action. */
-export function ClosingBand({
-  title,
-  children,
-  action = { href: appHref('/register'), label: 'Start free' },
-  secondary,
-  waitlistSource,
-}: {
+/** The closing band on every public page: solid lime, black poster type, the paste box as the one action. */
+export function ClosingBand({ title, children, source }: {
   title: React.ReactNode;
   children?: React.ReactNode;
-  action?: { href: string; label: string };
-  secondary?: { href: string; label: string };
-  /** Show the beta email form (reporting this page) instead of the action while the waitlist is on. */
-  waitlistSource?: string;
+  /** The page, reported with a waitlist sign-up while the waitlist is on. */
+  source: string;
 }) {
-  const buttons = (
-    <div className="flex flex-wrap items-center justify-center gap-3">
-      <Link
-        href={action.href}
-        className="inline-flex h-12 items-center gap-2 rounded-md bg-black px-6 text-sm font-semibold text-[hsl(75_95%_52%)] outline-none transition-colors hover:bg-black/85 focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(75_95%_50%)]"
-      >
-        {action.label} <ArrowRight className="h-4 w-4" />
-      </Link>
-      {secondary && (
-        <Link href={secondary.href} className="inline-flex h-12 items-center rounded-md border border-black/25 px-6 text-sm font-semibold text-black outline-none hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-black">
-          {secondary.label}
-        </Link>
-      )}
-    </div>
-  );
   return (
     <section className="bg-primary text-primary-foreground">
-      <div className="mx-auto max-w-[1280px] space-y-6 px-4 py-20 text-center sm:px-6 lg:py-24">
-        <h2 className="font-poster mx-auto max-w-4xl text-5xl text-balance sm:text-6xl lg:text-7xl">{title}</h2>
-        {children && <p className="mx-auto max-w-lg text-base text-black/75">{children}</p>}
-        {waitlistSource
-          ? <SiteWaitlist source={waitlistSource} tone="lime" className="mx-auto" fallback={buttons} />
-          : buttons}
+      <div className="mx-auto flex max-w-[1200px] flex-col items-center gap-6 px-4 py-16 text-center sm:px-6 lg:py-24">
+        <h2 className="font-poster max-w-4xl text-5xl text-balance sm:text-6xl lg:text-7xl">{title}</h2>
+        {children && <p className="max-w-lg text-lg text-black/75">{children}</p>}
+        <PasteBox source={source} tone="lime" />
       </div>
     </section>
   );

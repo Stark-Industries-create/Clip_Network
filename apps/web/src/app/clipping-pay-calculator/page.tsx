@@ -45,7 +45,7 @@ const BLOCKS: Block[] = [
     paragraphs: [
       'At around $1 per 1,000 views, the monthly total grows with the number of clips that keep a campaign’s rules, more than with any one clip. [How to start clipping for free](/guides/how-to-start-clipping-for-free) is the step-by-step plan, and Clip Network finds the moments in Twitch, YouTube and Kick streams, captions them and checks each clip against the campaign’s rules before it posts.',
     ],
-    cta: 'Join the beta',
+    cta: 'Start free',
   },
 ];
 
@@ -99,8 +99,7 @@ export default function ClippingPayCalculatorPage() {
           <Related paths={['/guides/clipping-pay-rates', '/guides/how-to-start-clipping-for-free', '/guides/whop-clipping-campaigns', '/clipping-campaigns']} />
         </div>
       </main>
-      <ClosingBand title={<>Clip more, <span className="italic">earn more.</span></>} secondary={{ href: hrefFor('/product'), label: 'See how it works' }}
-        waitlistSource={`${PATH}#end`}>
+      <ClosingBand title={<>Clip more, <span className="italic">earn more.</span></>} source={`${PATH}#end`}>
         Clip Network finds the moments in your streams, captions them and checks every clip before it posts.
       </ClosingBand>
       <PublicFooter />

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { SiteWaitlist } from '@/components/site/SiteWaitlist';
+import { PasteBox } from '@/components/home/PasteBox';
 import { apiRequest } from '@/lib/saas-types';
 import { watchAt } from './watch-at';
 
@@ -96,7 +96,7 @@ export function MomentFinder() {
           <div className="rounded-lg border border-border bg-card p-5">
             <p className="font-medium">{PLATFORM_NAMES[answer.platform] ?? 'This'} replays are found from the audio and the chat.</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              That full analysis runs in your workspace. Join the beta and paste this link there; the free plan covers it.
+              That full analysis runs in your workspace. Create a free account and paste this link there.
               Here, without an account, only YouTube videos with captions can be read.
             </p>
           </div>
@@ -138,9 +138,9 @@ export function MomentFinder() {
           <div className="rounded-lg border border-border p-5">
             <p className="font-medium">Get these as captioned vertical clips.</p>
             <p className="mb-3 mt-1 text-sm text-muted-foreground">
-              Clip Network cuts every moment it finds, captions it and posts it for you. Join the beta to start.
+              Clip Network cuts every moment it finds, captions it and posts the ones you approve.
             </p>
-            <SiteWaitlist source="/moment-finder#result" />
+            <PasteBox source="/moment-finder#result" />
           </div>
         )}
       </div>

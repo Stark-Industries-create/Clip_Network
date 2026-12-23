@@ -29,9 +29,9 @@ const GROUPS: { code: string; icon: typeof Upload; title: string; points: string
   {
     code: '03',
     icon: Captions,
-    title: 'Edit without editing',
+    title: 'Edited for you',
     points: [
-      'Captions timed to every word, in 10 styles or one you describe',
+      'Captions timed to every word, in more than 40 styles or one you describe',
       'Sound effects on the cuts; vertical, square or landscape',
       'Export to Premiere Pro or DaVinci Resolve when you want to finish by hand',
     ],
@@ -107,8 +107,8 @@ export default function FeaturesPage() {
         </div>
       </main>
 
-      <ClosingBand title={<>Try every feature <span className="italic">free.</span></>} secondary={{ href: '/product', label: 'See how it works' }}>
-        10 clips a month on the Free plan, with every editing style, brand check and approval.
+      <ClosingBand title={<>Try every feature <span className="italic">free.</span></>} source="/features#end">
+        The Free plan has every editing style, brand check and approval.
       </ClosingBand>
       <PublicFooter />
     </div>

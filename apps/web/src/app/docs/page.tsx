@@ -168,9 +168,7 @@ export default function DocsPage() {
           </section>
         </article>
       </main>
-      <ClosingBand title={<>Ready to <span className="italic">clip?</span></>} secondary={{ href: hrefFor('/pricing'), label: 'See plans' }}>
-        Free for 10 clips a month, no card needed.
-      </ClosingBand>
+      <ClosingBand title={<>Ready to <span className="italic">clip?</span></>} source="/docs#end"></ClosingBand>
       <PublicFooter />
     </div>
   );

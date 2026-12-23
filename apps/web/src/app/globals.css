@@ -423,27 +423,6 @@ input[type='color'] {
   }
 }
 
-/* The lime ticker under the hero, like a broadcast lower third. Still when motion is reduced. */
-@keyframes ticker {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
-@layer utilities {
-  .animate-ticker { animation: ticker 40s linear infinite; }
-  @media (prefers-reduced-motion: reduce) {
-    .animate-ticker { animation: none; }
-  }
-}
-
-/* The clip wall behind the landing hero: columns slide past in opposite directions. Still when motion is reduced. */
-@keyframes wall-up {
-  from { transform: translateY(0); }
-  to { transform: translateY(calc(-50% - 0.375rem)); }
-}
-@keyframes wall-down {
-  from { transform: translateY(calc(-50% - 0.375rem)); }
-  to { transform: translateY(0); }
-}
 @keyframes fade-up {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
@@ -462,13 +441,6 @@ input[type='color'] {
   .animate-flow-down { animation: flow-down 1.4s linear infinite; }
   @media (prefers-reduced-motion: reduce) {
     .animate-flow, .animate-flow-down { animation: none; }
-  }
-}
-@layer utilities {
-  .animate-wall-up { animation: wall-up 40s linear infinite; }
-  .animate-wall-down { animation: wall-down 40s linear infinite; }
-  @media (prefers-reduced-motion: reduce) {
-    .animate-wall-up, .animate-wall-down { animation: none; }
   }
 }
 
@@ -622,9 +594,6 @@ html.app-calm .surface { box-shadow: none; }
 }
 
 /* "Pause motion" on the public pages (MotionToggle): the same stillness as reduced motion, chosen on the page. */
-html[data-motion-paused] .animate-ticker,
-html[data-motion-paused] .animate-wall-up,
-html[data-motion-paused] .animate-wall-down,
 html[data-motion-paused] .animate-flow,
 html[data-motion-paused] .animate-flow-down {
   animation-play-state: paused !important;

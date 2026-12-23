@@ -12,7 +12,7 @@ import { hrefFor } from '@/lib/hosts';
 import { useWaitlistMode } from '@/components/auth/WaitlistForm';
 
 const NAV_LINKS = [
-  { href: hrefFor('/product'), label: 'How It Works' },
+  { href: hrefFor('/product'), label: 'How it works' },
   { href: hrefFor('/features'), label: 'Features' },
   { href: hrefFor('/pricing'), label: 'Pricing' },
   { href: hrefFor('/docs'), label: 'Docs' },
@@ -22,9 +22,9 @@ export function PublicNavbar() {
   const pathname = usePathname();
   const { user, theme, toggleTheme } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
-  // During the private beta sign-up is the waitlist, so the header says the same thing as the page's own button.
-  const beta = useWaitlistMode() !== false;
-  const startLabel = beta ? 'Join the beta' : 'Start Free';
+  // While the waitlist is on it is the only way in, so the header says the same thing as the page's own button.
+  const beta = useWaitlistMode() === true;
+  const startLabel = beta ? 'Join the beta' : 'Start free';
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/80 bg-background/90 backdrop-blur-md">
@@ -66,7 +66,7 @@ export function PublicNavbar() {
           {user ? (
             <Button size="sm" asChild>
               <Link href={hrefFor('/dashboard')}>
-                Open Workspace <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                Open workspace <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
               </Link>
             </Button>
           ) : (
@@ -85,12 +85,14 @@ export function PublicNavbar() {
         </div>
 
         <div className="flex md:hidden items-center gap-1.5">
-          <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          {/* Sign-up stays one tap away on phones; the theme switch is in the menu. */}
+          <Button variant="outline" className="h-11 px-4" asChild>
+            <Link href={hrefFor(user ? '/dashboard' : '/register')}>{user ? 'Workspace' : startLabel}</Link>
           </Button>
           <Button
             variant="ghost"
             size="icon"
+            className="h-11 w-11"
             onClick={() => setMobileOpen((o) => !o)}
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={mobileOpen}
@@ -114,6 +116,10 @@ export function PublicNavbar() {
                 {item.label}
               </Link>
             ))}
+            <button type="button" onClick={toggleTheme} className="flex min-h-11 items-center gap-2 text-left text-muted-foreground hover:text-foreground">
+              {theme === 'dark' ? <Sun className="h-4 w-4" aria-hidden /> : <Moon className="h-4 w-4" aria-hidden />}
+              {theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            </button>
           </div>
           <div className="flex gap-2 pt-2 border-t border-border">
             {user ? (
@@ -190,7 +196,7 @@ export function PublicFooter() {
           <div className="space-y-2.5 text-xs">
             <div className="font-medium text-foreground">Product</div>
             <ul className="space-y-2 text-muted-foreground">
-              <li><Link href={hrefFor('/product')} className="hover:text-foreground">How It Works</Link></li>
+              <li><Link href={hrefFor('/product')} className="hover:text-foreground">How it works</Link></li>
               <li><Link href={hrefFor('/features')} className="hover:text-foreground">Features</Link></li>
               <li><Link href={hrefFor('/pricing')} className="hover:text-foreground">Pricing</Link></li>
             </ul>

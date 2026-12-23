@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Upload } from 'lucide-react';
+import { Upload } from 'lucide-react';
 import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
 import { usePrefersReducedMotion } from '@/components/home/HeroClip';
 
@@ -129,19 +129,6 @@ export function SignalFlow() {
       aria-label="A YouTube, Twitch or Kick channel, or any long video such as a podcast or webinar, goes into Clip Network, which finds the best moments and captions them; the clips you approve are posted to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X."
       className="rounded-lg bg-[hsl(240_10%_7%)] p-4 text-white sm:p-6 lg:p-8"
     >
-      {/* The promise in one line, with the way in right beside it. */}
-      <div className="mb-6 flex flex-col gap-4 border-b border-white/10 pb-6 sm:flex-row sm:items-center sm:justify-between">
-        <p className="font-poster text-2xl text-balance sm:text-3xl">
-          One long video in. <span className="text-[hsl(75_95%_52%)]">Clips on 5 apps</span> out.
-        </p>
-        <a
-          href="#hero-cta"
-          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md bg-[hsl(75_95%_52%)] px-4 py-2.5 text-sm font-bold text-black transition-transform hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(75_95%_52%)]"
-        >
-          Clip my channel free <ArrowRight className="h-4 w-4" aria-hidden />
-        </a>
-      </div>
-
       <div className="grid items-stretch gap-0 lg:grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1.35fr)_4.5rem_minmax(0,1fr)]">
         {/* IN: the channels followed */}
         <div className="flex flex-col">

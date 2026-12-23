@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Check, X } from 'lucide-react';
 import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
-import { ClosingBand, PageHero, SectionHead } from '@/components/layout/PublicSections';
+import { ClosingBand, PageHero } from '@/components/layout/PublicSections';
 import { PosterTitle, Timecode } from '@/components/brand/Poster';
 import { usePrefersReducedMotion } from '@/components/home/HeroClip';
 import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
@@ -35,7 +35,7 @@ const PIPELINE_STAGES = [
     name: 'Captions timed to every word',
     tech: 'Sound effects on every cut',
     detail:
-      'Captions pop up in time with each spoken word, in one of 10 editing styles. Sound effects such as whooshes, pops, risers and booms are added on cuts to keep viewers watching.',
+      'Captions pop up in time with each spoken word, in one of more than 40 editing styles. Sound effects such as whooshes, pops, risers and booms are added on cuts to keep viewers watching.',
   },
   {
     step: '05',
@@ -101,7 +101,7 @@ const chip = 'inline-flex items-center gap-1.5 rounded-md border border-border b
 const FEATURES: { code: string; label: string; title: string; body: string; src: string; overlay: React.ReactNode }[] = [
   {
     code: '00:02', label: 'Captions', title: 'Captions on every word.',
-    body: 'Captions pop up in time with each spoken word, in one of 10 editing styles. Sound effects land on the cuts so viewers keep watching.',
+    body: 'Captions pop up in time with each spoken word, in one of more than 40 editing styles. Sound effects land on the cuts so viewers keep watching.',
     src: '/media/posted/double-coverage-1',
     overlay: (
       <div className="flex flex-wrap justify-center gap-1.5">
@@ -147,11 +147,11 @@ const FEATURES: { code: string; label: string; title: string; body: string; src:
   },
 ];
 
-/** The other steps, shown as a numbered list under the features. */
-const OTHER_STEPS = ['01', '02', '03', '08'];
+/** What happens before there is a clip to look at, in three short steps above the features. */
+const FIRST_STEPS = ['01', '02', '03'];
 
 export default function ProductPage() {
-  const steps = PIPELINE_STAGES.filter((s) => OTHER_STEPS.includes(s.step));
+  const steps = PIPELINE_STAGES.filter((s) => FIRST_STEPS.includes(s.step));
   return (
     <div className="min-h-screen bg-background text-foreground">
       <PublicNavbar />
@@ -160,6 +160,18 @@ export default function ProductPage() {
       </PageHero>
 
       <main>
+        <section aria-label="From link to clip" className="border-b border-border">
+          <ol className="mx-auto grid max-w-[1100px] gap-8 px-4 py-16 sm:px-6 md:grid-cols-3">
+            {steps.map((stage, i) => (
+              <li key={stage.step} className="space-y-2 border-t border-foreground/25 pt-4">
+                <div className="font-mono text-xs text-muted-foreground">{i + 1}</div>
+                <h2 className="font-display text-xl font-semibold">{stage.name}</h2>
+                <p className="text-base leading-relaxed text-muted-foreground">{stage.detail}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
         {FEATURES.map((f, i) => (
           <section key={f.code} className="border-b border-border">
             <div className="mx-auto grid max-w-[1100px] items-center gap-12 px-4 py-20 sm:px-6 md:grid-cols-2 lg:py-24">
@@ -172,25 +184,10 @@ export default function ProductPage() {
             </div>
           </section>
         ))}
-
-        <section className="border-b border-border bg-card/30">
-          <div className="mx-auto max-w-[1100px] space-y-12 px-4 py-20 sm:px-6">
-            <SectionHead code="00:06" label="Around it" title="The rest of the run." />
-            <ol className="grid gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-2">
-              {steps.map((stage) => (
-                <li key={stage.step} className="space-y-2 bg-background p-6">
-                  <div className="font-mono text-xs text-muted-foreground">Step {stage.step}</div>
-                  <h3 className="font-display text-xl font-semibold">{stage.name}</h3>
-                  <p className="text-sm leading-relaxed text-muted-foreground">{stage.detail}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
       </main>
 
-      <ClosingBand title={<>Make your first clip <span className="italic">today.</span></>} secondary={{ href: '/pricing', label: 'See plans' }}>
-        Create a free workspace and make your first clip in a few minutes.
+      <ClosingBand title={<>Make your first clip <span className="italic">today.</span></>} source="/product#end">
+        Paste a link and we find the best moments for you.
       </ClosingBand>
       <PublicFooter />
     </div>

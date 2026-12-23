@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Check } from 'lucide-react';
+import { Check, Link2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -17,6 +17,7 @@ import { checkoutHref, parsePlanParam, rememberPlan, takePendingPlan, type PaidP
 import { PosterTitle } from '@/components/brand/Poster';
 import { useWaitlistMode, WaitlistForm } from '@/components/auth/WaitlistForm';
 import { hrefFor } from '@/lib/hosts';
+import { capturePendingLinkFromUrl, PENDING_LINK_KEY } from '@/lib/pending-link';
 import { Alert } from '@/components/ui/alert';
 
 export default function RegisterPage() {
@@ -30,8 +31,12 @@ export default function RegisterPage() {
   // A paid plan picked on the pricing page (/register?plan=pro): its checkout opens right after sign-up.
   // Kept in session storage too, so "Sign up with Google" carries it through the sign-in.
   const [plan, setPlan] = useState<PaidPlan | null>(null);
+  // The link pasted on the site before sign-up, shown back so people see it was kept.
+  const [pendingLink, setPendingLink] = useState<string | null>(null);
   useEffect(() => {
     setHydrated(true);
+    capturePendingLinkFromUrl();
+    try { setPendingLink(window.sessionStorage.getItem(PENDING_LINK_KEY)); } catch { /* storage blocked */ }
     const params = new URLSearchParams(window.location.search);
     const picked = parsePlanParam(params.get('plan'));
     if (picked) { setPlan(picked); rememberPlan(picked); }
@@ -115,18 +120,20 @@ export default function RegisterPage() {
   return (
     <AuthFrame>
         <div className="space-y-5">
-          <div className="space-y-1">
-            <PosterTitle text="Create your workspace" className="text-[34px] sm:text-[40px]" />
-            <p className="text-xs text-muted-foreground">
+          <div className="space-y-2">
+            <PosterTitle text="Create your free account" className="text-[34px] sm:text-[40px]" />
+            <p className="text-sm text-muted-foreground">
               {plan
-                ? `You picked ${plan.charAt(0)}${plan.slice(1).toLowerCase()}. Checkout opens as soon as your workspace is created.`
-                : 'Start on Free and upgrade anytime as your clipping network grows.'}
+                ? `You picked ${plan.charAt(0)}${plan.slice(1).toLowerCase()}. Checkout opens once your account is created.`
+                : '10 clips a month. No card needed.'}
             </p>
-            <ul className="flex flex-wrap gap-x-4 gap-y-1 pt-2 text-[11px] text-muted-foreground">
-              <li className="inline-flex items-center gap-1"><Check className="h-3 w-3 text-primary" /> 10 clips a month free</li>
-              <li className="inline-flex items-center gap-1"><Check className="h-3 w-3 text-primary" /> No card needed</li>
-              <li className="inline-flex items-center gap-1"><Check className="h-3 w-3 text-primary" /> Manual approval by default</li>
-            </ul>
+            {pendingLink && !plan && (
+              <p className="flex items-center gap-2 border-y border-border py-3 text-sm">
+                <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                <span className="shrink-0 text-muted-foreground">Next, we clip</span>
+                <span className="min-w-0 truncate font-medium">{pendingLink.replace(/^https?:\/\/(www\.)?/i, '')}</span>
+              </p>
+            )}
           </div>
 
           {error && (
@@ -135,17 +142,20 @@ export default function RegisterPage() {
             </Alert>
           )}
 
-          <GoogleSignInButton label="Sign up with Google" />
+          <GoogleSignInButton
+            label="Sign up with Google"
+            note={<>This also accepts the <Link href={hrefFor('/terms')} className="underline">Terms</Link> and <Link href={hrefFor('/privacy')} className="underline">Privacy Policy</Link>.</>}
+          />
           <form onSubmit={onSubmit} className="space-y-3.5">
             <fieldset disabled={!hydrated} className="space-y-3 min-w-0">
               <div className="space-y-1">
-                <Label htmlFor="name">Full name</Label>
-                <Input id="name" required autoComplete="name" placeholder="Alex Founder" value={name} onChange={(e) => setName(e.target.value)} />
+                <Label htmlFor="name">Name</Label>
+                <Input id="name" required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
               </div>
 
               <div className="space-y-1">
                 <Label htmlFor="email">Email</Label>
-                <Input id="email" type="email" required autoComplete="email" placeholder="alex@agency.com" aria-invalid={error ? true : undefined} aria-describedby={error ? 'register-error' : undefined} value={email} onChange={(e) => setEmail(e.target.value)} />
+                <Input id="email" type="email" required autoComplete="email" placeholder="you@example.com" aria-invalid={error ? true : undefined} aria-describedby={error ? 'register-error' : undefined} value={email} onChange={(e) => setEmail(e.target.value)} />
               </div>
 
               <div className="space-y-1">
@@ -162,6 +172,7 @@ export default function RegisterPage() {
               <label htmlFor="terms" className="flex items-start gap-2 text-xs text-muted-foreground pt-1">
                 <Checkbox
                   id="terms"
+                  required
                   checked={termsAccepted}
                   onChange={(e) => setTermsAccepted(e.target.checked)}
                   className="mt-0.5"
@@ -172,15 +183,9 @@ export default function RegisterPage() {
                 </span>
               </label>
 
-              <Button type="submit" className="w-full" pending={busy} disabled={!termsAccepted}>
+              <Button type="submit" className="h-11 w-full" pending={busy}>
                 {busy ? 'Creating account…' : 'Create account'}
               </Button>
-              {!termsAccepted && (
-                <p className="text-center text-[11px] text-muted-foreground">
-                  Accept the terms to continue.
-                </p>
-              )}
-
             </fieldset>
           </form>
 

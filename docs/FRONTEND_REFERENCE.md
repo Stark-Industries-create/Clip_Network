@@ -231,19 +231,24 @@ answers "what needs me here, and what is the one step forward?" before anything 
 6. **Honest CTAs:** no fake urgency, countdowns, invented numbers or testimonials. A retention loop comes
    from showing finished work and the next real step, not from pressure.
 
-## 10. Landing page (`app/page.tsx`, 2026-12-04)
+## 10. Landing page (`app/page.tsx`, reworked 2026-12-23)
 
-Structure studied on four public home pages (a clipping tool, a social scheduler, a video editor and an
-issue tracker); only patterns were taken, never wording, images or claims.
+Why it changed: the first screen had about 15 things to click, a headline that rotated, dimmed stock footage and no
+finished clip until 3,000 px down, and it announced a private beta while sign-up was open. Evidence used: people
+spend [57% of viewing time above the fold](https://www.nngroup.com/articles/scrolling-and-attention/),
+[auto-rotating content is missed](https://www.nngroup.com/articles/auto-forwarding/), and SaaS home pages should
+[show the product near the top](https://baymard.com/research-articles/saas-website-ux-best-practices).
 
-- **Hero:** a short promise (six words), one sentence on what happens, the paste box as the only action,
-  then three plain facts under it (free tier, no card, nothing posts without approval). A real clip plays beside it.
-- **Order:** hero, proof strip, three steps (paste, approve, post everywhere), styles, product preview,
-  brand safety, creators and agencies, pricing, six questions, final call to action. Nine sections, about
-  6,500px at 1440 wide (it was eleven and 7,400px).
-- **The final call to action repeats the paste box**, so the last thing on the page is the first thing you can do.
-- **Phones:** once the hero box scrolls away, a slim bar at the bottom keeps "Get clips free" one tap away;
-  it hides over the final call to action.
+- **Hero:** the plain keyword H1 in poster type, one sentence, the paste box (`PasteBox`) as the only action, one
+  quiet line about the free tier, then four finished clips (`ClipReel`) that start above the fold.
+- **Order:** hero, how it works (`SignalFlow` on the light band), approval (`ApprovalFigure`), who it is for, plans
+  (`PlanCards`), questions, closing band. One idea per section, one heading each.
+- **One action everywhere:** every public page's `ClosingBand` and every search page's hero is the same `PasteBox`.
+  A pasted link is kept and shown back on the sign-up page.
+- **Waitlist:** pages are drawn as open. The email form replaces the paste box only when the API says the waitlist is on.
+- **Honest numbers:** no view counts, speed promises or usage figures that production cannot back up.
+- **Phones:** once the hero box scrolls away, a slim bar keeps "Get clips free" one tap away; it hides over the
+  closing band. "Start free" also stays in the header.
 
 ## 11. Anti-slop pass (2026-12-04)
 
@@ -267,11 +272,9 @@ eyebrow over every heading, a wall of big lime numbers, dot pills and a glow beh
 The landing page now carries the product message in poster type, with the palette used in bands.
 
 - **Poster type (`.font-poster`, landing only):** Archivo condensed (76 % width), weight 800, capitals, tight
-  leading. Hero: "Streams in. Clips out. Posted everywhere." with the last line in lime italic. Section
-  headlines use it too. App pages keep sentence-case Archivo headings for scanning.
-- **Bands, in order:** dark hero, lime ticker (`Ticker`, `.animate-ticker`, still under reduced motion),
-  dark audience section, white "How it works" band (`bg-[hsl(40_23%_97%)]`, black type, lime only on the
-  first step marker), dark sections, solid lime closing call to action with black type and the paste box.
+  leading. The hero is the plain keyword H1; section headlines use it too. App pages keep sentence-case Archivo headings for scanning.
+- **Bands, in order:** dark hero with finished clips, light "How it works" band (black type), dark sections, solid
+  lime closing band with black type and the paste box.
 - **Neon rules:** lime is a surface for one band at a time or the primary action; never lime text on white,
   never glow, never two lime bands next to each other.
 - **No developer language anywhere, user side to admin.** Statuses go through `lib/humanize.ts`; raw API
@@ -281,11 +284,10 @@ The landing page now carries the product message in poster type, with the palett
   find them. IDs show as "Reference ID".
 - **Light theme matches:** `--primary` is the same lime in both themes, always as a fill with black type.
 - **Hero look on every page** (`components/brand/Poster.tsx`): `PosterTitle` sets a heading in poster type with the last word on a lime highlight (lime type on dark); `Timecode` is the landing's timecode section label; `PosterMark` highlights one word inside a longer line. AppShell shows each page title as a big poster masthead; a small copy fades into the sticky header once the masthead scrolls under it. Auth, legal, docs, error, pricing and product headings use `PosterTitle`.
-- **Clip wall variants:** `HeroClipWall variant="hero"` (landing), `"panel"` (sign-in and sign-up side panel, three columns) and `"band"` (pricing and product heroes, text left and clips fading in on the right). Footage is free-licence stock; no on-page credit.
+- **No footage behind text:** the old clip wall is gone. Public page heroes and sign-in are plain; video appears only as a clip people can watch.
 - **Platform marks:** `PlatformIcon` and the landing use the real logos from `components/home/BrandLogo.tsx`, never lucide look-alikes. Each logo gets its own gradient id.
   On light surfaces `.text-primary` turns deep olive (`hsl(78 90% 24%)`) so lime-coloured text stays readable;
-  on dark surfaces inside the light theme use the literal lime. The hero's last line is a lime highlight in
-  light and lime text in dark; the "How it works" band is warm grey in light and off-white in dark.
+  on dark surfaces inside the light theme use the literal lime. The "How it works" band is warm grey in light and off-white in dark.
 
 ## 13. Hierarchy and sections on every signed-in page (2026-12-10)
 

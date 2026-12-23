@@ -25,7 +25,7 @@ export default function AboutPage() {
       </p>
       <p>
         It is built for clippers, streamers and clipping agencies: people who clip the same channels every week, often for
-        someone else, and need every clip to keep that person&apos;s rules. Clip Network is in private beta.
+        someone else, and need every clip to keep that person&apos;s rules.
       </p>
 
       <h2 id="how-we-write">How we write our guides</h2>
