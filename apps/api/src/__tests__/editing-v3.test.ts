@@ -57,7 +57,10 @@ describe('Editing engine v3: jump cuts, transitions, media, templates, crop', ()
     ], parts);
     expect(cues.map((cue) => [cue.text, cue.startSec, cue.endSec])).toEqual([['first', 1, 3], ['second', 4.5, 6]]);
     const shots = remapShots([{ start: 0, end: 10, center: 0.4, path: [[1, 0.4], [5, 0.5], [8, 0.6]] as [number, number][] }], parts);
-    expect(shots).toEqual([{ start: 0, end: 8, center: 0.4, path: [[1, 0.4], [6, 0.6]] }]);
+    expect(shots).toEqual([{ start: 0, end: 8, center: 0.4, path: [[0, 0.4], [1, 0.4], [4, 0.475], [4.001, 0.533], [6, 0.6], [8, 0.6]] }]);
+    // The face moved while the removed pause ran: the frame is there with the cut (halfway through a blend), not later.
+    const blended = remapShots([{ start: 0, end: 10, center: 0.4, path: [[1, 0.4], [4, 0.4], [6, 0.7]] as [number, number][] }], parts, 0.2);
+    expect(blended[0]!.path).toEqual([[0, 0.4], [1, 0.4], [3.9, 0.4], [3.901, 0.7], [7.8, 0.7]]);
   });
 
   it('picks cutaway moments and builds safe template graphics', () => {

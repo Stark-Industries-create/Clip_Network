@@ -26,7 +26,7 @@ import { approvalToast } from '@/lib/approval-toast';
 import { needsAccountPick } from '@/lib/approve-path';
 import { exportBusy, exportLine, followVersion, pendingVersion, stageOf, type ExportState, type VersionProgress } from '@/lib/editor-export';
 import { clipTimeAfterColdOpen, layerClock, nextPlayback, snapToPause, type ColdOpen } from '@/lib/timeline';
-import { CLIP_EDIT_MIN_SEC, frameSizeOf, type OutputFormat } from '@clip-network/shared/client';
+import { CLIP_EDIT_MIN_SEC, frameSizeOf, shotsForFrame, type OutputFormat } from '@clip-network/shared/client';
 import type { TextBox } from '@clip-network/shared';
 
 /** Framing points moved onto a new start (`deltaSec` later when the clip starts earlier), kept inside the new length. */
@@ -41,7 +41,7 @@ import {
 import { friendlyError } from '@/lib/humanize';
 
 type Cue = EditCue;
-interface Shot { start: number; end: number; center: number; path?: [number, number][] }
+interface Shot { start: number; end: number; center: number; path?: [number, number][]; /** A second person: the two are stacked. */ with?: number }
 interface Media {
   startSec: number; durationSec: number; proxyUrl: string; spriteUrl: string;
   spriteCount: number; thumbWidth: number; peaks: number[]; peakStepSec: number;
@@ -86,7 +86,7 @@ interface EditorCaptions {
 /** The close-up centre (0-1 of the source width) at clip time `t`, or null for the wide shot. Same as the render. */
 function shotCenter(shots: readonly Shot[], t: number) {
   const shot = shots.find((s) => t >= s.start && t < s.end);
-  if (!shot) return null;
+  if (!shot || shot.with !== undefined) return null;
   const path = shot.path ?? [];
   if (path.length < 2) return shot.center;
   if (t <= path[0]![0]) return path[0]![1];
@@ -96,6 +96,12 @@ function shotCenter(shots: readonly Shot[], t: number) {
     if (t <= t1) return c0 + (c1 - c0) * Math.min(1, Math.max(0, (t - t0) / Math.max(0.01, t1 - t0)));
   }
   return path.at(-1)![1];
+}
+
+/** The two people stacked at clip time `t` (left one on top), or null. Same as the render. */
+function shotPair(shots: readonly Shot[], t: number): [number, number] | null {
+  const shot = shots.find((s) => t >= s.start && t < s.end);
+  return shot?.with === undefined ? null : [shot.center, shot.with];
 }
 
 /** Everything the editor changes: the transcript edits and the look being tried. */
@@ -635,15 +641,16 @@ export default function ClipEditorPage() {
   const shift = original.startSec - trim.startSec;
   // Manual framing replaces the speaker close-ups, as in the render.
   const manual = edits?.reframe && edits.layout === 'CENTER_CROP_9_16' && !landscape ? edits.reframe : null;
-  const shots = useMemo(() => (manual ? [manualShot(manual.points, duration)] : (data?.shots ?? []).map((s) => ({
+  const shots = useMemo(() => (manual ? [manualShot(manual.points, duration)] : shotsForFrame(data?.shots ?? [], { width: shape.width, height: shape.height }).map((s) => ({
     ...s, start: s.start + shift, end: s.end + shift, ...(s.path ? { path: s.path.map(([t, c]) => [t + shift, c] as [number, number]) } : {}),
-  }))), [data, shift, manual, duration]);
+  }))), [data, shift, manual, duration, shape.width, shape.height]);
   keptParts.current = captions?.keptParts ?? null;
   coldOpen.current = captions?.coldOpen ?? null;
   const layerTime = useCallback((t: number) => layerClock(t, captions?.keptParts ?? null, captions?.blendSec ?? 0, captions?.coldOpen ?? null, inColdOpen.current), [captions]);
   // Timeline markers sit at their place in the clip; those inside the cold open's repeat are left off.
   const markerTime = (finishedSec: number) => clipTimeAfterColdOpen(finishedSec, captions?.keptParts ?? null, captions?.blendSec ?? 0, captions?.coldOpen ?? null);
   const closeUp = useCallback((t: number) => (landscape ? null : shotCenter(shots, t)), [shots, landscape]);
+  const pair = useCallback((t: number) => (landscape ? null : shotPair(shots, t)), [shots, landscape]);
   // The picture as the export frames it: nothing until the server has answered, the whole recording if it cannot.
   const view = useMemo<StageView | null>(() => {
     if (!captions && !previewFailed) return null;
@@ -651,6 +658,7 @@ export default function ClipEditorPage() {
     return {
       scene: landscape ? { kind: 'whole' } : captions?.scene && captions.scene.kind !== 'whole' ? captions.scene : wide,
       closeUp,
+      pair,
       zoom: (t) => {
         const at = layerTime(t);
         const shot = captions?.zoomShots?.find((s) => at >= s.startSec && at < s.endSec);
@@ -659,7 +667,7 @@ export default function ClipEditorPage() {
       },
       vignetteAngle: captions?.colour?.vignetteAngle ?? null,
     };
-  }, [captions, previewFailed, landscape, closeUp, layerTime]);
+  }, [captions, previewFailed, landscape, closeUp, pair, layerTime]);
 
   if (state === 'loading') {
     return <div className="flex h-screen items-center justify-center bg-background text-sm text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Preparing the editor…</div>;

@@ -14,7 +14,7 @@ const cues: TimedSpeechCue[] = [
     { startSec: 3.7, endSec: 3.9, text: 'is' }, { startSec: 3.9, endSec: 4.6, text: 'another' },
   ] },
 ];
-const shots = [{ start: 2.8, end: 5 }];
+const shots = [{ start: 2.8, end: 5, center: 0.3 }];
 
 /**
  * The caption decisions `produceClipMedia` made before they were shared with the editor, written out here

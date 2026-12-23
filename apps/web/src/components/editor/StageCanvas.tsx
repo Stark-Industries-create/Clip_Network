@@ -10,6 +10,8 @@ export interface StageView {
   scene: PreviewScene;
   /** The speaker close-up's centre (0-1) at clip time `t`, or null. */
   closeUp: (t: number) => number | null;
+  /** The two people stacked at clip time `t` instead of the wide shot, or null. */
+  pair?: (t: number) => [number, number] | null;
   /** The style's zoom at clip time `t`, and the height (0-1) it is anchored at. */
   zoom: (t: number) => { scale: number; originY: number };
   vignetteAngle: number | null;
@@ -153,7 +155,7 @@ export function StageCanvas({ video, clock, offset, frame, view, colour, onSlow 
       const graded = plain.current ? null : grader.current?.draw(player) ?? null;
       const picture = graded ?? player;
       watch(player, picture, source, !!graded);
-      const plan = stagePlan(current.scene, current.closeUp(t), source, frame);
+      const plan = stagePlan(current.scene, current.closeUp(t), source, frame, current.pair?.(t));
       const zoom = current.zoom(t);
       const unit = width / frame.width;
       context.setTransform(1, 0, 0, 1, 0, 0);

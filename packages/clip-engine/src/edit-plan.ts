@@ -207,6 +207,31 @@ export function subtractRanges(parts: readonly TimeRange[], cuts: readonly TimeR
   return kept.map((part) => ({ startSec: round(part.startSec), endSec: round(part.endSec) }));
 }
 
+/**
+ * A close-up's follow points on the finished timeline. Where a removed part joins, the frame is at once where the face
+ * is after it (halfway through a transition), instead of gliding there from where it was before.
+ */
+function pathOverParts(path: ReadonlyArray<readonly [number, number]>, shot: { start: number; end: number },
+  parts: readonly TimeRange[], transitionSec: number): [number, number][] {
+  const offsets = partOffsets(parts, transitionSec);
+  const at = (t: number) => {
+    const next = path.findIndex(([time]) => time >= t);
+    if (next === 0) return path[0]![1];
+    if (next < 0) return path.at(-1)![1];
+    const [t0, c0] = path[next - 1]!;
+    const [t1, c1] = path[next]!;
+    return round(c0 + (c1 - c0) * ((t - t0) / Math.max(0.001, t1 - t0)));
+  };
+  return parts.flatMap((part, index) => {
+    const from = Math.max(shot.start, part.startSec + (index > 0 ? transitionSec / 2 : 0));
+    const to = Math.min(shot.end, part.endSec - (index < parts.length - 1 ? transitionSec / 2 : 0));
+    if (to - from < 0.02) return [];
+    const times = [from, ...path.map(([t]) => t).filter((t) => t > from + 0.001 && t < to - 0.001), to];
+    return times.map((t) => [round(offsets[index]! + t - part.startSec), at(t)] as [number, number]);
+  }).filter((point, index, all) => index === 0 || point[0] >= all[index - 1]![0])
+    .map(([t, c], index, all) => (index > 0 && t === all[index - 1]![0] ? [round(t + 0.001), c] : [t, c]) as [number, number]);
+}
+
 /** Speaker close-ups (and their follow points) on the finished timeline. */
 export function remapShots<T extends { start: number; end: number; path?: ReadonlyArray<readonly [number, number]> }>(
   shots: readonly T[], parts: readonly TimeRange[], transitionSec = 0,
@@ -216,10 +241,7 @@ export function remapShots<T extends { start: number; end: number; path?: Readon
     const start = mapTime(shot.start, parts, transitionSec, 'next');
     const end = mapTime(shot.end, parts, transitionSec, 'previous');
     if (start === null || end === null || end - start < 0.3) continue;
-    const path = shot.path?.flatMap(([t, c]) => {
-      const mapped = mapTime(t, parts, transitionSec);
-      return mapped === null ? [] : [[mapped, c] as [number, number]];
-    }).filter((point, index, all) => index === 0 || point[0] > all[index - 1]![0]);
+    const path = shot.path && pathOverParts(shot.path, shot, parts, transitionSec);
     const { path: _dropped, ...rest } = shot;
     out.push({ ...rest, start, end, ...(path && path.length >= 2 ? { path } : {}) } as unknown as T);
   }

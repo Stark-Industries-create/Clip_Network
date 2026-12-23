@@ -39,4 +39,12 @@ describe('editor stage', () => {
     const plan = stagePlan({ kind: 'whole' }, 0.2, source, source);
     expect(plan.pieces).toEqual([{ src: { x: 0, y: 0, ...source }, dst: { x: 0, y: 0, ...source } }]);
   });
+
+  it('stacks two people between wide shots exactly like the two-speaker split', () => {
+    const source = { width: 1920, height: 1080 };
+    const frame = { width: 1080, height: 1920 };
+    const wide = { kind: 'wide', scale: 1, focusX: 0.5 } as const;
+    expect(stagePlan(wide, null, source, frame, [0.3, 0.7])).toEqual(stagePlan({ kind: 'split', faces: [0.3, 0.7] }, null, source, frame));
+    expect(stagePlan(wide, null, source, frame, null)).toEqual(stagePlan(wide, null, source, frame));
+  });
 });

@@ -19,12 +19,12 @@ import {
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, chooseDepthWords, choosePunchIns, colorFilter, LUT_FILE_NAME,
   containsDevanagari, coordinateEmphasis, withScriptFonts, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, impactShakeFilter, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, thumbnailSeekSec, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, mapTime, partOffsets, remapShots, statCardsFor, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
-  redPodcastShots, redPodcastSound, contextSound, planSequence, sequenceShots, sequenceSound, monoPunchFilter, punchShotRanges,
+  redPodcastShots, redPodcastSound, soloShots, contextSound, planSequence, sequenceShots, sequenceSound, monoPunchFilter, punchShotRanges,
   chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type EditTimeline, type OverlayText, type RetentionRisk, type SfxCue, type SoundEvent, type StatCard, type StickerOverlay, type TimedSpeechCue, type TimeRange,
   cpuStepMs, type RenderVerticalClipOptions,
 } from '@clip-network/clip-engine';
 import {
-  CreateCreatorRequestSchema, CropBoxSchema, frameSizeOf, type CaptionStyleId, type OutputFormat, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId, type TextBox,
+  CreateCreatorRequestSchema, CropBoxSchema, frameSizeOf, shotsForFrame, type CaptionStyleId, type OutputFormat, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId, type TextBox,
 } from '@clip-network/shared';
 import { checkFootageLogos, fetchBroll, fetchLibraryAudio, planPauseCuts, type BrollInsert } from './media-plan.js';
 import type { SeenLogo } from '../../integrations/logo-vision.js';
@@ -328,6 +328,9 @@ async function sourceAspect(source: string) {
 
 const NEWLINE = '\n';
 
+/** When a framing shot is on screen, and whether it stacks two people (`with`, the second one). */
+type SceneShot = { start: number; end: number; with?: number };
+
 function assSeconds(value: string) {
   const [h, m, s] = value.split(':');
   return Number(h) * 3600 + Number(m) * 60 + Number(s);
@@ -336,16 +339,19 @@ function assSeconds(value: string) {
 /**
  * In a 1080x1920 frame the letterboxed 16:9 scene spans y=656..1264, which is where faces are. A
  * caption shown while the wide shot is on screen is lifted off the faces into the blurred band below
- * (event-level MarginV). Captions during a speaker close-up keep the style's position.
+ * (event-level MarginV). Captions during a speaker close-up keep the style's position; while two people are stacked
+ * they sit on the seam between them.
  */
-export function placeCaptionsOutsideScene(ass: string, shots: readonly { start: number; end: number }[], frame: FrameSize = VERTICAL_FRAME,
+export function placeCaptionsOutsideScene(ass: string, shots: readonly SceneShot[], frame: FrameSize = VERTICAL_FRAME,
   options: { wideScale?: number; realign?: boolean } = {}) {
-  const marginV = wideCaptionMarginV(frame, options.wideScale ?? 1);
+  const wideMarginV = wideCaptionMarginV(frame, options.wideScale ?? 1);
   return ass.split(NEWLINE).map((line) => {
     const match = /^Dialogue: (\d+),([^,]+),([^,]+),([^,]*),([^,]*),(\d+),(\d+),(\d+),([^,]*),/.exec(line);
     if (!match) return line;
     const middle = (assSeconds(match[2]!) + assSeconds(match[3]!)) / 2;
-    if (shots.some(shot => middle >= shot.start && middle < shot.end)) return line;
+    const shot = shots.find(({ start, end }) => middle >= start && middle < end);
+    if (shot && shot.with === undefined) return line;
+    const marginV = shot ? atHeight(SEAM_CAPTION_MARGIN_V, frame) : wideMarginV;
     // A middle caption is bottom-aligned for the wide shot, so its margin puts it in the band below the picture.
     return line.replace(match[0], `Dialogue: ${match[1]},${match[2]},${match[3]},${match[4]},${match[5]},${match[6]},${match[7]},${marginV},${match[9]},${options.realign ? '{\\an2}' : ''}`);
   }).join(NEWLINE);
@@ -375,8 +381,8 @@ export interface CaptionScene {
   split: boolean;
   /** The 16:9 scene is letterboxed in the wide shot: bottom captions move below it. */
   letterboxed: boolean;
-  /** Speaker close-ups (clip seconds); a caption during one keeps the style's position. */
-  speakerShots: readonly { start: number; end: number }[];
+  /** Speaker close-ups and stacked pairs (clip seconds); a caption during a close-up keeps the style's position. */
+  speakerShots: readonly SceneShot[];
   /** Size of the finished picture; 1080x1920 when absent. */
   frame?: FrameSize | undefined;
   /** How much larger the wide picture is shown (reframeWideScale); 1 when absent. */
@@ -414,8 +420,8 @@ export function placeClipCaptions(ass: string, scene: Pick<CaptionScene, 'look' 
 }
 
 /** Whether a stretch (finished seconds) lies inside one speaker close-up, give or take a frame or two. */
-function insideCloseUp(startSec: number, endSec: number, shots: readonly { start: number; end: number }[]) {
-  return shots.some((shot) => startSec >= shot.start - 0.05 && endSec <= shot.end + 0.05);
+function insideCloseUp(startSec: number, endSec: number, shots: readonly SceneShot[]) {
+  return soloShots(shots).some((shot) => startSec >= shot.start - 0.05 && endSec <= shot.end + 0.05);
 }
 
 /** The zoom a tight phrase shot gets over the wide picture: small enough to keep side facecams and clear the captions. */
@@ -448,7 +454,7 @@ export function stickersForScene<S extends { atSec: number; durationSec: number 
   if (!scene.letterboxed) return [...stickers];
   return stickers.filter((sticker) => {
     const middle = sticker.atSec + sticker.durationSec / 2;
-    return scene.speakerShots.some((shot) => middle >= shot.start && middle < shot.end);
+    return soloShots(scene.speakerShots).some((shot) => middle >= shot.start && middle < shot.end);
   });
 }
 
@@ -458,11 +464,12 @@ export function clipCaptionAss(cues: readonly TimedSpeechCue[], scene: CaptionSc
 }
 
 /** The framing script's answer; older builds printed only the shot list. */
-type FramingShot = { start: number; end: number; center: number; path?: [number, number][] };
+type FramingShot = { start: number; end: number; center: number; path?: [number, number][]; with?: number; cut?: boolean };
 
 /** Keeps only well-formed follow points inside the shot (times in order, centres 0-1). */
 function cleanShot(raw: FramingShot): FramingShot {
-  const { path, ...shot } = raw;
+  const { path, with: second, cut, ...rest } = raw;
+  const shot: FramingShot = { ...rest, ...(typeof second === 'number' && second >= 0 && second <= 1 ? { with: second } : {}), ...(cut === true ? { cut } : {}) };
   if (!Array.isArray(path)) return shot;
   const points = path.filter((point): point is [number, number] => Array.isArray(point) && point.length === 2 &&
     point.every((v) => typeof v === 'number' && Number.isFinite(v)) && point[1] >= 0 && point[1] <= 1 &&
@@ -471,9 +478,9 @@ function cleanShot(raw: FramingShot): FramingShot {
   return ordered && points.length >= 2 ? { ...shot, path: points } : shot;
 }
 
-/** Cache version of speaker framing results: v3 frames a still face at its place in the current camera angle, so older
- * results are worked out again once. */
-export const FRAMING_CACHE_VERSION = 'v3';
+/** Cache version of speaker framing results: v4 frames everyone in the picture (fill_shots) and moves with the
+ * recording's own cuts, so older results are worked out again once. */
+export const FRAMING_CACHE_VERSION = 'v4';
 
 /** Whether a look follows one speaker at a time (`--solo`), which has its own cached framing (`solo-`). */
 export function soloFraming(look: EditingStyleSpec | null | undefined) {
@@ -958,7 +965,18 @@ export function shotsOnTimeline<T extends { start: number; end: number; path?: R
     if (end - shot.start < 0.3) return [];
     return [{ ...shot, end, ...(shot.path ? { path: shot.path.filter(([t]) => t <= end) } : {}) }];
   });
-  return [...teaser, ...body];
+  return closeShotGaps([...teaser, ...body]);
+}
+
+/** The longest hole between two shots that is held over, so the wide picture never flashes up for a few frames. */
+const SHOT_GAP_SEC = 0.5;
+
+/** Holds each shot until the next when only a few frames lie between them (a shot too short to keep, a removed pause). */
+export function closeShotGaps<T extends { start: number; end: number }>(shots: readonly T[]): T[] {
+  return shots.map((shot, index) => {
+    const next = shots[index + 1];
+    return next && next.start > shot.end && next.start - shot.end <= SHOT_GAP_SEC ? { ...shot, end: next.start } : shot;
+  });
 }
 
 /** The parts of the source the render plays, in order (the cold open's first), from where the clip starts in it. */
@@ -1287,6 +1305,7 @@ export async function produceClipMedia(
   // An editor version names its own frame; a first render takes the style's shape.
   const styleFormat = !overrides.frame && overrides.styleShape ? look?.format : undefined;
   const frame = overrides.frame ?? (styleFormat ? frameSizeOf(styleFormat) : VERTICAL_FRAME);
+  speakerShots.splice(0, speakerShots.length, ...shotsForFrame(speakerShots, frame));
   // A style that reframes on every phrase fills the frame too, even after a wide retry: its zooms and captions
   // need the picture, not a strip between blurred bands (reframeFillsFrame).
   // A wide retry of a talk or IRL clip: one steady crop on the people (wideRetryCrops).
@@ -1406,7 +1425,7 @@ export async function produceClipMedia(
     !manual && !split && !overrides.texts?.length && finalDuration >= 8;
   if (redPodcast && letterboxed && speakerShots.length) {
     const at = timeline.beats.find(beat => beat.kind === 'PEAK')?.startSec;
-    speakerShots.splice(0, speakerShots.length, ...redPodcastShots(speakerShots, finalDuration, signal ? undefined : at));
+    speakerShots.splice(0, speakerShots.length, ...redPodcastShots(soloShots(speakerShots), finalDuration, signal ? undefined : at));
     if (captionUpdate && timeline.finishedCues) captionUpdate.assScript = captionsFor(timeline.finishedCues);
   }
   if (timeline.cues && timeline.finishedCues && captionUpdate && (cut || timeline.fillersCut)) {
@@ -1638,7 +1657,7 @@ export async function produceClipMedia(
   const maskModel = depthWordsModel();
   if (depth && maskModel && timeline.finishedCues && !overrides.still && !split && !facecamCrop
     && clip.contentType !== 'GAMEPLAY' && frame.width === 1080 && frame.height === 1920) {
-    const closeUpRanges = render.speakerShots ? speakerShots.map((shot) => ({ startSec: shot.start, endSec: shot.end })) : [];
+    const closeUpRanges = render.speakerShots ? soloShots(speakerShots).map((shot) => ({ startSec: shot.start, endSec: shot.end })) : [];
     const moments = chooseDepthWords(timeline.finishedCues, finalDuration, {
       // One spare: each try costs a short render, and production has four cores.
       keywords, peak, limit: depth.limit + 1,

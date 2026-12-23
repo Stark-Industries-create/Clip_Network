@@ -4,7 +4,7 @@ import {
   planZoomRhythm, type PunchIn, type TimedSpeechCue, type ZoomShot,
   type FrameSize, type TimeRange, VERTICAL_FRAME,
 } from '@clip-network/clip-engine';
-import { CreateCreatorRequestSchema, frameSizeOf, type CaptionStyleId, type EditingStyleSpec, type OutputFormat, type TextBox } from '@clip-network/shared';
+import { CreateCreatorRequestSchema, frameSizeOf, shotsForFrame, type CaptionStyleId, type EditingStyleSpec, type OutputFormat, type TextBox } from '@clip-network/shared';
 import type { S3StorageConfig } from '../../integrations/storage.js';
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -107,7 +107,7 @@ export interface EditorCaptionInput {
   cropped: boolean;
   facecam: boolean;
   /** The framing script's cached answer, when framing ran for this clip (on the same timeline as `cues`). */
-  framing: { shots: { start: number; end: number }[]; faces: number[]; extent?: readonly [number, number] | null } | null;
+  framing: { shots: { start: number; end: number; center: number; with?: number }[]; faces: number[]; extent?: readonly [number, number] | null } | null;
   /** Length of the finished clip when pauses are removed (the timeline `cues` are on); the cut's length otherwise. */
   finishedSec?: number;
   /** Size of the finished picture; 1080x1920 when absent. */
@@ -274,6 +274,7 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     exact = false;
     notes.push('Word timings are made when the clip is exported, so these captions are spread over the clip.');
   }
+  if (framing) framing = { ...framing, shots: shotsForFrame(framing.shots, frame) };
   if (manual) framing = { shots: [manual], faces: [] };
   if (framingRuns && !framing) {
     exact = false;

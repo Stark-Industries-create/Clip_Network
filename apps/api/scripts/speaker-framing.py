@@ -10,8 +10,12 @@ wide two-shot, and a voice with no matching face (offscreen narration) keeps the
 Without turns, or when no voice can be matched, the script falls back to per-second correlation of
 loudness and mouth motion.
 
-Prints {"shots": [{"start", "end", "center", "path"?}], "faces": [left, right] or [], "extent": [left, right] or null}
-("path" is a smoothed [[time, centre], ...] follow of a face that moves during the shot); "faces" are the two people
+The rest of the clip is framed by who is in the picture (fill_shots), so a wide shot is not a strip between
+blurred bands: one person or a close group fills the frame, two people far apart are stacked.
+
+Prints {"shots": [{"start", "end", "center", "path"?, "with"?, "cut"?}], "faces": [left, right] or [], "extent": [left, right] or null}
+("path" is a smoothed [[time, centre], ...] follow of a face that moves during the shot; "with" is the second
+person of a stacked shot, right of "center"; "cut" means the recording itself cuts there); "faces" are the two people
 who speak longest (when voices are matched to faces), else the only two faces seen for most of the clip.
 The two-speaker split layout uses them. "extent" is where the outermost faces sit, so an enlarged wide shot keeps
 everyone in.
@@ -48,9 +52,53 @@ REACTION_GAP = 8.0
 REACTION_STRENGTH = 1.5
 # Samples without the followed face (with other faces visible) before the frame jumps to the new camera angle.
 REACQUIRE_SAMPLES = 3
+# Cuts in the recording itself: the change between two frames as a share of the picture's brightness (a dark studio
+# changes little in absolute terms), and how much more than the usual change around it. A shot that starts or ends this close to one is moved onto it.
+CUT_CHANGE = 0.18
+CUT_CONTRAST = 3.0
+CUT_SNAP = 0.4
+# Framing by who is in the picture: a person counts when seen in this share of a stretch and when their face is at
+# least this share of the largest one; two people are stacked for at least STACK_SEC; shorter stretches keep the
+# framing next to them when that person is still there.
+SEEN_SHARE = 0.4
+MAIN_FACE = 0.55
+STACK_SEC = 1.5
+# A group is held in one still crop only while nobody in it travels further than this (of the frame's width).
+GROUP_TRAVEL = 0.08
+# Two people are stacked only this far apart (each half shows 0.42 of a 16:9 picture: nearer, and both would be in
+# both halves) and while neither walks out of their half.
+STACK_GAP = 0.26
+STACK_TRAVEL = 0.16
 
 
-def observe(model, source, start, end, edges=None):
+def camera_cuts(source, start, end):
+    """Times (from `start`) where the recording cuts to another picture, to the frame."""
+    width, height = 64, 36
+    try:
+        rate = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate",
+                               "-of", "csv=p=0", source], capture_output=True, text=True, timeout=10).stdout.strip().split("/")
+        fps = min(30.0, float(rate[0])/float(rate[1] if len(rate) > 1 else 1))
+        raw = subprocess.check_output(["ffmpeg", "-v", "error", "-threads", "2", "-ss", str(start), "-i", source, "-t", str(end-start),
+                                       "-an", "-vf", f"fps={fps},scale={width}:{height}:flags=area,format=gray", "-f", "rawvideo", "-"], timeout=30)
+    except (subprocess.SubprocessError, ValueError, ZeroDivisionError, IndexError):
+        return []
+    frames = np.frombuffer(raw[:len(raw)//(width*height)*(width*height)], dtype=np.uint8).reshape(-1, height, width).astype(np.int16)
+    if len(frames) < 2:
+        return []
+    level = frames.mean(axis=(1, 2))
+    return find_cuts(np.abs(np.diff(frames, axis=0)).mean(axis=(1, 2)), (level[1:]+level[:-1])/2, fps)
+
+
+def find_cuts(change, level, fps):
+    cuts = []
+    for i, value in enumerate(change):
+        around = np.concatenate([change[max(0, i-6):i], change[i+1:i+7]])
+        if value >= CUT_CHANGE*(level[i]+8) and value >= CUT_CONTRAST*((np.median(around) if around.size else 0)+0.3) and value >= around.max(initial=0):
+            cuts.append(round((i+1)/fps, 3))
+    return cuts
+
+
+def observe(model, source, start, end, edges=None, sizes=None):
     import cv2
 
     pcm = subprocess.check_output([
@@ -81,7 +129,7 @@ def observe(model, source, start, end, edges=None):
         image = cv2.resize(image, (DETECT_WIDTH, max(1, round(height*DETECT_WIDTH/width))))
         detector.setInputSize((DETECT_WIDTH, image.shape[0]))
         faces = detector.detect(image)[1]
-        current, motion, centers = {}, {}, {}
+        current, motion, centers, widths = {}, {}, {}, {}
         lefts, rights = [], []
         for face in ([] if faces is None else faces):
             x, y, w, h = face[:4]
@@ -102,11 +150,14 @@ def observe(model, source, start, end, edges=None):
             patch -= patch.mean()
             current[key] = patch
             centers[key] = cx
+            widths[key] = float(w/DETECT_WIDTH)
             if key in previous:
                 motion[key] = float(np.abs(patch-previous[key]).mean())
         samples = audio[int(t*8000):int((t+1/RATE)*8000)]
         level = float(np.sqrt(np.mean(samples**2))) if samples.size else 0
         observations.append((level, motion, centers))
+        if sizes is not None:
+            sizes.append((widths, width/height))
         if edges is not None and lefts:
             edges.append((min(lefts), max(rights)))
         previous = current
@@ -318,32 +369,162 @@ def speaking_faces(turns, mapping):
     return sorted([merged[0][0], merged[1][0]])
 
 
-def follow_paths(observations, shots):
+def people_in(observations, sizes, first, last):
+    """Who is in the picture between two samples: [{"center", "width", "motion", "at"}], left to right, without faces
+    that pass by or stand far behind."""
+    tracks = []
+    for index in range(first, last):
+        _, motion, centers = observations[index]
+        used = set()
+        for key, centre in sorted(centers.items(), key=lambda item: item[1]):
+            free = [t for t in range(len(tracks)) if t not in used and abs(tracks[t]["last"]-centre) <= SLOT_TOLERANCE]
+            if free:
+                track = min(free, key=lambda t: abs(tracks[t]["last"]-centre))
+            else:
+                tracks.append({"points": [], "widths": [], "motion": []})
+                track = len(tracks)-1
+            used.add(track)
+            tracks[track]["last"] = centre
+            tracks[track]["points"].append(centre)
+            tracks[track]["widths"].append(sizes[index][0].get(key, 0.05) if index < len(sizes) else 0.05)
+            tracks[track]["motion"].append(motion.get(key, 0.0))
+    if not tracks:
+        return []
+    seen = sum(1 for index in range(first, last) if observations[index][2])
+    steady = [t for t in tracks if len(t["points"]) >= SEEN_SHARE*seen] or [max(tracks, key=lambda t: len(t["points"]))]
+    largest = max(float(np.median(t["widths"])) for t in steady)
+    return sorted(({"center": float(np.median(t["points"])), "width": float(np.median(t["widths"])),
+                    "motion": float(np.mean(t["motion"])), "at": t["points"][0],
+                    "travel": float(np.percentile(t["points"], 95)-np.percentile(t["points"], 5))}
+                   for t in steady if np.median(t["widths"]) >= MAIN_FACE*largest), key=lambda person: person["center"])
+
+
+def frame_people(people, seconds, crop):
+    """The framing for these people: one, a group that fits in the crop, two stacked, or the group with the largest faces."""
+    def group(members):
+        if len(members) > 1 and max(p["travel"] for p in members) > GROUP_TRAVEL:
+            return None
+        low, high = min(p["center"]-p["width"]/2 for p in members), max(p["center"]+p["width"]/2 for p in members)
+        return (low+high)/2 if high-low <= crop*0.94 else None
+
+    if len(people) == 1:
+        return {"center": round(people[0]["at"], 3)}
+    together = group(people)
+    if together is not None:
+        return {"center": round(together, 3), "still": True}
+    if len(people) == 2 and seconds >= STACK_SEC and people[1]["center"]-people[0]["center"] >= STACK_GAP and crop < 0.4 \
+            and max(p["travel"] for p in people) <= STACK_TRAVEL:
+        return {"center": round(people[0]["center"], 3), "with": round(people[1]["center"], 3)}
+    best = None
+    for first in range(len(people)):
+        for last in range(first, len(people)):
+            members = people[first:last+1]
+            middle = group(members)
+            if middle is None:
+                continue
+            # Larger faces first, then the one talking, then the middle of the picture.
+            score = (round(sum(p["width"] for p in members), 2), max(p["motion"] for p in members), -abs(middle-0.5))
+            if best is None or score > best[0]:
+                best = (score, members, middle)
+    if best is None:
+        return {"center": round(max(people, key=lambda p: p["width"])["at"], 3)}
+    return {"center": round(best[1][0]["at"], 3)} if len(best[1]) == 1 else {"center": round(best[2], 3), "still": True}
+
+
+def snap_shots(shots, cuts):
+    """Moves shot ends onto the recording's own cuts, so the framing changes with the picture."""
+    def snap(time):
+        near = min(cuts, key=lambda cut: abs(cut-time), default=None)
+        return near if near is not None and abs(near-time) <= CUT_SNAP else time
+
+    moved = [{**shot, "start": snap(shot["start"]), "end": snap(shot["end"])} for shot in shots]
+    return [shot for shot in moved if shot["end"]-shot["start"] >= 0.3]
+
+
+def fill_shots(observations, sizes, shots, cuts, duration):
+    """Frames what the speaker shots leave open by who is in the picture. Changes only at the recording's cuts.
+
+    A stretch without a face stays wide when speakers were followed elsewhere (a screen or footage is being shown);
+    with no speaker to follow at all it is cut from the middle. No face in the whole clip: nothing is framed.
+    """
+    if not any(centers for _, _, centers in observations):
+        return shots
+    shots = sorted(snap_shots(shots, cuts), key=lambda shot: shot["start"])
+    followed = bool(shots)
+    crop = (9/16)/(sizes[0][1] if sizes else 16/9)
+    stretches, cursor = [], 0.0
+    for start, end in [(shot["start"], shot["end"]) for shot in shots]+[(duration, duration)]:
+        if start-cursor > 0.02:
+            points = [cursor, *[cut for cut in cuts if cursor+0.1 < cut < start-0.1], start]
+            stretches += list(zip(points, points[1:]))
+        cursor = max(cursor, end)
+    filled = list(shots)
+    for start, end in stretches:
+        first = min(len(observations)-1, int(np.ceil(start*RATE-1e-6)))
+        last = max(first+1, min(len(observations), int(np.ceil(end*RATE-1e-6))))
+        people = people_in(observations, sizes, first, last)
+        if end-start < STACK_SEC:
+            # Too short for a framing of its own when the one beside it still holds.
+            def holds(shot):
+                return not people or any(abs(person["center"]-shot["center"]) <= SLOT_TOLERANCE for person in people)
+            before = next((s for s in filled if abs(s["end"]-start) < 0.02 and "with" not in s), None)
+            after = next((s for s in filled if abs(s["start"]-end) < 0.02 and "with" not in s), None)
+            if before and start not in cuts and holds(before):
+                before["end"] = end
+                continue
+            if after and end not in cuts and holds(after):
+                after["start"] = start
+                continue
+        if people:
+            filled.append({"start": start, "end": end, **frame_people(people, end-start, crop)})
+        elif not followed or end-start < STACK_SEC:
+            filled.append({"start": start, "end": end, "center": 0.5, "still": True})
+    filled.sort(key=lambda shot: shot["start"])
+    for shot in filled:
+        if any(abs(shot["start"]-cut) < 0.02 for cut in cuts):
+            shot["cut"] = True
+        shot["start"], shot["end"] = round(shot["start"], 3), round(shot["end"], 3)
+    return filled
+
+
+def follow_paths(observations, shots, cuts=(), sizes=None):
     """Adds a smoothed "path" ([time, centre] points) to close-ups whose face moves during the shot.
 
-    The face is followed sample by sample from the shot's centre, accepting only small steps so the
-    frame never drifts onto another person; a one-second moving average removes detector jitter.
+    The face is followed sample by sample from the shot's centre, accepting only small steps (from where it is
+    heading, so a fast pan does not lose it) so the frame never drifts onto another person; a one-second moving average removes detector jitter.
 
     Recordings that are themselves edited from several cameras (most podcasts, many streams) cut to other
     angles, and the person then sits somewhere else in the frame. When no face has been near the followed
     one for REACQUIRE_SAMPLES samples but faces are visible, the camera changed: the frame jumps to the
-    face that moves most (the one talking), at once, without gliding across the cut.
+    face that moves most (the one talking), at once, without gliding across the cut. When `sizes` are given,
+    faces far behind are never taken, and without a cut nearby the nearest one is.
     """
     for shot in shots:
+        # A stacked pair, a group and an empty picture hold still.
+        if shot.pop("still", False) or "with" in shot:
+            continue
         first = int(round(shot["start"]*RATE))
         last = min(len(observations), int(round(shot["end"]*RATE)))
         centre = shot["center"]
-        track, jumps, lost = [], [], 0
+        track, jumps, lost, speed = [], [], 0, 0.0
         for index in range(first, last):
             _, motion, centers = observations[index]
             if centers:
-                near = min(centers.values(), key=lambda value: abs(value-centre))
-                if abs(near-centre) <= FOLLOW_STEP:
-                    centre, lost = near, 0
+                near = min(centers.values(), key=lambda value: abs(value-centre-speed))
+                if min(abs(near-centre), abs(near-centre-speed)) <= FOLLOW_STEP:
+                    centre, lost, speed = near, 0, near-centre
                 else:
-                    lost += 1
-                    if lost >= REACQUIRE_SAMPLES:
-                        key = max(centers, key=lambda k: (motion.get(k, 0.0), -abs(centers[k]-0.5)))
+                    lost, speed = lost+1, 0.0
+                    at_cut = any(0 <= index/RATE-cut <= 2*CUT_SNAP for cut in cuts)
+                    # Without a cut, a new person in a shot's last second is not worth a jump.
+                    if lost >= REACQUIRE_SAMPLES and (at_cut or not sizes or last-index >= RATE):
+                        width = sizes[index][0] if sizes else {}
+                        largest = max((width.get(k, 0.0) for k in centers), default=0.0)
+                        main = [k for k in centers if width.get(k, 0.0) >= MAIN_FACE*largest]
+                        if sizes and not at_cut:
+                            key = min(main, key=lambda k: abs(centers[k]-centre))
+                        else:
+                            key = max(main, key=lambda k: (motion.get(k, 0.0), -abs(centers[k]-0.5)))
                         centre, lost = centers[key], 0
                         # The new angle started when the face was first lost.
                         back = len(track) - (REACQUIRE_SAMPLES - 1)
@@ -372,7 +553,21 @@ def follow_paths(observations, shots):
         picks = sorted(set(range(0, len(smooth), step)) | {j for jump in jumps for j in (jump-1, jump) if 0 <= j < len(smooth)})
         if picks[-1] != len(smooth)-1:
             picks.append(len(smooth)-1)
-        shot["path"] = [[round((first+j)/RATE, 2), round(smooth[j], 3)] for j in picks]
+        times = {j: (first+j)/RATE for j in picks}
+        for jump in jumps:
+            # The jump lands on the recording's cut, not on the next sample after it.
+            near = min(cuts, key=lambda cut: abs(cut-times.get(jump, -9)), default=None)
+            if near is not None and jump in times and jump-1 in times and abs(near-times[jump]) <= CUT_SNAP:
+                times[jump-1], times[jump] = near-0.004, near
+        points = []
+        for j in picks:
+            time = round(min(shot["end"], max(shot["start"], times[j])), 3)
+            # Points a moved jump passed over are dropped.
+            if (not points or time > points[-1][0]) and not any(
+                    (j < jump-1 and time >= times.get(jump-1, 1e9)) or (j > jump and time <= times.get(jump, -1)) for jump in jumps):
+                points.append([time, round(smooth[j], 3)])
+        if len(points) >= 2:
+            shot["path"] = points
     return shots
 
 
@@ -401,18 +596,22 @@ def solo_shots(observations):
 
 
 def analyze(model, source, start, end, turns=None, solo=False):
-    edges = []
-    observations = observe(model, source, start, end, edges)
+    edges, sizes = [], []
+    observations = observe(model, source, start, end, edges, sizes)
     extent = people_extent(edges)
     if solo:
         return {"shots": solo_shots(observations), "faces": steady_faces(observations), "extent": extent}
+    faces, shots = steady_faces(observations), None
     if turns:
         mapping = match_voices(observations, turns)
         if mapping:
-            faces = speaking_faces(turns, mapping) or steady_faces(observations)
+            faces = speaking_faces(turns, mapping) or faces
             shots = reaction_shots(observations, turn_shots(turns, mapping, end-start), mapping)
-            return {"shots": follow_paths(observations, shots), "faces": faces, "extent": extent}
-    return {"shots": follow_paths(observations, motion_intervals(observations)), "faces": steady_faces(observations), "extent": extent}
+    if shots is None:
+        shots = motion_intervals(observations)
+    cuts = camera_cuts(source, start, end)
+    shots = fill_shots(observations, sizes, shots, cuts, end-start)
+    return {"shots": follow_paths(observations, shots, cuts, sizes), "faces": faces, "extent": extent}
 
 
 if __name__ == "__main__":

@@ -119,6 +119,11 @@ describe('cold open', () => {
     expect(order.segments).toEqual(plan.segments);
     expect(order.durationSec).toBeCloseTo(plan.durationSec, 3);
     expect(order.remap(cues)).toEqual(plan.finishedCues);
+    // During the blend into the clip, the cold open's caption makes way for the clip's first one.
+    const joined = finishedOrder([{ startSec: 0, endSec: 9 }], [{ startSec: 6, endSec: 8 }], 0.2)
+      .remap([{ startSec: 0, endSec: 2, text: 'why' }, { startSec: 6, endSec: 8, text: 'life' }]);
+    expect(joined[0]).toMatchObject({ text: 'life', startSec: 0, endSec: 1.8 });
+    expect(joined[1]).toMatchObject({ text: 'why', startSec: 1.8 });
     expect(finishedOrder(plan.parts, null, 0.2)).toMatchObject({ segments: plan.parts, bodyOffsetSec: 0, blendSec: 0 });
   });
 });

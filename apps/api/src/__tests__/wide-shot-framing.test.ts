@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { speakerTrackingFilterParts, VERTICAL_FRAME, wideSceneHeight, zoomShotsFilter } from '@clip-network/clip-engine';
-import { parseSpeakerFraming, placeCaptionsOutsideScene, reframeWideScale, REFRAME_WIDE_SCALE, wideFocusX, stickersForScene, WIDE_PICTURE_ZOOM, wideCaptionMarginV, zoomsForScene } from '../engines/editing/render-clip.js';
+import { shotsForFrame } from '@clip-network/shared';
+import { closeShotGaps, parseSpeakerFraming, placeCaptionsOutsideScene, reframeWideScale, REFRAME_WIDE_SCALE, wideFocusX, stickersForScene, WIDE_PICTURE_ZOOM, wideCaptionMarginV, zoomsForScene } from '../engines/editing/render-clip.js';
 
 const talk = { rhythm: 'FAST', contentType: 'CONVERSATION', frame: VERTICAL_FRAME, letterboxed: true, pip: false, people: [0.3, 0.7] as const };
 const dialogue = (start: string, end: string, text = 'HELLO') => `Dialogue: 0,${start},${end},Default,,0,0,0,,${text}`;
@@ -60,6 +61,39 @@ describe('wide shots in a reframing style', () => {
     expect(placed[0]).toBe('Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,480,,{\\an2}HELLO');
     // A caption during a close-up keeps the style's position.
     expect(placed[1]).toBe(dialogue('0:00:02.00', '0:00:03.00'));
+  });
+
+  it('puts captions on the seam while two people are stacked, and keeps full zooms and stickers off them', () => {
+    const pair = { start: 0, end: 4, center: 0.3, with: 0.7 };
+    const placed = placeCaptionsOutsideScene(dialogue('0:00:01.00', '0:00:02.00'), [pair]);
+    expect(placed).toContain(',Default,,0,0,880,,');
+    const scene = { letterboxed: true, speakerShots: [pair] };
+    expect(stickersForScene([{ atSec: 1, durationSec: 1 }], scene)).toEqual([]);
+    expect(zoomsForScene({ zoomShots: [{ startSec: 0, endSec: 2, zoom: 1.2 }], punchIns: [{ startSec: 1, endSec: 2 }] }, scene))
+      .toEqual({ zoomShots: [{ startSec: 0, endSec: 2, zoom: WIDE_PICTURE_ZOOM, focusY: 0.5 }], punchIns: [] });
+  });
+
+  it('draws stacked pairs beside close-ups, and never glides over a cut in the recording', () => {
+    const graph = speakerTrackingFilterParts('in', [{ start: 0, end: 2, center: 0.5 }, { start: 2, end: 5, center: 0.3, with: 0.7, cut: true }], 'out').join(';');
+    expect(graph).toContain('split=5[scene][backdrop][focus][pair_top_in][pair_bottom_in]');
+    expect(graph).toContain("[followed][pair]overlay=enable='between(t,2,5)'[out]");
+    const cut = speakerTrackingFilterParts('in', [{ start: 0, end: 2, center: 0.2 }, { start: 2, end: 5, center: 0.8, cut: true }], 'out').join(';');
+    expect(cut).not.toContain('0.4');
+    expect(speakerTrackingFilterParts('in', [], 'out').join(';')).toContain('split=2');
+  });
+
+  it('stacks two people only on tall frames; a square one crops both when they fit', () => {
+    const shots = [{ start: 0, end: 2, center: 0.3, with: 0.7 }, { start: 2, end: 4, center: 0.2, with: 0.9 }, { start: 4, end: 6, center: 0.4 }];
+    expect(shotsForFrame(shots, VERTICAL_FRAME)).toEqual(shots);
+    expect(shotsForFrame(shots, { width: 1080, height: 1080 })).toEqual([{ start: 0, end: 2, center: 0.5 }, shots[2]]);
+  });
+
+  it('reads the second person and the cut from the framing script, and holds a shot over a gap of a few frames', () => {
+    const { shots } = parseSpeakerFraming(JSON.stringify({ shots: [{ start: 0, end: 3, center: 0.3, with: 0.7, cut: true }, { start: 3, end: 5, center: 0.3, with: 'x' }], faces: [] }));
+    expect(shots[0]).toMatchObject({ with: 0.7, cut: true });
+    expect(shots[1]).not.toHaveProperty('with');
+    expect(closeShotGaps([{ start: 0, end: 2 }, { start: 2.2, end: 4 }, { start: 5, end: 6 }]))
+      .toEqual([{ start: 0, end: 2.2 }, { start: 2.2, end: 4 }, { start: 5, end: 6 }]);
   });
 
   it('shows stickers only during close-ups when the wide picture sits between bands', () => {

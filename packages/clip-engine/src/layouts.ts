@@ -12,7 +12,14 @@ export interface SpeakerShot {
   center: number;
   /** A face that moves during the shot: smoothed [time, centre] points the frame follows (clip time). */
   path?: ReadonlyArray<readonly [number, number]>;
+  /** A second person, right of `center`: the two are stacked, left one on top. */
+  with?: number;
+  /** The recording itself cuts to another picture where this shot starts, so the frame never glides into it. */
+  cut?: boolean;
 }
+
+/** Shots one person or group fills; the rest stack two people. */
+export const soloShots = <T extends SpeakerShot | { with?: number }>(shots: readonly T[]) => shots.filter((shot) => shot.with === undefined);
 export interface FacecamCrop { x: number; y: number; width: number; height: number }
 
 /** Seconds a speaker close-up takes to glide from one face to the next instead of jumping. */
@@ -31,7 +38,10 @@ function shotCenterExpr(shot: SpeakerShot): string {
   const points = (shot.path ?? []).filter(([t, c]) => Number.isFinite(t) && Number.isFinite(c));
   if (points.length < 2) return String(round(shot.center));
   const stride = Math.ceil(points.length / MAX_PATH_POINTS);
-  const kept = points.filter((_, index) => index % stride === 0 || index === points.length - 1);
+  // Points close together in time but not in place are a jump (a camera cut, a removed pause): thinning never turns one into a glide.
+  const jump = (index: number) => index > 0 && index < points.length && points[index]![0] - points[index - 1]![0] < 0.2
+    && Math.abs(points[index]![1] - points[index - 1]![1]) >= 0.04;
+  const kept = points.filter((_, index) => index % stride === 0 || index === points.length - 1 || jump(index) || jump(index + 1));
   let expr = String(round(kept.at(-1)![1]));
   for (let index = kept.length - 2; index >= 0; index -= 1) {
     const [t0, c0] = kept[index]!;
@@ -63,7 +73,7 @@ export function trackingCenterExpr(shots: readonly SpeakerShot[], easeSec = TRAC
     const shot = sorted[index]!;
     const previous = sorted[index - 1];
     const startCenter = shot.path?.[0]?.[1] ?? shot.center;
-    const glide = previous && shot.start - previous.end < 0.05 && Math.abs(shotEndCenter(previous) - startCenter) > 0.005
+    const glide = previous && !shot.cut && shot.start - previous.end < 0.05 && Math.abs(shotEndCenter(previous) - startCenter) > 0.005
       ? Math.min(easeSec, (shot.end - shot.start) / 2) : 0;
     let value = shotCenterExpr(shot);
     if (glide > 0) {
@@ -177,12 +187,14 @@ export function twoSpeakerFilterParts(input: string, faces: readonly [number, nu
 
 /**
  * The scene letterboxed over a blurred copy of itself, with speaker close-ups cut in during `shots` and
- * gliding between faces when shots follow each other.
+ * gliding between faces when shots follow each other. Shots of two people (`with`) stack them.
  */
 export function speakerTrackingFilterParts(
-  input: string, shots: readonly SpeakerShot[], output: string, frame: FrameSize = VERTICAL_FRAME, wideScale = 1, wideFocusX = 0.5,
+  input: string, allShots: readonly SpeakerShot[], output: string, frame: FrameSize = VERTICAL_FRAME, wideScale = 1, wideFocusX = 0.5,
 ): string[] {
   const { width, height } = frame;
+  const shots = soloShots(allShots);
+  const pairs = allShots.filter((shot) => shot.with !== undefined).sort((a, b) => a.start - b.start);
   // `wideScale` above 1 shows the wide picture larger (its sides cut), so it is not a thin strip between bands;
   // `wideFocusX` says where it is cut (0 keeps the left edge, 0.5 both sides alike, 1 the right edge).
   const box = Math.max(1, wideScale);
@@ -192,10 +204,10 @@ export function speakerTrackingFilterParts(
       `crop='min(iw,${width})':ih:'(iw-ow)*${round(focus)}':0`
     : `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos`;
   const parts = [
-    shots.length ? `[${input}]split=3[scene][backdrop][focus]` : `[${input}]split=2[scene][backdrop]`,
+    `[${input}]split=${2 + (shots.length ? 1 : 0) + (pairs.length ? 2 : 0)}[scene][backdrop]${shots.length ? '[focus]' : ''}${pairs.length ? '[pair_top_in][pair_bottom_in]' : ''}`,
     `[scene]${fit},setsar=1[scene_fit]`,
     `[backdrop]${backdropFilter(width, height)},setsar=1[scene_background]`,
-    `[scene_background][scene_fit]overlay=(W-w)/2:(H-h)/2,setsar=1[${shots.length ? 'wide' : output}]`,
+    `[scene_background][scene_fit]overlay=(W-w)/2:(H-h)/2,setsar=1[${allShots.length ? 'wide' : output}]`,
   ];
   if (shots.length) {
     const active = shots.map((shot) => `between(t,${round(shot.start)},${round(shot.end)})`).join('+');
@@ -203,7 +215,20 @@ export function speakerTrackingFilterParts(
     // hides it), and scaling the whole picture to 3413x1920 first cost about half of the render's CPU time.
     parts.push(`[focus]crop='min(iw,ih*${width}/${height})':'min(ih,iw*${height}/${width})':` +
       `'max(0,min(iw-ow,iw*(${trackingCenterExpr(shots)})-ow/2))':'(ih-oh)/2',scale=${width}:${height},setsar=1[portrait]`);
-    parts.push(`[wide][portrait]overlay=enable='${active}'[${output}]`);
+    parts.push(`[wide][portrait]overlay=enable='${active}'[${pairs.length ? 'followed' : output}]`);
+  }
+  if (pairs.length) {
+    const active = pairs.map((shot) => `between(t,${round(shot.start)},${round(shot.end)})`).join('+');
+    const topHeight = even(height / 2);
+    const half = (name: string, rows: number, centers: readonly number[]) => {
+      const center = pairs.reduceRight((rest, shot, index) => `if(between(t,${round(shot.start)},${round(shot.end)}),${round(centers[index]!)},${rest})`, '0.5');
+      // As in the two-speaker split: two thirds of the height, centred at 45% of it. Cropped first, then scaled.
+      return `[${name}_in]crop='min(iw,ih*2/3*${width}/${topHeight})':'ih*2/3*${rows}/${topHeight}':` +
+        `'max(0,min(iw-ow,iw*(${center})-ow/2))':'max(0,min(ih-oh,ih*0.45-oh/2))',scale=${width}:${rows}:flags=lanczos,setsar=1[${name}]`;
+    };
+    parts.push(half('pair_top', topHeight, pairs.map((shot) => shot.center)), half('pair_bottom', height - topHeight, pairs.map((shot) => shot.with!)),
+      `[pair_top][pair_bottom]vstack=inputs=2,drawbox=x=0:y=${topHeight - 3}:w=iw:h=6:color=black@0.85:t=fill,setsar=1[pair]`,
+      `[${shots.length ? 'followed' : 'wide'}][pair]overlay=enable='${active}'[${output}]`);
   }
   return parts;
 }

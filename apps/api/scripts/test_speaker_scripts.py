@@ -126,5 +126,75 @@ class DiarizeClusteringTest(unittest.TestCase):
         self.assertEqual(diarize.smooth(["S0", None, "S0", None, "S1"]), ["S0", "S0", "S0", None, "S1"])
 
 
+
+def scene(seconds, faces):
+    """Samples and face widths for people who stay put: faces is [(centre, width), ...]."""
+    count = int(seconds*framing.RATE)
+    rows = [(-20, {k: 0.1 for k in range(len(faces))}, {k: c for k, (c, _) in enumerate(faces)}) for _ in range(count)]
+    return rows, [({k: w for k, (_, w) in enumerate(faces)}, 16/9) for _ in range(count)]
+
+
+class FillTests(unittest.TestCase):
+    def fill(self, seconds, faces, shots=(), cuts=()):
+        rows, sizes = scene(seconds, faces)
+        return framing.fill_shots(rows, sizes, [dict(s) for s in shots], list(cuts), seconds)
+
+    def test_one_person_or_a_close_group_fills_the_frame(self):
+        self.assertEqual([s["center"] for s in self.fill(4, [(0.7, 0.1)])], [0.7])
+        self.assertEqual([s["center"] for s in self.fill(4, [(0.45, 0.08), (0.6, 0.08)])], [0.525])
+
+    def test_two_people_far_apart_are_stacked_unless_the_stretch_is_short(self):
+        shot = self.fill(4, [(0.3, 0.1), (0.7, 0.1)])[0]
+        self.assertEqual((shot["center"], shot["with"]), (0.3, 0.7))
+        self.assertNotIn("with", self.fill(1, [(0.3, 0.1), (0.7, 0.1)])[0])
+
+    def test_follows_the_larger_person_of_a_group_that_moves(self):
+        rows, sizes = scene(4, [(0.4, 0.09), (0.55, 0.06)])
+        rows = [(level, motion, {0: 0.4+i*0.012, 1: 0.55+i*0.012}) for i, (level, motion, _) in enumerate(rows)]
+        shots = framing.follow_paths(rows, framing.fill_shots(rows, sizes, [], [], 4), [], sizes)
+        self.assertEqual(len(shots), 1)
+        self.assertAlmostEqual(shots[0]["path"][0][1], 0.4, delta=0.03)
+        self.assertAlmostEqual(shots[0]["path"][-1][1], 0.676, delta=0.03)
+
+    def test_leaves_out_people_far_behind(self):
+        self.assertEqual([s["center"] for s in self.fill(4, [(0.3, 0.2), (0.8, 0.05)])], [0.3])
+
+    def test_a_short_gap_keeps_the_framing_beside_it(self):
+        shots = [{"start": 0, "end": 3, "center": 0.3}, {"start": 3.8, "end": 6, "center": 0.7}]
+        filled = self.fill(6, [(0.3, 0.1), (0.7, 0.1)], shots)
+        self.assertEqual([(s["start"], s["end"], s["center"]) for s in filled], [(0, 3.8, 0.3), (3.8, 6, 0.7)])
+
+    def test_nobody_in_the_picture_stays_wide_beside_followed_speakers(self):
+        rows, sizes = scene(3, [(0.3, 0.1)])
+        rows += [(-20, {}, {})]*(3*framing.RATE)
+        sizes += [({}, 16/9)]*(3*framing.RATE)
+        shots = framing.fill_shots(rows, sizes, [{"start": 0, "end": 3, "center": 0.3}], [3.0], 6)
+        self.assertEqual([(s["start"], s["end"]) for s in shots], [(0, 3)])
+        self.assertEqual(framing.fill_shots([(-20, {}, {})]*12, [], [], [], 2), [])
+
+    def test_changes_land_on_the_recordings_own_cuts(self):
+        filled = self.fill(6, [(0.5, 0.1)], [{"start": 0, "end": 3.2, "center": 0.5}], [3.0])
+        self.assertEqual([(s["start"], s["end"], s.get("cut", False)) for s in filled], [(0, 3.0, False), (3.0, 6, True)])
+
+    def test_keeps_the_same_person_through_a_fast_pan(self):
+        # The person drifts, then the camera swings; someone smaller stands behind, someone else walks in on the left.
+        person = [0.40, 0.40, 0.42, 0.45, 0.50, 0.56, 0.63, 0.69, 0.72, 0.72, 0.72, 0.72]
+        rows = [(-20, {0: 0.1, 1: 0.9, 2: 0.5}, {0: c, 1: c+0.15, **({2: 0.39} if i > 6 else {})}) for i, c in enumerate(person)]
+        sizes = [({0: 0.08, 1: 0.04, 2: 0.06}, 16/9)]*len(rows)
+        shot = framing.follow_paths(rows, [{"start": 0, "end": 2, "center": 0.4}], [], sizes)[0]
+        values = [c for _, c in shot["path"]]
+        self.assertEqual(values, sorted(values))
+        self.assertGreater(values[-1], 0.7)
+        self.assertLess(values[-1], 0.73)
+
+    def test_finds_cuts_in_bright_and_dark_pictures_but_not_movement(self):
+        change = np.full(50, 1.0)
+        change[20] = 12
+        self.assertEqual(framing.find_cuts(change, np.full(50, 8.0), 25), [0.84])
+        change[20] = 45
+        self.assertEqual(framing.find_cuts(change, np.full(50, 120.0), 25), [0.84])
+        self.assertEqual(framing.find_cuts(np.full(50, 25.0), np.full(50, 30.0), 25), [])
+
+
 if __name__ == "__main__":
     unittest.main()

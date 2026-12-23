@@ -23,7 +23,7 @@ export interface RenderVerticalClipOptions {
   captionStyle: CaptionStyleId;
   enableSfx: boolean;
   sfxCues?: readonly SfxCue[] | undefined;
-  speakerShots?: readonly { start: number; end: number; center: number }[];
+  speakerShots?: readonly import('./layouts.js').SpeakerShot[];
   /** How much larger the wide picture is shown between speaker close-ups (1: whole picture, fit to the width). */
   wideScale?: number | undefined;
   /** Where an enlarged wide picture is cut: 0 keeps its left edge, 0.5 (default) both sides alike, 1 its right edge. */

@@ -103,11 +103,14 @@ export function finishedOrder(parts: readonly TimeRange[], coldOpen: readonly Ti
   const durationSec = editedDuration(segments, blendSec);
   return {
     segments, bodyOffsetSec, blendSec, durationSec,
-    remap: (cues) => [
-      // The cold open's words end where the kept parts begin (during a blend both are heard).
-      ...(teaser.length ? remapCues(cues, teaser, blendSec).flatMap((cue) => shiftCue(cue, 0, bodyOffsetSec + blendSec) ?? []) : []),
-      ...remapCues(cues, parts, blendSec).flatMap((cue) => (bodyOffsetSec ? shiftCue(cue, bodyOffsetSec) ?? [] : [cue])),
-    ],
+    remap: (cues) => {
+      const body = remapCues(cues, parts, blendSec).flatMap((cue) => (bodyOffsetSec ? shiftCue(cue, bodyOffsetSec) ?? [] : [cue]));
+      if (!teaser.length) return body;
+      // The cold open's words end where the clip's own begin: during a blend both are heard, but two captions would
+      // stand on top of each other.
+      const until = Math.min(bodyOffsetSec + blendSec, ...body.map((cue) => cue.startSec));
+      return [...remapCues(cues, teaser, blendSec).flatMap((cue) => shiftCue(cue, 0, until) ?? []), ...body];
+    },
     toFinished: (t) => {
       const at = mapTime(t, parts, blendSec);
       return at === null ? null : round(at + bodyOffsetSec);

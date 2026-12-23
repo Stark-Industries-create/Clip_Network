@@ -29,3 +29,19 @@ export function frameSizeOf(format: string | null | undefined): { width: number;
 
 /** How a text box looks: plain words with an outline, on a dark card, or on a light label. */
 export const TEXT_BOX_PRESETS = ['PLAIN', 'CARD', 'LABEL'] as const;
+
+/**
+ * Speaker shots for the clip's shape. Two people are stacked only on a tall frame; a wider one shows both in a single
+ * crop when they fit (halves that wide would show each of them twice), and the whole picture when they do not.
+ */
+export function shotsForFrame<T extends { center: number; with?: number }>(shots: readonly T[], frame: { width: number; height: number }): T[] {
+  if (frame.height / frame.width >= 1.5) return [...shots];
+  // The crop's share of a 16:9 recording, less the width of a face.
+  const room = (frame.width / frame.height) / (16 / 9) - 0.12;
+  return shots.flatMap((shot) => {
+    if (shot.with === undefined) return [shot];
+    if (shot.with - shot.center > room) return [];
+    const { with: _second, ...rest } = shot;
+    return [{ ...rest, center: Math.round(((shot.center + shot.with) / 2) * 1000) / 1000 } as T];
+  });
+}

@@ -40,8 +40,12 @@ function fit(source: Size, box: Rect): Rect {
   return { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height };
 }
 
-/** `closeUp` is the centre (0-1) of the speaker close-up showing now; it only applies between wide shots. */
-export function stagePlan(scene: PreviewScene, closeUp: number | null, source: Size, frame: Size): StagePlan {
+/**
+ * `closeUp` is the centre (0-1) of the speaker close-up showing now, and `pair` the two people stacked now; both only
+ * apply between wide shots.
+ */
+export function stagePlan(scene: PreviewScene, closeUp: number | null, source: Size, frame: Size, pair?: [number, number] | null): StagePlan {
+  if (pair && scene.kind === 'wide') return stagePlan({ kind: 'split', faces: pair }, null, source, frame);
   const whole: Rect = { x: 0, y: 0, width: source.width, height: source.height };
   const full: Rect = { x: 0, y: 0, width: frame.width, height: frame.height };
   const plain = (pieces: Piece[]): StagePlan => ({ backdrop: null, pieces, border: null, seam: null });
