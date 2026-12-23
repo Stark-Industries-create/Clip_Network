@@ -33,6 +33,11 @@ export function isOutOfResources(error: unknown) {
   return /No space left on device|Cannot allocate memory|Resource temporarily unavailable/i.test(words(error));
 }
 
+/** One of our own time limits stopped the step: the server was too slow, so the clip's layout must not change either. */
+export function isTimedOut(error: unknown) {
+  return ((error ?? {}) as ProcessError).killed === true;
+}
+
 /** A recording that is gone or closed to the public: no later try can fetch it. */
 const GONE = /Video unavailable|Private video|has been removed|members.only|account (?:associated with this video )?has been terminated|not available in your country|does not exist/i;
 const ASKED_TO_WAIT = /try again later/i;

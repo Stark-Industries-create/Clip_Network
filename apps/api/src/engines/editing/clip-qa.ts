@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { basename } from 'node:path';
 import { promisify } from 'node:util';
-import type { CaptionBox, FrameSize } from '@clip-network/clip-engine';
+import { cpuStepMs, type CaptionBox, type FrameSize } from '@clip-network/clip-engine';
 
 /**
  * Automated QA of a rendered clip (highlight discovery plan, phase D7). One ffmpeg pass measures black
@@ -260,7 +260,7 @@ export async function runClipQa(filePath: string, options: RunClipQaOptions): Pr
       '-vf', 'blackdetect=d=0.3:pix_th=0.10,freezedetect=n=-60dB:d=2',
       '-af', 'silencedetect=n=-45dB:d=1,ebur128=peak=true',
       '-f', 'null', '-',
-    ], { timeout: options.timeoutMs ?? 120_000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }));
+    ], { timeout: options.timeoutMs ?? cpuStepMs(120_000), maxBuffer: 64 * 1024 * 1024, windowsHide: true }));
   } catch (error) {
     // execFile errors repeat the full command line; keep only the file name and ffmpeg's last stderr line.
     const failure = error as { code?: unknown; killed?: unknown; stderr?: unknown };
@@ -305,6 +305,6 @@ export async function measureCaptionBoxes(assFiles: readonly string[], options: 
     '-i', `color=c=black:s=${width}x${height}:r=${rate}:d=${Math.max(0.1, options.durationSec).toFixed(2)}`,
     '-vf', `${assFiles.map((file) => `ass='${file}'`).join(',')},bbox=min_val=48`,
     '-f', 'null', '-',
-  ], { cwd: options.cwd, timeout: options.timeoutMs ?? 60_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  ], { cwd: options.cwd, timeout: options.timeoutMs ?? cpuStepMs(60_000), maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   return parseBboxFrames(stderr);
 }

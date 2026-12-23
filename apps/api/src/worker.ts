@@ -13,7 +13,7 @@ import { publishClipPost, reconcileSubmittedPosts, releaseHeldPosts } from './en
 import { createRecordingAnalyzer } from './engines/editing/recording-analysis.js';
 import { releaseRunningAnalyses } from './engines/editing/source-automation.js';
 import { createScanHelper } from './engines/editing/shared-scan.js';
-import { failExhaustedRenders } from './engines/editing/render-clip.js';
+import { failExhaustedRenders, releaseRunningRenders } from './engines/editing/render-clip.js';
 import { failExhaustedVersionRenders } from './engines/editing/clip-versions.js';
 import { startEditorFrameLoop } from './engines/editing/editor-frames.js';
 import { refreshMissingPictures } from './engines/editing/recording-pictures.js';
@@ -266,8 +266,8 @@ async function shutdown(signal: string) {
   ]);
   clearTimeout(timer);
   if (!finished) {
-    const released = await releaseRunningAnalyses().catch(() => 0);
-    log({ event: 'SHUTDOWN_DEADLINE', deadlineMs: SHUTDOWN_DEADLINE_MS, activeTasks: pool?.activeTasks() ?? 0, releasedAnalyses: released });
+    const [released, releasedRenders] = await Promise.all([releaseRunningAnalyses().catch(() => 0), releaseRunningRenders().catch(() => 0)]);
+    log({ event: 'SHUTDOWN_DEADLINE', deadlineMs: SHUTDOWN_DEADLINE_MS, activeTasks: pool?.activeTasks() ?? 0, releasedAnalyses: released, releasedRenders });
   }
   await prisma.$disconnect().catch(() => undefined);
   process.exit(0);

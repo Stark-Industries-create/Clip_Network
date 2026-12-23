@@ -9,7 +9,7 @@ import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import { nextTask, releaseTask, takeTurn, workspacesWithWork, type PoolTask } from '../services/worker-pool.js';
-import { renderStoredClip, RENDER_LEASE_MS, MAX_RENDER_ATTEMPTS } from '../engines/editing/render-clip.js';
+import { releaseRunningRenders, renderStoredClip, RENDER_LEASE_MS, MAX_RENDER_ATTEMPTS } from '../engines/editing/render-clip.js';
 import { queueAdvice, queueMetrics } from '../services/queue-metrics.js';
 import { percentile, recordStages, resetStageSamples, stageSummary } from '../services/stage-stats.js';
 import { ANALYSIS_AUDIO_FORMAT, downloadAudioRanges, parseAudioSource, planByteRanges, rangeUrl } from '../engines/editing/fast-audio.js';
@@ -123,6 +123,29 @@ describe('Worker queue across replicas', () => {
     await Promise.allSettled(renders);
     const row = await prisma.clipJob.findUniqueOrThrow({ where: { id: clip!.id } });
     expect(row.renderAttempts).toBe(1);
+  });
+
+  it('hands a render cut off by a stopping worker back without using up a try', async () => {
+    const { clips: [clip] } = await workspaceWithClips('cut-off');
+    await prisma.clipJob.update({ where: { id: clip!.id }, data: { renderAttempts: 2 } });
+    let fail: (error: Error) => void = () => {};
+    const gate = new Promise<Response>((_, reject) => { fail = reject; });
+    gate.catch(() => undefined);
+    let entered!: () => void;
+    const running = new Promise<void>((resolve) => { entered = resolve; });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => { entered(); return gate; });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const render = renderStoredClip(prisma, clip!, storage);
+    await running;
+    expect((await prisma.clipJob.findUniqueOrThrow({ where: { id: clip!.id } })).renderAttempts).toBe(3);
+    expect(await releaseRunningRenders()).toBe(1);
+    const back = { executionStatus: 'QUEUED', renderAttempts: 2, renderLeaseAt: null };
+    expect(await prisma.clipJob.findUniqueOrThrow({ where: { id: clip!.id } })).toMatchObject(back);
+    // The cut-off render ending late changes nothing.
+    fail(new Error('offline'));
+    await render;
+    expect(await prisma.clipJob.findUniqueOrThrow({ where: { id: clip!.id } })).toMatchObject(back);
+    expect(await releaseRunningRenders()).toBe(0);
   });
 
   it('reclaims a render whose lease went stale, but not a live one or one out of attempts', async () => {

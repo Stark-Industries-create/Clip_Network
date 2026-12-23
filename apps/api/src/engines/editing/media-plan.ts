@@ -6,6 +6,7 @@ import type { ClipJob, PrismaClient } from '@prisma/client';
 import {
   adaptiveSilenceDb, chooseBrollMoments, LEVEL_WINDOW_SEC, parseRmsLevels, parseSilences, planJumpCuts, silencesFromLevels,
   planContextPanels, type ContextPanel, type BrollMoment, type TimedSpeechCue, type TimeRange,
+  cpuStepMs,
 } from '@clip-network/clip-engine';
 import type { EditingStyleSpec, SfxPresetId } from '@clip-network/shared';
 import { detectLogos, getLogoVisionConfig, type SeenLogo } from '../../integrations/logo-vision.js';
@@ -47,7 +48,7 @@ export async function planPauseCuts(directory: string, segment: TimeRange, durat
     const { stderr } = await run('ffmpeg', ['-hide_banner', '-nostats', '-protocol_whitelist', 'file', '-i', 'source.mp4', '-vn',
       '-af', `aresample=async=1:first_pts=0,atrim=start=${segment.startSec}:end=${segment.endSec},asetpts=PTS-STARTPTS,aresample=48000,` +
         `asetnsamples=n=${Math.round(48000 * LEVEL_WINDOW_SEC)},astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level`,
-      '-f', 'null', '-'], { cwd: directory, timeout: 120_000, maxBuffer: 16 * 1024 * 1024 });
+      '-f', 'null', '-'], { cwd: directory, timeout: cpuStepMs(120_000), maxBuffer: 16 * 1024 * 1024 });
     const levels = parseRmsLevels(stderr);
     const thresholdDb = adaptiveSilenceDb(levels);
     if (thresholdDb !== null) {
@@ -56,7 +57,7 @@ export async function planPauseCuts(directory: string, segment: TimeRange, durat
   }
   const { stderr } = await run('ffmpeg', ['-hide_banner', '-nostats', '-protocol_whitelist', 'file', '-i', 'source.mp4', '-vn',
     '-af', `aresample=async=1:first_pts=0,atrim=start=${segment.startSec}:end=${segment.endSec},asetpts=PTS-STARTPTS,silencedetect=noise=${FIXED_SILENCE_DB}dB:d=${MIN_PAUSE_SEC}`,
-    '-f', 'null', '-'], { cwd: directory, timeout: 120_000, maxBuffer: 4 * 1024 * 1024 });
+    '-f', 'null', '-'], { cwd: directory, timeout: cpuStepMs(120_000), maxBuffer: 4 * 1024 * 1024 });
   return planJumpCuts(parseSilences(stderr, durationSec), durationSec, transitionSec);
 }
 
@@ -193,7 +194,7 @@ export async function checkFootageLogos(prisma: PrismaClient, workspaceId: strin
   for (const [index, atSec] of times.entries()) {
     const file = join(directory, `logo-frame-${index}.jpg`);
     await run('ffmpeg', ['-v', 'error', '-y', '-ss', String(atSec), '-i', output, '-frames:v', '1', '-vf', VISION_PROXY_SCALE, '-q:v', '4', file],
-      { timeout: 30_000 });
+      { timeout: cpuStepMs(30_000) });
     frames.push({ atSec, jpeg: await readFile(file) });
   }
   return detectLogos(config, frames, await requiredLogoNames(prisma, workspaceId));

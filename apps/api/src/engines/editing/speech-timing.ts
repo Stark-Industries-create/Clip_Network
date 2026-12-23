@@ -5,7 +5,7 @@ import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { groupWordsIntoCues, type TimedSpeechCue, type TimedWord } from '@clip-network/clip-engine';
+import { cpuStepMs, groupWordsIntoCues, type TimedSpeechCue, type TimedWord } from '@clip-network/clip-engine';
 import { spokenLanguageList } from '@clip-network/shared';
 
 import { runPool } from '../../services/run-pool.js';
@@ -121,7 +121,7 @@ export async function diarizeCues(directory: string, filename: string, cues: Tim
     await writeFile(join(directory, 'diarize-cues.json'), JSON.stringify(cues));
     const script = fileURLToPath(new URL('../../../scripts/diarize.py', import.meta.url));
     const { stdout } = await run(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [script, filename, 'diarize-cues.json'],
-      { cwd: directory, timeout: 120_000, maxBuffer: 1024 * 1024, signal });
+      { cwd: directory, timeout: cpuStepMs(120_000), maxBuffer: 1024 * 1024, signal });
     const labels = JSON.parse(stdout) as unknown;
     if (!Array.isArray(labels) || labels.length !== cues.length) throw new Error('Diarizer returned the wrong number of labels');
     return cues.map((cue, index) => {
@@ -176,9 +176,9 @@ export function planIntervalLanguages(detected: readonly (string | null | undefi
   });
 }
 
-/** At least 150 s, plus 1.5 s per second of audio, at most 30 minutes. */
+/** 1.5 s per second of audio and at least 150 s on a free server (cpuStepMs), at most 30 minutes. */
 export function whisperTimeoutMs(durationSec: number) {
-  return Math.min(30 * 60_000, Math.max(150_000, Math.round((Number.isFinite(durationSec) ? durationSec : 0) * 1500)));
+  return Math.min(30 * 60_000, cpuStepMs(Math.max(150_000, Math.round((Number.isFinite(durationSec) ? durationSec : 0) * 1500))));
 }
 
 /**
@@ -309,9 +309,9 @@ export async function detectSpokenLanguage(directory: string, filename: string, 
   if (!cli || /\.en(\.bin)?$/i.test(model)) return /\.en(\.bin)?$/i.test(model) ? 'en' : null;
   try {
     await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-i', filename, '-t', '30', '-vn', '-ar', '16000', '-ac', '1',
-      '-c:a', 'pcm_s16le', 'detect.wav'], { cwd: directory, timeout: 60_000, signal });
+      '-c:a', 'pcm_s16le', 'detect.wav'], { cwd: directory, timeout: cpuStepMs(60_000), signal });
     const { stderr } = await run(cli, ['-m', resolve(model), '-t', String(whisperThreads()), ...whisperDeviceArgs(), '-l', 'auto', '-dl',
-      '-f', 'detect.wav'], { cwd: directory, timeout: 120_000, maxBuffer: 1024 * 1024, signal });
+      '-f', 'detect.wav'], { cwd: directory, timeout: cpuStepMs(120_000), maxBuffer: 1024 * 1024, signal });
     return parseDetectedLanguage(stderr);
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -396,7 +396,7 @@ export async function transcribeSpeech(directory: string, filename: string, mode
       const decodeGroup = (group: string[], code: string) => run(cli, ['-m', resolve(model), '-t', String(plan.threads), ...whisperDeviceArgs(),
         '-l', code, ...(shortContext ? ['-ac', String(audioContextFor(Math.max(...group.map(lengthOf))))] : []),
         '-ml', '1', '-sow', '-oj', '-np', ...group],
-      { ...options, timeout: Math.max(options.timeout, Math.min(30 * 60_000, 60_000 + group.length * 20_000)) });
+      { ...options, timeout: Math.max(options.timeout, Math.min(30 * 60_000, cpuStepMs(60_000 + group.length * 20_000))) });
       /** Files shared between at most `plan.processes` whisper processes, similar lengths together. */
       const decode = (files: string[], code: string) => {
         const sorted = shortContext ? [...files].sort((a, b) => lengthOf(a) - lengthOf(b)) : files;

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
-import { groupWordsIntoCues, SENTENCE_END, timedWords, type TimedSpeechCue, type TimedWord } from '@clip-network/clip-engine';
+import { cpuStepMs, groupWordsIntoCues, SENTENCE_END, timedWords, type TimedSpeechCue, type TimedWord } from '@clip-network/clip-engine';
 import { transcribeWithApi, type HostedTranscriptionConfig } from '../../integrations/hosted-transcription.js';
 import { LLM_CLIP_LINE_SLACK_SEC, LLM_CLIP_MAX_SEC, LLM_CLIP_MIN_SEC, rankWithLlm, type HighlightLlmConfig, type LlmPick } from '../../integrations/llm-highlights.js';
 import { createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
@@ -776,7 +776,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     // Small mono audio: cheap to upload and quick to decode locally.
     const extract = (from: number, length: number, output: string, file: string) => run('ffmpeg', ['-y', '-v', 'error',
       '-ss', String(from), '-t', String(length), '-i', file, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'aac', '-b:a', '32k', output],
-    { cwd: directory, timeout: 300_000, signal });
+    { cwd: directory, timeout: cpuStepMs(300_000), signal });
 
     try {
       // 1. Platform captions (YouTube). Free, and seconds instead of CPU-hours.
@@ -913,7 +913,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         const dir = join(directory, name);
         await mkdir(dir, { recursive: true });
         await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(from), '-t', String(length), '-i', join('..', audio), '-c:a', 'pcm_s16le', 'span.wav'],
-          { cwd: dir, timeout: 300_000, signal });
+          { cwd: dir, timeout: cpuStepMs(300_000), signal });
         return dir;
       };
 
@@ -923,7 +923,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         const end = Math.min(durationSec, start + SIGNAL_WINDOW_SEC);
         const { stderr } = await run('ffmpeg', ['-hide_banner', '-ss', String(start), '-t', String(end - start), '-i', audio, '-af',
           'silencedetect=n=-35dB:d=0.3,asetnsamples=n=8000,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level',
-          '-f', 'null', '-'], { cwd: directory, timeout: 600_000, maxBuffer: 64 * 1024 * 1024, signal });
+          '-f', 'null', '-'], { cwd: directory, timeout: cpuStepMs(600_000), maxBuffer: 64 * 1024 * 1024, signal });
         return {
           signals: readRecordingSignals(stderr, start, end),
           silences: readSilences(stderr, end - start).map(s => ({ startSec: s.startSec + start, endSec: s.endSec + start })),
@@ -1169,7 +1169,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           // Short pauses too (0.1 s): the whole-recording scan only keeps pauses of 0.3 s and longer, and
           // a clip must not open on the tail of the previous word even when the speaker barely paused.
           const { stderr: refineLog } = await run('ffmpeg', ['-hide_banner', '-i', 'refine.m4a', '-vn',
-            '-af', 'silencedetect=n=-35dB:d=0.1', '-f', 'null', '-'], { cwd: dir, timeout: 120_000, maxBuffer: 4 * 1024 * 1024, signal });
+            '-af', 'silencedetect=n=-35dB:d=0.1', '-f', 'null', '-'], { cwd: dir, timeout: cpuStepMs(120_000), maxBuffer: 4 * 1024 * 1024, signal });
           const localPauses = readSilences(refineLog, to - from).map(p => ({ startSec: p.startSec + from, endSec: p.endSec + from }));
           const precise = await transcribe('refine.m4a', to - from, true, { dir, threads });
           cost.candidatesRefined++;

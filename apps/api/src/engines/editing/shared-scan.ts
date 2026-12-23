@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { PrismaClient } from '@prisma/client';
-import type { TimedSpeechCue } from '@clip-network/clip-engine';
+import { cpuStepMs, type TimedSpeechCue } from '@clip-network/clip-engine';
 import { createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import { runPool } from '../../services/run-pool.js';
 import { downloadHlsSection, downloadMp4Section, isHlsMediaUrl, isYouTubeMediaUrl } from './fast-section.js';
@@ -223,5 +223,5 @@ async function cutWindowAudio(media: ScanMedia, start: number, length: number, d
     ? await downloadHlsSection(media.url, from, from + length, piece)
     : await downloadMp4Section(media.url, from, from + length, piece);
   await run('ffmpeg', ['-y', '-v', 'error', '-ss', Math.max(0, from - pieceStart).toFixed(3), '-i', piece, '-t', length.toFixed(3),
-    '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', 'span.wav'], { cwd: dir, timeout: 120_000 });
+    '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', 'span.wav'], { cwd: dir, timeout: cpuStepMs(120_000) });
 }

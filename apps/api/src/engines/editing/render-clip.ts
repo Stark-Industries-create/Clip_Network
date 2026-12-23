@@ -20,6 +20,7 @@ import {
   buildTemplateAss, mapTime, partOffsets, remapShots, statCardsFor, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
   redPodcastShots, redPodcastSound, contextSound, planSequence, sequenceShots, sequenceSound, monoPunchFilter, punchShotRanges,
   chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type EditTimeline, type OverlayText, type RetentionRisk, type SfxCue, type SoundEvent, type StatCard, type StickerOverlay, type TimedSpeechCue, type TimeRange,
+  cpuStepMs,
 } from '@clip-network/clip-engine';
 import {
   CreateCreatorRequestSchema, CropBoxSchema, frameSizeOf, type CaptionStyleId, type OutputFormat, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId, type TextBox,
@@ -70,7 +71,7 @@ export function shiftClipTimings(json: string, leadSec: number, durationSec: num
 import { downloadHlsSection, downloadMp4Section, hlsCutArgs, isHlsMediaUrl, isYouTubeMediaUrl, sectionMuxArgs } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
 import { retitleFromSpeech } from './clip-titles.js';
-import { failureSummary, isOutOfResources, isRecordingGone, isTemporaryDownloadFailure, isTemporaryRenderFailure, RECORDING_GONE_MESSAGE, renderRetryWaitMs } from './render-failures.js';
+import { failureSummary, isOutOfResources, isRecordingGone, isTemporaryDownloadFailure, isTemporaryRenderFailure, isTimedOut, RECORDING_GONE_MESSAGE, renderRetryWaitMs } from './render-failures.js';
 import {
   isProxyConnectionFailure, isYouTubeBlocked, noteProxyConnectionFailure, noteYouTubeBlocked, YOUTUBE_RETRY_AFTER_BLOCK_MS, youTubeAccessArgs,
   youTubeProxied,
@@ -110,7 +111,7 @@ export async function cutStoredSection(storage: S3StorageConfig, key: string, fi
   await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y',
     '-ss', (from - fileStartSec).toFixed(3), '-i', url, '-t', (toSec + 1 - from).toFixed(3),
     '-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '16', '-c:a', 'aac', '-b:a', '192k', target],
-  { cwd: directory, timeout: 300_000, maxBuffer: 256 * 1024 });
+  { cwd: directory, timeout: cpuStepMs(300_000), maxBuffer: 256 * 1024 });
   return from;
 }
 /**
@@ -160,7 +161,7 @@ async function detectFacecam(source: string, startSec: number, endSec: number) {
   try {
     const script = fileURLToPath(new URL('../../../scripts/detect-facecam.py', import.meta.url));
     const { stdout } = await promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3',
-      [script, model, source, String(startSec), String(endSec)], { timeout: 35_000, maxBuffer: 512 * 1024 });
+      [script, model, source, String(startSec), String(endSec)], { timeout: cpuStepMs(35_000), maxBuffer: 512 * 1024 });
     return CreateCreatorRequestSchema.shape.facecamCrop.parse(JSON.parse(stdout) ?? undefined);
   } catch (error) {
     // Unavailable inference keeps the full source in view.
@@ -525,7 +526,7 @@ async function downloadSectionRanges(url: string, fromSec: number, toSec: number
     downloadMp4Section(audioUrl, fromSec, toSec, audio.path),
   ]);
   await promisify(execFile)('ffmpeg', sectionMuxArgs(video, audio, fromSec, toSec, 'source.mp4'),
-    { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
+    { cwd: directory, timeout: cpuStepMs(120_000), maxBuffer: 256 * 1024 });
   await Promise.all([rm(video.path, { force: true }), rm(audio.path, { force: true })]);
   return fromSec;
 }
@@ -546,7 +547,7 @@ async function downloadSectionSegments(url: string, fromSec: number, toSec: numb
   try {
     joined.startSec = await downloadHlsSection(playlistUrl, fromSec, toSec, joined.path);
     await promisify(execFile)('ffmpeg', hlsCutArgs(joined, toSec, 'source.mp4'),
-      { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
+      { cwd: directory, timeout: cpuStepMs(120_000), maxBuffer: 256 * 1024 });
   } finally {
     await rm(joined.path, { force: true });
   }
@@ -635,7 +636,7 @@ async function downloadPublishedSection(url: string, fromSec: number, toSec: num
   // One normalization pass, as for analysis chunks, so audio and video clocks both start at zero.
   await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', 'section.mp4', '-map', '0:v:0', '-map', '0:a:0',
     '-c:v', 'copy', '-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', 'source.mp4'],
-  { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
+  { cwd: directory, timeout: cpuStepMs(120_000), maxBuffer: 256 * 1024 });
   if ((await stat(join(directory, 'source.mp4'))).size > MAX_SOURCE_BYTES) throw new Error('Recording section is too large');
   return fromSec;
 }
@@ -1170,7 +1171,7 @@ export async function produceClipMedia(
     await writeFile(join(directory, 'parts.txt'), sourceKeys.map((_, index) => `file 'part-${index}.mp4'`).join('\n'));
     await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0',
       '-protocol_whitelist', 'file', '-i', 'parts.txt', '-c', 'copy', 'source.mp4'],
-    { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
+    { cwd: directory, timeout: cpuStepMs(120_000), maxBuffer: 256 * 1024 });
   }
   step('download');
   const creator = await prisma.creatorAccount.findUnique({
@@ -1224,7 +1225,7 @@ export async function produceClipMedia(
           String(clip.endSec - offset),
           // Diarized turns let the script match each voice to one face across the whole clip.
           ...(signal ? ['--solo'] : clip.speakerTurnsJson !== '[]' ? [await writeTurns(directory, clip.speakerTurnsJson)] : []),
-        ], { timeout: 40_000 });
+        ], { timeout: cpuStepMs(40_000) });
         return { stdout: printed };
       });
       if (cached) reused.push('framing');
@@ -1302,7 +1303,7 @@ export async function produceClipMedia(
     await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file', '-i', 'source.mp4',
       '-vn', '-af', `aresample=async=1:first_pts=0,atrim=start=${segment.startSec}:end=${segment.endSec},asetpts=PTS-STARTPTS`,
       '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', 'clip-audio.wav'],
-    { cwd: directory, timeout: 120_000, maxBuffer: 256 * 1024 });
+    { cwd: directory, timeout: cpuStepMs(120_000), maxBuffer: 256 * 1024 });
     // The same cut of the same recording gives the same words: a version that changes only the look reuses them.
     // Analysis seeds this with the words it already timed precisely when it refined the moment (source-automation.ts).
     const captionKey = clip.sourceSectionUrl
@@ -1621,13 +1622,13 @@ export async function produceClipMedia(
   step('render');
   stage.message = 'Rendered media failed playback checks. Review the source and retry.';
   const probe = await promisify(execFile)('ffprobe', ['-v', 'error', '-show_entries',
-    'stream=codec_type,width,height:format=duration', '-of', 'json', output], { timeout: 15_000 });
+    'stream=codec_type,width,height:format=duration', '-of', 'json', output], { timeout: cpuStepMs(15_000) });
   const metadata = JSON.parse(probe.stdout) as { streams: { codec_type: string; width?: number; height?: number }[]; format: { duration: string } };
   const outputDuration = Number(metadata.format.duration);
   if (!Number.isFinite(outputDuration) || Math.abs(outputDuration - finalDuration) > 0.25 ||
     !metadata.streams.some(stream => stream.codec_type === 'video' && stream.width === frame.width && stream.height === frame.height) ||
     !metadata.streams.some(stream => stream.codec_type === 'audio')) throw new Error('Invalid rendered streams or duration');
-  await promisify(execFile)('ffmpeg', ['-v', 'error', '-xerror', '-i', output, '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-'], { timeout: 120_000 });
+  await promisify(execFile)('ffmpeg', ['-v', 'error', '-xerror', '-i', output, '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-'], { timeout: cpuStepMs(120_000) });
 
   step('checks');
   // With a music bed, how far it sits under the voice: the render metered both as mixed (MIX_LEVEL_FILES).
@@ -1717,7 +1718,7 @@ async function storeThumbnail(clip: ClipJob, storage: S3StorageConfig, directory
     // The most typical of about two seconds of frames at the clip's peak line (thumbnailSeekSec): the first second of
     // a stream cut is often the same menu or title card, which made every clip in a grid look alike.
     await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', Math.max(0, seekSec).toFixed(2),
-      '-i', 'output.mp4', '-vf', 'thumbnail=60', '-frames:v', '1', '-q:v', '3', 'thumbnail.jpg'], { cwd: directory, timeout: 30_000, maxBuffer: 256 * 1024 });
+      '-i', 'output.mp4', '-vf', 'thumbnail=60', '-frames:v', '1', '-q:v', '3', 'thumbnail.jpg'], { cwd: directory, timeout: cpuStepMs(30_000), maxBuffer: 256 * 1024 });
     const image = await readFile(join(directory, 'thumbnail.jpg'));
     const key = buildTenantClipObjectKey(clip.workspaceId, clip.id, `${randomUUID()}.jpg`);
     return await putBytes(storage, key, image, 'image/jpeg') ? key : null;
@@ -1725,6 +1726,21 @@ async function storeThumbnail(clip: ClipJob, storage: S3StorageConfig, directory
     warnOnce('Thumbnail', error);
     return null;
   }
+}
+
+/** Renders running in this process, each with how to hand it back (as source-automation.ts does for analyses). */
+const runningRenders = new Map<string, () => Promise<unknown>>();
+
+/**
+ * Hands every render still running here back to the queue with the try it had used given back. For a worker about to
+ * exit: a deploy that cuts off a long render is not a failed try, and three of them failed a healthy clip for good. A
+ * render that ends after this no longer matches its claim, so its own writes change nothing.
+ */
+export async function releaseRunningRenders() {
+  const releases = [...runningRenders.values()];
+  runningRenders.clear();
+  const results = await Promise.allSettled(releases.map((release) => release()));
+  return results.filter((result) => result.status === 'fulfilled').length;
 }
 
 export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, storage: S3StorageConfig) {
@@ -1764,6 +1780,13 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
     clearInterval(heartbeat);
     await renewal;
   };
+  runningRenders.set(clip.id, async () => {
+    await stopHeartbeat();
+    await prisma.clipJob.updateMany({
+      where: { id: clip.id, executionStatus: 'RUNNING', renderLeaseAt: lease },
+      data: { executionStatus: 'QUEUED', renderLeaseAt: null, renderAttempts: { decrement: 1 } },
+    });
+  });
   let directory: string | undefined;
   const stage: RenderStage = { message: DEFAULT_RENDER_FAILURE };
   try {
@@ -1873,10 +1896,10 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
     console.error('Clip rendering failed', clip.id, error);
     // Retry an automatic clip once with wide framing before asking a person to review it. Not when the section
     // could not be downloaded: wide framing cannot help, and it would drop the creator's layout for nothing.
-    // Nor when the worker itself ran out of memory or space: the layout is not to blame.
+    // Nor when the worker itself ran out of memory, space or time: the layout is not to blame.
     const downloading = stage.message === SECTION_DOWNLOAD_FAILURE;
     const automatic = Boolean(clip.automationSourceKey);
-    const retryWide = automatic && clip.framingMode !== 'WIDE' && !downloading && !isOutOfResources(error);
+    const retryWide = automatic && clip.framingMode !== 'WIDE' && !downloading && !isOutOfResources(error) && !isTimedOut(error);
     const message = downloading && isRecordingGone(error) ? RECORDING_GONE_MESSAGE : stage.message;
     const reason = `${message} (${failureSummary(error)})`;
     const { renderAttempts } = await prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id }, select: { renderAttempts: true } });
@@ -1914,6 +1937,7 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
       }
     });
   } finally {
+    runningRenders.delete(clip.id);
     clearInterval(heartbeat);
     if (directory) await rm(directory, { recursive: true, force: true });
   }

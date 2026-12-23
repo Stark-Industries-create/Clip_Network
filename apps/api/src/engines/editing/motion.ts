@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { timedWords, type TimedSpeechCue } from '@clip-network/clip-engine';
+import { cpuStepMs, timedWords, type TimedSpeechCue } from '@clip-network/clip-engine';
 import type { BrollInsert } from './media-plan.js';
 
 export function quotePlan(speech: readonly TimedSpeechCue[], duration: number) {
@@ -43,7 +43,7 @@ export async function motionInsert(directory: string, speech: readonly TimedSpee
   const props = join(directory,'quote.json');
   const file = 'quote.mp4';
   await writeFile(props,JSON.stringify(plan.props));
-  await promisify(execFile)(process.execPath,[script,join(directory,file),props],{timeout:60000});
+  await promisify(execFile)(process.execPath,[script,join(directory,file),props],{timeout:cpuStepMs(60_000)});
   const panel = {atSec:plan.atSec,durationSec:3.6,label:'',still:false};
   return [{ file, source:'MOTION', atSec:panel.atSec,durationSec:panel.durationSec,panel }];
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  failureSummary, isOutOfResources, isRecordingGone, isTemporaryDownloadFailure, isTemporaryRenderFailure, RENDER_RETRY_WAITS_MS, renderRetryWaitMs,
+  failureSummary, isOutOfResources, isRecordingGone, isTemporaryDownloadFailure, isTemporaryRenderFailure, isTimedOut, RENDER_RETRY_WAITS_MS, renderRetryWaitMs,
 } from '../engines/editing/render-failures.js';
 
 const failed = (cmd: string, stderr: string, extra: object = {}) =>
@@ -33,6 +33,14 @@ describe('render failures', () => {
     expect(isOutOfResources(failed(LONG, 'Invalid data found when processing input'))).toBe(false);
     // Stopped by our own time limit, not by the system.
     expect(isOutOfResources(failed(LONG, '', { killed: true, signal: 'SIGKILL' }))).toBe(false);
+  });
+
+  it('knows a step our own time limit stopped, which another try may finish', () => {
+    const slow = failed(LONG, '', { killed: true, signal: 'SIGTERM', code: null });
+    expect(isTimedOut(slow)).toBe(true);
+    expect(isTemporaryRenderFailure(slow)).toBe(true);
+    expect(isTimedOut(failed(LONG, 'Invalid data found when processing input'))).toBe(false);
+    expect(isTimedOut(new Error('No timed speech in the clip'))).toBe(false);
   });
 
   it('waits for failures that pass, not for a removed recording or our own checks', () => {

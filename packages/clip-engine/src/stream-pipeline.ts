@@ -61,12 +61,24 @@ export interface RenderVerticalClipOptions {
   still?: { atSec: number; file: string } | undefined;
 }
 
+/** How much slower than a free server a step may run before it is stopped. */
+const SLOW_SERVER_FACTOR = 4;
+
 /**
- * How long the final encode may take: two minutes plus five seconds per second of clip. A fixed two minutes failed a
+ * The time limit of a step whose speed depends on the CPU, from what is generous on a free server. A host that limits a
+ * busy server to 30 % of its CPU makes every step over three times slower: with the plain limits, clips that would have
+ * finished were stopped, started over and failed after their last try. The limit is still there for a program that hangs.
+ */
+export function cpuStepMs(ms: number) {
+  return ms * SLOW_SERVER_FACTOR;
+}
+
+/**
+ * How long the final encode may take: two minutes plus five seconds per second of clip on a free server. A fixed two minutes failed a
  * 54-second clip with face tracking and zooms on a busy two-thread worker, twice, exactly at the limit.
  */
 export function encodeTimeoutMs(outputSec: number) {
-  return 120_000 + Math.ceil(Math.max(0, outputSec) * 5_000);
+  return cpuStepMs(120_000 + Math.ceil(Math.max(0, outputSec) * 5_000));
 }
 
 export interface StickerOverlay { file: string; atSec: number; durationSec: number; x: number; y: number; sizePx: number }
@@ -389,7 +401,7 @@ export async function renderVerticalShortWithSfx(
       '-filter_complex', `${filterParts.join(';')};[vout]format=rgb24[vstill];[${sfxGraph.outputLabel}]anullsink`,
       '-map', '[vstill]', '-ss', Math.max(0, opts.still.atSec).toFixed(3), '-frames:v', '1', '-q:v', '2', '-update', '1',
       path.resolve(outDir, opts.still.file)],
-    { cwd: outDir, timeout: 60_000, maxBuffer: 1024 * 1024 });
+    { cwd: outDir, timeout: cpuStepMs(60_000), maxBuffer: 1024 * 1024 });
     if (!fs.existsSync(path.resolve(outDir, opts.still.file))) throw new Error('No frame at that time');
     return { outputMp4Path: '', durationSec: 0, sizeBytes: 0, sfxAppliedCount: sfxGraph.appliedCueCount, captionCueCount: opts.cues.length };
   }
@@ -437,7 +449,7 @@ export async function renderVerticalShortWithSfx(
   const probe = await run('ffprobe', [
     '-v', 'error', '-show_entries', 'stream=codec_type,width,height,duration',
     '-of', 'json', opts.outputMp4Path,
-  ], { timeout: 15_000, maxBuffer: 16_384 });
+  ], { timeout: cpuStepMs(15_000), maxBuffer: 16_384 });
   const streams = (JSON.parse(probe.stdout) as {
     streams?: { codec_type: string; width?: number; height?: number; duration: string }[];
   }).streams ?? [];
