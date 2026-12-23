@@ -76,7 +76,7 @@ async function choicesFor(prisma: PrismaClient, clip: LoadedClip) {
   const titles = titleOptions({ title: clip.title, terms: fitting?.terms ?? [], creatorName, seed: clip.id });
   const hashtags = hashtagOptions(fitting?.terms ?? [], ownTags);
   const status = config.provider === 'off' ? 'OFF' : !trends ? 'PENDING' : trends.stale ? 'STALE' : 'READY';
-  return { titles, hashtags, ownTags, status, trends, ...(trends ? { searchedCount: trends.terms.length } : {}) };
+  return { titles, hashtags, ownTags, status, trends, creatorName, category: highlight?.category ?? null, ...(trends ? { searchedCount: trends.terms.length } : {}) };
 }
 
 export function registerCaptionOptionRoutes(app: FastifyInstance, prisma: PrismaClient, deps: { logAudit: LogAudit }) {
@@ -137,7 +137,7 @@ export function registerCaptionOptionRoutes(app: FastifyInstance, prisma: Prisma
     if (postIds && !targets.length) {
       return reply.status(409).send({ success: false, error: 'This post already went out, so it can no longer be changed.' });
     }
-    const { titles, hashtags } = await choicesFor(prisma, clip);
+    const { titles, hashtags, creatorName, category } = await choicesFor(prisma, clip);
     const optionTags = [...hashtags.map((option) => option.tag), ...chosen];
     // Captions the varied posts must differ from: those that keep theirs, then each one as it is written.
     const others = clip.publishPosts.filter((post) => !targets.includes(post)).map((post) => post.captionText);
@@ -153,6 +153,7 @@ export function registerCaptionOptionRoutes(app: FastifyInstance, prisma: Prisma
       for (const pick of picks) {
         captionText = captionFromChoice({
           template, currentCaption: post.captionText, title: pick, chosen: tags, optionTags, platform: post.platform, durationSec: clip.durationSec,
+          youtube: { clipId: clip.id, clipTitle: clip.title, creatorName, category },
         });
         if (captionText) break;
       }

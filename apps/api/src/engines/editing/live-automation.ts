@@ -311,7 +311,7 @@ export async function analyzeLiveWindow(prisma: PrismaClient, sourceId: string, 
           const posts = routePostsFor({ workspaceId, clipId: id, title: clipData.title, transcript: highlight.transcript,
             durationSec: clipData.durationSec, tags, routes: creator.routes, evaluate, campaignPlatforms,
             trends: clipTrends(trends, { transcript: highlight.transcript, title: clipData.title, category: highlight.category }, creator),
-            creatorName: creator.displayName });
+            creatorName: creator.displayName, category: highlight.category });
           await tx.clipJob.create({ data: {
             ...clipData, id, workspaceId, creatorId: creator.id, quotaChargedAt: new Date(), liveWindowIndex: window.index,
             createdAt: new Date(createdBase + index), sourceVideoId: source.id, executionStatus: 'QUEUED', compliancePassed: true,

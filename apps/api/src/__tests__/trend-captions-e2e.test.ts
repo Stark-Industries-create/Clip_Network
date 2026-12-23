@@ -9,6 +9,7 @@ import type { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import { creatorTrends, resetTrendSourceState } from '../engines/trends/trend-source.js';
 import { ensureRoutePosts } from '../engines/distribution/publish-clip.js';
+import { refreshWaitingCaptions, resetCaptionRefresh } from '../engines/trends/refresh-captions.js';
 import type { FetchLike } from '../engines/trends/google-trends.js';
 import { buildServer } from '../server.js';
 
@@ -195,5 +196,43 @@ describe('Trend captions end to end', () => {
     expect(bad.statusCode).toBe(400);
     const missing = await app.inject({ method: 'GET', url: '/api/v1/clips/nope/caption-options', headers: auth });
     expect(missing.statusCode).toBe(404);
+  }, 60_000);
+
+  it('rewrites old automatic captions of waiting posts, and none a person touched', async () => {
+    const workspace = await prisma.workspace.create({ data: { name: 'Refresh', slug: 'caption-refresh' } });
+    const creator = await prisma.creatorAccount.create({ data: {
+      workspaceId: workspace.id, handle: 'IShowSpeed', displayName: 'IShowSpeed', platform: 'YOUTUBE', channelUrl: 'https://www.youtube.com/@IShowSpeed', tagsJson: '["ishowspeed"]',
+    } });
+    const account = async (handle: string, routed = true) => {
+      const social = await prisma.socialAccount.create({ data: { workspaceId: workspace.id, platform: 'YOUTUBE_SHORTS', accountName: handle, accountHandle: handle } });
+      if (routed) await prisma.creatorRouteRule.create({ data: { workspaceId: workspace.id, creatorId: creator.id, socialAccountId: social.id } });
+      return social.id;
+    };
+    const accounts = { old: await account('old'), edited: await account('edited'), approved: await account('approved'), timed: await account('timed'), own: await account('own', false) };
+    const clip = await prisma.clipJob.create({ data: {
+      workspaceId: workspace.id, creatorId: creator.id, sourceUrl: 'https://www.youtube.com/watch?v=t3', title: 'Is my accent good?',
+      startSec: 0, endSec: 30, durationSec: 30, transcript: 'I am speaking chinese now.', layout: 'SPLIT_FACECAM_BOTTOM', captionStyle: 'HIGH_ENERGY',
+      assScript: '', compliancePassed: true, complianceScore: 100, complianceReportJson: '{}', approvalStatus: 'AWAITING_APPROVAL',
+    } });
+    const createdAt = new Date('2026-12-20T00:00:00Z');
+    const post = async (key: keyof typeof accounts, status: string, extra = {}) => (await prisma.publishPost.create({ data: {
+      workspaceId: workspace.id, clipJobId: clip.id, socialAccountId: accounts[key], platform: 'YOUTUBE_SHORTS', idempotencyKey: `r-${key}`,
+      captionText: 'Is my accent good? #ishowspeed', status, createdAt, ...extra } })).id;
+    const ids = { old: await post('old', 'AWAITING_APPROVAL'), edited: await post('edited', 'AWAITING_APPROVAL'), approved: await post('approved', 'SCHEDULED'),
+      timed: await post('timed', 'AWAITING_APPROVAL', { scheduledFor: new Date('2027-01-01T00:00:00Z') }), own: await post('own', 'AWAITING_APPROVAL') };
+    await prisma.auditLog.create({ data: { workspaceId: workspace.id, action: 'POST_UPDATED', entityType: 'PublishPost', entityId: ids.edited, details: JSON.stringify({ caption: true }) } });
+
+    resetCaptionRefresh();
+    expect(await refreshWaitingCaptions(prisma)).toBe(1);
+    const caption = async (id: string) => (await prisma.publishPost.findUniqueOrThrow({ where: { id } })).captionText;
+    const fresh = await caption(ids.old);
+    expect(fresh).toContain('Is my accent good?');
+    expect(fresh).toContain('#ishowspeedspeakingchinese');
+    expect(new Set(fresh.match(/#\w+/g)).size).toBeGreaterThanOrEqual(10);
+    for (const id of [ids.edited, ids.approved, ids.timed, ids.own]) expect(await caption(id)).toBe('Is my accent good? #ishowspeed');
+    // Once per process, and nothing left to change after a restart.
+    expect(await refreshWaitingCaptions(prisma)).toBe(0);
+    resetCaptionRefresh();
+    expect(await refreshWaitingCaptions(prisma)).toBe(0);
   }, 60_000);
 });

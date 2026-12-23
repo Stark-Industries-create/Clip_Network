@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import type { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import {
-  fetchDirectMetrics, YOUTUBE_PRIVATE_NOTICE, parseInstagramOutcomes, parseXPlayback, parseXPublicMetrics, parseYouTubeAnalytics, parseYouTubeRetention, retentionAt,
+  fetchDirectMetrics, YOUTUBE_PRIVATE_NOTICE, YOUTUBE_SET_PRIVATE_NOTICE, parseInstagramOutcomes, parseXPlayback, parseXPublicMetrics, parseYouTubeAnalytics, parseYouTubeRetention, retentionAt,
 } from '../integrations/post-metrics.js';
 import { checkpointForAge, dueMetricPosts } from '../engines/distribution/post-metrics.js';
 import { buildBaseline, MIN_BASELINE_POSTS, normalizedOutcome, outcomeValues, postOutcome } from '../services/clip-outcomes.js';
@@ -79,8 +79,10 @@ describe('Platform outcome parsers', () => {
     };
     expect((await fetchWith({ privacyStatus: 'private' }, true))?.notice).toBe(YOUTUBE_PRIVATE_NOTICE);
     expect((await fetchWith({ privacyStatus: 'public' }, true))?.notice).toBeUndefined();
-    // Posted privately on purpose, or waiting for its own publish time.
-    expect((await fetchWith({ privacyStatus: 'private' }, false))?.notice).toBeUndefined();
+    // The account is set to post privately: still a video nobody can watch, said in other words.
+    expect((await fetchWith({ privacyStatus: 'private' }, false))?.notice).toBe(YOUTUBE_SET_PRIVATE_NOTICE);
+    expect((await fetchWith({ privacyStatus: 'public' }, false))?.notice).toBeUndefined();
+    // Waiting for its own publish time.
     expect((await fetchWith({ privacyStatus: 'private', publishAt: '2026-12-21T12:00:00Z' }, true))?.notice).toBeUndefined();
     expect((await fetchWith({ privacyStatus: 'private', publishAt: '2026-12-19T12:00:00Z' }, true))?.notice).toBe(YOUTUBE_PRIVATE_NOTICE);
   });

@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import type { AnalyticsQuery } from '@clip-network/shared';
+import { PRIVATE_NOTICES } from '../../integrations/post-metrics.js';
 import { SOCIAL_PLATFORM_NAMES } from '../../integrations/publishing.js';
 import { csvCell } from '../campaign/service.js';
 import { withEffectiveLimits } from '../../billing-period.js';
@@ -334,6 +335,8 @@ export async function buildAnalytics(prisma: PrismaClient, workspaceId: string, 
       postsWithPlatformNumbers: liveCount,
       samplePostsCount: sampleCount,
       waitingForNumbersCount: waitingCount,
+      /** Posts nobody can watch: private on the platform when their numbers were last read. */
+      privateCount: published.filter((p) => p.metricsError !== null && PRIVATE_NOTICES.includes(p.metricsError)).length,
       totalViews: sum(counted.map((r) => r.views)),
       totalLikes: sum(counted.map((r) => r.likes)),
       totalComments: sum(counted.map((r) => r.comments)),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { postCaption } from '../engines/trends/index.js';
-import { youtubeCaption, youtubeHashtags, youtubeTitle, TITLE_HASHTAGS, DESCRIPTION_HASHTAGS } from '../engines/trends/youtube-caption.js';
+import { captionFromChoice } from '../engines/trends/caption-options.js';
+import { titleTopics, youtubeCaption, youtubeHashtags, youtubeTitle, TITLE_HASHTAGS, DESCRIPTION_HASHTAGS } from '../engines/trends/youtube-caption.js';
 import { youtubeSnippet } from '../integrations/direct-video.js';
 
 const tagsOf = (text: string) => text.match(/#[\p{L}\p{N}_]+/gu) ?? [];
@@ -47,7 +48,7 @@ describe('YouTube captions', () => {
     expect(tags.slice(0, 2)).toEqual(['#ishowspeed', '#gta6']);
     expect(tags.every((t) => t === t.toLowerCase())).toBe(true);
     const base = { template: '{hook} {tags}', title: 'Win', tags: ['#BigWin'], clipId: 'c', trends: null };
-    expect(postCaption({ ...base, platform: 'TIKTOK' }).captionText).toBe('Win #bigwin');
+    expect(postCaption({ ...base, platform: 'TIKTOK' }).captionText).toMatch(/^Win #bigwin/);
   });
 
   it('takes title words but no filler words as hashtags', () => {
@@ -57,9 +58,30 @@ describe('YouTube captions', () => {
     expect(tags).not.toContain('#that');
   });
 
+  it('makes hashtags of names and subjects in a title, never of its ordinary words', () => {
+    expect(titleTopics('What is your record against Magnus in chess?')).toEqual(['magnus', 'chess']);
+    expect(titleTopics('I have seen it multiple times')).toEqual([]);
+    expect(titleTopics('Bro. Going to the NBA')).toEqual(['nba']);
+    expect(titleTopics('THE CRAZIEST THING YOU EVER SAW')).toEqual([]);
+    expect(titleTopics('Why Nobody Ever Tells You This')).toEqual([]);
+  });
+
+  it('puts searched hashtags in and says nothing about a stream on a clip that may not be from one', () => {
+    const tags = youtubeHashtags({ given: ['#jynxzi'], creatorName: 'Jynxzi', category: 'OTHER', title: 'Wait', searched: ['#jynxziclips'] });
+    expect(tags.slice(0, 2)).toEqual(['#jynxzi', '#jynxziclips']);
+    expect(tags.some((t) => /stream/.test(t))).toBe(false);
+  });
+
+  it('quotes a line of the clip in the description', () => {
+    const text = youtubeCaption({ caption: 'Win #a', title: 'Win', creatorName: 'A', seed: 's', quote: '“I never thought it would work.”' });
+    expect(text).toContain('\n“I never thought it would work.”\n');
+  });
+
   it('applies to YouTube posts only', () => {
     const base = { template: '{hook} {tags}', title: 'Clutch win', tags: ['#speed'], clipId: 'c', trends: null, creatorName: 'Speed', category: 'GAMEPLAY' };
-    expect(postCaption({ ...base, platform: 'TIKTOK' }).captionText).toBe('Clutch win #speed');
+    expect(postCaption({ ...base, platform: 'TIKTOK' }).captionText).toBe('Clutch win #speed #gaming #gameplay #gamingclips #speedclips');
+    expect(postCaption({ ...base, platform: 'X' }).captionText).toBe('Clutch win #speed');
+    expect(postCaption({ ...base, template: '{hook}', platform: 'TIKTOK' }).captionText).toBe('Clutch win');
     expect(postCaption({ ...base, platform: 'YOUTUBE_SHORTS' }).captionText.split('\n')[0]).toMatch(/Clutch win #speed/);
   });
 
@@ -72,5 +94,17 @@ describe('YouTube captions', () => {
   it('uploads the first line as the title and the rest as the description', () => {
     expect(youtubeSnippet(caption)).toEqual({ title, description: description.join('\n').trim() });
     expect(youtubeSnippet('One line #a')).toEqual({ title: 'One line #a', description: 'One line #a' });
+  });
+
+  it('keeps the title and description layout when a person picks hashtags', () => {
+    const picked = captionFromChoice({
+      template: '{hook} {tags}', currentCaption: caption, title: 'He did not see that coming', chosen: ['#chess'], optionTags: ['#chess', '#r6'],
+      platform: 'YOUTUBE_SHORTS', durationSec: 30, youtube: { clipId: 'clip-1', clipTitle: 'He did not see that coming', creatorName: 'Jynxzi', category: 'FUNNY' },
+    })!;
+    const lines = picked.split('\n');
+    expect(tagsOf(lines[0]!)).toHaveLength(TITLE_HASHTAGS);
+    expect(tagsOf(lines[0]!).slice(0, 2)).toEqual(['#jynxzi', '#chess']);
+    expect(picked).not.toContain('#r6');
+    expect(lines.length).toBeGreaterThan(3);
   });
 });

@@ -1140,7 +1140,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
             workspaceId, clipId, title: clipData.title, transcript: highlight.transcript, durationSec: clipData.durationSec,
             tags, routes: creator.routes, evaluate, campaignPlatforms,
             trends: clipTrends(trends, { transcript: highlight.transcript, title: clipData.title, category: highlight.category }, creator),
-            creatorName: creator.displayName,
+            creatorName: creator.displayName, category: highlight.category,
           });
 
           if (runCap !== null && madeThisRun >= runCap) {
@@ -1438,6 +1438,8 @@ export function routePostsFor(params: {
   trends?: ClipTrends | null;
   /** The creator's name, for titles that differ per account when no trend fits. */
   creatorName: string;
+  /** The kind of moment (Highlight.category), for the caption's emoji and hashtags. */
+  category?: string | null | undefined;
 }) {
   const { workspaceId, clipId, title, routes } = params;
   // Captions of the posts made so far: each account gets its own title and hashtags.
@@ -1454,7 +1456,7 @@ export function routePostsFor(params: {
     };
     // A trend caption the creator's rules or the platform would refuse falls back to the plain caption.
     const { captionText } = postCaption({ template: route.captionTemplate, title, tags: hashtags, platform, clipId, trends: params.trends, accept: fits, transcript: params.transcript,
-      otherCaptions: captions, creatorName: params.creatorName });
+      otherCaptions: captions, creatorName: params.creatorName, category: params.category });
     const report = params.evaluate(params.transcript, captionText);
     if (!report.passed || report.score < route.minComplianceScore) return [];
     if (params.campaignPlatforms && !params.campaignPlatforms.has(platform)) return [];
@@ -1528,7 +1530,7 @@ export async function clipMoment(prisma: PrismaClient, params: {
       const campaignPlatforms = await allowedPlatforms(tx, workspaceId, creator.id);
       const posts = routePostsFor({
         workspaceId, clipId, title: clip.title, transcript: clip.transcript, durationSec: clip.durationSec, tags,
-        routes, evaluate, campaignPlatforms, trends, creatorName: creator.displayName,
+        routes, evaluate, campaignPlatforms, trends, creatorName: creator.displayName, category: moment.category,
         ...(params.accountIds?.length ? { accountIds: params.accountIds } : {}),
         ...(params.post ? { status: 'SCHEDULED' as const, scheduledFor: params.scheduledFor ?? now } : {}),
       });

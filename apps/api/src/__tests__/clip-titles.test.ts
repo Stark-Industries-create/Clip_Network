@@ -11,6 +11,13 @@ describe('clip titles for moments without usable speech', () => {
     expect(speechTitle('I love this chocolate bar that is only in the UK.')).toBe('I love this chocolate bar that is only in the UK');
   });
 
+  it('drops "like" said as a pause and prefers a line that fits whole', () => {
+    expect(speechTitle('What like what is your record against Magnus over the last like 20 games?')).toBe('What is your record against Magnus over the last 20 games?');
+    expect(speechTitle('I like what you did there with it.')).toBe('I like what you did there with it');
+    expect(speechTitle('Have you ever in your whole life wondered why it is that all of these people keep on doing that? He lost the whole house on one hand.'))
+      .toBe('He lost the whole house on one hand');
+  });
+
   it('names a silent moment after its recording and its position, within 100 characters', () => {
     const title = momentTitle(STREAM, 6127.9);
     expect(title.endsWith(' · 1:42:07')).toBe(true);

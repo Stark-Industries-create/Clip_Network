@@ -24,11 +24,11 @@ export const YOUTUBE_TITLE = 100;
  */
 export const CATEGORY_LINES: Record<string, readonly string[]> = {
   FUNNY: ['Watch it twice. It gets funnier.', 'The timing on this is perfect.'],
-  REACTION: ['The reaction says it all.', 'Watch the face at the end.'],
-  GAMEPLAY: ['The ending is the best part.', 'Look at the last few seconds.'],
+  REACTION: ['The reaction says it all.', 'What would you have said?'],
+  GAMEPLAY: ['Would you have made that play?', 'Sound on for this one.'],
   EMOTIONAL: ['Sound on for this one.', 'A moment people will remember.'],
   STORY: ['Wait for the ending.', 'Stay for the last part.'],
-  HOT_TAKE: ['Agree or disagree?', 'This take split the chat.'],
+  HOT_TAKE: ['Agree or disagree?', 'What do you think?'],
   INSIGHT: ['Most people miss this.', 'Worth hearing twice.'],
   TUTORIAL: ['Save this for later.', 'Worth saving.'],
   ANNOUNCEMENT: ['Big news.', 'It is official.'],

@@ -103,6 +103,43 @@ export function creatorNameWords(names: readonly string[]): Set<string> {
   return out;
 }
 
+/** A search longer than this reads as a sentence, in a title or as one hashtag. */
+const MAX_QUERY_WORDS = 5;
+const MAX_QUERY_LETTERS = 28;
+/** A one-word name this short is often an everyday word or part of another name ("speed", "lacy", "core"). */
+const SHORT_NAME = 5;
+
+/**
+ * Whether a search can be about this creator and is short enough to write in a caption. For a short one-word name
+ * the search must start with it: "speed robot" may be about Speed, "need for speed" and "steve lacy" are not.
+ * `creatorNames` has the display name first.
+ */
+export function usableQuery(query: string, creatorNames: readonly string[]): boolean {
+  const queryWords = words(query);
+  if (!queryWords.length || queryWords.length > MAX_QUERY_WORDS || queryWords.join('').length > MAX_QUERY_LETTERS) return false;
+  const name = words((creatorNames[0] ?? '').replace(/^@/, ''));
+  if (name.length !== 1 || name[0]!.length > SHORT_NAME) return true;
+  return !queryWords.includes(name[0]!) || queryWords[0] === name[0];
+}
+
+/** Searches about a creator's clips in general: true of any clip, and people do type them. */
+const CLIP_WORDS = new Set(['clip', 'clips', 'short', 'shorts', 'highlight', 'highlights', 'moment', 'moments', 'best']);
+
+/**
+ * Searches that fit any clip of the creator ("jynxzi clips", "ishowspeed funny moments"), as people search them.
+ * "Funny" only goes on a funny clip.
+ */
+export function generalSearches(terms: readonly TrendTerm[], creatorNames: readonly string[], category?: string | null): string[] {
+  const nameWords = creatorNameWords(creatorNames);
+  return [...new Set(terms.filter((term) => {
+    if (!usableQuery(term.query, creatorNames)) return false;
+    const queryWords = words(term.query);
+    const topic = topicWords(term.query, nameWords);
+    return topic.length > 0 && topic.length < queryWords.length
+      && topic.every((word) => CLIP_WORDS.has(word) || (word === 'funny' && category === 'FUNNY')) && topic.some((word) => CLIP_WORDS.has(word));
+  }).map((term) => term.query))].slice(0, 3);
+}
+
 /** The topic of a query once the creator's name and filler are removed: "world cup ishowspeed" -> ["world", "cup"]. */
 export function topicWords(query: string, nameWords: ReadonlySet<string>): string[] {
   // A part of the name on its own ("speed" in "ishowspeed") is a nickname, not a topic.
@@ -152,7 +189,7 @@ export function scoreTrendTerms(params: {
     const queryWords = words(term.query);
     if (queryWords.some((word) => UNSAFE.has(word))) continue;
     const queryText = ` ${queryWords.join(' ')} `;
-    if (blocked.some((word) => queryText.includes(` ${word} `))) continue;
+    if (blocked.some((word) => queryText.includes(` ${word} `)) || !usableQuery(term.query, params.creatorNames)) continue;
     const topic = topicWords(term.query, nameWords);
     const specific = topic.filter((word) => !GENERIC.has(word));
     if (!specific.length) continue;

@@ -4,16 +4,20 @@
  */
 import { clipQuote, renderCaptionTemplate } from '@clip-network/shared';
 import { titleOptions, titlesForPost } from './caption-options.js';
-import { assembleTrendCaption } from './trend-caption.js';
-import { youtubeCaption } from './youtube-caption.js';
-import { scoreTrendTerms, type ClipForTrends, type ScoredTrendTerm, type TrendTerm } from './trend-scoring.js';
+import { assembleTrendCaption, trendHashtag } from './trend-caption.js';
+import { fillHashtags, youtubeCaption } from './youtube-caption.js';
+import { generalSearches, scoreTrendTerms, type ClipForTrends, type ScoredTrendTerm, type TrendTerm } from './trend-scoring.js';
 
 export { isHashtag } from './caption-options.js';
 export { creatorTrends, trendsConfig, type CreatorTrends } from './trend-source.js';
 export type { TrendTerm, ScoredTrendTerm } from './trend-scoring.js';
 
 /** The trend terms that fit one clip, with what the caption needs to use them. */
-export type ClipTrends = { terms: ScoredTrendTerm[]; creatorName: string; category: string | null };
+export type ClipTrends = {
+  terms: ScoredTrendTerm[]; creatorName: string; category: string | null;
+  /** Searches that fit any clip of the creator ("jynxzi clips"): hashtags only, never in the title. */
+  general?: string[];
+};
 
 /** Scores a creator's trends against one clip; null when there are none or none fit. */
 export function clipTrends(trends: { terms: readonly TrendTerm[] } | null | undefined, clip: ClipForTrends,
@@ -25,8 +29,11 @@ export function clipTrends(trends: { terms: readonly TrendTerm[] } | null | unde
   } catch {
     blockedWords = [];
   }
-  const terms = scoreTrendTerms({ terms: trends.terms, clip, creatorNames: [creator.displayName, creator.handle], blockedWords });
-  return terms.length ? { terms, creatorName: creator.displayName.trim() || creator.handle.replace(/^@/, ''), category: clip.category ?? null } : null;
+  const creatorNames = [creator.displayName, creator.handle];
+  const terms = scoreTrendTerms({ terms: trends.terms, clip, creatorNames, blockedWords });
+  const banned = blockedWords.map((word) => word.trim().toLowerCase()).filter(Boolean);
+  const general = generalSearches(trends.terms, creatorNames, clip.category).filter((query) => !banned.some((word) => query.includes(word)));
+  return terms.length || general.length ? { terms, general, creatorName: creator.displayName.trim() || creator.handle.replace(/^@/, ''), category: clip.category ?? null } : null;
 }
 
 /**
@@ -53,16 +60,25 @@ export function lowercaseHashtags(text: string): string {
 }
 
 /**
- * Hashtags are always in small letters. On YouTube the caption then takes the YouTube layout (youtube-caption.ts): an emoji title with about 3 hashtags,
+ * Hashtags are always in small letters, and a post with few gets more that fit the clip, as far as its platform takes
+ * them. On YouTube the caption then takes the YouTube layout (youtube-caption.ts): an emoji title with about 3 hashtags,
  * and a description with about 10. When `accept` refuses that, the caption stays as the rules gave it.
  */
 export function postCaption(params: PostCaptionParams): { captionText: string; trendTerms: string[] } {
   const ruled = ruleCaption(params);
   const base = { ...ruled, captionText: lowercaseHashtags(ruled.captionText) };
-  if (params.platform !== 'YOUTUBE_SHORTS') return base;
+  const creatorName = params.trends?.creatorName ?? params.creatorName ?? '';
+  const category = params.category ?? params.trends?.category ?? null;
+  const searched = [...(params.trends?.terms.slice(0, 6).map((term) => term.query) ?? []), ...(params.trends?.general ?? [])].map(trendHashtag);
+  if (params.platform !== 'YOUTUBE_SHORTS') {
+    // A layout without {tags} asked for no hashtags.
+    if (!/\{\s*tags\s*\}/i.test(params.template)) return base;
+    const filled = fillHashtags({ caption: base.captionText, platform: params.platform, creatorName, category, title: params.title, searched });
+    return !params.accept || params.accept(filled) ? { ...base, captionText: filled } : base;
+  }
   const captionText = youtubeCaption({
-    caption: base.captionText, title: params.title, creatorName: params.trends?.creatorName ?? params.creatorName ?? '',
-    category: params.category ?? params.trends?.category ?? null, seed: params.clipId,
+    caption: base.captionText, title: params.title, creatorName, category, seed: params.clipId, searched,
+    quote: clipQuote(params.transcript ?? '', params.title),
   });
   return !params.accept || params.accept(captionText) ? { ...base, captionText } : base;
 }

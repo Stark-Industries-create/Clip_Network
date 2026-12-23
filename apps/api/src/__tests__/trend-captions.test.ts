@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { PLATFORM_PUBLISHING_LIMITS } from '../integrations/publishing.js';
 import { titlesForPost } from '../engines/trends/caption-options.js';
 import { assembleTrendCaption, hashtagMix, stableIndex, trendHashtag, trendLabel } from '../engines/trends/trend-caption.js';
-import { kindWeight, scoreTrendTerms, stem, topicWords, creatorNameWords, type TrendTerm } from '../engines/trends/trend-scoring.js';
+import { generalSearches, kindWeight, scoreTrendTerms, usableQuery, stem, topicWords, creatorNameWords, type TrendTerm } from '../engines/trends/trend-scoring.js';
 import {
   creatorTrends, isoWeek, parseSerpApiRelatedQueries, parseSuggestResponse, RateLimiter, resetTrendSourceState,
   suggestionsToTerms, trendSeed, trendsConfig,
@@ -95,6 +95,25 @@ describe('trend scoring', () => {
       clip: { title: 'Funny live moment', transcript: 'he got married? I am dead, playing gta 6 live funny', category: 'FUNNY' },
     });
     expect(scored).toEqual([]);
+  });
+
+  it('leaves out searches about someone or something else with the creator name in it', () => {
+    expect(usableQuery('steve lacy bad habit', ['Lacy', 'lacy'])).toBe(false);
+    expect(usableQuery('need for speed most wanted', ['speed', 'speed'])).toBe(false);
+    expect(usableQuery('speed robot', ['speed', 'speed'])).toBe(true);
+    expect(usableQuery('world cup ishowspeed', ['IShowSpeed'])).toBe(true);
+    expect(usableQuery('caseoh my dear the keys are almost here', ['CaseOh'])).toBe(false);
+  });
+
+  it('finds searches that fit any clip of the creator', () => {
+    const terms = ['jynxzi clips', 'jynxzi funny moments', 'jynxzi chess', 'best clips'].map((query) => ({ query, kind: 'TOP' as const, value: 50 }));
+    expect(generalSearches(terms, ['Jynxzi'], 'REACTION')).toEqual(['jynxzi clips']);
+    expect(generalSearches(terms, ['Jynxzi'], 'FUNNY')).toEqual(['jynxzi clips', 'jynxzi funny moments']);
+  });
+
+  it('searches for the person, not the channel name', () => {
+    expect(trendSeed({ displayName: 'Kai Cenat Live', handle: 'kaicenatlive' })).toBe('kai cenat');
+    expect(trendSeed({ displayName: 'Sketch Live', handle: 'x' })).toBe('sketch live');
   });
 
   it('prefers a whole multi-word match over a partial one', () => {

@@ -17,6 +17,7 @@ import { failExhaustedRenders } from './engines/editing/render-clip.js';
 import { failExhaustedVersionRenders } from './engines/editing/clip-versions.js';
 import { startEditorFrameLoop } from './engines/editing/editor-frames.js';
 import { refreshMissingPictures } from './engines/editing/recording-pictures.js';
+import { refreshWaitingCaptions } from './engines/trends/refresh-captions.js';
 import { discoverRecordings } from './engines/editing/recording-sources.js';
 import { parseWorkerQueues, SHUTDOWN_DEADLINE_MS, startWorkerPool, sweepStaleTempDirs } from './services/worker-pool.js';
 import { autoApproveClips, logSafeError, recordWorkerHeartbeat, resumePlanHolds } from './engines/distribution/pipeline.js';
@@ -236,6 +237,9 @@ async ({ failedWorkspaces }) => {
     void refreshMissingPictures(prisma)
       .then((found) => { if (found) log({ event: 'RECORDING_PICTURES_FOUND', count: found }); })
       .catch((error) => console.error('Recording pictures could not be refreshed', logSafeError(error)));
+    void refreshWaitingCaptions(prisma)
+      .then((count) => { if (count) log({ event: 'WAITING_CAPTIONS_REFRESHED', count }); })
+      .catch((error) => console.error('Waiting captions could not be refreshed', logSafeError(error)));
   }
 });
 

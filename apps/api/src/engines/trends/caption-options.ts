@@ -6,6 +6,7 @@ import { renderCaptionTemplate } from '@clip-network/shared';
 import { validatePostForPlatform } from '../../integrations/publishing.js';
 import { HOOK_PATTERNS, stableIndex, titleCovers, trendHashtag, trendLabel, YOUTUBE_TITLE } from './trend-caption.js';
 import { words, type ScoredTrendTerm, type TrendKind } from './trend-scoring.js';
+import { youtubeCaption } from './youtube-caption.js';
 
 export type TrendSource = { query: string; kind: TrendKind; value: number };
 export type TitleOption = { text: string; score: number; trend: TrendSource | null };
@@ -119,18 +120,27 @@ export function isHashtag(tag: string): boolean {
 /**
  * A post's new caption from the chosen title and trend hashtags. Hashtags the post already has that are not trend
  * choices (the creator's, the rule's, a campaign's or one a person typed) stay; trend choices not picked go.
+ * On YouTube a caption in our layout (title, then description) gets that layout again, chosen hashtags first.
  * Chosen hashtags are dropped from the end until the caption fits the platform; null when even none fit.
  */
 export function captionFromChoice(params: {
   template: string; currentCaption: string; title: string; chosen: readonly string[]; optionTags: readonly string[];
   platform: string; durationSec: number;
+  /** The clip's own title, creator and kind of moment, for the YouTube layout. */
+  youtube?: { clipId: string; clipTitle: string; creatorName: string; category: string | null };
 }): string | null {
   const optionSet = new Set(params.optionTags.map((tag) => tag.toLowerCase()));
   const kept = hashtagsIn(params.currentCaption).filter((tag) => !optionSet.has(tag.toLowerCase()));
   const keptSet = new Set(kept.map((tag) => tag.toLowerCase()));
   const chosen = params.chosen.filter((tag) => !keptSet.has(tag.toLowerCase()));
   for (let count = chosen.length; count >= 0; count--) {
-    const captionText = renderCaptionTemplate(params.template, { hook: params.title, tags: [...kept, ...chosen.slice(0, count)].join(' ') });
+    const picks = chosen.slice(0, count);
+    const layout = params.youtube && params.platform === 'YOUTUBE_SHORTS' && params.currentCaption.includes('\n');
+    const tags = layout ? [...kept.slice(0, 1), ...picks, ...kept.slice(1)] : [...kept, ...picks];
+    const plain = renderCaptionTemplate(params.template, { hook: params.title, tags: tags.join(' ') });
+    const captionText = layout
+      ? youtubeCaption({ caption: plain, title: params.youtube!.clipTitle, creatorName: params.youtube!.creatorName, category: params.youtube!.category, seed: params.youtube!.clipId })
+      : plain;
     if (validatePostForPlatform({ platform: params.platform, durationSec: params.durationSec, captionText }).valid) return captionText;
   }
   return null;

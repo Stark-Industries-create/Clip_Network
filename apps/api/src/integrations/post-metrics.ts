@@ -37,19 +37,23 @@ export interface MetricsContext {
   expectPublic?: boolean;
 }
 
+/** For a video that went up private because the account is set to post that way. */
+export const YOUTUBE_SET_PRIVATE_NOTICE = 'This video is private on YouTube, so nobody can watch it. Make it public in YouTube Studio.';
 export const YOUTUBE_PRIVATE_NOTICE = 'YouTube is keeping this video private, so nobody can watch it. Check its visibility in YouTube Studio.';
+export const PRIVATE_NOTICES: readonly string[] = [YOUTUBE_PRIVATE_NOTICE, YOUTUBE_SET_PRIVATE_NOTICE];
 
 /**
- * A notice when YouTube shows the video as private although the account posts publicly. YouTube locks every
- * upload from a Google project that has not passed its API audit to private, and such a video collects no views.
+ * A notice when YouTube shows the video as private: such a video collects no views, whoever made it private. The
+ * words differ when the account itself is set to post privately (or unlisted). YouTube locks every
+ * upload from a Google project that has not passed its API audit to private.
  * A video waiting for its own publish time is private on purpose and gets no notice.
  */
 export function youtubePrivacyNotice(body: unknown, context: MetricsContext): string | undefined {
   const status = (body as { items?: { status?: { privacyStatus?: string; publishAt?: string } }[] })?.items?.[0]?.status;
-  if (!context.expectPublic || status?.privacyStatus !== 'private') return undefined;
+  if (context.expectPublic === undefined || status?.privacyStatus !== 'private') return undefined;
   const now = context.now ?? new Date();
   if (status.publishAt && new Date(status.publishAt).getTime() > now.getTime()) return undefined;
-  return YOUTUBE_PRIVATE_NOTICE;
+  return context.expectPublic ? YOUTUBE_PRIVATE_NOTICE : YOUTUBE_SET_PRIVATE_NOTICE;
 }
 
 /** The account's authorization does not include analytics; the user must reconnect it once. */

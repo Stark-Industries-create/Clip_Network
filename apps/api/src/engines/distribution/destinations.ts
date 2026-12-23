@@ -41,7 +41,7 @@ const POSTED = new Set(['PUBLISHING', 'SUBMITTED', 'PUBLISHED_LIVE', 'PUBLISHED_
 export interface DestinationInput {
   clip: { compliancePassed: boolean; complianceScore: number; durationSec: number; outputFormat: string };
   route: { minComplianceScore: number };
-  account: { id: string; platform: string; accountHandle: string; status: string };
+  account: { id: string; platform: string; accountHandle: string; status: string; visibility?: string };
   post: { status: string; errorMessage: string | null } | null;
   /** Platforms the creator's campaigns allow; null when none restricts them. */
   allowed: ReadonlySet<string> | null;
@@ -53,8 +53,10 @@ export function destinationFor(input: DestinationInput): Destination {
   const platformName = SOCIAL_PLATFORM_NAMES[account.platform] ?? account.platform;
   const base = { socialAccountId: account.id, platform: account.platform, platformName, handle: account.accountHandle };
   const frame = frameSizeOf(clip.outputFormat);
-  const warning = PLATFORM_PUBLISHING_LIMITS[account.platform]?.requiresVertical && frame.width > frame.height
-    ? `Wide 16:9 video: ${platformName} may not show it as a short-form video.` : null;
+  const hidden = account.platform === 'YOUTUBE_SHORTS' && account.visibility === 'private'
+    ? 'Posts as private, so nobody sees it until you make it public. Change this in Accounts.' : null;
+  const warning = hidden ?? (PLATFORM_PUBLISHING_LIMITS[account.platform]?.requiresVertical && frame.width > frame.height
+    ? `Wide 16:9 video: ${platformName} may not show it as a short-form video.` : null);
   if (post && POSTED.has(post.status)) return { ...base, state: 'POSTED', reason: null, warning: null };
   if (post?.status === 'SCHEDULED') return { ...base, state: 'SCHEDULED', reason: null, warning };
   if (post?.status === 'CANCELLED') return { ...base, state: 'CANCELLED', reason: 'The post was cancelled.', warning: null };
@@ -85,7 +87,7 @@ export async function clipDestinations(prisma: PrismaClient, workspaceId: string
         select: {
           routes: {
             where: { enabled: true },
-            select: { minComplianceScore: true, socialAccount: { select: { id: true, platform: true, accountHandle: true, status: true } } },
+            select: { minComplianceScore: true, socialAccount: { select: { id: true, platform: true, accountHandle: true, status: true, visibility: true } } },
           },
         },
       },

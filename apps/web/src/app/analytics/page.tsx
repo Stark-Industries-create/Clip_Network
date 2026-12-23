@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { BarChart3, Download, Film, RefreshCw, Send, SlidersHorizontal } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { AccountList, PostingTimes, type AccountRow } from '@/components/analytics/AnalyticsVisuals';
@@ -8,7 +9,7 @@ import { FilterDialog, type FilterOptions, type Filters } from '@/components/ana
 import { MetricChart } from '@/components/analytics/MetricChart';
 import { RecentPosts, type RecentPost } from '@/components/analytics/RecentPosts';
 import { TopClips, type PostRow } from '@/components/analytics/TopClips';
-import { LoadError } from '@/components/ui/alert';
+import { Alert, LoadError } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PageStack, Section } from '@/components/ui/section';
@@ -25,6 +26,8 @@ interface AnalyticsPayload {
   filterOptions: FilterOptions;
   totals: {
     totalPosts: number; publishedCount: number; postsWithPlatformNumbers: number; samplePostsCount: number; waitingForNumbersCount: number;
+    /** Missing from older API builds. */
+    privateCount?: number;
     totalViews: number | null; totalLikes: number | null; totalComments: number | null; totalShares: number | null;
     /** Missing from older API builds. */
     avgViewPct?: number | null; avgHookHoldPct?: number | null;
@@ -173,6 +176,12 @@ export default function AnalyticsPage() {
             action={{ label: 'Find a clip to post', href: '/clips?status=ready', icon: Film }} />
         ) : (
           <>
+            {!!data.totals.privateCount && (
+              <Alert variant="warning" action={<Button asChild size="sm" variant="outline"><Link href="/social-accounts">Open Accounts</Link></Button>}>
+                {data.totals.privateCount === 1 ? '1 post is private on YouTube, so nobody can watch it.' : `${data.totals.privateCount} posts are private on YouTube, so nobody can watch them.`}
+                {' '}Make {data.totals.privateCount === 1 ? 'it' : 'them'} public in YouTube Studio.
+              </Alert>
+            )}
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <ToggleGroup variant="segmented" aria-label="Time" value={range ?? ''}

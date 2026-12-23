@@ -310,6 +310,16 @@ export default function SocialAccountsPage() {
                               <span>Posts from {accountRules.length} {accountRules.length === 1 ? 'creator' : 'creators'}</span>
                             </>
                           )}
+                          {a.platform === 'YOUTUBE_SHORTS' && a.visibility === 'private' && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <button type="button" onClick={() => setOpenSettings(a.id)}
+                                title="New posts go up as private, so nobody sees them until you make them public"
+                                className="rounded text-warning underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                                Posts as private
+                              </button>
+                            </>
+                          )}
                           {creators !== null && accountRules.length === 0 && signedIn && (
                             <>
                               <span aria-hidden="true">·</span>

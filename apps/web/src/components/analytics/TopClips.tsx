@@ -39,7 +39,7 @@ export function TopClips({ posts }: { posts: PostRow[] }) {
         <TableBody>
           {(all ? posts : posts.slice(0, FIRST)).map((post, i) => {
             const counted = post.source === 'PLATFORM';
-            const note = post.source === 'WAITING' ? post.metricsError ?? 'Waiting for numbers' : counted ? null : 'Test post, not counted';
+            const note = post.source === 'WAITING' ? post.metricsError ?? 'Waiting for numbers' : counted ? (post.metricsError?.includes('private') ? 'Private: nobody can watch it yet' : null) : 'Test post, not counted';
             return (
               <TableRow key={post.postId} className="group relative">
                 <TableCell className="max-w-0">

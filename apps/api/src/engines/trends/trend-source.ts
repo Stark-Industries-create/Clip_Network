@@ -42,9 +42,19 @@ export function isoWeek(date: Date): string {
   return `${day.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }
 
-/** The search term for a creator: their display name as people type it ("IShowSpeed" -> "ishowspeed"). */
+/** Words a channel adds to the person's name; people search for the person ("Kai Cenat Live" -> "kai cenat"). */
+const CHANNEL_WORDS = new Set(['live', 'clips', 'official', 'shorts', 'vods']);
+
+/** The creator's name without what the channel adds to it, when enough of a name is left. */
+export function personName(displayName: string): string {
+  const parts = displayName.replace(/^@/, '').trim().split(/\s+/);
+  while (parts.length > 2 && CHANNEL_WORDS.has(parts[parts.length - 1]!.toLowerCase())) parts.pop();
+  return parts.join(' ');
+}
+
+/** The search term for a creator: their name as people type it ("IShowSpeed" -> "ishowspeed"). */
 export function trendSeed(creator: { displayName: string; handle: string }): string {
-  const name = words(creator.displayName).join(' ') || words(creator.handle.replace(/^@/, '')).join(' ');
+  const name = words(personName(creator.displayName)).join(' ') || words(creator.handle.replace(/^@/, '')).join(' ');
   return name.slice(0, 80);
 }
 
@@ -173,6 +183,8 @@ const inFlight = new Map<string, Promise<Fetched | null>>();
 const FAILURE_BACKOFF_MS = 30 * 60_000;
 /** An older week's trends still beat none while this week's are being fetched or the source is down. */
 const STALE_MAX_AGE_MS = 14 * 86_400_000;
+/** Suggestions stored because Google Trends was refused are replaced: it is asked again after this long, not next week. */
+const RETRY_TRENDS_MS = 12 * 3_600_000;
 
 export type CreatorTrends = { terms: TrendTerm[]; source: string; week: string; stale: boolean };
 
@@ -246,6 +258,9 @@ export async function creatorTrends(prisma: TrendsPrisma, creator: { displayName
   const fetchImpl = options.fetchImpl ?? (globalThis.fetch as unknown as FetchLike);
   try {
     const cached = await prisma.searchTrendSnapshot.findUnique({ where: { seed_region_week: key } });
+    if (cached && cached.source === 'YOUTUBE_SUGGEST' && config.provider !== 'suggest' && now.getTime() - cached.fetchedAt.getTime() > RETRY_TRENDS_MS) {
+      void refresh(prisma, key, config, fetchImpl, now.getTime()).catch(() => undefined);
+    }
     if (cached) return { terms: parseTerms(cached.termsJson), source: cached.source, week: cached.week, stale: false };
     if (options.wait) {
       const fetched = await refresh(prisma, key, config, fetchImpl, now.getTime());
